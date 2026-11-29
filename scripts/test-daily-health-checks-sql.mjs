@@ -164,6 +164,17 @@ const scenario = async (d) => {
   await fail(V2); await d.exec(`INSERT INTO data_job_runs (job_key, started_at, finished_at, outcome, error_class, source) VALUES ('duyurular-fetch', now() - interval '2 minutes', now() - interval '1 minute', 'failed', 'http_500', 'github')`)
   await d.exec(`UPDATE data_jobs_alert_state SET alerted_at = now() - interval '25 hours' WHERE job_key = 'daily-health'`)
   await tick(); o.otherJob = await lines('duyurular-fetch')
+  const ins = (start, fin, outcome, checks) => d.exec(`INSERT INTO data_job_runs (job_key, started_at, finished_at, outcome, error_class, source, checks) VALUES ('daily-health', ${start}, ${fin}, '${outcome}', ${outcome === 'failed' ? "'x'" : 'NULL'}, 'github', ${checks ? `'${checks}'::jsonb` : 'NULL'})`)
+  await d.exec(`DELETE FROM data_job_runs WHERE job_key = 'daily-health'`)
+  await ins("now() - interval '1 hour'", "now() - interval '1 hour'", 'ok', null); await tick()
+  await ins("clock_timestamp() - interval '20 seconds'", 'clock_timestamp()', 'failed', V1)
+  await ins("clock_timestamp() - interval '10 seconds'", "clock_timestamp() - interval '9 seconds'", 'failed', V2)
+  await tick(); o.judgedRunNotLatestFinished = await lines('daily-health')
+  await d.exec(`DELETE FROM data_job_runs WHERE job_key = 'daily-health'`)
+  await ins("now() - interval '1 hour'", "now() - interval '1 hour'", 'ok', null); await tick()
+  await ins("now() - interval '40 minutes'", "now() - interval '39 minutes'", 'failed', V1)
+  await ins("now() - interval '20 minutes'", 'NULL', 'running', null)
+  await tick(); o.cutOffRunPlainLine = await lines('daily-health')
   return o
 }
 const EXPECT = {
@@ -186,6 +197,8 @@ const EXPECT = {
   sigSet: 'hotels_list_old:ada',
   capped: [true, true],
   otherJob: ['duyurular-fetch: failed'],
+  judgedRunNotLatestFinished: [`daily-health: failed · ${V2_TEXT}`],
+  cutOffRunPlainLine: ['daily-health: failed'],
 }
 
 console.log('── file D applied after R1 + A + B + C: its own assertions and probes ran inside the transaction')
@@ -261,7 +274,7 @@ const behave = async (label, from, to) => {
 await behave('no changed branch', "AND v_sig IS DISTINCT FROM v_lastchk THEN\n      v_line := (v_key || ': changed');", "AND false THEN\n      v_line := (v_key || ': changed');")
 await behave('text never cut to the cap', "300 - char_length(v_line || ' · ')", '100000')
 await behave('last_checks kept after recovery', "ELSE NULL END;\n    v_line := NULL;", "ELSE v_lastchk END;\n    v_line := NULL;")
-await behave('checks read from the oldest run, not the last one', 'ORDER BY j.finished_at DESC, j.id DESC LIMIT 1) lr', 'ORDER BY j.finished_at ASC, j.id ASC LIMIT 1) lr')
+await behave('checks read from the latest-finished run, not the run the overview judged', "j.started_at = (e->'last_run'->>'started_at')::timestamptz AND j.outcome = 'failed'\n       ORDER BY j.id DESC LIMIT 1;", "j.outcome <> 'skipped_paused'\n       ORDER BY j.finished_at DESC, j.id DESC LIMIT 1;")
 await behave('signature ignores kind', "((x->>'code') || ':' || (x->>'kind'))", "(x->>'code')")
 
 console.log('── supabase/verify_schema.sql H tokens 1205 / 1210 / 1218 / 1250, evaluated as the file writes them')

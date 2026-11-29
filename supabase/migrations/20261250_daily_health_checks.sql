@@ -516,12 +516,10 @@ BEGIN
     -- the named reasons of the run that made the job red (only a failed job whose last real run failed carries them)
     v_checks := NULL;
     v_sig    := NULL;
-    IF v_att AND v_state = 'failed' THEN
-      SELECT lr.checks INTO v_checks
-        FROM (SELECT j.outcome, j.checks FROM public.data_job_runs j
-               WHERE j.job_key = v_key AND j.outcome <> 'skipped_paused'
-               ORDER BY j.finished_at DESC, j.id DESC LIMIT 1) lr
-       WHERE lr.outcome = 'failed';
+    IF v_att AND v_state = 'failed' AND e->'last_run'->>'outcome' = 'failed' THEN
+      SELECT j.checks INTO v_checks FROM public.data_job_runs j
+       WHERE j.job_key = v_key AND j.started_at = (e->'last_run'->>'started_at')::timestamptz AND j.outcome = 'failed'
+       ORDER BY j.id DESC LIMIT 1;
       IF v_checks IS NOT NULL THEN
         SELECT string_agg(DISTINCT q.p, ',' ORDER BY q.p) INTO v_sig
           FROM (SELECT ((x->>'code') || ':' || (x->>'kind')) COLLATE "C" AS p
@@ -1002,7 +1000,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261250_daily_health_checks.sql', 'adfc9b697ad065a937e856d21c11569b8e8bd59346ac5d05068383aba53dd7c1')
+VALUES ('20261250_daily_health_checks.sql', '04e553aa2d9a4fac894ba18ba7f669024c341bfd78551af768387d01b0938402')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
