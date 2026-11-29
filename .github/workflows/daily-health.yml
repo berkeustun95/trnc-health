@@ -222,8 +222,10 @@ jobs:
             gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
             gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "@berkeustun95 the failing checks changed:"$'\n\n'"$failing"
           else
-            # Refresh the "What failed" lines ("N days, needs action") without a comment or mention; no edit on an unchanged day.
-            [ "$(jq -r '.body' <<<"$issue" | tr -d '\r')" = "$body" ] || gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+            # Refresh the "What failed" lines ("N days, needs action") without a comment or mention. The body carries the
+            # run link, so it differs every run: the edit happens on every red day (no body comparison). A failed edit
+            # must never stop the step before the re-mention below.
+            gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body" || echo "::warning::issue body refresh failed"
             # Same set still red: re-mention unless THIS bot mentioned Berke in the last 70 h (about
             # 3 daily runs; cron start drift would make a strict 72 h land on day 4). Only the bot's own
             # comments count (public repo), and `since` keeps the read to the last few comments.

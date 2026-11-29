@@ -210,10 +210,13 @@ export function notifyClearsOn(events, { now = Date.now(), threshold = 0.95, win
   return null
 }
 
-// HTTP 5xx and network-class failures are the world's; a 4xx (permissions), a missing token or a
-// truncated read are ours.
+// HTTP 5xx, 429 (they are refusing) and network/timeout-class failures are the world's; a 4xx (permissions),
+// an unreadable body, a missing token or a truncated read are ours. An "HTTP nnn" message is judged by its status
+// alone, so a word in the response body can never make it outside. Any unclear case is ADA.
 export function isOutsideError(msg) {
-  return /^HTTP 5\d\d/.test(msg || '') || /^fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network error|timeout/i.test(msg || '')
+  const m = msg || ''
+  if (/^HTTP \d/.test(m)) return /^HTTP (5\d\d|429)\b/.test(m)
+  return /^(fetch failed|network error)|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|UND_ERR_\w*TIMEOUT|^TimeoutError/.test(m)
 }
 
 // ── rendering ────────────────────────────────────────────────────────────────

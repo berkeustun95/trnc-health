@@ -81,6 +81,9 @@ for (const [name, r, want] of [
 }
 ctl('items: site read broken is ours', idItems(['eatery_site_read']), [{ code: 'eatery_site_read', kind: 'ada' }])
 ctl('outside only for 5xx/network', [isOutsideError('HTTP 503 x'), isOutsideError('network error: fetch failed'), isOutsideError('HTTP 403 x'), isOutsideError('Unexpected token < in JSON')], [true, true, false, false])
+ctl('outside: HTML body 200 is ours', [isOutsideError('unreadable body: not JSON on HTTP 200')], [false])
+ctl('outside: 429 is outside', [isOutsideError('HTTP 429 slow down')], [true])
+ctl('outside: 403 mentioning timeout is ours', [isOutsideError('HTTP 403 request timeout policy'), isOutsideError('network error: The operation was aborted due to timeout')], [false, true])
 ctl('items: site down is outside since today', idItems(['eatery_site_down', 'eatery_site_down'], '2026-11-29'), [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }])
 if (bad) { console.error(`✗ ${bad} control(s) failed — the comparison cannot be trusted`); process.exit(1) }
 if (SELF) { console.log(`✓ partner-id comparison: ${controls} controls`); process.exit(0) }
@@ -92,7 +95,9 @@ async function getJson(url, headers = {}, tries = 4) {
     try {
       const res = await fetch(url, { method: 'GET', headers })
       const text = await res.text()
-      if (res.ok) return { body: JSON.parse(text), headers: res.headers }
+      if (res.ok) {
+        try { return { body: JSON.parse(text), headers: res.headers } } catch { return { error: 'unreadable body: not JSON on HTTP 200' } }
+      }
       last = `HTTP ${res.status} ${text.slice(0, 160)}`
       if (res.status !== 429 && res.status < 500) break
     } catch (e) { last = `network error: ${e.message}` }
