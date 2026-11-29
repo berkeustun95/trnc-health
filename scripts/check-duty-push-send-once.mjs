@@ -73,8 +73,9 @@ const sb = createClient(url, serviceRoleKey(), { auth: { persistSession: false, 
 const { data, error } = await sb.from('duty_push_runs').select('started_at, outcome, push_retries')
   .gt('started_at', WATCH_FROM).limit(1000)
 if (error) { console.error('read failed:', error.message); process.exit(2) }
-const v = verdict(data ?? [], Date.now())
-writeVerdict('duty_send_once', sendOnceItems(data ?? [], Date.now()))
+const nowMs = Date.now()
+const v = verdict(data ?? [], nowMs)
+writeVerdict('duty_send_once', sendOnceItems(data ?? [], nowMs))
 console.log(`  ${v}\n`)
 if (v === 'FAIL') {
   console.error(`::error::Duty push since ${WATCH_FROM.slice(0, 10)}: a re-sent batch, a failed batch or a cut-off run. Open supabase/probe_duty_push_retries.sql (sealed) for details.`)

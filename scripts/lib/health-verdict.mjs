@@ -105,6 +105,7 @@ export const CODES = {
   duy_anon_mismatch: ada('Duyurular: app count mismatch'),
   eatery_menu_old: ada('Eatery: menu check overdue'),
   eatery_site_down: { label: 'Eatery: partner site unreadable', kinds: ['outside'] },
+  eatery_site_read: ada('Eatery: partner site read broken'),
   eatery_id_gone: ada('Eatery: cart id gone'),
   eatery_no_id: ada('Eatery: item has no id'),
   eatery_no_reader: ada('Eatery: no site reader'),
@@ -124,7 +125,7 @@ for (const [key, name] of Object.entries(CHECK_KEYS)) CODES[`${key}_could_not_ru
 const CODE_RE = /^[a-z0-9_]{1,48}$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ITEM_KEYS = new Set(['code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on'])
-const isDate = s => typeof s === 'string' && DATE_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
+export const isDate = s => typeof s === 'string' && DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
 
 export function validateItem(item) {
   const p = []

@@ -16,7 +16,7 @@
 // written. The site reader for pasatiempo is its public Firestore (the documents its own SPA loads); the web key is the one the
 // site publishes to every visitor (pasatiempocy.com/firebase-config.js), not a secret.
 import { readFileSync, existsSync } from 'node:fs'
-import { writeVerdict, validateItem, today } from './lib/health-verdict.mjs'
+import { writeVerdict, validateItem, today, isOutsideError } from './lib/health-verdict.mjs'
 
 const SELF = process.argv.includes('--self')
 
@@ -27,7 +27,7 @@ const SITE_READERS = {
 
 // Pure. stored = [{ slug, id, name, partner_item_id }], site = { [slug]: Set(ids) } (only slugs whose read succeeded),
 // readers = the slugs that have a reader. Returns { problems, notes, codes } (codes = one health-verdict code per problem).
-export function compareIds(stored, site, readers) {
+export function compareIds(stored, site, readers, failed = new Set()) {
   const problems = [], notes = [], codes = []
   const bySlug = new Map()
   for (const r of stored) { if (!bySlug.has(r.slug)) bySlug.set(r.slug, []); bySlug.get(r.slug).push(r) }
@@ -36,9 +36,10 @@ export function compareIds(stored, site, readers) {
     const withId = rows.filter(r => typeof r.partner_item_id === 'string' && r.partner_item_id)
     if (!withId.length) continue
     if (!readers.includes(slug)) { problems.push(`${slug}: website partner with ${withId.length} stored ids but no site reader in SITE_READERS — failing closed`); codes.push('eatery_no_reader'); continue }
+    if (failed.has(slug)) continue
     const ids = site[slug]
-    if (!(ids instanceof Set)) { problems.push(`${slug}: the site could not be read — failing closed`); codes.push('eatery_site_down'); continue }
-    if (ids.size === 0) { problems.push(`${slug}: the site returned 0 items — failing closed (a broken read must not pass)`); codes.push('eatery_site_down'); continue }
+    if (!(ids instanceof Set)) { problems.push(`${slug}: the site could not be read — failing closed`); codes.push('eatery_site_read'); continue }
+    if (ids.size === 0) { problems.push(`${slug}: the site returned 0 items — failing closed (a broken read must not pass)`); codes.push('eatery_site_read'); continue }
     for (const r of withId) if (!ids.has(r.partner_item_id)) { problems.push(`${slug}: "${r.name}" (item ${r.id}) — id ${r.partner_item_id} no longer exists on the site`); codes.push('eatery_id_gone') }
     const ours = new Set(withId.map(r => r.partner_item_id))
     const extra = [...ids].filter(x => !ours.has(x))
@@ -71,12 +72,15 @@ for (const [name, r, want] of [
   ['one missing', compareIds([row(1, 'a'), row(2, 'b')], { p: new Set(['a', 'x']) }, ['p']), ['eatery_id_gone']],
   ['stored id NULL', compareIds([row(1, 'a'), row(2, null)], { p: new Set(['a']) }, ['p']), ['eatery_no_id']],
   ['no reader', compareIds([row(1, 'a')], {}, []), ['eatery_no_reader']],
-  ['failed read', compareIds([row(1, 'a')], {}, ['p']), ['eatery_site_down']],
-  ['empty site', compareIds([row(1, 'a')], { p: new Set() }, ['p']), ['eatery_site_down']],
+  ['failed read', compareIds([row(1, 'a')], {}, ['p']), ['eatery_site_read']],
+  ['empty site', compareIds([row(1, 'a')], { p: new Set() }, ['p']), ['eatery_site_read']],
+  ['read already coded by the caller', compareIds([row(1, 'a')], {}, ['p'], new Set(['p'])), []],
   ['extra site dish note', compareIds([row(1, 'a')], { p: new Set(['a', 'z']) }, ['p']), []],
 ]) {
   ctl(`codes: ${name}`, [r.codes, r.codes.length >= r.problems.length, idItems(r.codes).flatMap(validateItem).length], [want, true, 0])
 }
+ctl('items: site read broken is ours', idItems(['eatery_site_read']), [{ code: 'eatery_site_read', kind: 'ada' }])
+ctl('outside only for 5xx/network', [isOutsideError('HTTP 503 x'), isOutsideError('network error: fetch failed'), isOutsideError('HTTP 403 x'), isOutsideError('Unexpected token < in JSON')], [true, true, false, false])
 ctl('items: site down is outside since today', idItems(['eatery_site_down', 'eatery_site_down'], '2026-11-29'), [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }])
 if (bad) { console.error(`✗ ${bad} control(s) failed — the comparison cannot be trusted`); process.exit(1) }
 if (SELF) { console.log(`✓ partner-id comparison: ${controls} controls`); process.exit(0) }
@@ -138,14 +142,14 @@ else {
   else if (Number.isNaN(total) || total !== res.body.length) { problems.push(`truncated or unreadable count: ${res.headers.get('content-range')} vs ${res.body.length} rows`); readCodes.push('eatery_db_read') }
   else stored = res.body.map(r => ({ slug: r.eatery_partners.slug, id: r.id, name: r.name, partner_item_id: r.partner_item_id }))
 }
-const site = {}
+const site = {}, failed = new Set()
 for (const slug of new Set(stored.map(r => r.slug))) {
   const r = SITE_READERS[slug]
   if (!r) continue
   try { site[slug] = await readFirestoreIds(r); console.log(`${slug}: ${stored.filter(x => x.slug === slug).length} stored, ${site[slug].size} on the site`) }
-  catch (e) { problems.push(`${slug}: site read failed: ${e.message}`); readCodes.push('eatery_site_down') }
+  catch (e) { problems.push(`${slug}: site read failed: ${e.message}`); readCodes.push(isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read'); failed.add(slug) }
 }
-const cmp = compareIds(stored, site, Object.keys(SITE_READERS))
+const cmp = compareIds(stored, site, Object.keys(SITE_READERS), failed)
 problems.push(...cmp.problems)
 writeVerdict('eatery_partner_ids', idItems([...readCodes, ...cmp.codes]))
 for (const x of cmp.notes) console.log(`NOTE ${x}`)

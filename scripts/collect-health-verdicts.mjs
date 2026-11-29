@@ -25,7 +25,7 @@ import { join, resolve, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { CODES, CHECK_KEYS, validateItem, renderItems, today as todayOf } from './lib/health-verdict.mjs'
+import { CODES, CHECK_KEYS, validateItem, isDate, renderItems, today as todayOf } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKFLOW = resolve(ROOT, '.github/workflows/daily-health.yml')
@@ -99,7 +99,7 @@ export function collectItems({ steps, readFile }) {
 export function carryForward(items, previous) {
   return items.map(it => {
     if (it.kind !== 'outside') return it
-    const old = previous.filter(p => p.code === it.code && p.kind === 'outside' && /^\d{4}-\d{2}-\d{2}$/.test(p.since ?? '')).map(p => p.since).sort()[0]
+    const old = previous.filter(p => p.code === it.code && p.kind === 'outside' && isDate(p.since)).map(p => p.since).sort()[0]
     return old && old < it.since ? { ...it, since: old } : it
   })
 }
@@ -193,6 +193,11 @@ export function selftest() {
   t('setup failure -> health_setup_failed', r([fail('Run npm ci')], {}), ['setup:health_setup_failed'])
   t('a green step with a file is not read', r([{ name: 'hotels:health', conclusion: 'success' }], { hotels: file('hotels', [ada('hotels_list_old')]) }), [])
   t('a continue-on-error notice step is skipped', r([fail('Duyurular sources down (warning, not red)')], {}), [])
+  const out = { code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }
+  const carried = since => carryForward([out], [{ ...out, since }])[0].since
+  t('carry: a real older date is carried', carried('2026-11-20'), '2026-11-20')
+  t('carry: an impossible date 2026-99-99 is rejected', carried('2026-99-99'), '2026-11-29')
+  t('carry: 2026-02-30 is rejected', carried('2026-02-30'), '2026-11-29')
   console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')
   return bad ? 1 : 0
 }
