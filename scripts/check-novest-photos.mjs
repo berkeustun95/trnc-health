@@ -22,10 +22,19 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serviceRoleKey } from './lib/prod-write-guard.mjs'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const MAX_SHARE = 0.10
 export const verdict = (without, live) => live > 0 && without / live > MAX_SHARE ? 'fail' : without ? 'warn' : 'ok'
+
+// Both red exits as named items: the hide policy not in effect, and over 10% photo-less.
+export function photoItems(without, live, visible) {
+  const items = []
+  if (visible !== live - without) items.push({ code: 'novest_photo_policy', kind: 'ada' })
+  if (verdict(without, live) === 'fail') items.push({ code: 'novest_photos_missing', kind: 'ada' })
+  return items
+}
 
 if (process.argv.includes('--self')) {
   let bad = 0
@@ -37,6 +46,11 @@ if (process.argv.includes('--self')) {
   t('19 of 87 (a stalled mirror) → fail', verdict(19, 87), 'fail')
   t('10 of 100 (exactly 10%) → warn', verdict(10, 100), 'warn')
   t('0 live → ok, no division by zero', verdict(0, 0), 'ok')
+  for (const [label, w, l, vis, want] of [['items: all fine', 0, 87, 87, ''], ['items: warn only', 1, 87, 86, ''], ['items: >10%', 19, 87, 68, 'novest_photos_missing'],
+    ['items: policy off', 1, 87, 87, 'novest_photo_policy'], ['items: both', 19, 87, 87, 'novest_photo_policy,novest_photos_missing']]) {
+    const items = photoItems(w, l, vis)
+    t(label, `${items.map(i => i.code).join()}|${items.flatMap(validateItem).length}`, `${want}|0`)
+  }
   console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')
   process.exit(bad ? 1 : 0)
 }
@@ -82,12 +96,16 @@ if (without.length) {
   console.log(`::warning title=Novest listings hidden (no photo)::` + esc(`${without.length} of ${live.length} live listing(s) have no photo and are HIDDEN from users until one is mirrored: ` +
     without.map(p => `${p.external_id} (${p.title})`).join('; ')))
 }
+const verdictItems = photoItems(without.length, live.length, visible)
 if (visible !== live.length - without.length) {
+  writeVerdict('novest_photos', verdictItems)
   console.error(`\n✗ app users see ${visible} live Novest listings, expected ${live.length - without.length}: the hide rule (props_hide_photoless_novest) is not in effect.`)
   process.exit(1)
 }
 if (v === 'fail') {
+  writeVerdict('novest_photos', verdictItems)
   console.error(`\n✗ ${pct}% of live Novest listings have no photo — more than ${MAX_SHARE * 100}%. Run: gh workflow run novest-images -f apply=true`)
   process.exit(1)
 }
+writeVerdict('novest_photos', verdictItems)
 console.log(v === 'ok' ? '✓ every live listing has a photo.' : '✓ within tolerance (the partner\'s own dead media).')

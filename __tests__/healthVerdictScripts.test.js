@@ -1,7 +1,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { runEsm, runScript } = require('./helpers/runMjs')
+const { runEsm, runScript, ROOT } = require('./helpers/runMjs')
 
 // Each script's --self plants every red fixture it knows and fails when one yields no valid code
 // (items vs. problems), so a green --self is the "every red path names itself" proof.
@@ -10,17 +10,54 @@ const SCRIPTS = [
   ['scripts/check-duyurular-staleness.mjs', /items: go-live/],
   ['scripts/check-feed-freshness.mjs', /items: all fresh/],
   ['scripts/check-eatery-partner-ids.mjs', /16 controls|\d+ controls/],
+  ['scripts/check-hotels-staleness.mjs', /items: old list/],
+  ['scripts/check-novest-photos.mjs', /items: both/],
+  ['scripts/check-novest-descriptions.mjs', /items: contact data/],
+  ['scripts/check-duty-push-send-once.mjs', /5 item cases/],
+  ['scripts/check-notify-health.mjs', /items: no failed flow/],
+  ['scripts/check-data-jobs-watchdog.mjs', /verdict: red writes watchdog_late/, '--selftest'],
 ]
 
-describe.each(SCRIPTS)('%s --self', (script, marker) => {
+describe.each(SCRIPTS)('%s --self', (script, marker, flag = '--self') => {
   it('passes, prints its item cases, and exits the same with and without HEALTH_VERDICT_DIR', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hvs-'))
-    const without = runScript(script, ['--self'], { HEALTH_VERDICT_DIR: '' })
-    const withDir = runScript(script, ['--self'], { HEALTH_VERDICT_DIR: dir })
+    const without = runScript(script, [flag], { HEALTH_VERDICT_DIR: '' })
+    const withDir = runScript(script, [flag], { HEALTH_VERDICT_DIR: dir })
     expect(without.status).toBe(0)
     expect(withDir.status).toBe(without.status)
     expect(without.stdout + without.stderr).toMatch(marker)
     expect(fs.readdirSync(dir)).toEqual([])
+  })
+})
+
+// --self runs on into the live read (no service key here, so it exits 1 the same way with and without a dir)
+describe('check-novest-staleness --self', () => {
+  it('prints its item cases and exits the same with and without HEALTH_VERDICT_DIR', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hvs-'))
+    const a = runScript('scripts/check-novest-staleness.mjs', ['--self'], { HEALTH_VERDICT_DIR: '' })
+    const b = runScript('scripts/check-novest-staleness.mjs', ['--self'], { HEALTH_VERDICT_DIR: dir })
+    expect(a.stdout).toMatch(/items: stale -> novest_sync_stale/)
+    expect(a.stdout).not.toMatch(/✗/)
+    expect(b.status).toBe(a.status)
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+})
+
+// cars-staleness and the photo-metadata --check read prod only (no --self): pin that every red path of
+// the source pairs with a code from the closed list, and that each check key is written.
+describe('prod-only checks: every red path names a code', () => {
+  const src = f => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  it('check-cars-staleness: each red.push is paired with a listed code, written under cars_health', () => {
+    const s = src('scripts/check-cars-staleness.mjs')
+    const pushes = s.match(/red\.push\(/g) || []
+    const codes = [...s.matchAll(/items\.push\(\{ code: '([a-z_]+)'/g)].map(m => m[1])
+    expect(pushes.length).toBe(3)
+    expect(codes).toEqual(['cars_queue_old', 'cars_expiry_cron', 'cars_cleanup_late'])
+    expect(s).toMatch(/writeVerdict\('cars_health', items\)/)
+  })
+  it('strip-vehicle-photo-metadata: the --check red (dirty or refused) names cars_photo_meta', () => {
+    const s = src('scripts/strip-vehicle-photo-metadata.mjs')
+    expect(s).toMatch(/writeVerdict\('cars_photo_meta', dirty\.length \|\| refused\.length \? \[\{ code: 'cars_photo_meta'/)
   })
 })
 

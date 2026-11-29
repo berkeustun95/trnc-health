@@ -8,6 +8,7 @@
 // function itself, so its newest 'sent' row is the proof. Prints an age only: Actions logs are public.
 import { createClient } from '@supabase/supabase-js'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
+import { writeVerdict } from './lib/health-verdict.mjs'
 
 prodWriteGuard({ wouldWrite: false, workflow: 'daily-health' })
 
@@ -23,7 +24,9 @@ if (error) { console.error('read failed:', error.message); process.exit(2) }
 
 const hours = data?.[0] ? (Date.now() - new Date(data[0].started_at).getTime()) / 36e5 : null
 console.log(`\n── duty push health ──\n  last sent : ${hours === null ? 'never' : hours.toFixed(1) + 'h ago'}\n  cap       : ${MAX_AGE_H}h\n`)
-if (hours === null || hours > MAX_AGE_H) {
+const stale = hours === null || hours > MAX_AGE_H
+writeVerdict('duty_push', stale ? [{ code: 'duty_push_stale', kind: 'ada' }] : [])
+if (stale) {
   console.error('::error::The duty-pharmacy push has no fully sent run within the cap. Check the duty-push cron response (supabase/readonly/cron_auth_state.sql).')
   process.exit(1)
 }

@@ -18,6 +18,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { randomUUID } from 'node:crypto'
+import { writeVerdict } from './lib/health-verdict.mjs'
 import { stripImageMetadata, metadataFound, FORMAT_MIME, FORMAT_EXT } from '../supabase/functions/_shared/image-metadata.mjs'
 
 const args = process.argv.slice(2)
@@ -91,6 +92,8 @@ if (apply) {
 }
 
 if (errors.length) console.error([...new Set(errors)].join('\n'))
+// --check only. Read errors alone name nothing: the empty list on a failed step reads as "could not run".
+writeVerdict('cars_photo_meta', dirty.length || refused.length ? [{ code: 'cars_photo_meta', kind: 'ada' }] : [])
 if (dirty.length || refused.length) {
   console.error('::error::a car photo in vehicle-images still carries metadata. Strip it: gh workflow run araclar-photo-metadata -f apply=true')
   process.exit(1)

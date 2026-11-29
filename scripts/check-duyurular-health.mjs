@@ -92,7 +92,7 @@ export function runVerdict(seq = []) {
   const red = judged.filter(isRed)
   if (judged[0] && isRed(judged[0])) return { problem: `latest duyurular-fetch run is red: ${label(judged[0])}`, red, code: 'duyurular_fetch_red' }
   const streak = judged.findIndex((r, i) => i > 0 && isRed(r) && isRed(judged[i - 1]))
-  if (streak > 0) return { problem: `2+ duyurular-fetch runs red in a row: ${label(judged[streak])}, ${label(judged[streak - 1])}`, red, code: 'duyurular_fetch_red_streak', newer: judged[streak - 1] }
+  if (streak > 0) return { problem: `2+ duyurular-fetch runs red in a row: ${label(judged[streak])}, ${label(judged[streak - 1])}`, red, code: 'duyurular_fetch_red_streak', newer: judged[streak - 1], older: judged[streak] }
   if (red.length) return { warning: `${red.length} isolated red duyurular-fetch run(s) in ${RED_RUN_WINDOW_H} h, latest green: ${red.map(label).join(', ')}`, red }
   return { red }
 }
@@ -129,7 +129,8 @@ export function healthItems({ lastOk, failingRows = [], active = 60, newest, ban
     const rv = runVerdict(runs.seq)
     if (rv.problem) {
       const it = { code: rv.code, kind: 'ada' }
-      if (rv.code === 'duyurular_fetch_red_streak' && rv.newer?.created_at) { it.old_from = dateOf(rv.newer.created_at); it.clears_on = dateOf(addMs(rv.newer.created_at, RED_RUN_WINDOW_H * H)) }
+      // the streak stops existing when the OLDER red run leaves the window
+      if (rv.code === 'duyurular_fetch_red_streak' && rv.newer?.created_at && rv.older?.created_at) { it.old_from = dateOf(rv.newer.created_at); it.clears_on = dateOf(addMs(rv.older.created_at, RED_RUN_WINDOW_H * H)) }
       items.push(it)
     }
   }
@@ -233,7 +234,7 @@ if (process.argv.includes('--self')) {
   t('n is a source count, capped for the schema', md({ failingRows: rowsOf(7) }, { changed: false }).n, 7)
   t('cert since = oldest last_ok_at of the group', it1({ certRows: certGroupRows(rowsOf(3, '[UNABLE_TO_VERIFY_LEAF_SIGNATURE] x').map(r => ({ ...r, url: `https://${r.key}.gov.ct.tr/` }))) }).find(i => i.code === 'duyurular_cert').since, '2026-11-01')
   const streak = it1({ runs: { seq: [{ id: 4, conclusion: 'success', created_at: '2026-11-29T10:00:00Z' }, { id: 3, conclusion: 'failure', created_at: '2026-11-29T05:00:00Z' }, { id: 2, conclusion: 'failure', created_at: '2026-11-28T23:00:00Z' }] } }).find(i => i.code.startsWith('duyurular_fetch_red'))
-  t('2 red runs, latest green → streak, old', JSON.stringify(streak), JSON.stringify({ code: 'duyurular_fetch_red_streak', kind: 'ada', old_from: '2026-11-29', clears_on: '2026-11-30' }))
+  t('2 red runs, latest green → streak, old', JSON.stringify(streak), JSON.stringify({ code: 'duyurular_fetch_red_streak', kind: 'ada', old_from: '2026-11-29', clears_on: '2026-11-29' }))
   t('no-new + fetch ok is its own code', it1({ newest: '2026-11-20T08:00:00Z' }).some(i => i.code === 'duyurular_no_new_fetch_ok' && i.at === '2026-11-20'), true)
   t('runs 502 is outside, 403 is ada', `${it1({ runs: { error: 'HTTP 502' } }).find(i => i.code === 'duyurular_runs_unreadable').kind}/${it1({ runs: { error: 'HTTP 403' } }).find(i => i.code === 'duyurular_runs_unreadable').kind}`, 'outside/ada')
   const mock = (...answers) => { let i = 0; return async () => { const a = answers[Math.min(i++, answers.length - 1)]; if (a instanceof Error) throw a; return { ok: a !== 'err', json: async () => a === 'err' ? {} : a } } }

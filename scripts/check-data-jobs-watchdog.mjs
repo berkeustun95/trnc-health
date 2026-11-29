@@ -17,9 +17,13 @@
 //     prodWriteGuard() still comes first, because check-prod-write-guard.mjs treats any service-key RPC as a writer.
 
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
+import { writeVerdict } from './lib/health-verdict.mjs'
 import { reasonHttp, reasonNetwork, cleanUrl } from './record-data-job-run.mjs'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 export const RPC_PATH = '/rest/v1/rpc/data_jobs_watchdog_age'
 export const MAX_AGE_S = 3 * 3600
@@ -54,7 +58,8 @@ async function main() {
   }
   prodWriteGuard({ wouldWrite: false, dryHint: 'node scripts/check-data-jobs-watchdog.mjs --selftest' })
   if (selftestOnly) process.exit(runSelftest())
-  const done = (o) => { console.log(o.line); process.exit(o.red ? 1 : 0) }
+  // red = the one named state; a warning is not red and names nothing (empty items)
+  const done = (o) => { console.log(o.line); writeVerdict('watchdog', o.red ? [{ code: 'watchdog_late', kind: 'ada' }] : []); process.exit(o.red ? 1 : 0) }
   const warn = (why) => done({ red: false, line: `::warning::data-jobs-watchdog: age not read (${why})` })
   if (process.argv.length !== 2) warn('refused: bad_args')
   try {
@@ -129,6 +134,19 @@ export function runSelftest() {
   runner('network error -> warning, green', stubThrow, KEYENV, [0, ['::warning::data-jobs-watchdog: age not read (network TimeoutError)'], ''])
   runner('no key -> warning, no network', trip, { EXPO_PUBLIC_SUPABASE_URL: KEYENV.EXPO_PUBLIC_SUPABASE_URL }, [0, ['::warning::data-jobs-watchdog: age not read (service key missing)'], ''])
   runner('a dispatch reads nothing', trip, { ...KEYENV, GITHUB_EVENT_NAME: 'workflow_dispatch' }, [0, ['data-jobs-watchdog: not a scheduled run, not checked'], ''])
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'wd-'))
+    const withDir = (label, stub, want) => {
+      const r = spawnSync(process.execPath, ['--import', stub, self], { env: { PATH: process.env.PATH, ...CI, ...KEYENV, HEALTH_VERDICT_DIR: dir }, encoding: 'utf8' })
+      const file = join(dir, 'watchdog.json')
+      t(`verdict: ${label}`, [r.status, existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).items.map(i => i.code) : null], want)
+      rmSync(file, { force: true })
+    }
+    withDir('red writes watchdog_late', stubFor(20000, 200), [1, ['watchdog_late']])
+    withDir('null writes watchdog_late', stubFor(null, 200), [1, ['watchdog_late']])
+    withDir('green writes no item', stubFor(600, 200), [0, []])
+    withDir('a warning writes no item', stubFor('x', 500), [0, []])
+  }
   {
     const r = spawnSync(process.execPath, [self], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
     t('local run (not Actions) is refused, exit 1', [r.status, r.stdout], [1, ''])

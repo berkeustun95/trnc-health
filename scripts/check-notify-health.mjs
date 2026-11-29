@@ -49,6 +49,7 @@ import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { readAllResult } from './lib/read-all-rows.mjs'
 import { t, LANG_CODES } from '../constants/i18n.js'
+import { writeVerdict, validateItem, isOldEvent, oldStamp, notifyClearsOn } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -77,6 +78,20 @@ function matches(eventTs, notifTsList) {
   return notifTsList.some(n => n >= e - WINDOW_BEFORE_MS && n <= e + WINDOW_AFTER_MS)
 }
 
+// Named item for the daily-health issue. failedRows: rows below PASS_PCT, each with evs [{ at, ok }].
+// No counts in the item. When every missed event is over 24 h old nothing new is going wrong: it carries
+// old_from (newest missed event) and clears_on (the day the rolling ratio of every failed flow is back
+// at PASS_PCT if nothing new happens; 'by_hand' when that never comes inside the window).
+function notifyItems(failedRows, now, days) {
+  if (!failedRows.length) return []
+  const missed = failedRows.flatMap(r => r.evs.filter(e => !e.ok).map(e => e.at))
+  if (!missed.length || !isOldEvent(missed, now)) return [{ code: 'notify_below', kind: 'ada' }]
+  const newest = missed.map(a => Date.parse(a)).sort((a, b) => b - a)[0]
+  const clears = failedRows.map(r => notifyClearsOn(r.evs, { now, threshold: PASS_PCT / 100, windowDays: days }))
+  const { old_from } = oldStamp(new Date(newest).toISOString(), null)
+  return [{ code: 'notify_below', kind: 'ada', old_from, clears_on: clears.includes(null) ? 'by_hand' : clears.sort().at(-1) }]
+}
+
 // ─── --self: prove the matcher can actually say NO ──────────────────────────
 //
 // The failure mode for a check like this is a matcher so loose that everything passes —
@@ -97,6 +112,21 @@ if (process.argv.includes('--self')) {
     const ok = got === want
     if (!ok) bad++
     console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  ${label} → ${got} (want ${want})`)
+  }
+  const now = Date.parse('2026-11-23T12:00:00Z')
+  const evs = (okN, missedAts) => [...Array.from({ length: okN }, (_, i) => ({ at: new Date(now - (i + 1) * 36e5 * 30).toISOString(), ok: true })), ...missedAts.map(at => ({ at, ok: false }))]
+  const itemCases = [
+    ['recent miss -> plain, no old fields', [{ evs: evs(18, [new Date(now - 36e5).toISOString()]) }], 'notify_below'],
+    ['misses 20 days old -> old, clears when they age out', [{ evs: evs(18, ['2026-11-01T10:00:00Z', '2026-11-02T10:00:00Z']) }], 'notify_below old 2026-11-02 clears 2026-12-02'],
+    ['one old, one recent flow -> plain', [{ evs: evs(18, ['2026-11-01T10:00:00Z']) }, { evs: evs(18, [new Date(now - 36e5).toISOString()]) }], 'notify_below'],
+    ['no failed flow -> none', [], ''],
+  ]
+  for (const [label, rows, want] of itemCases) {
+    const items = notifyItems(rows, now, 30)
+    const got = items.map(i => i.code + (i.old_from ? ` old ${i.old_from} clears ${i.clears_on}` : '')).join()
+    const ok = got === want && !items.flatMap(validateItem).length && !JSON.stringify(items).match(/\d{3,}\/|"n"/)
+    if (!ok) bad++
+    console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  items: ${label} → ${got || 'none'} (want ${want || 'none'})`)
   }
   console.log(bad ? c.r(`\n${bad} self-test failure(s)\n`) : c.g('\nmatcher accepts and REJECTS correctly\n'))
   process.exit(bad ? 1 : 0)
@@ -247,10 +277,13 @@ async function run() {
     const unverifiable = owned.length - events.length
     const expected = titlesFor(titleKey)
     let hit = 0, titleHit = 0
+    const evs = []
     for (const e of events) {
       const owner = ownerOf.get(e.facility_id)
       const ts = byUser.get(owner) ?? []
-      if (matches(e.created_at, ts)) {
+      const m = matches(e.created_at, ts)
+      evs.push({ at: e.created_at, ok: m })
+      if (m) {
         hit++
         const evMs = new Date(e.created_at).getTime()
         const inWindow = (titlesByUser.get(owner) ?? [])
@@ -259,7 +292,7 @@ async function run() {
       }
     }
     rows.push({ label, total: events.length, hit, titleHit,
-                skipped: all.length - owned.length, unverifiable })
+                skipped: all.length - owned.length, unverifiable, evs })
   }
 
   // ── admin flow: content reports ──
@@ -267,11 +300,14 @@ async function run() {
     const events = await fetchAll('content_reports',
       sb.from('content_reports').select('created_at', { count: 'exact' }).gte('created_at', since))
     let hit = 0
+    const evs = []
     for (const e of events) {
       // Any admin notified counts — the flow fans out to all of them.
-      if ([...adminIds].some(id => matches(e.created_at, byUser.get(id) ?? []))) hit++
+      const m = [...adminIds].some(id => matches(e.created_at, byUser.get(id) ?? []))
+      evs.push({ at: e.created_at, ok: m })
+      if (m) hit++
     }
-    rows.push({ label: 'content report → admins', total: events.length, hit, titleHit: null, skipped: 0 })
+    rows.push({ label: 'content report → admins', total: events.length, hit, titleHit: null, skipped: 0, evs })
   }
 
   // ── admin flow: facility submissions ──
@@ -279,14 +315,18 @@ async function run() {
     const events = await fetchAll('claim_requests',
       sb.from('claim_requests').select('created_at', { count: 'exact' }).gte('created_at', since))
     let hit = 0
+    const evs = []
     for (const e of events) {
-      if ([...adminIds].some(id => matches(e.created_at, byUser.get(id) ?? []))) hit++
+      const m = [...adminIds].some(id => matches(e.created_at, byUser.get(id) ?? []))
+      evs.push({ at: e.created_at, ok: m })
+      if (m) hit++
     }
-    rows.push({ label: 'facility submission → admins', total: events.length, hit, titleHit: null, skipped: 0 })
+    rows.push({ label: 'facility submission → admins', total: events.length, hit, titleHit: null, skipped: 0, evs })
   }
 
   // ── report ──
   let failed = 0, measured = 0
+  const failedRows = []
   for (const r of rows) {
     if (r.total === 0) {
       // NOT a pass and NOT a failure. Zero events means the check had nothing to measure,
@@ -300,7 +340,7 @@ async function run() {
     measured++
     const pct = Math.round((r.hit / r.total) * 100)
     const ok = pct >= PASS_PCT
-    if (!ok) failed++
+    if (!ok) { failed++; failedRows.push(r) }
     console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  ${r.label.padEnd(30)} ${String(pct).padStart(3)}%  (${r.hit}/${r.total} notified)`)
     if (r.titleHit !== null && r.hit > 0 && r.titleHit < r.hit) {
       // PRINTS, does not fail. A title we do not recognise still proves a notification
@@ -340,6 +380,7 @@ async function run() {
     }
   }
 
+  writeVerdict('notify', notifyItems(failedRows, Date.now(), DAYS))
   if (measured === 0) {
     console.log(c.y('\n  Nothing measured. Widen with --days, or wait for traffic.\n'))
     process.exit(0)
