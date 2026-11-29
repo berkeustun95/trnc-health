@@ -16,6 +16,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serviceRoleKey } from './lib/prod-write-guard.mjs'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const MIN_VISIBLE = 50
@@ -28,6 +29,15 @@ export function staleness({ visible, expected, newestPublished }, now = Date.now
     problems.push(`newest visible item published ${newestPublished ?? 'never'} (limit ${MAX_NEWEST_DAYS} days)`)
   if (visible !== expected) problems.push(`anon sees ${visible}, service role counts ${expected} published + unexpired`)
   return problems
+}
+
+// Same three questions as staleness(), as named items for the daily-health issue (additive).
+export function stalenessItems({ visible, expected, newestPublished }, now = Date.now()) {
+  const items = []
+  if (visible < MIN_VISIBLE) items.push({ code: 'duy_visible_low', kind: 'ada' })
+  if (!newestPublished || (now - Date.parse(newestPublished)) / 864e5 > MAX_NEWEST_DAYS) items.push({ code: 'duy_newest_old', kind: 'ada' })
+  if (visible !== expected) items.push({ code: 'duy_anon_mismatch', kind: 'ada' })
+  return items
 }
 
 if (process.argv.includes('--self')) {
@@ -43,6 +53,13 @@ if (process.argv.includes('--self')) {
   t('newest 7d1h old            ', staleness({ ...ok, newestPublished: '2026-10-04T11:00:00Z' }, now).length, 1)
   t('RLS / publish disagree     ', staleness({ ...ok, expected: 228 }, now).length, 1)
   t('empty                      ', staleness({ visible: 0, expected: 0, newestPublished: null }, now).length, 2)
+  const cases = [['go-live', ok, 0], ['floor', { ...ok, visible: 49, expected: 49 }, 1], ['newest old', { ...ok, newestPublished: '2026-10-04T11:00:00Z' }, 1],
+    ['mismatch', { ...ok, expected: 228 }, 1], ['empty', { visible: 0, expected: 0, newestPublished: null }, 2]]
+  for (const [label, input, n] of cases) {
+    const items = stalenessItems(input, now)
+    t(`items: ${label} → ${items.map(i => i.code).join(',') || 'none'}`, `${items.length}/${items.flatMap(validateItem).length}/${staleness(input, now).length === items.length}`, `${n}/0/true`)
+  }
+  t('items: --self writes no verdict file', writeVerdict('duyurular_staleness', [], { env: {} }).written, false)
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean\n')
   process.exit(bad ? 1 : 0)
 }
@@ -72,4 +89,5 @@ console.log(`  visible to users (anon)      : ${input.visible} (floor ${MIN_VISI
 console.log(`  published + unexpired (svc)  : ${input.expected}`)
 console.log(`  newest visible published_at : ${input.newestPublished ?? 'none'} (limit ${MAX_NEWEST_DAYS} days)`)
 console.log(`  verdict                      : ${problems.length ? 'STALE\n    - ' + problems.join('\n    - ') : 'ok'}\n`)
+writeVerdict('duyurular_staleness', stalenessItems(input))
 process.exit(problems.length ? 1 : 0)

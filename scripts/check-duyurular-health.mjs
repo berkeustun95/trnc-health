@@ -29,6 +29,8 @@ import { fileURLToPath } from 'node:url'
 import { serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { closingSoonRange } from '../constants/duyurular.js'
 import { CERT_CLASS } from './duyurular/lib/runhealth.mjs'
+import { writeVerdict, today, dateOf, addMs, isOutsideError, validateItem } from './lib/health-verdict.mjs'
+import { manyDownItem, fetcherChangedSince, thresholdAnchor } from './duyurular/lib/healthverdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const MAX_FETCH_GAP_H = 2
@@ -59,18 +61,21 @@ const commonSuffix = hosts => {
   for (let i = 0; parts.every(p => p[i] !== undefined && p[i] === parts[0][i]); i++) out.push(parts[0][i])
   return out.length >= 2 ? out.reverse().join('.') : hosts.slice().sort().join(', ')
 }
-export function certGroups(failingRows) {
+export function certGroupRows(failingRows) {
   const by = new Map()
   for (const r of failingRows) {
     const cls = (/^\[([A-Z0-9_]+)\]/.exec(r.last_error || '') || [])[1]
     if (!cls || !CERT_CLASS.test(cls)) continue
     let host = ''
     try { host = new URL(r.url).host } catch { continue }
-    if (!by.has(cls)) by.set(cls, [])
-    by.get(cls).push(host)
+    if (!by.has(cls)) by.set(cls, { hosts: [], rows: [] })
+    by.get(cls).hosts.push(host)
+    by.get(cls).rows.push(r)
   }
-  return [...by].filter(([, hosts]) => hosts.length >= CERT_GROUP_MIN)
-    .map(([cls, hosts]) => `certificate change on ${commonSuffix([...new Set(hosts)])}: ${hosts.length} sources fail with ${cls} (fix the chain in scripts/duyurular/lib/ca.mjs; never disable verification)`)
+  return [...by].filter(([, g]) => g.hosts.length >= CERT_GROUP_MIN).map(([cls, g]) => ({ cls, hosts: g.hosts, rows: g.rows }))
+}
+export function certGroups(failingRows) {
+  return certGroupRows(failingRows).map(({ cls, hosts }) => `certificate change on ${commonSuffix([...new Set(hosts)])}: ${hosts.length} sources fail with ${cls} (fix the chain in scripts/duyurular/lib/ca.mjs; never disable verification)`)
 }
 const H = 36e5, D = 864e5
 
@@ -85,9 +90,9 @@ export function runVerdict(seq = []) {
   const isRed = r => RED_CONCLUSIONS.includes(r.conclusion)
   const label = r => `${r.id} (${r.conclusion})`
   const red = judged.filter(isRed)
-  if (judged[0] && isRed(judged[0])) return { problem: `latest duyurular-fetch run is red: ${label(judged[0])}`, red }
+  if (judged[0] && isRed(judged[0])) return { problem: `latest duyurular-fetch run is red: ${label(judged[0])}`, red, code: 'duyurular_fetch_red' }
   const streak = judged.findIndex((r, i) => i > 0 && isRed(r) && isRed(judged[i - 1]))
-  if (streak > 0) return { problem: `2+ duyurular-fetch runs red in a row: ${label(judged[streak])}, ${label(judged[streak - 1])}`, red }
+  if (streak > 0) return { problem: `2+ duyurular-fetch runs red in a row: ${label(judged[streak])}, ${label(judged[streak - 1])}`, red, code: 'duyurular_fetch_red_streak', newer: judged[streak - 1] }
   if (red.length) return { warning: `${red.length} isolated red duyurular-fetch run(s) in ${RED_RUN_WINDOW_H} h, latest green: ${red.map(label).join(', ')}`, red }
   return { red }
 }
@@ -102,6 +107,33 @@ export function verdict({ lastOk, failing, active = 60, newest, banner, runs = {
   if (runs.error) problems.push(`duyurular-fetch runs unreadable: ${runs.error}`)
   else if (runs.seq) { const p = runVerdict(runs.seq).problem; if (p) problems.push(p) }
   return problems
+}
+
+// The same red states as verdict(), as named items for the daily-health issue (scripts/lib/health-verdict.mjs).
+// Additive: verdict() still decides red/green. `failingRows` = the rows behind `failing`, `certRows` =
+// certGroupRows(...), `changed` = fetcherChangedSince() (only asked when the outside rule could hold).
+export function healthItems({ lastOk, failingRows = [], active = 60, newest, banner, runs = { red: [] }, certRows = [], changed = null }, now = Date.now()) {
+  const items = [], todayStr = today(now)
+  const fetchOk = !!lastOk && now - Date.parse(lastOk) <= MAX_FETCH_GAP_H * H
+  if (certRows.length) {
+    const ok = certRows.flatMap(g => g.rows).map(r => r.last_ok_at).filter(Boolean).sort()
+    items.push({ code: 'duyurular_cert', kind: 'outside', since: ok.length ? dateOf(ok[0]) : todayStr })
+  }
+  if (!fetchOk) items.push({ code: 'duyurular_fetch_gap', kind: 'ada' })
+  const md = manyDownItem({ failingRows, active, fetchOk, changed, thr: { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }, todayStr })
+  if (md) items.push(md)
+  if (!newest || now - Date.parse(newest) > MAX_NO_NEW_DAYS * D) items.push({ code: fetchOk ? 'duyurular_no_new_fetch_ok' : 'duyurular_no_new', kind: 'ada', ...(newest ? { at: dateOf(newest) } : {}) })
+  if (banner.error) items.push({ code: 'duyurular_banner', kind: 'ada' })
+  if (runs.error) items.push(isOutsideError(runs.error) ? { code: 'duyurular_runs_unreadable', kind: 'outside', since: todayStr } : { code: 'duyurular_runs_unreadable', kind: 'ada' })
+  else if (runs.seq) {
+    const rv = runVerdict(runs.seq)
+    if (rv.problem) {
+      const it = { code: rv.code, kind: 'ada' }
+      if (rv.code === 'duyurular_fetch_red_streak' && rv.newer?.created_at) { it.old_from = dateOf(rv.newer.created_at); it.clears_on = dateOf(addMs(rv.newer.created_at, RED_RUN_WINDOW_H * H)) }
+      items.push(it)
+    }
+  }
+  return items
 }
 
 // Info, never a problem: the fetcher completed a chain via AIA (lib/aia.mjs) and says so with a
@@ -155,6 +187,63 @@ if (process.argv.includes('--self')) {
   const notes = [{ annotation_level: 'notice', title: AIA_TITLE, message: 'khk.gov.ct.tr → YR2' }, { annotation_level: 'warning', title: AIA_TITLE, message: 'x' }, { annotation_level: 'notice', title: 'other', message: 'y' }]
   t('AIA notice → one info line      ', aiaInfo(notes).join('|'), 'khk.gov.ct.tr → YR2')
   t('AIA info is not a problem       ', verdict(ok, now).length, 0)
+
+  // Named alerts: every red path yields >= 1 valid item, every green/warning path none, and the many-down rule.
+  console.log('\n── named-alert items ──')
+  const rowsOf = (n, lastError = '[not a feed] x', first = 1) => Array.from({ length: n }, (_, i) => ({ key: `s${i}`, url: `https://s${i}.example/`, last_ok_at: `2026-11-${String(first + i).padStart(2, '0')}T00:00:00Z`, last_error: lastError, consecutive_failures: 3 }))
+  const full = (o = {}) => { const failingRows = o.failingRows || []; const certRows = o.certRows || []
+    return { ...ok, ...o, failing: failingRows.map(r => `${r.key}(3)`), failingRows, certs: certRows.map(g => `cert ${g.cls}`), certRows } }
+  const now2 = Date.parse('2026-11-29T12:00:00Z')
+  const okNow = { lastOk: '2026-11-29T11:40:00Z', newest: '2026-11-28T08:00:00Z' }
+  const agree = (label, o) => {
+    const i = full({ ...okNow, ...o }); const items = healthItems({ ...i, changed: o.changed ?? false }, now2)
+    const bad1 = items.flatMap(validateItem)
+    t(`${label} → ${items.map(x => x.code).join(',') || 'no items'}`, `${verdict(i, now2).length > 0}/${items.length > 0}/${bad1.length}`, `${verdict(i, now2).length > 0}/${verdict(i, now2).length > 0}/0`)
+    return items
+  }
+  agree('healthy                    ', {})
+  agree('one source down (warning)  ', { failingRows: rowsOf(1) })
+  agree('4 of 58 down (warning)     ', { failingRows: rowsOf(4), active: 58 })
+  agree('fetch gap                  ', { lastOk: '2026-11-29T09:00:00Z' })
+  agree('never fetched              ', { lastOk: null })
+  agree('no new item (fetch ok)     ', { newest: '2026-11-20T08:00:00Z' })
+  agree('no item ever               ', { newest: null })
+  agree('banner unreadable          ', { banner: { error: '42501' } })
+  agree('runs unreadable 403        ', { runs: { error: 'HTTP 403' } })
+  agree('runs unreadable 502        ', { runs: { error: 'HTTP 502' } })
+  agree('latest run red             ', { runs: { seq: [x(2), g(1)] } })
+  agree('isolated red → no item     ', { runs: { seq: blip } })
+  agree('cert group                 ', { certRows: certGroupRows(gov) })
+  agree('everything broken          ', { lastOk: null, newest: null, banner: { error: 'x' }, runs: { seq: [x(1)] }, failingRows: rowsOf(5) })
+  const it1 = (o, extra = {}) => healthItems({ ...full({ ...okNow, ...o }), ...extra }, now2)
+  const md = (o, extra) => it1(o, extra).find(i => i.code === 'duyurular_many_down')
+  const seven = rowsOf(7, '[not a feed] x'); seven[0].last_ok_at = null
+  t('7 down, not a feed, fetch ok, no fetcher commit → outside', JSON.stringify(md({ failingRows: seven, active: 60 }, { changed: false })), JSON.stringify({ code: 'duyurular_many_down', kind: 'outside', n: 7, since: '2026-11-05' }))
+  t('…since is the threshold moment, not the oldest source', md({ failingRows: seven, active: 60 }, { changed: false }).since === dateOf(seven[0].last_ok_at ?? '2026-10-01T00:00:00Z'), false)
+  t('share rule: 2 of 10 → threshold anchor is the 2nd', thresholdAnchor(rowsOf(2), 10, { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }), '2026-11-02T00:00:00Z')
+  t('(a) broken: no fetch in 2 h → ada', md({ failingRows: seven, lastOk: '2026-11-29T08:00:00Z' }, { changed: false }).kind, 'ada')
+  t('(b) broken: one insert error → ada', md({ failingRows: [...rowsOf(6), { ...rowsOf(1)[0], last_error: 'insert: 23505 dup' }] }, { changed: false }).kind, 'ada')
+  t('(b) broken: class "other" → ada', md({ failingRows: [...rowsOf(6), { ...rowsOf(1)[0], last_error: '[other] x' }] }, { changed: false }).kind, 'ada')
+  t('(b) broken: no class prefix → ada', md({ failingRows: [...rowsOf(6), { ...rowsOf(1)[0], last_error: 'fetch failed' }] }, { changed: false }).kind, 'ada')
+  t('(c) broken: fetcher changed → ada', md({ failingRows: seven }, { changed: true }).kind, 'ada')
+  t('(c) unknown (API error / no token) → ada', md({ failingRows: seven }, { changed: null }).kind, 'ada')
+  t('HTTP 404 / timeout / ENOTFOUND are site-side', md({ failingRows: ['[HTTP 404] x', '[timeout] x', '[ENOTFOUND] x', '[ECONNRESET] x', '[parsed 0 items] x'].map((e, i) => ({ ...rowsOf(1)[0], key: 'k' + i, last_error: e })) }, { changed: false }).kind, 'outside')
+  t('cert error class is NOT site-side → ada', md({ failingRows: rowsOf(5, '[UNABLE_TO_VERIFY_LEAF_SIGNATURE] x') }, { changed: false }).kind, 'ada')
+  t('never-ok anchor → ada (unclear)', md({ failingRows: rowsOf(5).map(r => ({ ...r, last_ok_at: null })) }, { changed: false }).kind, 'ada')
+  t('n is a source count, capped for the schema', md({ failingRows: rowsOf(7) }, { changed: false }).n, 7)
+  t('cert since = oldest last_ok_at of the group', it1({ certRows: certGroupRows(rowsOf(3, '[UNABLE_TO_VERIFY_LEAF_SIGNATURE] x').map(r => ({ ...r, url: `https://${r.key}.gov.ct.tr/` }))) }).find(i => i.code === 'duyurular_cert').since, '2026-11-01')
+  const streak = it1({ runs: { seq: [{ id: 4, conclusion: 'success', created_at: '2026-11-29T10:00:00Z' }, { id: 3, conclusion: 'failure', created_at: '2026-11-29T05:00:00Z' }, { id: 2, conclusion: 'failure', created_at: '2026-11-28T23:00:00Z' }] } }).find(i => i.code.startsWith('duyurular_fetch_red'))
+  t('2 red runs, latest green → streak, old', JSON.stringify(streak), JSON.stringify({ code: 'duyurular_fetch_red_streak', kind: 'ada', old_from: '2026-11-29', clears_on: '2026-11-30' }))
+  t('no-new + fetch ok is its own code', it1({ newest: '2026-11-20T08:00:00Z' }).some(i => i.code === 'duyurular_no_new_fetch_ok' && i.at === '2026-11-20'), true)
+  t('runs 502 is outside, 403 is ada', `${it1({ runs: { error: 'HTTP 502' } }).find(i => i.code === 'duyurular_runs_unreadable').kind}/${it1({ runs: { error: 'HTTP 403' } }).find(i => i.code === 'duyurular_runs_unreadable').kind}`, 'outside/ada')
+  const mock = (...answers) => { let i = 0; return async () => { const a = answers[Math.min(i++, answers.length - 1)]; if (a instanceof Error) throw a; return { ok: a !== 'err', json: async () => a === 'err' ? {} : a } } }
+  const cfg = f => ({ token: 't', repo: 'o/r', fetchImpl: f })
+  t('commits API: none on all 3 paths → false', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock([]))), false)
+  t('commits API: a commit on one path → true', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock([], [{ sha: 'a' }]))), true)
+  t('commits API: HTTP error → null', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock('err'))), null)
+  t('commits API: network error → null', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock(new Error('x')))), null)
+  t('commits API: no token → null', await fetcherChangedSince('2026-11-05T00:00:00Z', { repo: 'o/r', fetchImpl: mock([]) }), null)
+  t('verdict file is not written by --self', writeVerdict('duyurular_health', [], { env: {} }).written, false)
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean\n')
   process.exit(bad ? 1 : 0)
 }
@@ -218,7 +307,9 @@ const failing = srcs.filter(s => s.consecutive_failures >= FAILING_RUNS).map(s =
 const newest = top?.[0]?.created_at ?? null
 const banner = e3 || bannerCount == null ? { error: e3 ? `${e3.code} ${e3.message}` : 'no count returned' } : { count: bannerCount }
 const certs = certGroups(srcs.filter(s => s.consecutive_failures >= FAILING_RUNS))
+const certRows = certGroupRows(srcs.filter(s => s.consecutive_failures >= FAILING_RUNS))
 const problems = verdict({ lastOk, failing, active: srcs.length, newest, banner, runs, certs })
+const failingRows = srcs.filter(s => s.consecutive_failures >= FAILING_RUNS)
 const down = sourcesDown(failing, srcs.length)
 // --down-out <file>: one "key(failures)" per line for daily-health's "sources down" issue, written
 // whenever any source is failing (warning OR red), so the issue never closes while they are down.
@@ -248,4 +339,14 @@ if (aia?.error) console.log(`  ℹ AIA notes unreadable (${aia.error}); info onl
 if (aia?.lines && !aia.lines.length) console.log(`  AIA notes (run ${aia.runId}): none`)
 for (const l of aia?.lines || []) console.log(`  ℹ chain completed via AIA: ${l} (run ${aia.runId}); embed that intermediate in scripts/duyurular/lib/ca.mjs for the fast path`)
 console.log(`  verdict             : ${problems.length ? 'FAIL\n    - ' + problems.join('\n    - ') : 'ok'}\n`)
+if (process.env.HEALTH_VERDICT_DIR) {
+  try {
+    const thr = { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }
+    const inp = { lastOk, failingRows, active: srcs.length, newest, banner, runs, certRows }
+    let changed = false
+    if (manyDownItem({ failingRows, active: srcs.length, fetchOk: !!lastOk && Date.now() - Date.parse(lastOk) <= MAX_FETCH_GAP_H * H, changed, thr })?.kind === 'outside')
+      changed = await fetcherChangedSince(thresholdAnchor(failingRows, srcs.length, thr), { token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY })
+    writeVerdict('duyurular_health', healthItems({ ...inp, changed }))
+  } catch { console.log('::warning title=health verdict::duyurular_health verdict not written') }
+}
 process.exit(problems.length ? 1 : 0)
