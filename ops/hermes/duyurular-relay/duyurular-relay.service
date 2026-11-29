@@ -1,0 +1,43 @@
+[Unit]
+Description=Duyurular CONNECT tunnel for the GitHub Duyurular fetch job (TLS 1.3, port 8444)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=duyurular-relay
+Group=duyurular-relay
+# setup.sh replaces @NODE@ with the absolute node path it verified
+ExecStart=@NODE@ /usr/local/lib/duyurular-relay/relay.mjs
+LoadCredential=tls.key:/etc/duyurular-relay/tls.key
+LoadCredential=tls.crt:/etc/duyurular-relay/tls.crt
+LoadCredential=key.sha256:/etc/duyurular-relay/key.sha256
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
