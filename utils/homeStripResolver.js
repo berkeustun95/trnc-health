@@ -480,7 +480,7 @@ async function resolveRedesignBanner({ lang, promosEligible, now, dismissedIds }
 // `partners` are loadEateryPartners rows, `gates` = EATERY_GATES, `rotation` the stored integer.
 export async function resolveStripSlides({ lang, promosEligible = false, now = new Date(), dismissedIds = null, partners = [], gates = {}, rotation = 0 }) {
   const lead = await resolveRedesignBanner({ lang, promosEligible, now, dismissedIds })
-  return assembleStripSlides({ lead, partners, promosEligible, gates, rotation, lang })
+  return assembleStripSlides({ lead, partners, promosEligible, gates, rotation, lang, now })
 }
 
 // Called by the card once it has actually rendered something, so "what was shown last" is

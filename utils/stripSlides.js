@@ -6,7 +6,7 @@
 //             Sponsorlu label and the 18+ gate in utils/homeStripResolver.js — unchanged.
 // "Never twice running" (STRIP_LAST_KIND_KEY) is a rule of the lead only; partner slides ignore it.
 import { t } from '../constants/i18n.js'
-import { eateryPartnerVisible } from '../constants/eatery.js'
+import { eateryPartnerVisible, eateryOpenState } from '../constants/eatery.js'
 
 const byBase = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name))
 
@@ -28,6 +28,8 @@ export const partnerSlide = (row, lang) => ({
   logoPath: row.logo_path ?? null,
   heroPath: heroPathOf(row.eatery_menu_items),
   placeholder: !!row.placeholder,
+  openingHours: row.opening_hours ?? null,
+  closedOn: row.closed_on ?? null,
   ...(row.is_active === false ? { unpublished: true } : null),
   action: { type: 'eatery', slug: row.slug },
 })
@@ -44,7 +46,7 @@ export const nextStripRotation = (rotation, n) => (n > 0 ? (startIndex(rotation,
 
 // lead: the ladder's item (never null in practice: the ladder ends in the generic card). If it ever were,
 // the partners alone are returned rather than throwing in the render path.
-export function assembleStripSlides({ lead, partners, promosEligible, gates, rotation = 0, lang }) {
+export function assembleStripSlides({ lead, partners, promosEligible, gates, rotation = 0, lang, now = new Date() }) {
   const slides = lead ? [lead] : []
   const seen = new Set()
   // Fail closed: only an explicit adult_only === false is editorial; anything else needs a promo-eligible user.
@@ -53,6 +55,10 @@ export function assembleStripSlides({ lead, partners, promosEligible, gates, rot
     .filter(r => r && typeof r.slug === 'string' && r.slug && r.name && allowed(r) && eateryPartnerVisible(r, gates) && !seen.has(r.slug) && seen.add(r.slug))
     .sort(byBase)
   const k = startIndex(rotation, rows.length)
-  for (const r of [...rows.slice(k), ...rows.slice(0, k)]) slides.push(partnerSlide(r, lang))
+  // A partner that is closed right now goes last: a stable partition AFTER the rotation, so the open ones (and the ones with no
+  // hours, no claim) keep their rotated order and every partner still leads in turn. nextStripRotation is unchanged.
+  const rotated = [...rows.slice(k), ...rows.slice(0, k)]
+  const closedNow = r => { const st = eateryOpenState(r, now)?.state; return st === 'opens' || st === 'closed' }
+  for (const r of [...rotated.filter(r => !closedNow(r)), ...rotated.filter(closedNow)]) slides.push(partnerSlide(r, lang))
   return slides
 }

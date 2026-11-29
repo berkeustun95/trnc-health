@@ -8,7 +8,7 @@ import { colors, type, space, elevation, motion } from '../constants/theme'
 import { Card, IconButton, RemoteImage } from './ui'
 import { SCRIM_FADE } from './ui/ModuleScreen'
 import SplashStatusBar from './SplashStatusBar'
-import { EateryLogo, PlaceholderTag } from './EateryBits'
+import { EateryLogo, PlaceholderTag, OpenChip } from './EateryBits'
 
 // Darker than ModuleScreen's HEADER_SCRIM (0.5): there is no module tint under it, so white over a white
 // photo pixel was 3.95; 0.55 is 4.74.
@@ -72,7 +72,7 @@ export function BannerBar({ lang, onBack, solid, reduce }) {
   )
 }
 
-export function BannerHead({ partner, lang }) {
+export function BannerHead({ partner, lang, open = null }) {
   const regionKey = REGION_LABEL_KEY[partner.region]
   const category = t(EATERY_CATEGORY_KEY[partner.category] || 'eateryCatRestaurant', lang)
   const sub = regionKey ? `${category} · ${t(regionKey, lang)}` : category
@@ -83,6 +83,7 @@ export function BannerHead({ partner, lang }) {
         <View style={s.headText}>
           <Text style={s.name} numberOfLines={2}>{partner.name}</Text>
           <Text style={s.sub}>{sub}</Text>
+          <OpenChip open={open} style={s.openChip} />
         </View>
       </View>
       {!!partner.placeholder && <PlaceholderTag lang={lang} style={s.tag} />}
@@ -104,6 +105,7 @@ const s = StyleSheet.create({
   titleBox:   { flex: 1, height: BANNER_BAR_ROW },
   titleLayer: { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
   title:      { ...type.sectionHeading },
+  openChip:   { marginTop: space[8] },
   head:       { flexDirection: 'row', alignItems: 'center', gap: space[16] },
   headText:   { flex: 1 },
   name:       { ...type.detailTitle, color: colors.textPrimary },

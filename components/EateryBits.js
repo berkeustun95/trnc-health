@@ -58,6 +58,16 @@ export function PlaceholderFrame({ lang, icon = 'image-outline', style, compact 
   )
 }
 
+// The open-now chip (eateryOpenStatus): ok / neutral / warn. Wraps at 360dp rather than clipping; the parent decides the gap below it.
+export function OpenChip({ open, style }) {
+  if (!open) return null
+  return (
+    <View style={[s.chip, s['chip_' + open.tone], style]}>
+      <Text style={[s.chipText, s['chipText_' + open.tone]]}>{open.text}</Text>
+    </View>
+  )
+}
+
 // The partner's logo, contained (never cropped). No file: a labelled frame.
 export function EateryLogo({ partner, width, height, radius = radii.md, decorative = false }) {
   const uri = eateryImageUrl(partner.logo_path)
@@ -117,6 +127,14 @@ const s = StyleSheet.create({
   tag:      { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, backgroundColor: colors.accentLight,
               borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
   tagText:  { ...type.caption, color: colors.tileInk, flexShrink: 1 },
+  chip:     { alignSelf: 'flex-start', flexShrink: 1, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  chip_ok:      { backgroundColor: colors.primaryLight },
+  chip_warn:    { backgroundColor: colors.dangerLight },
+  chip_neutral: { backgroundColor: colors.soft },
+  chipText: { ...type.meta },
+  chipText_ok:      { color: colors.primaryDark },
+  chipText_warn:    { color: colors.dangerInk },
+  chipText_neutral: { color: colors.textPrimary },
   frame:    { alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: category.explore.bg, padding: 12 },
   frameCompact: { gap: 2, padding: 2 },
   tagCompact: { paddingHorizontal: 4, paddingVertical: 2, gap: 2 },
