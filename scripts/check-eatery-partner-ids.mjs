@@ -98,7 +98,7 @@ async function getJson(url, headers = {}, tries = 4) {
       if (res.ok) {
         try { return { body: JSON.parse(text), headers: res.headers } } catch { return { error: 'unreadable body: not JSON on HTTP 200' } }
       }
-      last = `HTTP ${res.status} ${text.slice(0, 160)}`
+      last = `HTTP ${res.status}` // status only: this log is public, the reply text is not
       if (res.status !== 429 && res.status < 500) break
     } catch (e) { last = `network error: ${e.message}` }
     await sleep(2000 * (i + 1))
