@@ -30,6 +30,8 @@
 # fetch of the same URL, so the route can never make a run worse. ROLLBACK = unset DUYURULAR_ROUTE.
 # Proof of "via relay": a dry dispatch (apply=false, chain=false) writes nothing and never chains (see WRITE / CHAIN below);
 # its stdout `relay route=… ok=N` line and `duyurular relay` annotation show N > 0. The relay secrets reach the Fetch step only.
+# The relay secrets are not even passed to the Fetch step of a write run under `relay-dry`. The health script's relay-down warning
+# is meant for `relay`: under `relay-dry` scheduled (write) runs carry no annotation, so its verdict reads `off`.
 #
 # ─── THIS REPO IS PUBLIC, SO THESE LOGS ARE PUBLIC ──────────────────────────
 # The script prints counts and source keys only. Titles, URLs and per-item deadline outcomes go
@@ -151,9 +153,9 @@ jobs:
         env:
           FORCE: ${{ inputs.force == true && '--force' || '' }}
           ONLY: ${{ inputs.only || '' }}
-          DUYURULAR_RELAY_URL: ${{ (vars.DUYURULAR_ROUTE == 'relay' || vars.DUYURULAR_ROUTE == 'relay-dry') && secrets.DUYURULAR_RELAY_URL || '' }}
-          DUYURULAR_RELAY_KEY: ${{ (vars.DUYURULAR_ROUTE == 'relay' || vars.DUYURULAR_ROUTE == 'relay-dry') && secrets.DUYURULAR_RELAY_KEY || '' }}
-          DUYURULAR_RELAY_CA: ${{ (vars.DUYURULAR_ROUTE == 'relay' || vars.DUYURULAR_ROUTE == 'relay-dry') && secrets.DUYURULAR_RELAY_CA || '' }}
+          DUYURULAR_RELAY_URL: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_URL || '' }}
+          DUYURULAR_RELAY_KEY: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_KEY || '' }}
+          DUYURULAR_RELAY_CA: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_CA || '' }}
         run: |
           echo "event=$GITHUB_EVENT_NAME write=$WRITE"
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$WRITE" != "true" ]; then

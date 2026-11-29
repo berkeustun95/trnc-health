@@ -147,6 +147,8 @@ export const aiaInfo = annotations => annotations.filter(a => a.annotation_level
 // (`::warning …::fallback ok=N fallback=M reasons=code:n,…` or `::notice …::ok ok=N`; none when the route is direct or
 // relay-dry on a write run). This is a WARNING only, never part of verdict()/problems: a dead relay costs nothing (every
 // request falls back to a direct fetch) but it is the early sign that the Hermes route needs a look.
+// Meant for `DUYURULAR_ROUTE=relay`. Under `relay-dry` the scheduled runs are write runs and carry no annotation, so the
+// newest run has none and the verdict reads `off` (by design, not a fault).
 // `seq` is newest first, one entry per completed fetch run: null (no relay annotation) or { level, reasons }.
 export const RELAY_TITLE = 'duyurular relay'
 export const RELAY_DOWN_REASONS = ['unreachable', 'timeout', 'auth', 'refused', 'tls', 'challenge', 'config']

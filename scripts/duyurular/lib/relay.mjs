@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 export const RELAY_HOSTS = Object.freeze(JSON.parse(readFileSync(new URL('../../../ops/hermes/duyurular-relay/allowed-hosts.json', import.meta.url), 'utf8')))
 export const CODES = Object.freeze(['unreachable', 'timeout', 'auth', 'refused', 'tls', 'challenge', 'status', 'redirect', 'config'])
 // A transport failure says the relay itself is not usable: every host goes direct for the rest of the run.
-export const TRANSPORT_CODES = Object.freeze(['unreachable', 'timeout', 'auth', 'refused', 'config'])
+export const TRANSPORT_CODES = Object.freeze(['unreachable', 'timeout', 'auth', 'config'])
 export const LIMITS = Object.freeze({ connectMs: 5_000, totalMs: 15_000, maxRedirects: 5 })
 export const ROUTES = Object.freeze(['direct', 'relay-dry', 'relay'])
 
@@ -192,7 +192,7 @@ export function relayTransport(url, headers, cap, { config, limits }) {
         r.on('aborted', () => rej(new RelayError('status')))
         r.on('data', c => { n += c.length; if (n > cap) return rej(new RelayError('status')); chunks.push(c) })
         r.on('end', () => {
-          try { res({ status: r.statusCode, headers: r.headers, bytes: decode(Buffer.concat(chunks), r.headers['content-encoding'], cap) }) } catch (e) { rej(e) }
+          try { res({ status: r.statusCode, headers: r.headers, bytes: decode(Buffer.concat(chunks), r.headers['content-encoding'], cap), site }) } catch (e) { rej(e) }
         })
       })
       req.end()
@@ -202,6 +202,8 @@ export function relayTransport(url, headers, cap, { config, limits }) {
       const tunnel = await openTunnel(u.hostname)
       const r = await siteGet(tunnel, u)
       if (REDIRECTS.includes(r.status)) {
+        for (const s of [r.site, tunnel]) { try { s.destroy() } catch { /* gone */ } }
+        live.delete(r.site); live.delete(tunnel)
         let next
         try { next = new URL(String(r.headers.location || ''), u) } catch { throw new RelayError('status') }
         if (next.protocol !== 'https:' || next.hostname !== u.hostname || (next.port && next.port !== '443') || n + 1 > limits.maxRedirects) throw new RelayError('redirect')

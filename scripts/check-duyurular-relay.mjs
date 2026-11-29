@@ -59,7 +59,7 @@ function plainUpstream(onConn = () => {}) {
   return new Promise(res => server.listen(0, '127.0.0.1', () => res({ port: server.address().port, conns, close: () => { for (const s of conns) s.destroy(); server.close() } })))
 }
 
-async function startRelay({ limits = {}, lookup, connect, now, mod = R, upstream } = {}) {
+async function startRelay({ limits = {}, lookup, connect, now, mod = R, upstream, serverOpts } = {}) {
   const logs = [], calls = { lookup: [], connect: [] }
   const up = upstream ?? (await plainUpstream())
   const relay = mod.createRelay({
@@ -69,7 +69,7 @@ async function startRelay({ limits = {}, lookup, connect, now, mod = R, upstream
     connect: o => { calls.connect.push(o); return track((connect ?? (() => net.connect({ host: '127.0.0.1', port: up.port })))(o)) },
     now, log: l => logs.push(l), limits: { hostGapMs: 0, ...limits },
   })
-  const server = mod.createServer(relay, RELAY_TLS)
+  const server = mod.createServer(relay, RELAY_TLS, serverOpts)
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   return { relay, port: server.address().port, logs, calls, up, close: () => { server.close(); server.closeAllConnections?.(); if (!upstream) up.close() } }
 }
@@ -476,6 +476,35 @@ try {
     const big = await rawRequest(r.port, `CONNECT ${H1}:443 HTTP/1.1\r\nHost: x\r\nX-Pad: ${'a'.repeat(9000)}\r\n\r\n`)
     t('a header block over 8192 bytes is not accepted as a tunnel', big.status === 200, false)
     r.close()
+  }
+  console.log('connections that never send a CONNECT are closed')
+  {
+    const r = await startRelay({ serverOpts: { handshakeMs: 300, preConnectMs: 600 } })
+    const closedWithin = (s, ms) => Promise.race([new Promise(res => { s.on('close', () => res(true)); s.on('error', () => {}) }), sleep(ms).then(() => false)])
+    const raw = track(net.connect({ host: '127.0.0.1', port: r.port }))
+    t('a TCP connection that never starts TLS is closed within the handshake bound', await closedWithin(raw, 1500), true)
+    const idleTls = track(tls.connect({ host: '127.0.0.1', port: r.port, ca: RELAY_TLS.cert, minVersion: 'TLSv1.3' }))
+    t('a TLS connection that never sends a request is closed within the pre-CONNECT bound', await closedWithin(idleTls, 2000), true)
+    const good = await open(r.port)
+    t('positive control: a real CONNECT still opens a tunnel', good.status, 200)
+    await sleep(900)
+    t('  and the pre-CONNECT timer does not cut an established tunnel', good.socket.destroyed, false)
+    r.close()
+  }
+  console.log('upstream addresses: IPv4 first, then the next on a connect error')
+  {
+    const two = [{ address: '2606:4700::1111', family: 6 }, { address: '93.184.216.34', family: 4 }, { address: '93.184.216.35', family: 4 }]
+    const tried = []
+    const r = await startRelay({ lookup: (_h, _o, c) => c(null, two), connect: o => { tried.push(o.host); return o.host === '93.184.216.34' ? net.connect({ host: '127.0.0.1', port: 1 }) : net.connect({ host: '127.0.0.1', port: r.up.port }) } })
+    const x = await open(r.port)
+    t('first address refused: the next one is tried, IPv4 before IPv6', [x.status, tried], [200, ['93.184.216.34', '93.184.216.35']])
+    r.close()
+    const tried2 = []
+    const r2 = await startRelay({ lookup: (_h, _o, c) => c(null, two), connect: o => { tried2.push(o.host); return net.connect({ host: '127.0.0.1', port: 1 }) } })
+    const y = await open(r2.port)
+    t('every address failing: 502 upstream_connect after trying all', [y.status, y.err, tried2.length], [502, 'upstream_connect', 3])
+    t('  slot released', await waitFor(() => idle(r2.relay)), true)
+    r2.close()
   }
   {
     const r = await startRelay()

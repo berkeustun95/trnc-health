@@ -249,7 +249,7 @@ export async function runSelftest() {
   t('config parsed: host, port (default 443), key kept off the summary', (({ host, port }) => `${host}:${port}`)(parseRelayConfig({ ...good, DUYURULAR_RELAY_URL: 'https://203.0.113.7' })), '203.0.113.7:443')
   t('allowed hosts = allowed-hosts.json, imported (the four)', RELAY_HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org'])
   t('budgets: relay TLS + CONNECT 5 s, whole request 15 s, 5 redirects', [LIMITS.connectMs, LIMITS.totalMs, LIMITS.maxRedirects], [5000, 15000, 5])
-  t('closed code set; transport subset', [CODES.join(','), TRANSPORT_CODES.join(',')], ['unreachable,timeout,auth,refused,tls,challenge,status,redirect,config', 'unreachable,timeout,auth,refused,config'])
+  t('closed code set; transport subset', [CODES.join(','), TRANSPORT_CODES.join(',')], ['unreachable,timeout,auth,refused,tls,challenge,status,redirect,config', 'unreachable,timeout,auth,config'])
 
   const rs = (status, text = '', over = {}) => ({ status, text, isPdf: false, bytes: new Uint8Array(0), ...over })
   const acc = (r, o) => acceptRelay(r, o)
@@ -279,7 +279,7 @@ export async function runSelftest() {
     t('a good attempt counts ok and is marked route=relay', [a1.res?.route, r.summary().ok, r.wants('a.example')], ['relay', 1, true])
     t('a host outside the list is never wanted (any breaker state)', [r.wants('ktezo.org'), r.wants('www.example.com')], [false, false])
   }
-  for (const code of ['status', 'challenge', 'redirect', 'tls']) {
+  for (const code of ['status', 'challenge', 'redirect', 'tls', 'refused']) {
     const r = mk(ex(code), H)
     await go(r, 'a.example')
     t(`${code}: that host goes direct for the rest of the run; the other hosts keep the relay`, [r.wants('a.example'), r.wants('b.example'), r.summary().reasons], [false, true, { [code]: 1 }])

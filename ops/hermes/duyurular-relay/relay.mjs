@@ -264,11 +264,20 @@ export function createRelay({ keyHash, allowedHosts, lookup = createSafeLookup()
         const addrs = await new Promise((resolve, reject) => lookup(host, { all: true }, (e, a) => (e ? reject(e) : resolve(a))))
         if (done) return
         if (!Array.isArray(addrs) || addrs.length === 0) return refuse(502, 'upstream_connect')
-        const target = addrs[0]
-        upstream = connect({ host: target.address, port: 443, family: target.family })
-        upstream.on('error', () => finish(established ? null : { status: 502, code: 'upstream_connect' }, 'upstream_error'))
-        upstream.on('close', () => finish(null, 'upstream_closed'))
-        upstream.once('connect', () => {
+        const ordered = [...addrs.filter(a => a.family === 4), ...addrs.filter(a => a.family !== 4)]
+        const attempt = i => {
+          const target = ordered[i]
+          const up = connect({ host: target.address, port: 443, family: target.family })
+          upstream = up
+          up.on('error', () => {
+            if (upstream !== up || done) return
+            if (!established && i + 1 < ordered.length) { try { up.destroy() } catch { /* gone */ } return attempt(i + 1) }
+            finish(established ? null : { status: 502, code: 'upstream_connect' }, 'upstream_error')
+          })
+          up.on('close', () => { if (upstream === up) finish(null, 'upstream_closed') })
+          up.once('connect', () => onUpstream(up))
+        }
+        const onUpstream = upstream => {
           if (done) return
           clearTimeout(connectTimer)
           established = true
@@ -286,7 +295,8 @@ export function createRelay({ keyHash, allowedHosts, lookup = createSafeLookup()
           }
           socket.pipe(upstream)
           upstream.pipe(socket)
-        })
+        }
+        attempt(0)
       }
       start().catch(e => refuse(502, e?.code === 'EBLOCKED' ? 'address_refused' : 'upstream_connect'))
     } catch {
@@ -298,14 +308,15 @@ export function createRelay({ keyHash, allowedHosts, lookup = createSafeLookup()
   return { handler, onConnect, stats }
 }
 
-export function createServer(relay, { key, cert }) {
-  const server = https.createServer({ key, cert, minVersion: 'TLSv1.3', maxHeaderSize: 8192 }, relay.handler)
+export function createServer(relay, { key, cert }, { handshakeMs = 10_000, preConnectMs = 15_000 } = {}) {
+  const server = https.createServer({ key, cert, minVersion: 'TLSv1.3', maxHeaderSize: 8192, handshakeTimeout: handshakeMs }, relay.handler)
   server.headersTimeout = 15_000
   server.requestTimeout = 30_000
   server.keepAliveTimeout = 5_000
   server.maxConnections = 256
-  server.on('connect', relay.onConnect)
-  server.on('tlsClientError', () => {})
+  server.on('secureConnection', s => s.setTimeout(preConnectMs, () => s.destroy()))
+  server.on('connect', (req, socket, head) => { socket.setTimeout(0); relay.onConnect(req, socket, head) })
+  server.on('tlsClientError', (_e, socket) => socket.destroy())
   server.on('clientError', (_e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy() })
   return server
 }

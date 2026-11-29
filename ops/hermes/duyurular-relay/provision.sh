@@ -56,7 +56,7 @@ if (( DRY && ROT )); then
 + curl -q -K - (proxy url on stdin) --proxy-cacert <NEW public cert>: CONNECT without key -> 407   # proves the pin works; keyed checks are impossible here: the Mac does not have the relay key in a rotation
 + (any FAIL: stop, set no secret; if setup.sh already replaced the certificate, say plainly: the relay serves the NEW one, GitHub pins the OLD one, recovery = re-run --rotate-cert)
 + printf %s "<public cert PEM>" | $GH secret set DUYURULAR_RELAY_CA --env production --repo $REPO
-note: runs of the GitHub job between the relay restart and this secret update fail TLS pinning; rotate outside a novest-images run.
+note: relay requests of a duyurular-fetch run between the relay restart and this secret update fail TLS pinning; those runs fall back to direct fetches (no failure) during the gap.
 reminder: DUYURULAR_RELAY_KEY, DUYURULAR_RELAY_URL and the variable DUYURULAR_ROUTE are not touched
 EOF
   exit 0
@@ -87,7 +87,7 @@ EOF
   exit 0
 fi
 
-WORK=""; STG=""; KEY=""; INSTALLED=0; SET_DONE=""; SETUP_DONE=0; SETUP_REFUSED=0""
+WORK=""; STG=""; KEY=""; INSTALLED=0; SET_DONE=""; SETUP_DONE=0; SETUP_REFUSED=0
 cleanup() { [[ -z $WORK ]] || rm -rf "$WORK"; KEY=""; }
 trap cleanup EXIT
 fail() {
@@ -198,7 +198,7 @@ if (( ROT )); then
   echo "keyed checks are skipped in a rotation: this Mac does not have the relay key (only GitHub does). The no-key check below proves the NEW certificate pin works."
   check "CONNECT without key, NEW certificate pinned" 407 "$(rcurl nokey "https://$DENIED_HOST/" http_connect /dev/null)"
   (( FAILS == 0 )) || fail "the new certificate does not pass the pinned check"
-  echo "note: runs of the GitHub novest-images job between the relay restart and the DUYURULAR_RELAY_CA update below fail TLS pinning."
+  echo "note: relay requests of a duyurular-fetch run between the relay restart and the DUYURULAR_RELAY_CA update below fail TLS pinning; those runs fall back to direct fetches (no failure) during the gap."
   printf %s "$PEM" | "$GH" secret set DUYURULAR_RELAY_CA --env production --repo "$REPO" || fail "setting DUYURULAR_RELAY_CA failed (the relay already serves the NEW certificate: set DUYURULAR_RELAY_CA by hand from the certificate, or run --rotate-cert again)"
   echo "set DUYURULAR_RELAY_CA"
   echo "Done. Only DUYURULAR_RELAY_CA was changed (DUYURULAR_RELAY_KEY, DUYURULAR_RELAY_URL and DUYURULAR_ROUTE are untouched)."
