@@ -109,6 +109,9 @@ export async function runSelftest() {
 
   console.log('Parsers (markup measured 2026-10-10)')
   const res = (text, url) => ({ text, url })
+  const emuNew = PARSERS.emu(res(`<div class="col-md-4 imagecard"> <p> Cum, 30 Ekim 2026 </p> <p> <a href="/tr/duyurular/ogrenci-yemek-destek-programi/1208/pid/5368" target=""> Öğrenci Yemek Destek Programı </a> </p> </div>`, 'https://www.emu.edu.tr/duyurular'))
+  t('EMU announcements: new /tr/duyurular/ links (Nov 2026) → title, url, date', emuNew.map(i => [i.title, i.url, i.published?.toISOString()]),
+    [['Öğrenci Yemek Destek Programı', 'https://www.emu.edu.tr/tr/duyurular/ogrenci-yemek-destek-programi/1208/pid/5368', '2026-10-29T21:00:00.000Z']])   // 30 Oct, midnight in North Cyprus (UTC+3)
   const emuRows = PARSERS.emuihale(res(`<td>İHALE KAPANIŞ TARİHİ</td><a id="ctl00_ContentPlaceHolder1_DataList2_ctl00_LinkButton2" href="javascript:__doPostBack('x','')"> 26028 - DAÜ 2MW GÜNEŞ ENERJİ SANTRALİ (GES) PROJESİ İHALESİ 90,000,000 TL + KDV'dir. 2026-10-14 00:00:00 </a>`, 'http://ihaleportal.emu.edu.tr/sartnamelisteleme.aspx'))
   t('EMU tender row → title, fragment url, closing date', emuRows.map(i => [i.title, i.url, i.apiDeadline.toISOString()]),
     [['26028 - DAÜ 2MW GÜNEŞ ENERJİ SANTRALİ (GES) PROJESİ İHALESİ', 'http://ihaleportal.emu.edu.tr/sartnamelisteleme.aspx#26028', '2026-10-14T20:59:59.000Z']])

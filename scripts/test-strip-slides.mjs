@@ -152,7 +152,7 @@ t('duplicate slug rows -> one slide', ids(await run({ partners: [A, A] })).slice
 t('rotation is relative to the visible partners (gated one does not count)', ids(await run({ partners: [A, B, C], gates: { 'a-cafe': false }, rotation: 1 })).slice(1), ['eatery-c-bake', 'eatery-b-bar'])
 console.log('slide shape')
 const [, sa, sb] = await run({ partners: [A, B] })
-t('partner slide (editorial: no sponsored flag)', sa, { kind: 'promo', id: 'eatery-a-cafe', title: 'Alpha', subtitle: 'Menüye göz at', eaterySlug: 'a-cafe', logoPath: 'a-cafe/logo.png', heroPath: null, placeholder: false, action: { type: 'eatery', slug: 'a-cafe' } })
+t('partner slide (editorial: no sponsored flag)', sa, { kind: 'promo', id: 'eatery-a-cafe', title: 'Alpha', subtitle: 'Menüye göz at', eaterySlug: 'a-cafe', logoPath: 'a-cafe/logo.png', heroPath: null, placeholder: false, openingHours: null, closedOn: null, action: { type: 'eatery', slug: 'a-cafe' } })
 {
   const hero = async items => (await run({ partners: [{ ...A, eatery_menu_items: items }] }))[1].heroPath
   t('heroPath: first photo by section_order, sort_order, id', await hero([
@@ -183,6 +183,27 @@ t('null lead + ineligible + adult partner -> []', assembleStripSlides({ lead: nu
 t('non-boolean eligibility fails closed for an adult partner', ids(assembleStripSlides({ lead: { id: 'l' }, partners: [P('d-wine', 'Delta', { adult_only: true })], promosEligible: 'yes', gates: {}, rotation: 0, lang: 'Turkish' })), ['l'])
 t('partners not an array -> lead only', ids(assembleStripSlides({ lead: { id: 'l' }, partners: null, promosEligible: true, gates: {}, rotation: 0, lang: 'Turkish' })), ['l'])
 t('nextStripRotation steps and wraps', [nextStripRotation(0, 2), nextStripRotation(1, 2), nextStripRotation(5, 3), nextStripRotation(0, 0), nextStripRotation(-4, 3), nextStripRotation(undefined, 3)], [1, 0, 0, 0, 1, 1])
+console.log('closed partners go last (stable partition after the rotation)')
+{
+  const day = (open, close) => Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => [d, { open, close }]))
+  const OPEN = day('09:00', '22:00'), LATE = day('20:00', '23:00')   // at 12:00 Cyprus: open now / opens at 20:00
+  const at = '2026-10-18T09:00:00Z'   // 12:00 Europe/Nicosia (summer time), a Sunday
+  const mk = (slug, name, hours, extra = {}) => P(slug, name, { opening_hours: hours, ...extra })
+  const [a, b, c, d] = [mk('a', 'A', LATE), mk('b', 'B', OPEN), mk('c', 'C', null), mk('d', 'D', LATE)]
+  const go = (partners, rotation, now = new Date(at)) => ids(assembleStripSlides({ lead: { id: 'l' }, partners, promosEligible: true, gates: {}, rotation, lang: 'Turkish', now })).slice(1)
+  t('closed partners (a, d) go after the open (b) and the no-claim (c) ones', go([a, b, c, d], 0), ['eatery-b', 'eatery-c', 'eatery-a', 'eatery-d'])
+  t('the partition is stable: it keeps the ROTATED order inside each group (rotation 1 -> b, c, d, a)', go([a, b, c, d], 1), ['eatery-b', 'eatery-c', 'eatery-d', 'eatery-a'])
+  t('rotation 3 -> d, a, b, c rotated, then open first: b, c, d, a', go([a, b, c, d], 3), ['eatery-b', 'eatery-c', 'eatery-d', 'eatery-a'])
+  t('everyone open -> the plain rotation', go([b, mk('e', 'E', OPEN)], 1), ['eatery-e', 'eatery-b'])
+  t('everyone closed -> the plain rotation', go([a, d], 1), ['eatery-d', 'eatery-a'])
+  t('at 21:00 local the late partners are open and order by rotation again', go([a, b, d], 0, new Date('2026-10-18T18:00:00Z')), ['eatery-a', 'eatery-b', 'eatery-d'])
+  t('a closed_on today closes the partner for the whole day', go([mk('x', 'X', OPEN, { closed_on: '2026-10-18' }), b], 0), ['eatery-b', 'eatery-x'])
+  t('fairness: the lead is always an open or no-claim partner while one exists; the rotation still decides among them',
+    [0, 1, 2, 3].map(r => go([a, b, c, d], r)[0]), ['eatery-b', 'eatery-b', 'eatery-c', 'eatery-b'])
+  const sl = assembleStripSlides({ lead: { id: 'l' }, partners: [mk('x', 'X', OPEN, { closed_on: '2026-10-25' })], promosEligible: true, gates: {}, rotation: 0, lang: 'Turkish', now: new Date(at) })[1]
+  t('the slide carries openingHours and closedOn', [sl.openingHours, sl.closedOn], [OPEN, '2026-10-25'])
+  t('nextStripRotation is unchanged by the partition', [nextStripRotation(0, 4), nextStripRotation(3, 4)], [1, 0])
+}
 const src = readFileSync(resolve(ROOT, 'utils/stripSlides.js'), 'utf8').replace(/\/\/.*$/gm, '')
 t('stripSlides.js imports neither lib/supabase nor redesign.js', /supabase|redesign/i.test(src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n')), false)
 

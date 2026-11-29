@@ -363,6 +363,14 @@
       "since": "2026-11-28",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 677d2509: it contains every app change of this PR; later commits are scripts/workflow/migration only. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor; a squash would silently drop the hold)."
+    },
+    {
+      "pr": 640,
+      "commit": "e495cfcf0029a713445c74d3c266278b40cdd2a0",
+      "what": "Yeme-İçme working hours: status, closed-order gate in the app, Home slider closed mark, admin hours tab, PR #640",
+      "since": "2026-11-29",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = e495cfcf, the first app commit of this PR. Merge with a merge commit, never squash."
     }
   ]
 }

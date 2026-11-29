@@ -109,6 +109,7 @@
     "test": "node scripts/preview-lock.mjs --suite check && jest --ci",
     "strip:slides": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-strip-slides.mjs",
     "eatery:images:test": "node scripts/test-eatery-images.mjs",
+    "eatery:hours:sql:test": "node scripts/test-eatery-hours-sql.mjs",
     "eatery:daily": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs --daily",
     "eatery:daily:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-eatery-daily.mjs",
     "eatery:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs",

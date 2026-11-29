@@ -925,6 +925,7 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('eatery_partners', 'banner_path', false, NULL, 'text'),
     ('eatery_partners', 'brand_color', false, NULL, 'text'),
     ('eatery_partners', 'order_status_enabled', true, 'false', 'boolean'),
+    ('eatery_partners', 'closed_on', false, NULL, 'date'),
     ('eatery_menu_items', 'id', false, NULL, 'bigint'),
     ('eatery_menu_items', 'partner_id', true, NULL, 'uuid'),
     ('eatery_menu_items', 'section', true, NULL, 'text'),
