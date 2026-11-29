@@ -115,7 +115,7 @@ describe('run (the collector step)', () => {
     fs.writeFileSync(path.join(dir, 'verdicts.json'), '{"items":[]}')
     spawnSync('zip', ['-q', 'a.zip', 'verdicts.json'], { cwd: dir })
     const b64 = fs.readFileSync(path.join(dir, 'a.zip')).toString('base64')
-    expect(go(`return c.unzipVerdicts(Buffer.from('${b64}', 'base64'))`)).toEqual({ items: [] })
+    expect(JSON.parse(go(`return c.unzipVerdicts(Buffer.from('${b64}', 'base64'))`))).toEqual({ items: [] })
   })
 })
 
