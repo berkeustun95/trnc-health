@@ -101,7 +101,7 @@ async function getJson(url, headers = {}, tries = 4) {
       }
       last = `HTTP ${res.status}` // status only: this log is public, the reply text is not
       if (res.status !== 429 && res.status < 500) break
-    } catch (e) { last = `network error: ${e.message}` }
+    } catch (e) { const c = e?.cause?.code; last = `network error: ${/^[A-Z0-9_]{2,40}$/.test(c || '') ? c : 'fetch failed'}` } // never e.message: it can echo the URL or a header value
     await sleep(2000 * (i + 1))
   }
   return { error: last }
