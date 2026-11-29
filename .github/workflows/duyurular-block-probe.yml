@@ -1,0 +1,37 @@
+# ─── Duyurular block probe (read-only, no secrets) ───────────────────────────
+#
+# Six Duyurular sources answer some GitHub runners with an HTML page instead of their feed
+# (2026-11-29). Five parallel jobs (likely five different runners) each fetch the affected sources
+# once with the fetcher's own UA and once with Node's default UA. The answers are SEALED: the log
+# shows one word per source; the page itself opens only on the Mac:
+#   gh workflow run duyurular-block-probe
+#   node scripts/readonly-results.mjs <run-id> ~/ObsidianVault/10-ada/duyurular-block-probe.md
+# (readonly-results opens the first job's block; open the others from `gh run view --job <id> --log`.)
+
+name: duyurular-block-probe
+
+on:
+  workflow_dispatch:
+
+concurrency: { group: duyurular-block-probe, cancel-in-progress: false }
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24' }
+      - name: Probe (sealed)
+        env:
+          PROBE_JOB: ${{ matrix.job }}
+        run: node scripts/duyurular/block-probe.mjs
