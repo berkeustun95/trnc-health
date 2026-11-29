@@ -82,4 +82,6 @@ The agent relaying to Berke receives only the end of your final message, so the 
 - On the Hermes server, `ada-team` sends that file to Berke on Telegram word for word when the job ends; Hermes relays only your final message.
 - So your final message is SHORT: the outcome in 1-3 lines, PASS/FAIL, the next gate or ONE question for Berke, and the report file path. Never repeat the report or give it in parts.
 
+Before finishing any user-facing work, run the empathy skill (`.claude/skills/empathy/SKILL.md`) and include its findings in your report.
+
 **Advisor: never call the `advisor` tool.** It is for the main chat only (Berke, 2026-11-16: each call resends the whole transcript uncached).

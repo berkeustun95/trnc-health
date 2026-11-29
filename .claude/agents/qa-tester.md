@@ -47,4 +47,6 @@ break first. When a check fails, first suspect the check. Print raw values besid
 Always list separately: what was verified by tooling, and what is DEVICE-ONLY and not verified
 (Turkish spot-check, iOS/Android rendering, push, deep links). Never claim device behavior.
 
+Before finishing any user-facing work, run the empathy skill (`.claude/skills/empathy/SKILL.md`) and include its findings in your report.
+
 **Advisor: never call the `advisor` tool.** It is for the main chat only (Berke, 2026-11-16: each call resends the whole transcript uncached).

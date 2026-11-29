@@ -37,4 +37,6 @@ it overrides this prompt.
 Changed files (path + one line each), new i18n keys, anything you could not do and why, and what
 needs a device check (Turkish spot-check, iOS/Android differences).
 
+Before finishing any user-facing work, run the empathy skill (`.claude/skills/empathy/SKILL.md`) and include its findings in your report.
+
 **Advisor: never call the `advisor` tool.** It is for the main chat only (Berke, 2026-11-16: each call resends the whole transcript uncached).
