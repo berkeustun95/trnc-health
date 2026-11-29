@@ -27,6 +27,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 import { contactKinds, CONTACT_MARKER } from '../supabase/functions/_shared/novest-feed.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -46,6 +47,8 @@ export function scanRow(row) {
   }
   return out
 }
+
+export const textItems = findings => findings.length ? [{ code: 'novest_contact_text', kind: 'ada' }] : []
 
 const PLANTED = {
   phone: 'Hemen arayın 0500 000 00 01 numaradan',
@@ -90,6 +93,9 @@ if (process.argv.includes('--self')) {
   t('null columns stay clean', kinds({ title: null, description: null, amenities: null }), [])
   t('report carries no matched text', JSON.stringify(scanRow({ external_id: 'novest-1', description: PLANTED.phone })).includes('0500'), false)
   t('positive control passes', positiveControl(), [])
+  const it = rows => { const items = textItems(rows.flatMap(scanRow)); return `${items.map(i => i.code).join()}|${items.flatMap(validateItem).length}` }
+  t('items: contact data -> novest_contact_text', it([{ external_id: 'n', description: PLANTED.phone }]), 'novest_contact_text|0')
+  t('items: clean -> none', it([{ external_id: 'n', description: 'Güzel daire' }]), '|0')
   console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')
   process.exit(bad ? 1 : 0)
 }
@@ -128,6 +134,7 @@ console.log(`Novest text: scanned ${rows.length} of ${total} row(s) (${Object.en
 const findings = rows.flatMap(scanRow)
 const red = findings
 for (const f of findings) console.log(`  · ${f.kind.padEnd(12)} ${f.id}  ${f.column} (length ${f.length})`)
+writeVerdict('novest_text', textItems(red))
 if (red.length) {
   console.error(`\n✗ ${red.length} stored column(s) carry contact data (kinds: ${[...new Set(red.map(f => f.kind))].join(', ')}). See the ids above; fix in the importer, then re-sync the listing.`)
   process.exit(1)

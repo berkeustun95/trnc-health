@@ -17,12 +17,15 @@ import { serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const STALE_DAYS = 365
 
 export const isStale = (listDate, now = Date.now()) =>
   !!listDate && (now - Date.parse(listDate)) / 864e5 > STALE_DAYS
+
+export const hotelItems = (listDate, now = Date.now()) => isStale(listDate, now) ? [{ code: 'hotels_list_old', kind: 'ada' }] : []
 
 if (process.argv.includes('--self')) {
   const now = Date.parse('2026-10-01T00:00:00Z')
@@ -37,6 +40,10 @@ if (process.argv.includes('--self')) {
   t('exactly a year ago     ', isStale('2025-10-01', now), false)
   t('a year and two days    ', isStale('2025-09-29', now), true)
   t('the 2023 site list     ', isStale('2023-06-01', now), true)
+  for (const [label, d, want] of [['items: old list', '2023-06-01', 'hotels_list_old'], ['items: fresh list', '2026-09-01', ''], ['items: none yet', null, '']]) {
+    const items = hotelItems(d, now)
+    t(`${label} -> ${want || 'none'}`, `${items.map(i => i.code).join()}|${items.flatMap(validateItem).length}`, `${want}|0`)
+  }
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean\n')
   process.exit(bad ? 1 : 0)
 }
@@ -64,4 +71,5 @@ console.log(`  listed hotels      : ${count ?? 0}`)
 console.log(`  oldest list date   : ${oldest ?? 'none — nothing imported yet'}`)
 console.log(`  age                : ${days === null ? '—' : days + ' days'} (threshold ${STALE_DAYS})`)
 console.log(`  verdict            : ${isStale(oldest) ? 'STALE — ask KITOB for a current list' : 'ok'}\n`)
+writeVerdict('hotels', hotelItems(oldest))
 process.exit(isStale(oldest) ? 1 : 0)

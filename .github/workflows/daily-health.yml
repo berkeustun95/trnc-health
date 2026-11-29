@@ -39,6 +39,10 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
     steps:
+      # Where each check writes its verdict (named alerts). The runner context is not available in a job-level
+      # env, so this is set once here for every later step.
+      - name: Verdict directory
+        run: echo "HEALTH_VERDICT_DIR=$RUNNER_TEMP/health" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
         with: { node-version: '24', cache: npm }
@@ -170,6 +174,25 @@ jobs:
           node scripts/check-data-jobs-watchdog.mjs --selftest
           node scripts/check-data-jobs-watchdog.mjs
 
+      # Named alerts: reads each failed check's verdict file and turns it into "what failed" lines for the issue
+      # below. Always exits 0 and never changes the job's colour. Codes, kinds and dates only.
+      - name: Collect verdicts
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/collect-health-verdicts.mjs
+      # Kept 35 days: the next scheduled run reads it to carry the "since" date of an outside problem forward.
+      - name: Upload verdicts
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: health-verdicts
+          path: ${{ runner.temp }}/health/verdicts.json
+          retention-days: 35
+          if-no-files-found: ignore
+
       # GitHub emails a scheduled job's failure to whoever last edited the schedule, which is a bot, so a red run told
       # nobody: Novest and the duty push were down for days. One issue stays open while anything is red, and Berke is
       # mentioned when the set of failing checks changes, and again every 3 days while it stays red (2026-11-14: the
@@ -190,12 +213,19 @@ jobs:
             exit 0
           fi
           body=$(printf 'Failing checks:\n\n%s\n\nLatest run: %s/%s/actions/runs/%s' "$failing" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          # Named alerts: "• " lines (never "- ", so the change-detection below, which reads `^- ` lines, is unchanged).
+          named=$(cat "$HEALTH_VERDICT_DIR/what-failed.txt" 2>/dev/null || true)
+          [ -z "$named" ] || body=$(printf 'Failing checks:\n\n%s\n\nWhat failed:\n\n%s\n\nLatest run: %s/%s/actions/runs/%s' "$failing" "$named" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
           if [ -z "$num" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"$'\n\n@berkeustun95'
           elif [ "$(jq -r '.body' <<<"$issue" | sed -n '/^- /p')" != "$failing" ]; then
             gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
             gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "@berkeustun95 the failing checks changed:"$'\n\n'"$failing"
           else
+            # Refresh the "What failed" lines ("N days, needs action") without a comment or mention. The body carries the
+            # run link, so it differs every run: the edit happens on every red day (no body comparison). A failed edit
+            # must never stop the step before the re-mention below.
+            gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body" || echo "::warning::issue body refresh failed"
             # Same set still red: re-mention unless THIS bot mentioned Berke in the last 70 h (about
             # 3 daily runs; cron start drift would make a strict 72 h land on day 4). Only the bot's own
             # comments count (public repo), and `since` keeps the read to the last few comments.

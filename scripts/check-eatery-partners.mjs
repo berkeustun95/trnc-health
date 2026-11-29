@@ -25,6 +25,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -319,6 +320,12 @@ function dailyProblems(rows, todayISO) {
   }
   return out
 }
+// Named items for the daily-health issue, one per overdue/invalid partner row (deduped to one code); `read` = a read failed.
+function dailyItems(rows, todayISO, read = false) {
+  const codes = read ? ['eatery_db_read'] : []
+  if (dailyProblems(rows, todayISO).length) codes.push('eatery_menu_old')
+  return [...new Set(codes)].map(code => ({ code, kind: 'ada' }))
+}
 async function dailyMain() {
   console.log(`eatery guard — mode: daily (active partners, menu freshness <= ${MENU_MAX_AGE_DAYS} days)`)
   const today = new Date().toISOString().slice(0, 10)
@@ -329,19 +336,27 @@ async function dailyMain() {
   mustFail('daily garbage date', dailyProblems([{ slug: 'x', menu_verified_on: 'soon' }], today))
   mustFail('daily future date', dailyProblems([{ slug: 'x', menu_verified_on: ago(-1) }], today))
   mustPass('daily no rows', dailyProblems([], today))
+  // every red path names itself; a green one does not
+  const itemCodes = (rows, read) => dailyItems(rows, today, read).map(i => i.code).join()
+  for (const [name, rows, read, want] of [['31d stale', [{ slug: 'x', menu_verified_on: ago(31) }], false, 'eatery_menu_old'], ['missing date', [{ slug: 'x', menu_verified_on: null }], false, 'eatery_menu_old'],
+    ['future date', [{ slug: 'x', menu_verified_on: ago(-1) }], false, 'eatery_menu_old'], ['30d fine', [{ slug: 'x', menu_verified_on: ago(30) }], false, ''], ['read failed', [], true, 'eatery_db_read']]) {
+    controls++; if (itemCodes(rows, read) !== want) problems.push(`CONTROL daily items ${name}: got "${itemCodes(rows, read)}", want "${want}"`)
+    controls++; if (dailyItems(rows, today, read).flatMap(validateItem).length) problems.push(`CONTROL daily items ${name}: invalid item`)
+  }
   const E = loadEnv()
   const base = E.EXPO_PUBLIC_SUPABASE_URL, key = E.EXPO_PUBLIC_SUPABASE_ANON_KEY
   for (const [n, v] of [['EXPO_PUBLIC_SUPABASE_URL', base], ['EXPO_PUBLIC_SUPABASE_ANON_KEY', key]])
     if (!v) problems.push(`${n} not found (environment or .env) — failing closed`)
   let rows = []
+  let dbRead = problems.some(p => p.includes('not found (environment or .env)'))
   if (base && key) {
     const r = await rest(base, key, 'eatery_partners?select=slug,menu_verified_on&order=slug')
-    if (r.error) problems.push(`eatery_partners query failed: ${r.error}`)
-    else if (!Array.isArray(r.body)) problems.push('eatery_partners query returned a non-array body — failing closed')
+    if (r.error) { problems.push(`eatery_partners query failed: ${r.error}`); dbRead = true }
+    else if (!Array.isArray(r.body)) { problems.push('eatery_partners query returned a non-array body — failing closed'); dbRead = true }
     else {
       const total = Number((r.range || '').split('/')[1])
-      if (Number.isNaN(total)) problems.push(`content-range unreadable (${r.range}) — cannot prove nothing was truncated`)
-      else if (total !== r.body.length) problems.push(`truncated: count ${total} vs ${r.body.length} rows received`)
+      if (Number.isNaN(total)) { problems.push(`content-range unreadable (${r.range}) — cannot prove nothing was truncated`); dbRead = true }
+      else if (total !== r.body.length) { problems.push(`truncated: count ${total} vs ${r.body.length} rows received`); dbRead = true }
       else rows = r.body
     }
   }
@@ -354,6 +369,7 @@ async function dailyMain() {
     for (const p of dailyProblems(rows, today)) problems.push(p)
   }
   console.log(`summary: ${rows.length} active partner(s) checked, ${controls} controls, mode daily`)
+  writeVerdict('eatery_menu', dailyItems(rows, today, dbRead))
   if (problems.length) {
     console.error(`\n✗ eatery daily: ${problems.length} problem(s)`)
     for (const p of problems) console.error(`  - ${p}`)

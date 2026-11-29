@@ -19,6 +19,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
+import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
 import { SOURCE } from '../supabase/functions/_shared/novest-feed.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -42,6 +43,8 @@ const STALE_HOURS = thresholdHours()
 export const isStale = (lastSeenAt, now = Date.now()) =>
   !!lastSeenAt && (now - new Date(lastSeenAt).getTime()) / 36e5 >= STALE_HOURS
 
+export const novestItems = (lastSeenAt, now = Date.now()) => isStale(lastSeenAt, now) ? [{ code: 'novest_sync_stale', kind: 'ada' }] : []
+
 if (process.argv.includes('--self')) {
   const now = Date.parse('2026-08-24T12:00:00Z')
   const ago = h => new Date(now - h * 36e5).toISOString()
@@ -58,6 +61,10 @@ if (process.argv.includes('--self')) {
   t(`${STALE_HOURS}h ago (exactly at)     `, isStale(ago(STALE_HOURS), now), true)
   t(`${STALE_HOURS + 4}h ago (over)           `, isStale(ago(STALE_HOURS + 4), now), true)
   t('7 days ago               ', isStale(ago(168), now), true)
+  for (const [label, at, want] of [['items: stale', ago(STALE_HOURS + 4), 'novest_sync_stale'], ['items: fresh', ago(1), ''], ['items: never', null, '']]) {
+    const items = novestItems(at, now)
+    t(`${label} -> ${want || 'none'}`, `${items.map(i => i.code).join()}|${items.flatMap(validateItem).length}`, `${want}|0`)
+  }
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean — the threshold fires on both sides of the boundary\n')
   if (bad) process.exit(1)
 }
@@ -87,4 +94,5 @@ console.log(`  last_seen_at (max) : ${lastSeenAt ?? 'never — the import has no
 console.log(`  age                : ${hours === null ? '—' : hours.toFixed(1) + 'h'}`)
 console.log(`  threshold          : ${STALE_HOURS}h`)
 console.log(`  banner             : ${isStale(lastSeenAt) ? 'SHOWING — sync is stale' : 'hidden — healthy'}\n`)
+writeVerdict('novest_health', novestItems(lastSeenAt))
 process.exit(isStale(lastSeenAt) ? 1 : 0)

@@ -18,6 +18,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { writeVerdict, validateItem, isOutsideError, today } from './lib/health-verdict.mjs'
 
 export const MAX_AGE_H = 48
 // `filter` narrows which runs count, so a run that did not sync cannot pass for one:
@@ -57,6 +58,20 @@ export function assess(results, now = Date.now()) {
   })
 }
 
+// The same red states as assess(), as named items for the daily-health issue (additive; the Mac job
+// never sets HEALTH_VERDICT_DIR, so it writes none). One feed_unreadable item for all unreadable feeds:
+// outside only when EVERY unreadable feed failed the world's way (HTTP 5xx / network), else ours.
+export const STALE_CODE = {
+  'gisekibris-feed.yml': 'feed_stale_gise', 'duyurular-fetch.yml': 'feed_stale_duyurular',
+  'novest-images.yml': 'feed_stale_novest', 'daily-health.yml': 'feed_stale_daily_health',
+}
+export function feedItems(assessed, now = Date.now()) {
+  const items = assessed.filter(r => r.stale).map(r => ({ code: STALE_CODE[r.workflow] ?? 'unlisted_check', kind: 'ada' }))
+  const unreadable = assessed.filter(r => r.unreadable)
+  if (unreadable.length) items.push(unreadable.every(r => isOutsideError(r.error)) ? { code: 'feed_unreadable', kind: 'outside', since: today(now) } : { code: 'feed_unreadable', kind: 'ada' })
+  return items
+}
+
 if (process.argv.includes('--self')) {
   const now = Date.parse('2026-11-14T12:00:00Z')
   let bad = 0
@@ -82,6 +97,19 @@ if (process.argv.includes('--self')) {
   t('Gişe Kıbrıs: a dry manual dispatch does not count', FEEDS.find(f => f.workflow === 'gisekibris-feed.yml').filter.includes('event=schedule'), true)
   t('Novest: a dry manual dispatch does not count', FEEDS.find(f => f.workflow === 'novest-images.yml').filter.includes('event=schedule'), true)
   t('every feed is read from main only', FEEDS.every(f => f.filter.includes('branch=main')), true)
+  const wf = (workflow, extra) => ({ name: workflow, workflow, status: 'success', ...extra })
+  const feedCase = (label, rows, want) => { const items = feedItems(assess(rows, now), now); t(`items: ${label} → ${items.map(i => `${i.code}/${i.kind}`).join(',') || 'none'}`, `${items.map(i => i.code + '/' + i.kind).join(',')}|${items.flatMap(validateItem).length}`, `${want}|0`) }
+  feedCase('all fresh', FEEDS.map(f => wf(f.workflow, { lastAt: '2026-11-14T10:00:00Z' })), '')
+  feedCase('Gişe stale', [wf('gisekibris-feed.yml', { lastAt: '2026-11-07T12:30:00Z' })], 'feed_stale_gise/ada')
+  feedCase('duyurular never ran', [wf('duyurular-fetch.yml', { lastAt: null })], 'feed_stale_duyurular/ada')
+  feedCase('novest stale', [wf('novest-images.yml', { lastAt: '2026-11-01T00:00:00Z' })], 'feed_stale_novest/ada')
+  feedCase('daily-health stale', [wf('daily-health.yml', { lastAt: '2026-11-01T00:00:00Z' })], 'feed_stale_daily_health/ada')
+  feedCase('unreadable 502 → outside', [wf('novest-images.yml', { error: 'HTTP 502' })], 'feed_unreadable/outside')
+  feedCase('unreadable network → outside', [wf('novest-images.yml', { error: 'fetch failed: ENOTFOUND' })], 'feed_unreadable/outside')
+  feedCase('unreadable 403 → ada', [wf('novest-images.yml', { error: 'HTTP 403' })], 'feed_unreadable/ada')
+  feedCase('two unreadable, one 403 → one ada item', [wf('novest-images.yml', { error: 'HTTP 502' }), wf('duyurular-fetch.yml', { error: 'HTTP 403' })], 'feed_unreadable/ada')
+  feedCase('stale + unreadable', [wf('gisekibris-feed.yml', { lastAt: null }), wf('novest-images.yml', { error: 'HTTP 502' })], 'feed_stale_gise/ada,feed_unreadable/outside')
+  t('every FEEDS workflow has a stale code', FEEDS.every(f => STALE_CODE[f.workflow]), true)
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean\n')
   process.exit(bad ? 1 : 0)
 }
@@ -129,4 +157,5 @@ const verdict = [
 console.log(`  verdict: ${verdict}\n`)
 const jsonAt = process.argv.indexOf('--json')
 if (jsonAt !== -1) writeFileSync(process.argv[jsonAt + 1], JSON.stringify({ checked_at: new Date().toISOString(), max_age_h: MAX_AGE_H, feeds: results }, null, 2) + '\n')
+writeVerdict('feeds_freshness', feedItems(results))
 process.exit(stale.length || unreadable.length ? 1 : 0)
