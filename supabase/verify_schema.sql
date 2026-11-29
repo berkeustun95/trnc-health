@@ -781,7 +781,9 @@ WITH report AS (
     ('20261241_dovec_health_watchdog','dovec_health_alert_state','condition'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state','last_red'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state','alerted_at'),
-    ('20261241_dovec_health_watchdog','dovec_health_alert_state','last_failure_at')
+    ('20261241_dovec_health_watchdog','dovec_health_alert_state','last_failure_at'),
+    -- 20261247: one-off closure date for a partner (admin sets today or clears it); registered ahead of the apply; red until it runs.
+    ('20261247_eatery_hours','eatery_partners','closed_on')
 
   ) e(m,t,c)
 
@@ -1049,7 +1051,11 @@ WITH report AS (
     ('20261211_data_jobs_watchdog','data_jobs_watchdog_age'),
     -- 20261241 Döveç health watchdog and the status-stamp trigger function; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_watchdog'),
-    ('20261241_dovec_health_watchdog','dovec_leads_stamp_status')
+    ('20261241_dovec_health_watchdog','dovec_leads_stamp_status'),
+    -- 20261247 eatery hours: existence of all three; the grants (eatery_open_at has NO client EXECUTE) are the 1247 H tokens'; red until applied.
+    ('20261247_eatery_hours','eatery_open_at'),
+    ('20261247_eatery_hours','admin_set_eatery_hours'),
+    ('20261247_eatery_hours','admin_set_eatery_closed_on')
   ) e(m,o)
 
   UNION ALL
@@ -2040,7 +2046,10 @@ WITH report AS (
     -- 1205. Missing = the admin Data jobs section answers a permission error. record_data_job_run / data_jobs_overview are DELIBERATELY ABSENT (not client-callable; the 1205 H token asserts that).
     ('20261205_data_jobs','admin_data_jobs'),
     -- 1210. Missing = the Data jobs switch answers a permission error. data_job_gate / data_job_paused / the watchdog are DELIBERATELY ABSENT (not client-callable; the 1210 / 1211 H tokens assert that).
-    ('20261210_data_jobs_switches','admin_set_data_job_paused')
+    ('20261210_data_jobs_switches','admin_set_data_job_paused'),
+    -- 1247. Missing = the admin "hours" / "closed today" buttons answer a permission error. eatery_open_at is DELIBERATELY ABSENT (no client EXECUTE; the 1247 H token asserts that).
+    ('20261247_eatery_hours','admin_set_eatery_hours'),
+    ('20261247_eatery_hours','admin_set_eatery_closed_on')
   ) e(m,o)
 
   UNION ALL
@@ -2287,7 +2296,7 @@ WITH report AS (
       COALESCE((SELECT p.prosecdef AND p.provolatile = 'v' AND pg_get_userbyid(p.proowner) = 'postgres'
                        AND p.proconfig @> ARRAY['search_path=public, pg_temp']
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_partner_device_revoke(text)')), false)
-      AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ',')
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
                       FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                      WHERE p.oid = to_regprocedure('public.eatery_partner_device_revoke(text)') AND a.privilege_type = 'EXECUTE'
                        AND a.grantee <> p.proowner AND r.rolname IS DISTINCT FROM 'service_role') = 'anon,authenticated', false)
@@ -2314,7 +2323,7 @@ WITH report AS (
     UNION ALL SELECT '20261201_set_guest_push','set_guest_push(text,text): one overload, DEFINER, owner postgres, search_path empty; EXECUTE exactly authenticated (no PUBLIC / anon / service_role); guest-only gate (IS NOT TRUE) first; Expo token regex (10-64 inner chars); the nine full language names; updates only the caller''s row; exactly-one-row check',
       COALESCE((SELECT p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND p.proacl IS NOT NULL AND pg_get_userbyid(p.proowner) = 'postgres'
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_guest_push(text,text)')), false)
-      AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ',')
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
                       FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                      WHERE p.oid = to_regprocedure('public.set_guest_push(text,text)') AND a.privilege_type = 'EXECUTE'
                        AND a.grantee <> p.proowner) = 'authenticated', false)
@@ -2966,6 +2975,87 @@ WITH report AS (
            AND pg_get_functiondef(to_regprocedure('public.dovec_health_watchdog(timestamptz)')) LIKE '%IF s.last_run_at IS NULL THEN%'
            AND pg_get_functiondef(to_regprocedure('public.dovec_health_watchdog(timestamptz)')) LIKE '%NOT l.is_test%', false)
     -- 1241-END
+    -- 1247-BEGIN
+    -- 20261247 (eatery hours, additive): red until applied, never an error (to_regprocedure / aclexplode / COALESCE).
+    UNION ALL SELECT '20261247_eatery_hours','eatery_partners.closed_on: date NULL, no default, no column ACL; clients cannot UPDATE it or opening_hours; still exactly the 2 policies',
+      COALESCE((SELECT a.atttypid = 'date'::regtype AND NOT a.attnotnull AND a.attacl IS NULL FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'closed_on' AND NOT a.attisdropped), false)
+      AND NOT EXISTS (SELECT 1 FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = to_regclass('public.eatery_partners') AND a.attname = 'closed_on')
+      AND COALESCE((SELECT NOT has_column_privilege('anon', c.oid, 'closed_on', 'UPDATE') AND NOT has_column_privilege('authenticated', c.oid, 'closed_on', 'UPDATE')
+                           AND NOT has_column_privilege('authenticated', c.oid, 'opening_hours', 'UPDATE') AND has_column_privilege('anon', c.oid, 'closed_on', 'SELECT')
+                      FROM pg_class c WHERE c.oid = to_regclass('public.eatery_partners')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners') = 2
+    UNION ALL SELECT '20261247_eatery_hours','eatery_open_at(jsonb,date,timestamptz): one overload, INVOKER, STABLE, owner postgres, search_path public, pg_temp; EXECUTE held by no client role (no PUBLIC / anon / authenticated); Europe/Nicosia clock, close <= open crosses midnight, read-only',
+      COALESCE((SELECT p.prosecdef = false AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')), false)
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
+                      FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                     WHERE p.oid = to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)') AND a.privilege_type = 'EXECUTE'
+                       AND a.grantee <> p.proowner AND r.rolname IS DISTINCT FROM 'service_role') IS NOT DISTINCT FROM '', false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'eatery_open_at') = 1
+      AND COALESCE(pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) LIKE '%AT TIME ZONE ''Europe/Nicosia''%'
+           AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) LIKE '%IF v_close <= v_open THEN%'
+           AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) LIKE '%p_closed_on IS DISTINCT FROM v_date - 1%'
+           AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) LIKE '%p_closed_on IS NOT DISTINCT FROM v_date%'
+           AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) NOT LIKE '%UPDATE %' AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) NOT LIKE '%INSERT %' AND pg_get_functiondef(to_regprocedure('public.eatery_open_at(jsonb,date,timestamptz)')) NOT LIKE '%DELETE FROM%', false)
+    UNION ALL SELECT '20261247_eatery_hours','admin_set_eatery_hours(uuid,jsonb): one overload, DEFINER, VOLATILE, owner postgres, search_path public, pg_temp; EXECUTE exactly authenticated; admin gate before the single UPDATE; refusals forbidden / invalid_partner / invalid_hours / all_closed / same_time',
+      COALESCE((SELECT p.prosecdef = true AND p.provolatile = 'v' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')), false)
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
+                      FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                     WHERE p.oid = to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)') AND a.privilege_type = 'EXECUTE'
+                       AND a.grantee <> p.proowner AND r.rolname IS DISTINCT FROM 'service_role') IS NOT DISTINCT FROM 'authenticated', false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'admin_set_eatery_hours') = 1
+      AND COALESCE(position('IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)'))) > 0
+           AND position('IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)'))) < position('UPDATE public.eatery_partners SET opening_hours' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')))
+           AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')) LIKE '%MESSAGE = ''forbidden''%' AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')) LIKE '%MESSAGE = ''invalid_partner''%' AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')) LIKE '%MESSAGE = ''invalid_hours''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')) LIKE '%MESSAGE = ''all_closed''%' AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_hours(uuid,jsonb)')) LIKE '%MESSAGE = ''same_time''%', false)
+    UNION ALL SELECT '20261247_eatery_hours','admin_set_eatery_closed_on(uuid,date): one overload, DEFINER, VOLATILE, owner postgres, search_path public, pg_temp; EXECUTE exactly authenticated; admin gate before the single UPDATE; only NULL or today (Europe/Nicosia)',
+      COALESCE((SELECT p.prosecdef = true AND p.provolatile = 'v' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')), false)
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
+                      FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                     WHERE p.oid = to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)') AND a.privilege_type = 'EXECUTE'
+                       AND a.grantee <> p.proowner AND r.rolname IS DISTINCT FROM 'service_role') IS NOT DISTINCT FROM 'authenticated', false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'admin_set_eatery_closed_on') = 1
+      AND COALESCE(position('IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)'))) > 0
+           AND position('IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)'))) < position('UPDATE public.eatery_partners SET closed_on' IN pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')))
+           AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')) LIKE '%MESSAGE = ''forbidden''%' AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')) LIKE '%MESSAGE = ''invalid_partner''%' AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')) LIKE '%MESSAGE = ''invalid_date''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_set_eatery_closed_on(uuid,date)')) LIKE '%(now() AT TIME ZONE ''Europe/Nicosia'')::date%', false)
+    -- 1247-END
+    -- 1248-BEGIN
+    -- 20261248 (the hidden ADA test kitchen): red until applied; closed_on read through to_jsonb so the token never errors before 1247. Inactive FOREVER; 24/7; no number; 4 fake items; no photos.
+    UNION ALL SELECT '20261248_eatery_test_partner_data','ada-test-mutfak: INACTIVE, whatsapp, 24/7 (7 days 00:00-00:00), no phone / whatsapp / closure, adult_only and order_requires_account false, 4 items, no photos',
+      COALESCE((SELECT p.is_active IS NOT DISTINCT FROM false AND p.order_method = 'whatsapp' AND p.phone IS NULL AND p.whatsapp IS NULL AND to_jsonb(p)->>'closed_on' IS NULL
+                       AND p.adult_only IS NOT DISTINCT FROM false AND p.order_requires_account IS NOT DISTINCT FROM false
+                       AND (SELECT count(*) FROM jsonb_each(p.opening_hours) d WHERE d.value IS NOT DISTINCT FROM '{"open": "00:00", "close": "00:00"}'::jsonb) = 7
+                       AND (SELECT count(*) FROM jsonb_object_keys(p.opening_hours)) = 7
+                       AND (SELECT count(*) FROM public.eatery_menu_items i WHERE i.partner_id = p.id) = 4
+                       AND (SELECT count(*) FROM public.eatery_photos ph WHERE ph.partner_id = p.id) = 0
+                  FROM public.eatery_partners p WHERE p.slug = 'ada-test-mutfak'), false)
+    -- 1248-END
+    -- 1249-BEGIN
+    -- 20261249 (the closed-hours gate): applied LAST, in its own run, after the production OTA. PENDING BY DESIGN: green while its ledger row is absent
+    -- (otherwise run A's QUERY 1 would be red and refuse the apply); once the row exists the body must carry the check, after order_not_supported and before adult_only.
+    UNION ALL SELECT '20261249_eatery_order_hours_gate','create_eatery_order(uuid,jsonb,text,text): PENDING until 20261249 is applied; then DEFINER, EXECUTE exactly authenticated, eatery_closed refusal after order_not_supported and before the adult_only block, partner SELECT reads opening_hours + closed_on, no bypass for test orders',
+      NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261249_eatery_order_hours_gate.sql')
+      OR (
+      COALESCE((SELECT p.prosecdef = true AND p.provolatile = 'v' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')), false)
+      AND COALESCE((SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, ','), '')
+                      FROM pg_proc p, LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                     WHERE p.oid = to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)') AND a.privilege_type = 'EXECUTE'
+                       AND a.grantee <> p.proowner AND r.rolname IS DISTINCT FROM 'service_role') IS NOT DISTINCT FROM 'authenticated', false)
+      AND COALESCE(position('MESSAGE = ''order_not_supported''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) > 0
+           AND position('MESSAGE = ''order_not_supported''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) < position('MESSAGE = ''eatery_closed''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')))
+           AND position('MESSAGE = ''eatery_closed''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) < position('IF v_partner.adult_only THEN' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')))
+           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%IF public.eatery_open_at(v_partner.opening_hours, v_partner.closed_on, now()) IS NOT DISTINCT FROM false THEN%'
+           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method, p.opening_hours, p.closed_on INTO v_partner%'
+           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) NOT LIKE '%NOT v_test THEN%', false))
+    -- 1249-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',
@@ -5975,7 +6065,7 @@ WITH report AS (
                       FROM pg_constraint c WHERE c.conrelid = to_regclass('public.eatery_partners') AND c.conname = 'eatery_partners_order_method_check'), false)
       AND COALESCE((SELECT NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'order_method' AND a.attacl IS NOT NULL)), false)
     UNION ALL SELECT '20261144_eatery_order_method','create_eatery_order body: p.order_method selected, unconditional order_not_supported refusal (no previewer clause) AFTER partner_unavailable and BEFORE the adult_only / order_requires_account checks; the 1134 options + 1132 test shapes survive; COMMENT ends 20261144.',
-      COALESCE(pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%p.adult_only, p.order_method INTO v_partner%'
+      COALESCE(pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%p.adult_only, p.order_method%INTO v_partner%'
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%IF v_partner.order_method IS DISTINCT FROM ''whatsapp'' THEN%'
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%MESSAGE = ''order_not_supported''%'
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) NOT LIKE '%order_method IS DISTINCT FROM ''whatsapp'' AND%'
