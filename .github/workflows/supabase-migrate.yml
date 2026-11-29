@@ -11,7 +11,8 @@
 # order. Each file is still its own transaction; the first failure stops the run and the log
 # names what committed. QUERY 1 runs once, after the last file. Exactly one of file / files.
 #
-# Three jobs (2026-10-12): `dry` always runs. With apply=true, `approve` then waits in the
+# Four jobs (preview added with 20261250): `dry` and `preview` always run (`preview` prints fixture output, see scripts/migration-preview.mjs,
+# and holds no secret). With apply=true, `approve` needs both, then waits in the
 # `production-db` environment until Berke approves it in GitHub (Actions → the run → Review
 # deployments), and only then does `apply` run. The approval job holds no secret; `dry` and
 # `apply` read SUPABASE_ACCESS_TOKEN from the `production` environment (deployable from main only).
@@ -79,9 +80,36 @@ jobs:
           for f in "${list[@]}"; do [[ "$f" =~ ^[0-9]+_[a-z0-9_]+\.sql$ ]] || { echo "::error::not a migration file name: $f"; exit 1; }; done
           node scripts/supabase-migrate.mjs --dry "${list[@]}"
 
+  # What the migration will DO, printed from fixtures before anyone is asked to approve (scripts/migration-preview.mjs).
+  # No environment, no secrets, no network to production: a previewer applies the migration chain to a throwaway
+  # PGlite database and prints rendered output (for 20261250: the real push texts). A migration with no previewer
+  # prints "no preview for <file>" and passes. Inputs reach the script only through env, never interpolated.
+  preview:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      IN_FILE: ${{ inputs.file }}
+      IN_FILES: ${{ inputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24' }
+      - run: npm ci --ignore-scripts
+      - name: Preview (fixtures only)
+        run: |
+          set -f
+          list=($(printf '%s' "$IN_FILE $IN_FILES" | tr -s '[:space:]' ' '))
+          [ -z "$IN_FILE" ] || [ -z "$IN_FILES" ] || { echo "::error::set file OR files, not both"; exit 1; }
+          [ "${#list[@]}" -gt 0 ] || { echo "::error::no migration file given"; exit 1; }
+          for f in "${list[@]}"; do [[ "$f" =~ ^[0-9]+_[a-z0-9_]+\.sql$ ]] || { echo "::error::not a migration file name: $f"; exit 1; }; done
+          node scripts/migration-preview.mjs "${list[@]}"
+
   approve:
     if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') && (inputs.apply) }}
-    needs: dry
+    needs: [dry, preview]
     runs-on: ubuntu-24.04
     environment: production-db
     timeout-minutes: 5
