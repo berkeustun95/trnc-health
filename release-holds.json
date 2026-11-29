@@ -369,8 +369,10 @@
       "commit": "e495cfcf0029a713445c74d3c266278b40cdd2a0",
       "what": "Yeme-İçme working hours: status, closed-order gate in the app, Home slider closed mark, admin hours tab, PR #640",
       "since": "2026-11-29",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = e495cfcf, the first app commit of this PR. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = e495cfcf, the first app commit of this PR. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-11-29",
+      "clearedBy": "Berke 2026-11-29: Preview check passed on the S20+ (Preview a7be5e8a, Android 01a22947, main 16511caa); asked for this hold-clearing PR, which also carries his two dictated wording fixes (adminHoursDiscard TR Vazgeç, RU Сбросить). The production go itself names the exact SHA."
     }
   ]
 }
