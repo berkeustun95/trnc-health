@@ -159,7 +159,8 @@ const PARSERS = {
   polis: res => cards(res, { marker: /duyuru-detay-\d+\.html/i, markerName: 'duyuru-detay links', href: /duyuru-detay-\d+\.html$/i }),
   ssd,
   asbu: res => cards(res, { marker: /\/tr\/duyuru\//, markerName: '/tr/duyuru/ links', href: /\/tr\/duyuru\/[^/?#]+$/ }),
-  emu: res => cards(res, { marker: /\/haberler\/duyurular\//, markerName: '/haberler/duyurular/ links', href: /\/tr\/haberler\/duyurular\/[^/?#]+\/\d+\/pid\/\d+/, date: 'before' }),
+  // DAÜ moved announcements from /tr/haberler/duyurular/… to /tr/duyurular/… (~27 Nov 2026; the old links 301 to the new).
+  emu: res => cards(res, { marker: /\/tr\/(?:haberler\/)?duyurular\/[^"'\s]+\/pid\//, markerName: '/tr/duyurular/<slug>/<n>/pid/<n> links', href: /\/tr\/(?:haberler\/)?duyurular\/[^/?#]+\/\d+\/pid\/\d+/, date: 'before' }),
   gau: res => cards(res, { marker: /\/duyuru\/\d+\//, markerName: '/duyuru/<id>/ links', href: /gau\.edu\.tr\/duyuru\/\d+\/[^/?#]+$/, title: 'heading', date: 'inner' }),
   gonyeli: res => cards(res, { marker: /\/duyurular\//, markerName: '/duyurular/ links', href: /gonyelibelediyesi\.org\/duyurular\/[^/?#]+$/, date: 'inner',
     title: 'heading', strip: /^\W*(?:ihale|duyuru)\s+\d{1,2}\s+\S+\s+\d{4}\s*/i }),
