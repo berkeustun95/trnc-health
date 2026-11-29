@@ -176,6 +176,12 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-terms-commitme
   exit 1
 }
 
+# The SQL copy of the daily-health vocabulary (20261250) must equal scripts/lib/health-verdict.mjs.
+node scripts/check-health-codes-sql.mjs || {
+  echo "  push blocked: supabase/migrations/20261250_daily_health_checks.sql differs from scripts/lib/health-verdict.mjs (npm run health-codes:check)."
+  exit 1
+}
+
 # Google calls stay anonymous (Maps ToS §4.4, closed 2026-10-08 on exactly this): no user
 # identifier in any google-places request to Google, nearby centre rounded to 4 dp.
 node scripts/check-google-calls-anonymous.mjs || {
