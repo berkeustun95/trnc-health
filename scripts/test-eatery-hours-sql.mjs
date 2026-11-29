@@ -318,11 +318,45 @@ const NEUT = ["RAISE EXCEPTION 'eatery_open_at behaviour:", "RAISE NOTICE 'eater
   if (rA.rows) console.log(rA.rows.map(x => `      ${x.ok ? 'true ' : 'FALSE'} ${x.migration}  ${x.object.slice(0, 70)}`).join('\n'))
   const dB = await build([F47, F48, F49])
   t('tokens after 1249 (run B): ALL green', sum(await tokens(dB)), '6 rows, 6 true')
-  // 1144 token must still match the 1198 body and the 1249 body
-  const pat = VS.match(/LIKE '%p\.adult_only, p\.order_method%INTO v_partner%'/)
-  t('the loosened 1144 token pattern is present', !!pat, true)
-  const like = async (d) => (await q(d, `SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method%INTO v_partner%' AS m`))[0].m
-  t('1144 token pattern matches the 1198 body and the 1249 body', [await like(dA), await like(dB)], [true, true])
+  // 1144 token: the two exact select strings (1198 body / 1249 body), checked against the pg_get_functiondef rendering
+  const S1198 = 'p.adult_only, p.order_method INTO v_partner', S1249 = 'p.adult_only, p.order_method, p.opening_hours, p.closed_on INTO v_partner'
+  t('the 1144 token carries both exact strings, and no loosened %…% pattern', [VS.includes(`LIKE '%${S1198}%'`), VS.includes(`LIKE '%${S1249}%'`), VS.includes("p.order_method%INTO v_partner")], [true, true, false])
+  const has = async (d, str) => (await q(d, `SELECT position('${str}' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')))>0 AS m`))[0].m
+  t('rendering: the 1198 body holds the 1198 string on ONE line, the 1249 body the 1249 string on ONE line', [await has(dA, S1198), await has(dB, S1249)], [true, true])
+  const sl1144 = () => { const a = VS.indexOf("UNION ALL SELECT '20261144_eatery_order_method','create_eatery_order body"); const b = VS.indexOf('UNION ALL SELECT', a + 10); return VS.slice(a, b) }
+  const t1144 = async (d) => { try { return (await d.query(`SELECT ok FROM (SELECT ''::text m, ''::text o, false ok WHERE false\n${sl1144()}\n) z`)).rows.map(x => x.ok) } catch (e) { return 'ERROR ' + e.message.split('\n')[0] } }
+  t('1144 token: green on the 1198 body (run A) and on the 1249 body (run B)', [await t1144(dA), await t1144(dB)], [[true], [true]])
+  const redef = async (d, pairs) => {
+    let def = (await q(d, `SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) AS f`))[0].f
+    for (const [from, to] of pairs) { if (!def.includes(from)) { bad++; console.log(`  ✗ redef anchor not found: ${JSON.stringify(from.slice(0, 80))}`); return false } def = def.split(from).join(to) }
+    await d.exec(def); return true
+  }
+  const dX = await build([F47, F48, F49]); await dX.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261249_eatery_order_hours_gate.sql', 'x') ON CONFLICT DO NOTHING`)
+  const gate = async (d) => { const r = await tokens(d); return r.err ? r.err : [r.rows.filter(x => x.migration.startsWith('20261249')).map(x => x.ok), r.rows.filter(x => !x.migration.startsWith('20261249')).every(x => x.ok)] }
+  t('1249 token with the ledger row present and the real 1249 body: green', await gate(dX), [[true], true])
+  const NS = "MESSAGE = 'order_not_supported';\n  END IF;"
+  const mut = async (label, pairs, anchor) => {
+    const d = await build([F47, F48, F49]); await d.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261249_eatery_order_hours_gate.sql', 'x') ON CONFLICT DO NOTHING`)
+    if (await redef(d, pairs)) t(`mutant (anchor broken: ${anchor}): ${label}: the 1249 token goes RED`, await gate(d), [[false], true])
+  }
+  await mut('previewer clause between the two raises', [[NS, NS + '\n  IF public.is_previewer() THEN NULL; END IF;']], "inserted is_previewer() after the order_not_supported END IF")
+  await mut('order-tester clause between the two raises', [[NS, NS + '\n  IF public.is_order_tester(v_uid) THEN NULL; END IF;']], "inserted is_order_tester( after the order_not_supported END IF")
+  await mut('v_test clause between the two raises', [[NS, NS + '\n  IF v_test THEN NULL; END IF;']], "inserted v_test after the order_not_supported END IF")
+  await mut('gate raise errcode changed (loose anchors would still pass)', [["ERRCODE = 'P0001', MESSAGE = 'eatery_closed'", "ERRCODE = 'P0002', MESSAGE = 'eatery_closed'"]], "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'eatery_closed' (gate sequence)")
+  await mut('gate bypass for test orders', [['closed_on, now()) IS NOT DISTINCT FROM false THEN', 'closed_on, now()) IS NOT DISTINCT FROM false AND NOT v_test THEN']], "the IF public.eatery_open_at(...) IS NOT DISTINCT FROM false THEN line")
+  // 1144 token: neither exact string present while the old loosened pattern would still match
+  const d44 = await build([F47, F48, F49])
+  if (await redef(d44, [[S1249, 'p.adult_only, p.order_method, p.closed_on INTO v_partner']])) {
+    t(`mutant (anchor broken: ${S1249}): the 1144 token goes RED (the loosened pattern would still have matched: ${(await q(d44, `SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method%INTO v_partner%' AS m`))[0].m})`, await t1144(d44), [false])
+  }
+  // 1247 policy-name array
+  const pol = async (d) => (await q(d, `SELECT array_agg(policyname::text ORDER BY policyname) AS a FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners'`))[0].a
+  const dP = await build([F47, F48])
+  const p1247 = async (d) => { const r = await tokens(d); return r.err ? r.err : r.rows.filter(x => x.migration.startsWith('20261247') && x.object.startsWith('eatery_partners.closed_on')).map(x => x.ok) }
+  console.log(`      eatery_partners policies: ${JSON.stringify(await pol(dP))}`)
+  t('1247 policy token: green with exactly [eatery_partners_select_active, eatery_partners_select_preview]', [await pol(dP), await p1247(dP)], [['eatery_partners_select_active', 'eatery_partners_select_preview'], [true]])
+  await dP.exec(`DROP POLICY eatery_partners_select_preview ON public.eatery_partners; CREATE POLICY eatery_partners_select_other ON public.eatery_partners FOR SELECT USING (true)`)
+  t('mutant (anchor broken: policy eatery_partners_select_preview swapped for eatery_partners_select_other, count still 2): the 1247 token goes RED', [await pol(dP), await p1247(dP)], [['eatery_partners_select_active', 'eatery_partners_select_other'], [false]])
   // red-first: ledger row present, body lacks the check
   const dM = await build([F47, F48])
   await dM.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261249_eatery_order_hours_gate.sql', 'x') ON CONFLICT DO NOTHING`)

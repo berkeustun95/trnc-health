@@ -2983,7 +2983,7 @@ WITH report AS (
       AND COALESCE((SELECT NOT has_column_privilege('anon', c.oid, 'closed_on', 'UPDATE') AND NOT has_column_privilege('authenticated', c.oid, 'closed_on', 'UPDATE')
                            AND NOT has_column_privilege('authenticated', c.oid, 'opening_hours', 'UPDATE') AND has_column_privilege('anon', c.oid, 'closed_on', 'SELECT')
                       FROM pg_class c WHERE c.oid = to_regclass('public.eatery_partners')), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners') = 2
+      AND (SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners') IS NOT DISTINCT FROM ARRAY['eatery_partners_select_active','eatery_partners_select_preview']
     UNION ALL SELECT '20261247_eatery_hours','eatery_open_at(jsonb,date,timestamptz): one overload, INVOKER, STABLE, owner postgres, search_path public, pg_temp; EXECUTE held by no client role (no PUBLIC / anon / authenticated); Europe/Nicosia clock, close <= open crosses midnight, read-only',
       COALESCE((SELECT p.prosecdef = false AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
                        AND p.proconfig @> ARRAY['search_path=public, pg_temp']
@@ -3052,9 +3052,12 @@ WITH report AS (
       AND COALESCE(position('MESSAGE = ''order_not_supported''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) > 0
            AND position('MESSAGE = ''order_not_supported''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) < position('MESSAGE = ''eatery_closed''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')))
            AND position('MESSAGE = ''eatery_closed''' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) < position('IF v_partner.adult_only THEN' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')))
-           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%IF public.eatery_open_at(v_partner.opening_hours, v_partner.closed_on, now()) IS NOT DISTINCT FROM false THEN%'
-           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method, p.opening_hours, p.closed_on INTO v_partner%'
-           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) NOT LIKE '%NOT v_test THEN%', false))
+           AND position(E'IF public.eatery_open_at(v_partner.opening_hours, v_partner.closed_on, now()) IS NOT DISTINCT FROM false THEN\n    RAISE EXCEPTION USING ERRCODE = ''P0001'', MESSAGE = ''eatery_closed'';\n  END IF;' IN pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'))) > 0
+           AND pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method, p.opening_hours, p.closed_on INTO v_partner%', false)
+      -- the gate is unconditional: nothing between the order_not_supported raise and the eatery_closed raise may mention the previewer / tester / v_test
+      AND COALESCE((SELECT position('MESSAGE = ''order_not_supported''' IN d) > 0 AND position('MESSAGE = ''eatery_closed''' IN d) > position('MESSAGE = ''order_not_supported''' IN d)
+                           AND substr(d, position('MESSAGE = ''order_not_supported''' IN d), position('MESSAGE = ''eatery_closed''' IN d) - position('MESSAGE = ''order_not_supported''' IN d)) !~ '(is_previewer\(\)|is_order_tester\(|v_test)'
+                      FROM (SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) AS d) x), false))
     -- 1249-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
@@ -6065,7 +6068,7 @@ WITH report AS (
                       FROM pg_constraint c WHERE c.conrelid = to_regclass('public.eatery_partners') AND c.conname = 'eatery_partners_order_method_check'), false)
       AND COALESCE((SELECT NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'order_method' AND a.attacl IS NOT NULL)), false)
     UNION ALL SELECT '20261144_eatery_order_method','create_eatery_order body: p.order_method selected, unconditional order_not_supported refusal (no previewer clause) AFTER partner_unavailable and BEFORE the adult_only / order_requires_account checks; the 1134 options + 1132 test shapes survive; COMMENT ends 20261144.',
-      COALESCE(pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%p.adult_only, p.order_method%INTO v_partner%'
+      COALESCE((pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%p.adult_only, p.order_method INTO v_partner%' OR pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%p.adult_only, p.order_method, p.opening_hours, p.closed_on INTO v_partner%')
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%IF v_partner.order_method IS DISTINCT FROM ''whatsapp'' THEN%'
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) LIKE '%MESSAGE = ''order_not_supported''%'
            AND pg_get_functiondef(COALESCE(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)'), to_regprocedure('public.create_eatery_order(uuid,jsonb,text)'))) NOT LIKE '%order_method IS DISTINCT FROM ''whatsapp'' AND%'
