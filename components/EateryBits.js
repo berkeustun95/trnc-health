@@ -58,7 +58,6 @@ export function PlaceholderFrame({ lang, icon = 'image-outline', style, compact 
   )
 }
 
-// The partner's logo, contained (never cropped). No file: a labelled frame.
 // The open-now chip (eateryOpenStatus): ok / neutral / warn. Wraps at 360dp rather than clipping; the parent decides the gap below it.
 export function OpenChip({ open, style }) {
   if (!open) return null
@@ -69,6 +68,7 @@ export function OpenChip({ open, style }) {
   )
 }
 
+// The partner's logo, contained (never cropped). No file: a labelled frame.
 export function EateryLogo({ partner, width, height, radius = radii.md, decorative = false }) {
   const uri = eateryImageUrl(partner.logo_path)
   return (

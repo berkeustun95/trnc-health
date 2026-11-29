@@ -524,9 +524,9 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
             ) : ageGate ? null : site ? (
               <Button fullWidth icon="open-outline" title={t('eateryOrderOnSite', lang).replace('{host}', () => eaterySiteHost(partner) || '')} onPress={onSiteOrder} disabled={stale} />
             ) : <>
-              {shut && <Text style={[st.errText, st.errInfo, st.closedNote]}>{t('eateryClosedNoOrder', lang)}{opensText ? ` · ${opensText}` : ''}</Text>}
+              {shut && <Text accessibilityLiveRegion="polite" style={[st.errText, st.errInfo, st.closedNote]}>{t('eateryClosedNoOrder', lang)}{opensText ? ` · ${opensText}` : ''}</Text>}
               <Button fullWidth icon="logo-whatsapp" title={t('eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
-              disabled={!ready || stale || shut} disabledHint={!orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
+              disabled={!ready || stale || shut} disabledHint={!shut && !orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
             </>}
             <View accessibilityLiveRegion="polite">
               {!!msgKey && msgKey !== 'eateryOrderErrAccount' && <Text style={[st.errText, tone === 'bad' ? st.errBad : ageGate ? st.errCalm : st.errInfo]}>{t(msgKey, lang)}</Text>}

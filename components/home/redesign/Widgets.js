@@ -240,7 +240,7 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
                   <Text style={s.timeText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{time}</Text>
                 </>
               )}
-              {!!closedText && <View style={s.closedChip}><Text style={s.closedChipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{closedText}</Text></View>}
+              {!!closedText && <View style={s.closedChip}><Text style={s.closedChipText} maxFontSizeMultiplier={1.2}>{closedText}</Text></View>}
               {!!tag && <View style={[s.tag, showFrame && s.tagOnTeal]}><Text style={s.tagText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{tag}</Text></View>}
               {!!item.placeholder && <PlaceholderTag lang={lang} lines={1} style={s.placeholderTag} />}
               {!!item.unpublished && <PlaceholderTag lang={lang} lines={1} labelKey="eateryUnpublishedTag" style={s.placeholderTag} />}
@@ -435,11 +435,11 @@ const s = StyleSheet.create({
   placeholderTag: { marginLeft: 6, flexShrink: 1 },
   bannerPhoto: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
   timeText:    { ...type.meta, fontFamily: 'Inter_600SemiBold', color: '#FFFFFF', flexShrink: 1 },
-  tag:         { marginLeft: 6, backgroundColor: 'rgba(255,255,255,0.22)',
+  tag:         { marginLeft: 6, flexShrink: 0, backgroundColor: 'rgba(255,255,255,0.22)',
                  borderRadius: radii.pill, paddingHorizontal: 8, height: 20, justifyContent: 'center' },
   tagText:     { ...type.caption, color: '#FFFFFF' },
-  closedChip:  { flexShrink: 1, backgroundColor: '#E5E7EB', borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  closedChipText: { ...type.caption, color: '#374151' },
+  closedChip:  { flexShrink: 1, backgroundColor: colors.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  closedChipText: { ...type.caption, color: colors.textPrimary },
   // White on rgba(0,0,0,0.72) over a white photo: 9.29:1 (computed). A solid band, so the ratio is a
   // constant rather than a function of which photo loaded.
   bannerBand:  { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: 'rgba(0,0,0,0.72)',
@@ -452,7 +452,7 @@ const s = StyleSheet.create({
   bannerBandOverHero: { backgroundColor: 'rgba(10, 94, 93, 0.9)' },
   tagOnTeal:   { backgroundColor: 'rgba(255,255,255,0.15)' },
   bannerBandDismiss: { paddingRight: 48 },
-  bandMeta:    { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  bandMeta:    { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, rowGap: 4 },
   bandTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   bannerTitle: { ...type.rowTitle, color: '#FFFFFF', flex: 1 },
   dismiss:     { position: 'absolute', top: 4, right: 4 },

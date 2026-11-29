@@ -44,15 +44,14 @@ const CONTACT_UI = {
   maps:     { icon: 'navigate-outline',  labelKey: 'petHotelDirections', variant: 'secondary' },
 }
 
-function HoursBlock({ week, open, lang }) {
+function HoursBlock({ week, lang }) {
   return (
     <View>
-      <OpenChip open={open} style={s.chipGap} />
       {week.map(d => (
-        <View key={d.day} style={s.hourRow}>
+        <View key={d.day} style={s.hourRow} {...(d.oneOff ? { accessible: true, accessibilityLabel: `${t(d.labelKey, lang)}, ${t('eateryClosedOneOff', lang)}` } : null)}>
           <View style={s.hourDayBox}>
             <Text style={[s.hourDay, d.today && s.hourToday]}>{t(d.labelKey, lang)}</Text>
-            {d.today && <View style={s.todayTag}><Text style={s.todayTagText}>{t('dateToday', lang)}</Text></View>}
+            {d.today && !d.oneOff && <View style={s.todayTag}><Text style={s.todayTagText}>{t('dateToday', lang)}</Text></View>}
           </View>
           {d.oneOff ? (
             <Text style={[s.hourVal, s.hourValWrap]}>
@@ -602,7 +601,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
             {!!week && (
               <>
                 <Text style={s.h}>{t('eateryHours', lang)}</Text>
-                <HoursBlock week={week} open={open} lang={lang} />
+                <HoursBlock week={week} lang={lang} />
               </>
             )}
             {!!partner.address && (
@@ -673,7 +672,6 @@ const s = StyleSheet.create({
   h:         { ...type.sectionHeading, color: colors.textPrimary, marginBottom: space[8] },
   body:      { ...type.body, color: colors.textPrimary },
   addrGap:   { marginTop: space[20] },
-  chipGap:   { marginBottom: space[8] },
   headChip:  { marginTop: space[8] },
   hourRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space[12], minHeight: 28 },
   hourDayBox: { flexDirection: 'row', alignItems: 'center', gap: space[8], flexShrink: 1 },

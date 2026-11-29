@@ -4636,8 +4636,9 @@ function RestaurantPinsTab({ lang, onBusyChange }) {
 // ─── Restaurant hours (20261247): weekly hours + a one-off "closed today", both live without a release ───────
 const HOURS_ERROR_KEY = { forbidden: 'adminHoursErrForbidden', invalid_partner: 'adminHoursErrGeneric', invalid_hours: 'adminHoursErrInvalid', all_closed: 'adminHoursErrAllClosed', same_time: 'adminHoursErrSameTime', invalid_date: 'adminHoursErrDate' }
 
-function HoursTimeField({ label, value, onChange, disabled }) {
-  const bad = value.length === 5 && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+function HoursTimeField({ label, value, onChange, disabled, lang }) {
+  const [touched, setTouched] = useState(false)
+  const bad = value.length > 0 && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value) && (value.length === 5 || touched)
   return (
     <View style={{ flex: 1 }}>
       <Text style={s.hoursFieldLabel}>{label}</Text>
@@ -4645,7 +4646,9 @@ function HoursTimeField({ label, value, onChange, disabled }) {
         style={[s.input, s.hoursInput, bad && { borderColor: colors.danger }]}
         value={value} onChangeText={v => onChange(formatTimeInput(v))} editable={!disabled}
         keyboardType="number-pad" maxLength={5} placeholder="HH:MM" placeholderTextColor={colors.textSecondary}
-        accessibilityLabel={label} />
+        onBlur={() => setTouched(true)}
+        accessibilityLabel={label} accessibilityHint={bad ? t('adminHoursErrInvalid', lang) : undefined} />
+      {bad && <Text style={[s.cardSub, { color: colors.dangerInk, marginTop: 4 }]}>{t('adminHoursErrInvalid', lang)}</Text>}
     </View>
   )
 }
@@ -4666,8 +4669,8 @@ function HoursDayRow({ label, day, lang, disabled, onChange }) {
       {day.on && (
         <View>
           <View style={s.hoursTimes}>
-            <HoursTimeField label={t('adminHoursOpen', lang)} value={day.open} onChange={v => onChange({ ...day, open: v })} disabled={disabled} />
-            <HoursTimeField label={t('adminHoursClose', lang)} value={day.close} onChange={v => onChange({ ...day, close: v })} disabled={disabled} />
+            <HoursTimeField label={t('adminHoursOpen', lang)} value={day.open} onChange={v => onChange({ ...day, open: v })} disabled={disabled} lang={lang} />
+            <HoursTimeField label={t('adminHoursClose', lang)} value={day.close} onChange={v => onChange({ ...day, close: v })} disabled={disabled} lang={lang} />
           </View>
           <View style={s.hoursDayFoot}>
             <TouchableOpacity style={[s.hoursChip, allDay && s.hoursChipOn]} onPress={toggleAllDay} disabled={disabled} activeOpacity={0.8}
@@ -4714,8 +4717,10 @@ function RestaurantHoursTab({ lang, onBusyChange }) {
   const closedToday = typeof closedOn === 'string' && closedOn.slice(0, 10) === today
   const todayLabel = new Date(`${today}T12:00:00Z`).toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' })
 
-  const pick = p => {
+  const [switchTo, setSwitchTo] = useState(null)
+  const pick = (p, force) => {
     if (busy) return
+    if (!force && form && loaded && target?.id !== p.id && hoursFormChanged(form, loaded)) { setSwitchTo(p); return }
     const f = hoursToForm(p.opening_hours)
     setTarget(p); setForm(f); setLoaded(f); setClosedOn(p.closed_on ?? null)
     setNoHours(!p.opening_hours || typeof p.opening_hours !== 'object'); setFeedback(null)
@@ -4841,6 +4846,10 @@ function RestaurantHoursTab({ lang, onBusyChange }) {
           </TouchableOpacity>
         </View>
       )}
+      <ConfirmDialog visible={!!switchTo} lang={lang}
+        title={t('adminHoursDiscardConfirm', lang)}
+        confirmLabel={t('adminHoursDiscard', lang)}
+        onConfirm={() => { const p = switchTo; setSwitchTo(null); pick(p, true) }} onCancel={() => setSwitchTo(null)} />
       <ConfirmDialog visible={confirm === true} lang={lang}
         title={t('adminHoursMarkClosedToday', lang)}
         message={t('adminHoursMarkClosedConfirm', lang).replace('{name}', target?.name ?? '')}
@@ -5719,7 +5728,7 @@ const s = StyleSheet.create({
   hoursFieldLabel:    { fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.textSecondary, marginBottom: 4 },
   hoursInput:         { textAlign: 'center', fontSize: 18, fontVariant: ['tabular-nums'], paddingVertical: 10 },
   hoursDayFoot:       { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  hoursChip:          { borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent' },
+  hoursChip:          { minHeight: TAP, justifyContent: 'center', borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent' },
   hoursChipOn:        { backgroundColor: colors.primaryLight, borderColor: colors.primary },
   hoursChipText:      { fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
   hoursBar:           { flexShrink: 0, backgroundColor: colors.cardBg, padding: 12, borderTopWidth: 1, borderTopColor: colors.border },
