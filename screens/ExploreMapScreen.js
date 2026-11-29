@@ -617,7 +617,7 @@ export default function ExploreMapScreen({
   useEffect(() => {
     if (!EATERY) return
     let active = true
-    loadEateryPartners('id, slug, name, category, region, lat, lng, logo_path, opening_hours')
+    loadEateryPartners('id, slug, name, category, region, lat, lng, logo_path, opening_hours, closed_on')
       .then(({ rows }) => { if (active) setEateryRows(rows) })
       .catch(() => {})
     return () => { active = false }

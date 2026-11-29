@@ -19,7 +19,7 @@ import { EateryLogo, eateryImageUrl } from './EateryBits'
 
 const MAX_QTY = 99
 // What the Sepetim footer says under the send button (null = nothing). Set by EateryPartnerScreen's sendOrder.
-const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems' }
+const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems', closed: 'eateryOrderErrClosed' }
 
 // 0 = a single "Ekle" pill; 1+ = [−] n [+]. Every target is 44pt.
 // min / max: the options sheet's own bounds. Without min (every menu and basket row) nothing changes: the pill at 0 and the bin at 1.
@@ -53,7 +53,7 @@ export function QtyStepper({ id, name, qty, onQty, lang, min, max = MAX_QTY, mod
 
 // Pinned under the scroll view. Wide enough: "Sepete git · 3 ürün · 1.890,00 TL" on one button; on a narrow phone
 // or a large font the count and total move to a line above instead of truncating.
-export function OrderBar({ count, totalText, lang, onOpen, partnerName, mode = 'whatsapp' }) {
+export function OrderBar({ count, totalText, lang, onOpen, partnerName, mode = 'whatsapp', closed = false }) {
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
   const stacked = width < 380 || PixelRatio.getFontScale() > 1.15
@@ -61,6 +61,7 @@ export function OrderBar({ count, totalText, lang, onOpen, partnerName, mode = '
   const go = t(mode === 'phone' ? 'eateryListGo' : 'eateryBasketGo', lang)
   return (
     <View style={[st.bar, { paddingBottom: insets.bottom + space[12] }]}>
+      {closed && mode === 'whatsapp' && <View style={st.barClosed}><Text style={st.barClosedText}>{t('eateryStripClosed', lang)}</Text></View>}
       {stacked && <Text style={st.barSummary}>{summary}</Text>}
       <Button fullWidth icon={mode === 'phone' ? 'list-outline' : 'basket-outline'} title={stacked ? go : `${go} · ${summary}`} onPress={onOpen}
         accessibilityLabel={`${partnerName ? partnerName + '. ' : ''}${go}, ${summary}`} />
@@ -402,7 +403,7 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
 // keeps it mounted until onClosed, so Android back / the iOS edge swipe (EateryPartnerScreen's backRef flips `open`)
 // animate out too. The scroll area holds everything but the footer, which stays pinned above the nav bar / keyboard.
-export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn }) {
+export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null }) {
   const insets = useSafeAreaInsets()
   const { width: winW } = useWindowDimensions()
   const kbTop = useKeyboardTop()
@@ -455,7 +456,8 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
   const phone = mode === 'phone'   // "Listem": the same lines, read out on the call; no delivery, note or send
   const site = mode === 'website'  // website partner: the basket hands off to the partner's own site, which handles checkout
   const stale = lines.some(l => l.stale)   // an option that no longer exists: nothing is sent until that line is edited or removed
-  const msgKey = phone ? (stale ? 'eateryListStaleBlock' : null) : ageGate ? 'eateryOrderAdultOnly' : stale ? 'eateryOptStaleBlock' : orderError ? ORDER_ERR_KEY[orderError] : null
+  const shut = closed === true && !phone && !site   // a closed WhatsApp partner: the basket stays, only the send is off
+  const msgKey = phone ? (stale ? 'eateryListStaleBlock' : null) : ageGate ? 'eateryOrderAdultOnly' : stale ? 'eateryOptStaleBlock' : orderError && !(shut && orderError === 'closed') ? ORDER_ERR_KEY[orderError] : null
   const tone = !ageGate && (stale || ['generic', 'rate', 'account'].includes(orderError)) ? 'bad' : 'calm'   // a state or a refreshed basket is not an alarm
   const ready = deliveryReady(delivery)
   const deliveryKey = ready ? null : delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose'
@@ -521,8 +523,11 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
               </>
             ) : ageGate ? null : site ? (
               <Button fullWidth icon="open-outline" title={t('eateryOrderOnSite', lang).replace('{host}', () => eaterySiteHost(partner) || '')} onPress={onSiteOrder} disabled={stale} />
-            ) : <Button fullWidth icon="logo-whatsapp" title={t('eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
-              disabled={!ready || stale} disabledHint={!orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />}
+            ) : <>
+              {shut && <Text style={[st.errText, st.errInfo, st.closedNote]}>{t('eateryClosedNoOrder', lang)}{opensText ? ` · ${opensText}` : ''}</Text>}
+              <Button fullWidth icon="logo-whatsapp" title={t('eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
+              disabled={!ready || stale || shut} disabledHint={!orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
+            </>}
             <View accessibilityLiveRegion="polite">
               {!!msgKey && msgKey !== 'eateryOrderErrAccount' && <Text style={[st.errText, tone === 'bad' ? st.errBad : ageGate ? st.errCalm : st.errInfo]}>{t(msgKey, lang)}</Text>}
             </View>
@@ -596,6 +601,9 @@ const st = StyleSheet.create({
   thumb:     { width: 56, height: 56, borderRadius: radii.md, overflow: 'hidden', backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   thumbEmpty:{ backgroundColor: colors.soft, borderWidth: 0 },
   fill:      { width: '100%', height: '100%' },
+  closedNote: { marginBottom: space[8] },
+  barClosed: { alignSelf: 'center', backgroundColor: colors.soft, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 2, marginBottom: space[8] },
+  barClosedText: { ...type.caption, color: colors.textPrimary },
   errText:   { ...type.small, textAlign: 'center' },
   errBad:    { color: colors.dangerInk },
   errCalm:   { color: colors.textSecondary },

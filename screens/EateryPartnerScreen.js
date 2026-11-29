@@ -7,11 +7,11 @@ import { t } from '../constants/i18n'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import {
   EATERY_CATEGORY_KEY, eateryContacts, eateryMenuUrl, eateryMenuSections, eateryPhotos, eateryWeek,
-  eateryOpenStatus, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
+  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
 } from '../constants/eatery'
 import { colors, font, type, radii, space, motion, listBottomPad, withAlpha, press } from '../constants/theme'
 import { ScreenHeader, Card, Button, RemoteImage, PageCanvas } from '../components/ui'
-import { EateryLogo, PlaceholderTag, PlaceholderFrame, PhotoPager, eateryImageUrl, useReduceMotion } from '../components/EateryBits'
+import { EateryLogo, PlaceholderTag, PlaceholderFrame, PhotoPager, OpenChip, eateryImageUrl, useReduceMotion } from '../components/EateryBits'
 import { logContactEvent } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
 import { supabase, isGuest } from '../lib/supabase'
@@ -47,15 +47,21 @@ const CONTACT_UI = {
 function HoursBlock({ week, open, lang }) {
   return (
     <View>
-      {!!open && (
-        <View style={[s.chip, s['chip_' + open.tone]]}>
-          <Text style={[s.chipText, s['chipText_' + open.tone]]}>{open.text}</Text>
-        </View>
-      )}
+      <OpenChip open={open} style={s.chipGap} />
       {week.map(d => (
         <View key={d.day} style={s.hourRow}>
-          <Text style={s.hourDay}>{t(d.labelKey, lang)}</Text>
-          <Text style={s.hourVal}>{d.text || t('towingClosed', lang)}</Text>
+          <View style={s.hourDayBox}>
+            <Text style={[s.hourDay, d.today && s.hourToday]}>{t(d.labelKey, lang)}</Text>
+            {d.today && <View style={s.todayTag}><Text style={s.todayTagText}>{t('dateToday', lang)}</Text></View>}
+          </View>
+          {d.oneOff ? (
+            <Text style={[s.hourVal, s.hourValWrap]}>
+              <Text style={s.oneOffText}>{t('eateryClosedOneOff', lang)}</Text>
+              {!!d.text && <Text style={s.struck}>{'  '}{d.text}</Text>}
+            </Text>
+          ) : (
+            <Text style={[s.hourVal, d.today && s.hourToday]}>{d.text || t('towingClosed', lang)}</Text>
+          )}
         </View>
       ))}
     </View>
@@ -212,8 +218,19 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const sections = useMemo(() => eateryMenuSections(partner, { adultOk }), [partner, adultOk])
   const gallery = eateryPhotos(partner, 'gallery')
   const menuPhotos = eateryPhotos(partner, 'menu')
-  const week = eateryWeek(partner)
-  const open = eateryOpenStatus(partner, lang)
+  // The clock the hours are read against: re-read every 30 s while mounted and when the app comes back to the front, so a
+  // restaurant that just opened or closed changes the chip, the week and the basket without leaving the screen.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const tick = () => setNow(new Date())
+    const id = setInterval(tick, 30000)
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') tick() })
+    return () => { clearInterval(id); sub?.remove?.() }
+  }, [])
+  const week = eateryWeek(partner, lang, now)
+  const open = eateryOpenStatus(partner, lang, now)
+  const orderClosed = eateryOrderClosed(partner, now)
+  const opensText = eateryReopenText(eateryOpenState(partner, now), lang)
   const regionKey = REGION_LABEL_KEY[partner.region]
   const hasMenu = sections.length > 0 || menuPhotos.length > 0 || !!menuUrl
 
@@ -463,11 +480,14 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   // (database prices + a verifiable code). Any refusal, a changed price or a network failure sends nothing.
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
-  const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'rate' | 'account' | 'prices' | 'items'
+  const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
   // 18+ partners: guests, accounts without a date of birth and under-18 accounts browse and fill the basket but cannot send.
   const ageGate = orderAgeGate({ adultOnly: partner.adult_only, guest: isGuest(session), dob: dateOfBirth })
   const sendOrder = async () => {
     if (!whatsappOrdering || lines.length === 0 || sendingRef.current || ageGate || !deliveryReady(delivery) || lines.some(l => l.stale)) return
+    const at = new Date()
+    setNow(at)
+    if (eateryOrderClosed(partner, at)) { setOrderError('closed'); return }   // closed since the page was opened: nothing is sent, the basket stays
     if (partner.order_requires_account === true && isGuest(session)) { setOrderError('account'); return }
     sendingRef.current = true
     setSending(true)
@@ -484,6 +504,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     setSending(false)
     if (!res) {
       setOrderError(kind)
+      if (kind === 'closed') setNow(new Date())   // the server read the clock first: show the closed state
       if (kind === 'prices' || kind === 'items') onRefresh?.()   // reload the menu rows so Sepetim shows the new prices
       return
     }
@@ -516,7 +537,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         stickyHeaderIndices={showTabs ? [tabsIndex] : undefined} onScroll={showBanner ? onScrollBanner : showTabs ? onScroll : undefined} scrollEventThrottle={16}
         onContentSizeChange={showTabs ? scheduleMeasure : undefined}
         onMomentumScrollEnd={showTabs ? releaseLock : undefined} onScrollEndDrag={showTabs ? releaseLock : undefined}>
-        {showBanner ? <BannerHead partner={partner} lang={lang} /> : <Card>
+        {showBanner ? <BannerHead partner={partner} lang={lang} open={open} /> : <Card>
           <View style={s.head}>
             <EateryLogo partner={partner} width={72} height={72} decorative />
             <View style={s.headText}>
@@ -528,6 +549,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
                   <Text style={s.regionText}>{t(regionKey, lang)}</Text>
                 </View>
               )}
+              <OpenChip open={open} style={s.headChip} />
             </View>
           </View>
           {!!partner.placeholder && <PlaceholderTag lang={lang} style={s.tag} />}
@@ -604,11 +626,11 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         )}
 
       </Animated.ScrollView>
-      {lines.length > 0 && <OrderBar count={orderCount} totalText={orderTotalText} lang={lang} onOpen={openBasket} mode={listMode} />}
+      {lines.length > 0 && <OrderBar count={orderCount} totalText={orderTotalText} lang={lang} onOpen={openBasket} mode={listMode} closed={orderClosed} />}
       </View>
       {ordering && basketShown === true && (
         <BasketPage partner={partner} lang={lang} mode={listMode} onCall={() => { if (callUrl) go('call', callUrl) }} onSiteOrder={siteOrder} open={basketOpen === true} onClosed={() => setBasketShown(false)} lines={lines} onQty={onQty} onEditLine={editLine} formatMoney={formatMoney} totalText={orderTotalText}
-          note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce} />
+          note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} closed={orderClosed} opensText={opensText} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce} />
       )}
       <SiteHandoff visible={handoff === true} partner={partner} lines={lines} totalText={orderTotalText} lang={lang} />
       {whatsappOrdering && editor.shown === true && (
@@ -651,17 +673,18 @@ const s = StyleSheet.create({
   h:         { ...type.sectionHeading, color: colors.textPrimary, marginBottom: space[8] },
   body:      { ...type.body, color: colors.textPrimary },
   addrGap:   { marginTop: space[20] },
-  chip:      { alignSelf: 'flex-start', borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4, marginBottom: space[8] },
-  chip_ok:      { backgroundColor: colors.primaryLight },
-  chip_warn:    { backgroundColor: colors.dangerLight },
-  chip_neutral: { backgroundColor: colors.soft },
-  chipText:  { ...type.meta },
-  chipText_ok:      { color: colors.primaryDark },
-  chipText_warn:    { color: colors.dangerInk },
-  chipText_neutral: { color: colors.textPrimary },
+  chipGap:   { marginBottom: space[8] },
+  headChip:  { marginTop: space[8] },
   hourRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space[12], minHeight: 28 },
+  hourDayBox: { flexDirection: 'row', alignItems: 'center', gap: space[8], flexShrink: 1 },
   hourDay:   { ...type.body, color: colors.textSecondary, flexShrink: 1 },
+  hourToday: { fontFamily: font.bold, color: colors.textPrimary },
+  todayTag:  { backgroundColor: colors.primaryLight, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 1 },
+  todayTagText: { ...type.caption, color: colors.primaryDark },
+  oneOffText: { color: colors.dangerInk, fontFamily: font.bold },
+  struck:    { color: colors.textSecondary, textDecorationLine: 'line-through' },
   hourVal:   { ...type.body, color: colors.textPrimary, flexShrink: 0 },
+  hourValWrap: { flexShrink: 1, textAlign: 'right' },
   actions:   { gap: space[8] },
   previewHint: { ...type.small, color: colors.textSecondary, textAlign: 'center' },
   menuSec:   { marginTop: space[12] },

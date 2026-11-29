@@ -2,7 +2,7 @@
 // petPartnerSections() mould: emptiness is decided HERE, so a screen renders what it is given and
 // partner #2 is data only. Plain JS, no React, no network.
 import { dateLocale, t } from './i18n.js'
-import { cyprusNow, openState } from '../utils/towingHours.js'
+import { openState } from '../utils/towingHours.js'
 import { ADULT_AGE } from './profileGate.js'
 import { parseKey } from '../utils/eateryBasketCore.js'
 
@@ -101,13 +101,87 @@ export function eateryPhotos(p, kind) {
     }))
 }
 
-// Seven rows, Monday first; text null = closed that day. null when the partner gave no hours.
-export function eateryWeek(p) {
+// ─── Opening hours (20261247-49): the Cyprus clock, the open-now state, the week ───────────────────────────
+// ONE rule shared with the server and pinned by __tests__/fixtures/eatery-hours-cases.json: a day window opens at `open` and
+// closes at `close`; close <= open crosses midnight (the tail belongs to the day it STARTED); 00:00-00:00 is open all day.
+// `closed_on` (a Cyprus date) closes the window that STARTS that day, its after-midnight tail included; yesterday's tail
+// still running in the early hours of that date stays open. No hours (null / not an object) = no claim: null, never "closed".
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
+const hhmmMin = v => { const m = typeof v === 'string' ? HHMM.exec(v) : null; return m ? Number(m[1]) * 60 + Number(m[2]) : null }
+const lastSundayUtc = (year, month) => {   // 01:00 UTC on the last Sunday of a 0-based month (the EU switch instant)
+  const d = new Date(Date.UTC(year, month + 1, 0, 1))
+  return d.getTime() - d.getUTCDay() * 86400000
+}
+const addDays = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
+// { day: 'mon'|…, minutes: 0..1439, date: 'YYYY-MM-DD' } in Europe/Nicosia. A stripped ICU build (Intl throws or answers garbage)
+// falls back to the EU summer-time rule, NOT a fixed +03:00: summer UTC+3 from the last Sunday of March 01:00 UTC to the last
+// Sunday of October 01:00 UTC, otherwise UTC+2 (the server's Europe/Nicosia agrees with that rule).
+export function eateryCyprusNow(now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Nicosia', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(now)
+    const get = ty => parts.find(x => x.type === ty)?.value
+    const wd = (get('weekday') || '').toLowerCase().slice(0, 3)
+    const h = Number(get('hour')), m = Number(get('minute'))
+    const date = `${get('year')}-${get('month')}-${get('day')}`
+    if (DAY_KEYS.includes(wd) && Number.isFinite(h) && Number.isFinite(m) && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return { day: wd, minutes: (h % 24) * 60 + m, date }
+    }
+  } catch { /* falls through to the EU rule */ }
+  const ms = now.getTime()
+  const y = now.getUTCFullYear()
+  const summer = ms >= lastSundayUtc(y, 2) && ms < lastSundayUtc(y, 9)
+  const t2 = new Date(ms + (summer ? 3 : 2) * 3600 * 1000)
+  return { day: DAY_KEYS[t2.getUTCDay()], minutes: t2.getUTCHours() * 60 + t2.getUTCMinutes(), date: t2.toISOString().slice(0, 10) }
+}
+
+const fmtMin = mins => `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`
+const winOf = w => {
+  if (!w || typeof w !== 'object') return null
+  const open = hhmmMin(w.open), close = hhmmMin(w.close)
+  return open == null || close == null ? null : { open, close }
+}
+const isAllDay = w => w?.open === '00:00' && w?.close === '00:00'
+const dateOnly = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null)
+
+// null = no claim. Else { state: 'open', until, allDay } | { state: 'opens', at, days, day, oneOff } | { state: 'closed', oneOff }.
+// days = 0 (later today) .. 7; `day` is the opening day's key. oneOff = today is the closed_on date. The next opening skips the closure date.
+export function eateryOpenState(p, now = new Date()) {
+  const hours = p?.opening_hours
+  if (!hours || typeof hours !== 'object') return null
+  const local = eateryCyprusNow(now)
+  const closedOn = dateOnly(p.closed_on)
+  const oneOff = closedOn != null && closedOn === local.date
+  let masked = hours
+  if (oneOff) masked = { ...hours, [local.day]: null }
+  else if (closedOn != null && closedOn === addDays(local.date, -1)) masked = { ...hours, [DAY_KEYS[(DAY_KEYS.indexOf(local.day) + 6) % 7]]: null }
+  const st = openState({ opening_hours: masked }, now, eateryCyprusNow)
+  if (st.state === 'open') return { state: 'open', until: st.until, allDay: !oneOff && isAllDay(hours[local.day]) }
+  for (let i = 0; i <= 7; i++) {
+    if (closedOn != null && addDays(local.date, i) === closedOn) continue
+    const day = DAY_KEYS[(DAY_KEYS.indexOf(local.day) + i) % 7]
+    const w = winOf(hours[day])
+    if (w && (i > 0 || w.open > local.minutes)) return { state: 'opens', at: fmtMin(w.open), days: i, day, ...(oneOff ? { oneOff } : null) }
+  }
+  return { state: 'closed', ...(oneOff ? { oneOff } : null) }
+}
+
+// Seven rows, Monday first; text null = closed that day. null when the partner gave no hours. `today` = the Cyprus day;
+// `oneOff` = today and closed by closed_on (the row shows the normal hours struck through). A 00:00-00:00 day reads "24 saat açık".
+export function eateryWeek(p, lang, now = new Date()) {
   const h = p?.opening_hours
   if (!h || typeof h !== 'object') return null
+  const local = eateryCyprusNow(now)
+  const closedOn = dateOnly(p.closed_on)
   return EATERY_DAYS.map(([day, labelKey]) => {
     const w = h[day]
-    return { day, labelKey, text: w && typeof w === 'object' && w.open && w.close ? `${w.open} – ${w.close}` : null }
+    const hasText = w && typeof w === 'object' && w.open && w.close
+    const text = !hasText ? null : isAllDay(w) ? t('eateryAllDayRow', lang) : `${w.open} – ${w.close}`
+    const today = day === local.day
+    return { day, labelKey, text, today, oneOff: today && closedOn != null && closedOn === local.date }
   })
 }
 
@@ -122,21 +196,32 @@ export function formatPrice(price, currency, lang) {
   }
 }
 
-// The open-now line for a card / header: { text, tone: 'ok' | 'warn' }, or null when the partner
-// gave no hours (an absent line says nothing; a guessed "closed" would be a claim).
-// A later-day opening names the day ("Kapalı · Pazartesi 09:00"): a bare "Açılış 09:00" reads as
-// later today, which for a restaurant is a wasted trip.
+// "when it opens next" without a leading "Kapalı · " (the one-off closure and the basket line build on it); null when nothing opens.
+export function eateryReopenText(st, lang) {
+  if (st?.state !== 'opens') return null
+  const time = () => st.at
+  if (st.days === 0) return t('eateryReopensToday', lang).replace('{time}', time)
+  if (st.days === 1) return t('eateryReopensTomorrow', lang).replace('{time}', time)
+  const dayKey = EATERY_DAYS.find(([k]) => k === st.day)?.[1]
+  return t('eateryReopensOnDay', lang).replace('{day}', () => t(dayKey, lang)).replace('{time}', time)
+}
+
+// The open-now line for a card / header: { text, tone: 'ok' | 'neutral' | 'warn' }, or null when the partner gave no hours
+// (an absent line says nothing; a guessed "closed" would be a claim). Suffix-free wording ("Açılış 11:00", never "11:00'de").
+// A later-day opening names the day: a bare "Açılış 09:00" reads as later today, which for a restaurant is a wasted trip.
 export function eateryOpenStatus(p, lang, now = new Date()) {
-  if (!p?.opening_hours || typeof p.opening_hours !== 'object') return null
-  const st = openState(p, now)
-  if (st.state === 'open') return { text: t('towingOpenNow', lang), tone: 'ok' }
-  if (st.state === 'opens' && st.days >= 1) {
-    const i = EATERY_DAYS.findIndex(([k]) => k === cyprusNow(now).day)
-    const dayKey = EATERY_DAYS[(i + st.days) % 7][1]
-    return { text: `${t('towingClosed', lang)} · ${t(dayKey, lang)} ${st.at}`, tone: 'neutral' }
+  const st = eateryOpenState(p, now)
+  if (!st) return null
+  if (st.state === 'open') {
+    return { text: st.allDay ? t('eateryOpenAllDay', lang) : t('eateryOpenUntil', lang).replace('{time}', () => st.until), tone: 'ok' }
   }
-  if (st.state === 'opens') return { text: t('towingOpensAt', lang).replace('{time}', st.at), tone: 'neutral' }
-  if (st.unknown) return null
+  const next = eateryReopenText(st, lang)
+  if (st.oneOff) return { text: next ? `${t('eateryClosedOneOff', lang)} · ${next}` : t('eateryClosedOneOff', lang), tone: 'warn' }
+  if (st.state === 'opens') {
+    const key = st.days === 0 ? 'eateryOpensToday' : st.days === 1 ? 'eateryOpensTomorrow' : 'eateryOpensOnDay'
+    const dayKey = EATERY_DAYS.find(([k]) => k === st.day)?.[1]
+    return { text: t(key, lang).replace('{day}', () => t(dayKey, lang)).replace('{time}', () => st.at), tone: 'neutral' }
+  }
   return { text: t('towingClosedToday', lang), tone: 'warn' }
 }
 
@@ -148,6 +233,15 @@ export const ORDER_NOTE_MAX = 200
 // The basket exists only for a partner that takes WhatsApp orders. Fail closed: a row without order_method (an older
 // column list, a fixture) or any other value (e.g. 'phone') is not a basket partner. Always combined with a number.
 export const eateryOrdersByWhatsapp = p => p?.order_method === 'whatsapp'
+
+// Closed right now AND takes WhatsApp orders: the basket cannot send (the server refuses with eatery_closed too, 20261249).
+// ONLY WhatsApp partners are blocked (Berke): phone and website partners show the status, their Call / Listem / site buttons keep working.
+// No hours = no claim = orderable.
+export function eateryOrderClosed(p, now = new Date()) {
+  if (!eateryOrdersByWhatsapp(p)) return false
+  const st = eateryOpenState(p, now)
+  return !!st && st.state !== 'open'
+}
 
 // Which "my list" a partner offers: 'whatsapp' (the basket that sends an order), 'phone' (a list read out on the call: no send, no
 // server) or null (none). Fail closed on any other order_method. nums = eateryContactNumbers(...): a fixture partner has none, so none.
@@ -372,12 +466,13 @@ export function orderAgeGate({ adultOnly, guest, dob, now }) {
   return isAdultForOrder(dob, now) ? null : 'under_18'
 }
 
-// PostgREST error -> what the sheet says: 'rate' | 'account' | 'adult' | 'items' | 'generic' (network, anything unknown).
+// PostgREST error -> what the sheet says: 'rate' | 'account' | 'adult' | 'items' | 'closed' | 'generic' (network, anything unknown).
 export function orderErrorKind(err) {
   const m = typeof err?.message === 'string' ? err.message : ''
   if (m === 'rate_limited') return 'rate'
   if (m === 'order_requires_account') return 'account'
   if (m === 'adult_only') return 'adult'
+  if (m === 'eatery_closed') return 'closed'
   if (m === 'item_unavailable' || m === 'invalid_items' || m === 'mixed_currency' || m === 'option_unavailable') return 'items'
   return 'generic'
 }

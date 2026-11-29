@@ -22,6 +22,8 @@ const REQUIRED = [
   ['places', 'official_visit', '20261155_places_official_visit.sql'],
   // 20261157 — screens/EateryScreen.js COLS (a missing column empties Yeme-İçme for every user)
   ['eatery_partners', 'brand_color', '20261157_eatery_order_website.sql'],
+  // 20261247 — the eatery selects (EateryScreen COLS, Home strip, ExploreMapScreen) read the one-off closure date
+  ['eatery_partners', 'closed_on', '20261247_eatery_hours.sql'],
   ['eatery_menu_items', 'adult_only', '20261157_eatery_order_website.sql'],
   ['eatery_menu_items', 'partner_item_id', '20261159_eatery_menu_items_partner_item_id.sql'],
   // 20261165 — Araçlar (screens/CarsScreen.js VEHICLE_COLS, constants/cars.js): the tables are new, one column each

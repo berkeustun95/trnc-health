@@ -10,6 +10,7 @@ import { ongoingEndLabel } from '../../../utils/eventVisibility'
 import { Bone, IconButton, RemoteImage } from '../../ui'
 import { PlaceholderTag, eateryImageUrl } from '../../EateryBits'
 import { EATERY_DEMO } from '../../../utils/eateryBasket'
+import { eateryOpenStatus } from '../../../constants/eatery'
 
 // Home v3 tiles: two equal cards, 104pt. Duty is the V2 live-strip card (photo, icon badge
 // top-left, dark band); Acil Numaralar is solid health red. Each band carries its title and
@@ -174,9 +175,9 @@ function bannerParts(item, lang) {
   return { title, chip, time, sponsorSub, tag }
 }
 // Screen-reader label. A partner slide (editorial, no Sponsorlu) reads "Crunchy Express, Menüye göz at"; slide 1 as before.
-function bannerLabel(item, lang) {
+function bannerLabel(item, lang, closedText = null) {
   const { title, time, sponsorSub, tag } = bannerParts(item, lang)
-  return (item.eaterySlug ? [tag, title, sponsorSub] : [title, sponsorSub, time, tag]).filter(Boolean).join(', ')
+  return (item.eaterySlug ? [tag, title, closedText, sponsorSub] : [title, sponsorSub, time, tag]).filter(Boolean).join(', ')
 }
 
 const LOGO_BADGE = 44
@@ -186,10 +187,21 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
   const [bandH, setBandH] = useState(0)
   const [heroFailed, setHeroFailed] = useState(false)
   useEffect(() => { setHeroFailed(false) }, [item?.heroPath])   // a new hero gets its own chance to load
+  // A partner that is closed right now says so (and when it opens): a neutral chip, computed at render, re-read every minute.
+  const [now, setNow] = useState(() => new Date())
+  const hasHours = !!item?.eaterySlug && !!item?.openingHours
+  useEffect(() => {
+    if (!hasHours) return
+    setNow(new Date())
+    const id = setInterval(() => setNow(new Date()), 60000)
+    return () => clearInterval(id)
+  }, [hasHours])
   useEffect(() => { if (remember && !loading && kind) rememberStripKind(kind) }, [remember, loading, kind])
   if (loading) return <Bone width="100%" height={160} borderRadius={radii.widget} />
   if (!item) return null
   const { title, chip, time, sponsorSub, tag } = bannerParts(item, lang)
+  const closedStatus = hasHours ? eateryOpenStatus({ opening_hours: item.openingHours, closed_on: item.closedOn }, lang, now) : null
+  const closedText = closedStatus && closedStatus.tone !== 'ok' ? closedStatus.text : null
   // A partner slide: the dish photo full-bleed under the band + a round logo badge; no photo (or it fails) -> the ADA frame + larger logo.
   const showFrame = !!item.eaterySlug
   const logoUri = item.logoPath ? eateryImageUrl(item.logoPath) : null
@@ -199,7 +211,7 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
   return (
     <View>
       <TouchableOpacity onPress={() => onPress?.(item)} activeOpacity={press.card} accessibilityRole="button"
-        accessibilityLabel={bannerLabel(item, lang)} style={s.banner}>
+        accessibilityLabel={bannerLabel(item, lang, closedText)} style={s.banner}>
         {showFrame && showHero ? (
           // The partner's dish photo fills the whole card like an event photo (directly in the card: the frame's
           // padding would leave a strip); the band sits over its top.
@@ -220,7 +232,7 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
             lower part sits under the floating tab bar, so a bottom band hid the title. */}
         <View onLayout={e => setBandH(Math.ceil(e.nativeEvent.layout.height))}
           style={[s.bannerBand, showFrame && s.bannerBandPartner, showFrame && showHero && s.bannerBandOverHero, item.kind === 'notice' && !!onDismiss && s.bannerBandDismiss]}>
-          {(!!time || !!tag || !!item.placeholder || (!!item.unpublished && !EATERY_DEMO)) && (
+          {(!!time || !!tag || !!closedText || !!item.placeholder || (!!item.unpublished && !EATERY_DEMO)) && (
             <View style={s.bandMeta}>
               {!!time && (
                 <>
@@ -228,6 +240,7 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
                   <Text style={s.timeText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{time}</Text>
                 </>
               )}
+              {!!closedText && <View style={s.closedChip}><Text style={s.closedChipText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{closedText}</Text></View>}
               {!!tag && <View style={[s.tag, showFrame && s.tagOnTeal]}><Text style={s.tagText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{tag}</Text></View>}
               {!!item.placeholder && <PlaceholderTag lang={lang} lines={1} style={s.placeholderTag} />}
               {!!item.unpublished && <PlaceholderTag lang={lang} lines={1} labelKey="eateryUnpublishedTag" style={s.placeholderTag} />}
@@ -425,6 +438,8 @@ const s = StyleSheet.create({
   tag:         { marginLeft: 6, backgroundColor: 'rgba(255,255,255,0.22)',
                  borderRadius: radii.pill, paddingHorizontal: 8, height: 20, justifyContent: 'center' },
   tagText:     { ...type.caption, color: '#FFFFFF' },
+  closedChip:  { flexShrink: 1, backgroundColor: '#E5E7EB', borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  closedChipText: { ...type.caption, color: '#374151' },
   // White on rgba(0,0,0,0.72) over a white photo: 9.29:1 (computed). A solid band, so the ratio is a
   // constant rather than a function of which photo loaded.
   bannerBand:  { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: 'rgba(0,0,0,0.72)',

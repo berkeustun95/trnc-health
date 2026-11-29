@@ -69,13 +69,13 @@ function windowFor(hours, day) {
 //
 // A closed firm is NEVER hidden — it sorts down and says when it opens. On an emergency
 // screen a closed number the user can try later beats an empty list.
-export function openState(company, now = new Date()) {
+export function openState(company, now = new Date(), clock = cyprusNow) {
   if (company?.is_24_7) return { state: 'open', always: true }
 
   const hours = company?.opening_hours
   if (!hours || typeof hours !== 'object') return { state: 'closed', unknown: true }
 
-  const { day, minutes } = cyprusNow(now)
+  const { day, minutes } = clock(now)
 
   // Yesterday's overnight shift may still be running (it is 02:00 and they opened 20:00).
   const y = windowFor(hours, prevDay(day))

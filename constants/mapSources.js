@@ -26,10 +26,10 @@
 // Extensions are explicit so plain Node (scripts/validate-map-sources.mjs) can import this
 // module and exercise the real gate against the real constants. Metro resolves both forms.
 import { MODULE_FLAGS, PET_HOTEL_LIVE, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE } from './flags.js'
-import { eateryPartnerVisible } from './eatery.js'
+import { eateryPartnerVisible, eateryOpenState } from './eatery.js'
 import { HEALTH_TYPES } from './facilityTypes.js'
 import { parseIsOpen, isOpenNow } from '../utils/facilityUtils.js'
-import { openState, cyprusNow } from '../utils/towingHours.js'
+import { cyprusNow } from '../utils/towingHours.js'
 import { officialVisitView } from '../utils/officialVisit.js'
 import { typeColors, placeColors } from './theme.js'
 import { PET_PARTNERS } from './petPartners.js'
@@ -324,7 +324,7 @@ export function selectedPins(sources, selectedKeys, extraOn = false) {
 // Open right now, per pin: true / false, or null when nothing says (no hours, or an EEMD site
 // out of its published season). Stage 2 (2026-11-07) widened Open now from health-only:
 //   health  — regular hours + today's duty window (isOpenNow), as before
-//   eatery  — the partner's opening_hours (the same openState the eatery cards use)
+//   eatery  — the partner's opening_hours + closed_on (eateryOpenState, the same rule the eatery cards use)
 //   place   — EEMD official_visit: 'closed' is false; in season, weekday + open..close; else null
 // EEMD publishes one schedule per season and ADA holds only the summer one (04-01..10-31), so
 // in winter a museum is null (shown), never guessed closed.
@@ -335,8 +335,8 @@ export function pinOpenNow(pin, dutyWindows = null, now = new Date()) {
     return isOpenNow(pin.row, dutyWindows) === true
   }
   if (pin.kind === 'eatery') {
-    if (!pin.row.opening_hours || typeof pin.row.opening_hours !== 'object') return null
-    return openState(pin.row, now).state === 'open'
+    const st = eateryOpenState(pin.row, now)
+    return st ? st.state === 'open' : null
   }
   if (pin.kind === 'place' && pin.row.official_visit) {
     const v = officialVisitView(pin.row.official_visit, now)
