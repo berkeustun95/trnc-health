@@ -55,10 +55,14 @@ let ip = null
 try { ip = (await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(10_000) })).text()).trim().slice(0, 64) } catch { /* optional */ }
 
 const results = {}
-await Promise.all(Object.entries(SOURCES).map(async ([key, { url, parser }]) => {
+// One request at a time, a pause between, jobs staggered: a burst could itself trip the filter being probed.
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+await sleep((Number(process.env.PROBE_JOB) || 1) * 20_000 - 20_000)
+for (const [key, { url, parser }] of Object.entries(SOURCES)) {
   const a = await ada(url, parser)
-  results[key] = { url, ada_ua: a, default_ua: await plain(url, parser) }
-}))
+  if (!a.blocked) await sleep(3_000)
+  results[key] = { url, ada_ua: a, default_ua: a.blocked ? { blocked: a.blocked } : await plain(url, parser) }
+}
 
 const report = { at: new Date().toISOString(), job: process.env.PROBE_JOB ?? null, runner_ip: ip,
   runner: { name: process.env.RUNNER_NAME ?? null, image: process.env.ImageOS ?? null, image_version: process.env.ImageVersion ?? null },
