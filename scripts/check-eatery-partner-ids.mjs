@@ -83,6 +83,7 @@ ctl('items: site read broken is ours', idItems(['eatery_site_read']), [{ code: '
 ctl('outside only for 5xx/network', [isOutsideError('HTTP 503 x'), isOutsideError('network error: fetch failed'), isOutsideError('HTTP 403 x'), isOutsideError('Unexpected token < in JSON')], [true, true, false, false])
 ctl('outside: HTML body 200 is ours', [isOutsideError('unreadable body: not JSON on HTTP 200')], [false])
 ctl('outside: 429 is outside', [isOutsideError('HTTP 429 slow down')], [true])
+ctl('status-only errors (no reply text) classify the same', [isOutsideError('HTTP 503'), isOutsideError('HTTP 429'), isOutsideError('HTTP 403'), isOutsideError('HTTP 500')], [true, true, false, true])
 ctl('outside: 403 mentioning timeout is ours', [isOutsideError('HTTP 403 request timeout policy'), isOutsideError('network error: The operation was aborted due to timeout')], [false, true])
 ctl('items: site down is outside since today', idItems(['eatery_site_down', 'eatery_site_down'], '2026-11-29'), [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }])
 if (bad) { console.error(`✗ ${bad} control(s) failed — the comparison cannot be trusted`); process.exit(1) }
