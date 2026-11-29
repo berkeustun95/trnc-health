@@ -35,11 +35,11 @@ Deno.serve(async req => {
   const r = new URL(req.url).searchParams.get('r') === '1' ? 1 : 0
   const out: Record<string, unknown> = {}
   let ip: string | null = null
-  try { ip = (await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(10_000) })).text()).trim().slice(0, 64) } catch { /* optional */ }
-  for (const [k, urls] of SITES) {
+  try { ip = (await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(5_000) })).text()).trim().slice(0, 64) } catch { /* optional */ }
+  for (const [i, [k, urls]] of SITES.entries()) {
     const url = urls[r % urls.length]
     try {
-      const res = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(30_000) })
+      const res = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(20_000) })
       const text = (await res.text()).slice(0, MAX_BODY)
       out[k] = { url, status: res.status, final_url: res.url, contentType: res.headers.get('content-type') ?? '', text }
     } catch (e) {
@@ -47,7 +47,7 @@ Deno.serve(async req => {
       console.error(`duyurular-probe ${k}: ${code}`)
       out[k] = { url, error: `${code}: ${String((e as Error)?.message ?? '').slice(0, 160)}` }
     }
-    await new Promise(res => setTimeout(res, GAP_MS))
+    if (i < SITES.length - 1) await new Promise(res => setTimeout(res, GAP_MS))   // worst case ~5 + 4×20 + 3×8 = 109 s < 150 s limit
   }
   return new Response(JSON.stringify({ at: new Date().toISOString(), ip, region: Deno.env.get('SB_REGION') ?? null, results: out }),
     { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
