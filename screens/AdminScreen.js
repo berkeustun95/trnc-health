@@ -11,7 +11,7 @@ import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { signOutThisDevice } from '../utils/signOut'
 import { colors, placeColors, shadow, type as typeScale, radii, elevation, TAP } from '../constants/theme'
-import { t, LANGUAGES } from '../constants/i18n'
+import { t, LANGUAGES, dateLocale } from '../constants/i18n'
 import { ADMIN_LANG } from '../constants/adminLang'
 import { storageObjectPath } from '../utils/facilityUtils'
 import { addBackListener } from '../utils/backHandler'
@@ -21,6 +21,7 @@ import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
 import { MARKETPLACE } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
+import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
@@ -106,7 +107,7 @@ const ROLES = ['customer', 'provider', 'admin']
 // Turning a partner OFF still needs no SQL at all: MODULE_FLAGS.homeServices over OTA.
 const TABS = ['Dashboard', 'Reports', 'Changes', 'Claims', 'Providers', 'Credentials', 'Facilities', 'Duty', 'Users', 'Broadcast', 'Events', 'Properties', 'Agents',
   'HomeServices',
-  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'DataJobs', 'Moderation']
+  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'DataJobs', 'Moderation']
 
 async function sendPushNotification(token, title, body, data = {}) {
   try {
@@ -4632,6 +4633,223 @@ function RestaurantPinsTab({ lang, onBusyChange }) {
   )
 }
 
+// ─── Restaurant hours (20261247): weekly hours + a one-off "closed today", both live without a release ───────
+const HOURS_ERROR_KEY = { forbidden: 'adminHoursErrForbidden', invalid_partner: 'adminHoursErrGeneric', invalid_hours: 'adminHoursErrInvalid', all_closed: 'adminHoursErrAllClosed', same_time: 'adminHoursErrSameTime', invalid_date: 'adminHoursErrDate' }
+
+function HoursTimeField({ label, value, onChange, disabled }) {
+  const bad = value.length === 5 && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={s.hoursFieldLabel}>{label}</Text>
+      <TextInput
+        style={[s.input, s.hoursInput, bad && { borderColor: colors.danger }]}
+        value={value} onChangeText={v => onChange(formatTimeInput(v))} editable={!disabled}
+        keyboardType="number-pad" maxLength={5} placeholder="HH:MM" placeholderTextColor={colors.textSecondary}
+        accessibilityLabel={label} />
+    </View>
+  )
+}
+
+function HoursDayRow({ label, day, lang, disabled, onChange }) {
+  const hint = hoursDayHint(day)
+  const allDay = hint === 'allDay'
+  const setOn = on => onChange({ ...day, on, open: day.open || HOURS_DEFAULT.open, close: day.close || HOURS_DEFAULT.close })
+  const toggleAllDay = () => onChange(allDay ? { ...day, ...HOURS_DEFAULT } : { ...day, open: '00:00', close: '00:00' })
+  return (
+    <View style={s.hoursDay}>
+      <View style={s.hoursDayHead}>
+        <Text style={[s.cardTitle, { flex: 1, marginBottom: 0 }]}>{label}</Text>
+        <Text style={s.hoursSwitchLabel}>{t(day.on ? 'adminHoursDayOpen' : 'adminHoursDayClosed', lang)}</Text>
+        <Switch value={day.on} onValueChange={setOn} disabled={disabled} trackColor={{ true: colors.primary }}
+          accessibilityLabel={`${label}: ${t(day.on ? 'adminHoursDayOpen' : 'adminHoursDayClosed', lang)}`} />
+      </View>
+      {day.on && (
+        <View>
+          <View style={s.hoursTimes}>
+            <HoursTimeField label={t('adminHoursOpen', lang)} value={day.open} onChange={v => onChange({ ...day, open: v })} disabled={disabled} />
+            <HoursTimeField label={t('adminHoursClose', lang)} value={day.close} onChange={v => onChange({ ...day, close: v })} disabled={disabled} />
+          </View>
+          <View style={s.hoursDayFoot}>
+            <TouchableOpacity style={[s.hoursChip, allDay && s.hoursChipOn]} onPress={toggleAllDay} disabled={disabled} activeOpacity={0.8}
+              accessibilityRole="checkbox" accessibilityState={{ checked: allDay, disabled }}>
+              <Text style={[s.hoursChipText, allDay && { color: colors.primaryDark }]}>{t('adminHoursAllDay', lang)}</Text>
+            </TouchableOpacity>
+            {hint === 'nextDay' && <Text style={s.cardSub}>{t('adminHoursNextDay', lang)}</Text>}
+            {allDay && <Text style={s.cardSub}>{t('adminHoursAllDay', lang)}</Text>}
+          </View>
+        </View>
+      )}
+    </View>
+  )
+}
+
+function RestaurantHoursTab({ lang, onBusyChange }) {
+  const [partners, setPartners] = useState(null)
+  const [loadError, setLoadError] = useState(false)
+  const [target, setTarget] = useState(null)
+  const [form, setForm] = useState(null)
+  const [loaded, setLoaded] = useState(null)
+  const [closedOn, setClosedOn] = useState(null)
+  const [noHours, setNoHours] = useState(false)
+  const [busy, setBusy] = useState(null)
+  const [feedback, setFeedback] = useState(null)
+  const [confirm, setConfirm] = useState(false)
+  const inFlight = useRef(false)
+
+  useEffect(() => {
+    let alive = true
+    loadEateryPartners('id, name, slug, opening_hours, closed_on').then(({ rows, error }) => {
+      if (!alive) return
+      setLoadError(!!error)
+      setPartners(rows.filter(r => UUID_RE.test(String(r.id))))
+    })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => { onBusyChange?.(!!busy) }, [busy, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
+
+  const errorText = e => t(HOURS_ERROR_KEY[e?.message] ?? 'adminHoursErrGeneric', lang)
+  const today = nicosiaDate()
+  const closedToday = typeof closedOn === 'string' && closedOn.slice(0, 10) === today
+  const todayLabel = new Date(`${today}T12:00:00Z`).toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+  const pick = p => {
+    if (busy) return
+    const f = hoursToForm(p.opening_hours)
+    setTarget(p); setForm(f); setLoaded(f); setClosedOn(p.closed_on ?? null)
+    setNoHours(!p.opening_hours || typeof p.opening_hours !== 'object'); setFeedback(null)
+  }
+
+  const applyResult = data => {
+    const f = hoursToForm(data?.opening_hours)
+    setLoaded(f); setClosedOn(data?.closed_on ?? null); setNoHours(!data?.opening_hours)
+    return f
+  }
+
+  async function save() {
+    if (inFlight.current || !target) return
+    inFlight.current = true
+    setBusy('save'); setFeedback(null)
+    try {
+      const { data, error } = await supabase.rpc('admin_set_eatery_hours', { p_partner: target.id, p_hours: formToHours(form) })
+      if (error) setFeedback({ ok: false, text: errorText(error) })
+      else if (data && typeof data === 'object') { setForm(applyResult(data)); setFeedback({ ok: true, text: t('adminHoursSaved', lang) }) }
+      else setFeedback({ ok: false, text: t('adminHoursErrGeneric', lang) })
+    } catch {
+      setFeedback({ ok: false, text: t('adminHoursErrGeneric', lang) })
+    } finally {
+      inFlight.current = false
+      setBusy(null)
+    }
+  }
+
+  async function setClosedToday(date) {
+    if (inFlight.current || !target) return
+    inFlight.current = true
+    setBusy('closed'); setFeedback(null)
+    try {
+      const { data, error } = await supabase.rpc('admin_set_eatery_closed_on', { p_partner: target.id, p_date: date })
+      if (error) setFeedback({ ok: false, text: errorText(error) })
+      else if (data && typeof data === 'object') setClosedOn(data.closed_on ?? null)
+      else setFeedback({ ok: false, text: t('adminHoursErrGeneric', lang) })
+    } catch {
+      setFeedback({ ok: false, text: t('adminHoursErrGeneric', lang) })
+    } finally {
+      inFlight.current = false
+      setBusy(null)
+    }
+  }
+
+  const setDay = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const copyMonday = () => setForm(f => Object.fromEntries(EATERY_DAYS.map(([k]) => [k, { ...f.mon }])))
+  const canSave = !!form && !busy && hoursFormValid(form) && hoursFormChanged(form, loaded)
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={[s.tabContent, { paddingBottom: 16 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <Text style={[s.cardSub, { marginBottom: 16, lineHeight: 18 }]}>{t('adminHoursIntro', lang)}</Text>
+        <Text style={s.sectionTitle}>{t('adminHoursPick', lang)}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={t('adminHoursPick', lang)}>
+          {partners === null
+            ? <ActivityIndicator color={colors.primary} style={{ paddingVertical: 16 }} />
+            : loadError
+              ? <Text style={[s.errorText, { marginBottom: 10 }]}>{t('adminHoursErrLoad', lang)}</Text>
+              : partners.length === 0
+                ? <Text style={[s.cardSub, { marginBottom: 10 }]}>{t('adminPinsNoPartners', lang)}</Text>
+                : partners.map(p => {
+                  const on = target?.id === p.id
+                  return (
+                    <TouchableOpacity key={p.id} style={[s.pinChoice, on && s.pinChoiceOn]} onPress={() => pick(p)} activeOpacity={0.8}
+                      accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !!busy }}>
+                      <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={20} color={on ? colors.primary : colors.textSecondary} />
+                      <Text style={[s.cardTitle, { flex: 1, marginBottom: 0 }]}>{p.name}</Text>
+                    </TouchableOpacity>
+                  )
+                })}
+        </View>
+
+        {!!form && (
+          <View style={{ marginTop: 12 }}>
+            <View style={s.hoursDay}>
+              <View style={s.hoursDayHead}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.cardTitle}>{t('adminHoursClosedTodayRow', lang)}</Text>
+                  <Text style={s.cardSub}>{todayLabel}</Text>
+                </View>
+                {!closedToday && (
+                  <TouchableOpacity style={s.pinSecondaryBtn} onPress={() => setConfirm(true)} disabled={!!busy} activeOpacity={0.85}
+                    accessibilityRole="button" accessibilityState={{ disabled: !!busy, busy: busy === 'closed' }}>
+                    {busy === 'closed' ? <ActivityIndicator color={colors.primary} /> : <Text style={s.ghostBtnText}>{t('adminHoursMarkClosedToday', lang)}</Text>}
+                  </TouchableOpacity>
+                )}
+              </View>
+              {closedToday && (
+                <View style={[s.pinFeedback, { backgroundColor: colors.dangerLight, marginTop: 12 }]} accessibilityLiveRegion="polite">
+                  <Ionicons name="alert-circle" size={18} color={colors.dangerInk} />
+                  <Text style={[s.pinFeedbackText, { color: colors.dangerInk }]}>{t('adminHoursClosedTodayOn', lang)}</Text>
+                  <TouchableOpacity onPress={() => setClosedToday(null)} disabled={!!busy} style={{ minHeight: TAP, justifyContent: 'center' }} accessibilityRole="button">
+                    {busy === 'closed' ? <ActivityIndicator color={colors.dangerInk} /> : <Text style={[s.ghostBtnText, { color: colors.dangerInk }]}>{t('adminHoursUndo', lang)}</Text>}
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+
+            {noHours && <Text style={[s.cardSub, { marginVertical: 10, lineHeight: 18 }]}>{t('adminHoursNoHours', lang)}</Text>}
+            {EATERY_DAYS.map(([k, labelKey]) => (
+              <HoursDayRow key={k} label={t(labelKey, lang)} day={form[k]} lang={lang} disabled={!!busy} onChange={v => setDay(k, v)} />
+            ))}
+            <TouchableOpacity onPress={copyMonday} disabled={!!busy} style={{ alignSelf: 'center', minHeight: TAP, justifyContent: 'center' }} accessibilityRole="button">
+              <Text style={[s.ghostBtnText, { textDecorationLine: 'underline' }]}>{t('adminHoursCopyMonday', lang)}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+
+      {!!form && (
+        <View style={s.hoursBar}>
+          {!!feedback && (
+            <View style={[s.pinFeedback, { backgroundColor: feedback.ok ? colors.primaryLight : colors.dangerLight, marginTop: 0, marginBottom: 10 }]}
+              accessibilityLiveRegion="polite" accessibilityRole="alert">
+              <Ionicons name={feedback.ok ? 'checkmark-circle' : 'alert-circle'} size={18} color={feedback.ok ? colors.primaryDark : colors.dangerInk} />
+              <Text style={[s.pinFeedbackText, { color: feedback.ok ? colors.primaryDark : colors.dangerInk }]}>{feedback.text}</Text>
+            </View>
+          )}
+          <TouchableOpacity style={[s.primaryBtn, { marginBottom: 0 }, !canSave && s.primaryBtnDisabled]} onPress={save} disabled={!canSave} activeOpacity={0.85}
+            accessibilityRole="button" accessibilityLabel={t('save', lang)} accessibilityState={{ disabled: !canSave, busy: busy === 'save' }}>
+            {busy === 'save' ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryBtnText}>{t('save', lang)}</Text>}
+          </TouchableOpacity>
+        </View>
+      )}
+      <ConfirmDialog visible={confirm === true} lang={lang}
+        title={t('adminHoursMarkClosedToday', lang)}
+        message={t('adminHoursMarkClosedConfirm', lang).replace('{name}', target?.name ?? '')}
+        confirmLabel={t('adminHoursMarkClosedToday', lang)} destructive
+        onConfirm={() => { setConfirm(false); setClosedToday(nicosiaDate()) }} onCancel={() => setConfirm(false)} />
+    </View>
+  )
+}
+
 function JobPostingsTab() {
   const [jobs,           setJobs]           = useState([])
   const [loading,        setLoading]        = useState(true)
@@ -5333,7 +5551,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         >
           {TABS.map(k => (
             <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} onPress={() => setTab(k)} disabled={pinBusy}>
-              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
+              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -5365,6 +5583,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Cars'          && <CarsTab />}
           {tab === 'Bandabuliya'   && <MarketplaceTab key={mkOpen?.at ?? 'tab'} initialView={mkOpen?.view} />}
           {tab === 'RestaurantPins' && <RestaurantPinsTab lang={adminLang} onBusyChange={setPinBusy} />}
+          {tab === 'RestaurantHours' && <RestaurantHoursTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
@@ -5493,6 +5712,17 @@ const s = StyleSheet.create({
   pinOnceText:        { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.dangerInk, flexShrink: 1 },
   pinFeedback:        { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, padding: 12, marginTop: 16 },
   pinFeedbackText:    { fontSize: 13, fontFamily: 'Inter_700Bold', flex: 1 },
+  hoursDay:           { backgroundColor: colors.cardBg, borderRadius: 14, padding: 14, marginBottom: 8, ...shadow },
+  hoursDayHead:       { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hoursSwitchLabel:   { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  hoursTimes:         { flexDirection: 'row', gap: 12, marginTop: 12 },
+  hoursFieldLabel:    { fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.textSecondary, marginBottom: 4 },
+  hoursInput:         { textAlign: 'center', fontSize: 18, fontVariant: ['tabular-nums'], paddingVertical: 10 },
+  hoursDayFoot:       { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  hoursChip:          { borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent' },
+  hoursChipOn:        { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+  hoursChipText:      { fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
+  hoursBar:           { flexShrink: 0, backgroundColor: colors.cardBg, padding: 12, borderTopWidth: 1, borderTopColor: colors.border },
 
   // urgency cards
   urgencyCard:        { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.cardBg, borderRadius: 14, padding: 14, marginBottom: 8, ...shadow },

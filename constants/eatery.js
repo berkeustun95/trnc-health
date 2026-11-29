@@ -22,6 +22,39 @@ export const EATERY_DAYS = [
   ['fri', 'towingDayFri'], ['sat', 'towingDaySat'], ['sun', 'towingDaySun'],
 ]
 
+// ─── Admin hours editor: form <-> the admin_set_eatery_hours payload (20261247) ──────────────────────────────
+// form = { mon: { on, open, close }, … } for the 7 DAY keys. A partner with no hours starts with every day off.
+export const HOURS_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+export const HOURS_DEFAULT = { open: '09:00', close: '22:00' }
+export function hoursToForm(hours) {
+  const h = hours && typeof hours === 'object' ? hours : {}
+  const form = {}
+  for (const [k] of EATERY_DAYS) {
+    const w = h[k]
+    form[k] = w && typeof w === 'object' ? { on: true, open: String(w.open ?? ''), close: String(w.close ?? '') } : { on: false, open: '', close: '' }
+  }
+  return form
+}
+// All 7 keys; a closed day is an explicit null.
+export function formToHours(form) {
+  const out = {}
+  for (const [k] of EATERY_DAYS) out[k] = form?.[k]?.on ? { open: form[k].open, close: form[k].close } : null
+  return out
+}
+export const hoursFormValid = form => EATERY_DAYS.every(([k]) => !form?.[k]?.on || (HOURS_TIME_RE.test(form[k].open) && HOURS_TIME_RE.test(form[k].close)))
+export const hoursFormChanged = (form, loaded) => JSON.stringify(formToHours(form)) !== JSON.stringify(formToHours(loaded))
+// Digits only, HH:MM as you type (max 4 digits).
+export function formatTimeInput(raw) {
+  const d = String(raw ?? '').replace(/\D/g, '').slice(0, 4)
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d
+}
+// 'allDay' (00:00-00:00) | 'nextDay' (close <= open, crosses midnight) | null (invalid or same-day window).
+export function hoursDayHint(day) {
+  if (!day?.on || !HOURS_TIME_RE.test(day.open) || !HOURS_TIME_RE.test(day.close)) return null
+  if (day.open === '00:00' && day.close === '00:00') return 'allDay'
+  return day.close <= day.open ? 'nextDay' : null
+}
+
 // A partner behind its own dark flag stays out of a live section (CRUNCHY_EXPRESS_LIVE).
 // gates = { <slug>: boolean }; a slug with no gate is visible. Shared by the list and the map.
 export const eateryPartnerVisible = (row, gates) => gates?.[row?.slug] !== false
