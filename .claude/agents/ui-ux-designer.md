@@ -84,4 +84,6 @@ mode only, no navy or slate (teal in any shade is fine). A request that conflict
 for Berke. Never claim device behaviour you did not see; list what only a device check can answer and
 the Turkish spot-check Berke must do.
 
+Before finishing any user-facing work, run the empathy skill (`.claude/skills/empathy/SKILL.md`) and include its findings in your report.
+
 **Advisor: never call the `advisor` tool.** It is for the main chat only (Berke, 2026-11-16: each call resends the whole transcript uncached).
