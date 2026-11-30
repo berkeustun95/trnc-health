@@ -19,6 +19,10 @@ globalThis.fetch = async (url) => {
   const u = String(url)
   const reply = (status, body, type = 'application/json') => new Response(body, { status, headers: { 'content-type': type } })
   if (u.includes('blocked_terms?select=term&limit=5')) return reply(200, '[{"term":"x"}]')
+  // links-* modes: the operator reads succeed, so only connectivity_links fails (the inner catch)
+  if (mode.startsWith('links-') && u.includes('/connectivity_operators')) return reply(200, '[{"id":1,"name":"Op"}]')
+  if (mode.startsWith('links-') && !u.includes('/connectivity_links')) return reply(200, '[]')
+  if (mode === 'links-http500') return reply(500, JSON.stringify({ message: M }))
   if (mode === 'http500') return reply(500, JSON.stringify({ message: M, hint: M }))
   if (mode === 'html200') return reply(200, M + '<html></html>', 'text/html')
   if (mode === 'network') throw new TypeError('fetch failed ' + M, { cause: Object.assign(new Error('connect ECONNREFUSED ' + M), { code: 'ECONNREFUSED' }) })
@@ -28,7 +32,7 @@ globalThis.fetch = async (url) => {
 
 const run = (script, mode, url = PROD) => {
   const r = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--import', pathToFileURL(stub).href, join(ROOT, 'scripts', script)], {
-    env: { PATH: process.env.PATH, STUB_MODE: mode, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stub-anon-key' },
+    env: { PATH: process.env.PATH, STUB_MODE: mode, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stub-anon-key', QA_TEST_EMAIL: '', QA_TEST_PASSWORD: '' }, // empty: a worktree .env cannot switch the moderation path
     encoding: 'utf8', timeout: 30000,
   })
   return { code: r.status, out: `${r.stdout}${r.stderr}` }
@@ -38,6 +42,7 @@ const CASES = [
   ['check-connectivity-content.mjs', 'http500', 'HTTP 500'],
   ['check-connectivity-content.mjs', 'html200', 'unreadable body: not JSON'],
   ['check-connectivity-content.mjs', 'network', 'network error: ECONNREFUSED'],
+  ['check-connectivity-content.mjs', 'links-http500', 'could not read connectivity_links (HTTP 500'],
   ['check-moderation-log.mjs', 'http500', 'HTTP 500'],
   ['check-moderation-log.mjs', 'html200', 'unreadable body: not JSON'],
   ['check-moderation-log.mjs', 'network', 'network error: ECONNREFUSED'],
