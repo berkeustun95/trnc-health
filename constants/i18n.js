@@ -11526,7 +11526,7 @@ const translations = {
     dutyAlertsTickCity_morphou: "Βρείτε τα εφημερεύοντα φαρμακεία στη Μόρφου με ένα πάτημα",
     dutyAlertsTickCity_iskele: "Βρείτε τα εφημερεύοντα φαρμακεία στο Ισκελέ με ένα πάτημα",
     dutyAlertsTickCity_lefke: "Βρείτε τα εφημερεύοντα φαρμακεία στα Λεύκα με ένα πάτημα",
-    dutyAlertsTickCity_karpaz: "Βρείτε τα εφημερεύοντα φαρμακεία στην Καρπασία με ένα πάτημα",
+    dutyAlertsTickCity_karpaz: "Βρείτε τα εφημερεύοντα φαρμακεία στα Καρπάσια με ένα πάτημα",
     dutyAlertsSettingsNote: "Μπορείτε να τις απενεργοποιήσετε οποτεδήποτε από τις ρυθμίσεις του κινητού σας.",
     // ─── Live Scores (screens/LiveScoresScreen.js, LiveScoresEditorScreen.js) ───
     lsTurkeyTeam: "Εθνική Τουρκίας",
