@@ -9,6 +9,8 @@
 --   sample                          'small (<20)' when the tap denominator is under 20, else 'ok' — a flag, not a count
 -- Caveats: matching is temporal (no identifier), so one account or offer can match two close taps. Returning phones
 -- (already onboarded) never get Screen 2 by design, so offer_shown_within_2m is a LOWER BOUND on first-time reach.
+-- Bundle tag: from the Screen 2 Variant B bundle on, every row of that bundle carries runtime_version '<runtime>+s2b', so
+-- it forms its own group; the join on runtime_version still matches inside a bundle (tap and offer share the tag).
 -- auth.users is read directly, as probe_onboarding_v2_week1.sql does (the readonly workflow runs as postgres).
 with w as (
   select timestamptz '2026-11-16 00:00:00+02' as t0,

@@ -11,6 +11,8 @@
 --   repeat_tap_10s       taps with another guest tap (same platform + runtime) in the 10 s before ÷ taps
 --   offer_0_2m           taps with an offer_shown 0-2 min after ÷ taps
 --   sample               'small (<20)' when the tap denominator is under 20, else 'ok': a flag, not a count
+-- Bundle tag: from the Screen 2 Variant B bundle on, every row of that bundle carries runtime_version '<runtime>+s2b', so
+-- it forms its own group; the join on runtime_version still matches inside a bundle (tap and offer share the tag).
 -- Caveat: matching is temporal (no identifier), so two people starting within seconds can match each other's rows.
 with w as (
   select timestamptz '2026-11-16 00:00:00+02' as t0,
