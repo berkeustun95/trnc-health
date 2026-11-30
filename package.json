@@ -129,6 +129,7 @@
     "notify:health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-notify-health.mjs",
     "terms:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-terms-commitment.mjs",
     "moderation:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-moderation-normalization.mjs",
+    "health-logs:test": "node scripts/test-health-log-redaction.mjs",
     "moderation:log": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-moderation-log.mjs",
     "profile:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-profile-gate.mjs",
     "audits:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-dev-audits.mjs",
