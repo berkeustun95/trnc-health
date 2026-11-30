@@ -175,6 +175,15 @@ const scenario = async (d) => {
   await ins("now() - interval '40 minutes'", "now() - interval '39 minutes'", 'failed', V1)
   await ins("now() - interval '20 minutes'", 'NULL', 'running', null)
   await tick(); o.cutOffRunPlainLine = await lines('daily-health')
+  await d.exec(`DELETE FROM data_job_runs WHERE job_key = 'daily-health'`)
+  await ins("now() - interval '1 hour'", "now() - interval '1 hour'", 'ok', null); await tick()
+  await ins("clock_timestamp() - interval '1 second'", 'clock_timestamp()', 'failed', MANY)
+  for (const k of ['sync-novest', 'duty-push']) await d.exec(`INSERT INTO data_job_runs (job_key, started_at, finished_at, outcome, error_class, source) VALUES ('${k}', now() - interval '2 minutes', now() - interval '1 minute', 'failed', 'http_500', 'github')`)
+  await d.exec(`DELETE FROM notifications; DELETE FROM push_log; DELETE FROM net.calls`); await d.exec(`SELECT public.data_jobs_watchdog(now())`)
+  const shared = (await q2(`SELECT body FROM notifications WHERE user_id = '${ADMIN}'`)).map(r => r.body)
+  const sb = shared[0] ?? ''
+  const has = k => new RegExp(`(^|\\n)${k}: failed(\\n|$)`).test(sb)
+  o.otherJobsKeepTheirLines = [shared.length, sb.replace(/\n…\+\d+$/, '').length <= 300, has('sync-novest'), has('duty-push'), /(^|\n)daily-health: failed · ADA: /.test(sb), !/\n…\+\d+$/.test(sb)]
   return o
 }
 const EXPECT = {
@@ -199,6 +208,7 @@ const EXPECT = {
   otherJob: ['duyurular-fetch: failed'],
   judgedRunNotLatestFinished: [`daily-health: failed · ${V2_TEXT}`],
   cutOffRunPlainLine: ['daily-health: failed'],
+  otherJobsKeepTheirLines: [1, true, true, true, true, true],
 }
 
 console.log('── file D applied after R1 + A + B + C: its own assertions and probes ran inside the transaction')
@@ -256,7 +266,7 @@ await M('D: recorder: stores checks for an ok run', "IF p_outcome = 'failed' AND
 await M('D: the CHECK no longer demands outcome failed', "CHECK (checks IS NULL OR (outcome = 'failed' AND public.data_job_checks_valid(checks)))", 'CHECK (checks IS NULL OR public.data_job_checks_valid(checks))', 'on an ok run')
 await M('D: a label row for a code the spec lacks', "('watchdog_could_not_run',", "('zz_no_such_code',", 'violates check constraint')
 await M('D: watchdog loses the 24 h shape', "v_alerted < p_now - interval '24 hours'", "v_alerted < p_now - interval '240 hours'", 'lacks an expected code shape')
-await M('D: watchdog loses the 300 cap on the text', "300 - char_length(v_line || ' · ')", '1000', 'lacks an expected code shape')
+await M('D: watchdog loses the 300 cap on the text', "v_fchk[v_j], p_now, v_room - 3", 'v_fchk[v_j], p_now, 1000', 'lacks an expected code shape')
 await M('D: watchdog loses its changed line', "(v_key || ': changed')", "(v_key || ': failed')", 'lacks an expected code shape')
 await M('D: watchdog no longer SECURITY DEFINER', ' LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO \'public\'\nAS $function$\nDECLARE\n  v_ov', ' LANGUAGE plpgsql\n SET search_path TO \'public\'\nAS $function$\nDECLARE\n  v_ov', 'SECURITY DEFINER set must be exactly the watchdog')
 await M('D: watchdog left callable by service_role', 'REVOKE ALL ON FUNCTION public.data_jobs_watchdog(timestamptz) FROM PUBLIC, anon, authenticated, service_role;', 'GRANT EXECUTE ON FUNCTION public.data_jobs_watchdog(timestamptz) TO service_role;', 'EXECUTE-able by a role other than its owner')
@@ -271,8 +281,9 @@ const behave = async (label, from, to) => {
   const diff = Object.keys(EXPECT).filter(k => JSON.stringify(got[k]) !== JSON.stringify(EXPECT[k]))
   t(`red-first ${label}`, diff.length ? 'caught' : 'NOT caught: the scenario read the same', 'caught')
 }
+await behave('findings sized before the other lines are known', "    v_room := v_room - char_length(v_lines[v_i]);\n  END LOOP;\n  FOR v_j", "    NULL;\n  END LOOP;\n  FOR v_j")
 await behave('no changed branch', "AND v_sig IS DISTINCT FROM v_lastchk THEN\n      v_line := (v_key || ': changed');", "AND false THEN\n      v_line := (v_key || ': changed');")
-await behave('text never cut to the cap', "300 - char_length(v_line || ' · ')", '100000')
+await behave('text never cut to the cap', "v_fchk[v_j], p_now, v_room - 3", 'v_fchk[v_j], p_now, 100000')
 await behave('last_checks kept after recovery', "ELSE NULL END;\n    v_line := NULL;", "ELSE v_lastchk END;\n    v_line := NULL;")
 await behave('checks read from the latest-finished run, not the run the overview judged', "j.started_at = (e->'last_run'->>'started_at')::timestamptz AND j.outcome = 'failed'\n       ORDER BY j.id DESC LIMIT 1;", "j.outcome <> 'skipped_paused'\n       ORDER BY j.finished_at DESC, j.id DESC LIMIT 1;")
 await behave('signature ignores kind', "((x->>'code') || ':' || (x->>'kind'))", "(x->>'code')")

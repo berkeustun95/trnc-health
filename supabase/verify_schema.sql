@@ -3114,7 +3114,7 @@ WITH report AS (
                          WHERE to_regclass('public.data_job_check_labels') IS NOT NULL AND to_regprocedure('public.data_job_check_spec()') IS NOT NULL) q), false)
     UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, admins only, no new notification writer',
       COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%(v_key || '': changed'')%'
-           AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%data_job_checks_text(v_checks, p_now, 300 - char_length(v_line || '' · ''))%'
+           AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%last_checks = excluded.last_checks%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%FOR r IN SELECT id, push_token FROM profiles WHERE role = ''admin'' LOOP%'
            AND (SELECT count(*) FROM regexp_matches(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')), 'INSERT INTO notifications', 'g')) = 1

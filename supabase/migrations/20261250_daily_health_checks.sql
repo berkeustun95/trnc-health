@@ -481,6 +481,10 @@ DECLARE
   v_newchk   text;
   v_slot     boolean;
   v_lines    text[] := ARRAY[]::text[];
+  v_fpos     int[] := ARRAY[]::int[];
+  v_fchk     jsonb[] := ARRAY[]::jsonb[];
+  v_room     int;
+  v_j        int;
   v_changes  jsonb := '[]'::jsonb;
   v_has_admin boolean;
   r          record;
@@ -547,11 +551,11 @@ BEGIN
     END IF;
 
     IF v_line IS NOT NULL THEN
-      IF v_att AND v_checks IS NOT NULL THEN
-        v_text := public.data_job_checks_text(v_checks, p_now, 300 - char_length(v_line || ' · '));
-        IF v_text IS NOT NULL THEN v_line := v_line || ' · ' || v_text; END IF;
-      END IF;
       v_lines := v_lines || v_line;
+      IF v_att AND v_checks IS NOT NULL THEN
+        v_fpos := v_fpos || cardinality(v_lines);
+        v_fchk := v_fchk || v_checks;
+      END IF;
     END IF;
 
     IF v_paused IS DISTINCT FROM v_last_pau THEN
@@ -595,6 +599,18 @@ BEGIN
   END IF;
 
   v_total := cardinality(v_lines);
+  v_room := 300 - (cardinality(v_lines) - 1);
+  FOR v_i IN 1 .. v_total LOOP
+    v_room := v_room - char_length(v_lines[v_i]);
+  END LOOP;
+  FOR v_j IN 1 .. cardinality(v_fpos) LOOP
+    EXIT WHEN v_room - 3 < 1;
+    v_text := public.data_job_checks_text(v_fchk[v_j], p_now, v_room - 3);
+    IF v_text IS NOT NULL THEN
+      v_lines[v_fpos[v_j]] := v_lines[v_fpos[v_j]] || ' · ' || v_text;
+      v_room := v_room - 3 - char_length(v_text);
+    END IF;
+  END LOOP;
   FOR v_i IN 1 .. v_total LOOP
     IF v_i > 1 AND char_length(bdy) + 1 + char_length(v_lines[v_i]) > 300 THEN
       bdy := bdy || E'\n…+' || (v_total - v_i + 1);
@@ -740,7 +756,7 @@ BEGIN
   -- the watchdog carries the new shapes and the old ones it must keep
   v_fn := pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)'));
   IF v_fn NOT LIKE '%(v_key || '': changed'')%' OR v_fn NOT LIKE '%(v_key || '': still '' || v_word)%' OR v_fn NOT LIKE '%(v_key || '': recovered'')%'
-     OR v_fn NOT LIKE '%data_job_checks_text(v_checks, p_now, 300 - char_length(v_line || '' · ''))%'
+     OR v_fn NOT LIKE '%data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)%'
      OR v_fn NOT LIKE '%v_alerted < p_now - interval ''24 hours''%' OR v_fn NOT LIKE '%INSERT INTO notifications (user_id, title, body, type) VALUES (r.id, ttl, bdy, ''admin_alert'')%' THEN
     RAISE EXCEPTION 'the watchdog body lacks an expected code shape';
   END IF;
@@ -1000,7 +1016,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261250_daily_health_checks.sql', '04e553aa2d9a4fac894ba18ba7f669024c341bfd78551af768387d01b0938402')
+VALUES ('20261250_daily_health_checks.sql', '87931dd89c027b9a89a7e680d97cae2773f90688d832ae7e8e1d87018f15a203')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -348,7 +348,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261247_eatery_hours.sql', '757793f76ac3d1d21198cbe43a0aaa991fd14323a511eca22d42d088badc09e5'),
   ('20261248_eatery_test_partner_data.sql', '861e898f91cb6156868f14a56f4782076a7d71a2a287924fda994656d9219ccd'),
   ('20261249_eatery_order_hours_gate.sql', 'a6171b329cbcc3dd4dd0b2b0c7b1257c27b63547b20f2ddc14dc4cdbd6e7c244'),
-  ('20261250_daily_health_checks.sql', '04e553aa2d9a4fac894ba18ba7f669024c341bfd78551af768387d01b0938402')
+  ('20261250_daily_health_checks.sql', '87931dd89c027b9a89a7e680d97cae2773f90688d832ae7e8e1d87018f15a203')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
