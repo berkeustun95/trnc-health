@@ -247,7 +247,13 @@ export async function runSelftest() {
   t('unparsable URL / CA, http URL, URL with a path or credentials → config error', [{ DUYURULAR_RELAY_URL: 'nope' }, { DUYURULAR_RELAY_CA: 'not a pem' }, { DUYURULAR_RELAY_URL: 'http://203.0.113.7:8444' }, { DUYURULAR_RELAY_URL: 'https://203.0.113.7:8444/x' }, { DUYURULAR_RELAY_URL: 'https://u:p@203.0.113.7:8444' }, { DUYURULAR_RELAY_KEY: 'two words' }].map(o => rr('relay', { ...good, ...o })), Array(6).fill('relay/false/true'))
   t('a config error is recorded as reason `config` and the route is inactive', (() => { const r = createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: 'relay' })); return JSON.stringify(r.summary()) })(), JSON.stringify({ route: 'relay', active: false, ok: 0, fallback: 0, reasons: { config: 1 } }))
   t('config parsed: host, port (default 443), key kept off the summary', (({ host, port }) => `${host}:${port}`)(parseRelayConfig({ ...good, DUYURULAR_RELAY_URL: 'https://203.0.113.7' })), '203.0.113.7:443')
-  t('allowed hosts = allowed-hosts.json, imported (the four)', RELAY_HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org'])
+  t('allowed hosts = allowed-hosts.json, imported (the five)', RELAY_HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org', 'ktezo.org'])
+  {
+    const ktezo = SOURCES.find(s => s.key === 'ktezo')
+    const kh = new URL(ktezo.url).host
+    const rt = mode => createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: mode, ...good }, { write: false }))
+    t('ktezo source host is on the relay list; wants() true under relay, false under direct/unset', [kh, RELAY_HOSTS.includes(kh), rt('relay').wants(kh), rt('direct').wants(kh), rt(undefined).wants(kh)], ['ktezo.org', true, true, false, false])
+  }
   t('budgets: relay TLS + CONNECT 5 s, whole request 15 s, 5 redirects', [LIMITS.connectMs, LIMITS.totalMs, LIMITS.maxRedirects], [5000, 15000, 5])
   t('closed code set; transport subset', [CODES.join(','), TRANSPORT_CODES.join(',')], ['unreachable,timeout,auth,refused,tls,challenge,status,redirect,config', 'unreachable,timeout,auth,config'])
 

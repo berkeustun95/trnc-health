@@ -107,11 +107,11 @@ const errOf = r => [r.status, r.err]
 try {
   console.log('constants, closed code set, allowed-hosts.json')
   {
-    t('the shipped allowlist is exactly the four hosts, in order', HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org'])
-    t('ktezo.org is not on it', HOSTS.some(h => h.includes('ktezo')), false)
+    t('the shipped allowlist is exactly the five hosts, in order', HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org', 'ktezo.org'])
+    t('ktezo.org is on it (approved 2026-12-01)', HOSTS.includes('ktezo.org'), true)
     t('production limits', R.DEFAULT_LIMITS, { connectMs: 10000, lifetimeMs: 60000, idleMs: 20000, maxUpBytes: 65536, maxDownBytes: 16 * 1024 * 1024, maxConcurrent: 8, hostGapMs: 1000, gapWaitMaxMs: 5000, rateMax: 30, rateWindowMs: 60000, dailyCap: 1500, authFails: 10, authWindowMs: 60000, authBlockMs: 600000, unauthMax: 120, unauthWindowMs: 60000 })
     t('limits are frozen; port; error codes', [Object.isFrozen(R.DEFAULT_LIMITS), R.PORT, [...R.ERROR_CODES]], [true, 8444, ['unauthorized', 'rate_limited', 'forbidden_host', 'busy', 'rate_cap', 'daily_cap', 'address_refused', 'upstream_connect', 'upstream_timeout', 'internal']])
-    t('the shipped file validates', R.validateAllowedHosts(HOSTS).length, 4)
+    t('the shipped file validates', R.validateAllowedHosts(HOSTS).length, 5)
     const bads = {
       'not an array': 'x.example.com', 'empty array': [], '21 entries': Array.from({ length: 21 }, (_, i) => `h${i}.example.com`),
       'uppercase': ['WWW.euburs.eu'], 'duplicate': [H1, H1], 'single label': ['localhost'], 'trailing dot': ['www.euburs.eu.'],
@@ -221,7 +221,7 @@ try {
   {
     const r = await startRelay()
     const refused = [
-      ['example.com:443', 'a host not on the list'], ['ktezo.org:443', 'ktezo.org'], [`${H1}:80`, 'port 80'], [`${H1}:8443`, 'port 8443'], [`${H1}:4430`, 'port 4430'], [`${H1}:0443`, 'port 0443'], [H1, 'no port'],
+      ['example.com:443', 'a host not on the list'], ['ktezo.com:443', 'a lookalike of an allowed host'], [`${H1}:80`, 'port 80'], [`${H1}:8443`, 'port 8443'], [`${H1}:4430`, 'port 4430'], [`${H1}:0443`, 'port 0443'], [H1, 'no port'],
       ['WWW.EUBURS.EU:443', 'uppercase'], [`Www.euburs.eu:443`, 'mixed case'], ['93.184.216.34:443', 'IP literal'], ['127.0.0.1:443', 'loopback literal'], ['[::1]:443', 'IPv6 literal'],
       [`evil.${H1}:443`, 'a subdomain of an allowed host'], [`${H1}.evil.com:443`, 'an allowed host as a prefix'], [`${H1}.:443`, 'trailing dot'], [`a@${H1}:443`, 'userinfo'], ['adakent.edu.tr:443:443', 'two ports'], [':443', 'empty host'], ['/robots.txt', 'a path'], ['http://adakent.edu.tr:443/', 'an absolute URL'],
     ]
@@ -461,8 +461,9 @@ try {
     const xs = []
     for (const h of HOSTS) xs.push(await open(r.port, `${h}:443`))
     xs[0].socket.destroy(); xs[1].socket.end(); r.up.conns[2].destroy(); xs[3].socket.write(Buffer.alloc(70_000, 1))
+    for (const x of xs.slice(4)) x.socket.destroy()
     t('mixed close paths (client destroy, client end, upstream destroy, cap): all released, none twice', [await waitFor(() => idle(r.relay)), (await sleep(100), r.relay.stats().active)], [true, 0])
-    t('  exactly one log line per CONNECT', r.logs.length, 4)
+    t('  exactly one log line per CONNECT', r.logs.length, HOSTS.length)
     r.close()
   }
 
