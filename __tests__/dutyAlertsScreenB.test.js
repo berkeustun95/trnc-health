@@ -27,5 +27,6 @@ test('the footer is pinned outside the ScrollView and holds both actions', () =>
 
 test('App passes the existing fix and the screen tracks a new one', () => {
   expect(app).toMatch(/<DutyAlertsScreen [^>]*hasLocation=\{!!userLocation\}/)
-  expect(src).toMatch(/setLocated\(true\)/)
+  expect(src).toMatch(/setLocatedHere\(true\)/)
+  expect(src).toMatch(/located: locatedHere \|\| hasLocation === true/)
 })

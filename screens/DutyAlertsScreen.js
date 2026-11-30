@@ -66,7 +66,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
   const [busy, setBusy] = useState(null)   // 'enable' | 'later' while resolving
   // 'fail' (denied, no fix) | 'settings' (blocked: the next tap opens Settings, never a silent jump)
   const [locHint, setLocHint] = useState(null)
-  const [located, setLocated] = useState(hasLocation === true)
+  const [locatedHere, setLocatedHere] = useState(false)
   const compact = useWindowDimensions().height < 700
 
   useEffect(() => { logOnboardingEvent(OFFER_EVENTS.shown) }, [])
@@ -90,7 +90,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
       const loc = await askedFix(Location.Accuracy.Balanced)   // a tap: may ask to turn device location on
       if (!loc) { setOutside(false); setLocHint('fail'); return }
       onLocation?.({ canAskAgain: true, coords: loc.coords })
-      setLocated(true)
+      setLocatedHere(true)
       const region = resolveRegion(loc.coords.latitude, loc.coords.longitude)
       setLocHint(null)
       setOutside(!region)
@@ -128,7 +128,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
           <SampleLockScreen lang={lang} compact={compact} />
           <View style={s.ticks}>
             <Tick text={t('dutyAlertsTickDaily', lang)} />
-            <Tick text={t(dutyTickKey({ city, located }), lang).replace('{city}', city ? t(REGION_LABEL_KEY[city], lang) : '')} />
+            <Tick text={t(dutyTickKey({ city, located: locatedHere || hasLocation === true }), lang).replace('{city}', city ? t(REGION_LABEL_KEY[city], lang) : '')} />
           </View>
 
           <Text style={s.label}>{t('dutyAlertsPickCity', lang)}</Text>
@@ -147,7 +147,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
           <Button size="lg" title={t('dutyAlertsEnable', lang)} wrap onPress={() => finish('enable')}
             loading={busy === 'enable'} disabled={!!busy && busy !== 'enable'} fullWidth />
           <Text style={s.note} maxFontSizeMultiplier={1.3}>{t('dutyAlertsSettingsNote', lang)}</Text>
-          <Pressable style={[s.later, !!busy && busy !== 'later' && s.laterOff]} onPress={() => finish('later')}
+          <Pressable style={[s.later, !!busy && busy !== 'later' && s.laterOff]} onPress={() => finish('later')} disabled={!!busy}
             accessibilityRole="button" accessibilityState={{ disabled: !!busy, busy: busy === 'later' }}>
             <Text style={s.laterText} maxFontSizeMultiplier={1.3}>{t('dutyAlertsNotNow', lang)}</Text>
           </Pressable>
