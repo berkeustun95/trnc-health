@@ -379,6 +379,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = e495cfcf, the first app commit of this PR. Merge with a merge commit, never squash.",
       "clearedOn": "2026-11-29",
       "clearedBy": "Berke 2026-11-29: Preview check passed on the S20+ (Preview a7be5e8a, Android 01a22947, main 16511caa); asked for this hold-clearing PR, which also carries his two dictated wording fixes (adminHoursDiscard TR Vazgeç, RU Сбросить). The production go itself names the exact SHA."
+    },
+    {
+      "pr": 648,
+      "commit": "d71f2b5a93e3edbc00ad1cbb11e48d902dd4cb3e",
+      "what": "Onboarding Screen 2 Variant B + Screen 2 runtime tag",
+      "since": "2026-11-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = d71f2b5a, the first app commit of this PR. Merge with a merge commit, never squash."
     }
   ]
 }

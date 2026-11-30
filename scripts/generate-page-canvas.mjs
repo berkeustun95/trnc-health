@@ -12,6 +12,7 @@
 //
 //   assets/page-canvas/base.png        opaque, pageTop → pageMid → pageBase over gradient.endAt
 //   assets/oli-scenes/canvas-fade.png  pageBase, alpha 0 → 1 (the tab bar's fade)
+//   assets/page-canvas/lockscreen.png  primary → primaryDark, top to bottom (onboarding Screen 2's mini lock screen)
 import sharp from 'sharp'
 import { writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
@@ -56,9 +57,16 @@ function tabFadeRows() {
   return Array.from({ length: 256 }, (_, y) => [...base, (y / 255) * 255])
 }
 
+function lockscreenRows() {
+  const [from, to] = [colors.primary, colors.primaryDark].map(rgb)
+  const n = 192
+  return Array.from({ length: n }, (_, y) => from.map((v, c) => lerp(v, to[c], (y + 0.5) / n)))
+}
+
 const OUT = [
   { path: 'assets/page-canvas/base.png',       img: bake(baseRows(), 3) },
   { path: 'assets/oli-scenes/canvas-fade.png', img: bake(tabFadeRows(), 4) },
+  { path: 'assets/page-canvas/lockscreen.png', img: bake(lockscreenRows(), 3) },
 ]
 
 const check = process.argv.includes('--check')
