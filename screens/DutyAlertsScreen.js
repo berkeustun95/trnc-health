@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { View, Text, Image, StyleSheet, ScrollView, Linking, Pressable, useWindowDimensions } from 'react-native'
+import { View, Text, Image, StyleSheet, ScrollView, Linking, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
-import { colors, type, radii, font } from '../constants/theme'
+import { colors, type, radii, font, press } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { Button, PageCanvas } from '../components/ui'
 import { REGION_LABEL_KEY } from '../constants/regions'
@@ -146,10 +146,13 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
         <View style={s.footer}>
           <Button size="lg" title={t('dutyAlertsEnable', lang)} wrap onPress={() => finish('enable')}
             loading={busy === 'enable'} disabled={!!busy && busy !== 'enable'} fullWidth />
+          {/* capped at 1.3 so the pinned footer stays within 320x533 dp */}
           <Text style={s.note} maxFontSizeMultiplier={1.3}>{t('dutyAlertsSettingsNote', lang)}</Text>
-          <Pressable style={[s.later, !!busy && busy !== 'later' && s.laterOff]} onPress={() => finish('later')} disabled={!!busy}
+          <Pressable style={({ pressed }) => [s.later, pressed && { opacity: press.small }, busy && busy !== 'later' && s.laterOff]} onPress={() => finish('later')} disabled={!!busy}
             accessibilityRole="button" accessibilityState={{ disabled: !!busy, busy: busy === 'later' }}>
-            <Text style={s.laterText} maxFontSizeMultiplier={1.3}>{t('dutyAlertsNotNow', lang)}</Text>
+            {busy === 'later'
+              ? <ActivityIndicator size="small" color={colors.textSecondaryOnPage} />
+              : <Text style={s.laterText} maxFontSizeMultiplier={1.3}>{t('dutyAlertsNotNow', lang)}</Text>}
           </Pressable>
         </View>
       </SafeAreaView>
@@ -164,19 +167,20 @@ const s = StyleSheet.create({
   scrollCompact: { paddingTop: 16 },
   title:      { ...type.pageTitle, color: colors.textPrimary },
   body:       { ...type.body, color: colors.textSecondaryOnPage, marginTop: 8 },
-  lock:       { marginTop: 18, borderRadius: 24, overflow: 'hidden', alignItems: 'center',
+  lock:       { marginTop: 18, borderRadius: radii.widget, overflow: 'hidden', alignItems: 'center',
                 paddingTop: 16, paddingBottom: 12, paddingHorizontal: 14 },
   lockBg:     { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   clock:      { fontFamily: font.semibold, fontSize: 44, lineHeight: 50, letterSpacing: -1, color: '#FFFFFF' },
   clockCompact:{ fontSize: 36, lineHeight: 42 },
   notif:      { alignSelf: 'stretch', flexDirection: 'row', gap: 10, marginTop: 10, padding: 12,
-                borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.93)' },
+                // mirrors CARD_BG / CARD_ALPHA in screens/ModuleScreen.js
+                borderRadius: radii.tile, backgroundColor: 'rgba(255,255,255,0.93)' },
   appIcon:    { width: 30, height: 30, borderRadius: 8, backgroundColor: colors.primary,
                 alignItems: 'center', justifyContent: 'center' },
   appIconText:{ fontFamily: font.bold, fontSize: 10, color: '#FFFFFF' },
   notifText:  { flex: 1, minWidth: 0 },
   notifHead:  { flexDirection: 'row', justifyContent: 'space-between' },
-  notifMeta:  { fontFamily: font.medium, fontSize: 11, lineHeight: 14, color: colors.textSecondary },
+  notifMeta:  { ...type.caption, color: colors.textSecondary },
   notifTitle: { fontFamily: font.semibold, fontSize: 13, lineHeight: 18, color: colors.textPrimary, marginTop: 1 },
   notifBody:  { fontFamily: font.regular, fontSize: 12, lineHeight: 16, color: colors.textPrimary },
   sampleLabel:{ marginTop: 8, fontFamily: font.semibold, fontSize: 10, lineHeight: 14, letterSpacing: 0.4,
