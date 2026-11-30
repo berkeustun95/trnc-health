@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { safeErr } from './lib/safe-error.mjs'
 
 const REQUIRED = [
   // 20261155 — BROWSE_COLS (ExploreScreen) + PLACE_COLS (HomeScreen)
@@ -58,7 +59,7 @@ if (!URL_ || !KEY) {
   process.exit(1)
 }
 if (!URL_.includes(PROD_REF)) {
-  console.error(`required columns: ${URL_} is not the production project (${PROD_REF}) — refusing, a green answer from another database proves nothing`)
+  console.error(`required columns: EXPO_PUBLIC_SUPABASE_URL is not the production project (${PROD_REF}) — refusing, a green answer from another database proves nothing`)
   process.exit(1)
 }
 
@@ -69,13 +70,12 @@ for (const [table, column, migration] of REQUIRED) {
       headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
     })
     if (res.ok) { console.log(`  ok   ${table}.${column}`); continue }
-    const body = (await res.text()).slice(0, 200)
     bad++
-    console.error(`  FAIL ${table}.${column} — HTTP ${res.status}: ${body}`)
+    console.error(`  FAIL ${table}.${column} — HTTP ${res.status}`) // status only: never the reply text
     console.error(`       Apply ${migration} (supabase-migrate) before publishing a bundle that selects it.`)
   } catch (e) {
     bad++
-    console.error(`  FAIL ${table}.${column} — no answer from production (${e.message}); refusing rather than guessing`)
+    console.error(`  FAIL ${table}.${column} — no answer from production (${safeErr(e)}); refusing rather than guessing`)
   }
 }
 if (bad) process.exit(1)
