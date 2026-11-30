@@ -20,7 +20,7 @@ const DUTY_TITLES: Record<string, string> = {
 
 const DUTY_BODY_MULTI: Record<string, string> = {
   English: '{count} pharmacies on duty today — open the app to see the list',
-  Turkish: 'Bugün {count} nöbetçi eczane var — listeyi görmek için uygulamayı açın',
+  Turkish: 'Bugün {count} nöbetçi eczane var — listeyi görmek için uygulamayı aç',
   Arabic:  '{count} صيدليات في المناوبة اليوم — افتح التطبيق لرؤية القائمة',
   Russian: '{count} дежурных аптек сегодня — откройте приложение для просмотра',
   Greek:   '{count} εφημερεύοντα φαρμακεία σήμερα — ανοίξτε την εφαρμογή για τη λίστα',
