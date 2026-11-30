@@ -7,6 +7,9 @@ import { supabase } from '../lib/supabase'
 // (no channel) would pollute the funnel.
 export const SENDS_ONBOARDING_EVENTS = Updates.channel === 'production' && !__DEV__
 
+// Marks the Variant B Screen 2 bundle for the weekly before/after report, with no DB change (Berke 2026-11-30).
+export const ONBOARDING_BUNDLE_TAG = '+s2b'
+
 // A phone opened once with ada://test-device stops sending for good. Not in RESET_ONBOARDING_KEYS on purpose.
 const KEY_TEST_DEVICE = '@ada_test_device'
 let testDevice = false
@@ -47,7 +50,9 @@ export function logOnboardingEvent(event) {
     if (!SENDS_ONBOARDING_EVENTS) return
     const platform = Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : null
     if (!event || !platform) return
-    const runtime = typeof Updates.runtimeVersion === 'string' ? Updates.runtimeVersion.slice(0, 64) : null
+    const runtime = typeof Updates.runtimeVersion === 'string'
+      ? Updates.runtimeVersion.slice(0, 64 - ONBOARDING_BUNDLE_TAG.length) + ONBOARDING_BUNDLE_TAG
+      : null
     isBlocked().then(blocked => {
       if (blocked || testDevice) return
       supabase.from('onboarding_events').insert({ event, platform, runtime_version: runtime })
