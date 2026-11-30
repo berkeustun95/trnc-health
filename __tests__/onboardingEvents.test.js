@@ -2,7 +2,7 @@
 // phone marked as a test device (ada://test-device, persisted in AsyncStorage).
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)) }
 
-function load({ channel = 'production', dev = false, stored = null, storedError = false, initialUrl = null } = {}) {
+function load({ channel = 'production', runtimeVersion = '1.4.3', dev = false, stored = null, storedError = false, initialUrl = null } = {}) {
   const insert = jest.fn(() => ({ then: (ok) => { ok && ok({ error: null }); return Promise.resolve() } }))
   const AsyncStorage = {
     getItem: jest.fn(() => (storedError ? Promise.reject(new Error('disk')) : Promise.resolve(stored))),
@@ -13,7 +13,7 @@ function load({ channel = 'production', dev = false, stored = null, storedError 
   global.__DEV__ = dev
   let mod
   jest.isolateModules(() => {
-    jest.doMock('expo-updates', () => ({ channel, runtimeVersion: '1.4.3' }))
+    jest.doMock('expo-updates', () => ({ channel, runtimeVersion }))
     jest.doMock('react-native', () => ({ Platform: { OS: 'android' }, Linking }))
     jest.doMock('@react-native-async-storage/async-storage', () => ({ __esModule: true, default: AsyncStorage }))
     jest.doMock('../lib/supabase', () => ({ supabase: { from: jest.fn(() => ({ insert })) } }))
@@ -31,6 +31,20 @@ describe('where events are sent from', () => {
     await flush()
     expect(insert).toHaveBeenCalledTimes(1)
     expect(insert.mock.calls[0][0]).toMatchObject({ event: 'start_shown', platform: 'android' })
+  })
+  test('every event carries the bundle tag on runtime_version', async () => {
+    const { mod, insert } = load()
+    mod.logOnboardingEvent('start_shown')
+    await flush()
+    expect(insert.mock.calls[0][0].runtime_version).toBe('1.4.3+s2b')
+  })
+  test('a 64-character runtime stays within 64 and still ends with the tag', async () => {
+    const { mod, insert } = load({ runtimeVersion: '9'.repeat(64) })
+    mod.logOnboardingEvent('start_shown')
+    await flush()
+    const v = insert.mock.calls[0][0].runtime_version
+    expect(v.length).toBeLessThanOrEqual(64)
+    expect(v.endsWith('+s2b')).toBe(true)
   })
   test('preview channel: nothing sent', async () => {
     const { mod, insert } = load({ channel: 'preview' })
