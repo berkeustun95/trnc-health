@@ -35,7 +35,9 @@ function SampleLockScreen({ lang, compact }) {
   const label = t('dutyAlertsSampleLabel', lang)
   return (
     <View style={s.lock} accessible accessibilityLabel={`${label}. ${title}. ${body}`}>
-      <Image source={LOCKSCREEN} resizeMode="stretch" style={s.lockBg} />
+      <View style={s.lockBgWrap} pointerEvents="none">
+        <Image source={LOCKSCREEN} resizeMode="stretch" style={s.lockBg} />
+      </View>
       <Text style={[s.clock, compact && s.clockCompact]} maxFontSizeMultiplier={1.2}>16:57</Text>
       <View style={s.notif}>
         <View style={s.appIcon}><Text style={s.appIconText} maxFontSizeMultiplier={1.2}>ADA</Text></View>
@@ -168,10 +170,11 @@ const s = StyleSheet.create({
   title:      { ...type.pageTitle, color: colors.textPrimary },
   body:       { ...type.body, color: colors.textSecondaryOnPage, marginTop: 8 },
   lock:       { marginTop: 18, borderRadius: radii.widget, overflow: 'hidden', alignItems: 'center',
-                paddingTop: 16, paddingBottom: 12, paddingHorizontal: 14 },
-  // Insets only: a '100%' width/height on an absolute child resolved against the content box (inside
-  // the padding) on Android and left the gradient 14dp short on the right and bottom.
-  lockBg:     { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+                paddingTop: 16, paddingBottom: 12, paddingHorizontal: 14, backgroundColor: colors.primaryDark },
+  // The wrapper has no padding, so its '100%' child spans the whole box; percentages directly on an
+  // absolute child of s.lock resolve against the content box on Android (28dp short, or a sliver).
+  lockBgWrap: { ...StyleSheet.absoluteFillObject },
+  lockBg:     { width: '100%', height: '100%' },
   clock:      { fontFamily: font.semibold, fontSize: 44, lineHeight: 50, letterSpacing: -1, color: '#FFFFFF' },
   clockCompact:{ fontSize: 36, lineHeight: 42 },
   notif:      { alignSelf: 'stretch', flexDirection: 'row', gap: 10, marginTop: 10, padding: 12,

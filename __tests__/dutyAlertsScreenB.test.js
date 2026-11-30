@@ -30,3 +30,17 @@ test('App passes the existing fix and the screen tracks a new one', () => {
   expect(src).toMatch(/setLocatedHere\(true\)/)
   expect(src).toMatch(/located: locatedHere \|\| hasLocation === true/)
 })
+
+test('the sample lock screen box is always teal and its background fills the padding box', () => {
+  const { colors } = require('../constants/theme')
+  const lock = src.match(/lock:\s*\{[^}]*\}/)[0]
+  expect(colors.primaryDark).toBeTruthy()
+  expect(lock).toContain('backgroundColor: colors.primaryDark')
+  expect(src).toMatch(/lockBgWrap:\s*\{ \.\.\.StyleSheet\.absoluteFillObject \}/)
+  expect(src).toMatch(/lockBg:\s*\{ width: '100%', height: '100%' \}/)
+  const open = src.indexOf('<View style={s.lock} ')
+  const afterOpen = src.slice(src.indexOf('>', open) + 1).trimStart()
+  expect(afterOpen.startsWith('<View style={s.lockBgWrap} pointerEvents="none">')).toBe(true)
+  const wrap = afterOpen.slice(0, afterOpen.indexOf('</View>'))
+  expect(wrap).toContain('<Image source={LOCKSCREEN} resizeMode="stretch" style={s.lockBg} />')
+})
