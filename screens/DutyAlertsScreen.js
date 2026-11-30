@@ -6,7 +6,6 @@ import * as Location from 'expo-location'
 import { colors, type, radii, font, press } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { Button, PageCanvas } from '../components/ui'
-import { REGION_LABEL_KEY } from '../constants/regions'
 import CityPicker from '../components/CityPicker'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { askedFix } from '../utils/locationServices'
@@ -130,7 +129,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
           <SampleLockScreen lang={lang} compact={compact} />
           <View style={s.ticks}>
             <Tick text={t('dutyAlertsTickDaily', lang)} />
-            <Tick text={t(dutyTickKey({ city, located: locatedHere || hasLocation === true }), lang).replace('{city}', city ? t(REGION_LABEL_KEY[city], lang) : '')} />
+            <Tick text={t(dutyTickKey({ city, located: locatedHere || hasLocation === true }), lang)} />
           </View>
 
           <Text style={s.label}>{t('dutyAlertsPickCity', lang)}</Text>
