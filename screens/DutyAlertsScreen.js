@@ -169,7 +169,9 @@ const s = StyleSheet.create({
   body:       { ...type.body, color: colors.textSecondaryOnPage, marginTop: 8 },
   lock:       { marginTop: 18, borderRadius: radii.widget, overflow: 'hidden', alignItems: 'center',
                 paddingTop: 16, paddingBottom: 12, paddingHorizontal: 14 },
-  lockBg:     { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
+  // Insets only: a '100%' width/height on an absolute child resolved against the content box (inside
+  // the padding) on Android and left the gradient 14dp short on the right and bottom.
+  lockBg:     { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   clock:      { fontFamily: font.semibold, fontSize: 44, lineHeight: 50, letterSpacing: -1, color: '#FFFFFF' },
   clockCompact:{ fontSize: 36, lineHeight: 42 },
   notif:      { alignSelf: 'stretch', flexDirection: 'row', gap: 10, marginTop: 10, padding: 12,
