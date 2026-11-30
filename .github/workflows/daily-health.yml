@@ -19,8 +19,8 @@ name: daily-health
 
 on:
   schedule:
-    # 05:00 UTC = 08:00 TRNC, after the 04:15 Gişe Kıbrıs sync.
-    - cron: '0 5 * * *'
+    # 05:07 UTC = 07:07 Famagusta in winter, 08:07 in summer; after the 04:15 Gişe Kıbrıs sync, off the top of the hour (GitHub delays or drops :00 runs at peak load).
+    - cron: '7 5 * * *'
   workflow_dispatch: {}
 
 jobs:
