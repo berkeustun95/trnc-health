@@ -2524,7 +2524,7 @@ export default function App() {
     // returns 'duty' while gateActive or ageIneligible holds (the wizard runs first and hands 'signup' on as
     // 'duty'), nor for any role but customer / guest. It sits above the gate block because check-profile-gate
     // pins that block's end to the admin branch.
-    content = <DutyAlertsScreen lang={lang} onEnableNotifications={enableDutyPush} onResolve={resolveDutyOffer} onLocation={dutyLocation}
+    content = <DutyAlertsScreen lang={lang} onEnableNotifications={enableDutyPush} onResolve={resolveDutyOffer} onLocation={dutyLocation} hasLocation={!!userLocation}
       initialCity={REGIONS.includes(profile?.region) ? profile.region : null} />
   } else if (gateActive) {
     // ONE READABLE ALLOW-LIST of what a gated user may reach. This block renders the
