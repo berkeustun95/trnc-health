@@ -3,8 +3,9 @@
 -- Placed in supabase/readonly/ (not supabase/probe_*.sql) because it ships on the Variant B branch beside app code:
 -- a probe_*.sql file would make that PR look like a probe PR. Run:
 --   gh workflow run supabase-readonly -f file=supabase/readonly/onboarding_s2b_before_after.sql --ref <branch>
--- SET BEFORE RUNNING (all Asia/Famagusta days): launch (l0), cut = the first full day after the production OTA carrying the
--- '+s2b' tag, end_ = exclusive end of the reading window. Left as NULL, every row prints 'set cut'.
+-- All Asia/Famagusta days: launch (l0); cut = 2026-12-01, the Variant B go-live (production OTA 0b165c8c @ edcae65e,
+-- 2026-12-01 00:05); end_ = exclusive end of the reading window, the start of today (today excluded). A NULL cut or end_
+-- makes every row print 'set cut'.
 -- The s2b bundle tags EVERY onboarding_events row with runtime_version = '<runtime>+s2b'; new = LIKE '%+s2b', old = the
 -- rest, NULL included.
 --   sample  size of the denominator as a band, never the number: 'none' (0), 'small' (<20), 'medium' (20-99), 'large' (100+)
@@ -16,8 +17,8 @@
 --       on the old embedded bundle, so it is diluted: read it beside screen2_new_share. Values end in "(mixed)".
 with w as (
   select timestamp '2026-11-16 00:00' at time zone 'Asia/Famagusta' as l0,
-         (null::date)::timestamp at time zone 'Asia/Famagusta'       as cut,
-         (null::date)::timestamp at time zone 'Asia/Famagusta'       as end_
+         (date '2026-12-01')::timestamp at time zone 'Asia/Famagusta' as cut,
+         date_trunc('day', now() at time zone 'Asia/Famagusta') at time zone 'Asia/Famagusta' as end_
 ), e as (
   select coalesce(o.runtime_version like '%+s2b', false) as tagged, o.event, count(*) as n
     from public.onboarding_events o, w
