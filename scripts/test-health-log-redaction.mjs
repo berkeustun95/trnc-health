@@ -32,7 +32,7 @@ globalThis.fetch = async (url) => {
 
 const run = (script, mode, url = PROD) => {
   const r = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--import', pathToFileURL(stub).href, join(ROOT, 'scripts', script)], {
-    env: { PATH: process.env.PATH, STUB_MODE: mode, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stub-anon-key', QA_TEST_EMAIL: '', QA_TEST_PASSWORD: '' }, // empty: a worktree .env cannot switch the moderation path
+    env: { PATH: process.env.PATH, STUB_MODE: mode, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'stub-anon-key', QA_TEST_EMAIL: 'stub', QA_TEST_PASSWORD: 'stub' }, // non-empty, so moderation-log's .env read (fills only unset/empty vars) cannot swap in real creds; the stubbed sign-in fails
     encoding: 'utf8', timeout: 30000,
   })
   return { code: r.status, out: `${r.stdout}${r.stderr}` }
