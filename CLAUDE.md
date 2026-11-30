@@ -430,7 +430,9 @@ Headline + type (OTA / native / hotfix / refactor) · "What changed" by area · 
 - **Store builds (Berke, 2026-11-16):** **1.4.3** = Onboarding v2 in the embedded bundle; NO Sentry, widgets, R8,
   map-marker fix or edge-to-edge. **1.4.4** = Sentry on its own build: EU region, crash reporting only (no IP, no user ID,
   no session replay), **ON by default with a "Send crash reports" switch in Settings** users can turn off; ships with
-  the privacy policy update and the Apple/Play form changes. Widgets (`feat/widgets-1.4.3`) come after.
+  the privacy policy update and the Apple/Play form changes. **1.4.4 also embeds the new Screen 2** (Variant B + "tek
+  dokunuşla bul", #648/#650, OTA-live 2026-12-01 @ edcae65e) so first-open users get it before any OTA: build from a main
+  that contains edcae65e and check Screen 2 on a fresh install. Widgets (`feat/widgets-1.4.3`) come after.
   Vault `2026-10-25_store-release-readiness.md`, `2026-11-14_crash-analytics-options.md`.
 - 1.2.0 permission strings (Play health declaration drafted when the build is scheduled; Android RTL device check) → `2026-09-20_native-permission-strings-PARKED.md`.
 - Store-update force tier untested on both platforms → vault `claude-md-lessons.md`.

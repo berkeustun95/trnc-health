@@ -30,7 +30,7 @@
 --     [2026-11-16, cut) / [cut, today). Same definition as push_token_signed_up_* in probe_onboarding_v2_week2.sql.
 --     The after-window includes installs still on the old embedded bundle, so a diluted "after" reads low: read it
 --     beside screen2_new_share. Their value ends in "(mixed)".
---   cut = the first full Famagusta day after the production OTA carrying the '+s2b' tag. UNKNOWN today, so NULL.
+--   cut = 2026-12-01: the '+s2b' bundle went to production 2026-12-01 00:05 Famagusta (update group 0b165c8c @ edcae65e).
 --   Rows 13-16 say 'not live' while cut is NULL or not before today; row 12 needs no cut.
 with w as (
   select (date_trunc('day', now() at time zone 'Asia/Famagusta') - interval '7 days') at time zone 'Asia/Famagusta' as t0,
@@ -38,8 +38,8 @@ with w as (
          -- Set to the first full Famagusta day after the production OTA carrying the first-time-only start_choice logging.
          (date '2026-11-24')::timestamp at time zone 'Asia/Famagusta'                                              as ftf,
          timestamp '2026-11-16 00:00' at time zone 'Asia/Famagusta'                                                as l0,
-         -- Set to the first full Famagusta day after the production OTA carrying the '+s2b' tag; NULL until it is live.
-         (null::date)::timestamp at time zone 'Asia/Famagusta'                                                      as cut
+         -- Variant B go-live: production OTA 0b165c8c @ edcae65e, 2026-12-01 00:05 Famagusta.
+         (date '2026-12-01')::timestamp at time zone 'Asia/Famagusta'                                               as cut
 ), e as (
   select o.event, coalesce(o.runtime_version like '%+s2b', false) as tagged, count(*) as n,
          count(*) filter (where o.created_at >= w.ftf) as n_ft

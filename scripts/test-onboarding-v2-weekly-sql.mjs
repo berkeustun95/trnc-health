@@ -25,11 +25,12 @@ const count = SQL.split(ANCHOR).length - 1
 if (count !== 1) throw new Error(`first_time_from anchor found ${count} times, want 1`)
 const today = async () => (await db.query(`select (now() at time zone 'Asia/Famagusta')::date as d`)).rows[0].d
 const dayStr = async ago => (await db.query(`select ((now() at time zone 'Asia/Famagusta')::date - ${ago})::text as d`)).rows[0].d
-const CUT = 'null::date'
+const CUT = "date '2026-12-01'"
 if (SQL.split(CUT).length - 1 !== 1) throw new Error('cut-over anchor must appear exactly once')
 const run = async (ftfAgo, cutAgo = null) => {
-  let sql = ftfAgo === null ? SQL.replace(ANCHOR, "date '2099-01-01'") : SQL.replace(ANCHOR, `date '${await dayStr(ftfAgo)}'`)
-  if (cutAgo !== null) sql = sql.replace(CUT, `date '${await dayStr(cutAgo)}'`)
+  // cut first: once the ftf literal is substituted it can equal CUT's date and steal the replace
+  let sql = SQL.replace(CUT, cutAgo === null ? 'null::date' : `date '${await dayStr(cutAgo)}'`)
+  sql = sql.replace(ANCHOR, ftfAgo === null ? "date '2099-01-01'" : `date '${await dayStr(ftfAgo)}'`)
   return Object.fromEntries((await db.query(sql)).rows.map(r => [r.metric, r]))
 }
 const addAt = (event, atSql, n) => db.exec(`INSERT INTO public.onboarding_events (event, platform, created_at)
