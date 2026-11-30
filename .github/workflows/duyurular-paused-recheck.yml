@@ -17,8 +17,8 @@ name: duyurular-paused-recheck
 
 on:
   schedule:
-    # Mondays 06:00 UTC = 09:00 TRNC.
-    - cron: '0 6 * * 1'
+    # Mondays 06:09 UTC = 08:09 Famagusta in winter, 09:09 in summer; off the top of the hour (GitHub delays or drops :00 runs at peak load).
+    - cron: '9 6 * * 1'
   workflow_dispatch: {}
 
 jobs:
