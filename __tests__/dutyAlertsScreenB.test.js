@@ -6,10 +6,43 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'screens', 'DutyAlertsScr
 const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
 
 test('tick 2 follows what DutyListScreen will really do', () => {
-  expect(dutyTickKey({ city: 'girne', located: false })).toBe('dutyAlertsTickCity')
-  expect(dutyTickKey({ city: 'girne', located: true })).toBe('dutyAlertsTickNear')
+  expect(dutyTickKey({ city: 'kyrenia', located: false })).toBe('dutyAlertsTickCity_kyrenia')
+  expect(dutyTickKey({ city: 'kyrenia', located: true })).toBe('dutyAlertsTickNear')
   expect(dutyTickKey({ city: null, located: true })).toBe('dutyAlertsTickNear')
   expect(dutyTickKey({ city: null, located: false })).toBe('dutyAlertsTickList')
+  expect(dutyTickKey({ city: 'girne', located: false })).toBe('dutyAlertsTickList')   // not a slug
+})
+
+test('every district has its own tick sentence in all 9 languages, with no placeholder left', () => {
+  const { REGIONS } = require('../constants/regions')
+  const { LANGUAGES, t } = require('../constants/i18n')
+  const langs = LANGUAGES.map(l => l.key)
+  expect(langs).toHaveLength(9)
+  const keys = ['dutyAlertsTickNear', 'dutyAlertsTickList', ...REGIONS.map(r => `dutyAlertsTickCity_${r}`)]
+  expect(keys).toHaveLength(9)
+  for (const lang of langs) {
+    for (const key of keys) {
+      const text = t(key, lang)
+      expect([lang, key, text]).toEqual([lang, key, expect.not.stringMatching(/^dutyAlerts|\{/)])
+      // t() falls back to English silently: a non-English language must have its own sentence
+      if (lang !== 'English') expect([lang, key, text]).not.toEqual([lang, key, t(key, 'English')])
+    }
+  }
+  const cityLines = REGIONS.map(r => t(`dutyAlertsTickCity_${r}`, 'Turkish'))
+  expect(new Set(cityLines).size).toBe(7)
+})
+
+test('Turkish (Set 2): exact lines, suffix right for all 7 districts', () => {
+  const { t } = require('../constants/i18n')
+  expect(t('dutyAlertsTickNear', 'Turkish')).toBe('Sana en yakın nöbetçi eczaneyi tek dokunuşla bul')
+  expect(t('dutyAlertsTickList', 'Turkish')).toBe('Bugünkü nöbetçi eczaneleri tek dokunuşla bul')
+  const want = {
+    nicosia: "Lefkoşa'daki", kyrenia: "Girne'deki", famagusta: "Gazimağusa'daki", morphou: "Güzelyurt'taki",
+    iskele: "İskele'deki", lefke: "Lefke'deki", karpaz: "Karpaz'daki",
+  }
+  for (const [slug, loc] of Object.entries(want)) {
+    expect(t(`dutyAlertsTickCity_${slug}`, 'Turkish')).toBe(`${loc} nöbetçi eczaneleri tek dokunuşla bul`)
+  }
 })
 
 test('the footer is pinned outside the ScrollView and holds both actions', () => {
