@@ -21,7 +21,7 @@
 -- a secret is not kept longer than it is useful), then calls the function only when the gate is true. The key comes
 -- from Vault (novest_sync_key), never inline. 60 s timeout like duty-push.
 --
--- data_jobs: one row for the job (runner cron_http, kind health, sort 27). Also a label-only fix: the schedule_note
+-- data_jobs: one row for the job (runner cron_http, kind health, sort 35). Also a label-only fix: the schedule_note
 -- of daily-health and duyurular-paused-recheck now matches the workflow cron lines (PR #649).
 --
 -- Nothing here writes a count, a user id or a ticket id into a NOTICE (public Actions logs).
@@ -64,8 +64,8 @@ BEGIN
     RAISE EXCEPTION 'REFUSING: the daily-health / duyurular-paused-recheck labels are not the 20261205 seed values this file corrects. Nothing applied.';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.data_jobs WHERE key = 'duty-push-receipts' OR sort = 27) THEN
-    RAISE EXCEPTION 'REFUSING: data_jobs already has duty-push-receipts or sort 27. Nothing applied.';
+  IF EXISTS (SELECT 1 FROM public.data_jobs WHERE key = 'duty-push-receipts' OR sort = 35) THEN
+    RAISE EXCEPTION 'REFUSING: data_jobs already has duty-push-receipts or sort 35. Nothing applied.';
   END IF;
 
   PERFORM set_config('r251.duty_cmd',  (SELECT md5(concat_ws('|', schedule, command, active::text, username)) FROM cron.job WHERE jobname = 'duty-push'), true);
@@ -152,7 +152,7 @@ $job$);
 
 -- ── data_jobs ────────────────────────────────────────────────────────────────
 INSERT INTO public.data_jobs (key, runner, kind, cron_jobnames, schedule_note, expected_every, sort) VALUES
-  ('duty-push-receipts', 'cron_http', 'health', ARRAY['duty-push-receipts'], NULL, NULL, 27)
+  ('duty-push-receipts', 'cron_http', 'health', ARRAY['duty-push-receipts'], NULL, NULL, 35)
 ON CONFLICT (key) DO NOTHING;
 
 DO $$
@@ -242,7 +242,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.data_jobs WHERE cron_jobnames @> ARRAY['duty-push-receipts'];
   IF v_n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'expected exactly one data_jobs row owning duty-push-receipts, found %', v_n; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.data_jobs WHERE key = 'duty-push-receipts' AND runner = 'cron_http' AND kind = 'health'
-                    AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 27) THEN
+                    AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 35) THEN
     RAISE EXCEPTION 'the duty-push-receipts data_jobs row is not the intended shape';
   END IF;
   IF (SELECT schedule_note FROM public.data_jobs WHERE key = 'daily-health') IS DISTINCT FROM '7 5 * * *'
@@ -337,7 +337,7 @@ $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261251_duty_push_receipts.sql', 'c0252300a663107928200815f0b4678eceaac66587b681842ad337d069dfbf4b')
+VALUES ('20261251_duty_push_receipts.sql', '276d4200cd31cec799c28cfd643b2e0ffaafb8214a2751b5a23251d50e6057f6')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

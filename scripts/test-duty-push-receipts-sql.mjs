@@ -112,10 +112,26 @@ const run = async (db, sql) => {
   try { await db.exec(sql, { onNotice: n => notices.push(n.message) }); return { ok: true, notices } }
   catch (e) { return { ok: false, notices, msg: String(e.message || e).split('\n')[0] } }
 }
+// every top-level data_jobs INSERT a later migration (after 20261210, before 20261251) made, replayed from the real files,
+// so positions already taken live (dovec-sync = sort 27, 2026-12-01 refusal) are taken here too
+// indented inserts (inside DO blocks) count too; self-test rows ('probe-…' keys) roll back and are left out
+const LATER = FILES.filter(f => f > A && f < RCPT)
+const LATER_JOB_INSERTS = LATER.flatMap(f =>
+  [...read(f).matchAll(/^[ \t]*INSERT INTO public\.data_jobs \(key[^;]*?VALUES\s*\('(?!probe-)[\s\S]*?;$/gm)].map(m => [f, m[0].trim()]))
+const ALL_REAL_INSERTS = LATER.flatMap(f =>
+  [...read(f).matchAll(/INSERT INTO public\.data_jobs \(/g)].filter(m => !/'probe-/.test(read(f).slice(m.index, m.index + 400))).map(() => f))
+assert.deepStrictEqual(LATER_JOB_INSERTS.map(([f]) => f), ALL_REAL_INSERTS,
+  'every non-probe data_jobs insert after 20261210 must be replayed (one the regex cannot read would leave its display position free here but taken on prod)')
+assert.ok(LATER_JOB_INSERTS.some(([f]) => f.startsWith('20261232_dovec_cron')), 'the 20261232 Döveç data_jobs insert was not found')
+assert.ok(LATER_JOB_INSERTS.some(([f]) => f.startsWith('20261245_')), 'the indented 20261245 data_jobs insert was not found')
+console.log('  replayed data_jobs inserts:', LATER_JOB_INSERTS.map(([f, sql]) => `${f.slice(0, 8)}×${(sql.match(/\(\s*'[a-z0-9-]+'/g) || []).length}`).join(' '))
 const base = async () => {
   const db = await freshDb(SEED)
   for (const [f, label] of [[P141, '20261141'], [P142, '20261142'], [R1, '20261205'], [A, '20261210']]) {
     const r = await run(db, nonotify(read(f))); assert.ok(r.ok, `${label} must apply: ${r.msg}`)
+  }
+  for (const [f, sql] of LATER_JOB_INSERTS) {
+    const r = await run(db, sql); assert.ok(r.ok, `${f} data_jobs insert must replay: ${r.msg}`)
   }
   return db
 }
@@ -163,7 +179,7 @@ t('duty-push job, duty_push_due and the purge job unchanged',
 t('labels corrected, rest of data_jobs untouched', (await q(`SELECT key, schedule_note FROM data_jobs WHERE key IN ('daily-health','duyurular-paused-recheck') ORDER BY key`)),
   [{ key: 'daily-health', schedule_note: '7 5 * * *' }, { key: 'duyurular-paused-recheck', schedule_note: '9 6 * * 1' }])
 t('data_jobs row', (await q(`SELECT runner, kind, cron_jobnames, schedule_note, switchable, expected_every, sort FROM data_jobs WHERE key='duty-push-receipts'`)),
-  [{ runner: 'cron_http', kind: 'health', cron_jobnames: ['duty-push-receipts'], schedule_note: null, switchable: false, expected_every: null, sort: 27 }])
+  [{ runner: 'cron_http', kind: 'health', cron_jobnames: ['duty-push-receipts'], schedule_note: null, switchable: false, expected_every: null, sort: 35 }])
 t('ledger row written by the file itself', (await q(`SELECT count(*)::int n FROM schema_migrations_applied WHERE filename = '${RCPT}'`))[0].n, 1)
 t('RLS on, zero policies, no anon/authenticated grants on the table',
   (await q(`SELECT (SELECT relrowsecurity FROM pg_class WHERE oid='public.duty_push_runs'::regclass) rls, (SELECT count(*)::int FROM pg_policies WHERE tablename='duty_push_runs') pol,
@@ -268,6 +284,11 @@ console.log('── refusals (the file stops, nothing applied)')
   await d3.exec(`DELETE FROM cron.job WHERE jobname = 'duty-push'`)
   const r3 = await run(d3, nonotify(RCPT_SQL))
   t('no duty-push job: refused', [r3.ok, (r3.msg || '').includes('exactly one cron job named duty-push')], [false, true])
+  const d4 = await base()
+  t('dovec-sync holds sort 27 as on prod (positive control for the replay)', (await d4.query(`SELECT key FROM data_jobs WHERE sort = 27`)).rows, [{ key: 'dovec-sync' }])
+  await d4.exec(`UPDATE data_jobs SET sort = 35 WHERE key = 'dovec-sync'`)
+  const r4 = await run(d4, nonotify(RCPT_SQL))
+  t('display position 35 already taken: refused', [r4.ok, (r4.msg || '').includes('already has duty-push-receipts or sort 35')], [false, true])
 }
 
 console.log('── supabase/readonly/duty_push_runs.sql runs on the applied schema and prints counts, never ids')
@@ -299,7 +320,7 @@ await mutant('timeout dropped', `    timeout_milliseconds := 60000)\n  WHERE pub
 await mutant('gate dropped from the cron command', `  WHERE public.duty_push_receipts_due();\n$job$`, `  ;\n$job$`, 'lost its gate')
 await mutant('labels unchanged', `schedule_note = '7 5 * * *' WHERE key = 'daily-health'`, `schedule_note = '0 5 * * *' WHERE key = 'daily-health'`, 'labels')
 await mutant('one label update matches no row', `WHERE key = 'duyurular-paused-recheck' AND schedule_note IS NOT DISTINCT FROM '0 6 * * 1'`, `WHERE key = 'duyurular-paused-recheck-x' AND schedule_note IS NOT DISTINCT FROM '0 6 * * 1'`, 'expected one row changed')
-await mutant('data_jobs row missing', `('duty-push-receipts', 'cron_http', 'health', ARRAY['duty-push-receipts'], NULL, NULL, 27)`, `('duty-push-receipts-x', 'cron_http', 'health', ARRAY['duty-push-receipts-x'], NULL, NULL, 27)`, 'exactly one data_jobs row owning')
+await mutant('data_jobs row missing', `('duty-push-receipts', 'cron_http', 'health', ARRAY['duty-push-receipts'], NULL, NULL, 35)`, `('duty-push-receipts-x', 'cron_http', 'health', ARRAY['duty-push-receipts-x'], NULL, NULL, 35)`, 'exactly one data_jobs row owning')
 await mutant('checked CHECK weakened (sum no longer enforced): the in-file CHECK probe notices', `AND receipt_ok + receipt_errors + receipt_missing = receipt_tickets));`, `));`, 'probe failed')
 await mutant('ticket cap CHECK removed: the in-file CHECK probe notices', `cardinality(ticket_ids) <= 10000 AND finished_at IS NOT NULL`, `finished_at IS NOT NULL`, 'probe failed')
 await mutant('duty-push job touched in the same file', `SELECT cron.schedule('duty-push-receipts'`, `SELECT cron.alter_job((SELECT jobid FROM cron.job WHERE jobname='duty-push'), schedule := '1,31 * * * *');\nSELECT cron.schedule('duty-push-receipts'`, 'the duty-push job changed')
