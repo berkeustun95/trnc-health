@@ -1,0 +1,207 @@
+{
+  "rows": [
+    {
+      "id": 101,
+      "title": "Örnek Sağlık Hizmetleri Dairesi Münhal Kadrolarının Yazılı Sınavı YAPILIYOR (4 Aralık 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "open",
+      "published_at": "2026-12-01T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/101",
+      "excerpt": ""
+    },
+    {
+      "id": 102,
+      "title": "Örnek Sağlık Hizmetleri Dairesi Münhal Kadrolarının Yazılı Sınavı YAPILDI (4 Aralık 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-12-05T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/102",
+      "excerpt": ""
+    },
+    {
+      "id": 103,
+      "title": "Örnek Sağlık Hizmetleri Dairesi Münhal Kadrolarının Yazılı Sınavı KESİNLEŞTİ (11 Aralık 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-12-12T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/103",
+      "excerpt": ""
+    },
+    {
+      "id": 104,
+      "title": "Örnek Tapu Dairesi Münhal Kadrosunun Yazılı Sınavı YAPILIYOR (10 Kasım 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "open",
+      "published_at": "2026-11-05T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/104",
+      "excerpt": ""
+    },
+    {
+      "id": 105,
+      "title": "Örnek Tapu Dairesi Münhal Kadrosunun Yazılı Sınavı YAPILDI (17 Kasım 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-11-18T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/105",
+      "excerpt": ""
+    },
+    {
+      "id": 106,
+      "title": "Örnek Orman Dairesi Münhal Kadroları YAZILI SINAVI YAPILDI (2 Kasım 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-11-03T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/106",
+      "excerpt": ""
+    },
+    {
+      "id": 107,
+      "title": "Örnek Orman Dairesi Münhal Kadroları SÖZLÜ SINAVI (MÜLAKAT) YAPILDI (2 Kasım 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-11-03T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/107",
+      "excerpt": ""
+    },
+    {
+      "id": 108,
+      "title": "Örnek Belediyesi Haziran Meclis Toplantısı Duyurusu",
+      "institution": "Örnek Belediyesi",
+      "category": "belediye",
+      "region": "girne",
+      "kind": "open",
+      "published_at": "2026-11-10T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/108",
+      "excerpt": ""
+    },
+    {
+      "id": 109,
+      "title": "Örnek Belediyesi Haziran Meclis Toplantısı Duyurusu",
+      "institution": "Örnek Belediyesi",
+      "category": "belediye",
+      "region": "girne",
+      "kind": "open",
+      "published_at": "2026-11-12T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/109",
+      "excerpt": ""
+    },
+    {
+      "id": 110,
+      "title": "Örnek Hayvan Sağlığı Dairesi Münhal Kadrosunun Yazılı Sınavı YAPILIYOR (3 Ekim 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "open",
+      "published_at": "2026-10-01T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/110",
+      "excerpt": ""
+    },
+    {
+      "id": 111,
+      "title": "Örnek Hayvan Sağlığı Dairesi Münhal Kadrosunun Yazılı Sınavı YAPILDI (3 Ekim 2026)",
+      "institution": "Kamu Hizmeti Komisyonu",
+      "category": "kamu",
+      "region": "all",
+      "kind": "result",
+      "published_at": "2026-11-05T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/111",
+      "excerpt": ""
+    },
+    {
+      "id": 112,
+      "title": "Su Kesintisi: Örnek Mahallesi 8 Aralık",
+      "institution": "Örnek Su İşleri",
+      "category": "kesinti",
+      "region": "gazimagusa",
+      "kind": "notice",
+      "published_at": "2026-12-03T07:30:00+00:00",
+      "deadline_at": null,
+      "official_url": "https://example.gov.test/duyuru/112",
+      "excerpt": ""
+    },
+    {
+      "id": 113,
+      "title": "Örnek Eğitim Bakanlığı Burs Başvuruları Başladı",
+      "institution": "Örnek Eğitim Bakanlığı",
+      "category": "egitim",
+      "region": "all",
+      "kind": "open",
+      "published_at": "2026-11-20T07:30:00+00:00",
+      "deadline_at": "2026-12-20T20:59:00+00:00",
+      "official_url": "https://example.gov.test/duyuru/113",
+      "excerpt": "Başvurular çevrimiçi alınır."
+    }
+  ],
+  "expected": [
+    {
+      "id": 103,
+      "earlier": [
+        102,
+        101
+      ]
+    },
+    {
+      "id": 112,
+      "earlier": []
+    },
+    {
+      "id": 113,
+      "earlier": []
+    },
+    {
+      "id": 105,
+      "earlier": []
+    },
+    {
+      "id": 109,
+      "earlier": [
+        108
+      ]
+    },
+    {
+      "id": 111,
+      "earlier": []
+    },
+    {
+      "id": 104,
+      "earlier": []
+    },
+    {
+      "id": 107,
+      "earlier": []
+    },
+    {
+      "id": 106,
+      "earlier": []
+    },
+    {
+      "id": 110,
+      "earlier": []
+    }
+  ]
+}

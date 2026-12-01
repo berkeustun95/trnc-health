@@ -27,6 +27,8 @@ import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
+import { parseDuyuruDeepLink } from './constants/duyuruShare'
+import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
 import { colors, typeColors, shadow } from './constants/theme'
@@ -773,6 +775,7 @@ export default function App() {
   const [selectedExplorePlace, setSelectedExplorePlace] = useState(null) // Explore profile drill-down — sole place-profile state (frozen beaches flow removed in Slice 5 pt B)
   const [showTransport, setShowTransport] = useState(false)
   const [showDuyurular, setShowDuyurular] = useState(false)
+  const [duyuruOpenId, setDuyuruOpenId] = useState(null)   // ada://duyuru/<id> → DuyurularScreen opens that card; cleared once it has
   const [showInsurance, setShowInsurance] = useState(false)
   const [showLegal, setShowLegal] = useState(false)
   const [showGrooming, setShowGrooming] = useState(false)
@@ -958,6 +961,9 @@ export default function App() {
   const handledColdStartRef = useRef(false)
   // A push tap navigated in this runtime: the launch-time OTA reload must not throw that screen away.
   const pushRoutedRef = useRef(false)
+  const pendingDuyuruRef = useRef(null)        // an ada://duyuru/<id> link that arrived before the user reached the app; drained once they do
+  const duyuruReadyRef = useRef(false)         // true while the app is showing (session, onboarding done); read by the link handler
+  const openDuyuruRef = useRef(null)           // set beside oliNavigate
   const pendingPushRef = useRef(null)          // a tap that arrived before the session restored; drained by the cold-start effect
   const handledPushIdsRef = useRef(new Set())  // notification ids already routed this runtime
   const prevUidRef = useRef(undefined)
@@ -1315,6 +1321,14 @@ export default function App() {
       if (isTestDeviceLink(url)) {
         await markTestDevice()
         Alert.alert(t('testDeviceTitle', deviceLangRef.current), t('testDeviceBody', deviceLangRef.current))
+        return
+      }
+      // Before the auth branch: a share link carries no tokens. Parked until the user is in the app.
+      const duyId = parseDuyuruDeepLink(url)
+      if (duyId) {
+        bumpAnnouncementStat(duyId, 'app_link_open')
+        if (duyuruReadyRef.current && openDuyuruRef.current) openDuyuruRef.current(duyId)
+        else pendingDuyuruRef.current = duyId
         return
       }
       try {
@@ -2302,6 +2316,17 @@ export default function App() {
     if (onbClearPending) { setOnbPending(null); AsyncStorage.removeItem(KEY_PENDING).catch(() => {}) }
   }, [onbWriteOnboarded, onbClearPending])
 
+  // A parked ada://duyuru/<id> link opens once the user is really in the app (not Start, Auth, Screen 2, the profile
+  // gate or a force block). Same shape as the parked push tap above.
+  const duyuruReady = onbStep === 'app' && !!session && !!profile && !loading && !gateActive && updateTier !== 'force'
+  duyuruReadyRef.current = duyuruReady
+  useEffect(() => {
+    if (!duyuruReady || pendingDuyuruRef.current == null || !openDuyuruRef.current) return
+    const id = pendingDuyuruRef.current
+    pendingDuyuruRef.current = null
+    openDuyuruRef.current(id)
+  }, [duyuruReady])
+
   if (showPasswordReset) {
     return (
       <SafeAreaProvider>
@@ -2800,7 +2825,7 @@ export default function App() {
       : <ComingSoonScreen lang={lang} moduleKey="transport" titleKey="menuTransportation" session={session} onBack={() => setShowTransport(false)} />
   } else if (showDuyurular) {
     content = (DUYURULAR || isAdmin)
-      ? <DuyurularScreen lang={lang} onBack={() => setShowDuyurular(false)} backRef={duyurularBackRef} />
+      ? <DuyurularScreen lang={lang} onBack={() => setShowDuyurular(false)} backRef={duyurularBackRef} openId={duyuruOpenId} onOpenIdConsumed={() => setDuyuruOpenId(null)} />
       : <ComingSoonScreen lang={lang} moduleKey="duyurular" titleKey="menuDuyurular" session={session} onBack={() => setShowDuyurular(false)} />
   } else if (showInsurance) {
     content = (MODULE_FLAGS.insurance || isAdmin)
@@ -3602,6 +3627,7 @@ export default function App() {
     }
   }
   oliNavigateRef.current = oliNavigate
+  openDuyuruRef.current = id => { oliNavigate('duyurular'); setDuyuruOpenId(id) }
 
   // City-welcome routing: same reset-then-open shape as oliNavigate, but it also
   // carries the region so the target screen opens filtered to that city.

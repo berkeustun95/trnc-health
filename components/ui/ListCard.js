@@ -4,6 +4,7 @@ import { colors, type, radii, elevation, press } from '../../constants/theme'
 import CategoryIcon from './CategoryIcon'
 import RemoteImage from './RemoteImage'
 import ContactBar from './ContactBar'
+import IconButton from './IconButton'
 import { useOnPhoto, OnPhotoContext } from './onPhoto'
 import { CARD_BG } from './ModuleScreen'
 
@@ -16,8 +17,9 @@ import { CARD_BG } from './ModuleScreen'
 //   meta:     [{ icon, text, tone? }]  small facts (distance, hours, district); tone 'ok'|'warn'
 //   badge:    short text chip top-right (e.g. "Açık", "Nöbetçi")
 //   actions:  ContactBar actions (call / directions / whatsapp / web)
+//   trailingAction: optional { icon, onPress, accessibilityLabel } icon button beside the card's text, outside its tap target
 export default function ListCard({
-  title, subtitle, leading, meta = [], badge, onPress, actions, lang, accent, accessibilityLabel, style, children,
+  title, subtitle, leading, meta = [], badge, onPress, actions, trailingAction, lang, accent, accessibilityLabel, style, children,
 }) {
   const onPhoto = useOnPhoto()   // on a module photo: 93% white (text stays ≥ 5.1:1)
   const lead = leading?.uri || leading?.source
@@ -43,14 +45,21 @@ export default function ListCard({
       {!!badge && <View style={s.badge}><Text style={s.badgeText} numberOfLines={1}>{badge}</Text></View>}
     </View>
   )
+  const body = onPress ? (
+    <TouchableOpacity onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || [title, subtitle, ...meta.map(m => m?.text)].filter(Boolean).join(', ')}>
+      {head}
+    </TouchableOpacity>
+  ) : head
   return (
     <View style={[s.card, onPhoto && { backgroundColor: CARD_BG }, accent && { borderWidth: 2, borderColor: accent }, style]}>
-      {onPress ? (
-        <TouchableOpacity onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel || [title, subtitle, ...meta.map(m => m?.text)].filter(Boolean).join(', ')}>
-          {head}
-        </TouchableOpacity>
-      ) : head}
+      {trailingAction ? (
+        <View style={s.withTrail}>
+          <View style={s.trailMain}>{body}</View>
+          <IconButton variant="soft" iconSize={18} icon={trailingAction.icon} onPress={trailingAction.onPress}
+            accessibilityLabel={trailingAction.accessibilityLabel} />
+        </View>
+      ) : body}
       {onPhoto ? <OnPhotoContext.Provider value={false}>{children}</OnPhotoContext.Provider> : children}
       {!!actions && <ContactBar actions={actions} lang={lang} style={s.actions} />}
     </View>
@@ -70,4 +79,6 @@ const s = StyleSheet.create({
   badge:    { backgroundColor: colors.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, maxWidth: 110 },
   badgeText:{ ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   actions:  { marginTop: 12 },
+  withTrail:{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  trailMain:{ flex: 1 },
 })

@@ -1,5 +1,5 @@
 import Constants from 'expo-constants'
-import { REDESIGN_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
+import { REDESIGN_LIVE, DUYURU_SHARE_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
 
 // The one switch every redesigned surface reads. On when:
 //   • REDESIGN_LIVE is flipped (go-live, both files in one commit — the flag guard), or
@@ -8,7 +8,7 @@ import { REDESIGN_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_H
 //     APP_VARIANT=preview, so the production config carries no such key and a production
 //     build or `npm run ota` can never switch this on by itself.
 // Kept out of flags.js because node scripts import flags.js, and they cannot load expo-constants.
-const IS_PREVIEW_BUILD = Constants.expoConfig?.extra?.appVariant === 'preview'
+export const IS_PREVIEW_BUILD = Constants.expoConfig?.extra?.appVariant === 'preview'
 
 // Döveç projects (Emlak): dev bundles and ADA Preview skip the DOVEC_PARTNER_LIVE / published entry check (constants/dovec.js
 // dovecShown); the rows themselves are RLS-gated by published (20261231), so non-admins still see none until Döveç approves.
@@ -100,3 +100,6 @@ export const NORTH_HOUSES_FORM = NORTH_HOUSES && (NORTH_HOUSES_FORM_LIVE || (IS_
 // OLI_CHAT_PREVIEW to false if ADA Preview must go back to the search sheet.
 const OLI_CHAT_PREVIEW = true
 export const OLI_CHAT = OLI_CHAT_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || (IS_PREVIEW_BUILD && OLI_CHAT_PREVIEW)
+
+// Duyurular share entry points (detail header icon, "Paylaş" button, list-card icon): production waits on DUYURU_SHARE_LIVE.
+export const DUYURU_SHARE = DUYURU_SHARE_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD

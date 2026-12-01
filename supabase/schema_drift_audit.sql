@@ -1310,6 +1310,10 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('dovec_health_alert_state', 'last_failure_at', false, NULL, 'timestamp with time zone'),
     ('data_job_check_labels', 'code', true, NULL, 'text'),
     ('data_job_check_labels', 'label', true, NULL, 'text'),
+    ('announcement_share_daily', 'day', true, NULL, 'date'),
+    ('announcement_share_daily', 'announcement_id', true, NULL, 'bigint'),
+    ('announcement_share_daily', 'event', true, NULL, 'text'),
+    ('announcement_share_daily', 'n', true, '0', 'bigint'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
 expected_constraint (cname, litsig, colsig) AS (VALUES
@@ -1332,6 +1336,9 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('admin_push_sends_error_kinds_check', 'object', 'error_kinds'),
     ('admin_push_sends_kind_check', 'broadcast|duty_swap', 'kind'),
     ('admin_push_sends_pkey', '', 'request_id'),
+    ('announcement_share_daily_event_check', 'app_link_open|share_messenger|share_missing_messenger|share_missing_sms|share_missing_telegram|share_missing_viber|share_missing_whatsapp|share_sms|share_telegram|share_viber|share_whatsapp|web_open_app|web_store_android|web_store_ios|web_view', 'event'),
+    ('announcement_share_daily_n_check', '0', 'n'),
+    ('announcement_share_daily_pkey', '', 'announcement_id|day|event'),
     ('announcement_sources_category_check', 'belediye|destek|egitim|ihale|kamu|kesinti|ulasim', 'category'),
     ('announcement_sources_error_check', '500', 'last_error'),
     ('announcement_sources_filter_mode_check', 'all|keywords', 'filter_mode'),

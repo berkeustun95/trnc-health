@@ -166,6 +166,8 @@ WITH report AS (
     ('20261202_onboarding_events','onboarding_events'),
     -- House banner daily counters (20261227): registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','ad_house_daily'),
+    -- Duyuru share daily counters (20261252): registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','announcement_share_daily'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -668,6 +670,11 @@ WITH report AS (
     ('20261227_ad_house_daily','ad_house_daily','module'),
     ('20261227_ad_house_daily','ad_house_daily','view_count'),
     ('20261227_ad_house_daily','ad_house_daily','tap_count'),
+    -- 20261252. Exactly these four and no person column: the H token owns "no fifth column".
+    ('20261252_announcement_share_daily','announcement_share_daily','day'),
+    ('20261252_announcement_share_daily','announcement_share_daily','announcement_id'),
+    ('20261252_announcement_share_daily','announcement_share_daily','event'),
+    ('20261252_announcement_share_daily','announcement_share_daily','n'),
     -- 20261228: every column the app (and the sync function) reads or writes.
     ('20261228_live_scores_ktff','ktff_leagues','league_id'),
     ('20261228_live_scores_ktff','ktff_leagues','name_tr'),
@@ -810,6 +817,8 @@ WITH report AS (
   FROM (VALUES
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
+    -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','bump_announcement_stat'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1718,6 +1727,10 @@ WITH report AS (
     ('20261227_ad_house_daily','ad_house_daily_position_check'),
     ('20261227_ad_house_daily','ad_house_daily_module_fkey'),
     ('20261227_ad_house_daily','ad_house_daily_counts_check'),
+    -- 20261252. The event vocabulary is also asserted by the H token. No foreign key by design (history survives a deletion): the H token asserts that too.
+    ('20261252_announcement_share_daily','announcement_share_daily_pkey'),
+    ('20261252_announcement_share_daily','announcement_share_daily_event_check'),
+    ('20261252_announcement_share_daily','announcement_share_daily_n_check'),
     -- 20261228. The logo CHECKs are what keep a non-bucket URL out of a column the app renders; the endpoint CHECK bounds the sync-state keys.
     ('20261228_live_scores_ktff','ktff_leagues_pkey'),
     ('20261228_live_scores_ktff','ktff_leagues_id_check'),
@@ -1970,6 +1983,8 @@ WITH report AS (
     ('20261231_dovec_read_gate','dovec_projects_visible'),
     -- House banner counters (20261227): EXECUTE also reaches anon (H token); registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
+    -- Duyuru share counter (20261252): EXECUTE also reaches anon (H token); registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','bump_announcement_stat'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -3136,6 +3151,60 @@ WITH report AS (
       AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
                        WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
     -- 1250-END
+    -- 1252-BEGIN
+    -- 20261252 announcement_share_daily + bump_announcement_stat: red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    -- Table: RLS on; exactly ONE policy (admin-only SELECT); SELECT held by authenticated only; no write / TRUNCATE / REFERENCES / TRIGGER for anon or authenticated
+    -- (table or column level); nothing for PUBLIC; the four anonymous columns and no fifth (the set IS the fact); no foreign key (history survives an announcement's deletion).
+    UNION ALL SELECT '20261252_announcement_share_daily','announcement_share_daily: RLS on; exactly announcement_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly the four anonymous columns; no FK; event CHECK holds the 15 events',
+      COALESCE((SELECT c.relrowsecurity
+                       AND has_table_privilege('authenticated', c.oid, 'SELECT')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                  FROM pg_class c WHERE c.oid = to_regclass('public.announcement_share_daily')), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'announcement_share_daily')
+                   = 'announcement_share_daily_select_admin:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT strpos(qual, 'is_admin') > 0 AND with_check IS NULL
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'announcement_share_daily' AND policyname = 'announcement_share_daily_select_admin'), false)
+      AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                     WHERE a.attrelid = to_regclass('public.announcement_share_daily') AND a.attnum > 0 AND NOT a.attisdropped)
+                   = 'announcement_id,day,event,n', false)
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.announcement_share_daily') AND c.contype = 'f')
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%''share_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_view''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_ios''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_android''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_open_app''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''app_link_open''%'
+                      FROM pg_constraint c WHERE c.conrelid = to_regclass('public.announcement_share_daily') AND c.conname = 'announcement_share_daily_event_check'), false)
+    -- Function: one overload; SECURITY DEFINER with a pinned search_path; EXECUTE for anon and authenticated, none for PUBLIC (a default ACL is not a revoke).
+    -- Body: the existence check reads announcements (any state, DEFINER); the day is the Asia/Famagusta day; auth.uid() is never read (nothing may attach to a person).
+    UNION ALL SELECT '20261252_announcement_share_daily','bump_announcement_stat(bigint,text): one overload, DEFINER, search_path pinned; EXECUTE anon + authenticated, no PUBLIC; no-op for unknown announcement; Famagusta day; no auth.uid()',
+      COALESCE((SELECT p.prosecdef AND p.prorettype = 'void'::regtype
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND p.proacl IS NOT NULL
+                       AND has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.bump_announcement_stat(bigint,text)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'bump_announcement_stat') = 1
+      AND COALESCE((SELECT strpos(d, 'FROM public.announcements a WHERE a.id = p_id') > 0
+                       AND strpos(d, 'Asia/Famagusta') > 0
+                       AND strpos(d, 'auth.uid()') = 0
+                       AND strpos(d, 'p_event NOT IN (') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.bump_announcement_stat(bigint,text)')) d) f), false)
+    -- 1252-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',
