@@ -88,7 +88,7 @@ Mikrofon (Oli'ye sor): Oli'ye sor alanındaki mikrofona dokunursanız, konuşman
 
 Oli'ye sor sohbeti: Oli'ye sor, sözlerinizi konularla eşleştirerek yalnızca ADA'nın kendi bilgileriyle — listeler, nöbetçi eczane çizelgeleri, etkinlikler, yerler ve iş ortakları — yanıt verir. Yapay zekâ değildir; Oli'ye yazdıklarınız veya söyledikleriniz hiçbir yapay zekâ sağlayıcısına ya da başka bir üçüncü tarafa gönderilmez. Giriş yaptıysanız, sorularınız ve Oli'nin yanıtları tekrar görebilmeniz için hesabınızda saklanır. Sohbet geçmişiniz yalnızca size gösterilir, 90 gün sonra otomatik olarak silinir ve Oli'ye sor içindeki “Sohbet geçmişimi sil” ile istediğiniz zaman silebilirsiniz. Misafir olarak sohbetiniz kaydedilmez: yalnızca uygulama açıkken telefonunuzda tutulur.
 
-Kullanım verileri: analitik SDK'ları veya üçüncü taraf takip araçları kullanmıyoruz. Uygulamada reklam etkinleştirildiğinde geçerli olacak sınırlı istisna 5. bölümde açıklanmıştır. Bir duyuru paylaşıldığında ve paylaşılan sayfa açıldığında, kim olduğunuzu bilmeden yalnızca günlük toplam sayıları tutarız.
+Kullanım verileri: analitik SDK'ları veya üçüncü taraf takip araçları kullanmıyoruz. Uygulamada reklam etkinleştirildiğinde geçerli olacak sınırlı istisna 5. bölümde açıklanmıştır.
 
 2. VERİLERİNİZİ NEDEN VE HANGİ HUKUKİ DAYANAKLA İŞLİYORUZ
 
