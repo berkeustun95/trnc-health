@@ -11218,7 +11218,7 @@ const translations = {
     duyOpenFailed: "Не удалось открыть ссылку. Попробуйте чуть позже.",
     duyShare: "Поделиться",
     duyShareA11y: "Поделиться этим объявлением",
-    duyShareText: "{title} — {institution}\nНашёл в ADA: {link}",
+    duyShareText: "{title} — {institution}\nИз ADA: {link}",
     duyShareNotInstalled: "{app} не установлен, выберите другое приложение",
     duyGone: "Это объявление больше не опубликовано.",
     duyShareSms: "SMS",
