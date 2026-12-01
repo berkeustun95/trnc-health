@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { View, Text, TouchableOpacity, Linking, AccessibilityInfo, Platform, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Linking, AccessibilityInfo, Platform, StyleSheet } from 'react-native'
 import { FontAwesome5, Ionicons } from '@expo/vector-icons'
 import { t } from '../../constants/i18n'
 import { colors, type, radii, press } from '../../constants/theme'
@@ -23,7 +23,7 @@ function ShareRow({ app, lang, missing, onPress, divider }) {
         accessibilityLabel={label}
       >
         <View style={s.iconWrap}>
-          <FontAwesome5 name={app.icon} brand={app.brand} size={22} color={app.color} />
+          <FontAwesome5 name={app.icon} brand={app.brand} size={22} color={app.color || colors.textSecondary} />
         </View>
         <Text style={s.label} numberOfLines={1}>{label}</Text>
         <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
@@ -52,7 +52,7 @@ export default function ShareSheet({ item, lang, onClose }) {
       () => {
         bumpAnnouncementStat(shown.id, `share_missing_${app.key}`)
         setMissing(app.key)
-        AccessibilityInfo.announceForAccessibility(t('duyShareNotInstalled', lang).replace('{app}', () => label))
+        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(t('duyShareNotInstalled', lang).replace('{app}', () => label))
       },
     )
   }
@@ -60,10 +60,12 @@ export default function ShareSheet({ item, lang, onClose }) {
   return (
     <BottomSheet visible={item != null} onClose={onClose} title={t('duyShare', lang)} lang={lang}>
       {!!shown && <Text style={s.itemTitle} numberOfLines={2}>{shown.title}</Text>}
-      {SHARE_APPS.map((app, i) => (
-        <ShareRow key={app.key} app={app} lang={lang} missing={missing === app.key} divider={i > 0}
-          onPress={() => share(app)} />
-      ))}
+      <ScrollView style={{ flexShrink: 1 }} showsVerticalScrollIndicator={false}>
+        {SHARE_APPS.map((app, i) => (
+          <ShareRow key={app.key} app={app} lang={lang} missing={missing === app.key} divider={i > 0}
+            onPress={() => share(app)} />
+        ))}
+      </ScrollView>
     </BottomSheet>
   )
 }

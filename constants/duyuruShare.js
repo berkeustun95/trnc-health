@@ -14,7 +14,7 @@ export const SHARE_APPS = [
   { key: 'telegram',  label: 'Telegram',  icon: 'telegram-plane',     brand: true,  color: '#229ED9' },
   { key: 'viber',     label: 'Viber',     icon: 'viber',              brand: true,  color: '#7360F2' },
   { key: 'messenger', label: 'Messenger', icon: 'facebook-messenger', brand: true,  color: '#0A7CFF' },
-  { key: 'sms',       labelKey: 'duyShareSms', icon: 'sms',           brand: false, color: '#475569' },
+  { key: 'sms',       labelKey: 'duyShareSms', icon: 'sms',           brand: false },
 ].filter(a => a.key !== 'messenger' || MESSENGER_ENABLED)
 
 export const shareAppLabel = (app, lang) => app.label || t(app.labelKey, lang)

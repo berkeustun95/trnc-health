@@ -202,23 +202,23 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
           subtitle={!loading && !error ? tCount('duyCount', filtered.length, lang) : undefined} lang={lang}
           actions={[{ icon: 'information-circle-outline', onPress: () => setCreditOpen(true), accessibilityLabel: t('heroCreditTitle', lang) }]} />
         <View style={s.searchRow}>
-          <SearchField value={query} onChange={setQuery} lang={lang} />
+          <SearchField value={query} onChange={v => { setGone(false); setQuery(v) }} lang={lang} />
         </View>
         <FilterBar>
           <Dropdown
             label={t('ddCategory', lang)}
             options={categories.map(c => ({ value: c.key, label: t(c.labelKey, lang), count: c.count }))}
-            value={activeCategory} onChange={setCategory} lang={lang}
+            value={activeCategory} onChange={v => { setGone(false); setCategory(v) }} lang={lang}
           />
           <Dropdown
             label={t('ddDistrict', lang)}
             options={DUY_DISTRICTS.map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
-            value={district} onChange={setDistrict} lang={lang}
+            value={district} onChange={v => { setGone(false); setDistrict(v) }} lang={lang}
           />
           <Dropdown
             label={t('duySort', lang)}
             options={[{ value: 'new', label: t('duySortNew', lang) }, { value: 'deadline', label: t('duySortDeadline', lang) }]}
-            value={sort} onChange={v => setSort(v || 'new')} allowAll={false} lang={lang}
+            value={sort} onChange={v => { setGone(false); setSort(v || 'new') }} allowAll={false} lang={lang}
           />
         </FilterBar>
         {loading ? (
@@ -242,7 +242,7 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
             ListEmptyComponent={filtersOn ? (
               <EmptyState icon="megaphone-outline" category="city"
                 title={t('duyEmptyTitle', lang)} message={t('duyEmptySub', lang)}
-                action={{ label: t('duyClearFilters', lang), onPress: () => { setCategory(null); setDistrict(null); setQuery('') } }} />
+                action={{ label: t('duyClearFilters', lang), onPress: () => { setGone(false); setCategory(null); setDistrict(null); setQuery('') } }} />
             ) : (
               // Unfiltered and empty is never legitimate (160 live rows at go-live; daily-health
               // floor 50), so it renders as an ERROR with a retry, not as "nothing yet" (CLAUDE.md).
