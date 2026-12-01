@@ -38,7 +38,7 @@ export function addReceipts(t: Tally, ids: string[], data: unknown): void {
   }
 }
 
-// At most MAX_ERROR_KINDS distinct keys: the rest fold into 'other' (the table CHECK caps the key count).
+// At most MAX_ERROR_KINDS distinct keys: the rest fold into 'other' (foldKinds alone caps it at 20; no table CHECK does).
 export function foldKinds(kinds: Record<string, number>): Record<string, number> {
   let other = kinds.other ?? 0
   const named = Object.entries(kinds).filter(([k]) => k !== 'other')
