@@ -113,3 +113,52 @@ Deno.test('source: index.ts finishes through the fallback and stores ticket_ids 
   const fr = await Deno.readTextFile(new URL('./finish-run.ts', import.meta.url))
   eq(/^import .*from ['"]https?:/m.test(fr), false, 'finish-run.ts has no remote import')
 })
+
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const
+const captureConsole = async (run: () => Promise<void>): Promise<string[]> => {
+  const seen: string[] = []
+  const orig = CONSOLE_METHODS.map((m) => console[m])
+  for (const m of CONSOLE_METHODS) console[m] = (...a: unknown[]) => { seen.push(a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')) }
+  try { await run() } finally { CONSOLE_METHODS.forEach((m, i) => { console[m] = orig[i] }) }
+  return seen
+}
+
+Deno.test('behaviour: sendBatch and sendGroups write no ticket id and no token to any console method', async () => {
+  const data = [
+    { status: 'ok', id: uuid(1) },
+    { status: 'ok', id: uuid(2) },
+    { status: 'error', id: uuid(3), message: '"ExponentPushToken[xxx]" is not registered', details: { error: 'DeviceNotRegistered', fault: 'ExponentPushToken[xxx]' } },
+  ]
+  const fetchFn = async () => reply(data)
+  const makeSignal = () => new AbortController().signal
+  let sent: { okTicketIds: string[] } | undefined
+  const seen = await captureConsole(async () => {
+    sent = await sendBatch(msgs(3), { fetchFn, makeSignal })
+    await sendGroups(msgs(60), { fetchFn: async (_u, init) => reply(JSON.parse(String(init.body)).map((_: unknown, i: number) => ({ status: 'ok', id: uuid(100 + i) }))), sleep: async () => {}, makeSignal })
+    await sendBatch(msgs(3), { fetchFn: async () => new Response('ExponentPushToken[xxx]', { status: 503 }), makeSignal })
+    await sendBatch(msgs(3), { fetchFn: async () => { throw new TypeError('ExponentPushToken[xxx]') }, makeSignal })
+  })
+  eq(sent?.okTicketIds, [uuid(1), uuid(2)], 'positive control: the ids were really collected')
+  eq(seen.length > 0, true, 'positive control: the capture saw the failure-path logs')
+  const bad = seen.filter((l) => /ExponentPushToken|xxx|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/i.test(l))
+  eq(bad, [], 'leaked lines')
+})
+
+Deno.test('source: no console call or receipts log names ticket ids, in any file that touches them', async () => {
+  const files = ['./push.ts', './finish-run.ts', './index.ts', '../duty-push-receipts/index.ts', '../duty-push-receipts/receipts.ts']
+  const NAMES = /(okTicketIds|ticket_?ids|ticketIds|\bids\b|\bid\b|\btickets?\b|\btoken\b)/i
+  let calls = 0
+  for (const f of files) {
+    const src = await Deno.readTextFile(new URL(f, import.meta.url))
+    // a call's argument text up to the closing paren at depth 0, string literals blanked
+    for (const m of src.matchAll(/console\.\w+\(/g)) {
+      let depth = 1, i = m.index! + m[0].length
+      const start = i
+      for (; i < src.length && depth > 0; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') depth-- }
+      const args = src.slice(start, i - 1).replace(/'[^'\n]*'|"[^"\n]*"/g, "''")
+      calls++
+      if (NAMES.test(args)) throw new Error(`${f}: console call names an id/token: console.log(${args})`)
+    }
+  }
+  eq(calls >= 10, true, `positive control: the scan found the console calls (${calls})`)
+})
