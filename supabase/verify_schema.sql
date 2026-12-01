@@ -303,6 +303,14 @@ WITH report AS (
     ('20261141_duty_push_runs','duty_push_runs','error_kinds'),
     -- 20261142: registered ahead of the apply; red until it runs.
     ('20261142_duty_push_runs_partial_retries','duty_push_runs','push_retries'),
+    -- 20261251: receipt columns; registered ahead of the apply; red until it runs.
+    ('20261251_duty_push_receipts','duty_push_runs','ticket_ids'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipts_checked_at'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_tickets'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_ok'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_errors'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_missing'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_kinds'),
     -- 20261175: weekend digest switch + run log; registered ahead of the apply; red until it runs.
     ('20261175_weekend_digest','profiles','weekend_digest'),
     ('20261175_weekend_digest','weekend_digest_runs','id'),
@@ -1058,6 +1066,8 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_spec'),
     ('20261250_daily_health_checks','data_job_checks_valid'),
     ('20261250_daily_health_checks','data_job_checks_text'),
+    -- 20261251: the receipts cron's due-gate; service_role/owner only, so there is deliberately NO G row - the H token owns the grants.
+    ('20261251_duty_push_receipts','duty_push_receipts_due'),
     -- 20261241 Döveç health watchdog and the status-stamp trigger function; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_watchdog'),
     ('20261241_dovec_health_watchdog','dovec_leads_stamp_status'),
@@ -1233,6 +1243,10 @@ WITH report AS (
     ('20261141_duty_push_runs','duty_push_runs_error_kinds_check'),
     ('20261141_duty_push_runs','duty_push_runs_finished_check'),
     ('20261142_duty_push_runs_partial_retries','duty_push_runs_retries_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_ticket_ids_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_counts_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_kinds_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_checked_check'),
     -- 20261143: partner_booking_requests.
     -- 20261163: oli_messages.
     ('20261163_oli_messages','oli_messages_pkey'),
@@ -7244,15 +7258,46 @@ WITH report AS (
 
   UNION ALL
   -- 20261142: duty_push_runs gains push_retries and the outcome 'partial'. Registered ahead of the apply; RED UNTIL IT RUNS.
-  --     Its own facts only (one count, one owner): 13 columns in all, the outcome CHECK carries partial, the push_retries
+  --     Its own facts only (one count, one owner): its 13 NAMED columns (20261251 added seven, so the table total of 13 is retired here and the 20-column total lives in the 20261251 token), the outcome CHECK carries partial, the push_retries
   --     CHECK exists, and access is unchanged (no anon/authenticated privilege on the table or ANY column, so the new one too).
-  SELECT '20261142_duty_push_runs_partial_retries','duty_push_runs: 13 columns, outcome CHECK carries partial, push_retries >= 0 CHECK, no client privilege on any column',
-    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped) = 13, false)
+  SELECT '20261142_duty_push_runs_partial_retries','duty_push_runs: its 13 named columns exist, outcome CHECK carries partial, push_retries >= 0 CHECK, no client privilege on any column',
+    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
+                AND a.attname IN ('id','started_at','finished_at','duty_date','outcome','pharmacies','notified','notif_batches_failed','push_attempted','push_ok','push_errors','error_kinds','push_retries')) = 13, false)
     AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%partial%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_outcome_check'), false)
     AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%push_retries%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_retries_check'), false)
     AND COALESCE(NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
                               AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')
                                 OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES'))), false)
+  UNION ALL
+  -- 20261251: duty push receipts. Registered ahead of the apply; RED UNTIL IT RUNS. Owns the table TOTAL (20 columns: 13 + 7 receipt columns) and the gate.
+  --     Posture is unchanged (the 20261141 / 20261142 tokens keep RLS, zero policies and no client column privilege). Here: the 7 columns, the CHECKs,
+  --     the comments that say what a receipt is NOT ("accepted by FCM/APNs, not shown on the phone"; ticket_ids is a secret 24 h lookup key),
+  --     and the gate: STABLE SQL INVOKER, search_path empty, owner postgres, 15-minute wait, no EXECUTE for anon / authenticated.
+  SELECT '20261251_duty_push_receipts','duty_push_runs: 20 columns, 4 receipt CHECKs, comments (not shown on the phone / secret key), duty_push_receipts_due STABLE SQL INVOKER search_path empty owner postgres, 15 min wait, not client-callable',
+    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped) = 20, false)
+    AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
+                    AND a.attname IN ('ticket_ids','receipts_checked_at','receipt_tickets','receipt_ok','receipt_errors','receipt_missing','receipt_kinds')) = 7, false)
+    AND COALESCE((SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs')
+                    AND conname IN ('duty_push_runs_ticket_ids_check','duty_push_runs_receipt_counts_check','duty_push_runs_receipt_kinds_check','duty_push_runs_receipt_checked_check')) = 4, false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%10000%' AND pg_get_constraintdef(oid) LIKE '%finished_at IS NOT NULL%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_ticket_ids_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%receipt_ok + receipt_errors%' AND pg_get_constraintdef(oid) LIKE '%receipt_missing) = receipt_tickets%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_receipt_checked_check'), false)
+    AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attname IN ('receipt_ok','receipt_errors')
+                    AND col_description(a.attrelid, a.attnum) LIKE '%not shown on the phone%') = 2, false)
+    AND COALESCE((SELECT col_description(a.attrelid, a.attnum) LIKE '%24 h lookup key%' AND col_description(a.attrelid, a.attnum) LIKE '%secret%' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attname = 'ticket_ids'), false)
+    AND COALESCE((SELECT p.provolatile = 's' AND NOT p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner) = 'postgres'
+                         AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
+                         AND p.prosrc LIKE '%ticket_ids IS NOT NULL%' AND p.prosrc LIKE '%receipts_checked_at IS NULL%' AND p.prosrc LIKE '%interval ''15 minutes''%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.duty_push_receipts_due(timestamptz)')), false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE')
+             AND NOT has_function_privilege('authenticated', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE')
+             AND has_function_privilege('postgres', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE'), false)
+  UNION ALL
+  -- 20261251: data_jobs row for the receipts job and the two label fixes (PR #649). Registered ahead of the apply; RED UNTIL IT RUNS.
+  SELECT '20261251_duty_push_receipts','data_jobs: duty-push-receipts (cron_http, health, sort 27, not switchable); daily-health note 7 5 * * *; duyurular-paused-recheck note 9 6 * * 1',
+    COALESCE((SELECT count(*) FROM public.data_jobs WHERE key = 'duty-push-receipts' AND runner = 'cron_http' AND kind = 'health'
+                AND cron_jobnames = ARRAY['duty-push-receipts'] AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 27) = 1, false)
+    AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'daily-health') = '7 5 * * *', false)
+    AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'duyurular-paused-recheck') = '9 6 * * 1', false)
   UNION ALL
   -- 20261143: partner_booking_requests, the North Houses booking-request log. Registered ahead of the apply; RED UNTIL IT RUNS.
   --     Reached via to_regclass so a not-yet-applied table yields MISSING rows, not an aborted report. Four tokens, one question each.
@@ -8041,6 +8086,21 @@ SELECT '20261238_weekend_digest_shift_3min', 'weekend-digest: exactly one job, a
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
             ELSE 'weekend-digest IS NOT THE ACTIVE JOB AT 3,33 * * * 5,6 WITH THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261238)' END
+UNION ALL
+-- ─── 20261251: duty-push-receipts at 13,43 * * * *: 24 h null-out of ticket ids, then the gate; Vault lookup, 60 s timeout, no inline key ───
+-- Owns this job's schedule and command (no earlier Q2 token names it). Red until the file is applied.
+SELECT '20261251_duty_push_receipts', 'duty-push-receipts: exactly one job, active, schedule 13,43 * * * *, 24 h null-out + gate + Vault lookup + timeout_milliseconds := 60000, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'duty-push-receipts') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'duty-push-receipts' AND active
+                    AND schedule = '13,43 * * * *'
+                    AND command LIKE '%SET ticket_ids = NULL%' AND command LIKE '%interval ''24 hours''%'
+                    AND command LIKE '%WHERE public.duty_push_receipts_due()%'
+                    AND command LIKE '%/functions/v1/duty-push-receipts%'
+                    AND command LIKE '%timeout_milliseconds := 60000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'duty-push-receipts IS NOT THE ACTIVE JOB AT 13,43 * * * * WITH THE NULL-OUT, THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261251)' END
 ORDER BY status ASC, migration;
 
 
