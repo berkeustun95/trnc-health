@@ -114,9 +114,17 @@ const run = async (db, sql) => {
 }
 // every top-level data_jobs INSERT a later migration (after 20261210, before 20261251) made, replayed from the real files,
 // so positions already taken live (dovec-sync = sort 27, 2026-12-01 refusal) are taken here too
-const LATER_JOB_INSERTS = FILES.filter(f => f > A && f < RCPT).flatMap(f =>
-  [...read(f).matchAll(/^INSERT INTO public\.data_jobs \(key[\s\S]*?;$/gm)].map(m => [f, m[0]]))
+// indented inserts (inside DO blocks) count too; self-test rows ('probe-…' keys) roll back and are left out
+const LATER = FILES.filter(f => f > A && f < RCPT)
+const LATER_JOB_INSERTS = LATER.flatMap(f =>
+  [...read(f).matchAll(/^[ \t]*INSERT INTO public\.data_jobs \(key[^;]*?VALUES\s*\('(?!probe-)[\s\S]*?;$/gm)].map(m => [f, m[0].trim()]))
+const ALL_REAL_INSERTS = LATER.flatMap(f =>
+  [...read(f).matchAll(/INSERT INTO public\.data_jobs \(/g)].filter(m => !/'probe-/.test(read(f).slice(m.index, m.index + 400))).map(() => f))
+assert.deepStrictEqual(LATER_JOB_INSERTS.map(([f]) => f), ALL_REAL_INSERTS,
+  'every non-probe data_jobs insert after 20261210 must be replayed (one the regex cannot read would leave its display position free here but taken on prod)')
 assert.ok(LATER_JOB_INSERTS.some(([f]) => f.startsWith('20261232_dovec_cron')), 'the 20261232 Döveç data_jobs insert was not found')
+assert.ok(LATER_JOB_INSERTS.some(([f]) => f.startsWith('20261245_')), 'the indented 20261245 data_jobs insert was not found')
+console.log('  replayed data_jobs inserts:', LATER_JOB_INSERTS.map(([f, sql]) => `${f.slice(0, 8)}×${(sql.match(/\(\s*'[a-z0-9-]+'/g) || []).length}`).join(' '))
 const base = async () => {
   const db = await freshDb(SEED)
   for (const [f, label] of [[P141, '20261141'], [P142, '20261142'], [R1, '20261205'], [A, '20261210']]) {
