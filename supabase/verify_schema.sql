@@ -7362,9 +7362,9 @@ WITH report AS (
              AND has_function_privilege('postgres', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE'), false)
   UNION ALL
   -- 20261251: data_jobs row for the receipts job and the two label fixes (PR #649). Registered ahead of the apply; RED UNTIL IT RUNS.
-  SELECT '20261251_duty_push_receipts','data_jobs: duty-push-receipts (cron_http, health, sort 27, not switchable); daily-health note 7 5 * * *; duyurular-paused-recheck note 9 6 * * 1',
+  SELECT '20261251_duty_push_receipts','data_jobs: duty-push-receipts (cron_http, health, sort 35, not switchable); daily-health note 7 5 * * *; duyurular-paused-recheck note 9 6 * * 1',
     COALESCE((SELECT count(*) FROM public.data_jobs WHERE key = 'duty-push-receipts' AND runner = 'cron_http' AND kind = 'health'
-                AND cron_jobnames = ARRAY['duty-push-receipts'] AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 27) = 1, false)
+                AND cron_jobnames = ARRAY['duty-push-receipts'] AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 35) = 1, false)
     AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'daily-health') = '7 5 * * *', false)
     AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'duyurular-paused-recheck') = '9 6 * * 1', false)
   UNION ALL

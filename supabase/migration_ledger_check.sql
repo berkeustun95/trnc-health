@@ -349,7 +349,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261248_eatery_test_partner_data.sql', '861e898f91cb6156868f14a56f4782076a7d71a2a287924fda994656d9219ccd'),
   ('20261249_eatery_order_hours_gate.sql', 'a6171b329cbcc3dd4dd0b2b0c7b1257c27b63547b20f2ddc14dc4cdbd6e7c244'),
   ('20261250_daily_health_checks.sql', '87931dd89c027b9a89a7e680d97cae2773f90688d832ae7e8e1d87018f15a203'),
-  ('20261251_duty_push_receipts.sql', 'c0252300a663107928200815f0b4678eceaac66587b681842ad337d069dfbf4b'),
+  ('20261251_duty_push_receipts.sql', '276d4200cd31cec799c28cfd643b2e0ffaafb8214a2751b5a23251d50e6057f6'),
   ('20261252_announcement_share_daily.sql', 'c66661ab2194514d4502c205ae5f9b969f252e4283c2c036982e88107f3efe91')
 )
 SELECT * FROM (
