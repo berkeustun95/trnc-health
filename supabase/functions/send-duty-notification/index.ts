@@ -4,6 +4,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { profileReadKinds, readAllById } from './page.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { finishWithTicketFallback } from './finish-run.ts'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from './push.ts'
 
 const DUTY_TITLES: Record<string, string> = {
@@ -65,11 +66,12 @@ async function startRun(supabase: any, dutyDate: string): Promise<number | null>
 async function finishRun(supabase: any, id: number | null, patch: Record<string, unknown>): Promise<void> {
   if (id == null) return
   try {
-    const { error } = await supabase
-      .from('duty_push_runs')
-      .update({ ...patch, finished_at: new Date().toISOString() })
-      .eq('id', id)
-    if (error) console.error('duty_push_runs finish failed', error.message)
+    const finished_at = new Date().toISOString()
+    await finishWithTicketFallback(
+      (p) => supabase.from('duty_push_runs').update({ ...p, finished_at }).eq('id', id),
+      patch,
+      (...a) => console.error(...a),
+    )
   } catch (e) {
     console.error('duty_push_runs finish threw', String(e))
   }
@@ -209,6 +211,7 @@ serve(async (req) => {
     push_errors: pushErrCount,
     push_retries: 0,   // batches are sent once (push.ts); the column stays for the run history
     error_kinds: errorKinds,
+    ticket_ids: sent.okTicketIds.length > 0 ? sent.okTicketIds : null,   // 20261251: lookup key for duty-push-receipts
   })
 
   return new Response(

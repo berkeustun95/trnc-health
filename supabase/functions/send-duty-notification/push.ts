@@ -8,6 +8,9 @@
 // GROUPS OF 25 (S3a, 2026-11-25): every multi-recipient caller sends through sendGroups: groups of 25, ~0.5 s apart,
 // sequential, each group once (no resend, same rule as above), so one 503 touches at most 25 phones. sendBatch is
 // unchanged and still serves single-message callers.
+// RECEIPTS (step c, 2026-12): the ids of the `ok` tickets are returned (okTicketIds) so the run row can keep them for 24 h and
+// duty-push-receipts can ask Expo what FCM/APNs said. An id is kept only if it is an Expo ticket UUID; anything else is dropped.
+// The ids are a secret lookup key (an error receipt's details can embed a push token): never logged, never in a response.
 // Nothing here logs or returns Expo's body or messages (for DeviceNotRegistered they embed the push token). The one
 // exception is opt-in `diag` (push-diag.ts): a NOT-accepted answer's body, redacted and capped, never an accepted one.
 
@@ -21,12 +24,19 @@ export function errorKind(k: unknown): string {
   return typeof k === 'string' && KIND_RE.test(k) ? k : 'other'
 }
 
+// Expo ticket ids are UUIDs (https://docs.expo.dev/push-notifications/sending-notifications/, read 2026-12-01).
+export const TICKET_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Same number as duty_push_runs_ticket_ids_check (20261251): a longer list would fail the CHECK and lose the whole finishRun patch.
+export const MAX_TICKET_IDS = 10_000
+
 export interface BatchResult {
   // true only for HTTP 200 with a parseable body: Expo took the batch (its tickets may still be errors).
   accepted: boolean
   ok: number
   errors: number
   kinds: Record<string, number>
+  // ids of the `ok` tickets that match TICKET_ID_RE, at most batch.length of them
+  okTicketIds: string[]
 }
 
 // Run outcome is BATCH-level: error tickets inside an accepted batch (dead tokens) are not delivery failures.
@@ -88,7 +98,7 @@ export interface SendDeps {
 }
 
 export async function sendBatch(batch: unknown[], d: SendDeps): Promise<BatchResult> {
-  const out: BatchResult = { accepted: false, ok: 0, errors: 0, kinds: Object.create(null) }
+  const out: BatchResult = { accepted: false, ok: 0, errors: 0, kinds: Object.create(null), okTicketIds: [] }
   const fail = (kind: string, n: number) => {
     out.errors += n
     out.kinds[kind] = (out.kinds[kind] ?? 0) + n
@@ -123,7 +133,10 @@ export async function sendBatch(batch: unknown[], d: SendDeps): Promise<BatchRes
     const json = await res.json()
     const tickets: any[] = Array.isArray(json.data) ? json.data : []
     for (const r of tickets) {
-      if (r.status === 'ok') out.ok++
+      if (r.status === 'ok') {
+        out.ok++
+        if (typeof r.id === 'string' && TICKET_ID_RE.test(r.id) && out.okTicketIds.length < batch.length) out.okTicketIds.push(r.id)
+      }
       else fail(errorKind(r.details?.error ?? 'unknown'), 1)
     }
     if (tickets.length < batch.length) fail('no_ticket', batch.length - tickets.length)
@@ -159,6 +172,7 @@ export interface GroupsResult {
   kinds: Record<string, number>
   groupsAccepted: number
   groupsFailed: number
+  okTicketIds: string[]   // at most MAX_TICKET_IDS; see sendBatch
 }
 
 export async function sendGroups(messages: unknown[], d: GroupsDeps): Promise<GroupsResult> {
@@ -168,7 +182,7 @@ export async function sendGroups(messages: unknown[], d: GroupsDeps): Promise<Gr
   const now = d.now ?? Date.now
   const deadlineMs = d.deadlineMs ?? RUN_DEADLINE_MS
   const runStartMs = d.runStartMs ?? now()
-  const out: GroupsResult = { ok: 0, errors: 0, kinds: Object.create(null), groupsAccepted: 0, groupsFailed: 0 }
+  const out: GroupsResult = { ok: 0, errors: 0, kinds: Object.create(null), groupsAccepted: 0, groupsFailed: 0, okTicketIds: [] }
   const add = (kind: string, n: number) => {
     out.errors += n
     out.kinds[kind] = (out.kinds[kind] ?? 0) + n
@@ -186,6 +200,7 @@ export async function sendGroups(messages: unknown[], d: GroupsDeps): Promise<Gr
       diag: d.diag && { ...d.diag, group: g, size: group.length },
     })
     out.ok += r.ok
+    for (const id of r.okTicketIds) if (out.okTicketIds.length < MAX_TICKET_IDS) out.okTicketIds.push(id)
     if (r.accepted) out.groupsAccepted++
     else out.groupsFailed++
     for (const [kind, n] of Object.entries(r.kinds)) add(kind, n)
