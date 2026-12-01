@@ -270,6 +270,21 @@ console.log('── refusals (the file stops, nothing applied)')
   t('no duty-push job: refused', [r3.ok, (r3.msg || '').includes('exactly one cron job named duty-push')], [false, true])
 }
 
+console.log('── supabase/readonly/duty_push_runs.sql runs on the applied schema and prints counts, never ids')
+{
+  const probe = read('../readonly/duty_push_runs.sql')
+  const TID = '11111111-2222-4333-8444-555555555555'
+  await db.query(`INSERT INTO public.duty_push_runs (started_at, finished_at, outcome, ticket_ids) VALUES (now() - interval '1 hour', now() - interval '50 minutes', 'sent', ARRAY['${TID}']::text[])`)
+  await db.query(`INSERT INTO public.duty_push_runs (started_at, finished_at, outcome, ticket_ids, receipts_checked_at, receipt_tickets, receipt_ok, receipt_errors, receipt_missing, receipt_kinds)
+    VALUES (now() - interval '2 hour', now() - interval '110 minutes', 'sent', NULL, now(), 3, 2, 1, 0, '{"DeviceNotRegistered":1}'::jsonb)`)
+  const out = (await db.query(probe)).rows[0].duty_push_runs
+  t('probe: waiting 1, checked 1, sums 3/2/1/0, kind DeviceNotRegistered',
+    [out.receipts_waiting_runs, out.receipts_checked_runs, out.sum_receipt_tickets, out.sum_receipt_ok, out.sum_receipt_errors, out.sum_receipt_missing, out.receipt_kinds],
+    [1, 1, 3, 2, 1, 0, { DeviceNotRegistered: 1 }])
+  t('probe prints no ticket id', JSON.stringify(out).includes(TID), false)
+  await db.query(`DELETE FROM public.duty_push_runs WHERE outcome = 'sent' AND started_at > now() - interval '3 hours'`)
+}
+
 console.log('── red-first mutants (each breaks ONE thing; the file itself must refuse; the anchor is asserted present)')
 await mutant('15-minute wait removed', `AND r.finished_at <= p_at - interval '15 minutes')`, `AND r.finished_at <= p_at)`, 'must not be due before 15 minutes')
 await mutant('15 minutes -> 5 minutes', `AND r.finished_at <= p_at - interval '15 minutes')`, `AND r.finished_at <= p_at - interval '5 minutes')`, 'must not be due')

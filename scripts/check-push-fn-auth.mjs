@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// send-duty-notification and send-weekend-digest caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
 import { readFileSync } from 'node:fs'
@@ -18,6 +18,7 @@ const DIGEST_BODY = new Set(['true', 'false', 'ok', 'caller', 'mode', 'testersOn
 const COUNT_KEYS = ['notified', 'pushed', 'pushOk', 'pushErrorCount', 'pushRetries', 'errorKinds', 'pharmacies']
 const FNS = [
   { name: 'send-duty-notification', finalBody: /JSON\.stringify\(\{ ok: !pushFailed, caller, date: today, outcome \}\)/, allow: NO_COUNTS },
+  { name: 'duty-push-receipts', finalBody: /JSON\.stringify\(\{ ok: !failed, caller \}\)/, allow: new Set(['true', 'false', 'ok', 'caller', 'error', 'failed']) },
   { name: 'send-weekend-digest', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller,/, allow: DIGEST_BODY },
 ]
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
