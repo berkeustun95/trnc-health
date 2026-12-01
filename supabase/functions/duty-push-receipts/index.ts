@@ -9,7 +9,6 @@ import { recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { checkRow } from './receipts.ts'
 
 const JOB = 'duty-push-receipts'
-const ROW_LIMIT = 10
 const DEADLINE_MS = 50_000
 
 serve(async (req) => {
@@ -32,7 +31,7 @@ serve(async (req) => {
     .is('receipts_checked_at', null)
     .lte('finished_at', cutoff)
     .order('finished_at', { ascending: true })
-    .limit(ROW_LIMIT)
+    .limit(10)
   if (error) {
     console.error('duty-push-receipts: read failed')
     await recordDataJobRun(cfg, JOB, 'failed', 'read_failed', started)
