@@ -1,6 +1,6 @@
 import { LANG_CODES } from '../constants/i18n'
 import {
-  DUY_SHARE_BASE, duyuruLink, SHARE_APPS, MESSENGER_ENABLED, SHARE_TEXT_MAX, shareText, shareUrl, parseDuyuruDeepLink,
+  DUY_SHARE_BASE, duyuruLink, SHARE_APPS, MESSENGER_IN_PRODUCTION, SHARE_TEXT_MAX, shareText, shareUrl, parseDuyuruDeepLink,
 } from '../constants/duyuruShare'
 
 const LANGS = Object.keys(LANG_CODES)
@@ -14,10 +14,30 @@ describe('duyuruLink', () => {
 })
 
 describe('SHARE_APPS', () => {
-  it('lists the apps in order, Messenger behind its constant', () => {
-    expect(SHARE_APPS.map(a => a.key)).toEqual(MESSENGER_ENABLED
-      ? ['whatsapp', 'telegram', 'viber', 'messenger', 'sms'] : ['whatsapp', 'telegram', 'viber', 'sms'])
+  const loadApps = (channel, dev) => {
+    let mod
+    const prev = global.__DEV__
+    global.__DEV__ = dev
+    jest.isolateModules(() => {
+      jest.doMock('expo-updates', () => ({ channel }))
+      mod = require('../constants/duyuruShare')
+    })
+    global.__DEV__ = prev
+    return mod
+  }
+  const keys = m => m.SHARE_APPS.map(a => a.key)
+  it('lists the apps in order with their icons and labels', () => {
+    expect(keys(loadApps('preview', false))).toEqual(['whatsapp', 'telegram', 'viber', 'messenger', 'sms'])
     SHARE_APPS.forEach(a => { expect(a.icon).toBeTruthy(); expect(a.label || a.labelKey).toBeTruthy() })
+  })
+  it('Messenger is off in production by default', () => {
+    expect(MESSENGER_IN_PRODUCTION).toBe(false)
+    expect(keys(loadApps('production', false))).toEqual(['whatsapp', 'telegram', 'viber', 'sms'])
+    expect(keys(loadApps(undefined, false))).not.toContain('messenger')
+  })
+  it('Messenger shows on the preview channel and in dev', () => {
+    expect(keys(loadApps('preview', false))).toContain('messenger')
+    expect(keys(loadApps('production', true))).toContain('messenger')
   })
 })
 

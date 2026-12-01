@@ -143,7 +143,13 @@ describe('what grouping must not break (Berke, hold point 1)', () => {
     // If a per-announcement push is ever added, it must resolve a hidden row to its shown card: this test is the reminder.
     for (const screen of ['duyurular', 'duyuru', 'announcement', 'announcements']) expect(pushRoute({ screen, id: 'x' })).toBeNull()
     expect(read('utils/pushRoute.js')).not.toMatch(/duyuru|announcement/i)
-    expect(read('screens/DuyurularScreen.js')).toMatch(/export default function DuyurularScreen\(\{ lang, onBack, backRef = null \}\)/)
+    // An open by id (ada://duyuru link) only ever selects from the RLS-loaded list; a push never sets it.
+    const scr = read('screens/DuyurularScreen.js')
+    expect(scr).toMatch(/export default function DuyurularScreen\(\{ lang, onBack, backRef = null, openId = null, onOpenIdConsumed = null \}\)/)
+    expect(scr).toMatch(/const card = items\.find\(it => String\(it\.id\) === id \|\| \(it\.earlier \|\| \[\]\)\.some\(e => String\(e\.id\) === id\)\)/)
+    expect(scr).toMatch(/if \(card\) setOpened\(card\)/)
+    expect(scr).not.toMatch(/openId[^\n]*(supabase|\.from\()/)
+    expect(read('utils/pushRoute.js')).not.toMatch(/openId/)
   })
 })
 

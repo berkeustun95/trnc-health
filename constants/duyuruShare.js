@@ -5,8 +5,13 @@ import { t } from './i18n.js'
 export const DUY_SHARE_BASE = 'https://getadaapp.com/duyuru/'
 export const duyuruLink = id => `${DUY_SHARE_BASE}${id}`
 
-// Production keeps Messenger only if the device recording proves it on iPhone AND Android.
-export const MESSENGER_ENABLED = true
+// Messenger is Preview-only until a device recording proves it on iPhone AND Android; set true to opt production in.
+export const MESSENGER_IN_PRODUCTION = false
+
+export function isPreviewOrDev() {
+  if (__DEV__) return true
+  try { return require('expo-updates').channel === 'preview' } catch { return false }
+}
 
 // Brand names are never translated; SMS has a label key.
 export const SHARE_APPS = [
@@ -15,7 +20,7 @@ export const SHARE_APPS = [
   { key: 'viber',     label: 'Viber',     icon: 'viber',              brand: true,  color: '#7360F2' },
   { key: 'messenger', label: 'Messenger', icon: 'facebook-messenger', brand: true,  color: '#0A7CFF' },
   { key: 'sms',       labelKey: 'duyShareSms', icon: 'sms',           brand: false },
-].filter(a => a.key !== 'messenger' || MESSENGER_ENABLED)
+].filter(a => a.key !== 'messenger' || MESSENGER_IN_PRODUCTION || isPreviewOrDev())
 
 export const shareAppLabel = (app, lang) => app.label || t(app.labelKey, lang)
 
