@@ -74,7 +74,8 @@ async function main() {
     if (wantChecks) {
       let text = null
       try { text = readFileSync(join(process.env.HEALTH_VERDICT_DIR, 'verdicts.json'), 'utf8') } catch { /* no_file */ }
-      const b = buildChecks(text)
+      let b
+      try { b = buildChecks(text) } catch { b = { checks: null, reason: 'invalid' } }
       checks = b.checks
       if (!checks) console.log(`::warning::data_job_runs: checks not sent (${b.reason}); run recorded as failed`)
     }

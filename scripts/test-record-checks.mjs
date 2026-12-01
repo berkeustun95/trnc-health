@@ -94,6 +94,8 @@ const e2e = ({ status = 'failure', verdicts, rpcStatuses = [200], env = {} }) =>
   t('e2e: unreadable -> recorded without checks, fixed warning', [x.bodies.length, 'p_checks' in (x.bodies[0] ?? {}), x.out.some(l => l === '::warning::data_job_runs: checks not sent (unreadable); run recorded as failed')], [1, false, true]) }
 { const x = e2e({ verdicts: file([{ check: 'hotels', code: 'made_up', kind: 'ada' }]) })
   t('e2e: unknown code -> recorded without checks', [x.bodies.length, x.bodies[0]?.p_outcome, 'p_checks' in (x.bodies[0] ?? {})], [1, 'failed', false]) }
+{ const x = e2e({ verdicts: file([{ check: 'hotels', code: 'constructor', kind: 'ada' }]) })
+  t('e2e: prototype-name code (builder throws) -> still recorded failed without checks', [x.bodies.length, x.bodies[0]?.p_outcome, 'p_checks' in (x.bodies[0] ?? {}), x.out.some(l => l === '::warning::data_job_runs: checks not sent (invalid); run recorded as failed')], [1, 'failed', false, true]) }
 { const x = e2e({ verdicts: file(good), rpcStatuses: [400, 200] })
   t('e2e: RPC rejects -> retried once without p_checks', [x.bodies.length, 'p_checks' in x.bodies[0], 'p_checks' in x.bodies[1]], [2, true, false])
   t('e2e: retry log never echoes the server reply', [x.r.stdout.includes('SECRET-REPLY'), x.r.stderr.includes('SECRET-REPLY'), x.r.status], [false, false, 0]) }
