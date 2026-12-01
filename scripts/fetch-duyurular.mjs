@@ -32,7 +32,8 @@ const APPLY = flag('apply'), SELFTEST = flag('selftest')
 prodWriteGuard({ wouldWrite: APPLY && !SELFTEST, workflow: 'duyurular-fetch', dryHint: 'node scripts/fetch-duyurular.mjs' })
 
 const { SOURCES, PDF_CATEGORIES } = await import('./duyurular/sources.mjs')
-const { politeFetch, declareDelay, canonicalUrl, stats } = await import('./duyurular/lib/http.mjs')
+const { politeFetch, declareDelay, canonicalUrl, stats, configureRelay } = await import('./duyurular/lib/http.mjs')
+const { resolveRoute, createRelayRoute, reasonsText } = await import('./duyurular/lib/relay.mjs')
 const { aiaEvents } = await import('./duyurular/lib/aia.mjs')
 const { parseFeed, looksLikeFeed } = await import('./duyurular/lib/rss.mjs')
 const { PARSERS } = await import('./duyurular/lib/parsers.mjs')
@@ -88,6 +89,11 @@ const DUE_EARLY_MIN = 5
 const only = opt('only') ? new Set(opt('only').split(',')) : null
 const DETAIL = !flag('no-detail')
 
+// Hermes relay (DUYURULAR_ROUTE; unset = direct = exactly the old behaviour). Only a run that does not write may use
+// `relay-dry`. See lib/relay.mjs and the RELAY section of the duyurular-fetch workflow.
+const route = createRelayRoute(resolveRoute(process.env, { write: APPLY }))
+configureRelay(route)
+
 // ─── database (apply only) ──────────────────────────────────────────────────
 let db = null
 const state = new Map()          // key → announcement_sources row
@@ -134,8 +140,16 @@ async function listingItems(src, row, res) {
 
 async function fetchListing(src, row) {
   if (src.type === 'ted') return PARSERS.ted.fetch(politeFetch)
-  if (src.type === 'json') return politeFetch(src.url, { kind: 'listing', json: true })
-  return politeFetch(src.url, { kind: 'listing', etag: row?.etag, lastModified: row?.last_modified })
+  if (src.type === 'json') return politeFetch(src.url, { kind: 'listing', json: true, tag: src.key })
+  return politeFetch(src.url, { kind: 'listing', etag: row?.etag, lastModified: row?.last_modified, tag: src.key, validate: listingCheck(src) })
+}
+
+// The relay's "same parser checks": a relayed listing is accepted only if the direct path would have parsed it.
+// Parsers are pure (cards() over res.text); consulted ONLY on relay responses, never on direct ones.
+function listingCheck(src) {
+  if (src.type === 'rss') return res => res.status === 304 || looksLikeFeed(res.text)
+  if (src.type === 'html') return async res => { if (res.status === 304) return true; await listingItems(src, null, res); return true }
+  return undefined
 }
 
 async function deadlineHunt(item, src, r) {
@@ -157,7 +171,7 @@ async function deadlineHunt(item, src, r) {
   const wantPdf = PDF_CATEGORIES.has(item.category)
   r.requests.page++
   let page
-  try { page = await politeFetch(item.url, { kind: 'page', pdf: wantPdf }) }
+  try { page = await politeFetch(item.url, { kind: 'page', pdf: wantPdf, tag: src.key }) }
   catch (e) { r.page.failed++; r.errors.push(`page ${item.url}: ${e.message}`); return { date: null, status: 'page_failed' } }
   if (page.blocked) { r.page.robots_blocked++; return { date: null, status: 'page_robots' } }
   if (page.status !== 200) { r.page.failed++; return { date: null, status: `page_http_${page.status}` } }
@@ -179,7 +193,7 @@ async function deadlineHunt(item, src, r) {
   for (const href of pdfLinks(page.text, page.url)) {
     r.requests.pdf++
     let res
-    try { res = await politeFetch(href, { kind: 'pdf', pdf: true }) }
+    try { res = await politeFetch(href, { kind: 'pdf', pdf: true, tag: src.key }) }
     catch (e) { r.pdf.failed++; r.errors.push(`pdf ${href}: ${e.message}`); continue }
     if (res.blocked) { r.pdf.robots_blocked++; continue }
     if (res.status !== 200 || !res.isPdf) { r.pdf.not_pdf++; continue }
@@ -303,6 +317,12 @@ if (only && selected.length !== only.size) { console.error('--only names an unkn
 const t0 = Date.now()
 const results = await Promise.all(selected.map(runSource))
 for (const r of results) for (const it of r.items) r.by_category[it.category] = (r.by_category[it.category] || 0) + 1
+for (const r of results) {
+  const ts = route.tagStats(r.key)
+  r.route = ts.fallback > 0 ? 'fallback' : ts.ok > 0 ? 'relay' : 'direct'
+  const src = selected.find(s => s.key === r.key)
+  if (route.active && route.hasHost(new URL(src.url).host)) r.relay = { ok: ts.ok, fallback: ts.fallback, reasons: ts.reasons }
+}
 
 // ─── writes (apply) ─────────────────────────────────────────────────────────
 if (APPLY) {
@@ -334,6 +354,7 @@ const totals = {
   new: sum(r => r.new), with_deadline: sum(r => r.deadline.feed + r.deadline.page + r.deadline.pdf + r.deadline.api),
   deadline: { feed: sum(r => r.deadline.feed), page: sum(r => r.deadline.page), pdf: sum(r => r.deadline.pdf), api: sum(r => r.deadline.api) },
   requests: stats.byKind, bytes: stats.bytes,
+  relay: route.summary(),
 }
 const reportPath = opt('report')
 if (reportPath) writeFileSync(reportPath, JSON.stringify({ totals, results }, null, 2))
@@ -347,6 +368,16 @@ for (const r of results) {
 console.log(`\nnew ${totals.new} · with deadline ${totals.with_deadline} ${JSON.stringify(totals.deadline)} · failed sources ${totals.failed}`)
 const failing = results.filter(r => (r.consecutive_failures || 0) >= FAILING_AFTER).map(r => r.key)
 if (failing.length) console.log(`FAILING (≥${FAILING_AFTER} consecutive): ${failing.join(', ')}`)
+// Relay: counts and closed reason codes only (never an address, URL or error text). `ok` = relayed requests accepted, i.e.
+// the positive control that a dry dispatch really went via Hermes. daily-health reads the annotation (check-duyurular-health.mjs).
+{
+  const rl = totals.relay
+  console.log(`relay route=${rl.route} active=${rl.active} ok=${rl.ok} fallback=${rl.fallback} reasons=${reasonsText(rl.reasons)}`)
+  if (inCI() && (rl.active || route.configError)) {
+    const bad = rl.fallback > 0 || Object.keys(rl.reasons).length > 0
+    console.log(bad ? `::warning title=duyurular relay::fallback ok=${rl.ok} fallback=${rl.fallback} reasons=${reasonsText(rl.reasons)}` : `::notice title=duyurular relay::ok ok=${rl.ok}`)
+  }
+}
 // AIA: daily-health reads the ::notice annotations of the latest run and prints them as info.
 for (const ev of aiaEvents) {
   if (ev.ok) {

@@ -4,7 +4,8 @@
 import { trLower, parseListingDate, titleKey } from './lib/text.mjs'
 import { extractDeadline } from './lib/deadline.mjs'
 import { parseFeed, looksLikeFeed } from './lib/rss.mjs'
-import { parseRobots, robotsAllows, canonicalUrl } from './lib/http.mjs'
+import { parseRobots, robotsAllows, canonicalUrl, politeFetch, configureRelay } from './lib/http.mjs'
+import { resolveRoute, createRelayRoute, acceptRelay, parseRelayConfig, reasonsText, RelayError, RELAY_HOSTS, CODES, TRANSPORT_CODES, LIMITS } from './lib/relay.mjs'
 import { passesFilter, kindOf, categoryOf } from './lib/classify.mjs'
 import { mainText, pdfLinks } from './lib/page.mjs'
 import { SOURCES } from './sources.mjs'
@@ -228,6 +229,124 @@ export async function runSelftest() {
   t('DER from a real AIA URL parses', await issuerErr('http://yr1.i.lencr.org/', () => body(gyr1.raw)), 'accepted')
   t('AIA runs for a missing issuer', isMissingIssuer(fetchFailed('UNABLE_TO_VERIFY_LEAF_SIGNATURE')), true)
   t('…not for an expired certificate', isMissingIssuer(fetchFailed('CERT_HAS_EXPIRED')), false)
+
+  console.log('Hermes relay (route, acceptance, breakers, closed codes)')
+  const PEM = RAPIDSSL_G1_PEM
+  const good = { DUYURULAR_RELAY_URL: 'https://203.0.113.7:8444', DUYURULAR_RELAY_KEY: 'k-abc', DUYURULAR_RELAY_CA: PEM }
+  const rr = (route, o = {}, write = false) => { const r = resolveRoute({ ...(route === undefined ? {} : { DUYURULAR_ROUTE: route }), ...o }, { write }); return `${r.name}/${r.active}/${r.configError}` }
+  t('unset → direct, inactive', rr(undefined), 'direct/false/false')
+  t('empty → direct', rr(''), 'direct/false/false')
+  t('direct with a full relay config → still direct', rr('direct', good), 'direct/false/false')
+  t('relay + config → active', rr('relay', good), 'relay/true/false')
+  t('relay + config on a WRITING run → active (every run)', rr('relay', good, true), 'relay/true/false')
+  t('relay-dry + config, dry run → active', rr('relay-dry', good, false), 'relay-dry/true/false')
+  t('relay-dry on a writing run → inactive, no config error', rr('relay-dry', good, true), 'relay-dry/false/false')
+  t('relay-dry on a writing run without secrets → inactive, still no config error', rr('relay-dry', {}, true), 'relay-dry/false/false')
+  t('any other value → invalid, direct, config error', [rr('Relay'), rr('on'), rr('relay '), rr('ktezo')], ['invalid/false/true', 'invalid/false/true', 'invalid/false/true', 'invalid/false/true'])
+  t('relay without URL / KEY / CA → config error, run direct', [rr('relay', { ...good, DUYURULAR_RELAY_URL: '' }), rr('relay', { ...good, DUYURULAR_RELAY_KEY: '' }), rr('relay', { ...good, DUYURULAR_RELAY_CA: '' })], ['relay/false/true', 'relay/false/true', 'relay/false/true'])
+  t('unparsable URL / CA, http URL, URL with a path or credentials → config error', [{ DUYURULAR_RELAY_URL: 'nope' }, { DUYURULAR_RELAY_CA: 'not a pem' }, { DUYURULAR_RELAY_URL: 'http://203.0.113.7:8444' }, { DUYURULAR_RELAY_URL: 'https://203.0.113.7:8444/x' }, { DUYURULAR_RELAY_URL: 'https://u:p@203.0.113.7:8444' }, { DUYURULAR_RELAY_KEY: 'two words' }].map(o => rr('relay', { ...good, ...o })), Array(6).fill('relay/false/true'))
+  t('a config error is recorded as reason `config` and the route is inactive', (() => { const r = createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: 'relay' })); return JSON.stringify(r.summary()) })(), JSON.stringify({ route: 'relay', active: false, ok: 0, fallback: 0, reasons: { config: 1 } }))
+  t('config parsed: host, port (default 443), key kept off the summary', (({ host, port }) => `${host}:${port}`)(parseRelayConfig({ ...good, DUYURULAR_RELAY_URL: 'https://203.0.113.7' })), '203.0.113.7:443')
+  t('allowed hosts = allowed-hosts.json, imported (the five)', RELAY_HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org', 'ktezo.org'])
+  {
+    const ktezo = SOURCES.find(s => s.key === 'ktezo')
+    const kh = new URL(ktezo.url).host
+    const rt = mode => createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: mode, ...good }, { write: false }))
+    t('ktezo source host is on the relay list; wants() true under relay, false under direct/unset', [kh, RELAY_HOSTS.includes(kh), rt('relay').wants(kh), rt('direct').wants(kh), rt(undefined).wants(kh)], ['ktezo.org', true, true, false, false])
+  }
+  t('budgets: relay TLS + CONNECT 5 s, whole request 15 s, 5 redirects', [LIMITS.connectMs, LIMITS.totalMs, LIMITS.maxRedirects], [5000, 15000, 5])
+  t('closed code set; transport subset', [CODES.join(','), TRANSPORT_CODES.join(',')], ['unreachable,timeout,auth,refused,tls,challenge,status,redirect,config', 'unreachable,timeout,auth,config'])
+
+  const rs = (status, text = '', over = {}) => ({ status, text, isPdf: false, bytes: new Uint8Array(0), ...over })
+  const acc = (r, o) => acceptRelay(r, o)
+  const htmlPage = title => `<html><head><title>${title}</title></head><body>x</body></html>`
+  t('listing 200 passing validate → accepted', await acc(rs(200, '<rss>'), { kind: 'listing', validate: () => true }), null)
+  t('listing 304 → accepted without validate being asked', await acc(rs(304), { kind: 'listing', validate: () => { throw new Error('asked') } }), null)
+  t('listing 200 failing validate → challenge', await acc(rs(200, '<html>'), { kind: 'listing', validate: () => false }), 'challenge')
+  t('listing validate throws → challenge', await acc(rs(200, 'x'), { kind: 'listing', validate: () => { throw new Error('structure changed') } }), 'challenge')
+  t('listing validate may be async', await acc(rs(200, 'x'), { kind: 'listing', validate: async () => true }), null)
+  for (const code of [403, 404, 410, 429, 500, 503, 202]) t(`listing ${code} → status`, await acc(rs(code), { kind: 'listing' }), 'status')
+  t('page 200 normal → accepted; Turkish bot title (lütfen / lutfen) → challenge', [await acc(rs(200, htmlPage('Haber')), { kind: 'page' }), await acc(rs(200, htmlPage('Bir dakika lütfen...')), { kind: 'page' }), await acc(rs(200, htmlPage('bir dakika lutfen')), { kind: 'page' })], [null, 'challenge', 'challenge'])
+  t('page that is a PDF → accepted (a page may be a PDF)', await acc(rs(200, '', { isPdf: true }), { kind: 'page' }), null)
+  t('page 404 → status', await acc(rs(404), { kind: 'page' }), 'status')
+  t('pdf kind needs a PDF', [await acc(rs(200, '', { isPdf: true }), { kind: 'pdf' }), await acc(rs(200, htmlPage('x')), { kind: 'pdf' })], [null, 'challenge'])
+  t('robots: 200 text ok, 404 and 410 ok, 403/500 → status', [await acc(rs(200, 'User-agent: *'), { kind: 'robots' }), await acc(rs(404), { kind: 'robots' }), await acc(rs(410), { kind: 'robots' }), await acc(rs(403), { kind: 'robots' }), await acc(rs(500), { kind: 'robots' })], [null, null, null, 'status', 'status'])
+  t('robots 200 that is HTML (either spelling, any case, in the first 512 bytes) → challenge', [await acc(rs(200, '<!DOCTYPE html><title>x'), { kind: 'robots' }), await acc(rs(200, '\n<HTML>'), { kind: 'robots' }), await acc(rs(200, 'User-agent: *\n' + ' '.repeat(600) + '<html>'), { kind: 'robots' })], ['challenge', 'challenge', null])
+
+  const ex = status => async () => { throw new RelayError(status) }
+  const mk = (transport, hosts) => createRelayRoute({ name: 'relay', active: true, configError: false, config: {} }, { transport, hosts })
+  const okT = async () => ({ status: 200, url: 'https://a.example/', headers: {}, bytes: Buffer.alloc(0) })
+  const built = () => ({ status: 200, text: '', isPdf: false, bytes: new Uint8Array(0) })
+  const H = ['a.example', 'b.example', 'c.example']
+  const go = (route, host, kind = 'page') => route.attempt(`https://${host}/x`, {}, 100, { kind, tag: host, build: built })
+  {
+    const r = mk(okT, H)
+    const a1 = await go(r, 'a.example')
+    t('a good attempt counts ok and is marked route=relay', [a1.res?.route, r.summary().ok, r.wants('a.example')], ['relay', 1, true])
+    t('a host outside the list is never wanted (any breaker state)', [r.wants('ktezo.org'), r.wants('www.example.com')], [false, false])
+  }
+  for (const code of ['status', 'challenge', 'redirect', 'tls', 'refused']) {
+    const r = mk(ex(code), H)
+    await go(r, 'a.example')
+    t(`${code}: that host goes direct for the rest of the run; the other hosts keep the relay`, [r.wants('a.example'), r.wants('b.example'), r.summary().reasons], [false, true, { [code]: 1 }])
+  }
+  for (const code of TRANSPORT_CODES.filter(c => c !== 'config')) {
+    const r = mk(ex(code), H)
+    await go(r, 'a.example')
+    t(`${code} (transport): ALL hosts go direct for the rest of the run`, [r.wants('a.example'), r.wants('b.example'), r.wants('c.example')], [false, false, false])
+  }
+  {
+    const r = mk(ex('timeout'), H)
+    await go(r, 'a.example')
+    const before = r.calls.attempts
+    r.wants('b.example'); r.wants('a.example')
+    t('breaker: wants() answers false without any further attempt', r.calls.attempts, before)
+  }
+  {
+    const r = mk(async () => { throw new Error('connect ECONNREFUSED 203.0.113.7:8444 https://203.0.113.7:8444/ Bearer k-abc') }, H)
+    const o1 = await go(r, 'a.example')
+    t('any non-relay exception → closed code unreachable', [o1.code, r.summary().reasons], ['unreachable', { unreachable: 1 }])
+    const r2 = mk(okT, H)
+    const o2 = await r2.attempt('https://a.example/x', {}, 100, { kind: 'page', tag: 't', build: () => { throw new Error('boom 203.0.113.7:8444') } })
+    t('a failure while shaping/validating the response → status', [o2.code, JSON.stringify(r2.summary())], ['status', JSON.stringify({ route: 'relay', active: true, ok: 0, fallback: 1, reasons: { status: 1 } })])
+    t('per-source (tag) counters', [r2.tagStats('t'), r2.tagStats('other')], [{ ok: 0, fallback: 1, reasons: { status: 1 } }, { ok: 0, fallback: 0, reasons: {} }])
+    t('reasons text: none / code:n pairs', [reasonsText({}), reasonsText({ challenge: 2, status: 1 })], ['none', 'challenge:2,status:1'])
+  }
+
+  // direct never touches the relay code, and the relay never leaks: through politeFetch with a stubbed global fetch (direct leg).
+  const realFetch = globalThis.fetch
+  const fetched = []
+  globalThis.fetch = async url => {
+    fetched.push(String(url))
+    return new Response(String(url).endsWith('/robots.txt') ? 'User-agent: *\nAllow: /\n' : '<rss></rss>', { status: 200, headers: { 'content-type': 'application/rss+xml' } })
+  }
+  try {
+    let touched = 0
+    const spy = async () => { touched++; throw new Error('spy') }
+    const directRoute = createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: 'direct', ...good }), { transport: spy })
+    configureRelay(directRoute)
+    const d = await politeFetch('https://www.gazimagusabelediyesi.org/kat/x/feed/', { kind: 'listing', tag: 'x', validate: () => { touched++; return false } })
+    t('route=direct: the relay is never touched (no transport, no attempt, validate unused) and the request goes direct', [d.status, d.route, touched, directRoute.calls.attempts, fetched.length], [200, undefined, 0, 0, 2])
+    configureRelay(null)
+    const none = await politeFetch('https://adakent.edu.tr/feed/', { kind: 'listing' })
+    t('no route installed (the default) behaves the same', [none.status, none.route], [200, undefined])
+
+    const secret = 'connect ECONNREFUSED 203.0.113.7:8444 https://203.0.113.7:8444/ Bearer k-abc'
+    const leaky = createRelayRoute(resolveRoute({ DUYURULAR_ROUTE: 'relay', ...good }, { write: false }), { transport: async () => { throw new Error(secret) } })
+    configureRelay(leaky)
+    const logs = []
+    const ow = process.stdout.write.bind(process.stdout)
+    const cl = console.log, ce = console.error, cw = console.warn
+    process.stdout.write = c => { logs.push(String(c)); return true }
+    console.log = (...a) => logs.push(a.join(' ')); console.error = (...a) => logs.push(a.join(' ')); console.warn = (...a) => logs.push(a.join(' '))
+    let out, err = null
+    const r = { errors: [] }
+    try { out = await politeFetch('https://www.degirmenlikakincilar.org/ihaleler/', { kind: 'listing', tag: 'deg', validate: () => true }) } catch (e) { err = e; r.errors.push(e.message) }
+    finally { process.stdout.write = ow; console.log = cl; console.error = ce; console.warn = cw }
+    const blob = logs.join('\n') + JSON.stringify(leaky.summary()) + JSON.stringify(leaky.tagStats('deg')) + JSON.stringify(r.errors) + JSON.stringify({ ...out, bytes: undefined })
+    t('relay failure with an address/URL/key in its message: the source still gets the direct result', [err, out?.status, out?.route, leaky.summary().reasons], [null, 200, undefined, { unreachable: 1 }])
+    t('…and 203.0.113.7, :8444, the URL, Bearer and the key appear in no stdout, summary, tag counter, r.errors or result', /203\.0\.113\.7|8444|Bearer|k-abc|ECONNREFUSED/.test(blob), false)
+  } finally { globalThis.fetch = realFetch; configureRelay(null) }
 
   console.log(bad ? `\n✗ ${bad} self-test failure(s).` : '\n✓ self-test clean.')
   return bad ? 1 : 0

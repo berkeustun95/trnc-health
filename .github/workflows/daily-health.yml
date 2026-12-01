@@ -102,7 +102,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-duyurular-health.mjs --self
-          npm run -s duyurular:health -- --down-out "$RUNNER_TEMP/duyurular-down.txt"
+          npm run -s duyurular:health -- --down-out "$RUNNER_TEMP/duyurular-down.txt" --relay-out "$RUNNER_TEMP/duyurular-relay.txt"
       # A few sources failing = a warning (above). One issue lists them; Berke is mentioned
       # when the set changes; it closes when none are down. Source keys and counts only.
       - name: Duyurular sources down (warning, not red)
@@ -135,6 +135,39 @@ jobs:
             gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
             [ "$(keys <<<"$old")" = "$(keys <<<"$list")" ] || gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "@berkeustun95 the sources down changed:"$'\n\n'"$list"
           fi
+      # Hermes relay (2026-11-30): the fetcher marks each run with a `duyurular relay` annotation. 3 relay runs in a row with a
+      # transport failure (unreachable, timeout, auth, refused, tls, challenge, config) = this warning; the job stays green
+      # because every request already fell back to a direct fetch. Reason codes only, never hosts, URLs or error text.
+      - name: Duyurular relay down (warning, not red)
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/duyurular-relay.txt"
+          [ -f "$f" ] || { echo "duyurular:health wrote no relay state; nothing to report."; exit 0; }
+          state=$(head -n1 "$f")
+          title='Duyurular relay down'
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t and .author.login == "app/github-actions")][0].number // empty')
+          case "$state" in
+            down*)
+              reasons="${state#down reasons=}"
+              body=$(printf '%s\n\nReasons: %s\n\n%s\n\nLatest run: %s/%s/actions/runs/%s' \
+                'The last 3 duyurular-fetch runs that used the Hermes relay all had transport failures. Every request fell back to a direct fetch, so nothing is lost; the relay needs a look.' \
+                "$reasons" \
+                'Rollback: unset the repo variable DUYURULAR_ROUTE (direct fetches only).' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+              if [ -z "$num" ]; then
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"$'\n\n@berkeustun95'
+              else
+                old=$(gh issue view "$num" --repo "$GITHUB_REPOSITORY" --json body --jq .body | sed -n 's/^Reasons: //p')
+                gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+                [ "$old" = "$reasons" ] || gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "@berkeustun95 the relay failure reasons changed: $reasons"
+              fi ;;
+            ok|off)
+              [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'The relay route is healthy again (or switched off).' ;;
+          esac
       - name: duyurular:staleness
         if: success() || failure()
         run: |

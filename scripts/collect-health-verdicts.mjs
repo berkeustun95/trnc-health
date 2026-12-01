@@ -44,6 +44,7 @@ export const STEP_CHECK = {
   'cars:photo-metadata': 'cars_photo_meta',
   'duyurular:health': 'duyurular_health',
   'Duyurular sources down (warning, not red)': null,
+  'Duyurular relay down (warning, not red)': null,
   'duyurular:staleness': 'duyurular_staleness',
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',
@@ -193,6 +194,7 @@ export function selftest() {
   t('setup failure -> health_setup_failed', r([fail('Run npm ci')], {}), ['setup:health_setup_failed'])
   t('a green step with a file is not read', r([{ name: 'hotels:health', conclusion: 'success' }], { hotels: file('hotels', [ada('hotels_list_old')]) }), [])
   t('a continue-on-error notice step is skipped', r([fail('Duyurular sources down (warning, not red)')], {}), [])
+  t('the relay notice step is skipped too', r([fail('Duyurular relay down (warning, not red)')], {}), [])
   const out = { code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }
   const carried = since => carryForward([out], [{ ...out, since }])[0].since
   t('carry: a real older date is carried', carried('2026-11-20'), '2026-11-20')

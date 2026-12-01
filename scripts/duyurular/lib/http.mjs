@@ -9,6 +9,7 @@ import tls from 'node:tls'
 import { RAPIDSSL_G1_PEM, LE_YR1_PEM, ISRG_ROOT_YR_BY_X1_PEM } from './ca.mjs'
 import { isCertError, isMissingIssuer } from './runhealth.mjs'
 import { completeChainFor } from './aia.mjs'
+import { RELAY_HOSTS } from './relay.mjs'
 
 // mtod.mebnet.net and iod.mebnet.net serve their leaf certificate without the intermediate
 // (openssl: "unable to verify the first certificate", 2026-10-10). Browsers and macOS curl fetch
@@ -31,6 +32,12 @@ const hosts = new Map()      // host → { chain: Promise, last: number, delayS:
 export const stats = { requests: 0, bytes: 0, byKind: {} }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+// The Hermes relay route (lib/relay.mjs). null = direct, exactly as before: no relay code runs for any request.
+// fetch-duyurular.mjs installs a route resolved from DUYURULAR_ROUTE; only hosts in allowed-hosts.json ever use it.
+let route = null
+export function configureRelay(r) { route = r }
+export const relayHosts = RELAY_HOSTS
 
 function hostState(host) {
   if (!hosts.has(host)) hosts.set(host, { chain: Promise.resolve(), last: 0, delayS: MIN_DELAY_S, robots: null })
@@ -76,13 +83,20 @@ export function robotsAllows(rules, url) {
   return dis < 0 || allow >= dis
 }
 
-async function robotsFor(url) {
+async function robotsFor(url, tag) {
   const u = new URL(url)
   const h = hostState(u.host)
   if (!h.robots) {
     h.robots = (async () => {
       try {
-        const res = await rawFetch(`${u.protocol}//${u.host}/robots.txt`, {}, MAX_HTML)
+        const robotsUrl = `${u.protocol}//${u.host}/robots.txt`
+        let res = null
+        if (route?.wants(u.host)) {
+          const out = await route.attempt(robotsUrl, relayHeaders({}), MAX_HTML, { kind: 'robots', tag, build: buildRelay })
+          if (out.res) res = out.res
+          else await sleep(h.delayS * 1000)
+        }
+        res ??= await rawFetch(robotsUrl, {}, MAX_HTML)
         const rules = res.status === 200 ? parseRobots(res.text) : { allow: [], disallow: [], delay: null }
         if (rules.delay) h.delayS = Math.max(h.delayS, Math.min(rules.delay, 60))
         return rules
@@ -104,6 +118,23 @@ function charsetOf(contentType, bytes) {
   try { new TextDecoder(cs); return cs } catch { return 'utf-8' }
 }
 
+const relayHeaders = headers => ({ 'User-Agent': USER_AGENT, 'Accept-Language': 'tr,en;q=0.5', ...headers })
+
+function shapeRes({ status, url, contentType: ct, bytes, etag, lastModified }) {
+  stats.requests++; stats.bytes += bytes.length
+  const isPdf = /application\/pdf/i.test(ct) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)
+  return {
+    status, url, contentType: ct, isPdf, bytes,
+    text: isPdf ? '' : new TextDecoder(charsetOf(ct, bytes)).decode(bytes),
+    etag, lastModified,
+  }
+}
+
+const buildRelay = raw => shapeRes({
+  status: raw.status, url: raw.url, contentType: String(raw.headers['content-type'] || ''), bytes: new Uint8Array(raw.bytes),
+  etag: raw.headers.etag ?? null, lastModified: raw.headers['last-modified'] ?? null,
+})
+
 async function rawFetch(url, headers, cap) {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
@@ -117,20 +148,15 @@ async function rawFetch(url, headers, cap) {
       bytes = new Uint8Array(await res.arrayBuffer())
       if (bytes.length > cap) throw new Error(`too large (${bytes.length} bytes)`)
     }
-    stats.requests++; stats.bytes += bytes.length
-    const isPdf = /application\/pdf/i.test(ct) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)
-    return {
-      status: res.status, url: res.url || url, contentType: ct, isPdf, bytes,
-      text: isPdf ? '' : new TextDecoder(charsetOf(ct, bytes)).decode(bytes),
-      etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified'),
-    }
+    return shapeRes({ status: res.status, url: res.url || url, contentType: ct, bytes, etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified') })
   } finally { clearTimeout(timer) }
 }
 
 // kind: 'listing' | 'page' | 'pdf' (for the request counters only).
-export async function politeFetch(url, { kind = 'listing', etag, lastModified, pdf = false, method, body, json } = {}) {
+// `validate(res)` (listings) and `tag` (the source key, for the per-source relay counters) matter only on the relay route.
+export async function politeFetch(url, { kind = 'listing', etag, lastModified, pdf = false, method, body, json, validate, tag } = {}) {
   const host = new URL(url).host
-  const rules = await robotsFor(url)
+  const rules = await robotsFor(url, tag)
   if (!robotsAllows(rules, url)) return { status: 0, blocked: 'robots', url }
   const h = hostState(host)
   const run = async () => {
@@ -142,8 +168,15 @@ export async function politeFetch(url, { kind = 'listing', etag, lastModified, p
     if (lastModified) headers['If-Modified-Since'] = lastModified
     try {
       if (method === 'POST') return await postJson(url, body, headers)
-      let res
-      try { res = await rawFetch(url, headers, pdf ? MAX_PDF : MAX_HTML) }
+      let res = null
+      // Relay first for an allowed host; any failure is retried DIRECT right here, after the host's delay,
+      // so the source sees what it would have seen without the relay.
+      if (route?.wants(host)) {
+        const out = await route.attempt(url, relayHeaders(headers), pdf ? MAX_PDF : MAX_HTML, { kind, validate, tag, build: buildRelay })
+        if (out.res) res = out.res
+        else await sleep(h.delayS * 1000)
+      }
+      if (!res) try { res = await rawFetch(url, headers, pdf ? MAX_PDF : MAX_HTML) }
       catch (e) {
         if (/too large/.test(e.message)) throw e
         // On AIA failure the ORIGINAL error is rethrown: its class is what daily-health groups

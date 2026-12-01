@@ -22,6 +22,17 @@
 # (run 38064201761: 227 rows, 0 published, 0 failed sources). A scheduled run always writes;
 # rows land with is_published = false until announcement_sources.publish is flipped (go-live).
 #
+# ─── RELAY (Hermes, repo variable DUYURULAR_ROUTE) ──────────────────────────
+# Some official sites block GitHub's runner IPs; the Hermes relay (ops/hermes/duyurular-relay, an allow-listed CONNECT
+# tunnel, TLS end to end) fetches them from a clean address. Values: unset or `direct` = today's behaviour; `relay-dry` =
+# relay on DRY runs only (a write run goes direct); `relay` = relay on every run. Any other value, or a relay value with
+# DUYURULAR_RELAY_URL / _KEY / _CA missing, runs DIRECT (reason `config`). A relay failure always falls back to a direct
+# fetch of the same URL, so the route can never make a run worse. ROLLBACK = unset DUYURULAR_ROUTE.
+# Proof of "via relay": a dry dispatch (apply=false, chain=false) writes nothing and never chains (see WRITE / CHAIN below);
+# its stdout `relay route=… ok=N` line and `duyurular relay` annotation show N > 0. The relay secrets reach the Fetch step only.
+# The relay secrets are not even passed to the Fetch step of a write run under `relay-dry`. The health script's relay-down warning
+# is meant for `relay`: under `relay-dry` scheduled (write) runs carry no annotation, so its verdict reads `off`.
+#
 # ─── THIS REPO IS PUBLIC, SO THESE LOGS ARE PUBLIC ──────────────────────────
 # The script prints counts and source keys only. Titles, URLs and per-item deadline outcomes go
 # to the report artifact (7-day retention). Page and PDF text is never printed or stored: only
@@ -115,6 +126,7 @@ jobs:
       CHAIN: ${{ github.event_name == 'schedule' || inputs.chain == true }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ (github.event_name == 'schedule' || inputs.apply == true || inputs.chain == true) && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      DUYURULAR_ROUTE: ${{ vars.DUYURULAR_ROUTE }}
     steps:
       - name: Start time (the chain measures 30 min from here)
         run: echo "RUN_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -141,6 +153,9 @@ jobs:
         env:
           FORCE: ${{ inputs.force == true && '--force' || '' }}
           ONLY: ${{ inputs.only || '' }}
+          DUYURULAR_RELAY_URL: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_URL || '' }}
+          DUYURULAR_RELAY_KEY: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_KEY || '' }}
+          DUYURULAR_RELAY_CA: ${{ (vars.DUYURULAR_ROUTE == 'relay' || (vars.DUYURULAR_ROUTE == 'relay-dry' && env.WRITE != 'true')) && secrets.DUYURULAR_RELAY_CA || '' }}
         run: |
           echo "event=$GITHUB_EVENT_NAME write=$WRITE"
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$WRITE" != "true" ]; then

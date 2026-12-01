@@ -143,6 +143,33 @@ export function healthItems({ lastOk, failingRows = [], active = 60, newest, ban
 export const AIA_TITLE = 'chain completed via AIA'
 export const aiaInfo = annotations => annotations.filter(a => a.annotation_level === 'notice' && a.title === AIA_TITLE).map(a => a.message)
 
+// Hermes relay (slice B): the fetcher says how its relay route went with ONE annotation per run, titled `duyurular relay`
+// (`::warning …::fallback ok=N fallback=M reasons=code:n,…` or `::notice …::ok ok=N`; none when the route is direct or
+// relay-dry on a write run). This is a WARNING only, never part of verdict()/problems: a dead relay costs nothing (every
+// request falls back to a direct fetch) but it is the early sign that the Hermes route needs a look.
+// Meant for `DUYURULAR_ROUTE=relay`. Under `relay-dry` the scheduled runs are write runs and carry no annotation, so the
+// newest run has none and the verdict reads `off` (by design, not a fault).
+// `seq` is newest first, one entry per completed fetch run: null (no relay annotation) or { level, reasons }.
+export const RELAY_TITLE = 'duyurular relay'
+export const RELAY_DOWN_REASONS = ['unreachable', 'timeout', 'auth', 'refused', 'tls', 'challenge', 'config']
+export const RELAY_DOWN_RUNS = 3
+export const RELAY_LOOKBACK_RUNS = 8
+export const relayAnnotation = annotations => {
+  const a = annotations.find(x => x.title === RELAY_TITLE)
+  if (!a) return null
+  const m = /reasons=(\S+)/.exec(a.message || '')
+  return { level: a.annotation_level, reasons: m && m[1] !== 'none' ? m[1].split(',').map(x => x.split(':')[0]).filter(x => /^[a-z]+$/.test(x)) : [] }
+}
+export function relayVerdict(seq = []) {
+  if (!seq[0]) return { state: 'off' }
+  const carrying = seq.filter(Boolean).slice(0, RELAY_DOWN_RUNS)
+  const downReasons = e => e.reasons.filter(r => RELAY_DOWN_REASONS.includes(r))
+  if (carrying.length === RELAY_DOWN_RUNS && carrying.every(e => e.level === 'warning' && downReasons(e).length > 0))
+    return { state: 'down', reasons: [...new Set(carrying.flatMap(downReasons))].sort() }
+  return { state: 'ok' }
+}
+export const relayLine = v => (v.state === 'down' ? `down reasons=${v.reasons.join(',')}` : v.state)
+
 if (process.argv.includes('--self')) {
   const now = Date.parse('2026-10-11T12:00:00Z')
   const ok = { lastOk: '2026-10-11T11:40:00Z', failing: [], newest: '2026-10-10T08:00:00Z', banner: { count: 7 } }
@@ -244,6 +271,23 @@ if (process.argv.includes('--self')) {
   t('commits API: HTTP error → null', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock('err'))), null)
   t('commits API: network error → null', await fetcherChangedSince('2026-11-05T00:00:00Z', cfg(mock(new Error('x')))), null)
   t('commits API: no token → null', await fetcherChangedSince('2026-11-05T00:00:00Z', { repo: 'o/r', fetchImpl: mock([]) }), null)
+  const W = (...reasons) => ({ level: 'warning', reasons }), N = { level: 'notice', reasons: [] }
+  console.log('\n── relay verdict ──')
+  t('latest run has no relay annotation → off', relayVerdict([null, W('unreachable'), W('unreachable'), W('unreachable')]).state, 'off')
+  t('no runs at all → off', relayVerdict([]).state, 'off')
+  t('3 warnings with transport reasons → down, reasons named', relayLine(relayVerdict([W('unreachable'), W('timeout'), W('unreachable')])), 'down reasons=timeout,unreachable')
+  t('3 warnings: challenge / tls / config also count', relayVerdict([W('challenge'), W('tls'), W('config')]).state, 'down')
+  t('status-only or redirect-only warnings do not count', relayVerdict([W('status'), W('status'), W('redirect')]).state, 'ok')
+  t('a mix of one down and two status-only → ok', relayVerdict([W('unreachable'), W('status'), W('unreachable')]).state, 'ok')
+  t('a warning that also has a down reason counts (status + auth)', relayVerdict([W('status', 'auth'), W('auth'), W('status', 'auth')]).state, 'down')
+  t('fewer than 3 relay runs → ok', [relayVerdict([W('unreachable'), W('unreachable')]).state, relayVerdict([W('unreachable')]).state].join(), 'ok,ok')
+  t('a notice among the last 3 → ok', relayVerdict([W('unreachable'), N, W('unreachable'), W('unreachable')]).state, 'ok')
+  t('runs without an annotation in between are skipped (not counted, not breaking)', relayVerdict([W('refused'), null, W('refused'), null, W('refused')]).state, 'down')
+  t('only the 3 most recent relay runs decide (an older notice does not rescue)', relayVerdict([W('auth'), W('auth'), W('auth'), N]).state, 'down')
+  t('all notices → ok', relayVerdict([N, N, N]).state, 'ok')
+  t('annotation parse: warning with reasons', JSON.stringify(relayAnnotation([{ annotation_level: 'warning', title: RELAY_TITLE, message: 'fallback ok=3 fallback=2 reasons=unreachable:1,status:1' }])), JSON.stringify({ level: 'warning', reasons: ['unreachable', 'status'] }))
+  t('annotation parse: notice, other titles ignored', JSON.stringify([relayAnnotation([{ annotation_level: 'notice', title: RELAY_TITLE, message: 'ok ok=12' }]), relayAnnotation([{ annotation_level: 'notice', title: AIA_TITLE, message: 'x' }])]), JSON.stringify([{ level: 'notice', reasons: [] }, null]))
+  t('the relay is never part of the red verdict', verdict(ok, now).length, 0)
   t('verdict file is not written by --self', writeVerdict('duyurular_health', [], { env: {} }).written, false)
   console.log(bad ? `\nSELF-TEST FAILED (${bad})\n` : '\nself-test clean\n')
   process.exit(bad ? 1 : 0)
@@ -302,6 +346,40 @@ async function fetchAiaNotes(runId) {
 }
 const latestRun = runs.seq?.find(r => r.conclusion === 'success' || r.conclusion === 'failure')
 const aia = latestRun ? await fetchAiaNotes(latestRun.id).catch(e => ({ error: e.message })) : null
+
+// --relay-out <file>: `off` | `ok` | `down reasons=<codes>` for daily-health's "Duyurular relay down" issue. Reads the relay
+// annotation of the most recent completed fetch runs (the `fetch` job only: 2 calls per run, at most RELAY_LOOKBACK_RUNS runs
+// = 16 calls), newest first, and stops at the first run without one (off) or after RELAY_DOWN_RUNS that carry one.
+// Warning only: an unreadable API writes nothing and prints one info line.
+async function relayState() {
+  const gh = path => fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`,
+    { headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } })
+  const done = (runs.seq || []).filter(r => r.conclusion === 'success' || r.conclusion === 'failure').slice(0, RELAY_LOOKBACK_RUNS)
+  const seq = []
+  for (const run of done) {
+    const jr = await gh(`/actions/runs/${run.id}/jobs`)
+    if (!jr.ok) return { error: `jobs HTTP ${jr.status}` }
+    let note = null
+    for (const job of ((await jr.json()).jobs || []).filter(j => j.name === 'fetch')) {
+      const ar = await gh(`/check-runs/${job.id}/annotations?per_page=100`)
+      if (!ar.ok) return { error: `annotations HTTP ${ar.status}` }
+      note = relayAnnotation(await ar.json()) || note
+    }
+    seq.push(note)
+    if (!seq[0] || seq.filter(Boolean).length >= RELAY_DOWN_RUNS) break
+  }
+  return { verdict: relayVerdict(seq), runs: seq.length }
+}
+const relayOut = process.argv.indexOf('--relay-out')
+if (relayOut !== -1) {
+  const rs = !runs.seq ? { error: 'fetch runs not readable' } : await relayState().catch(() => ({ error: 'request failed' }))
+  if (rs.error) console.log(`  ℹ relay state unreadable (${rs.error}); info only, nothing written`)
+  else {
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(process.argv[relayOut + 1], relayLine(rs.verdict) + '\n')
+    console.log(`  relay route (latest fetch runs): ${relayLine(rs.verdict)} (${rs.runs} run(s) read)`)
+  }
+}
 
 const lastOk = srcs.map(s => s.last_ok_at).filter(Boolean).sort().at(-1) ?? null
 const failing = srcs.filter(s => s.consecutive_failures >= FAILING_RUNS).map(s => `${s.key}(${s.consecutive_failures})`)
