@@ -19,6 +19,7 @@ import {
 import DuyuruDetailScreen from './DuyuruDetailScreen'
 import HeroCreditSheet from '../components/home/HeroCreditSheet'
 import ShareSheet from '../components/duyurular/ShareSheet'
+import { DUYURU_SHARE } from '../constants/redesign'
 
 // ─── Duyurular: official announcements list ─────────────────────────────────
 // Rows come from public.announcements; RLS returns only published, unexpired rows, so this
@@ -83,7 +84,7 @@ function DuyuruCard({ item, lang, onPress, onShare }) {
       meta={[{ icon: 'calendar-outline', text: formatDuyDate(item.published_at, lang) }, deadlineMeta(item, lang)]}
       badge={item.kind === 'result' ? t('duyResultBadge', lang) : null}
       onPress={onPress}
-      trailingAction={{ icon: 'share-outline', onPress: () => onShare(item), accessibilityLabel: t('duyShareA11y', lang) }}
+      trailingAction={DUYURU_SHARE ? { icon: 'share-outline', onPress: () => onShare(item), accessibilityLabel: t('duyShareA11y', lang) } : undefined}
       lang={lang}
     />
   )
@@ -252,7 +253,7 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
           />
         )}
       </SafeAreaView>
-      <ShareSheet item={shareItem} lang={lang} onClose={() => setShareItem(null)} />
+      {DUYURU_SHARE && <ShareSheet item={shareItem} lang={lang} onClose={() => setShareItem(null)} />}
       <HeroCreditSheet visible={creditOpen} credit={DUY_PHOTO_CREDIT} lang={lang} onClose={() => setCreditOpen(false)} />
     </ModuleScreen>
   )

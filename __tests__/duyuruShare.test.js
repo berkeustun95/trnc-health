@@ -14,12 +14,12 @@ describe('duyuruLink', () => {
 })
 
 describe('SHARE_APPS', () => {
-  const loadApps = (channel, dev) => {
+  const loadApps = (variant, dev) => {
     let mod
     const prev = global.__DEV__
     global.__DEV__ = dev
     jest.isolateModules(() => {
-      jest.doMock('expo-updates', () => ({ channel }))
+      jest.doMock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { extra: variant ? { appVariant: variant } : {} } } }))
       mod = require('../constants/duyuruShare')
     })
     global.__DEV__ = prev

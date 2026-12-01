@@ -1,6 +1,7 @@
 // Duyurular share: the links, the message text and the per-app URL schemes (pure, jest-tested).
 // The shared page is getadaapp.com/duyuru/<id> (ada-web); ada://duyuru/<id> opens it inside the app.
 import { t } from './i18n.js'
+import { IS_PREVIEW_BUILD } from './redesign.js'
 
 export const DUY_SHARE_BASE = 'https://getadaapp.com/duyuru/'
 export const duyuruLink = id => `${DUY_SHARE_BASE}${id}`
@@ -9,8 +10,7 @@ export const duyuruLink = id => `${DUY_SHARE_BASE}${id}`
 export const MESSENGER_IN_PRODUCTION = false
 
 export function isPreviewOrDev() {
-  if (__DEV__) return true
-  try { return require('expo-updates').channel === 'preview' } catch { return false }
+  return (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD
 }
 
 // Brand names are never translated; SMS has a label key.

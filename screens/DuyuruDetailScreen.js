@@ -7,6 +7,7 @@ import { DetailScaffold, InfoRow, InfoBanner, Button, IconButton, InlineAlert } 
 import { DUY_CATEGORY, DUY_REGION_TO_DISTRICT, KHK_INSTITUTION, daysLeft, formatDuyDate } from '../constants/duyurular'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import ShareSheet from '../components/duyurular/ShareSheet'
+import { DUYURU_SHARE } from '../constants/redesign'
 
 // ─── One announcement ───────────────────────────────────────────────────────
 // Title, institution, category, dates, a short excerpt and the official link. The body is
@@ -67,7 +68,7 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
       title={item.title}
       subtitle={item.institution}
       onBack={onBack}
-      headerRight={<IconButton icon="share-outline" variant="frosted" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} />}
+      headerRight={DUYURU_SHARE ? <IconButton icon="share-outline" variant="frosted" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} /> : undefined}
       lang={lang}
     >
       {lang !== 'Turkish' && (
@@ -89,7 +90,7 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
       <View style={s.ctaBlock}>
         <Button title={t('duyGoToSource', lang)} icon="open-outline" onPress={openSource} />
         {openFailed === 'main' && <InlineAlert message={t('duyOpenFailed', lang)} />}
-        <Button title={t('duyShare', lang)} icon="share-outline" variant="secondary" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} />
+        {DUYURU_SHARE && <Button title={t('duyShare', lang)} icon="share-outline" variant="secondary" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} />}
       </View>
 
       {earlier.length > 0 && (
@@ -117,7 +118,7 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
 
       <InfoBanner icon="shield-checkmark-outline" category="city" message={t('duyDisclaimer', lang)} style={s.disclaimer} />
     </DetailScaffold>
-    <ShareSheet item={sharing ? item : null} lang={lang} onClose={() => setSharing(false)} />
+    {DUYURU_SHARE && <ShareSheet item={sharing ? item : null} lang={lang} onClose={() => setSharing(false)} />}
     </>
   )
 }
