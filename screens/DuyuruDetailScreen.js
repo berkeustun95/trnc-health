@@ -3,9 +3,10 @@ import { View, Text, StyleSheet, Linking, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { t, tCount } from '../constants/i18n'
 import { colors, category as CAT, type, radii, press } from '../constants/theme'
-import { DetailScaffold, InfoRow, InfoBanner, Button, InlineAlert } from '../components/ui'
+import { DetailScaffold, InfoRow, InfoBanner, Button, IconButton, InlineAlert } from '../components/ui'
 import { DUY_CATEGORY, DUY_REGION_TO_DISTRICT, KHK_INSTITUTION, daysLeft, formatDuyDate } from '../constants/duyurular'
 import { REGION_LABEL_KEY } from '../constants/regions'
+import ShareSheet from '../components/duyurular/ShareSheet'
 
 // ─── One announcement ───────────────────────────────────────────────────────
 // Title, institution, category, dates, a short excerpt and the official link. The body is
@@ -42,6 +43,7 @@ function DeadlineCard({ item, lang, inText }) {
 
 export default function DuyuruDetailScreen({ item, lang, onBack }) {
   const [openFailed, setOpenFailed] = useState(null)
+  const [sharing, setSharing] = useState(false)
   const cat = DUY_CATEGORY[item.category]
   const region = item.region && item.region !== 'all'
     ? t(REGION_LABEL_KEY[DUY_REGION_TO_DISTRICT[item.region]], lang)
@@ -58,12 +60,14 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
   const earlier = item.earlier || []
 
   return (
+    <>
     <DetailScaffold
       icon={cat?.icon || 'megaphone-outline'}
       tag={{ label: t(cat?.labelKey || 'menuDuyurular', lang), icon: cat?.icon, category: 'city' }}
       title={item.title}
       subtitle={item.institution}
       onBack={onBack}
+      headerRight={<IconButton icon="share-outline" variant="frosted" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} />}
       lang={lang}
     >
       {lang !== 'Turkish' && (
@@ -85,6 +89,7 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
       <View style={s.ctaBlock}>
         <Button title={t('duyGoToSource', lang)} icon="open-outline" onPress={openSource} />
         {openFailed === 'main' && <InlineAlert message={t('duyOpenFailed', lang)} />}
+        <Button title={t('duyShare', lang)} icon="share-outline" variant="secondary" onPress={() => setSharing(true)} accessibilityLabel={t('duyShareA11y', lang)} />
       </View>
 
       {earlier.length > 0 && (
@@ -112,6 +117,8 @@ export default function DuyuruDetailScreen({ item, lang, onBack }) {
 
       <InfoBanner icon="shield-checkmark-outline" category="city" message={t('duyDisclaimer', lang)} style={s.disclaimer} />
     </DetailScaffold>
+    <ShareSheet item={sharing ? item : null} lang={lang} onClose={() => setSharing(false)} />
+    </>
   )
 }
 
