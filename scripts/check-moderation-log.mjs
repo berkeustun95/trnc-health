@@ -39,12 +39,15 @@
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { safeErr } from './lib/safe-error.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-for (const line of readFileSync(resolve(ROOT, '.env'), 'utf8').split('\n')) {
-  const m = line.match(/^([A-Z0-9_]+)=(.*)$/)
-  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim()
-}
+try {
+  for (const line of readFileSync(resolve(ROOT, '.env'), 'utf8').split('\n')) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/)
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim()
+  }
+} catch { /* fall through to process.env */ }
 const URL_ = process.env.EXPO_PUBLIC_SUPABASE_URL
 const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
 const TEST_EMAIL = process.env.QA_TEST_EMAIL
@@ -70,7 +73,7 @@ const rest = (path, opts = {}, token = null) => fetch(`${URL_}/rest/v1/${path}`,
 
 const hitCount = async term => {
   const r = await rest(`blocked_terms?term=eq.${encodeURIComponent(term)}&select=term,hit_count,last_hit_at`)
-  if (!r.ok) return { error: `${r.status} ${(await r.text()).slice(0, 120)}` }
+  if (!r.ok) return { error: `HTTP ${r.status}` } // status only: never the reply text
   const rows = await r.json()
   return rows.length ? rows[0] : { error: 'term not found' }
 }
@@ -181,4 +184,4 @@ const run = async () => {
   console.log('  PASS — rejections are recorded, and the record is readable only by admins.\n')
 }
 
-run().catch(e => { console.error(`  probe error: ${e.message}`); process.exit(1) })
+run().catch(e => { console.error(`  probe error: ${safeErr(e)}`); process.exit(1) })

@@ -47,6 +47,8 @@ WITH report AS (
     ('20261205_data_jobs','data_job_runs'),
     -- Data jobs watchdog (20261211): what it saw last time. Registered ahead of the apply; red until it runs.
     ('20261211_data_jobs_watchdog','data_jobs_alert_state'),
+    -- daily-health code -> label words for the Data jobs push (20261250): registered ahead of the apply; red until it runs.
+    ('20261250_daily_health_checks','data_job_check_labels'),
     -- admin-push send-once ledger (20261217): registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends'),
     -- Araçlar car listings (20261165): registered ahead of the apply; red until it runs.
@@ -164,6 +166,8 @@ WITH report AS (
     ('20261202_onboarding_events','onboarding_events'),
     -- House banner daily counters (20261227): registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','ad_house_daily'),
+    -- Duyuru share daily counters (20261252): registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','announcement_share_daily'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -301,6 +305,14 @@ WITH report AS (
     ('20261141_duty_push_runs','duty_push_runs','error_kinds'),
     -- 20261142: registered ahead of the apply; red until it runs.
     ('20261142_duty_push_runs_partial_retries','duty_push_runs','push_retries'),
+    -- 20261251: receipt columns; registered ahead of the apply; red until it runs.
+    ('20261251_duty_push_receipts','duty_push_runs','ticket_ids'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipts_checked_at'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_tickets'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_ok'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_errors'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_missing'),
+    ('20261251_duty_push_receipts','duty_push_runs','receipt_kinds'),
     -- 20261175: weekend digest switch + run log; registered ahead of the apply; red until it runs.
     ('20261175_weekend_digest','profiles','weekend_digest'),
     ('20261175_weekend_digest','weekend_digest_runs','id'),
@@ -350,6 +362,10 @@ WITH report AS (
     ('20261211_data_jobs_watchdog','data_jobs_alert_state','last_paused'),
     ('20261211_data_jobs_watchdog','data_jobs_alert_state','alerted_at'),
     ('20261211_data_jobs_watchdog','data_jobs_alert_state','reminded_at'),
+    ('20261250_daily_health_checks','data_job_runs','checks'),
+    ('20261250_daily_health_checks','data_jobs_alert_state','last_checks'),
+    ('20261250_daily_health_checks','data_job_check_labels','code'),
+    ('20261250_daily_health_checks','data_job_check_labels','label'),
     -- 20261217: the admin-push ledger's 13 columns; registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends','request_id'),
     ('20261217_admin_push_sends','admin_push_sends','kind'),
@@ -654,6 +670,11 @@ WITH report AS (
     ('20261227_ad_house_daily','ad_house_daily','module'),
     ('20261227_ad_house_daily','ad_house_daily','view_count'),
     ('20261227_ad_house_daily','ad_house_daily','tap_count'),
+    -- 20261252. Exactly these four and no person column: the H token owns "no fifth column".
+    ('20261252_announcement_share_daily','announcement_share_daily','day'),
+    ('20261252_announcement_share_daily','announcement_share_daily','announcement_id'),
+    ('20261252_announcement_share_daily','announcement_share_daily','event'),
+    ('20261252_announcement_share_daily','announcement_share_daily','n'),
     -- 20261228: every column the app (and the sync function) reads or writes.
     ('20261228_live_scores_ktff','ktff_leagues','league_id'),
     ('20261228_live_scores_ktff','ktff_leagues','name_tr'),
@@ -796,6 +817,8 @@ WITH report AS (
   FROM (VALUES
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
+    -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','bump_announcement_stat'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1049,6 +1072,11 @@ WITH report AS (
     ('20261210_data_jobs_switches','data_job_paused'),
     ('20261211_data_jobs_watchdog','data_jobs_watchdog'),
     ('20261211_data_jobs_watchdog','data_jobs_watchdog_age'),
+    ('20261250_daily_health_checks','data_job_check_spec'),
+    ('20261250_daily_health_checks','data_job_checks_valid'),
+    ('20261250_daily_health_checks','data_job_checks_text'),
+    -- 20261251: the receipts cron's due-gate; service_role/owner only, so there is deliberately NO G row - the H token owns the grants.
+    ('20261251_duty_push_receipts','duty_push_receipts_due'),
     -- 20261241 Döveç health watchdog and the status-stamp trigger function; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_watchdog'),
     ('20261241_dovec_health_watchdog','dovec_leads_stamp_status'),
@@ -1224,6 +1252,10 @@ WITH report AS (
     ('20261141_duty_push_runs','duty_push_runs_error_kinds_check'),
     ('20261141_duty_push_runs','duty_push_runs_finished_check'),
     ('20261142_duty_push_runs_partial_retries','duty_push_runs_retries_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_ticket_ids_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_counts_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_kinds_check'),
+    ('20261251_duty_push_receipts','duty_push_runs_receipt_checked_check'),
     -- 20261143: partner_booking_requests.
     -- 20261163: oli_messages.
     ('20261163_oli_messages','oli_messages_pkey'),
@@ -1251,6 +1283,10 @@ WITH report AS (
     -- 20261211: the watchdog state table; registered ahead of the apply; red until it runs.
     ('20261211_data_jobs_watchdog','data_jobs_alert_state_pkey'),
     ('20261211_data_jobs_watchdog','data_jobs_alert_state_job_key_fkey'),
+    ('20261250_daily_health_checks','data_job_runs_checks_check'),
+    ('20261250_daily_health_checks','data_job_check_labels_pkey'),
+    ('20261250_daily_health_checks','data_job_check_labels_code_check'),
+    ('20261250_daily_health_checks','data_job_check_labels_label_check'),
     -- 20261241: the health watchdog state table; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_pkey'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_condition_check'),
@@ -1691,6 +1727,10 @@ WITH report AS (
     ('20261227_ad_house_daily','ad_house_daily_position_check'),
     ('20261227_ad_house_daily','ad_house_daily_module_fkey'),
     ('20261227_ad_house_daily','ad_house_daily_counts_check'),
+    -- 20261252. The event vocabulary is also asserted by the H token. No foreign key by design (history survives a deletion): the H token asserts that too.
+    ('20261252_announcement_share_daily','announcement_share_daily_pkey'),
+    ('20261252_announcement_share_daily','announcement_share_daily_event_check'),
+    ('20261252_announcement_share_daily','announcement_share_daily_n_check'),
     -- 20261228. The logo CHECKs are what keep a non-bucket URL out of a column the app renders; the endpoint CHECK bounds the sync-state keys.
     ('20261228_live_scores_ktff','ktff_leagues_pkey'),
     ('20261228_live_scores_ktff','ktff_leagues_id_check'),
@@ -1943,6 +1983,8 @@ WITH report AS (
     ('20261231_dovec_read_gate','dovec_projects_visible'),
     -- House banner counters (20261227): EXECUTE also reaches anon (H token); registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
+    -- Duyuru share counter (20261252): EXECUTE also reaches anon (H token); registered ahead of the apply; red until it runs.
+    ('20261252_announcement_share_daily','bump_announcement_stat'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -2754,7 +2796,7 @@ WITH report AS (
     -- 1205-BEGIN
     -- 20261205 data jobs. Red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE). Own facts only:
     -- (a) both tables: RLS on, ZERO policies, no anon/authenticated privilege (table or any column), service_role keeps it;
-    -- (b) record_data_job_run: EXECUTE for service_role, none for PUBLIC / anon / authenticated; data_jobs_overview: EXECUTE held by nobody but the owner;
+    -- (b) data_jobs_overview: EXECUTE held by nobody but the owner (record_data_job_run moved to the 1250 token when 20261250 replaced it with the seven-argument function);
     --     admin_data_jobs: authenticated yes, anon no; (c) the admin gate is the three-part shape and the overview reads cron's result ONLY for cron_sql
     --     (the stale / no_record arm order is the 1210 token's: 20261210 replaced the overview body);
     -- (d) no row is paused (20261210 made seven rows switchable: the 1210 H token owns that set).
@@ -2770,23 +2812,18 @@ WITH report AS (
                                 AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES') OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')))
                AND has_table_privilege('service_role', to_regclass('public.data_jobs'), 'SELECT,INSERT,UPDATE,DELETE')
                AND has_table_privilege('service_role', to_regclass('public.data_job_runs'), 'SELECT,INSERT,UPDATE,DELETE'), false)
-    UNION ALL SELECT '20261205_data_jobs','record_data_job_run: service_role only; data_jobs_overview: owner only; admin_data_jobs: authenticated yes, anon no; all owned by postgres',
-      COALESCE(has_function_privilege('service_role', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz)'), 'EXECUTE')
-           AND NOT has_function_privilege('authenticated', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz)'), 'EXECUTE')
-           AND NOT has_function_privilege('anon', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz)'), 'EXECUTE')
-           AND has_function_privilege('authenticated', to_regprocedure('public.admin_data_jobs()'), 'EXECUTE')
+    UNION ALL SELECT '20261205_data_jobs','data_jobs_overview: owner only; admin_data_jobs: authenticated yes, anon no; both owned by postgres',
+      COALESCE(has_function_privilege('authenticated', to_regprocedure('public.admin_data_jobs()'), 'EXECUTE')
            AND NOT has_function_privilege('anon', to_regprocedure('public.admin_data_jobs()'), 'EXECUTE'), false)
       AND COALESCE((SELECT p.proacl IS NOT NULL AND NOT p.prosecdef FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)')), false)
       AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
                        WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
       AND COALESCE((SELECT bool_and(pg_get_userbyid(p.proowner) = 'postgres') FROM pg_proc p
-                     WHERE p.oid IN (to_regprocedure('public.data_jobs_overview(timestamptz)'), to_regprocedure('public.admin_data_jobs()'),
-                                     to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz)'))), false)
+                     WHERE p.oid IN (to_regprocedure('public.data_jobs_overview(timestamptz)'), to_regprocedure('public.admin_data_jobs()'))), false)
     UNION ALL SELECT '20261205_data_jobs','admin_data_jobs: DEFINER, all three functions pinned to search_path=public, three-part gate (uid null / anonymous session / not admin); overview reads cron.job_run_details only in the cron_sql arm, never return_message or command, and carries the attention key',
       COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND p.proconfig IS NOT NULL FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_data_jobs()')), false)
       AND COALESCE((SELECT bool_and(p.proconfig = ARRAY['search_path=public']) FROM pg_proc p
-                     WHERE p.oid IN (to_regprocedure('public.data_jobs_overview(timestamptz)'), to_regprocedure('public.admin_data_jobs()'),
-                                     to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz)'))), false)
+                     WHERE p.oid IN (to_regprocedure('public.data_jobs_overview(timestamptz)'), to_regprocedure('public.admin_data_jobs()'))), false)
       AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_data_jobs()')) LIKE '%IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN%'
                AND pg_get_functiondef(to_regprocedure('public.admin_data_jobs()')) LIKE '%RAISE EXCEPTION ''ADMIN_ONLY'';%', false)
       AND COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) LIKE '%JOIN cron.job_run_details d ON d.jobid = j.jobid%'
@@ -3059,6 +3096,115 @@ WITH report AS (
                            AND substr(d, position('MESSAGE = ''order_not_supported''' IN d), position('MESSAGE = ''eatery_closed''' IN d) - position('MESSAGE = ''order_not_supported''' IN d)) !~ '(is_previewer\(\)|is_order_tester\(|v_test)'
                       FROM (SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) AS d) x), false))
     -- 1249-END
+    -- 1250-BEGIN
+    -- 20261250 daily-health checks: the Data jobs push names WHAT failed. Registered ahead of the apply; red until it runs, never an error
+    -- (to_regclass / to_regprocedure / COALESCE; the labels table is read through query_to_xml so a missing table reads false, not an error).
+    -- It OWNS record_data_job_run (the 1205 token's clauses on the old six-argument signature were retired in the same commit: one fact, one owner).
+    -- data_jobs_watchdog is an EXISTING notification writer, replaced not added, so the 1066_notification_type writer count is NOT changed.
+    UNION ALL SELECT '20261250_daily_health_checks','data_job_check_labels: RLS on, 0 policies, no privilege for anon / authenticated / service_role (table or column), owned by postgres; data_job_runs.checks only on a failed run, validated',
+      COALESCE((SELECT c.relrowsecurity AND pg_get_userbyid(c.relowner) = 'postgres' FROM pg_class c WHERE c.oid = to_regclass('public.data_job_check_labels')), false)
+      AND to_regclass('public.data_job_check_labels') IS NOT NULL
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_job_check_labels') = 0
+      AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.data_job_check_labels'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('authenticated', to_regclass('public.data_job_check_labels'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('service_role', to_regclass('public.data_job_check_labels'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_job_check_labels') AND a.attnum > 0 AND NOT a.attisdropped
+                                AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES') OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')
+                                     OR has_column_privilege('service_role', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES'))), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%outcome = ''failed''%' AND pg_get_constraintdef(oid) LIKE '%data_job_checks_valid(checks)%'
+                      FROM pg_constraint WHERE conrelid = to_regclass('public.data_job_runs') AND conname = 'data_job_runs_checks_check'), false)
+      AND COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'jsonb' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_job_runs') AND a.attname = 'checks' AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'text' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_jobs_alert_state') AND a.attname = 'last_checks' AND NOT a.attisdropped), false)
+    UNION ALL SELECT '20261250_daily_health_checks','record_data_job_run (seven arguments, exactly one overload): service_role only, INVOKER, search_path public; spec + valid: service_role yes, anon / authenticated no, no PUBLIC; text: owner only; all owned by postgres',
+      COALESCE((SELECT count(*) = 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'record_data_job_run'), false)
+      AND COALESCE(has_function_privilege('service_role', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)'), 'EXECUTE')
+           AND NOT has_function_privilege('authenticated', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)'), 'EXECUTE')
+           AND NOT has_function_privilege('anon', to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)'), 'EXECUTE')
+           AND has_function_privilege('service_role', to_regprocedure('public.data_job_check_spec()'), 'EXECUTE') AND has_function_privilege('service_role', to_regprocedure('public.data_job_checks_valid(jsonb)'), 'EXECUTE')
+           AND NOT has_function_privilege('authenticated', to_regprocedure('public.data_job_check_spec()'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.data_job_check_spec()'), 'EXECUTE')
+           AND NOT has_function_privilege('authenticated', to_regprocedure('public.data_job_checks_valid(jsonb)'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.data_job_checks_valid(jsonb)'), 'EXECUTE')
+           AND NOT has_function_privilege('service_role', to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), 'EXECUTE')
+           AND has_function_privilege('postgres', to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), 'EXECUTE'), false)
+      AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+                       WHERE p.oid IN (to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)'), to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'), to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)')) AND a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR a.grantee <> p.proowner AND pg_get_userbyid(a.grantee) <> 'service_role'))
+      AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+                       WHERE p.oid = to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+      AND COALESCE((SELECT bool_and(pg_get_userbyid(p.proowner) = 'postgres' AND NOT p.prosecdef AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL) FROM pg_proc p
+                     WHERE p.oid IN (to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)'), to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'), to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'))), false)
+    UNION ALL SELECT '20261250_daily_health_checks','labels = spec codes, both directions (derived: no code without a label, no label without a code), spec has the closed shape (checks list ending in setup, every code with kinds / n / at / old)',
+      COALESCE((SELECT (xpath('/row/a/text()', q.x))[1]::text = '0' AND (xpath('/row/b/text()', q.x))[1]::text = '0'
+                       AND (xpath('/row/c/text()', q.x))[1]::text::int > 0 AND (xpath('/row/d/text()', q.x))[1]::text = 'true'
+                  FROM (SELECT query_to_xml('SELECT (SELECT count(*) FROM public.data_job_check_labels l WHERE NOT jsonb_exists(public.data_job_check_spec()->''codes'', l.code)) AS a,'
+                          || ' (SELECT count(*) FROM jsonb_object_keys(public.data_job_check_spec()->''codes'') k WHERE NOT EXISTS (SELECT 1 FROM public.data_job_check_labels l WHERE l.code = k)) AS b,'
+                          || ' (SELECT count(*) FROM public.data_job_check_labels) AS c,'
+                          || ' (SELECT (jsonb_typeof(s) = ''object'' AND (s->''checks''->>(jsonb_array_length(s->''checks'') - 1)) = ''setup'''
+                          || ' AND (SELECT bool_and(jsonb_typeof(v) = ''object'' AND v ? ''kinds'' AND v ? ''n'' AND v ? ''at'' AND v ? ''old'') FROM jsonb_each(s->''codes'') e(k, v)))::text'
+                          || ' FROM (SELECT public.data_job_check_spec() AS s) z) AS d', false, true, '') AS x
+                         WHERE to_regclass('public.data_job_check_labels') IS NOT NULL AND to_regprocedure('public.data_job_check_spec()') IS NOT NULL) q), false)
+    UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, admins only, no new notification writer',
+      COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%(v_key || '': changed'')%'
+           AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)%'
+           AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%last_checks = excluded.last_checks%'
+           AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%FOR r IN SELECT id, push_token FROM profiles WHERE role = ''admin'' LOOP%'
+           AND (SELECT count(*) FROM regexp_matches(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')), 'INSERT INTO notifications', 'g')) = 1
+           AND (SELECT p.prosecdef AND p.proacl IS NOT NULL AND p.proconfig = ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')), false)
+      AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+                       WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+    -- 1250-END
+    -- 1252-BEGIN
+    -- 20261252 announcement_share_daily + bump_announcement_stat: red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    -- Table: RLS on; exactly ONE policy (admin-only SELECT); SELECT held by authenticated only; no write / TRUNCATE / REFERENCES / TRIGGER for anon or authenticated
+    -- (table or column level); nothing for PUBLIC; the four anonymous columns and no fifth (the set IS the fact); no foreign key (history survives an announcement's deletion).
+    UNION ALL SELECT '20261252_announcement_share_daily','announcement_share_daily: RLS on; exactly announcement_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly the four anonymous columns; no FK; event CHECK holds the 15 events',
+      COALESCE((SELECT c.relrowsecurity
+                       AND has_table_privilege('authenticated', c.oid, 'SELECT')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                  FROM pg_class c WHERE c.oid = to_regclass('public.announcement_share_daily')), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'announcement_share_daily')
+                   = 'announcement_share_daily_select_admin:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT strpos(qual, 'is_admin') > 0 AND with_check IS NULL
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'announcement_share_daily' AND policyname = 'announcement_share_daily_select_admin'), false)
+      AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                     WHERE a.attrelid = to_regclass('public.announcement_share_daily') AND a.attnum > 0 AND NOT a.attisdropped)
+                   = 'announcement_id,day,event,n', false)
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.announcement_share_daily') AND c.contype = 'f')
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%''share_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_view''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_ios''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_android''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_open_app''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''app_link_open''%'
+                      FROM pg_constraint c WHERE c.conrelid = to_regclass('public.announcement_share_daily') AND c.conname = 'announcement_share_daily_event_check'), false)
+    -- Function: one overload; SECURITY DEFINER with a pinned search_path; EXECUTE for anon and authenticated, none for PUBLIC (a default ACL is not a revoke).
+    -- Body: the existence check reads announcements (any state, DEFINER); the day is the Asia/Famagusta day; auth.uid() is never read (nothing may attach to a person).
+    UNION ALL SELECT '20261252_announcement_share_daily','bump_announcement_stat(bigint,text): one overload, DEFINER, search_path pinned; EXECUTE anon + authenticated, no PUBLIC; no-op for unknown announcement; Famagusta day; no auth.uid()',
+      COALESCE((SELECT p.prosecdef AND p.prorettype = 'void'::regtype
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND p.proacl IS NOT NULL
+                       AND has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.bump_announcement_stat(bigint,text)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'bump_announcement_stat') = 1
+      AND COALESCE((SELECT strpos(d, 'FROM public.announcements a WHERE a.id = p_id') > 0
+                       AND strpos(d, 'Asia/Famagusta') > 0
+                       AND strpos(d, 'auth.uid()') = 0
+                       AND strpos(d, 'p_event NOT IN (') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.bump_announcement_stat(bigint,text)')) d) f), false)
+    -- 1252-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',
@@ -7181,15 +7327,46 @@ WITH report AS (
 
   UNION ALL
   -- 20261142: duty_push_runs gains push_retries and the outcome 'partial'. Registered ahead of the apply; RED UNTIL IT RUNS.
-  --     Its own facts only (one count, one owner): 13 columns in all, the outcome CHECK carries partial, the push_retries
+  --     Its own facts only (one count, one owner): its 13 NAMED columns (20261251 added seven, so the table total of 13 is retired here and the 20-column total lives in the 20261251 token), the outcome CHECK carries partial, the push_retries
   --     CHECK exists, and access is unchanged (no anon/authenticated privilege on the table or ANY column, so the new one too).
-  SELECT '20261142_duty_push_runs_partial_retries','duty_push_runs: 13 columns, outcome CHECK carries partial, push_retries >= 0 CHECK, no client privilege on any column',
-    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped) = 13, false)
+  SELECT '20261142_duty_push_runs_partial_retries','duty_push_runs: its 13 named columns exist, outcome CHECK carries partial, push_retries >= 0 CHECK, no client privilege on any column',
+    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
+                AND a.attname IN ('id','started_at','finished_at','duty_date','outcome','pharmacies','notified','notif_batches_failed','push_attempted','push_ok','push_errors','error_kinds','push_retries')) = 13, false)
     AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%partial%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_outcome_check'), false)
     AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%push_retries%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_retries_check'), false)
     AND COALESCE(NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
                               AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')
                                 OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES'))), false)
+  UNION ALL
+  -- 20261251: duty push receipts. Registered ahead of the apply; RED UNTIL IT RUNS. Owns the table TOTAL (20 columns: 13 + 7 receipt columns) and the gate.
+  --     Posture is unchanged (the 20261141 / 20261142 tokens keep RLS, zero policies and no client column privilege). Here: the 7 columns, the CHECKs,
+  --     the comments that say what a receipt is NOT ("accepted by FCM/APNs, not shown on the phone"; ticket_ids is a secret 24 h lookup key),
+  --     and the gate: STABLE SQL INVOKER, search_path empty, owner postgres, 15-minute wait, no EXECUTE for anon / authenticated.
+  SELECT '20261251_duty_push_receipts','duty_push_runs: 20 columns, 4 receipt CHECKs, comments (not shown on the phone / secret key), duty_push_receipts_due STABLE SQL INVOKER search_path empty owner postgres, 15 min wait, not client-callable',
+    COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped) = 20, false)
+    AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attnum > 0 AND NOT a.attisdropped
+                    AND a.attname IN ('ticket_ids','receipts_checked_at','receipt_tickets','receipt_ok','receipt_errors','receipt_missing','receipt_kinds')) = 7, false)
+    AND COALESCE((SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs')
+                    AND conname IN ('duty_push_runs_ticket_ids_check','duty_push_runs_receipt_counts_check','duty_push_runs_receipt_kinds_check','duty_push_runs_receipt_checked_check')) = 4, false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%10000%' AND pg_get_constraintdef(oid) LIKE '%finished_at IS NOT NULL%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_ticket_ids_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%receipt_ok + receipt_errors%' AND pg_get_constraintdef(oid) LIKE '%receipt_missing) = receipt_tickets%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_push_runs') AND conname = 'duty_push_runs_receipt_checked_check'), false)
+    AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attname IN ('receipt_ok','receipt_errors')
+                    AND col_description(a.attrelid, a.attnum) LIKE '%not shown on the phone%') = 2, false)
+    AND COALESCE((SELECT col_description(a.attrelid, a.attnum) LIKE '%24 h lookup key%' AND col_description(a.attrelid, a.attnum) LIKE '%secret%' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_push_runs') AND a.attname = 'ticket_ids'), false)
+    AND COALESCE((SELECT p.provolatile = 's' AND NOT p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner) = 'postgres'
+                         AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
+                         AND p.prosrc LIKE '%ticket_ids IS NOT NULL%' AND p.prosrc LIKE '%receipts_checked_at IS NULL%' AND p.prosrc LIKE '%interval ''15 minutes''%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.duty_push_receipts_due(timestamptz)')), false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE')
+             AND NOT has_function_privilege('authenticated', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE')
+             AND has_function_privilege('postgres', to_regprocedure('public.duty_push_receipts_due(timestamptz)'), 'EXECUTE'), false)
+  UNION ALL
+  -- 20261251: data_jobs row for the receipts job and the two label fixes (PR #649). Registered ahead of the apply; RED UNTIL IT RUNS.
+  SELECT '20261251_duty_push_receipts','data_jobs: duty-push-receipts (cron_http, health, sort 35, not switchable); daily-health note 7 5 * * *; duyurular-paused-recheck note 9 6 * * 1',
+    COALESCE((SELECT count(*) FROM public.data_jobs WHERE key = 'duty-push-receipts' AND runner = 'cron_http' AND kind = 'health'
+                AND cron_jobnames = ARRAY['duty-push-receipts'] AND schedule_note IS NULL AND expected_every IS NULL AND NOT switchable AND sort = 35) = 1, false)
+    AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'daily-health') = '7 5 * * *', false)
+    AND COALESCE((SELECT schedule_note FROM public.data_jobs WHERE key = 'duyurular-paused-recheck') = '9 6 * * 1', false)
   UNION ALL
   -- 20261143: partner_booking_requests, the North Houses booking-request log. Registered ahead of the apply; RED UNTIL IT RUNS.
   --     Reached via to_regclass so a not-yet-applied table yields MISSING rows, not an aborted report. Four tokens, one question each.
@@ -7978,6 +8155,21 @@ SELECT '20261238_weekend_digest_shift_3min', 'weekend-digest: exactly one job, a
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
             ELSE 'weekend-digest IS NOT THE ACTIVE JOB AT 3,33 * * * 5,6 WITH THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261238)' END
+UNION ALL
+-- ─── 20261251: duty-push-receipts at 13,43 * * * *: 24 h null-out of ticket ids, then the gate; Vault lookup, 60 s timeout, no inline key ───
+-- Owns this job's schedule and command (no earlier Q2 token names it). Red until the file is applied.
+SELECT '20261251_duty_push_receipts', 'duty-push-receipts: exactly one job, active, schedule 13,43 * * * *, 24 h null-out + gate + Vault lookup + timeout_milliseconds := 60000, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'duty-push-receipts') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'duty-push-receipts' AND active
+                    AND schedule = '13,43 * * * *'
+                    AND command LIKE '%SET ticket_ids = NULL%' AND command LIKE '%interval ''24 hours''%'
+                    AND command LIKE '%WHERE public.duty_push_receipts_due()%'
+                    AND command LIKE '%/functions/v1/duty-push-receipts%'
+                    AND command LIKE '%timeout_milliseconds := 60000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'duty-push-receipts IS NOT THE ACTIVE JOB AT 13,43 * * * * WITH THE NULL-OUT, THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261251)' END
 ORDER BY status ASC, migration;
 
 

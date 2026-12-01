@@ -770,3 +770,9 @@ export const CRUNCHY_EXPRESS_LIVE = true
 // no screen, no waitlist, no notify path (the HOTELS_LIVE reasoning); it is one Home card that opens an external site.
 // Dev bundles and ADA Preview show it through VELES in constants/redesign.js.
 export const VELES_LIVE = true   // true from the go-live PR; production waits on its release hold (Berke's second go)
+
+// Duyurular sharing (the detail header icon, its "Paylaş" button and the list-card share icon). false = production shows no
+// share entry point; production go only after Berke's device check of sharing. NOT a MODULE_FLAGS key (the DORMS_LIVE
+// reasoning: a feature inside a live module, no waitlist). Dev bundles and ADA Preview show it through DUYURU_SHARE in
+// constants/redesign.js; the ada://duyuru/<id> deep link is not gated (it only opens an announcement).
+export const DUYURU_SHARE_LIVE = false

@@ -4,6 +4,7 @@
     "admin-push":            { "verify_jwt": true },
     "apple-token":            { "verify_jwt": false },
     "dovec-lead":             { "verify_jwt": true },
+    "duty-push-receipts":     { "verify_jwt": true },
     "google-places":          { "verify_jwt": true },
     "live-scores-basketball": { "verify_jwt": true },
     "live-scores-f1":         { "verify_jwt": true },

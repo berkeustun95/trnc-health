@@ -123,6 +123,7 @@ export function visibleCategories(items) {
 //  - two cards of the same stage never join (two YAPILDI on one day are two post groups), except an
 //    exact repost
 // Exact repost: the same folded title. Only the newest copy is shown, from any source, any age.
+// @sync-begin duyuru-group
 export const STAGE_JOIN_DAYS = 21
 const DAY_MS = 86400000
 
@@ -205,6 +206,7 @@ export function groupDuyurular(rows) {
   }
   return out.sort(byNewest)
 }
+// @sync-end duyuru-group
 
 // Home banner count: closing-soon CARDS as the list shows them, not raw rows (a repost counts once).
 export function closingSoonCount(rows) {

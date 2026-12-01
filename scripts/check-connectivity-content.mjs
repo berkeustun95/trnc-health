@@ -38,6 +38,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SafeError, safeErr } from './lib/safe-error.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -62,11 +63,14 @@ if (!URL_ || !KEY) {
 }
 
 async function get(path) {
-  const res = await fetch(`${URL_}/rest/v1/${path}`, {
-    headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, Prefer: 'count=exact' },
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}: ${(await res.text()).slice(0, 200)}`)
-  return res.json()
+  let res
+  try {
+    res = await fetch(`${URL_}/rest/v1/${path}`, {
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, Prefer: 'count=exact' },
+    })
+  } catch (e) { throw new SafeError(safeErr(e)) }
+  if (!res.ok) throw new SafeError(`HTTP ${res.status} on ${path}`) // status only: never the reply text
+  try { return await res.json() } catch { throw new SafeError(`unreadable body: not JSON on HTTP ${res.status} (${path})`) }
 }
 
 // ─── VERIFICATION ROWS MUST NEVER SURVIVE INTO A LIVE MODULE ────────────────
@@ -126,7 +130,7 @@ try {
       if (missing.length) problems.push(`${op.name}: landing link(s) missing or inactive: ${missing.join(', ')} — the landing would render its error state.`)
       for (const l of links) if (!/^https:\/\//.test(l.url ?? '')) problems.push(`${op.name}: link ${l.slug} is not https: ${l.url}`)
     } catch (e) {
-      problems.push(`${op.name}: could not read connectivity_links (${e.message}) — the landing would render its error state.`)
+      problems.push(`${op.name}: could not read connectivity_links (${safeErr(e)}) — the landing would render its error state.`)
     }
 
     if (!op.support_phone) {
@@ -177,7 +181,7 @@ try {
     }
   }
 } catch (e) {
-  problems.push(`could not read the connectivity tables: ${e.message}`)
+  problems.push(`could not read the connectivity tables: ${safeErr(e)}`)
 }
 
 if (notes.length) {

@@ -7,7 +7,7 @@ import { t, tCount } from '../constants/i18n'
 import { colors, category as CAT, type, radii, elevation, press } from '../constants/theme'
 import {
   ScreenHeader, FilterBar, Dropdown, InfoBanner, ListCard, ErrorState, EmptyState, CardSkeleton,
-  ModuleScreen, OnPhotoLabel,
+  ModuleScreen, OnPhotoLabel, InlineAlert,
 } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
@@ -18,6 +18,8 @@ import {
 } from '../constants/duyurular'
 import DuyuruDetailScreen from './DuyuruDetailScreen'
 import HeroCreditSheet from '../components/home/HeroCreditSheet'
+import ShareSheet from '../components/duyurular/ShareSheet'
+import { DUYURU_SHARE } from '../constants/redesign'
 
 // ─── Duyurular: official announcements list ─────────────────────────────────
 // Rows come from public.announcements; RLS returns only published, unexpired rows, so this
@@ -72,7 +74,7 @@ function ClosingSoonCard({ item, lang, onPress }) {
   )
 }
 
-function DuyuruCard({ item, lang, onPress }) {
+function DuyuruCard({ item, lang, onPress, onShare }) {
   const cat = DUY_CATEGORY[item.category]
   return (
     <ListCard
@@ -82,14 +84,16 @@ function DuyuruCard({ item, lang, onPress }) {
       meta={[{ icon: 'calendar-outline', text: formatDuyDate(item.published_at, lang) }, deadlineMeta(item, lang)]}
       badge={item.kind === 'result' ? t('duyResultBadge', lang) : null}
       onPress={onPress}
+      trailingAction={DUYURU_SHARE ? { icon: 'share-outline', onPress: () => onShare(item), accessibilityLabel: t('duyShareA11y', lang) } : undefined}
       lang={lang}
     />
   )
 }
 
-function ListHeader({ lang, closingSoon, onOpen, showIntro }) {
+function ListHeader({ lang, closingSoon, onOpen, showIntro, gone }) {
   return (
     <View style={s.header}>
+      {gone && <InlineAlert message={t('duyGone', lang)} />}
       {showIntro && (
         <InfoBanner icon="megaphone-outline" category="city" title={t('duyIntroTitle', lang)} message={t('duyIntroSub', lang)} />
       )}
@@ -119,7 +123,7 @@ async function fetchAll() {
   }
 }
 
-export default function DuyurularScreen({ lang, onBack, backRef = null }) {
+export default function DuyurularScreen({ lang, onBack, backRef = null, openId = null, onOpenIdConsumed = null }) {
   const [items, setItems]       = useState([])
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState(false)
@@ -129,6 +133,8 @@ export default function DuyurularScreen({ lang, onBack, backRef = null }) {
   const [query, setQuery]       = useState('')
   const [opened, setOpened]     = useState(null)
   const [creditOpen, setCreditOpen] = useState(false)
+  const [shareItem, setShareItem] = useState(null)
+  const [gone, setGone]         = useState(false)
   const listMem = useScrollMemory('duy:list')
   useEffect(() => () => forgetScroll('duy:'), [])
 
@@ -147,6 +153,18 @@ export default function DuyurularScreen({ lang, onBack, backRef = null }) {
     setLoading(false)
   }, [])
   useEffect(() => { load() }, [load])
+
+  // An ada://duyuru/<id> link: open that card (a hidden older stage opens its newest stage), or say it is gone.
+  // Waits for a good load; a failed load keeps the link for the retry.
+  useEffect(() => {
+    if (openId == null || loading || error) return
+    const id = String(openId)
+    const card = items.find(it => String(it.id) === id || (it.earlier || []).some(e => String(e.id) === id))
+    setGone(!card)
+    if (card) setOpened(card)
+    onOpenIdConsumed?.()
+  }, [openId, loading, error, items])
+  useEffect(() => () => onOpenIdConsumed?.(), [])
 
   const categories = useMemo(() => visibleCategories(items), [items])
   // A category that drops under the threshold while selected falls back to "Tümü".
@@ -185,23 +203,23 @@ export default function DuyurularScreen({ lang, onBack, backRef = null }) {
           subtitle={!loading && !error ? tCount('duyCount', filtered.length, lang) : undefined} lang={lang}
           actions={[{ icon: 'information-circle-outline', onPress: () => setCreditOpen(true), accessibilityLabel: t('heroCreditTitle', lang) }]} />
         <View style={s.searchRow}>
-          <SearchField value={query} onChange={setQuery} lang={lang} />
+          <SearchField value={query} onChange={v => { setGone(false); setQuery(v) }} lang={lang} />
         </View>
         <FilterBar>
           <Dropdown
             label={t('ddCategory', lang)}
             options={categories.map(c => ({ value: c.key, label: t(c.labelKey, lang), count: c.count }))}
-            value={activeCategory} onChange={setCategory} lang={lang}
+            value={activeCategory} onChange={v => { setGone(false); setCategory(v) }} lang={lang}
           />
           <Dropdown
             label={t('ddDistrict', lang)}
             options={DUY_DISTRICTS.map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
-            value={district} onChange={setDistrict} lang={lang}
+            value={district} onChange={v => { setGone(false); setDistrict(v) }} lang={lang}
           />
           <Dropdown
             label={t('duySort', lang)}
             options={[{ value: 'new', label: t('duySortNew', lang) }, { value: 'deadline', label: t('duySortDeadline', lang) }]}
-            value={sort} onChange={v => setSort(v || 'new')} allowAll={false} lang={lang}
+            value={sort} onChange={v => { setGone(false); setSort(v || 'new') }} allowAll={false} lang={lang}
           />
         </FilterBar>
         {loading ? (
@@ -221,20 +239,21 @@ export default function DuyurularScreen({ lang, onBack, backRef = null }) {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            ListHeaderComponent={<ListHeader lang={lang} closingSoon={closingSoon} onOpen={setOpened} showIntro={!filtersOn} />}
+            ListHeaderComponent={<ListHeader lang={lang} closingSoon={closingSoon} onOpen={setOpened} showIntro={!filtersOn} gone={gone} />}
             ListEmptyComponent={filtersOn ? (
               <EmptyState icon="megaphone-outline" category="city"
                 title={t('duyEmptyTitle', lang)} message={t('duyEmptySub', lang)}
-                action={{ label: t('duyClearFilters', lang), onPress: () => { setCategory(null); setDistrict(null); setQuery('') } }} />
+                action={{ label: t('duyClearFilters', lang), onPress: () => { setGone(false); setCategory(null); setDistrict(null); setQuery('') } }} />
             ) : (
               // Unfiltered and empty is never legitimate (160 live rows at go-live; daily-health
               // floor 50), so it renders as an ERROR with a retry, not as "nothing yet" (CLAUDE.md).
               <ErrorState message={t('duyLoadFailedEmpty', lang)} onRetry={load} lang={lang} />
             )}
-            renderItem={({ item }) => <DuyuruCard item={item} lang={lang} onPress={() => setOpened(item)} />}
+            renderItem={({ item }) => <DuyuruCard item={item} lang={lang} onPress={() => setOpened(item)} onShare={setShareItem} />}
           />
         )}
       </SafeAreaView>
+      {DUYURU_SHARE && <ShareSheet item={shareItem} lang={lang} onClose={() => setShareItem(null)} />}
       <HeroCreditSheet visible={creditOpen} credit={DUY_PHOTO_CREDIT} lang={lang} onClose={() => setCreditOpen(false)} />
     </ModuleScreen>
   )
