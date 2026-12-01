@@ -19,7 +19,10 @@
 //         from a FIXED vocabulary (reasonNetwork / reasonHttp below; `refused: ref_not_main`), never text from a
 //         response, an error message or the environment; nothing is read or sent on a refusal;
 //       exit 1 only for the script's own local refusal (not in CI) and a failing --selftest.
-//   * no retry: a lost response followed by a retry would insert the run twice.
+//   * no retry on a lost response or a 5xx: a retry could insert the run twice. ONE exception (B2): daily-health's FAILED
+//     run sends p_checks (the failed checks' codes, built from $HEALTH_VERDICT_DIR/verdicts.json by lib/health-checks-payload.mjs);
+//     if the server answers that request with a 4xx (nothing was inserted) it is sent once more WITHOUT p_checks.
+//     A missing / unreadable / invalid list sends no p_checks and prints one fixed warning; red/green is never touched.
 //   * p_started_at is omitted: the RPC defaults it to now(), so started_at ~= finished_at (a heartbeat,
 //     not a duration).
 //
@@ -29,6 +32,9 @@
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { buildChecks, sendWithFallback } from './lib/health-checks-payload.mjs'
 
 export const JOBS = Object.freeze([
   'gisekibris-feed', 'duyurular-fetch', 'novest-images',
@@ -63,25 +69,38 @@ async function main() {
     const base = cleanUrl(process.env.EXPO_PUBLIC_SUPABASE_URL)
     if (!base) give('project url missing or not https://<ref>.supabase.co')
 
-    let res
-    try {
-      res = await fetch(base + RPC_PATH, {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(10_000),
-        headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(rpcBody(d)),
-      })
-    } catch (e) {
-      give(reasonNetwork(e))
+    const wantChecks = d.job === 'daily-health' && d.outcome === 'failed' && !!process.env.HEALTH_VERDICT_DIR
+    let checks = null
+    if (wantChecks) {
+      let text = null
+      try { text = readFileSync(join(process.env.HEALTH_VERDICT_DIR, 'verdicts.json'), 'utf8') } catch { /* no_file */ }
+      let b
+      try { b = buildChecks(text) } catch { b = { checks: null, reason: 'invalid' } }
+      checks = b.checks
+      if (!checks) console.log(`::warning::data_job_runs: checks not sent (${b.reason}); run recorded as failed`)
     }
-    const text = await res.text().catch(() => '')
-    if (!res.ok) {
-      give(reasonHttp(res.status, text))
+
+    const post = async (body) => {
+      let res
+      try {
+        res = await fetch(base + RPC_PATH, {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10_000),
+          headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch (e) {
+        give(reasonNetwork(e))
+      }
+      return { ok: res.ok, status: res.status, text: await res.text().catch(() => '') }
     }
-    const id = text.trim()
+    const { res, retried } = await sendWithFallback(post, rpcBody(d, checks), checks !== null)
+    if (!res.ok) give(reasonHttp(res.status, res.text))
+    const id = res.text.trim()
     if (!/^[0-9]{1,20}$/.test(id)) give(`HTTP ${res.status}, unexpected response`)
-    console.log(`data_job_runs: ${d.job} ${d.outcome} row ${id}`)
+    if (retried) console.log('::warning::data_job_runs: checks rejected by the server; run recorded without them')
+    console.log(`data_job_runs: ${d.job} ${d.outcome} row ${id}${checks && !retried ? ` (${checks.length} check(s))` : ''}`)
   } catch (e) {
     give('error unexpected')
   }
@@ -179,8 +198,9 @@ export function decide({ env, args }) {
   return { action: 'record', job, outcome: m.outcome, errorClass: m.errorClass, runRef: env.GITHUB_RUN_ID }
 }
 
-export const rpcBody = (d) => ({
+export const rpcBody = (d, checks = null) => ({
   p_job: d.job, p_outcome: d.outcome, p_error_class: d.errorClass, p_run_ref: d.runRef, p_source: 'github',
+  ...(checks ? { p_checks: checks } : {}),
 })
 
 // The project url exactly as the workflows hold it (EXPO_PUBLIC_SUPABASE_URL); one trailing slash is tolerated.

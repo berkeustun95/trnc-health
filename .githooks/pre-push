@@ -73,6 +73,14 @@ hb_out=$(node scripts/check-data-job-heartbeats.mjs 2>&1) || {
   exit 1
 }
 
+# daily-health records which checks failed (p_checks): bad payload -> run still recorded without them; red/green untouched.
+# Offline (fixtures, stub fetch, PGlite for the SQL validator only); scripts/test-record-checks.mjs.
+rc_out=$(node scripts/test-record-checks.mjs 2>&1) || {
+  printf '%s\n' "$rc_out" >&2
+  echo "✗ push blocked: the data_job_runs p_checks recorder self-test failed (npm run daily-health:record-checks:test)." >&2
+  exit 1
+}
+
 # Dispatcher actor rule (data jobs, slice 6): every guarded GitHub Actions job (environment, secrets, write permission)
 # carries the canonical actor rule in its own if, so the future ada-dispatcher App can only run three workflows with
 # default inputs (scripts/check-dispatcher-actor.mjs). Offline; its 30-day clock line is informational.
