@@ -22,12 +22,35 @@ export function parseFlags(flagsText, keys = FLAG_KEYS) {
   return out
 }
 
-// `export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS }` -> { 'crunchy-express': 'CRUNCHY_EXPRESS' } | null (not found)
+// `export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS }` -> { 'crunchy-express': 'CRUNCHY_EXPRESS' }.
+// null (not found / anything else) = fail closed: the body is split on TOP-LEVEL commas and EVERY non-empty entry must be exactly
+// `'<slug>': <NAME>` with <NAME>_LIVE in FLAG_KEYS and no repeated slug. An entry this cannot read (`!X`, `A && B`, `...SPREAD`,
+// a nested object) would otherwise leave its slug ungated, i.e. public, while the app hides it.
 export function parseGates(loaderText) {
-  const m = stripComments(loaderText).match(/export\s+const\s+EATERY_GATES\s*=\s*\{([^}]*)\}/)
-  if (!m) return null
+  const code = stripComments(loaderText)
+  const head = code.match(/export\s+const\s+EATERY_GATES\s*=\s*\{/)
+  if (!head) return null
+  const start = head.index + head[0].length
+  const entries = []
+  let depth = 0, quote = null, from = start, end = -1
+  for (let i = start; i < code.length && end < 0; i++) {
+    const c = code[i]
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue }
+    if (c === "'" || c === '"' || c === '`') quote = c
+    else if (c === '{' || c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    else if (c === '}') { if (depth === 0) end = i; else depth-- }
+    else if (c === ',' && depth === 0) { entries.push(code.slice(from, i)); from = i + 1 }
+  }
+  if (end < 0 || quote) return null
+  entries.push(code.slice(from, end))
   const out = {}
-  for (const x of m[1].matchAll(/(?:^|,)\s*(['"]?)([A-Za-z0-9_-]+)\1\s*:\s*([A-Za-z0-9_]+)\s*(?=,|$)/g)) out[x[2]] = x[3]
+  for (const e of entries) {
+    if (!e.trim()) continue
+    const m = e.match(/^\s*(['"])([a-z0-9][a-z0-9-]*)\1\s*:\s*([A-Z][A-Z0-9_]*)\s*$/)
+    if (!m || !FLAG_KEYS.includes(`${m[3]}_LIVE`) || Object.hasOwn(out, m[2])) return null
+    out[m[2]] = m[3]
+  }
   return out
 }
 
