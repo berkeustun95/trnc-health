@@ -15,7 +15,7 @@
 export default `ADA – North Cyprus Assistant (Android package com.berkeustun95.ada), published on Google Play by P&D Digital, operated by Astarte Digital Trading Ltd. (TRNC, company no. MŞ29454).
 
 Version: 2026-11-19
-Last updated: November 19, 2026
+Last updated: December 2, 2026
 
 WHO WE ARE
 
@@ -88,7 +88,7 @@ Microphone (Ask Oli): if you tap the microphone in Ask Oli, your speech is conve
 
 Ask Oli chat: Ask Oli answers only from ADA's own information — listings, duty pharmacy rotas, events, places and partners — by matching your words to topics. It is not an AI, and what you type or say to Oli is not sent to any AI provider or other third party. If you are signed in, your questions and Oli's answers are saved to your account so that you can see them again. Your chat history is shown only to you, is deleted automatically after 90 days, and you can delete it at any time with “Delete my chat history” in Ask Oli. As a guest, your chat is not saved: it is kept only on your phone while the app is open.
 
-Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app.
+Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app. When an announcement is shared and the shared page is opened, we keep only daily totals, without knowing who you are.
 
 2. WHY WE PROCESS YOUR DATA, AND ON WHAT LEGAL BASIS
 
