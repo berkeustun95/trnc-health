@@ -772,7 +772,7 @@ export const CRUNCHY_EXPRESS_LIVE = true
 export const VELES_LIVE = true   // true from the go-live PR; production waits on its release hold (Berke's second go)
 
 // Duyurular sharing (the detail header icon, its "Paylaş" button and the list-card share icon). false = production shows no
-// share entry point; production go only after Berke's device check of sharing. NOT a MODULE_FLAGS key (the DORMS_LIVE
+// share entry point. true 2026-12-02 (Berke's step-2 go after the iPhone recording); production ships with his OTA go. NOT a MODULE_FLAGS key (the DORMS_LIVE
 // reasoning: a feature inside a live module, no waitlist). Dev bundles and ADA Preview show it through DUYURU_SHARE in
 // constants/redesign.js; the ada://duyuru/<id> deep link is not gated (it only opens an announcement).
-export const DUYURU_SHARE_LIVE = false
+export const DUYURU_SHARE_LIVE = true
