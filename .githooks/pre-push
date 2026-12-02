@@ -198,9 +198,9 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-terms-commitme
   exit 1
 }
 
-# The SQL copy of the daily-health vocabulary (20261250) must equal scripts/lib/health-verdict.mjs.
+# The SQL copy of the daily-health vocabulary (20261250 + 20261253) must equal scripts/lib/health-verdict.mjs.
 node scripts/check-health-codes-sql.mjs || {
-  echo "  push blocked: supabase/migrations/20261250_daily_health_checks.sql differs from scripts/lib/health-verdict.mjs (npm run health-codes:check)."
+  echo "  push blocked: supabase/migrations/20261250 + 20261253 (daily-health vocabulary) differ from scripts/lib/health-verdict.mjs (npm run health-codes:check)."
   exit 1
 }
 

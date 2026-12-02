@@ -31,7 +31,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   maxConcurrent: 8,
   hostGapMs: 1000,
   gapWaitMaxMs: 5000,
-  rateMax: 30,
+  rateMax: 60,
   rateWindowMs: 60_000,
   dailyCap: 1500,
   authFails: 10,
