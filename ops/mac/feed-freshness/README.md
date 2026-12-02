@@ -35,3 +35,9 @@ To reload after a change:
 launchctl bootout gui/$(id -u)/com.ada.feed-freshness
 ```
 Then run the `bootstrap` line above again.
+
+## Hermes timer check (2026-12-02)
+Every run also checks the Hermes slot timers (`ops/hermes/slot-timer/`): a slot in the last 24 h that ended 15+ min ago with no
+timer-slot run in its first 15 min sends ONE Telegram message per occurrence (deduped in `state.json` under `slot_notified`).
+It does nothing while the installed `slots.json` has `"active": false`, and a check that cannot run says nothing. Offline test:
+`node scripts/test-mac-slot-check.mjs`.

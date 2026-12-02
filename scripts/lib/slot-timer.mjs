@@ -135,3 +135,18 @@ export async function runsSince(getJson, repo, workflow, sinceMs, maxPages = MAX
   }
   return all
 }
+
+// ─── alert dedupe (the Mac job) ──────────────────────────────────────────────
+// `notified`: { slotKey: ISO } of occurrences already alerted. -> { fresh: occurrences not alerted yet, notified: next map }.
+// One message per missed occurrence; keys older than the look-back window plus a day are dropped.
+export function dedupeMissed(missed, notified, nowMs) {
+  const next = {}
+  for (const [k, at] of Object.entries(notified ?? {})) if (nowMs - Date.parse(at) < WINDOW_MS + DAY_MS) next[k] = at
+  const fresh = []
+  for (const o of missed) {
+    const k = slotKey(o)
+    if (Object.hasOwn(next, k)) continue
+    fresh.push(o); next[k] = new Date(nowMs).toISOString()
+  }
+  return { fresh, notified: next }
+}

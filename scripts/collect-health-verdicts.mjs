@@ -46,6 +46,7 @@ export const STEP_CHECK = {
   'duyurular:health': 'duyurular_health',
   'Duyurular sources down (warning, not red)': null,
   'Duyurular relay down (warning, not red)': null,
+  'Hermes timer missed (warning, not red)': null,
   'duyurular:staleness': 'duyurular_staleness',
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',

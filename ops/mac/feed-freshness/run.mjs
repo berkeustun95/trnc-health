@@ -44,13 +44,14 @@ async function mintToken() {
   }
 }
 
-const now = new Date()
+const now = process.env.ADA_FF_NOW ? new Date(process.env.ADA_FF_NOW) : new Date()
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : { stale: {}, history: [] }
 const out = process.env.ADA_FF_RESULT || join(tmpdir(), `ada-feed-freshness-${process.pid}.json`)
-let result = null, checkError = null
+let result = null, checkError = null, ghToken = null
 if (!process.env.ADA_FF_RESULT) {
   try {
     const token = await mintToken()
+    ghToken = token
     try {
       execFileSync(process.execPath, [join(HERE, 'check-feed-freshness.mjs'), '--json', out], {
         stdio: ['ignore', 'pipe', 'pipe'], timeout: 150000, env: { ...process.env, GITHUB_TOKEN: token } })
@@ -104,6 +105,40 @@ for (const name of Object.keys(state.stale)) {
   state.history.unshift(`${now.toISOString()} BACK  ${f ? fmt(f) : name}`)
   delete state.stale[name]
 }
+// Hermes timer backstop: a slot occurrence in the last 24 h that ended 15+ min ago with no timer-slot run in its first 15 min.
+// One Telegram message per missed occurrence (deduped in state.json). Does nothing while slots.json has active:false, and
+// a check that cannot run says nothing (the feed check above already reports a broken GitHub link). Hooks: ADA_FF_SLOT_RUNS
+// = JSON file { workflow: runs[] } instead of the API; ADA_FF_NOW fixes the clock. See ops/hermes/slot-timer/README.md.
+let slotNote = ''
+try {
+  const slotMod = await import('./lib/slot-timer.mjs').catch(() => import('../../../scripts/lib/slot-timer.mjs'))
+  const slotsFile = existsSync(join(HERE, 'slots.json')) ? join(HERE, 'slots.json') : join(HERE, '../hermes/slot-timer/slots.json')
+  const slots = slotMod.loadSlots(slotsFile)
+  if (!slots.ok) slotNote = ' slots=unreadable'
+  else if (!slots.active) slotNote = ' slots=off'
+  else {
+    let runsByWorkflow = {}
+    if (process.env.ADA_FF_SLOT_RUNS) runsByWorkflow = JSON.parse(readFileSync(process.env.ADA_FF_SLOT_RUNS, 'utf8'))
+    else if (ghToken) {
+      const getJson = async (path) => {
+        const r = await fetch(`https://api.github.com/${path}`, { headers: { authorization: `Bearer ${ghToken}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }, signal: AbortSignal.timeout(20000) })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.json()
+      }
+      for (const wf of new Set(slots.slots.map(s => s.workflow))) {
+        try { runsByWorkflow[wf] = await slotMod.runsSince(getJson, 'berkeustun95/trnc-health', wf, now.getTime() - slotMod.WINDOW_MS - 36e5) } catch {}
+      }
+    }
+    const missed = slotMod.missedSlots({ slots: slots.slots, runsByWorkflow, nowMs: now.getTime() })
+    const d = slotMod.dedupeMissed(missed, state.slot_notified, now.getTime())
+    state.slot_notified = d.notified
+    for (const o of d.fresh) {
+      messages.push(`⚠️ Hermes timer missed ${slotMod.slotLabel(o)}. The GitHub cron is the backup; the timer needs a look.`)
+      state.history.unshift(`${now.toISOString()} TIMER MISSED ${slotMod.slotKey(o)}`)
+    }
+    slotNote = ` slots=${missed.length}missed`
+  }
+} catch { slotNote = ' slots=not-checked' }
 state.history = state.history.slice(0, 100)
 
 async function telegram(text) {
@@ -144,4 +179,4 @@ writeFileSync(NOTE, [
   '', 'Same check as daily-health `feeds:freshness` (scripts/check-feed-freshness.mjs). Telegram fires when a feed goes stale, once a day while it stays stale, and once when it is back.',
   '', '## History (state changes, newest first)', '', ...(state.history.length ? state.history.map(h => `- ${h}`) : ['- (none yet)']), '',
 ].join('\n'))
-console.log(`${now.toISOString()} stale=${Object.keys(nowStale).length}${checkError ? ` check-failed="${checkError}"` : ''} sent=${messages.length}${sendError ? ' send-error' : ''}`)
+console.log(`${now.toISOString()} stale=${Object.keys(nowStale).length}${checkError ? ` check-failed="${checkError}"` : ''} sent=${messages.length}${sendError ? ' send-error' : ''}${slotNote}`)

@@ -211,6 +211,41 @@ jobs:
             ok|off)
               [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'The relay route is healthy again (or switched off).' ;;
           esac
+      # Hermes timer backstop (2026-12-02): a slot occurrence in the last 24 h that ended 15+ min ago with no timer-slot run in
+      # its first 15 min = the Hermes timer missed it. A warning with its own issue; the job stays green (the GitHub cron is
+      # the backup). Does nothing while ops/hermes/slot-timer/slots.json has active:false. One issue lists workflow + slot
+      # times only; Berke is mentioned when the set changes; it closes when none is missed.
+      - name: Hermes timer missed (warning, not red)
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/slot-missed.txt"
+          node scripts/slot-missed.mjs --out "$f" || { echo "slot-missed did not finish; nothing to report."; exit 0; }
+          state=$(head -n1 "$f")
+          list=$(sed -n '/^- /p' "$f")
+          title='Hermes timer missed'
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t and .author.login == "app/github-actions")][0].number // empty')
+          case "$state" in
+            missed)
+              body=$(printf '%s\n\n%s\n\n%s\n\nLatest run: %s/%s/actions/runs/%s' \
+                'The Hermes timer did not start these workflows within 15 minutes of their slot (UTC). The GitHub cron is the backup, so nothing is lost; the timer needs a look.' \
+                "$list" \
+                'Rollback: set "active": false in ops/hermes/slot-timer/slots.json (this check stops); the GitHub cron keeps running.' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+              if [ -z "$num" ]; then
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"$'\n\n@berkeustun95'
+              else
+                old=$(gh issue view "$num" --repo "$GITHUB_REPOSITORY" --json body --jq .body | sed -n '/^- /p')
+                gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+                [ "$old" = "$list" ] || gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "@berkeustun95 the missed slots changed:"$'\n\n'"$list"
+              fi ;;
+            ok)
+              [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'No slot was missed in the last 24 hours.' ;;
+          esac
       - name: duyurular:staleness
         if: success() || failure()
         run: |
