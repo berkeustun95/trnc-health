@@ -26,7 +26,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
-import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, NAME_HOLD } from './lib/eatery-public.mjs'
+import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -352,7 +352,7 @@ async function dailyMain() {
   const PUB_FLAGS = { flagsText: 'export const EATERY_LIVE = true\nexport const CRUNCHY_EXPRESS_LIVE = false\n', loaderText: "export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS }" }
   const FLAG_ON = PUB_FLAGS.flagsText.replace('CRUNCHY_EXPRESS_LIVE = false', 'CRUNCHY_EXPRESS_LIVE = true')
   const pRows = [{ slug: 'open-one', name: 'Open One', is_active: true }, { slug: 'off-one', name: 'Off One', is_active: false }, { slug: 'crunchy-express', name: 'Crunchy', is_active: true }]
-  const pubOf = (rows, o = {}) => publicPartners(rows, { ...PUB_FLAGS, ...o })
+  const pubOf = (rows, o = {}, hold = [], shipped = []) => publicPartners(rows, { ...PUB_FLAGS, ...o }, hold, shipped)
   const stale = slug => ({ slug, menu_verified_on: ago(32) })
   const named = (rows, pub) => dailyItems(rows, today, false, pub).map(i => JSON.stringify(i)).join('|')
   for (const [name, got, want] of [
@@ -364,16 +364,21 @@ async function dailyMain() {
     ['public with a future date is generic', named([{ slug: 'open-one', menu_verified_on: ago(-1) }], new Map([['open-one', 'A']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
     ['a fresh public partner makes no item', named([{ slug: 'open-one', menu_verified_on: ago(3) }], new Map([['open-one', 'A']])), ''],
     ['a slug the vocabulary rejects is generic', named([stale('Bad_Slug')], new Map([['Bad_Slug', 'A']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
-    ['public = an active, ungated row, the section open (positive control); a gated slug is never public', [...pubOf(pRows).keys()].join(), 'open-one'],
-    ['an ACTIVE gated partner whose flag is TRUE on main is still NOT public (main runs ahead of the production OTA)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: FLAG_ON }).keys()].join(), ''],
-    ['a NAME_HOLD slug with no gate is not public (gate removed on main before the OTA)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }, { slug: 'open-one', name: 'O', is_active: true }], { loaderText: 'export const EATERY_GATES = {}' }).keys()].join(), 'open-one'],
-    ['a gate key missing from NAME_HOLD: nobody is public', pubOf([{ slug: 'open-one', name: 'O', is_active: true }], { loaderText: "export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS, 'new-one': CRUNCHY_EXPRESS }" }).size, 0],
-    ['holdProblems names the missing gate key', holdProblems({ 'crunchy-express': 'X', 'new-one': 'X' }).map(m => /'new-one'/.test(m)), [true]],
-    ['holdProblems is silent when every gate key is held (positive control)', holdProblems({ 'crunchy-express': 'X' }), []],
-    ['an ungated active partner with EATERY_LIVE true is public (positive control)', [...pubOf([{ slug: 'plain-one', name: 'P', is_active: true }]).keys()].join(), 'plain-one'],
-    ['the real files: crunchy-express is not public, and every real gate key is held', [publicPartners([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') }).size, holdProblems(parseGates(read('utils/loadEateryPartners.js'))).length], [0, 0]],
+    ['public = an active, ungated row, the section open (positive control); a gated slug in neither list: nobody', [[...pubOf(pRows, {}, ['crunchy-express']).keys()].join(), pubOf(pRows).size], ['open-one', 0]],
+    ['an ACTIVE held partner whose flag is TRUE on main is still NOT public (main runs ahead of the production OTA)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: FLAG_ON }, ['crunchy-express']).keys()].join(), ''],
+    ['a SHIPPED gated partner with its flag TRUE on main is public (positive control)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: FLAG_ON }, [], ['crunchy-express']).keys()].join(), 'crunchy-express'],
+    ['a SHIPPED gated partner with its flag FALSE on main is not public', [...pubOf(pRows, {}, [], ['crunchy-express']).keys()].join(), 'open-one'],
+    ['a SHIPPED partner that is inactive is not public', pubOf([{ slug: 'crunchy-express', name: 'C', is_active: false }], { flagsText: FLAG_ON }, [], ['crunchy-express']).size, 0],
+    ['a slug in BOTH lists: nobody is public', pubOf([{ slug: 'open-one', name: 'O', is_active: true }, { slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: FLAG_ON }, ['crunchy-express'], ['crunchy-express']).size, 0],
+    ['a NAME_HOLD slug with no gate is not public (gate removed on main before the OTA)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }, { slug: 'open-one', name: 'O', is_active: true }], { loaderText: 'export const EATERY_GATES = {}' }, ['crunchy-express']).keys()].join(), 'open-one'],
+    ['a gate key in neither list: nobody is public', pubOf([{ slug: 'open-one', name: 'O', is_active: true }], { loaderText: "export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS, 'new-one': CRUNCHY_EXPRESS }" }, [], ['crunchy-express']).size, 0],
+    ['holdProblems names the unlisted gate key', holdProblems({ 'crunchy-express': 'X', 'new-one': 'X' }, [], ['crunchy-express']).map(m => /'new-one'/.test(m)), [true]],
+    ['holdProblems names a slug in both lists', holdProblems({ 'crunchy-express': 'X' }, ['crunchy-express'], ['crunchy-express']).map(m => /both/.test(m)), [true]],
+    ['holdProblems is silent when every gate key is held or shipped (positive control)', [holdProblems({ 'crunchy-express': 'X' }, ['crunchy-express'], []), holdProblems({ 'crunchy-express': 'X' }, [], ['crunchy-express'])], [[], []]],
+    ['an ungated active partner with EATERY_LIVE true is public (positive control)', [...pubOf([{ slug: 'plain-one', name: 'P', is_active: true }], {}, [], ['crunchy-express']).keys()].join(), 'plain-one'],
+    ['the real files: crunchy-express is public (shipped, flag on), and every real gate key is listed once', [[...publicPartners([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') }).keys()].join(), holdProblems(parseGates(read('utils/loadEateryPartners.js'))).length], ['crunchy-express', 0]],
     ['the real loader file declares its gates and the real flags file its flags', [parseGates(read('utils/loadEateryPartners.js')) !== null, FLAG_KEYS.every(k => k in parseFlags(read('constants/flags.js')))], [true, true]],
-    ['EATERY_LIVE false -> nobody is public', pubOf(pRows, { flagsText: PUB_FLAGS.flagsText.replace('EATERY_LIVE = true', 'EATERY_LIVE = false') }).size, 0],
+    ['EATERY_LIVE false -> nobody is public', pubOf(pRows, { flagsText: FLAG_ON.replace('EATERY_LIVE = true', 'EATERY_LIVE = false') }, [], ['crunchy-express']).size, 0],
     ['a gate naming an unknown flag fails closed', pubOf([{ slug: 'x-one', name: 'X', is_active: true }], { flagsText: PUB_FLAGS.flagsText, loaderText: "export const EATERY_GATES = { 'x-one': MYSTERY }" }).size, 0],
     ...[['an unparseable entry beside a good one', "{ 'crunchy-express': CRUNCHY_EXPRESS, 'new-one': !NEW_ONE_LIVE }"], ['a && expression', "{ 'new-one': A && B }"], ['a spread', "{ 'crunchy-express': CRUNCHY_EXPRESS, ...EXTRA }"],
       ['a nested object', "{ 'crunchy-express': CRUNCHY_EXPRESS, 'new-one': { a: 1 } }"], ['a duplicate key', "{ 'crunchy-express': CRUNCHY_EXPRESS, 'crunchy-express': CRUNCHY_EXPRESS }"], ['an unterminated body', "{ 'crunchy-express': CRUNCHY_EXPRESS"]]
@@ -546,12 +551,13 @@ console.log(`flags: EATERY_LIVE=${flags.EATERY_LIVE} CRUNCHY_EXPRESS_LIVE=${flag
     console.log(`EATERY_GATES keys: ${keys.join(', ') || 'none'}; seeded slugs: ${seeded.join(', ') || 'none'}`)
     assert(keys.length ? [] : ['EATERY_GATES has no keys (parse failure or gates removed)'], 'gate keys present')
     assert(keys.flatMap(k => slugProblems(k, seeded)), 'gate slugs seeded')
-    // Daily-health names a partner only if it is not gated and not in NAME_HOLD: every gate key must be held.
+    // Daily-health names a gated partner only if it is in NAME_SHIPPED: every gate key must be in NAME_HOLD or NAME_SHIPPED, not both.
     const parsed = parseGates(read('utils/loadEateryPartners.js'))
-    mustFail('gate key missing from NAME_HOLD', holdProblems({ 'crunchy-express': 'X', 'brand-new': 'X' }))
-    mustPass('every gate key held', holdProblems({ 'crunchy-express': 'X' }))
+    mustFail('gate key in neither list', holdProblems({ 'crunchy-express': 'X', 'brand-new': 'X' }, [], ['crunchy-express']))
+    mustFail('gate key in both lists', holdProblems({ 'crunchy-express': 'X' }, ['crunchy-express'], ['crunchy-express']))
+    mustPass('every gate key listed once', holdProblems({ 'crunchy-express': 'X' }, [], ['crunchy-express']))
     mustFail('gates unparseable', holdProblems(null))
-    assert(holdProblems(parsed), `every EATERY_GATES key is in NAME_HOLD (${NAME_HOLD.join(', ')})`)
+    assert(holdProblems(parsed), `every EATERY_GATES key is in NAME_HOLD (${NAME_HOLD.join(', ') || 'none'}) or NAME_SHIPPED (${NAME_SHIPPED.join(', ') || 'none'})`)
   }
 }
 

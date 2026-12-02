@@ -233,7 +233,7 @@ const ddmm = d => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 
 // ── partner names (public partners only) ─────────────────────────────────────
 // names.json = { <slug>: <display name> } next to the verdict files. The check scripts write a name ONLY for a partner a
-// logged-out visitor can see (scripts/lib/eatery-public.mjs: anon read + is_active + ungated + not in NAME_HOLD); the collector reads it to name the issue line.
+// logged-out visitor can see (scripts/lib/eatery-public.mjs: anon read + is_active + not in NAME_HOLD + ungated or in NAME_SHIPPED with its flag on); the collector reads it to name the issue line.
 // It is never uploaded and never sent to the database (the DB looks names up itself, 20261253). Same sanitising as the SQL
 // renderer (health-item-name.mjs, the exact twin of public.data_job_item_name()): only letters, digits and & ' , stay; everything else
 // ("@", "://", ".", control and bidi characters) becomes a space, so the issue line shows exactly what the push shows and GitHub
