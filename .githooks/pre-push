@@ -97,6 +97,13 @@ da_out=$(node scripts/check-dispatcher-actor.mjs 2>&1) || {
   exit 1
 }
 
+# Hermes slot timers: slots.json = workflow crons = timer files = wrapper allowlist = timer_slot inputs (scripts/check-slot-timers.mjs). Offline, light.
+st_out=$(node scripts/check-slot-timers.mjs 2>&1) || {
+  printf '%s\n' "$st_out" >&2
+  echo "✗ push blocked: the Hermes slot timers disagree with slots.json or the workflows (node scripts/check-slot-timers.mjs)." >&2
+  exit 1
+}
+
 node scripts/check-migration-numbers.mjs || {
   echo "  push blocked: renumber the unapplied file — npm run migration:next"
   exit 1
