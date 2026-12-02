@@ -2,7 +2,7 @@
 //
 //   buildChecks(text) -> { checks: [...] | null, reason: string }
 //
-// Shape = what data_job_checks_valid() accepts: 1..50 objects, keys check/code/kind/n/at/since/old_from/clears_on only,
+// Shape = what data_job_checks_valid() accepts: 1..50 objects, keys check/code/kind/n/at/since/old_from/clears_on/item only (item = a partner slug on the six eatery codes, 20261253; never a name),
 // `check` a CHECK_KEYS key or 'setup', every other rule from validateItem() (same CODES the SQL spec is generated from).
 // ALL OR NOTHING: one invalid item sends no list at all (a list that silently omits a failure would mislead the push);
 // the run is still recorded as failed, the watchdog then says plain "failed". `reason` is from a fixed vocabulary.
@@ -10,7 +10,7 @@ import { CHECK_KEYS, validateItem, isDate } from './health-verdict.mjs'
 
 export const MAX_CHECKS = 50
 export const REASONS = Object.freeze(['ok', 'no_file', 'unreadable', 'invalid', 'empty', 'too_many'])
-const KEYS = new Set(['check', 'code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on'])
+const KEYS = new Set(['check', 'code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on', 'item'])
 
 export function itemOk(it) {
   if (!it || typeof it !== 'object' || Array.isArray(it)) return false

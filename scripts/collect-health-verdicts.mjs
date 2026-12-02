@@ -25,7 +25,7 @@ import { join, resolve, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { CODES, CHECK_KEYS, validateItem, isDate, renderItems, today as todayOf } from './lib/health-verdict.mjs'
+import { CODES, CHECK_KEYS, validateItem, isDate, renderItems, readNames, today as todayOf } from './lib/health-verdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKFLOW = resolve(ROOT, '.github/workflows/daily-health.yml')
@@ -96,11 +96,13 @@ export function collectItems({ steps, readFile }) {
   return { items, notes }
 }
 
-// An outside item that was already outside yesterday under the same code keeps the older date.
+// An outside item that was already outside yesterday under the same code keeps the older date. Only the DATE is carried:
+// today's item keeps today's `item`, and a previous item's partner never lands on one. Two named items of one code (two
+// partners) only borrow from each other's history when the previous one has no partner or the same partner.
 export function carryForward(items, previous) {
   return items.map(it => {
     if (it.kind !== 'outside') return it
-    const old = previous.filter(p => p.code === it.code && p.kind === 'outside' && isDate(p.since)).map(p => p.since).sort()[0]
+    const old = previous.filter(p => p.code === it.code && p.kind === 'outside' && isDate(p.since) && !(p.item !== undefined && it.item !== undefined && p.item !== it.item)).map(p => p.since).sort()[0]
     return old && old < it.since ? { ...it, since: old } : it
   })
 }
@@ -153,7 +155,12 @@ export async function run({ env = process.env, fetchImpl = fetch, unzip, now = D
     return null
   }
   const { items: found, notes } = collectItems({ steps, readFile: c => { const p = join(dir, `${c}.json`); return existsSync(p) ? readFileSync(p, 'utf8') : null } })
-  let items = found
+  // Partner names come from TODAY's names.json only (written by the checks, public partners only). An item whose partner has no name
+  // there is not public (or not nameable): it loses `item`, so it reads generic here and in the artifact. Equal results fold into one.
+  const names = readNames(env)
+  const seen = new Set()
+  let items = found.map(({ item, ...rest }) => (item !== undefined && Object.hasOwn(names, item) ? { ...rest, item } : rest))
+    .filter(i => { const k = JSON.stringify(i); return !seen.has(k) && seen.add(k) })
   if (items.some(i => i.kind === 'outside')) {
     try {
       const prev = await loadPrevious({ repo: env.GITHUB_REPOSITORY, runId: env.GITHUB_RUN_ID, token: env.GH_TOKEN || env.GITHUB_TOKEN, fetchImpl, unzip })
@@ -165,7 +172,7 @@ export async function run({ env = process.env, fetchImpl = fetch, unzip, now = D
   }
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'verdicts.json'), JSON.stringify({ date: today, items }, null, 2) + '\n')
-  const lines = renderItems(items, today).map(l => `• ${l}`)
+  const lines = renderItems(items, today, names).map(l => `• ${l}`)
   writeFileSync(join(dir, 'what-failed.txt'), lines.join('\n') + (lines.length ? '\n' : ''))
   for (const n of notes) log(n)
   for (const i of items) log(`verdict: ${i.check} ${i.code} ${i.kind}${i.since ? ` since ${i.since}` : ''}${i.n ? ` n=${i.n}` : ''}`)
@@ -201,6 +208,17 @@ export function selftest() {
   t('carry: a real older date is carried', carried('2026-11-20'), '2026-11-20')
   t('carry: an impossible date 2026-99-99 is rejected', carried('2026-99-99'), '2026-11-29')
   t('carry: 2026-02-30 is rejected', carried('2026-02-30'), '2026-11-29')
+  const bid = { code: 'eatery_menu_old', kind: 'ada', item: 'bidda-badadez', at: '2026-10-30' }
+  const nm = { 'bidda-badadez': 'Bidda Badadez' }
+  t('named: Bidda line', renderItems([bid], '2026-12-01', nm), ['ADA: Eatery: Bidda Badadez menu 32 days old'])
+  t('named: no name -> generic, as today', renderItems([bid], '2026-12-01', {}), ['ADA: Eatery: menu check overdue'])
+  t('named: no names at all -> generic', renderItems([bid], '2026-12-01'), ['ADA: Eatery: menu check overdue'])
+  t('named: a non-public partner stays generic even with other names', renderItems([{ ...bid, item: 'shut-partner' }], '2026-12-01', nm), ['ADA: Eatery: menu check overdue'])
+  const od = { code: 'eatery_site_down', kind: 'outside', since: '2026-11-29', item: 'bidda-badadez' }
+  const cf = prevItem => { const r = carryForward([od], [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-20', ...(prevItem ? { item: prevItem } : {}) }])[0]; return [r.item, r.since] }
+  t('carry: a previous item without a partner lends its date, today keeps its own item', cf(null), ['bidda-badadez', '2026-11-20'])
+  t('carry: the same partner lends its date', cf('bidda-badadez'), ['bidda-badadez', '2026-11-20'])
+  t('carry: another partner\'s history is not borrowed, its name never arrives', cf('gone-partner'), ['bidda-badadez', '2026-11-29'])
   console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')
   return bad ? 1 : 0
 }

@@ -51,6 +51,31 @@ describe('validateItem', () => {
   })
 })
 
+describe('partner items and names', () => {
+  it('item is allowed on the six eatery codes only, and must be a slug', () => {
+    expect(lib(`return ['eatery_menu_old','eatery_site_down','eatery_site_read','eatery_id_gone','eatery_no_id','eatery_no_reader'].map(c => v.validateItem({code:c,kind:c==='eatery_site_down'?'outside':'ada',...(c==='eatery_site_down'?{since:'2026-11-29'}:{}),item:'bidda-badadez'}).length)`)).toEqual([0, 0, 0, 0, 0, 0])
+    expect(lib(`return [v.validateItem({code:'eatery_db_read',kind:'ada',item:'x'}).length > 0, v.validateItem({code:'eatery_menu_old',kind:'ada',item:'Bidda Badadez'}).length > 0, v.validateItem({code:'eatery_menu_old',kind:'ada',item:'a'.repeat(65)}).length > 0]`)).toEqual([true, true, true])
+  })
+  it('a prototype-name code is rejected cleanly (no throw)', () => {
+    expect(lib(`return ['__proto__','constructor','toString','hasOwnProperty','valueOf'].map(code => { try { return [code, v.validateItem({code, kind:'ada'})] } catch (e) { return [code, 'THREW ' + e.message] } })`))
+      .toEqual(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'].map(c => [c, ['code not in the closed list']]))
+  })
+  it('cleanName: control chars to space, spaces trimmed, 30 chars max (29 + ellipsis), by characters', () => {
+    expect(lib(`return [v.cleanName('Bidda\\tBadadez'), v.cleanName('  Pad \\n'), v.cleanName(' \\n '), v.cleanName('c'.repeat(30)), v.cleanName('c'.repeat(31)), v.cleanName('ş'.repeat(31)), v.cleanName(5)]`))
+      .toEqual(['Bidda Badadez', 'Pad', null, 'c'.repeat(30), 'c'.repeat(29) + '…', 'ş'.repeat(29) + '…', null])
+  })
+  it('writeNames merges, cleans, drops bad slugs, and is a no-op without the dir; readNames ignores junk', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hvn-'))
+    const out = lib(`
+      const env = { HEALTH_VERDICT_DIR: ${JSON.stringify(dir)} }
+      const none = v.writeNames({ a: 'x' }, { env: {} })
+      v.writeNames({ 'bidda-badadez': 'Bidda\\tBadadez', 'Bad_Slug': 'x', 'ok-two': ' ' }, { env })
+      v.writeNames({ 'second-one': 'Second' }, { env })
+      return { none, names: { ...v.readNames(env) } }`)
+    expect(out).toEqual({ none: { written: false }, names: { 'bidda-badadez': 'Bidda Badadez', 'second-one': 'Second' } })
+  })
+})
+
 describe('writeVerdict', () => {
   const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hv-'))
   it('is a no-op without HEALTH_VERDICT_DIR', () => {
@@ -97,6 +122,24 @@ describe('renderer', () => {
       'ADA: Novest: sync stale',
     ])
     expect(out.some(l => l.startsWith('- '))).toBe(false)
+  })
+  const NM = "{'bidda-badadez':'Bidda Badadez'}"
+  const BID = "{code:'eatery_menu_old',kind:'ada',item:'bidda-badadez',at:'2026-10-30'}"
+  it('names a public partner: "Eatery: Bidda Badadez menu 32 days old"', () => {
+    expect(lib(`return v.renderItem(${BID}, '2026-12-01', ${NM})`)).toBe('ADA: Eatery: Bidda Badadez menu 32 days old')
+  })
+  it('no name, no names, an empty date or a future date all print the generic label exactly as before', () => {
+    expect(lib(`return [v.renderItem(${BID}, '2026-12-01', {}), v.renderItem(${BID}, '2026-12-01'),
+      v.renderItem({code:'eatery_menu_old',kind:'ada',item:'bidda-badadez'}, '2026-12-01', ${NM}),
+      v.renderItem({code:'eatery_menu_old',kind:'ada',item:'bidda-badadez',at:'2026-12-05'}, '2026-12-01', ${NM}),
+      v.renderItem({code:'eatery_menu_old',kind:'ada',item:'__proto__',at:'2026-10-30'}, '2026-12-01', ${NM})]`))
+      .toEqual(Array(5).fill('ADA: Eatery: menu check overdue'))
+  })
+  it('a code without a named label never takes a name', () => {
+    expect(lib(`return v.renderItem({code:'eatery_db_read',kind:'ada'}, '2026-12-01', ${NM})`)).toBe('ADA: Eatery: menu read failed')
+  })
+  it('a name never meets another placeholder, and identical lines print once', () => {
+    expect(lib(`return v.renderItems([${BID}, ${BID}], '2026-12-01', {'bidda-badadez':'A{n}{at}'})`)).toEqual(['ADA: Eatery: A{n}{at} menu 32 days old'])
   })
   it('drops " since {at}" when at is absent', () => {
     expect(lib(`return [v.labelOf({code:'duyurular_no_new',kind:'ada'}), v.labelOf({code:'duyurular_no_new',kind:'ada',at:'2026-11-20'})]`))

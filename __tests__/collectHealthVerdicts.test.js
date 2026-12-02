@@ -110,6 +110,40 @@ describe('run (the collector step)', () => {
     const r = exec({ stepsFor: steps, files })
     expect(r.logs.filter(l => l.startsWith('verdict:'))).toEqual(['verdict: eatery_partner_ids eatery_site_down outside since 2026-11-26', 'verdict: hotels hotels_could_not_run ada'])
   })
+  describe('partner names (names.json, public partners only)', () => {
+    const menuSteps = [{ name: 'eatery:menu-staleness', conclusion: 'failure' }]
+    const NOW_BIDDA = Date.parse('2026-12-01T05:10:00Z')
+    const menu = items => ({ eatery_menu: { check: 'eatery_menu', items } })
+    const bidda = { code: 'eatery_menu_old', kind: 'ada', item: 'bidda-badadez', at: '2026-10-30' }
+    const at = (files) => go(`
+      const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hv-'))
+      for (const [k, v] of Object.entries(${JSON.stringify(files)})) fs.writeFileSync(path.join(dir, k + '.json'), JSON.stringify(v))
+      const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ jobs: [{ steps: ${JSON.stringify(menuSteps)} }] }) })
+      const res = await c.run({ env: { HEALTH_VERDICT_DIR: dir, GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '99' }, fetchImpl, now: ${NOW_BIDDA}, log: () => {} })
+      return { items: res.items, lines: res.lines, artifact: fs.readFileSync(path.join(dir, 'verdicts.json'), 'utf8'), txt: fs.readFileSync(path.join(dir, 'what-failed.txt'), 'utf8') }`)
+
+    it('a public partner is named in the issue line: "Eatery: Bidda Badadez menu 32 days old"', () => {
+      const r = at({ ...menu([bidda]), names: { 'bidda-badadez': 'Bidda Badadez' } })
+      expect(r.lines).toEqual(['• ADA: Eatery: Bidda Badadez menu 32 days old'])
+      expect(r.items).toEqual([{ check: 'eatery_menu', ...bidda }])
+    })
+    it('no name in names.json (not public): generic line, and the item loses its partner (artifact too)', () => {
+      const r = at({ ...menu([bidda]), names: { 'someone-else': 'Someone Else' } })
+      expect(r.lines).toEqual(['• ADA: Eatery: menu check overdue'])
+      expect(r.items).toEqual([{ check: 'eatery_menu', code: 'eatery_menu_old', kind: 'ada', at: '2026-10-30' }])
+      expect(r.artifact).not.toMatch(/bidda|someone/i)
+    })
+    it('no names.json at all: generic, as today', () => {
+      expect(at(menu([bidda])).lines).toEqual(['• ADA: Eatery: menu check overdue'])
+    })
+    it('two partners, one public: one named line, one generic line; the name is never in the artifact', () => {
+      const r = at({ ...menu([bidda, { ...bidda, item: 'shut-partner' }]), names: { 'bidda-badadez': 'Bidda Badadez' } })
+      expect(r.lines).toEqual(['• ADA: Eatery: Bidda Badadez menu 32 days old', '• ADA: Eatery: menu check overdue'])
+      expect(r.artifact).not.toMatch(/Bidda Badadez/)
+    })
+  })
+
   it('a green run writes an empty what-failed.txt', () => {
     expect(exec({ stepsFor: [{ name: 'hotels:health', conclusion: 'success' }], files: {} }).txt).toBe('')
   })

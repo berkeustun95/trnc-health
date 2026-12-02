@@ -25,7 +25,8 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { writeVerdict, validateItem } from './lib/health-verdict.mjs'
+import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
+import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners } from './lib/eatery-public.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -39,7 +40,6 @@ let assertions = 0
 let controls = 0
 
 const read = p => readFileSync(resolve(ROOT, p), 'utf8')
-const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const norm = s => s.replace(/\s+/g, ' ').trim()
 const assert = (list, label) => { assertions++; for (const p of list) problems.push(`${label}: ${p}`) }
 // A control: `bad` must produce problems, `good` must produce none.
@@ -47,17 +47,7 @@ const mustFail = (name, list) => { controls++; if (!list.length) problems.push(`
 const mustPass = (name, list) => { controls++; if (list.length) problems.push(`CONTROL ${name}: a good input failed (${list.join(' | ')}) — this check would cry wolf`) }
 
 // ─── (a) flags ──────────────────────────────────────────────────────────────
-const FLAG_KEYS = ['EATERY_LIVE', 'CRUNCHY_EXPRESS_LIVE']
 
-function parseFlags(flagsText) {
-  const code = stripComments(flagsText)
-  const out = {}
-  for (const k of FLAG_KEYS) {
-    const m = code.match(new RegExp(`^export\\s+const\\s+${k}\\s*=\\s*(true|false)\\b`, 'm'))
-    if (m) out[k] = m[1] === 'true'
-  }
-  return out
-}
 function parseExpectedScalars(guardText) {
   const code = stripComments(guardText)
   const m = code.match(/const\s+EXPECTED_SCALARS\s*=\s*\{([\s\S]*?)\n\}/)
@@ -320,11 +310,22 @@ function dailyProblems(rows, todayISO) {
   }
   return out
 }
-// Named items for the daily-health issue, one per overdue/invalid partner row (deduped to one code); `read` = a read failed.
-function dailyItems(rows, todayISO, read = false) {
-  const codes = read ? ['eatery_db_read'] : []
-  if (dailyProblems(rows, todayISO).length) codes.push('eatery_menu_old')
-  return [...new Set(codes)].map(code => ({ code, kind: 'ada' }))
+// Items for the daily-health issue; `read` = a read failed. One item per overdue partner that is PUBLIC (`pub` = Map slug -> name,
+// from publicPartners(): anon-visible, active, module + gate flags open) with a real past menu date: it carries `item` + `at`, so the
+// push can say "<name> menu N days old". Every other offender (hidden partner, missing / garbage / future date) folds into ONE
+// generic eatery_menu_old, exactly as before: a hidden partner is never named.
+const SLUG_OK = /^[a-z0-9-]{1,64}$/
+function dailyItems(rows, todayISO, read = false, pub = new Map()) {
+  const items = read ? [{ code: 'eatery_db_read', kind: 'ada' }] : []
+  let generic = false
+  for (const r of rows) {
+    if (!dailyProblems([r], todayISO).length) continue
+    const d = r.menu_verified_on
+    if (pub.has(r.slug) && SLUG_OK.test(r.slug) && isDate(d) && d <= todayISO) items.push({ code: 'eatery_menu_old', kind: 'ada', item: r.slug, at: d })
+    else generic = true
+  }
+  if (generic) items.push({ code: 'eatery_menu_old', kind: 'ada' })
+  return items
 }
 async function dailyMain() {
   console.log(`eatery guard — mode: daily (active partners, menu freshness <= ${MENU_MAX_AGE_DAYS} days)`)
@@ -343,6 +344,29 @@ async function dailyMain() {
     controls++; if (itemCodes(rows, read) !== want) problems.push(`CONTROL daily items ${name}: got "${itemCodes(rows, read)}", want "${want}"`)
     controls++; if (dailyItems(rows, today, read).flatMap(validateItem).length) problems.push(`CONTROL daily items ${name}: invalid item`)
   }
+  // naming: public vs hidden (the flags and gates are the production app's, parsed from source like the offline half)
+  const PUB_FLAGS = { flagsText: 'export const EATERY_LIVE = true\nexport const CRUNCHY_EXPRESS_LIVE = false\n', loaderText: "export const EATERY_GATES = { 'gated-one': GATED }" }
+  const pRows = [{ slug: 'open-one', name: 'Open One', is_active: true }, { slug: 'off-one', name: 'Off One', is_active: false }, { slug: 'crunchy-express', name: 'Crunchy', is_active: true }]
+  const pubOf = (rows, o = {}) => publicPartners(rows, { ...PUB_FLAGS, ...o })
+  const stale = slug => ({ slug, menu_verified_on: ago(32) })
+  const named = (rows, pub) => dailyItems(rows, today, false, pub).map(i => JSON.stringify(i)).join('|')
+  for (const [name, got, want] of [
+    ['public + overdue is named with its date', named([stale('open-one')], new Map([['open-one', 'Open One']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada', item: 'open-one', at: ago(32) })],
+    ['hidden + overdue stays generic', named([stale('off-one')], new Map()), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
+    ['two hidden fold into one generic', named([stale('a'), stale('b')], new Map()), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
+    ['one item per public partner', named([stale('open-one'), stale('two-one')], new Map([['open-one', 'A'], ['two-one', 'B']])).split('|').length, 2],
+    ['public with no date is generic (no days to print)', named([{ slug: 'open-one', menu_verified_on: null }], new Map([['open-one', 'A']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
+    ['public with a future date is generic', named([{ slug: 'open-one', menu_verified_on: ago(-1) }], new Map([['open-one', 'A']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
+    ['a fresh public partner makes no item', named([{ slug: 'open-one', menu_verified_on: ago(3) }], new Map([['open-one', 'A']])), ''],
+    ['a slug the vocabulary rejects is generic', named([stale('Bad_Slug')], new Map([['Bad_Slug', 'A']])), JSON.stringify({ code: 'eatery_menu_old', kind: 'ada' })],
+    ['public = an active row, the section open, no gate in the way', [...pubOf(pRows).keys()].join(), 'open-one,crunchy-express'],
+    ['the real loader file declares its gates and the real flags file its flags', [parseGates(read('utils/loadEateryPartners.js')) !== null, FLAG_KEYS.every(k => k in parseFlags(read('constants/flags.js')))], [true, true]],
+    ['EATERY_LIVE false -> nobody is public', pubOf(pRows, { flagsText: PUB_FLAGS.flagsText.replace('EATERY_LIVE = true', 'EATERY_LIVE = false') }).size, 0],
+    ['a gate with its flag off hides the partner', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }], { loaderText: "export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS }" }).keys()].join(), ''],
+    ['a gate with its flag on shows it (positive control)', [...pubOf([{ slug: 'crunchy-express', name: 'C', is_active: true }], { flagsText: PUB_FLAGS.flagsText.replace('CRUNCHY_EXPRESS_LIVE = false', 'CRUNCHY_EXPRESS_LIVE = true'), loaderText: "export const EATERY_GATES = { 'crunchy-express': CRUNCHY_EXPRESS }" }).keys()].join(), 'crunchy-express'],
+    ['a gate naming an unknown flag fails closed', pubOf([{ slug: 'x-one', name: 'X', is_active: true }], { flagsText: PUB_FLAGS.flagsText, loaderText: "export const EATERY_GATES = { 'x-one': MYSTERY }" }).size, 0],
+    ['gates not found fails closed', pubOf(pRows, { loaderText: 'nothing here' }).size, 0],
+  ]) { controls++; if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`CONTROL daily naming ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }
   const E = loadEnv()
   const base = E.EXPO_PUBLIC_SUPABASE_URL, key = E.EXPO_PUBLIC_SUPABASE_ANON_KEY
   for (const [n, v] of [['EXPO_PUBLIC_SUPABASE_URL', base], ['EXPO_PUBLIC_SUPABASE_ANON_KEY', key]])
@@ -350,7 +374,7 @@ async function dailyMain() {
   let rows = []
   let dbRead = problems.some(p => p.includes('not found (environment or .env)'))
   if (base && key) {
-    const r = await rest(base, key, 'eatery_partners?select=slug,menu_verified_on&order=slug')
+    const r = await rest(base, key, 'eatery_partners?select=slug,name,is_active,menu_verified_on&order=slug')
     if (r.error) { problems.push(`eatery_partners query failed: ${r.error}`); dbRead = true }
     else if (!Array.isArray(r.body)) { problems.push('eatery_partners query returned a non-array body — failing closed'); dbRead = true }
     else {
@@ -369,7 +393,10 @@ async function dailyMain() {
     for (const p of dailyProblems(rows, today)) problems.push(p)
   }
   console.log(`summary: ${rows.length} active partner(s) checked, ${controls} controls, mode daily`)
-  writeVerdict('eatery_menu', dailyItems(rows, today, dbRead))
+  const pub = publicPartners(rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
+  const items = dailyItems(rows, today, dbRead, pub)
+  writeVerdict('eatery_menu', items)
+  writeNames(Object.fromEntries(items.filter(i => i.item).map(i => [i.item, pub.get(i.item)])))
   if (problems.length) {
     console.error(`\n✗ eatery daily: ${problems.length} problem(s)`)
     for (const p of problems) console.error(`  - ${p}`)
