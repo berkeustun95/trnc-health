@@ -16,11 +16,13 @@ This folder holds a copy of the Mac job that checks four feeds: Gişe Kıbrıs, 
 
 ## Install
 ```bash
-mkdir -p ~/.local/share/ada-feed-freshness ~/.local/state/ada-feed-freshness
+mkdir -p ~/.local/share/ada-feed-freshness/lib ~/.local/state/ada-feed-freshness
 cp ops/mac/feed-freshness/run.mjs scripts/check-feed-freshness.mjs ~/.local/share/ada-feed-freshness/
+cp scripts/lib/health-verdict.mjs ~/.local/share/ada-feed-freshness/lib/
 cp ops/mac/feed-freshness/com.ada.feed-freshness.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ada.feed-freshness.plist
 ```
+To update an installed copy, run the two `cp` lines for the scripts again; launchd picks them up on the next run.
 `RunAtLoad` makes it run once straight away. To check the result:
 - Look at the end of `~/Library/Logs/ada-feed-freshness.log` for a `stale=0` line.
 - Open the vault note `10-ada/alerts/feed-freshness.md`.
