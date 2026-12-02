@@ -523,6 +523,9 @@ console.log('client: route resolution')
     const base = v === undefined ? {} : { NOVEST_ROUTE: v }
     t(`NOVEST_ROUTE=${v === undefined ? '(unset)' : JSON.stringify(v)} -> dispatch ${d}, schedule ${sch}`, [r({ ...full, ...base, ...D }), r({ ...full, ...base, ...S })], [d, sch])
   }
+  t('timer slot: relay-dispatch stays direct on a dispatch that is a Hermes timer slot', [r({ ...full, NOVEST_ROUTE: 'relay-dispatch', ...D, TIMER_SLOT: 'true' }), r({ ...full, NOVEST_ROUTE: 'relay-dispatch', ...D, TIMER_SLOT: 'false' })], ['direct', 'relay'])
+  t('timer slot: NOVEST_ROUTE=relay stays relay (an explicit choice)', r({ ...full, NOVEST_ROUTE: 'relay', ...D, TIMER_SLOT: 'true' }), 'relay')
+  t('timer slot: a misconfigured relay route still throws', r({ ...full, NOVEST_ROUTE: 'relay-dispatch', NOVEST_RELAY_KEY: '', ...D, TIMER_SLOT: 'true' }), 'THROWS')
   t('direct/unset needs no relay secrets', [r({ ...D }), r({ NOVEST_ROUTE: 'direct', ...S })], ['direct', 'direct'])
   for (const bad of ['Relay', 'relay ', 'dispatch', 'on', 'true', 'relay,direct']) t(`NOVEST_ROUTE=${JSON.stringify(bad)} throws`, r({ ...full, NOVEST_ROUTE: bad, ...D }), 'THROWS')
   for (const route of ['relay', 'relay-dispatch'])

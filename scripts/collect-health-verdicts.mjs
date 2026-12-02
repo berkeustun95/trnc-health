@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CODES, CHECK_KEYS, validateItem, isDate, renderItems, today as todayOf } from './lib/health-verdict.mjs'
+import { isSlotRun } from './lib/slot-timer.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKFLOW = resolve(ROOT, '.github/workflows/daily-health.yml')
@@ -45,6 +46,7 @@ export const STEP_CHECK = {
   'duyurular:health': 'duyurular_health',
   'Duyurular sources down (warning, not red)': null,
   'Duyurular relay down (warning, not red)': null,
+  'Hermes timer missed (warning, not red)': null,
   'duyurular:staleness': 'duyurular_staleness',
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',
@@ -123,20 +125,30 @@ export function unzipVerdicts(bytes) {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
+// How many earlier runs are looked at for the artifact: a slot-skipped run (the Hermes timer backstop) has none.
+export const PREVIOUS_CANDIDATES = 5
+
 // -> { items } | { absent: true }; throws on any read failure.
 export async function loadPrevious({ repo, runId, token, fetchImpl = fetch, unzip = unzipVerdicts }) {
   const get = gh(token, fetchImpl)
   // Unfiltered list, picked here: GitHub's `status=` filter left out a finished run for hours (2026-12-02).
   const runs = (await (await get(`/repos/${repo}/actions/workflows/daily-health.yml/runs?per_page=30`)).json()).workflow_runs ?? []
-  const prev = runs.find(r => r.event === 'schedule' && r.status === 'completed' && String(r.id) !== String(runId))
-  if (!prev) return { absent: true }
-  const arts = (await (await get(`/repos/${repo}/actions/runs/${prev.id}/artifacts?name=health-verdicts`)).json()).artifacts ?? []
-  const art = arts.find(a => !a.expired)
-  if (!art) return { absent: true }
-  const zip = Buffer.from(await (await get(`/repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer())
-  const parsed = JSON.parse(unzip(zip))
-  if (!parsed || !Array.isArray(parsed.items)) throw new Error('bad verdicts.json')
-  return { items: parsed.items }
+  // A scheduled run, or the Hermes timer's run of the slot; newest first, never this run. The newest may have been
+  // skipped (its slot was already done) and so carries no artifact: take the first candidate that has one.
+  const candidates = runs
+    .filter(r => isSlotRun(r, 'daily-health') && r.status === 'completed' && String(r.id) !== String(runId))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, PREVIOUS_CANDIDATES)
+  for (const prev of candidates) {
+    const arts = (await (await get(`/repos/${repo}/actions/runs/${prev.id}/artifacts?name=health-verdicts`)).json()).artifacts ?? []
+    const art = arts.find(a => !a.expired)
+    if (!art) continue
+    const zip = Buffer.from(await (await get(`/repos/${repo}/actions/artifacts/${art.id}/zip`)).arrayBuffer())
+    const parsed = JSON.parse(unzip(zip))
+    if (!parsed || !Array.isArray(parsed.items)) throw new Error('bad verdicts.json')
+    return { items: parsed.items }
+  }
+  return { absent: true }
 }
 
 export async function run({ env = process.env, fetchImpl = fetch, unzip, now = Date.now(), log = console.log } = {}) {
@@ -173,7 +185,7 @@ export async function run({ env = process.env, fetchImpl = fetch, unzip, now = D
   return { items, lines }
 }
 
-export function selftest() {
+export async function selftest() {
   let bad = 0
   const t = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log(`  ${ok ? '✓' : '✗'} ${label.padEnd(58)} ${JSON.stringify(got)}${ok ? '' : `  wanted ${JSON.stringify(want)}`}`) }
   const wf = readFileSync(WORKFLOW, 'utf8')
@@ -201,12 +213,38 @@ export function selftest() {
   t('carry: a real older date is carried', carried('2026-11-20'), '2026-11-20')
   t('carry: an impossible date 2026-99-99 is rejected', carried('2026-99-99'), '2026-11-29')
   t('carry: 2026-02-30 is rejected', carried('2026-02-30'), '2026-11-29')
+  // loadPrevious: which earlier run's artifact is read (a stub fetch; nothing leaves the process).
+  const mkRun = (id, extra) => ({ id, status: 'completed', event: 'schedule', head_branch: 'main', display_title: 'daily-health', created_at: `2026-12-0${10 - id}T05:07:00Z`, ...extra })
+  const prevOf = async (runs, withArtifact) => {
+    const asked = []
+    const fetchImpl = async url => {
+      asked.push(url.replace('https://api.github.com', ''))
+      const json = body => ({ ok: true, json: async () => body, arrayBuffer: async () => new ArrayBuffer(0) })
+      if (url.includes('/workflows/daily-health.yml/runs')) return json({ workflow_runs: runs })
+      const m = /\/runs\/(\d+)\/artifacts/.exec(url)
+      if (m) return json({ artifacts: withArtifact.includes(Number(m[1])) ? [{ id: 900 + Number(m[1]), expired: false }] : [] })
+      return json({})
+    }
+    const r = await loadPrevious({ repo: 'o/r', runId: '99', token: 't', fetchImpl, unzip: () => JSON.stringify({ items: [{ check: 'x' }] }) })
+    return { got: r.absent ? 'absent' : 'items', zipFrom: asked.find(u => u.includes('/artifacts/') && u.endsWith('/zip'))?.match(/artifacts\/(\d+)/)?.[1] ?? null }
+  }
+  const timerRun = (id, extra) => mkRun(id, { event: 'workflow_dispatch', display_title: 'daily-health (timer slot)', ...extra })
+  t('previous: the newest scheduled run with an artifact', await prevOf([mkRun(1), mkRun(2)], [1, 2]), { got: 'items', zipFrom: '901' })
+  t('previous: a timer-slot run counts as a candidate', await prevOf([timerRun(1), mkRun(2)], [1, 2]), { got: 'items', zipFrom: '901' })
+  t('previous: a skipped run without an artifact is passed over', await prevOf([mkRun(1), mkRun(2)], [2]), { got: 'items', zipFrom: '902' })
+  t('previous: this run is never its own previous', await prevOf([mkRun(99, { created_at: '2026-12-09T05:07:00Z' }), mkRun(2)], [99, 2]), { got: 'items', zipFrom: '902' })
+  t('previous: a hand dispatch is not a candidate', await prevOf([mkRun(1, { event: 'workflow_dispatch', display_title: 'daily-health' }), mkRun(2)], [1, 2]), { got: 'items', zipFrom: '902' })
+  t('previous: a timer-titled run on a feature branch is not a candidate', await prevOf([timerRun(1, { head_branch: 'feat/x' }), mkRun(2)], [1, 2]), { got: 'items', zipFrom: '902' })
+  t('previous: a run still going is not a candidate', await prevOf([mkRun(1, { status: 'in_progress' }), mkRun(2)], [1, 2]), { got: 'items', zipFrom: '902' })
+  t('previous: newest by created_at, not list order', await prevOf([mkRun(2), mkRun(1)], [1, 2]), { got: 'items', zipFrom: '901' })
+  t('previous: only the newest 5 candidates are tried', await prevOf([1, 2, 3, 4, 5, 6].map(i => mkRun(i)), [6]), { got: 'absent', zipFrom: null })
+  t('previous: none with an artifact -> absent', await prevOf([mkRun(1)], []), { got: 'absent', zipFrom: null })
   console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')
   return bad ? 1 : 0
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  if (process.argv.includes('--selftest')) process.exit(selftest())
+  if (process.argv.includes('--selftest')) process.exit(await selftest())
   try { await run() } catch { console.log('::warning title=health verdicts::collector failed, no named alerts') }
   process.exit(0)
 }

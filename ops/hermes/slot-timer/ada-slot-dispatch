@@ -1,0 +1,27 @@
+#!/bin/bash
+# Starts one ADA workflow on GitHub for its timer slot. Installed 0755 root at /usr/local/sbin/ada-slot-dispatch and run
+# only by ada-slot@<workflow>.service (a DynamicUser oneshot). It sends ONE fixed body: ref main, input timer_slot=true.
+# It never sends apply, prune or any other input. The token comes from the systemd credential (a copy of
+# /etc/ada/github.env, GITHUB_DISPATCH_TOKEN= line) and is never on a command line or in the journal.
+set -euo pipefail
+umask 077
+ALLOWED=(araclar-photo-cleanup daily-health gisekibris-feed novest-images)
+REPO=berkeustun95/trnc-health
+wf=${1:-}
+ok=0
+for a in "${ALLOWED[@]}"; do [[ $wf == "$a" ]] && ok=1; done
+(( ok )) || { echo "ada-slot: refused: workflow not allowed" >&2; exit 2; }
+cred="${CREDENTIALS_DIRECTORY:-}/github.env"
+[[ -n ${CREDENTIALS_DIRECTORY:-} && -r $cred ]] || { echo "ada-slot: $wf: no credential" >&2; exit 3; }
+tok=$(sed -n 's/^GITHUB_DISPATCH_TOKEN=//p' "$cred" | head -n1)
+[[ -n $tok ]] || { echo "ada-slot: $wf: token missing in credential" >&2; exit 3; }
+slot=$(date -u +%Y-%m-%dT%H:%MZ)
+body='{"ref":"main","inputs":{"timer_slot":"true"}}'
+# url and Authorization header go to curl on stdin (-K -), never argv.
+code=$(printf 'url = "https://api.github.com/repos/%s/actions/workflows/%s.yml/dispatches"\nheader = "Authorization: Bearer %s"\n' "$REPO" "$wf" "$tok" \
+  | curl -q -sS -K - --max-time 30 -X POST \
+      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -H 'User-Agent: ada-slot-timer' \
+      --data "$body" -o /dev/null -w '%{http_code}' 2>/dev/null) || code=000
+tok=""
+echo "ada-slot: workflow=$wf slot_utc=$slot http=$code"
+[[ $code == 204 ]] || exit 1

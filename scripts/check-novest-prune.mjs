@@ -190,6 +190,9 @@ const t = (name, got, want) => {
   t('guard: dispatch + IN_PRUNE=false refused', R(true, env({ GITHUB_EVENT_NAME: 'workflow_dispatch', IN_PRUNE: 'false' })), true)
   t('guard: dispatch + IN_PRUNE unset refused', R(true, env({ GITHUB_EVENT_NAME: 'workflow_dispatch' })), true)
   t('guard: schedule refused', R(true, env({ GITHUB_EVENT_NAME: 'schedule', IN_PRUNE: 'true' })), true)
+  t('guard: a Hermes timer slot is refused even with IN_PRUNE=true', R(true, env({ GITHUB_EVENT_NAME: 'workflow_dispatch', IN_PRUNE: 'true', TIMER_SLOT: 'true' })), true)
+  t('guard: timer slot + IN_PRUNE unset is refused too', R(true, env({ GITHUB_EVENT_NAME: 'workflow_dispatch', TIMER_SLOT: 'true' })), true)
+  t('guard: TIMER_SLOT=false does not change a hand prune (positive control)', R(true, env({ GITHUB_EVENT_NAME: 'workflow_dispatch', IN_PRUNE: 'true', TIMER_SLOT: 'false' })), false)
   t('guard: push refused', R(true, env({ GITHUB_EVENT_NAME: 'push', IN_PRUNE: 'true' })), true)
   t('guard: local (not CI) is allowed', R(true, {}), false)
   t('guard: no --prune never refuses', R(false, env({ GITHUB_EVENT_NAME: 'schedule' })), false)
@@ -217,7 +220,8 @@ const t = (name, got, want) => {
   const run = mirror[0]?.run ?? ''
   t('no other step touches the mirror script or --prune', steps.filter(s => s !== mirror[0] && /--prune|mirror-novest-images/.test(s.run ?? '')).length, 0)
   t('job env wires IN_PRUNE / IN_APPLY / IN_LIMIT from the inputs', [doc.jobs.run.env.IN_PRUNE, doc.jobs.run.env.IN_APPLY, doc.jobs.run.env.IN_LIMIT], ['${{ inputs.prune }}', '${{ inputs.apply }}', '${{ inputs.limit }}'])
-  t('job env WRITE is the one write gate (schedule, or apply=true)', doc.jobs.run.env.WRITE, "${{ github.event_name == 'schedule' || inputs.apply == true }}")
+  t('job env WRITE is the one write gate (schedule, timer slot, or apply=true)', doc.jobs.run.env.WRITE, "${{ github.event_name == 'schedule' || inputs.timer_slot == true || inputs.apply == true }}")
+  t('job env TIMER_SLOT comes from the timer_slot input only', [doc.jobs.run.env.TIMER_SLOT, doc.on.workflow_dispatch.inputs.timer_slot.default], ["${{ inputs.timer_slot == true && 'true' || 'false' }}", false])
   t('on: schedule is cron-only, dispatch has the prune input', [Object.keys(doc.on).sort(), doc.on.workflow_dispatch.inputs.prune.default], [['schedule', 'workflow_dispatch'], false])
   const pruneLines = run.split('\n').filter(l => !l.trim().startsWith('#') && l.includes('--prune'))
   t('exactly one line of the Mirror step mentions --prune', pruneLines.length, 1)
@@ -226,25 +230,28 @@ const t = (name, got, want) => {
   const dir = mkdtempSync(resolve(tmpdir(), 'novest-wf-'))
   writeFileSync(resolve(dir, 'node'), '#!/bin/bash\necho "ARGS:$*"\n')
   chmodSync(resolve(dir, 'node'), 0o755)
-  let wrong = []
+  let wrong = [], combos = 0
   for (const ev of ['schedule', 'workflow_dispatch', 'push'])
     for (const pr of ['', 'false', 'true'])
-      for (const ap of ['', 'false', 'true']) {
+      for (const ap of ['', 'false', 'true'])
+      for (const ts of ['false', 'true']) {
+        combos++
         const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], {
-          env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: ev, IN_PRUNE: pr, IN_APPLY: ap, IN_LIMIT: '', WRITE: String(ev === 'schedule' || ap === 'true') }, encoding: 'utf8' })
+          env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: ev, IN_PRUNE: pr, IN_APPLY: ap, IN_LIMIT: '', TIMER_SLOT: ts, WRITE: String(ev === 'schedule' || ts === 'true' || ap === 'true') }, encoding: 'utf8' })
         const argv = (/^ARGS:(.*)$/m.exec(r.stdout ?? '')?.[1] ?? 'NO-NODE-CALL').trim().split(/\s+/)
         const hasPrune = argv.includes('--prune'), hasDry = argv.includes('--dry')
-        const wantPrune = ev === 'workflow_dispatch' && pr === 'true'
-        const wantDry = !(ap === 'true' || ev === 'schedule')
+        const wantPrune = ev === 'workflow_dispatch' && pr === 'true' && ts !== 'true'
+        const wantDry = !(ap === 'true' || ev === 'schedule' || ts === 'true')
         const problems = []
         if (r.status !== 0) problems.push(`exit ${r.status}`)
         if (hasPrune !== wantPrune) problems.push(`--prune ${hasPrune}, wanted ${wantPrune}`)
         if (hasDry !== wantDry) problems.push(`--dry ${hasDry}, wanted ${wantDry}`)
         if (hasPrune && !hasDry && !(ap === 'true' && ev === 'workflow_dispatch' && pr === 'true')) problems.push('applying prune without apply=true')
         if (ev === 'schedule' && hasPrune) problems.push('schedule pruned')
-        if (problems.length) wrong.push(`${ev}/prune=${pr || '-'}/apply=${ap || '-'}: ${problems.join('; ')} [${argv.join(' ')}]`)
+        if (ts === 'true' && hasPrune) problems.push('timer slot pruned')
+        if (problems.length) wrong.push(`${ev}/prune=${pr || '-'}/apply=${ap || '-'}/timer=${ts}: ${problems.join('; ')} [${argv.join(' ')}]`)
       }
-  t('all 27 event x prune x apply combinations behave', wrong, [])
+  t(`all ${combos} event x prune x apply x timer_slot combinations behave (want 54)`, [combos, wrong], [54, []])
   // Tripwire: a scheduled run whose WRITE gate did not resolve to 'true' must stop red before any node call.
   const trip = (w) => {
     const env = { PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: 'schedule', IN_PRUNE: '', IN_APPLY: '', IN_LIMIT: '' }
@@ -256,6 +263,19 @@ const t = (name, got, want) => {
   t('tripwire: schedule + WRITE empty -> exit 1', trip('')[0], 1)
   t('tripwire: schedule + WRITE unset -> exit 1', trip(undefined)[0], 1)
   t('tripwire: schedule + WRITE=true runs the mirror (positive control)', trip('true'), [0, true, false])
+  const tripTimer = (w) => {
+    const env = { PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: 'workflow_dispatch', TIMER_SLOT: 'true', IN_PRUNE: '', IN_APPLY: '', IN_LIMIT: '' }
+    if (w !== undefined) env.WRITE = w
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], { env, encoding: 'utf8' })
+    return [r.status, /^ARGS:/m.test(r.stdout ?? '')]
+  }
+  t('tripwire: timer slot + WRITE=false -> exit 1, no node call', tripTimer('false'), [1, false])
+  t('tripwire: timer slot + WRITE unset -> exit 1', tripTimer(undefined)[0], 1)
+  t('tripwire: timer slot + WRITE=true runs the mirror (positive control)', tripTimer('true'), [0, true])
+  const hasSteps = (name) => steps.filter(x => x.name === name)
+  t('the dispatch-only self-tests and relay-photo skip a timer slot', [hasSteps('Prune planner self-test (offline)')[0]?.if, hasSteps('Relay self-test (offline)')[0]?.if, /inputs\.timer_slot == false/.test(doc.jobs['relay-photo'].if)], ["${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}", "${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}", true])
+  const refuse = steps[0]
+  t('first step refuses a timer slot carrying apply / limit / prune', [refuse.name, refuse.if, /exit 1/.test(refuse.run)], ['Timer slot runs take the defaults only', "${{ inputs.timer_slot == true && (inputs.apply == true || inputs.limit != '' || inputs.prune == true) }}", true])
 }
 
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nall checks passed')
