@@ -345,7 +345,7 @@ async function dailyMain() {
     controls++; if (dailyItems(rows, today, read).flatMap(validateItem).length) problems.push(`CONTROL daily items ${name}: invalid item`)
   }
   // naming: public vs hidden (the flags and gates are the production app's, parsed from source like the offline half)
-  const PUB_FLAGS = { flagsText: 'export const EATERY_LIVE = true\nexport const CRUNCHY_EXPRESS_LIVE = false\n', loaderText: "export const EATERY_GATES = { 'gated-one': GATED }" }
+  const PUB_FLAGS = { flagsText: 'export const EATERY_LIVE = true\nexport const CRUNCHY_EXPRESS_LIVE = false\n', loaderText: "export const EATERY_GATES = { 'gated-one': CRUNCHY_EXPRESS }" }
   const pRows = [{ slug: 'open-one', name: 'Open One', is_active: true }, { slug: 'off-one', name: 'Off One', is_active: false }, { slug: 'crunchy-express', name: 'Crunchy', is_active: true }]
   const pubOf = (rows, o = {}) => publicPartners(rows, { ...PUB_FLAGS, ...o })
   const stale = slug => ({ slug, menu_verified_on: ago(32) })
