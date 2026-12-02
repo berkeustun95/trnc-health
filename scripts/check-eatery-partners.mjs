@@ -26,7 +26,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
-import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
+import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, partnerLabel, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -298,15 +298,16 @@ async function rest(base, key, path) {
 }
 
 // ─── --daily: active partners must have a fresh menu ────────────────────────
-// Pure: rows = [{ slug, menu_verified_on }] as the anon key sees them. Returns one line per offender.
-function dailyProblems(rows, todayISO) {
+// Pure: rows = [{ slug, menu_verified_on }] as the anon key sees them. Returns one line per offender. label = partnerLabel(pub):
+// the anon key sees ACTIVE rows, but active is not public (module or gate flag off, NAME_HOLD), so the default hides everyone.
+function dailyProblems(rows, todayISO, label = partnerLabel()) {
   const out = []
   for (const r of rows) {
     const d = r.menu_verified_on
-    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) { out.push(`${r.slug}: menu_verified_on missing or invalid (${d})`); continue }
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) { out.push(`${label(r.slug)}: menu_verified_on missing or invalid (${d})`); continue }
     const age = Math.round((Date.parse(todayISO) - Date.parse(d)) / 86400000)
-    if (age < 0) out.push(`${r.slug}: menu_verified_on ${d} is in the future`)
-    else if (age > MENU_MAX_AGE_DAYS) out.push(`${r.slug}: menu verified ${d}, ${age} days ago (max ${MENU_MAX_AGE_DAYS})`)
+    if (age < 0) out.push(`${label(r.slug)}: menu_verified_on ${d} is in the future`)
+    else if (age > MENU_MAX_AGE_DAYS) out.push(`${label(r.slug)}: menu verified ${d}, ${age} days ago (max ${MENU_MAX_AGE_DAYS})`)
   }
   return out
 }
@@ -389,6 +390,9 @@ async function dailyMain() {
     ['gates unreadable (a `!` entry) beside a held one: nobody', pubOf(pRows, { loaderText: "export const EATERY_GATES = { 'crunchy-express': !CRUNCHY_EXPRESS }" }).size, 0],
     ['a failed control names nobody (empty public map)', pubForDaily(['CONTROL x: dead'], pRows, PUB_FLAGS).size, 0],
     ['no failed control: the public partner is named (positive control)', [...pubForDaily([], pRows, PUB_FLAGS).keys()].join(), 'open-one'],
+    ['log: a hidden partner prints as partner #N', dailyProblems([stale('off-one')], today, partnerLabel(new Map())).join(), `partner #1: menu verified ${ago(32)}, 32 days ago (max ${MENU_MAX_AGE_DAYS})`],
+    ['log: the default label hides everyone', dailyProblems([stale('open-one'), { slug: 'off-one', menu_verified_on: null }, { slug: 'x-one', menu_verified_on: ago(-1) }], today).some(l => /open-one|off-one|x-one/.test(l)), false],
+    ['log: a public partner keeps its slug (positive control)', dailyProblems([stale('open-one')], today, partnerLabel(new Map([['open-one', 'O']]))).join().startsWith('open-one: '), true],
     ['a non-control problem does not silence naming', [...pubForDaily(['truncated: count 3 vs 2 rows received'], pRows, PUB_FLAGS).keys()].join(), 'open-one'],
   ]) { controls++; if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`CONTROL daily naming ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }
   const E = loadEnv()
@@ -408,16 +412,18 @@ async function dailyMain() {
       else rows = r.body
     }
   }
+  // Decided BEFORE anything is printed: which slugs this public log may show (a failed control = nobody).
+  const pub = pubForDaily(problems, rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
+  const label = partnerLabel(pub)
   if (!problems.length) {
     if (!rows.length) console.log('0 active partners visible to anon — nothing to check (OK; inactive partners are not returned by RLS)')
     for (const r of rows) {
       const age = r.menu_verified_on ? Math.round((Date.parse(today) - Date.parse(r.menu_verified_on)) / 86400000) : 'n/a'
-      console.log(`active partner ${r.slug}: menu_verified_on ${r.menu_verified_on ?? 'missing'} (${age} days)`)
+      console.log(`active partner ${label(r.slug)}: menu_verified_on ${r.menu_verified_on ?? 'missing'} (${age} days)`)
     }
-    for (const p of dailyProblems(rows, today)) problems.push(p)
+    for (const p of dailyProblems(rows, today, label)) problems.push(p)
   }
   console.log(`summary: ${rows.length} active partner(s) checked, ${controls} controls, mode daily`)
-  const pub = pubForDaily(problems, rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
   const items = dailyItems(rows, today, dbRead, pub)
   writeVerdict('eatery_menu', items)
   writeNames(Object.fromEntries(items.filter(i => i.item).map(i => [i.item, pub.get(i.item)])))
