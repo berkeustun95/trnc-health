@@ -11,7 +11,8 @@
 //   * FAIL-OPEN. A broken brake must never stop a feed. Any error (no key, network, 404 / PGRST202 because the RPC
 //     is not applied yet, an unexpected body) writes run=true and prints ONE ::warning:: from a fixed vocabulary.
 //     Only the exact answer "paused" writes run=false.
-//   * Which runs are gated: `schedule`, and duyurular-fetch dispatched with chain=true (GATE_CHAIN=true, set by the
+//   * Which runs are gated: `schedule`, a Hermes timer-slot dispatch of gisekibris-feed / novest-images (GATE_SLOT=true,
+//     set by the workflow from its timer_slot input), and duyurular-fetch dispatched with chain=true (GATE_CHAIN=true, set by the
 //     workflow from its own input). A hand dispatch is NOT gated and does not call the RPC at all: the RPC is the only
 //     probe, and a paused answer records one skipped_paused row, which would be a lie for a run that goes ahead.
 //     The cost: no "paused, running anyway" warning on a hand dispatch. A dry dispatch never reads the key either
@@ -37,6 +38,8 @@ export const GATE_JOBS = Object.freeze(['gisekibris-feed', 'duyurular-fetch', 'n
 export const RPC_PATH = '/rest/v1/rpc/data_job_gate'
 // The one job whose chain runs (workflow_dispatch with chain=true) are gated.
 export const CHAIN_JOB = 'duyurular-fetch'
+// Jobs the Hermes timer starts (workflow_dispatch with timer_slot=true, GATE_SLOT=true from the workflow): gated like a schedule run.
+export const SLOT_JOBS = Object.freeze(['gisekibris-feed', 'novest-images'])
 
 export const REFUSAL_CODES = Object.freeze(['not_actions', 'ref_not_main', 'event', 'job_not_allowed', 'run_id', 'bad_args'])
 
@@ -52,6 +55,7 @@ export function decideGate(env) {
   if (ev === 'schedule') return { action: 'consult', job, runRef: env.GITHUB_RUN_ID }
   if (ev === 'workflow_dispatch') {
     if (job === CHAIN_JOB && env.GATE_CHAIN === 'true') return { action: 'consult', job, runRef: env.GITHUB_RUN_ID }
+    if (SLOT_JOBS.includes(job) && env.GATE_SLOT === 'true') return { action: 'consult', job, runRef: env.GITHUB_RUN_ID }
     return { action: 'hand' }
   }
   return { action: 'refuse', code: 'event' }
@@ -156,6 +160,13 @@ export function runSelftest() {
   t('dispatch: duyurular-fetch without chain is a hand run', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW: 'duyurular-fetch' }), 'hand')
   t('dispatch: duyurular-fetch + chain=true is consulted', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW: 'duyurular-fetch', GATE_CHAIN: 'true' }), 'consult')
   t('dispatch: duyurular-fetch + chain=TRUE is a hand run', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW: 'duyurular-fetch', GATE_CHAIN: 'TRUE' }), 'hand')
+  t('timer slot: dispatch + GATE_SLOT=true is consulted (gisekibris-feed)', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW: 'gisekibris-feed', GATE_SLOT: 'true' }), 'consult')
+  t('timer slot: dispatch + GATE_SLOT=true is consulted (novest-images)', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GATE_SLOT: 'true' }), 'consult')
+  t('timer slot: GATE_SLOT=TRUE is a hand run', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GATE_SLOT: 'TRUE' }), 'hand')
+  t('timer slot: GATE_SLOT=false is a hand run', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GATE_SLOT: 'false' }), 'hand')
+  t('timer slot: a feature branch is still refused', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GATE_SLOT: 'true', GITHUB_REF: 'refs/heads/feat/x' }), 'refuse ref_not_main')
+  t('timer slot: on a push event is still refused', dec({ GITHUB_EVENT_NAME: 'push', GATE_SLOT: 'true' }), 'refuse event')
+  t('timer slot: duyurular-fetch has no timer, GATE_SLOT does not gate it', dec({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW: 'duyurular-fetch', GATE_SLOT: 'true' }), 'hand')
   t('schedule ignores GATE_CHAIN=false (still consulted)', dec({ GATE_CHAIN: 'false' }), 'consult')
   t('refuse: not in Actions', dec({ GITHUB_ACTIONS: undefined }), 'refuse not_actions')
   t('refuse: a feature branch', dec({ GITHUB_REF: 'refs/heads/feat/x' }), 'refuse ref_not_main')

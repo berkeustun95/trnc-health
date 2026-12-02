@@ -16,16 +16,59 @@
 #   gh workflow run daily-health
 
 name: daily-health
+run-name: ${{ inputs.timer_slot && 'daily-health (timer slot)' || 'daily-health' }}
 
 on:
   schedule:
     # 05:07 UTC = 07:07 Famagusta in winter, 08:07 in summer; after the 04:15 Gişe Kıbrıs sync, off the top of the hour (GitHub delays or drops :00 runs at peak load).
     - cron: '7 5 * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      timer_slot:
+        description: 'Hermes timer only. Never set by hand: it makes this run count as the scheduled slot (see ops/hermes/slot-timer/README.md)'
+        type: boolean
+        default: false
+
+# A newer pending run replaces an older pending one (the Hermes timer run and a late cron run never queue up two); a run in progress is never cancelled.
+concurrency:
+  group: daily-health
+  cancel-in-progress: false
 
 jobs:
+  # ─── Has this slot already been served? (Hermes timer backstop) ─────────────
+  # The Hermes timer starts this workflow on time (timer_slot=true); GitHub's cron can arrive hours late. Whichever
+  # comes second finds the slot served and skips the whole run: no write, no heartbeat row.
+  # Read-only token, no secrets, no environment. FAIL-OPEN: any error lets the run go ahead. A hand dispatch is never
+  # checked. See scripts/slot-skip.mjs and ops/hermes/slot-timer/README.md.
+  slot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.slot.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+        continue-on-error: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+        continue-on-error: true
+      - name: Slot already served?
+        id: slot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLOT_WORKFLOW: daily-health
+          TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
+        run: node scripts/slot-skip.mjs
+        continue-on-error: true
+
   health:
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main')) }}
+    needs: slot
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 15
@@ -201,7 +244,7 @@ jobs:
       # data job goes wrong. Red when it has not succeeded for 3 h (or never). SCHEDULED runs only. A missing RPC
       # (not applied yet) and an unreadable answer are warnings, not red. Output has no data, ages only.
       - name: data-jobs watchdog ran in the last 3 h
-        if: ${{ (success() || failure()) && github.event_name == 'schedule' }}
+        if: ${{ (success() || failure()) && (github.event_name == 'schedule' || inputs.timer_slot == true) }}
         timeout-minutes: 2
         run: |
           node scripts/check-data-jobs-watchdog.mjs --selftest
@@ -271,12 +314,12 @@ jobs:
             fi
           fi
 
-      # One heartbeat row per SCHEDULED run only: a bare dispatch is not a production write. Non-fatal: a failure to record
+      # One heartbeat row per SCHEDULED or Hermes timer-slot run only: a bare dispatch is not a production write. Non-fatal: a failure to record
       # is one warning (data jobs, slice 2).
       - name: Record the run (data_job_runs)
-        if: ${{ always() && github.event_name == 'schedule' }}
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.timer_slot == true) }}
         timeout-minutes: 2
         env:
           JOB_STATUS: ${{ job.status }}
-          REAL_RUN: ${{ github.event_name == 'schedule' }}
+          REAL_RUN: ${{ github.event_name == 'schedule' || inputs.timer_slot == true }}
         run: node scripts/record-data-job-run.mjs --status="$JOB_STATUS" --real-run="$REAL_RUN"

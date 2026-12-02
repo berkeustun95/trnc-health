@@ -15,10 +15,11 @@ export const REMOVAL_FLOOR = 10
 // Media ids are 4+ digits. The legacy `{n}.{ext}` paths (n = a small index) must never parse as a media id.
 const PATH_RE = /\/object\/public\/property-images\/(partner\/novest\/([^/?#]+)\/(\d{4,})\.[A-Za-z0-9]+)$/
 
-// --prune may run in CI only from a manual dispatch that asked for it. Returns a refusal text or null.
+// --prune may run in CI only from a manual dispatch that asked for it (never a timer-slot dispatch: TIMER_SLOT=true). Returns a refusal text or null.
 export function pruneRefusal({ prune, env }) {
   if (!prune) return null
   if (env.GITHUB_EVENT_NAME === 'schedule') return '--prune never runs from the schedule.'
+  if (env.TIMER_SLOT === 'true') return '--prune never runs from a Hermes timer slot.'
   if (env.GITHUB_ACTIONS === 'true' && !(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.IN_PRUNE === 'true')) {
     return '--prune in CI needs a workflow_dispatch run with prune=true.'
   }
