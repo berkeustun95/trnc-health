@@ -235,6 +235,10 @@ name joined to a clinic review is a health disclosure about an identified person
 - Never put the service_role key or DB password in app code; only the anon key in `lib/supabase.js`.
 - Policies change through migrations only. `TO authenticated` includes guests (only
   `NOT is_anonymous_session()` excludes them); every denial check needs a positive control. See supabase/CLAUDE.md.
+- **Unlaunched partners stay out of everything public** (Berke, 2026-12-03). Until a partner is live in the production
+  app, its slug and name never go into the repo (code, migrations, `data/`, comments, tests), commit or PR text, workflow
+  inputs or Actions logs. Keep them in the database or another non-public place; logs print `partner #N`
+  (`partnerLabel()` in `scripts/lib/eatery-public.mjs`). Slugs already in git history stay; no history rewrite.
 
 ## Conventions
 - Functional components with hooks; small components; one screen per file. `maybeSingle()` returns
