@@ -126,8 +126,9 @@ export function unzipVerdicts(bytes) {
 // -> { items } | { absent: true }; throws on any read failure.
 export async function loadPrevious({ repo, runId, token, fetchImpl = fetch, unzip = unzipVerdicts }) {
   const get = gh(token, fetchImpl)
-  const runs = (await (await get(`/repos/${repo}/actions/workflows/daily-health.yml/runs?event=schedule&status=completed&per_page=5`)).json()).workflow_runs ?? []
-  const prev = runs.find(r => String(r.id) !== String(runId))
+  // Unfiltered list, picked here: GitHub's `status=` filter left out a finished run for hours (2026-12-02).
+  const runs = (await (await get(`/repos/${repo}/actions/workflows/daily-health.yml/runs?per_page=30`)).json()).workflow_runs ?? []
+  const prev = runs.find(r => r.event === 'schedule' && r.status === 'completed' && String(r.id) !== String(runId))
   if (!prev) return { absent: true }
   const arts = (await (await get(`/repos/${repo}/actions/runs/${prev.id}/artifacts?name=health-verdicts`)).json()).artifacts ?? []
   const art = arts.find(a => !a.expired)

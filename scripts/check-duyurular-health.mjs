@@ -315,19 +315,20 @@ const { count: bannerCount, error: e3 } = await anon.from('announcements').selec
 
 // Question 5. Completed runs created in the window; a run still waiting out its chain sleep is
 // judged tomorrow. total_count is compared to rows received (a truncated page must not pass).
+// "Completed" is picked here, not with GitHub's `status=` filter, which left out a finished run for hours (2026-12-02).
 async function fetchRuns() {
   const token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPOSITORY
   if (!token || !repo) return process.env.CI ? { error: 'GITHUB_TOKEN/GITHUB_REPOSITORY not set' } : { skipped: true }
   const since = new Date(Date.now() - RED_RUN_WINDOW_H * H).toISOString().slice(0, 19) + 'Z'
-  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/duyurular-fetch.yml/runs?status=completed&per_page=100&created=%3E%3D${since}`,
+  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/duyurular-fetch.yml/runs?per_page=100&created=%3E%3D${since}`,
     { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } })
   if (!res.ok) return { error: `HTTP ${res.status}` }
   const body = await res.json()
   const list = body.workflow_runs || []
   if (body.total_count !== list.length) return { error: `TRUNCATED: ${list.length} of ${body.total_count} runs` }
-  const seq = list.map(r => ({ id: r.id, conclusion: r.conclusion, created_at: r.created_at }))
+  const seq = list.filter(r => r.status === 'completed').map(r => ({ id: r.id, conclusion: r.conclusion, created_at: r.created_at }))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-  return { seq, total: list.length }
+  return { seq, total: seq.length }
 }
 const runs = await fetchRuns()
 

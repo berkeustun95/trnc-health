@@ -73,7 +73,11 @@ describe('run (the collector step)', () => {
       const j = d => ({ ok: true, status: 200, json: async () => d, arrayBuffer: async () => new ArrayBuffer(1) })
       if (url.includes('/jobs')) return j({ jobs: [{ steps: ${JSON.stringify(stepsFor)} }] })
       if (${JSON.stringify(prevMode)} === 'error') return { ok: false, status: 500 }
-      if (url.includes('/workflows/')) return j({ workflow_runs: [{ id: 99 }, { id: 7 }] })
+      if (url.includes('/workflows/')) {
+        if (/[?&](status|event|branch)=/.test(url)) throw new Error('GitHub-side run filter in ' + url)
+        return j({ workflow_runs: [{ id: 99, event: 'schedule', status: 'in_progress' }, { id: 8, event: 'workflow_dispatch', status: 'completed' }, { id: 6, event: 'schedule', status: 'in_progress' }, { id: 7, event: 'schedule', status: 'completed' }] })
+      }
+      if (url.includes('/runs/8/') || url.includes('/runs/6/')) throw new Error('picked a manual or unfinished run: ' + url)
       if (url.includes('/artifacts?name')) return j({ artifacts: ${JSON.stringify(prevMode === 'none' ? [] : [{ id: 5, expired: false }])} })
       return j({})
     }
