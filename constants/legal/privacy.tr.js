@@ -15,7 +15,7 @@
 export default `ADA – Kuzey Kıbrıs Asistanı (Android paket adı com.berkeustun95.ada), Google Play'de P&D Digital tarafından yayımlanır ve Astarte Digital Trading Ltd. (KKTC, şirket no. MŞ29454) tarafından işletilir.
 
 Sürüm: 2026-11-19
-Son güncelleme: 19 Kasım 2026
+Son güncelleme: 2 Aralık 2026
 
 KİM OLDUĞUMUZ
 

@@ -15,7 +15,7 @@
 export default `ADA – North Cyprus Assistant (Android package com.berkeustun95.ada), published on Google Play by P&D Digital, operated by Astarte Digital Trading Ltd. (TRNC, company no. MŞ29454).
 
 Version: 2026-11-19
-Last updated: November 19, 2026
+Last updated: December 2, 2026
 
 WHO WE ARE
 
