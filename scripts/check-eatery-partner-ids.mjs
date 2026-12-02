@@ -19,7 +19,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, today, isOutsideError, writeNames } from './lib/health-verdict.mjs'
-import { publicPartners } from './lib/eatery-public.mjs'
+import { publicPartners, partnerLabel } from './lib/eatery-public.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -32,25 +32,28 @@ const SITE_READERS = {
 
 // Pure. stored = [{ slug, id, name, partner_item_id }], site = { [slug]: Set(ids) } (only slugs whose read succeeded),
 // readers = the slugs that have a reader. Returns { problems, notes, codes, entries } (codes = one health-verdict code per problem,
-// entries = the same list as { code, slug } so a problem can name its partner).
-export function compareIds(stored, site, readers, failed = new Set()) {
+// entries = the same list as { code, slug } so a problem can name its partner). label = partnerLabel(pub): the problem and note
+// text names a partner, its dishes and its site ids only when the production app shows it; the default hides everyone.
+export function compareIds(stored, site, readers, failed = new Set(), label = partnerLabel()) {
   const problems = [], notes = [], codes = [], entries = []
   const push = (code, slug) => { codes.push(code); entries.push({ code, slug }) }
   const bySlug = new Map()
   for (const r of stored) { if (!bySlug.has(r.slug)) bySlug.set(r.slug, []); bySlug.get(r.slug).push(r) }
   for (const [slug, rows] of bySlug) {
-    for (const r of rows) if (typeof r.partner_item_id !== 'string' || !r.partner_item_id) { problems.push(`${slug}: "${r.name}" (item ${r.id}) has no partner_item_id — it can never reach the cart`); push('eatery_no_id', slug) }
+    const L = label(slug), shown = label.isPublic(slug)
+    const dish = r => shown ? `"${r.name}" (item ${r.id})` : `item ${r.id}`
+    for (const r of rows) if (typeof r.partner_item_id !== 'string' || !r.partner_item_id) { problems.push(`${L}: ${dish(r)} has no partner_item_id — it can never reach the cart`); push('eatery_no_id', slug) }
     const withId = rows.filter(r => typeof r.partner_item_id === 'string' && r.partner_item_id)
     if (!withId.length) continue
-    if (!readers.includes(slug)) { problems.push(`${slug}: website partner with ${withId.length} stored ids but no site reader in SITE_READERS — failing closed`); push('eatery_no_reader', slug); continue }
+    if (!readers.includes(slug)) { problems.push(`${L}: website partner with ${withId.length} stored ids but no site reader in SITE_READERS — failing closed`); push('eatery_no_reader', slug); continue }
     if (failed.has(slug)) continue
     const ids = site[slug]
-    if (!(ids instanceof Set)) { problems.push(`${slug}: the site could not be read — failing closed`); push('eatery_site_read', slug); continue }
-    if (ids.size === 0) { problems.push(`${slug}: the site returned 0 items — failing closed (a broken read must not pass)`); push('eatery_site_read', slug); continue }
-    for (const r of withId) if (!ids.has(r.partner_item_id)) { problems.push(`${slug}: "${r.name}" (item ${r.id}) — id ${r.partner_item_id} no longer exists on the site`); push('eatery_id_gone', slug) }
+    if (!(ids instanceof Set)) { problems.push(`${L}: the site could not be read — failing closed`); push('eatery_site_read', slug); continue }
+    if (ids.size === 0) { problems.push(`${L}: the site returned 0 items — failing closed (a broken read must not pass)`); push('eatery_site_read', slug); continue }
+    for (const r of withId) if (!ids.has(r.partner_item_id)) { problems.push(`${L}: ${dish(r)} — ${shown ? `id ${r.partner_item_id}` : 'its site id'} no longer exists on the site`); push('eatery_id_gone', slug) }
     const ours = new Set(withId.map(r => r.partner_item_id))
     const extra = [...ids].filter(x => !ours.has(x))
-    if (extra.length) notes.push(`${slug}: ${extra.length} dish id(s) on the site are not in ADA (new dishes? refresh the menu): ${extra.slice(0, 10).join(', ')}${extra.length > 10 ? ', …' : ''}`)
+    if (extra.length) notes.push(`${L}: ${extra.length} dish id(s) on the site are not in ADA (new dishes? refresh the menu)${shown ? `: ${extra.slice(0, 10).join(', ')}${extra.length > 10 ? ', …' : ''}` : ''}`)
   }
   return { problems, notes, codes, entries }
 }
@@ -119,6 +122,22 @@ ctl('outside: 403 mentioning timeout is ours', [isOutsideError('HTTP 403 request
   ctl('named: nobody public = the old generic items', idItemsNamed(E1, new Map(), '2026-12-01').map(i => i.code), ['eatery_id_gone', 'eatery_site_down', 'eatery_no_id', 'eatery_db_read'])
   ctl('named: compareIds hands the slug with each code', compareIds([row(1, 'a'), row(2, null)], { p: new Set(['a']) }, ['p']).entries, [{ code: 'eatery_no_id', slug: 'p' }])
 }
+{
+  // Public log: a hidden partner shows as "partner #N" with no dish name and no site id; a public one keeps all three.
+  const rows = [{ slug: 'shut-one', id: 7, name: 'Secret Dish', partner_item_id: 'ext-7' }, { slug: 'shut-one', id: 8, name: 'Other Dish', partner_item_id: null }]
+  const site = { 'shut-one': new Set(['ext-x', 'ext-new']) }
+  const text = r => [...r.problems, ...r.notes].join('\n')
+  const hid = text(compareIds(rows, site, ['shut-one'], new Set(), partnerLabel(new Map())))
+  ctl('masked: a hidden partner prints no slug, dish name or site id', [/shut-one|Secret Dish|Other Dish|ext-/.test(hid), /partner #1/.test(hid)], [false, true])
+  ctl('masked: the default label hides everyone', /shut-one|Secret Dish|ext-/.test(text(compareIds(rows, site, ['shut-one']))), false)
+  const shown = text(compareIds(rows, site, ['shut-one'], new Set(), partnerLabel(new Map([['shut-one', 'Shut One']]))))
+  ctl('masked: a public partner keeps slug, dish name and site id (positive control)', ['shut-one', 'Secret Dish', 'ext-7', 'ext-new'].every(x => shown.includes(x)), true)
+  ctl('masked: the hidden-path still reports every problem', [compareIds(rows, site, ['shut-one']).problems.length, compareIds(rows, site, ['shut-one']).notes.length], [2, 1])
+  for (const [n, err] of [['no reader', compareIds(rows, {}, [])], ['read failed', compareIds(rows, {}, ['shut-one'])], ['empty site', compareIds(rows, { 'shut-one': new Set() }, ['shut-one'])]])
+    ctl(`masked: ${n} prints no slug`, /shut-one/.test(text(err)), false)
+  const L = partnerLabel(new Map([['open-one', 'O']]))
+  ctl('masked: numbering is per run and stable within it', [L('b-one'), L('a-one'), L('b-one'), L('open-one')], ['partner #1', 'partner #2', 'partner #1', 'open-one'])
+}
 ctl('items: site down is outside since today', idItems(['eatery_site_down', 'eatery_site_down'], '2026-11-29'), [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }])
 if (bad) { console.error(`✗ ${bad} control(s) failed — the comparison cannot be trusted`); process.exit(1) }
 if (SELF) { console.log(`✓ partner-id comparison: ${controls} controls`); process.exit(0) }
@@ -182,27 +201,29 @@ else {
   else if (Number.isNaN(total) || total !== res.body.length) { problems.push(`truncated or unreadable count: ${res.headers.get('content-range')} vs ${res.body.length} rows`); readEntries.push({ code: 'eatery_db_read' }) }
   else stored = res.body.map(r => ({ slug: r.eatery_partners.slug, id: r.id, name: r.name, partner_item_id: r.partner_item_id }))
 }
-const site = {}, failed = new Set()
-for (const slug of new Set(stored.map(r => r.slug))) {
-  const r = SITE_READERS[slug]
-  if (!r) continue
-  try { site[slug] = await readFirestoreIds(r); console.log(`${slug}: ${stored.filter(x => x.slug === slug).length} stored, ${site[slug].size} on the site`) }
-  catch (e) { problems.push(`${slug}: site read failed: ${e.message}`); readEntries.push({ code: isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read', slug }); failed.add(slug) }
-}
-const cmp = compareIds(stored, site, Object.keys(SITE_READERS), failed)
-problems.push(...cmp.problems)
-const entries = [...readEntries, ...cmp.entries]
 // Who may be named: only partners a logged-out visitor can see. The anon key sees exactly the ACTIVE rows (RLS); the module flags
 // and gates are then applied by publicPartners(). Any read problem = nobody named (the generic wording), never a red of its own.
+// Read BEFORE anything is printed: the same list decides which slugs this public log may show (partnerLabel).
 let pub = new Map()
 const anon = E.EXPO_PUBLIC_SUPABASE_ANON_KEY
-if (entries.some(e => e.slug) && anon) {
+if (stored.length && anon) {
   const a = await getJson(`${base}/rest/v1/eatery_partners?select=slug,name,is_active&order=slug`, { apikey: anon, Authorization: `Bearer ${anon}`, Prefer: 'count=exact' })
   const total = a.headers ? Number((a.headers.get('content-range') || '').split('/')[1]) : NaN
   if (!a.error && Array.isArray(a.body) && total === a.body.length) {
     pub = publicPartners(a.body, { flagsText: readFileSync(resolve(ROOT, 'constants/flags.js'), 'utf8'), loaderText: readFileSync(resolve(ROOT, 'utils/loadEateryPartners.js'), 'utf8') })
   } else console.log('partner names: the public partner list was not readable, generic wording')
 }
+const label = partnerLabel(pub)
+const site = {}, failed = new Set()
+for (const slug of new Set(stored.map(r => r.slug))) {
+  const r = SITE_READERS[slug]
+  if (!r) continue
+  try { site[slug] = await readFirestoreIds(r); console.log(`${label(slug)}: ${stored.filter(x => x.slug === slug).length} stored, ${site[slug].size} on the site`) }
+  catch (e) { problems.push(`${label(slug)}: site read failed: ${e.message}`); readEntries.push({ code: isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read', slug }); failed.add(slug) }
+}
+const cmp = compareIds(stored, site, Object.keys(SITE_READERS), failed, label)
+problems.push(...cmp.problems)
+const entries = [...readEntries, ...cmp.entries]
 const items = idItemsNamed(entries, pub)
 writeVerdict('eatery_partner_ids', items)
 writeNames(Object.fromEntries(items.filter(i => i.item).map(i => [i.item, pub.get(i.item)])))

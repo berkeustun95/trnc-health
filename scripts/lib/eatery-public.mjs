@@ -97,3 +97,17 @@ export function publicPartners(rows, { flagsText, loaderText }, hold = NAME_HOLD
   }
   return out
 }
+
+// Actions logs are public. A partner's slug may be printed only if the production app shows it (pub = publicPartners());
+// every other slug (inactive, gated, held, or the public list unreadable = empty pub) prints as "partner #N", numbered in order
+// of first mention within this run. Never a hash: slugs are short and guessable.
+export function partnerLabel(pub = new Map()) {
+  const seen = new Map()
+  const label = slug => {
+    if (pub.has(slug)) return slug
+    if (!seen.has(slug)) seen.set(slug, `partner #${seen.size + 1}`)
+    return seen.get(slug)
+  }
+  label.isPublic = slug => pub.has(slug)
+  return label
+}
