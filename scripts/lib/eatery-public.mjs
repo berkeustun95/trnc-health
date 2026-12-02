@@ -1,13 +1,16 @@
-// Which eatery partners can a logged-out visitor of the PRODUCTION app see? Used by the daily-health checks to decide whether a
-// partner may be NAMED in the public issue / the push (a name for a hidden partner would leak it). Pure text parsing of the same
-// source the guard already reads, never an import of app modules (they pull React Native).
-//   public = the row came back from the anon key (RLS) AND is_active
-//            AND EATERY_LIVE is true (the Yeme-İçme section is open)
-//            AND the partner is not held back by an EATERY_GATES entry (utils/loadEateryPartners.js): a gate maps a slug to
-//                the app flag NAME (CRUNCHY_EXPRESS), which in a production build is <NAME>_LIVE in constants/flags.js
-//                (constants/redesign.js: `X = X_LIVE || dev || Preview`).
-// Anything this cannot prove (a flag missing or not true/false, a gate naming an unknown flag, a row without is_active === true)
-// means NOT public: fail closed to the generic wording.
+// Which eatery partners may the daily-health checks NAME in the public GitHub issue and in the admin push? Pure text parsing of the
+// app source (never an import of app modules: they pull React Native).
+// Rule (Berke, 2026-12-02): name a partner only once it is actually visible in the PRODUCTION app, not merely marked active.
+//   public = the row came back from the anon key (RLS) AND is_active === true
+//            AND EATERY_LIVE is true (the Yeme-Icme section is open)
+//            AND the slug is NOT a key of EATERY_GATES (utils/loadEateryPartners.js)
+//            AND the slug is NOT in NAME_HOLD.
+// Why gated partners are never public: CI reads the flag from main, but main runs ahead of the production OTA, and Actions has no
+// EAS credential to read which commit production runs. A flag that is true on main may not be in production yet, so CI cannot prove
+// a gated partner is visible. An ungated active partner is visible the moment its row is active (the production app filters
+// is_active=true), which the anon read proves.
+// Anything this cannot prove (gates unreadable, a gate key missing from NAME_HOLD, EATERY_LIVE not true, a row without
+// is_active === true) means NOBODY (or that partner) is public: fail closed to the generic wording.
 export const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
 export const FLAG_KEYS = ['EATERY_LIVE', 'CRUNCHY_EXPRESS_LIVE']
@@ -54,18 +57,27 @@ export function parseGates(loaderText) {
   return out
 }
 
+// Slugs that are, or ever were, behind an app gate: never named. Every EATERY_GATES key must be listed here (holdProblems; the
+// offline half of scripts/check-eatery-partners.mjs reports a missing one, and publicPartners returns nobody). A slug stays here
+// after its gate is removed from main, because main runs ahead of the OTA. Remove a slug only after its production OTA is
+// confirmed, with Berke's go.
+export const NAME_HOLD = ['crunchy-express']
+
+// -> list of problems (empty = fine): every gate key must be in the hold list. gates = parseGates() result.
+export function holdProblems(gates, hold = NAME_HOLD) {
+  if (gates === null) return ['EATERY_GATES could not be parsed']
+  return Object.keys(gates).filter(k => !hold.includes(k)).map(k => `EATERY_GATES key '${k}' is not in NAME_HOLD (scripts/lib/eatery-public.mjs): add it, or a gated partner could be named before its OTA`)
+}
+
 // rows = [{ slug, name, is_active }] exactly as the ANON key returned them -> Map(slug -> raw name) of the public ones.
-export function publicPartners(rows, { flagsText, loaderText }) {
+export function publicPartners(rows, { flagsText, loaderText }, hold = NAME_HOLD) {
   const flags = parseFlags(flagsText)
   const gates = parseGates(loaderText)
   const out = new Map()
-  if (flags.EATERY_LIVE !== true || gates === null || !Array.isArray(rows)) return out
+  if (flags.EATERY_LIVE !== true || holdProblems(gates, hold).length || !Array.isArray(rows)) return out
   for (const r of rows) {
     if (!r || r.is_active !== true || typeof r.slug !== 'string' || typeof r.name !== 'string') continue
-    if (Object.hasOwn(gates, r.slug)) {
-      const flag = `${gates[r.slug]}_LIVE`
-      if (!FLAG_KEYS.includes(flag) || flags[flag] !== true) continue
-    }
+    if (Object.hasOwn(gates, r.slug) || hold.includes(r.slug)) continue
     out.set(r.slug, r.name)
   }
   return out

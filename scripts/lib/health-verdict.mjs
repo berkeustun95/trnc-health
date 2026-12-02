@@ -54,6 +54,7 @@
 
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanItemName, NAME_MAX } from './health-item-name.mjs'
 
 export const LABEL_MAX = 40
 export const NEEDS_ACTION_DAYS = 3
@@ -232,25 +233,20 @@ const ddmm = d => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 
 // ── partner names (public partners only) ─────────────────────────────────────
 // names.json = { <slug>: <display name> } next to the verdict files. The check scripts write a name ONLY for a partner a
-// logged-out visitor can see (anon read + is_active + the module flags); the collector reads it to name the issue line.
+// logged-out visitor can see (scripts/lib/eatery-public.mjs: anon read + is_active + ungated + not in NAME_HOLD); the collector reads it to name the issue line.
 // It is never uploaded and never sent to the database (the DB looks names up itself, 20261253). Same sanitising as the SQL
-// renderer: control characters -> space, spaces trimmed, over 30 characters -> 29 + '…'.
+// renderer (health-item-name.mjs, the exact twin of public.data_job_item_name()): only letters, digits and & ' , stay; everything else
+// ("@", "://", ".", control and bidi characters) becomes a space, so the issue line shows exactly what the push shows and GitHub
+// can turn nothing in it into a mention or a link. Over 30 characters -> 29 + '…'.
 export const NAMES_FILE = 'names.json'
-export const NAME_MAX = 30
-export function cleanName(raw) {
-  if (typeof raw !== 'string') return null
-  const s = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/^ +| +$/g, '')
-  if (!s) return null
-  const cp = Array.from(s)
-  return cp.length > NAME_MAX ? cp.slice(0, NAME_MAX - 1).join('') + '…' : s
-}
+export { NAME_MAX }
 export function readNames(env = process.env) {
   const out = Object.create(null)
   const p = env.HEALTH_VERDICT_DIR ? join(env.HEALTH_VERDICT_DIR, NAMES_FILE) : null
   if (!p || !existsSync(p)) return out
   try {
     const o = JSON.parse(readFileSync(p, 'utf8'))
-    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (SLUG_RE.test(k) && typeof v === 'string' && cleanName(v) === v) out[k] = v
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (SLUG_RE.test(k) && typeof v === 'string' && cleanItemName(v) === v) out[k] = v
   } catch { /* unreadable = no names = generic labels */ }
   return out
 }
@@ -259,7 +255,7 @@ export function writeNames(entries, { env = process.env } = {}) {
   if (!env.HEALTH_VERDICT_DIR) return { written: false }
   const merged = { ...readNames(env) }
   for (const [slug, raw] of Object.entries(entries)) {
-    const n = cleanName(raw)
+    const n = cleanItemName(raw)
     if (SLUG_RE.test(slug) && n) merged[slug] = n
   }
   try {
@@ -275,13 +271,13 @@ export function writeNames(entries, { env = process.env } = {}) {
 // Whole UTC days from a YYYY-MM-DD to another; null when either is not a real date.
 export const daysBetween = (from, to) => (isDate(from) && isDate(to) ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) : null)
 
-// names = { slug: cleanName } (optional). A named wording needs: the code's labelItem, an item slug with a name in `names`,
+// names = { slug: cleanItemName(name) } (optional). A named wording needs: the code's labelItem, an item slug with a name in `names`,
 // and {days} filled from `at` (not future). Anything missing -> the generic label, exactly as before.
 export function labelOf(item, names, todayStr = today()) {
   const spec = CODES[item.code]
   let l = spec.label
   let shown = null
-  if (spec.labelItem && typeof item.item === 'string' && names && Object.hasOwn(names, item.item) && cleanName(names[item.item]) === names[item.item]) {
+  if (spec.labelItem && typeof item.item === 'string' && names && Object.hasOwn(names, item.item) && cleanItemName(names[item.item]) === names[item.item]) {
     let named = spec.labelItem
     let ok = true
     if (named.includes('{days}')) {
