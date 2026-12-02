@@ -52,8 +52,9 @@
 //   ADA: <label>, old event DD.MM, clears DD.MM     (or ", clears by hand")
 // Lines never start with "- " (the #634 change-detection reads `^- ` lines).
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanItemName, NAME_MAX } from './health-item-name.mjs'
 
 export const LABEL_MAX = 40
 export const NEEDS_ACTION_DAYS = 3
@@ -135,7 +136,7 @@ export function validateItem(item) {
   const p = []
   if (!item || typeof item !== 'object' || Array.isArray(item)) return ['item is not an object']
   for (const k of Object.keys(item)) if (!ITEM_KEYS.has(k)) p.push('unknown field')
-  const spec = typeof item.code === 'string' && CODE_RE.test(item.code) ? CODES[item.code] : undefined
+  const spec = typeof item.code === 'string' && CODE_RE.test(item.code) && Object.hasOwn(CODES, item.code) ? CODES[item.code] : undefined
   if (!spec) return [...p, 'code not in the closed list']
   if (!spec.kinds.includes(item.kind)) p.push('kind not allowed for this code')
   if (spec.allowsN) {
@@ -230,15 +231,70 @@ export function isOutsideError(msg) {
 // ── rendering ────────────────────────────────────────────────────────────────
 const ddmm = d => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 
-export function labelOf(item) {
-  let l = CODES[item.code].label
-  if (item.at) l = l.replace('{at}', item.at)
-  else l = l.replace(' since {at}', '')
-  return l.replace('{n}', item.n ?? '')
+// ── partner names (public partners only) ─────────────────────────────────────
+// names.json = { <slug>: <display name> } next to the verdict files. The check scripts write a name ONLY for a partner a
+// logged-out visitor can see (scripts/lib/eatery-public.mjs: anon read + is_active + ungated + not in NAME_HOLD); the collector reads it to name the issue line.
+// It is never uploaded and never sent to the database (the DB looks names up itself, 20261253). Same sanitising as the SQL
+// renderer (health-item-name.mjs, the exact twin of public.data_job_item_name()): only letters, digits and & ' , stay; everything else
+// ("@", "://", ".", control and bidi characters) becomes a space, so the issue line shows exactly what the push shows and GitHub
+// can turn nothing in it into a mention or a link. Over 30 characters -> 29 + '…'.
+export const NAMES_FILE = 'names.json'
+export { NAME_MAX }
+export function readNames(env = process.env) {
+  const out = Object.create(null)
+  const p = env.HEALTH_VERDICT_DIR ? join(env.HEALTH_VERDICT_DIR, NAMES_FILE) : null
+  if (!p || !existsSync(p)) return out
+  try {
+    const o = JSON.parse(readFileSync(p, 'utf8'))
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (SLUG_RE.test(k) && typeof v === 'string' && cleanItemName(v) === v) out[k] = v
+  } catch { /* unreadable = no names = generic labels */ }
+  return out
+}
+// entries = { slug: rawName }; merges into the file (two checks write it, one after the other). Never throws.
+export function writeNames(entries, { env = process.env } = {}) {
+  if (!env.HEALTH_VERDICT_DIR) return { written: false }
+  const merged = { ...readNames(env) }
+  for (const [slug, raw] of Object.entries(entries)) {
+    const n = cleanItemName(raw)
+    if (SLUG_RE.test(slug) && n) merged[slug] = n
+  }
+  try {
+    mkdirSync(env.HEALTH_VERDICT_DIR, { recursive: true })
+    writeFileSync(join(env.HEALTH_VERDICT_DIR, NAMES_FILE), JSON.stringify(merged, null, 2) + '\n')
+    return { written: true }
+  } catch {
+    console.log('::warning title=health verdict::partner names not written')
+    return { written: false }
+  }
 }
 
-export function renderItem(item, todayStr = today()) {
-  const label = labelOf(item)
+// Whole UTC days from a YYYY-MM-DD to another; null when either is not a real date.
+export const daysBetween = (from, to) => (isDate(from) && isDate(to) ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) : null)
+
+// names = { slug: cleanItemName(name) } (optional). A named wording needs: the code's labelItem, an item slug with a name in `names`,
+// and {days} filled from `at` (not future). Anything missing -> the generic label, exactly as before.
+export function labelOf(item, names, todayStr = today()) {
+  const spec = CODES[item.code]
+  let l = spec.label
+  let shown = null
+  if (spec.labelItem && typeof item.item === 'string' && names && Object.hasOwn(names, item.item) && cleanItemName(names[item.item]) === names[item.item]) {
+    let named = spec.labelItem
+    let ok = true
+    if (named.includes('{days}')) {
+      const d = daysBetween(item.at, todayStr)
+      if (d === null || d < 0) ok = false
+      else named = named.replace('{days}', String(d))
+    }
+    if (ok) { l = named; shown = names[item.item] }
+  }
+  if (item.at) l = l.replace('{at}', item.at)
+  else l = l.replace(' since {at}', '')
+  l = l.replace('{n}', item.n ?? '')
+  return shown === null ? l : l.replace('{item}', () => shown) // last, like the SQL: a name never meets another placeholder
+}
+
+export function renderItem(item, todayStr = today(), names) {
+  const label = labelOf(item, names, todayStr)
   if (item.kind === 'outside') {
     const d = Math.floor((Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${item.since}T00:00:00Z`)) / DAY)
     return d >= NEEDS_ACTION_DAYS ? `outside: ${label}, ${d} days, needs action` : `outside: ${label}, since ${ddmm(item.since)}`
@@ -247,6 +303,8 @@ export function renderItem(item, todayStr = today()) {
   return `ADA: ${label}`
 }
 
-export function renderItems(items, todayStr = today()) {
-  return [...items.filter(i => i.kind === 'outside'), ...items.filter(i => i.kind !== 'outside')].map(i => renderItem(i, todayStr))
+// Identical lines print once (the SQL renderer does the same): two partners both unnamed read as one generic line.
+export function renderItems(items, todayStr = today(), names) {
+  const lines = [...items.filter(i => i.kind === 'outside'), ...items.filter(i => i.kind !== 'outside')].map(i => renderItem(i, todayStr, names))
+  return [...new Set(lines)]
 }

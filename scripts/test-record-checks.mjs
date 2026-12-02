@@ -39,6 +39,29 @@ t('builder: impossible date -> null', buildChecks(file([{ ...good[1], since: '20
 t('builder: 51 items -> null', buildChecks(file(Array.from({ length: 51 }, () => good[0]))).reason, 'too_many')
 t('builder: setup + unlisted_check are valid', buildChecks(file([{ check: 'setup', code: 'health_setup_failed', kind: 'ada' }, { check: 'hotels', code: 'unlisted_check', kind: 'ada' }])).reason, 'ok')
 
+// ── partner items (20261253): the slug and the menu date go through; a name never does
+const named = [
+  { check: 'eatery_menu', code: 'eatery_menu_old', kind: 'ada', item: 'bidda-badadez', at: '2026-10-30' },
+  { check: 'eatery_partner_ids', code: 'eatery_site_down', kind: 'outside', since: '2026-11-29', item: 'pasatiempo' },
+  { check: 'eatery_partner_ids', code: 'eatery_id_gone', kind: 'ada', item: 'pasatiempo' },
+]
+t('builder: item (+ at on eatery_menu_old) passes through unchanged', buildChecks(file(named)), { checks: named, reason: 'ok' })
+t('builder: item on a code that cannot carry one -> null', buildChecks(file([{ ...good[0], item: 'bidda-badadez' }])).checks, null)
+t('builder: a display name in item (not a slug) -> null', buildChecks(file([{ ...named[0], item: 'Bidda Badadez' }])).checks, null)
+t('builder: item over 64 chars -> null', buildChecks(file([{ ...named[0], item: 'a'.repeat(65) }])).checks, null)
+t('builder: a name key is not a field -> null', buildChecks(file([{ ...named[0], name: 'Bidda Badadez' }])).checks, null)
+t('builder: at on eatery_site_down (no {at}) -> null', buildChecks(file([{ ...named[1], at: '2026-10-30' }])).checks, null)
+for (const code of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+  let out, threw = false
+  try { out = buildChecks(file([{ check: 'hotels', code, kind: 'ada' }])) } catch { threw = true }
+  t(`builder: code "${code}" is rejected cleanly (no throw)`, [threw, out?.reason, out?.checks], [false, 'invalid', null])
+}
+{
+  let out, threw = false
+  try { out = buildChecks(file([{ check: '__proto__', code: 'hotels_list_old', kind: 'ada' }])) } catch { threw = true }
+  t('builder: check key "__proto__" is rejected cleanly', [threw, out?.reason], [false, 'invalid'])
+}
+
 // ── the real SQL judge: every payload the builder accepts passes data_job_checks_valid() from the migration (PGlite, pure functions)
 {
   const { PGlite } = await import('@electric-sql/pglite')
@@ -53,6 +76,21 @@ t('builder: setup + unlisted_check are valid', buildChecks(file([{ check: 'setup
   t('sql: every code, as the builder shapes it, passes the real data_job_checks_valid', res.every(r => r[0] === 'ok' && r[1] === true), true)
   t('sql: the fixture list passes too', await valid(buildChecks(file(good)).checks), true)
   t('sql positive control: the real function rejects an unknown code', await valid([{ check: 'hotels', code: 'made_up', kind: 'ada' }]), false)
+  await db.close()
+}
+
+// ── the same payloads against the 20261253 judge (the one that accepts item)
+{
+  const { PGlite } = await import('@electric-sql/pglite')
+  const sql = readFileSync(join(ROOT, 'supabase/migrations/20261253_daily_health_item_names.sql'), 'utf8')
+  const grab = name => { const i = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}`); const j = sql.indexOf('$function$;', sql.indexOf('AS $function$', i)); return sql.slice(i, j + '$function$;'.length) }
+  const db = new PGlite()
+  await db.exec(`${grab('data_job_check_spec(')}\n${grab('data_job_checks_valid(')}`)
+  const valid = async v => (await db.query('SELECT public.data_job_checks_valid($1::jsonb) ok', [JSON.stringify(v)])).rows[0].ok
+  t('sql 20261253: the named list the builder shapes passes data_job_checks_valid', await valid(buildChecks(file(named)).checks), true)
+  t('sql 20261253: every eatery code with item passes', await valid(['eatery_menu_old', 'eatery_site_read', 'eatery_id_gone', 'eatery_no_id', 'eatery_no_reader'].map(code => ({ check: 'setup', code, kind: 'ada', item: 'a-b-1' }))), true)
+  t('sql positive control: item on a code without item is refused by the real function', await valid([{ check: 'hotels', code: 'hotels_list_old', kind: 'ada', item: 'bidda-badadez' }]), false)
+  t('sql positive control: an uppercase / spaced name is refused', [await valid([{ ...named[0], item: 'Bidda Badadez' }]), await valid([{ ...named[0], item: 'BIDDA' }])], [false, false])
   await db.close()
 }
 
@@ -84,6 +122,8 @@ const e2e = ({ status = 'failure', verdicts, rpcStatuses = [200], env = {} }) =>
 { const x = e2e({ verdicts: file(good) })
   t('e2e: red run sends p_checks (the failed checks)', [x.bodies.length, x.bodies[0]?.p_outcome, x.bodies[0]?.p_checks], [1, 'failed', good])
   t('e2e: exit 0, log has only a count, no code names', [x.r.status, x.out.every(l => !/hotels_list_old|since|2026/.test(l))], [0, true]) }
+{ const x = e2e({ verdicts: file(named) })
+  t('e2e: the partner slug and menu date reach p_checks, no name anywhere in the body', [x.bodies[0]?.p_checks, JSON.stringify(x.bodies[0]).includes('Bidda')], [named, false]) }
 { const x = e2e({ verdicts: file(good), status: 'success' })
   t('e2e: green run sends NO p_checks (null)', [x.bodies.length, 'p_checks' in (x.bodies[0] ?? {})], [1, false]) }
 { const x = e2e({ verdicts: file(good), env: { GITHUB_WORKFLOW: 'novest-images' } })
