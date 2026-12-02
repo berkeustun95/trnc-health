@@ -26,7 +26,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
-import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
+import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -557,6 +557,10 @@ console.log(`flags: EATERY_LIVE=${flags.EATERY_LIVE} CRUNCHY_EXPRESS_LIVE=${flag
     mustFail('gate key in both lists', holdProblems({ 'crunchy-express': 'X' }, ['crunchy-express'], ['crunchy-express']))
     mustPass('every gate key listed once', holdProblems({ 'crunchy-express': 'X' }, [], ['crunchy-express']))
     mustFail('gates unparseable', holdProblems(null))
+    mustFail('shipped slug with its gate flag false', shippedProblems({ 'crunchy-express': 'CRUNCHY_EXPRESS' }, { CRUNCHY_EXPRESS_LIVE: false }, ['crunchy-express']))
+    mustFail('shipped slug with its gate flag missing', shippedProblems({ 'crunchy-express': 'CRUNCHY_EXPRESS' }, {}, ['crunchy-express']))
+    mustPass('shipped slug with its gate flag true', shippedProblems({ 'crunchy-express': 'CRUNCHY_EXPRESS' }, { CRUNCHY_EXPRESS_LIVE: true }, ['crunchy-express']))
+    assert(shippedProblems(parsed, parseFlags(read('constants/flags.js'))), `every gated NAME_SHIPPED slug has its gate flag true on main (${NAME_SHIPPED.join(', ') || 'none'})`)
     assert(holdProblems(parsed), `every EATERY_GATES key is in NAME_HOLD (${NAME_HOLD.join(', ') || 'none'}) or NAME_SHIPPED (${NAME_SHIPPED.join(', ') || 'none'})`)
   }
 }

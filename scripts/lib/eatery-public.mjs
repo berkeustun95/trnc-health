@@ -76,6 +76,13 @@ export function holdProblems(gates, hold = NAME_HOLD, shipped = NAME_SHIPPED) {
   return [...both, ...missing]
 }
 
+// -> problems: a NAME_SHIPPED slug whose gate flag is not true on main. A shipped partner turned dark must go back to NAME_HOLD
+// (and needs Berke's go again to return), or turning the flag back on on main alone, before its OTA, would name a hidden partner.
+export function shippedProblems(gates, flags, shipped = NAME_SHIPPED) {
+  if (gates === null) return ['EATERY_GATES could not be parsed']
+  return shipped.filter(k => Object.hasOwn(gates, k) && flags[`${gates[k]}_LIVE`] !== true).map(k => `NAME_SHIPPED slug '${k}' has its gate flag ${gates[k]}_LIVE not true on main: move it back to NAME_HOLD (scripts/lib/eatery-public.mjs)`)
+}
+
 // rows = [{ slug, name, is_active }] exactly as the ANON key returned them -> Map(slug -> raw name) of the public ones.
 export function publicPartners(rows, { flagsText, loaderText }, hold = NAME_HOLD, shipped = NAME_SHIPPED) {
   const flags = parseFlags(flagsText)
