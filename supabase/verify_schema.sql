@@ -1076,6 +1076,8 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_spec'),
     ('20261250_daily_health_checks','data_job_checks_valid'),
     ('20261250_daily_health_checks','data_job_checks_text'),
+    -- 20261253: the partner-name sanitizer (owner-only, pure); registered ahead of the apply; red until it runs. Grants: the 1253 H token.
+    ('20261253_daily_health_item_names','data_job_item_name'),
     -- 20261251: the receipts cron's due-gate; service_role/owner only, so there is deliberately NO G row - the H token owns the grants.
     ('20261251_duty_push_receipts','duty_push_receipts_due'),
     -- 20261241 Döveç health watchdog and the status-stamp trigger function; registered ahead of the apply; red until it runs.
@@ -3212,7 +3214,9 @@ WITH report AS (
     -- The spec flags item on exactly the six eatery codes (at on eatery_menu_old), label_item is set on exactly those six rows, the renderer reads only the
     -- display name of an ACTIVE partner, and the watchdog signature carries the item. No new policy, no new grant; data_jobs_watchdog is an EXISTING
     -- notification writer, replaced not added, so the 1066_notification_type writer count is NOT changed.
-    UNION ALL SELECT '20261253_daily_health_item_names','item flag on exactly the 6 eatery codes, label_item on exactly those 6 rows (CHECK present), renderer reads only active partners, watchdog signature carries the item',
+    -- data_job_item_name is a NEW function (pure text, no table), owner-only: EXECUTE for no role but postgres (no PUBLIC, anon, authenticated, service_role),
+    -- INVOKER, pinned to search_path public. The renderer must call it (it carries no inline name cleaning of its own).
+    UNION ALL SELECT '20261253_daily_health_item_names','item flag on exactly the 6 eatery codes, label_item on exactly those 6 rows (CHECK present), renderer reads only active partners and names them through data_job_item_name (owner-only, INVOKER, pinned), watchdog signature carries the item',
       COALESCE((SELECT (xpath('/row/a/text()', x))[1]::text = '6' AND (xpath('/row/b/text()', x))[1]::text = '6' AND (xpath('/row/c/text()', x))[1]::text = '0'
                   FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_attribute at WHERE at.attrelid = to_regclass('public.data_job_check_labels') AND at.attname = 'label_item' AND NOT at.attisdropped) THEN query_to_xml('SELECT (SELECT count(*) FROM jsonb_each(public.data_job_check_spec()->''codes'') e WHERE (e.value->>''item'')::boolean) AS a,'
                           || ' (SELECT count(*) FROM public.data_job_check_labels l WHERE l.label_item IS NOT NULL) AS b,'
@@ -3221,8 +3225,13 @@ WITH report AS (
       AND COALESCE((SELECT (public.data_job_check_spec()->'codes'->'eatery_menu_old'->>'at')::boolean WHERE to_regprocedure('public.data_job_check_spec()') IS NOT NULL), false)
       AND to_regclass('public.data_job_check_labels') IS NOT NULL
       AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_check_labels') AND c.conname = 'data_job_check_labels_label_item_check')
-      AND COALESCE((SELECT strpos(d, 'public.eatery_partners') > 0 AND strpos(d, 'p.is_active') > 0
+      AND COALESCE((SELECT strpos(d, 'public.eatery_partners') > 0 AND strpos(d, 'p.is_active') > 0 AND strpos(d, 'public.data_job_item_name(') > 0 AND strpos(d, 'regexp_replace') = 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)')) d) f), false)
+      AND COALESCE((SELECT NOT p.prosecdef AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL AND pg_get_userbyid(p.proowner) = 'postgres'
+                           AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+                           AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                           AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE') AND has_function_privilege('postgres', p.oid, 'EXECUTE')
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_job_item_name(text)')), false)
       AND COALESCE((SELECT strpos(d, 'item') > 0 AND strpos(d, 'COLLATE "C"') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
     -- 1253-END

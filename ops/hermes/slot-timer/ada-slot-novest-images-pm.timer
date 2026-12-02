@@ -1,0 +1,11 @@
+[Unit]
+Description=ADA timer slot ada-slot-novest-images-pm (15:20 UTC)
+
+[Timer]
+OnCalendar=*-*-* 15:20:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=ada-slot@novest-images.service
+
+[Install]
+WantedBy=timers.target

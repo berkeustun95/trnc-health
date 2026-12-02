@@ -19,13 +19,15 @@
 import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { writeVerdict, validateItem, isOutsideError, today } from './lib/health-verdict.mjs'
+import { isTimerSlotRun, runsPath } from './lib/slot-timer.mjs'
 
 export const MAX_AGE_H = 48
 // Which runs count, decided HERE from the unfiltered runs list (pickLast). Never by GitHub's own
 // `status=` / `event=` / `branch=` query filters: on 2026-12-02 `status=completed` left out a finished
 // manual daily-health run (46863371016) hours after it ended, and with the 12 Nov-1 Dec runs deleted the
 // check read "504 h ago" and sent a false Telegram alert.
-//   gisekibris-feed: a manual dispatch may be DRY (input `dry`), so only scheduled runs count, and only green ones.
+//   gisekibris-feed: a manual dispatch may be DRY (input `dry`), so only scheduled runs count, and only green ones
+//     (plus the Hermes timer's own run of the slot, title "<workflow> (timer slot)": it syncs for real).
 //   duyurular-fetch: the chain re-dispatches itself (workflow_dispatch), so any event; green only.
 //     duyurular:health question 1 (a successful fetch < 2 h, from the DB) is the real guard.
 //   novest-images: a manual dispatch is DRY by default, so only scheduled green runs count.
@@ -38,16 +40,18 @@ export const FEEDS = [
   { name: 'daily-health ran',   workflow: 'daily-health.yml',    status: 'completed', events: null },
 ]
 const NOT_RUN = ['cancelled', 'skipped']
-export function qualifies(run, { status, events }) {
+// A feed that counts `schedule` runs also counts the Hermes timer's run of the same slot (event workflow_dispatch,
+// title exactly "<workflow> (timer slot)", main): see scripts/lib/slot-timer.mjs.
+export function qualifies(run, { workflow, status, events }) {
   if (run?.head_branch !== 'main' || run.status !== 'completed') return false
-  if (events && !events.includes(run.event)) return false
+  if (events && !events.includes(run.event) && !(events.includes('schedule') && isTimerSlotRun(run, workflow.replace(/\.yml$/, '')))) return false
   return status === 'success' ? run.conclusion === 'success' : !NOT_RUN.includes(run.conclusion)
 }
 // Newest qualifying run by created_at (the list is newest-first, but never trust order).
 export function pickLast(runs, feed) {
   return (runs ?? []).filter(r => qualifies(r, feed)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null
 }
-export const runsPath = (repo, workflow, page) => `repos/${repo}/actions/workflows/${workflow}/runs?per_page=100&page=${page}`
+export { runsPath }
 export const MAX_PAGES = 5
 const H = 36e5
 
@@ -121,6 +125,17 @@ if (process.argv.includes('--self')) {
   t('Gişe Kıbrıs: a red scheduled run does not count', pickLast([run(1, { conclusion: 'failure', created_at: '2026-11-14T11:00:00Z' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
   t('Novest: a dry manual dispatch does not count', pickLast([run(1, { event: 'workflow_dispatch', created_at: '2026-11-14T11:00:00Z' })], feed('novest-images.yml')), null)
   t('Duyurular: the chain\'s own dispatches count', pickLast([run(1, { event: 'workflow_dispatch' })], feed('duyurular-fetch.yml'))?.id, 1)
+  // Hermes timer backstop: a timer-slot run (workflow_dispatch titled "<workflow> (timer slot)") stands for the cron run.
+  const timer = (wfName, extra) => run(1, { event: 'workflow_dispatch', display_title: `${wfName} (timer slot)`, created_at: '2026-11-14T11:00:00Z', ...extra })
+  t('Gişe: a green timer-slot run counts', pickLast([timer('gisekibris-feed'), run(2)], feed('gisekibris-feed.yml'))?.id, 1)
+  t('Novest: a green timer-slot run counts', pickLast([timer('novest-images')], feed('novest-images.yml'))?.id, 1)
+  t('Gişe: a red timer-slot run does not count', pickLast([timer('gisekibris-feed', { conclusion: 'failure' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Gişe: a hand dispatch with another title does not count', pickLast([timer('gisekibris-feed', { display_title: 'gisekibris-feed' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Gişe: a timer-titled run on a feature branch does not count', pickLast([timer('gisekibris-feed', { head_branch: 'feat/x' })], feed('gisekibris-feed.yml')), null)
+  t('Gişe: the title only containing the words mid-string does not count', pickLast([timer('gisekibris-feed', { display_title: 'x gisekibris-feed (timer slot) y' })], feed('gisekibris-feed.yml')), null)
+  t('Gişe: another workflow\'s timer title does not count', pickLast([timer('novest-images')], feed('gisekibris-feed.yml')), null)
+  t('Gişe: a timer-titled SCHEDULE-less push event does not count', pickLast([timer('gisekibris-feed', { event: 'push' })], feed('gisekibris-feed.yml')), null)
+  t('Duyurular: unchanged (any event already counts)', pickLast([timer('duyurular-fetch')], feed('duyurular-fetch.yml'))?.id, 1)
   t('every feed is read from main only', FEEDS.every(f => pickLast([run(1, { head_branch: 'feat/x' })], f) === null), true)
   t('newest by created_at, not list order', pickLast([run(1), run(2, { created_at: '2026-11-14T06:00:00Z' })], feed('duyurular-fetch.yml'))?.id, 2)
   t('the runs URL carries no GitHub-side filter', /[?&](status|event|branch)=/.test(runsPath('o/r', 'x.yml', 1)), false)

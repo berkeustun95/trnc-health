@@ -75,7 +75,7 @@ describe('run (the collector step)', () => {
       if (${JSON.stringify(prevMode)} === 'error') return { ok: false, status: 500 }
       if (url.includes('/workflows/')) {
         if (/[?&](status|event|branch)=/.test(url)) throw new Error('GitHub-side run filter in ' + url)
-        return j({ workflow_runs: [{ id: 99, event: 'schedule', status: 'in_progress' }, { id: 8, event: 'workflow_dispatch', status: 'completed' }, { id: 6, event: 'schedule', status: 'in_progress' }, { id: 7, event: 'schedule', status: 'completed' }] })
+        return j({ workflow_runs: [{ id: 99, event: 'schedule', status: 'in_progress', head_branch: 'main', created_at: '2026-11-30T05:07:00Z' }, { id: 8, event: 'workflow_dispatch', status: 'completed', head_branch: 'main', created_at: '2026-11-29T09:00:00Z', display_title: 'daily-health' }, { id: 6, event: 'schedule', status: 'in_progress', head_branch: 'main', created_at: '2026-11-29T05:07:00Z' }, { id: 7, event: 'schedule', status: 'completed', head_branch: 'main', created_at: '2026-11-28T05:07:00Z' }] })
       }
       if (url.includes('/runs/8/') || url.includes('/runs/6/')) throw new Error('picked a manual or unfinished run: ' + url)
       if (url.includes('/artifacts?name')) return j({ artifacts: ${JSON.stringify(prevMode === 'none' ? [] : [{ id: 5, expired: false }])} })

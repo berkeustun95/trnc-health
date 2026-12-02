@@ -1,0 +1,10 @@
+{
+  "active": false,
+  "slots": [
+    { "workflow": "araclar-photo-cleanup", "utc": "03:10", "timer": "ada-slot-araclar-photo-cleanup" },
+    { "workflow": "gisekibris-feed", "utc": "04:15", "timer": "ada-slot-gisekibris-feed" },
+    { "workflow": "daily-health", "utc": "05:07", "timer": "ada-slot-daily-health" },
+    { "workflow": "novest-images", "utc": "05:20", "timer": "ada-slot-novest-images-am" },
+    { "workflow": "novest-images", "utc": "15:20", "timer": "ada-slot-novest-images-pm" }
+  ]
+}
