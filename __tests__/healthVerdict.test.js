@@ -3,7 +3,7 @@ const os = require('os')
 const path = require('path')
 const { runEsm } = require('./helpers/runMjs')
 
-const LIB = "import * as v from './scripts/lib/health-verdict.mjs'\n"
+const LIB = "import * as v from './scripts/lib/health-verdict.mjs'\nimport { cleanItemName } from './scripts/lib/health-item-name.mjs'\n"
 // Run `body` (it may `return` a JSON-able value) against the lib in a plain Node process.
 const lib = (body, env) => runEsm(`${LIB}const out = await (async () => { ${body} })(); console.log(JSON.stringify(out))`, env)
 const tryErr = expr => `try { ${expr}; return 'no-throw' } catch (e) { return e.message }`
@@ -60,8 +60,8 @@ describe('partner items and names', () => {
     expect(lib(`return ['__proto__','constructor','toString','hasOwnProperty','valueOf'].map(code => { try { return [code, v.validateItem({code, kind:'ada'})] } catch (e) { return [code, 'THREW ' + e.message] } })`))
       .toEqual(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'].map(c => [c, ['code not in the closed list']]))
   })
-  it('cleanName: control chars to space, spaces trimmed, 30 chars max (29 + ellipsis), by characters', () => {
-    expect(lib(`return [v.cleanName('Bidda\\tBadadez'), v.cleanName('  Pad \\n'), v.cleanName(' \\n '), v.cleanName('c'.repeat(30)), v.cleanName('c'.repeat(31)), v.cleanName('ş'.repeat(31)), v.cleanName(5)]`))
+  it('cleanItemName: control chars to space, spaces trimmed, 30 chars max (29 + ellipsis), by characters', () => {
+    expect(lib(`return [cleanItemName('Bidda\\tBadadez'), cleanItemName('  Pad \\n'), cleanItemName(' \\n '), cleanItemName('c'.repeat(30)), cleanItemName('c'.repeat(31)), cleanItemName('ş'.repeat(31)), cleanItemName(5)]`))
       .toEqual(['Bidda Badadez', 'Pad', null, 'c'.repeat(30), 'c'.repeat(29) + '…', 'ş'.repeat(29) + '…', null])
   })
   it('writeNames merges, cleans, drops bad slugs, and is a no-op without the dir; readNames ignores junk', () => {
@@ -139,7 +139,8 @@ describe('renderer', () => {
     expect(lib(`return v.renderItem({code:'eatery_db_read',kind:'ada'}, '2026-12-01', ${NM})`)).toBe('ADA: Eatery: menu read failed')
   })
   it('a name never meets another placeholder, and identical lines print once', () => {
-    expect(lib(`return v.renderItems([${BID}, ${BID}], '2026-12-01', {'bidda-badadez':'A{n}{at}'})`)).toEqual(['ADA: Eatery: A{n}{at} menu 32 days old'])
+    expect(lib(`return v.renderItems([${BID}, ${BID}], '2026-12-01', {'bidda-badadez':'A{n}{at}'})`)).toEqual(['ADA: Eatery: menu check overdue'])
+    expect(lib(`return v.renderItems([${BID}, ${BID}], '2026-12-01', {'bidda-badadez':'A n at'})`)).toEqual(['ADA: Eatery: A n at menu 32 days old'])
   })
   it('drops " since {at}" when at is absent', () => {
     expect(lib(`return [v.labelOf({code:'duyurular_no_new',kind:'ada'}), v.labelOf({code:'duyurular_no_new',kind:'ada',at:'2026-11-20'})]`))

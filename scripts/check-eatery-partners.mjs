@@ -315,6 +315,10 @@ function dailyProblems(rows, todayISO) {
 // push can say "<name> menu N days old". Every other offender (hidden partner, missing / garbage / future date) folds into ONE
 // generic eatery_menu_old, exactly as before: a hidden partner is never named.
 const SLUG_OK = /^[a-z0-9-]{1,64}$/
+// A failed CONTROL means this check cannot be trusted, so it names nobody (same rule as check-eatery-partner-ids.mjs).
+function pubForDaily(problems, rows, files) {
+  return problems.some(p => p.startsWith('CONTROL')) ? new Map() : publicPartners(rows, files)
+}
 function dailyItems(rows, todayISO, read = false, pub = new Map()) {
   const items = read ? [{ code: 'eatery_db_read', kind: 'ada' }] : []
   let generic = false
@@ -378,6 +382,9 @@ async function dailyMain() {
     ['the real loader gates parse to exactly the whitelisted shape', Object.values(parseGates(read('utils/loadEateryPartners.js')) || { x: 'BAD' }).every(f => FLAG_KEYS.includes(`${f}_LIVE`)), true],
     ['gates not found fails closed', pubOf(pRows, { loaderText: 'nothing here' }).size, 0],
     ['gates unreadable (a `!` entry) beside a held one: nobody', pubOf(pRows, { loaderText: "export const EATERY_GATES = { 'crunchy-express': !CRUNCHY_EXPRESS }" }).size, 0],
+    ['a failed control names nobody (empty public map)', pubForDaily(['CONTROL x: dead'], pRows, PUB_FLAGS).size, 0],
+    ['no failed control: the public partner is named (positive control)', [...pubForDaily([], pRows, PUB_FLAGS).keys()].join(), 'open-one'],
+    ['a non-control problem does not silence naming', [...pubForDaily(['truncated: count 3 vs 2 rows received'], pRows, PUB_FLAGS).keys()].join(), 'open-one'],
   ]) { controls++; if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`CONTROL daily naming ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }
   const E = loadEnv()
   const base = E.EXPO_PUBLIC_SUPABASE_URL, key = E.EXPO_PUBLIC_SUPABASE_ANON_KEY
@@ -405,7 +412,7 @@ async function dailyMain() {
     for (const p of dailyProblems(rows, today)) problems.push(p)
   }
   console.log(`summary: ${rows.length} active partner(s) checked, ${controls} controls, mode daily`)
-  const pub = publicPartners(rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
+  const pub = pubForDaily(problems, rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
   const items = dailyItems(rows, today, dbRead, pub)
   writeVerdict('eatery_menu', items)
   writeNames(Object.fromEntries(items.filter(i => i.item).map(i => [i.item, pub.get(i.item)])))
