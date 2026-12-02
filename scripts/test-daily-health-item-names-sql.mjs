@@ -31,7 +31,8 @@ const observe = async db => {
     ('other-cafe', 'Other Cafe', true),
     ('name-30', repeat('b', 30), true), ('name-31', repeat('c', 31), true), ('name-long', repeat('Abcdefghij', 4), true),
     ('name-uni', repeat('ş', 31), true), ('nl-name', E'Line\\nBreak\\r\\x01X', true), ('pad-nl', E'\\n Pad \\n', true),
-    ('blank-name', E' \\n ', true), ('brace-name', 'A{days}B{item}C', true)
+    ('blank-name', E' \\n ', true), ('brace-name', 'A{days}B{item}C', true),
+    ('mention-url', 'Cafe @x https://evil.example/y', true), ('bidi-name', 'A' || chr(8238) || 'B' || chr(8232) || 'C', true), ('symbols-only', '@@@ ...', true)
     ON CONFLICT (slug) DO UPDATE SET name = excluded.name, is_active = excluded.is_active`)
   const txt = async (items, now = NOW, max = null) => (await q(`SELECT public.data_job_checks_text(${sqlj(items)}, '${now}'::timestamptz${max ? `, ${max}` : ''}) t`))[0].t
   const valid = async v => (await q(`SELECT public.data_job_checks_valid(${sqlj(v)}) ok`))[0].ok
@@ -54,6 +55,9 @@ const observe = async db => {
   o.padTrim = await txt(menu('pad-nl'))
   o.blankName = await txt(menu('blank-name'))
   o.braces = await txt(menu('brace-name'))
+  o.mention = await txt(menu('mention-url'))
+  o.bidi = await txt(menu('bidi-name'))
+  o.onlySymbols = await txt(menu('symbols-only'))
   o.noNamedLabel = await txt([item('eatery_db_read', { item: 'bidda-badadez' })])
   o.siteRead = await txt([item('eatery_site_read', { item: 'bidda-badadez' })])
   o.outside = await txt([item('eatery_site_down', { item: 'bidda-badadez' }, 'outside')])
@@ -115,6 +119,8 @@ const observe = async db => {
   const msg = r => (r.ok ? 'ALLOWED' : r.msg.startsWith('permission denied') ? 'permission denied' : r.msg)
   const TXT = `SELECT public.data_job_checks_text(${sqlj(GOOD)}, now())`
   o.textOwnerOnly = [msg(await asRole(db, null, null, TXT)), ...(await Promise.all(['anon', 'authenticated', 'service_role'].map(async r => msg(await asRole(db, r, ADMIN, TXT)))))]
+  const NM = `SELECT public.data_job_item_name('Cafe')`
+  o.nameFnOwnerOnly = [msg(await asRole(db, null, null, NM)), ...(await Promise.all(['anon', 'authenticated', 'service_role'].map(async r => msg(await asRole(db, r, ADMIN, NM)))))]
   o.labelsClosed = await Promise.all(['anon', 'authenticated', 'service_role'].map(async r => msg(await asRole(db, r, ADMIN, `SELECT label_item FROM data_job_check_labels`))))
   return o
 }
@@ -133,10 +139,13 @@ const EXPECT = {
   cut31: `ADA: Eatery: ${'c'.repeat(29)}… menu 32 days old`,
   cutLong: 'ADA: Eatery: Abcdefghij' + 'Abcdefghij' + 'Abcdefghi… menu 32 days old',
   cutUnicode: `ADA: Eatery: ${'ş'.repeat(29)}… menu 32 days old`,
-  newline: 'ADA: Eatery: Line Break  X menu 32 days old',
+  newline: 'ADA: Eatery: Line Break X menu 32 days old',
   padTrim: 'ADA: Eatery: Pad menu 32 days old',
   blankName: 'ADA: Eatery: menu check overdue',
-  braces: 'ADA: Eatery: A{days}B{item}C menu 32 days old',
+  braces: 'ADA: Eatery: A days B item C menu 32 days old',
+  mention: 'ADA: Eatery: Cafe x https evil example y menu 32 days old',
+  bidi: 'ADA: Eatery: A B C menu 32 days old',
+  onlySymbols: 'ADA: Eatery: menu check overdue',
   noNamedLabel: 'ADA: Eatery: menu read failed',
   siteRead: 'ADA: Eatery: Bidda Badadez site read broken',
   outside: 'outside: Eatery: Bidda Badadez site unreadable, since 29.11',
@@ -157,6 +166,7 @@ const EXPECT = {
   recordItemOnPlainCodeMarker: [{ code: 'unlisted_check', kind: 'ada', check: 'setup' }],
   directInsertBad: false,
   textOwnerOnly: ['ALLOWED', 'permission denied', 'permission denied', 'permission denied'],
+  nameFnOwnerOnly: ['ALLOWED', 'permission denied', 'permission denied', 'permission denied'],
   labelsClosed: ['permission denied', 'permission denied', 'permission denied'],
 }
 
@@ -219,11 +229,13 @@ const mutate = async (label, from, to) => {
   t(`red-first ${label}`, bad.length ? `caught (${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ', …' : ''})` : 'NOT caught: every observation read the same', bad.length ? `caught (${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ', …' : ''})` : 'caught')
 }
 await mutate('renderer reads inactive partners too', 'WHERE p.slug = it->>\'item\' AND p.is_active;', 'WHERE p.slug = it->>\'item\';')
-await mutate('renderer never cuts the name', 'char_length(v_name) > 30', 'char_length(v_name) > 3000')
-await mutate('renderer cuts at 31', 'left(v_name, 29)', 'left(v_name, 30)')
-await mutate('renderer does not sanitize control characters', "regexp_replace(coalesce(v_name, ''), '[[:cntrl:]]', ' ', 'g')", "coalesce(v_name, '')")
-await mutate('renderer does not trim', "v_name := btrim(regexp_replace(", "v_name := (regexp_replace(")
-await mutate('renderer prints a blank name', "IF v_name = '' THEN", "IF false THEN")
+await mutate('the sanitizer never cuts the name', 'char_length(v_out) > 30', 'char_length(v_out) > 3000')
+await mutate('renderer does not sanitize the name', 'AND p.is_active;\n          v_name := public.data_job_item_name(v_name);', 'AND p.is_active;\n          v_name := nullif(v_name, \'\');')
+await mutate('the sanitizer keeps a mention', 'v_c IN (32, 38, 39, 44) THEN', 'v_c IN (32, 38, 39, 44, 64) THEN')
+await mutate('the sanitizer keeps bidi controls', 'OR (v_c BETWEEN 8232 AND 8239) ', '')
+await mutate('the sanitizer cuts at 31', 'left(v_out, 29)', 'left(v_out, 30)')
+await mutate('the sanitizer gives a blank name, not NULL', "IF v_out = '' THEN RETURN NULL; END IF;", '')
+await mutate('the sanitizer is opened to service_role', 'REVOKE ALL ON FUNCTION public.data_job_item_name(text) FROM PUBLIC, anon, authenticated, service_role;', 'REVOKE ALL ON FUNCTION public.data_job_item_name(text) FROM PUBLIC, anon, authenticated, service_role;\nGRANT EXECUTE ON FUNCTION public.data_job_item_name(text) TO service_role;')
 await mutate('renderer ignores the missing-at fallback', 'IF v_days IS NULL OR v_days < 0 THEN', 'IF false THEN')
 await mutate('renderer allows a future at', 'IF v_days IS NULL OR v_days < 0 THEN', 'IF v_days IS NULL THEN')
 await mutate('renderer counts days from the wrong end', 'v_days := v_today - make_date', 'v_days := make_date(substr(it->>\'at\', 1, 4)::int, substr(it->>\'at\', 6, 2)::int, substr(it->>\'at\', 9, 2)::int) - v_today + 0 * make_date')

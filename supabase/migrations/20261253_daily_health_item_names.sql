@@ -20,21 +20,40 @@
 --                                        `label` column is unchanged and stays the fallback.
 --   data_job_checks_text(jsonb, now, max) the 20261250 body, plus: when an item carries a slug AND its code has a named label, the
 --                                        partner's display name is read with exactly "SELECT name FROM eatery_partners WHERE slug =
---                                        item AND is_active". No row, or an inactive partner, prints the generic label. The name has
---                                        control characters and line breaks turned into spaces, is trimmed and is cut at 30
---                                        characters (a longer one keeps 29 and ends with the ellipsis). {days} = whole UTC days from
+--                                        item AND is_active". No row, or an inactive partner, prints the generic label. The name goes
+--                                        through data_job_item_name() (below). {days} = whole UTC days from
 --                                        the item's `at` date to the UTC date of p_now; a named label that needs {days} but has no
 --                                        valid, non-future `at` falls back to the generic label. Grouping, de-duplication, the length
 --                                        cut and "any error gives NULL" are unchanged.
+--   data_job_item_name(text)             NEW. The name sanitizer, because the same text is copied into a PUBLIC GitHub issue and a
+--                                        partner name is typed by a partner. First 200 characters only; letters and digits of every
+--                                        script (Turkish, accents, combining marks, emoji) are kept, plus space & ' , - ; every other
+--                                        ASCII character (@ # : / . [ ] ( ) ! ` * _ ~ < > | \ { } ^ = ; $ % " + ?, controls) becomes a
+--                                        space, so no @mention, #123 / GH-123 issue link (a "-" before a digit becomes a space), URL,
+--                                        www. link, e-mail, markdown or HTML survives; invisible and direction-changing characters
+--                                        (zero-width, bidi, line / paragraph separators, no-break and other odd spaces, variation
+--                                        selectors, fullwidth lookalikes, private use, tag characters) become spaces too. Runs of
+--                                        spaces collapse to one, both ends are trimmed, nothing left gives NULL (the generic label),
+--                                        more than 30 characters keeps 29, trailing spaces removed, then the ellipsis. Integer
+--                                        code-point comparisons only (no locale-dependent classes). Its twin is cleanItemName() in
+--                                        scripts/lib/health-item-name.mjs; scripts/test-health-item-name-parity.mjs keeps them equal.
 --   data_jobs_watchdog(timestamptz)      the 20261250 body VERBATIM with one edit: the signature that decides the "changed" line is
 --                                        now code:kind, or code:kind:item when the item carries a partner (sorted, same collation). A
 --                                        different partner on the same code is a different finding. Known and accepted cost: one
 --                                        extra "changed" push on the first day after the checks start sending partners.
 --
+-- WHEN A PARTNER IS NAMED (the visibility guard)
+--   The database cannot know which app code the live production OTA carries, so it does not try. The `item` in the checks payload is
+--   the visibility signal: the daily-health script sends it only for a partner it has proven visible in production (that is the
+--   script's job, not this file's). The database then re-checks the one thing it can see, is_active, at render time. It cannot see
+--   the app's gates. An active partner whose app gate is not yet live therefore prints the generic label, because the payload has no item.
+--
 -- WHO CAN READ / WRITE WHAT (no new policy, no new grant)
 --   data_job_check_labels: RLS ON, ZERO policies, every privilege revoked from PUBLIC, anon, authenticated AND service_role: only the
 --     owner and functions that run as the owner touch it, exactly as before; the new column inherits that. It holds fixed words.
 --   data_job_check_spec(), data_job_checks_valid(): EXECUTE for service_role only (a table CHECK needs it), as before.
+--   data_job_item_name(): NEW, EXECUTE for the OWNER ONLY (every other role and PUBLIC revoked), INVOKER, search_path public, touches
+--     no table: it is a pure text function. Nothing in the app or any client role can call it; only data_job_checks_text() does.
 --   data_job_checks_text(): EXECUTE for the OWNER ONLY, as before. It is INVOKER; the watchdog (SECURITY DEFINER, owner) calls it, so
 --     the partner read below runs as the owner. It reads ONE column (a partner's display name) of an ACTIVE partner only, which anon
 --     can already read in the app; an inactive partner's name is never read into the text. It writes nothing.
@@ -238,6 +257,71 @@ UPDATE public.data_job_check_labels l SET label_item = v.label_item
   ) AS v(code, label_item)
  WHERE l.code = v.code;
 
+-- ─── 3b. The name sanitizer (the SQL twin of scripts/lib/health-item-name.mjs cleanItemName) ──
+-- Input = a partner's raw display name; output = text that is safe to print in a push that daily-health ALSO copies into a public
+-- GitHub issue: no mentions, issue refs, links, markdown, HTML, no invisible or bidi characters. Integer code-point comparisons only
+-- (no [[:alpha:]] / \p{L}: those depend on the database's LC_CTYPE). NULL, or nothing left after cleaning, gives NULL (= generic label).
+CREATE OR REPLACE FUNCTION public.data_job_item_name(p_raw text)
+ RETURNS text
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_in   text;
+  v_n    int;
+  v_i    int;
+  v_c    int;
+  v_nx   int;
+  v_ch   text;
+  v_sp   boolean;
+  v_out  text := '';
+  v_last boolean := true;
+BEGIN
+  IF p_raw IS NULL THEN RETURN NULL; END IF;
+  v_in := left(p_raw, 200);
+  v_n := char_length(v_in);
+  FOR v_i IN 1 .. v_n LOOP
+    v_ch := substr(v_in, v_i, 1);
+    v_c := ascii(v_ch);
+    IF v_c < 128 THEN
+      IF (v_c BETWEEN 65 AND 90) OR (v_c BETWEEN 97 AND 122) OR (v_c BETWEEN 48 AND 57) OR v_c IN (32, 38, 39, 44) THEN
+        v_sp := false;
+      ELSIF v_c = 45 THEN
+        v_nx := CASE WHEN v_i < v_n THEN ascii(substr(v_in, v_i + 1, 1)) ELSE 0 END;
+        v_sp := (v_nx BETWEEN 48 AND 57);
+      ELSE
+        v_sp := true;
+      END IF;
+      IF v_c = 32 THEN v_sp := true; END IF;
+    ELSE
+      v_sp := (v_c BETWEEN 128 AND 160) OR v_c IN (173, 847, 1564, 12288, 12644, 65279)
+           OR (v_c BETWEEN 4447 AND 4448) OR (v_c BETWEEN 6068 AND 6069) OR (v_c BETWEEN 6155 AND 6159)
+           OR (v_c BETWEEN 8192 AND 8207) OR (v_c BETWEEN 8232 AND 8239) OR (v_c BETWEEN 8287 AND 8303)
+           OR (v_c BETWEEN 65024 AND 65039) OR (v_c BETWEEN 65104 AND 65135) OR (v_c BETWEEN 65280 AND 65535)
+           OR (v_c BETWEEN 57344 AND 63743) OR (v_c BETWEEN 119155 AND 119162)
+           OR (v_c BETWEEN 917504 AND 921599) OR (v_c BETWEEN 983040 AND 1114111);
+    END IF;
+    IF v_sp THEN
+      IF NOT v_last THEN v_out := v_out || ' '; v_last := true; END IF;
+    ELSE
+      v_out := v_out || v_ch;
+      v_last := false;
+    END IF;
+  END LOOP;
+  v_out := rtrim(v_out, ' ');
+  IF v_out = '' THEN RETURN NULL; END IF;
+  IF char_length(v_out) > 30 THEN
+    v_out := rtrim(left(v_out, 29), ' ') || '…';
+  END IF;
+  RETURN v_out;
+EXCEPTION WHEN OTHERS THEN
+  RETURN NULL;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.data_job_item_name(text) FROM PUBLIC, anon, authenticated, service_role;
+
 -- ─── 4. The renderer: the 20261250 body plus the named label ────────────────
 CREATE OR REPLACE FUNCTION public.data_job_checks_text(p_checks jsonb, p_now timestamptz, p_max int DEFAULT NULL)
  RETURNS text
@@ -278,12 +362,7 @@ BEGIN
         SELECT l.label_item INTO v_li FROM public.data_job_check_labels l WHERE l.code = it->>'code';
         IF v_li IS NOT NULL THEN
           SELECT p.name INTO v_name FROM public.eatery_partners p WHERE p.slug = it->>'item' AND p.is_active;
-          v_name := btrim(regexp_replace(coalesce(v_name, ''), '[[:cntrl:]]', ' ', 'g'));
-          IF v_name = '' THEN
-            v_name := NULL;
-          ELSIF char_length(v_name) > 30 THEN
-            v_name := left(v_name, 29) || '…';
-          END IF;
+          v_name := public.data_job_item_name(v_name);
           IF v_name IS NOT NULL AND position('{days}' IN v_li) > 0 THEN
             v_days := NULL;
             IF jsonb_typeof(it->'at') = 'string' AND (it->>'at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
@@ -639,10 +718,11 @@ BEGIN
   END IF;
   RAISE NOTICE 'renderer: inactive-partner case checked against a real row: %', v_slug IS NOT NULL;
   SELECT p.slug, p.name INTO v_slug, v_name FROM public.eatery_partners p
-   WHERE p.is_active AND p.slug ~ '^[a-z0-9-]{1,64}$' AND p.name !~ '[[:cntrl:]]' AND p.name = btrim(p.name) AND char_length(p.name) BETWEEN 1 AND 30 ORDER BY p.slug LIMIT 1;
+   WHERE p.is_active AND p.slug ~ '^[a-z0-9-]{1,64}$' AND public.data_job_item_name(p.name) IS NOT NULL ORDER BY p.slug LIMIT 1;
   IF v_slug IS NOT NULL THEN
     v_item := jsonb_build_array(jsonb_build_object('check', 'eatery_menu', 'code', 'eatery_menu_old', 'kind', 'ada', 'item', v_slug, 'at', '2026-10-30'));
     v_out := public.data_job_checks_text(v_item, v_now);
+    v_name := public.data_job_item_name(v_name);
     IF v_out IS DISTINCT FROM 'ADA: Eatery: ' || v_name || ' menu 32 days old' THEN RAISE EXCEPTION 'renderer: an ACTIVE partner must be named, got [%]', v_out; END IF;
     v_item := jsonb_build_array(jsonb_build_object('check', 'eatery_menu', 'code', 'eatery_menu_old', 'kind', 'ada', 'item', v_slug));
     IF public.data_job_checks_text(v_item, v_now) IS DISTINCT FROM 'ADA: Eatery: menu check overdue' THEN RAISE EXCEPTION 'renderer: a named menu label without at must fall back to the generic label'; END IF;
@@ -663,7 +743,7 @@ BEGIN
     END IF;
   END LOOP;
   IF NOT has_table_privilege('postgres', 'public.data_job_check_labels', 'SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'the owner cannot use data_job_check_labels'; END IF;
-  FOREACH v_fn IN ARRAY ARRAY['public.data_job_checks_text(jsonb,timestamptz,integer)', 'public.data_jobs_watchdog(timestamptz)'] LOOP
+  FOREACH v_fn IN ARRAY ARRAY['public.data_job_item_name(text)', 'public.data_job_checks_text(jsonb,timestamptz,integer)', 'public.data_jobs_watchdog(timestamptz)'] LOOP
     IF (SELECT p.proacl IS NULL FROM pg_proc p WHERE p.oid = to_regprocedure(v_fn)) THEN RAISE EXCEPTION '% carries the default ACL (NULL)', v_fn; END IF;
     IF EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE p.oid = to_regprocedure(v_fn) AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner) THEN
       RAISE EXCEPTION '% is EXECUTE-able by a role other than its owner', v_fn;
@@ -677,16 +757,38 @@ BEGIN
   END LOOP;
   -- SECURITY DEFINER stays on the watchdog alone; every function pinned to search_path public
   SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO v_names FROM pg_proc p
-   WHERE p.oid IN (to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'),
+   WHERE p.oid IN (to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'), to_regprocedure('public.data_job_item_name(text)'),
                    to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), to_regprocedure('public.data_jobs_watchdog(timestamptz)'))
      AND p.prosecdef;
   IF v_names IS DISTINCT FROM 'data_jobs_watchdog' THEN RAISE EXCEPTION 'SECURITY DEFINER set must be exactly the watchdog, found: %', coalesce(v_names, '(none)'); END IF;
   FOR r IN SELECT p.proname, p.proconfig, p.proowner::regrole::text AS owner FROM pg_proc p
-            WHERE p.oid IN (to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'),
+            WHERE p.oid IN (to_regprocedure('public.data_job_check_spec()'), to_regprocedure('public.data_job_checks_valid(jsonb)'), to_regprocedure('public.data_job_item_name(text)'),
                             to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'), to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LOOP
     IF r.proconfig IS DISTINCT FROM ARRAY['search_path=public'] THEN RAISE EXCEPTION '% is not pinned to search_path=public', r.proname; END IF;
     IF r.owner IS DISTINCT FROM 'postgres' THEN RAISE EXCEPTION '% is not owned by postgres', r.proname; END IF;
   END LOOP;
+  -- the sanitizer: fixtures run in SQL (the full list, and a fuzz against the JS twin, is scripts/test-health-item-name-parity.mjs)
+  FOR r IN SELECT * FROM (VALUES
+      ('Cafe @x', 'Cafe x'), ('@@@', NULL), ('Visit https://evil.example/y now', 'Visit https evil example y now'), ('www.evil.com', 'www evil com'),
+      ('[a](http://x)', 'a http x'), ('#123 Grill', '123 Grill'), ('GH-123 Bar', 'GH 123 Bar'), ('7-Eleven', '7-Eleven'), ('Food-24', 'Food 24'),
+      ('St. Hilarion', 'St Hilarion'), ('A{days}B{item}C', 'A days B item C'),
+      ('a' || chr(8238) || 'b', 'a b'), ('a' || chr(8294) || 'b' || chr(8297), 'a b'), ('a' || chr(8232) || 'b', 'a b'), ('a' || chr(8203) || 'b', 'a b'),
+      ('a' || chr(65279) || 'b', 'a b'), (chr(65312) || 'x', 'x'), ('a' || chr(160) || 'b', 'a b'), (E'Line\nBreak\r\x01X', 'Line Break X'),
+      ('Şişli Çorbacı Ğıda', 'Şişli Çorbacı Ğıda'), ('S' || chr(807), 'S' || chr(807)),
+      (repeat('b', 30), repeat('b', 30)), (repeat('c', 31), repeat('c', 29) || '…'), (repeat('a', 28) || ' ' || repeat('d', 2), repeat('a', 28) || '…'),
+      (repeat('z', 250), repeat('z', 29) || '…'), ('', NULL), ('   ', NULL)
+    ) f(raw, want) LOOP
+    IF public.data_job_item_name(r.raw) IS DISTINCT FROM r.want THEN
+      RAISE EXCEPTION 'data_job_item_name fixture failed: got [%] want [%]', public.data_job_item_name(r.raw), r.want;
+    END IF;
+  END LOOP;
+  IF public.data_job_item_name(NULL) IS NOT NULL THEN RAISE EXCEPTION 'data_job_item_name(NULL) must be NULL'; END IF;
+  RAISE NOTICE 'sanitizer: fixtures ok';
+  -- the renderer goes through the sanitizer, and no longer carries the old inline cleaning
+  v_fn := pg_get_functiondef(to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)'));
+  IF strpos(v_fn, 'public.data_job_item_name(v_name)') = 0 OR strpos(v_fn, 'regexp_replace') > 0 THEN
+    RAISE EXCEPTION 'the renderer must call data_job_item_name and carry no inline name cleaning';
+  END IF;
   -- the watchdog keeps its 20261250 shapes and carries the item signature
   v_fn := pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)'));
   IF v_fn NOT LIKE '%(v_key || '': changed'')%' OR v_fn NOT LIKE '%(v_key || '': still '' || v_word)%' OR v_fn NOT LIKE '%(v_key || '': recovered'')%'
@@ -709,7 +811,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261253_daily_health_item_names.sql', '02185774e1445f87135dc5754d63110cd84b59e3b478609f0d824244a468f1cb')
+VALUES ('20261253_daily_health_item_names.sql', 'be245249781e3ce8642d6b04f70e2b45d123d34a135810ecab6bfb2b116649df')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

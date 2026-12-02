@@ -6,6 +6,7 @@
 import { build, ADMIN } from '../lib/daily-health-chain.mjs'
 
 const db = await build(5)
+await db.exec(`INSERT INTO public.eatery_partners (slug, name, is_active) VALUES ('gated-partner', 'Gated Cafe', true), ('mention-cafe', 'Cafe @x https://evil.example/y', true), ('bidi-cafe', 'Blue' || chr(8238) || 'Moon' || chr(8232) || 'Grill', true)`)
 const rows = async sql => (await db.query(sql)).rows
 const at = ms => new Date(ms).toISOString()
 let bad = 0
@@ -37,7 +38,7 @@ const show = (when, label, got, want) => {
 const scenario = async (name, steps) => { console.log(`\n${name}`); await reset(); for (const s of steps) { await s[1](); show(s[0], s[2], await tick(s[0]), s[3]) } }
 
 console.log('FIXTURES ONLY. No production data, no network. Rendered by data_jobs_watchdog() from supabase/migrations/20261253_daily_health_item_names.sql')
-console.log('in PGlite (PostgreSQL 18). Fixture partners: one active, one inactive. One fixture admin. Titles and bodies exactly as stored.')
+console.log('in PGlite (PostgreSQL 18). Fixture partners: five active, one inactive. One fixture admin. Titles and bodies exactly as stored.')
 
 await scenario('a. an ACTIVE partner whose menu is old: the push names it', [
   [T1, () => failedRun(T1 - 5 * 60e3, menu({ item: 'bidda-badadez' })), 'first alert', 'daily-health: failed · ADA: Eatery: Bidda Badadez menu 32 days old'],
@@ -53,5 +54,14 @@ await scenario('d. the list gains the item while still red: one "changed" notice
   [T1 - 3600e3, () => failedRun(T1 - 3600e3 - 5 * 60e3, menu({})), 'before: no item', 'daily-health: failed · ADA: Eatery: menu check overdue'],
   [T1, () => failedRun(T1 - 5 * 60e3, menu({ item: 'bidda-badadez' })), 'after: the item is named', 'daily-health: changed · ADA: Eatery: Bidda Badadez menu 32 days old']])
 
-console.log(bad ? `\nPREVIEW FAILED: ${bad} scenario(s) behaved wrongly (see above)` : '\nPreview ok: all 4 scenarios behaved as shown.')
+await scenario('e. an ACTIVE partner whose app gate is not yet in the production OTA: daily-health sends NO item for it, so no name is printed', [
+  [T1, () => failedRun(T1 - 5 * 60e3, menu({})), 'first alert (the payload carries no item; the partner row Gated Cafe is active, and the database cannot see the app gate)', 'daily-health: failed · ADA: Eatery: menu check overdue']])
+
+await scenario('f. a name with a mention and a URL: the push shows the stripped name (no @, no ://, no dots)', [
+  [T1, () => failedRun(T1 - 5 * 60e3, menu({ item: 'mention-cafe' })), 'first alert', 'daily-health: failed · ADA: Eatery: Cafe x https evil example y menu 32 days old']])
+
+await scenario('g. a direction-change and a line-separator character in the name: stripped to spaces', [
+  [T1, () => failedRun(T1 - 5 * 60e3, menu({ item: 'bidi-cafe' })), 'first alert', 'daily-health: failed · ADA: Eatery: Blue Moon Grill menu 32 days old']])
+
+console.log(bad ? `\nPREVIEW FAILED: ${bad} scenario(s) behaved wrongly (see above)` : '\nPreview ok: all 7 scenarios behaved as shown.')
 process.exit(bad ? 1 : 0)
