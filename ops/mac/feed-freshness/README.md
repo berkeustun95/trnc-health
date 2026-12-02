@@ -6,6 +6,8 @@ This folder holds a copy of the Mac job that checks four feeds: Gişe Kıbrıs, 
 |---|---|
 | `run.mjs` | `~/.local/share/ada-feed-freshness/run.mjs` |
 | `../../../scripts/check-feed-freshness.mjs` | `~/.local/share/ada-feed-freshness/check-feed-freshness.mjs` |
+| `../../../scripts/lib/health-verdict.mjs`, `../../../scripts/lib/slot-timer.mjs` | `~/.local/share/ada-feed-freshness/lib/` |
+| `../../hermes/slot-timer/slots.json` | `~/.local/share/ada-feed-freshness/slots.json` |
 | `com.ada.feed-freshness.plist` | `~/Library/LaunchAgents/com.ada.feed-freshness.plist` |
 
 ## Needs (not in git)
@@ -18,11 +20,12 @@ This folder holds a copy of the Mac job that checks four feeds: Gişe Kıbrıs, 
 ```bash
 mkdir -p ~/.local/share/ada-feed-freshness/lib ~/.local/state/ada-feed-freshness
 cp ops/mac/feed-freshness/run.mjs scripts/check-feed-freshness.mjs ~/.local/share/ada-feed-freshness/
-cp scripts/lib/health-verdict.mjs ~/.local/share/ada-feed-freshness/lib/
+cp scripts/lib/health-verdict.mjs scripts/lib/slot-timer.mjs ~/.local/share/ada-feed-freshness/lib/
+cp ops/hermes/slot-timer/slots.json ~/.local/share/ada-feed-freshness/
 cp ops/mac/feed-freshness/com.ada.feed-freshness.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ada.feed-freshness.plist
 ```
-To update an installed copy, run the two `cp` lines for the scripts again; launchd picks them up on the next run.
+To update an installed copy, run the `cp` lines for the scripts again (`slots.json` too: the Hermes timer check reads its `active` flag from it); launchd picks them up on the next run.
 `RunAtLoad` makes it run once straight away. To check the result:
 - Look at the end of `~/Library/Logs/ada-feed-freshness.log` for a `stale=0` line.
 - Open the vault note `10-ada/alerts/feed-freshness.md`.
