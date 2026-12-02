@@ -81,6 +81,13 @@ rc_out=$(node scripts/test-record-checks.mjs 2>&1) || {
   exit 1
 }
 
+# notify:health prints into the PUBLIC daily-health log: a verdict per flow / push kind, never a count (Berke, 2026-12-02).
+nh_out=$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-notify-health.mjs --self 2>&1) || {
+  printf '%s\n' "$nh_out" >&2
+  echo "✗ push blocked: the notify:health self-test failed (node scripts/check-notify-health.mjs --self)." >&2
+  exit 1
+}
+
 # Dispatcher actor rule (data jobs, slice 6): every guarded GitHub Actions job (environment, secrets, write permission)
 # carries the canonical actor rule in its own if, so the future ada-dispatcher App can only run three workflows with
 # default inputs (scripts/check-dispatcher-actor.mjs). Offline; its 30-day clock line is informational.
