@@ -96,6 +96,8 @@ function notifyItems(failedRows, now, days) {
 // or a percentage (Berke, 2026-12-02). Counts stay in the DB; read them on the admin screen.
 const plain = s => s.replace(/\x1b\[[0-9;]*m/g, '')
 function flowLine(r, ok) { return `  ${ok ? c.g('PASS') : c.r('FAIL')}  ${r.label}` }
+// Error text from PostgREST or read-all-rows can carry a row count ("read 412 rows, expected 413"): digits never reach the log.
+function publicErr(msg) { return String(msg ?? '').replace(/\d+/g, '#') }
 function pushLine(kind, v) { return `  ${c.d('push')}  ${kind.padEnd(28)} ${v.sent > 0 ? `ok ${c.d('(request sent to Expo; not proof of delivery)')}` : c.y('none sent (no token)')}` }
 
 // ─── --self: prove the matcher can actually say NO ──────────────────────────
@@ -135,8 +137,9 @@ if (process.argv.includes('--self')) {
     console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  items: ${label} → ${got || 'none'} (want ${want || 'none'})`)
   }
   const lines = [flowLine({ label: 'content report → admins', hit: 7, total: 7 }, true), flowLine({ label: 'order → provider', hit: 18, total: 21 }, false),
-                 pushLine('order_status', { sent: 14, total: 21 }), pushLine('content_report', { sent: 0, total: 3 })]
-  const want = ['PASS  content report → admins', 'FAIL  order → provider', 'order_status', 'none sent']
+                 pushLine('order_status', { sent: 14, total: 21 }), pushLine('content_report', { sent: 0, total: 3 }),
+                 publicErr('read 412 rows, expected 413'), publicErr('notifications: timeout after 8000 ms')]
+  const want = ['PASS  content report → admins', 'FAIL  order → provider', 'order_status', 'none sent', 'read # rows, expected #', 'notifications: timeout']
   for (const [i, l] of lines.entries()) {
     const ok = !/\d/.test(plain(l)) && plain(l).includes(want[i])
     if (!ok) bad++
@@ -376,7 +379,7 @@ async function run() {
   } else if (pushErr) {
     // A truncation (rows received !== exact count), a permission error or anything else is NOT "not applied":
     // exit 2 = could not measure, never a quiet note (see the truncation header above).
-    console.error(c.r(`  push_log read FAILED: ${pushErr.message}`))
+    console.error(c.r(`  push_log read FAILED: ${publicErr(pushErr.message)}`))
     process.exit(2)
   } else {
     const by = {}
@@ -406,4 +409,4 @@ async function run() {
   console.log(c.g(`\n  All ${measured} measured flow(s) at or above ${PASS_PCT}%.\n`))
 }
 
-run().catch(e => { console.error(c.r('\n  ' + e.message + '\n')); process.exit(2) })
+run().catch(e => { console.error(c.r('\n  ' + publicErr(e.message) + '\n')); process.exit(2) })
