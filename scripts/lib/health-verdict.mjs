@@ -7,7 +7,7 @@
 // This repo is public: items carry codes, kinds, dates and SOURCE counts only (never user totals,
 // ids, names, matched text or URLs).
 //
-// ITEM  { code, kind: 'outside'|'ada', n?, at?, since?, old_from?, clears_on? }
+// ITEM  { code, kind: 'outside'|'ada', n?, at?, since?, old_from?, clears_on?, item? }
 //   code      one of CODES below (closed list; regex ^[a-z0-9_]{1,48}$). Each code lists the kinds it
 //             may carry, and whether n / at / old are allowed.
 //   kind      'outside' = the world outside ADA (a partner's site, GitHub, a certificate): needs `since`.
@@ -15,12 +15,14 @@
 //   n         integer 1..999, ONLY on codes with allowsN (duyurular_many_down). A SOURCE count.
 //   at        YYYY-MM-DD, ONLY on codes whose label has {at} (optional there: dropped when absent).
 //   since     YYYY-MM-DD, REQUIRED when kind === 'outside', forbidden otherwise.
+//   item      a partner slug (^[a-z0-9-]{1,64}$), ONLY on codes with allowsItem (six eatery codes). Optional. The Data-jobs
+//             push shows the partner's display name through the code's labelItem (SQL side, 20261253); labelOf/renderItem here are unchanged.
 //   old_from  YYYY-MM-DD, clears_on  YYYY-MM-DD | 'by_hand': only on codes with allowsOld (ada). The bad
 //             event is over; the item stays only until the window forgets it / someone clears it by hand.
 //             Both or neither.
 //
 // EXPORTS
-//   CODES                     code -> { label, kinds, allowsN?, allowsAt?, allowsOld? }
+//   CODES                     code -> { label, kinds, allowsN?, allowsAt?, allowsOld?, allowsItem?, labelItem? }
 //   CHECK_KEYS                check key -> short name; every key owns a `<key>_could_not_run` code
 //   LABEL_MAX                 40
 //   validateItem(item)        -> string[] of problems (messages never echo user-supplied values)
@@ -103,12 +105,13 @@ export const CODES = {
   duy_visible_low: ada('Duyurular: few visible'),
   duy_newest_old: ada('Duyurular: newest >7 days'),
   duy_anon_mismatch: ada('Duyurular: app count mismatch'),
-  eatery_menu_old: ada('Eatery: menu check overdue'),
-  eatery_site_down: { label: 'Eatery: partner site unreadable', kinds: ['outside'] },
-  eatery_site_read: ada('Eatery: partner site read broken'),
-  eatery_id_gone: ada('Eatery: cart id gone'),
-  eatery_no_id: ada('Eatery: item has no id'),
-  eatery_no_reader: ada('Eatery: no site reader'),
+  // the six eatery codes below may carry `item` (a partner slug); `labelItem` is the NAMED wording the Data-jobs push uses for it
+  eatery_menu_old: { ...ada('Eatery: menu check overdue'), allowsAt: true, allowsItem: true, labelItem: 'Eatery: {item} menu {days} days old' },
+  eatery_site_down: { label: 'Eatery: partner site unreadable', kinds: ['outside'], allowsItem: true, labelItem: 'Eatery: {item} site unreadable' },
+  eatery_site_read: { ...ada('Eatery: partner site read broken'), allowsItem: true, labelItem: 'Eatery: {item} site read broken' },
+  eatery_id_gone: { ...ada('Eatery: cart id gone'), allowsItem: true, labelItem: 'Eatery: {item} cart id gone' },
+  eatery_no_id: { ...ada('Eatery: item has no id'), allowsItem: true, labelItem: 'Eatery: {item} item has no id' },
+  eatery_no_reader: { ...ada('Eatery: no site reader'), allowsItem: true, labelItem: 'Eatery: {item} has no site reader' },
   eatery_db_read: ada('Eatery: menu read failed'),
   feed_stale_gise: ada('Gişe Kıbrıs: no sync 48 h'),
   feed_stale_duyurular: ada('Duyurular: no sync 48 h'),
@@ -124,7 +127,8 @@ for (const [key, name] of Object.entries(CHECK_KEYS)) CODES[`${key}_could_not_ru
 
 const CODE_RE = /^[a-z0-9_]{1,48}$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const ITEM_KEYS = new Set(['code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on'])
+const ITEM_KEYS = new Set(['code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on', 'item'])
+const SLUG_RE = /^[a-z0-9-]{1,64}$/
 export const isDate = s => typeof s === 'string' && DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
 
 export function validateItem(item) {
@@ -140,6 +144,9 @@ export function validateItem(item) {
   if (spec.allowsAt) {
     if (item.at !== undefined && !isDate(item.at)) p.push('at must be YYYY-MM-DD')
   } else if (item.at !== undefined) p.push('at not allowed on this code')
+  if (spec.allowsItem) {
+    if (item.item !== undefined && !(typeof item.item === 'string' && SLUG_RE.test(item.item))) p.push('item must be a partner slug')
+  } else if (item.item !== undefined) p.push('item not allowed on this code')
   if (item.kind === 'outside') {
     if (!isDate(item.since)) p.push('outside needs since YYYY-MM-DD')
   } else if (item.since !== undefined) p.push('since only on outside')
@@ -151,6 +158,7 @@ export function validateItem(item) {
     }
   } else if (item.old_from !== undefined || item.clears_on !== undefined) p.push('old fields not allowed on this code')
   if (spec.label.length > LABEL_MAX) p.push(`label over ${LABEL_MAX} chars`)
+  if (spec.labelItem && spec.labelItem.length > LABEL_MAX) p.push(`named label over ${LABEL_MAX} chars`)
   return p
 }
 

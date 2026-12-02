@@ -366,6 +366,7 @@ WITH report AS (
     ('20261250_daily_health_checks','data_jobs_alert_state','last_checks'),
     ('20261250_daily_health_checks','data_job_check_labels','code'),
     ('20261250_daily_health_checks','data_job_check_labels','label'),
+    ('20261253_daily_health_item_names','data_job_check_labels','label_item'),
     -- 20261217: the admin-push ledger's 13 columns; registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends','request_id'),
     ('20261217_admin_push_sends','admin_push_sends','kind'),
@@ -1287,6 +1288,7 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels_pkey'),
     ('20261250_daily_health_checks','data_job_check_labels_code_check'),
     ('20261250_daily_health_checks','data_job_check_labels_label_check'),
+    ('20261253_daily_health_item_names','data_job_check_labels_label_item_check'),
     -- 20261241: the health watchdog state table; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_pkey'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_condition_check'),
@@ -3205,6 +3207,25 @@ WITH report AS (
                        AND strpos(d, 'p_event NOT IN (') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.bump_announcement_stat(bigint,text)')) d) f), false)
     -- 1252-END
+    -- 1253-BEGIN
+    -- 20261253 partner names in the daily-health push: red until applied, never an error (to_regclass / to_regprocedure / COALESCE / query_to_xml).
+    -- The spec flags item on exactly the six eatery codes (at on eatery_menu_old), label_item is set on exactly those six rows, the renderer reads only the
+    -- display name of an ACTIVE partner, and the watchdog signature carries the item. No new policy, no new grant; data_jobs_watchdog is an EXISTING
+    -- notification writer, replaced not added, so the 1066_notification_type writer count is NOT changed.
+    UNION ALL SELECT '20261253_daily_health_item_names','item flag on exactly the 6 eatery codes, label_item on exactly those 6 rows (CHECK present), renderer reads only active partners, watchdog signature carries the item',
+      COALESCE((SELECT (xpath('/row/a/text()', x))[1]::text = '6' AND (xpath('/row/b/text()', x))[1]::text = '6' AND (xpath('/row/c/text()', x))[1]::text = '0'
+                  FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_attribute at WHERE at.attrelid = to_regclass('public.data_job_check_labels') AND at.attname = 'label_item' AND NOT at.attisdropped) THEN query_to_xml('SELECT (SELECT count(*) FROM jsonb_each(public.data_job_check_spec()->''codes'') e WHERE (e.value->>''item'')::boolean) AS a,'
+                          || ' (SELECT count(*) FROM public.data_job_check_labels l WHERE l.label_item IS NOT NULL) AS b,'
+                          || ' (SELECT count(*) FROM public.data_job_check_labels l WHERE (l.label_item IS NOT NULL) IS DISTINCT FROM coalesce((public.data_job_check_spec()->''codes''->l.code->>''item'')::boolean, false)) AS c', false, true, '') END AS x
+                         WHERE to_regclass('public.data_job_check_labels') IS NOT NULL AND to_regprocedure('public.data_job_check_spec()') IS NOT NULL) q), false)
+      AND COALESCE((SELECT (public.data_job_check_spec()->'codes'->'eatery_menu_old'->>'at')::boolean WHERE to_regprocedure('public.data_job_check_spec()') IS NOT NULL), false)
+      AND to_regclass('public.data_job_check_labels') IS NOT NULL
+      AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_check_labels') AND c.conname = 'data_job_check_labels_label_item_check')
+      AND COALESCE((SELECT strpos(d, 'public.eatery_partners') > 0 AND strpos(d, 'p.is_active') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_job_checks_text(jsonb,timestamptz,integer)')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'item') > 0 AND strpos(d, 'COLLATE "C"') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
+    -- 1253-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',
