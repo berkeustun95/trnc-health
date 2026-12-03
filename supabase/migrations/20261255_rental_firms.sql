@@ -176,6 +176,8 @@ END $$;
 -- (found by test-rental-sql.mjs: without it every owner edit fails with "permission denied for function"). It is a pure validator
 -- of its argument: it reads no table and reveals nothing. The two dealers helpers stay service_role only: no client writes dealers.
 GRANT EXECUTE ON FUNCTION public.rental_season_rates_valid(jsonb) TO authenticated;
+COMMENT ON FUNCTION public.is_previewer() IS
+  'true when the request carries the ADA Preview app key (x-ada-preview-key, SHA-256 in private.preview_key_hashes). Use ONLY in SELECT policies, ALWAYS paired with an unpublished restriction (NOT is_active); never in a write policy, never alone. ONE exception, on purpose (Berke, answer 7, 2026-12-03): the RESTRICTIVE INSERT policy ce_cars_live_only on contact_events uses NOT is_previewer(), so Preview taps are never counted. Contract count: 8 SELECT policies + that one INSERT = 9. 20261120, 20261255.';
 COMMENT ON FUNCTION public.rental_profile_i18n_valid(jsonb) IS
   'CHECK helper for dealers.profile_i18n: an object whose keys are among the nine full-English-name languages, each an object of the eleven firm text fields, each value a non-blank string of at most 2000 characters. IMMUTABLE; no client EXECUTE. 20261255.';
 COMMENT ON FUNCTION public.rental_season_rates_valid(jsonb) IS
@@ -860,7 +862,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261255_rental_firms.sql', '035f9c9cb50df6755f4ecc6ee1915887ca81e1025a344ea6d4fa0a3f77d38fb7')
+VALUES ('20261255_rental_firms.sql', '5637854178565d69a09bcb4b17dc46ff38a5d4a478a6bc10108599771a63c483')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -87,7 +87,7 @@ const clean = async (path) => {
   if (error) console.log(`${tag}: staging bucket does not exist yet (20261188)`)
   for (const f of folders ?? []) {
     const ref = f.name
-    if (f.id) { problems.push(`${ref}: a file outside a car folder in staging`); continue }
+    if (f.id) { problems.push('(unexpected folder): a file outside a car folder in staging'); continue }
     if (ref === 'logo') {
       const { data: entries, error: lErr } = await intake.list(`${PREFIX}/logo`, { limit: 10 })
       must('list the staged logo', lErr)
@@ -99,7 +99,7 @@ const clean = async (path) => {
       } catch (e) { problems.push(`logo: ${e.message}`) }
       continue
     }
-    if (!CAR_REF_RE.test(ref)) { problems.push(`${ref}: not a car folder (c<number>)`); continue }
+    if (!CAR_REF_RE.test(ref)) { problems.push('(unexpected folder): not a car folder (c<number>)'); continue }
     const car = carOf.get(ref)
     if (!car) { problems.push(`${ref}: not one of this firm's rental cars`); continue }
     const { data: entries, error: lErr } = await intake.list(`${PREFIX}/${ref}`, { limit: 200 })

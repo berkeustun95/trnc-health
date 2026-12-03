@@ -213,6 +213,11 @@ export const createClient = (url, key) => {
   check('importer: a non-c<number> folder, a car that is not the firm\'s and a partial set REFUSE the run (exit 1, nothing written), still no identifier in the output',
     refused.r.status === 1 && /REFUSED/.test(text(refused)) && text(refused).includes('c9: not one of this firm') && refused.log.removed.length === 0 && refused.log.upserts.length === 0 && leak(text(refused)).length === 0, [refused.r.status, text(refused).slice(0, 600), leak(text(refused))])
 
+  const FIRM = 'mustafa-ustuner-otomotiv'
+  const named = sandbox('scripts/import-rental-photos.mjs', fakeSrc, { ...base, staged: { ...base.staged, [`rental-${D}/${FIRM}/1.jpg`]: hex(photo), [`rental-${D}/${FIRM}.jpg`]: hex(photo) } }, ['--partner', '7', '--apply'])
+  check('importer: a staged folder or file named like a firm refuses the run but its name is never printed ("(unexpected folder)")',
+    named.r.status === 1 && /REFUSED/.test(text(named)) && text(named).includes('(unexpected folder)') && !text(named).includes(FIRM) && !text(named).includes('mustafa'), [named.r.status, text(named).slice(0, 500)])
+
   const errored = sandbox('scripts/import-rental-photos.mjs', fakeSrc, { ...base, failOn: 'dealers:select' }, ['--partner', '7'])
   check('importer: a database error is reported as a class only, the raw error text (which carried the sentinel name) never reaches the log', errored.r.status === 1 && /failed \(XX001\)/.test(text(errored)) && leak(text(errored)).length === 0, text(errored))
   const unknown = sandbox('scripts/import-rental-photos.mjs', fakeSrc, base, ['--partner', '8'])

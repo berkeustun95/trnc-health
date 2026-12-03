@@ -353,7 +353,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261252_announcement_share_daily.sql', 'c66661ab2194514d4502c205ae5f9b969f252e4283c2c036982e88107f3efe91'),
   ('20261253_daily_health_item_names.sql', 'be245249781e3ce8642d6b04f70e2b45d123d34a135810ecab6bfb2b116649df'),
   ('20261254_rental_only.sql', 'c99afcea6193abf133ddd891443dd211cfdd4580e9349037482dcb41d0f8ebda'),
-  ('20261255_rental_firms.sql', '035f9c9cb50df6755f4ecc6ee1915887ca81e1025a344ea6d4fa0a3f77d38fb7')
+  ('20261255_rental_firms.sql', '5637854178565d69a09bcb4b17dc46ff38a5d4a478a6bc10108599771a63c483')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
