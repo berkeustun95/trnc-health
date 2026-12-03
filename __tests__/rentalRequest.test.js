@@ -8,8 +8,16 @@ const base = { car, from: '2026-12-05', to: '2026-12-09', place: 'Ercan Airport'
 
 describe('dates', () => {
   test('written with the month in letters, never 05/12', () => {
-    expect(formatRequestDate('2026-12-05')).toBe('5 Dec 2026')
-    expect(formatRequestDate('2027-01-31')).toBe('31 Jan 2027')
+    expect(formatRequestDate('2026-12-05')).toBe('5 December 2026')
+    expect(formatRequestDate('2027-01-31', 'English')).toBe('31 January 2027')
+    expect(formatRequestDate('2026-12-05', 'Turkish')).toBe('5 Aralık 2026')
+    expect(formatRequestDate('2027-01-31', 'German')).toBe('31. Januar 2027')
+    expect(formatRequestDate('2026-12-05', 'Russian')).toMatch(/^5 декабря 2026/)
+  })
+  test('short form for the date buttons; unparsable values give an empty string', () => {
+    expect(formatRequestDate('2026-12-18', 'Turkish', { short: true })).toBe('18 Ara 2026')
+    expect(formatRequestDate('2026-12-18', 'Spanish', { short: true }).length).toBeLessThan(16)
+    for (const bad of ['', null, undefined, 'garbage', '2026-12', '2026-13-45']) expect(formatRequestDate(bad, 'Turkish')).toBe('')
   })
   test('addDays / dayCount cross month and year ends', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
@@ -21,7 +29,7 @@ describe('dates', () => {
 describe('buildRequestMessage', () => {
   test('Turkish reader: the Turkish base text, once, even when the desk lists no Turkish', () => {
     const m = buildRequestMessage({ ...base, lang: 'Turkish', deskLanguages: ['English'] })
-    expect(m).toBe('Merhaba, ADA üzerinden yazıyorum. Toyota Yaris (2022) için 5 Dec 2026 – 9 Dec 2026 arası, teslim yeri Ercan Airport. Müsait mi?')
+    expect(m).toBe('Merhaba, ADA üzerinden yazıyorum. Toyota Yaris (2022) için 5 Aralık 2026 – 9 Aralık 2026 arası, teslim yeri Ercan Airport. Müsait mi?')
   })
   test('English reader, desk speaks English: English only', () => {
     const m = buildRequestMessage({ ...base, lang: 'English', deskLanguages: ['English', 'Turkish'] })
