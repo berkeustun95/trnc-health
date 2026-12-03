@@ -39,7 +39,7 @@ function DateField({ label, iso, min, max, lang, onPick, onToggleIos }) {
       onChange: (e, date) => { if (e.type === 'set' && date) onPick(isoOf(date)) },
     })
   }
-  const text = iso ? formatRequestDate(iso) : t('carsRentalReqPick', lang)
+  const text = iso ? formatRequestDate(iso, lang) : t('carsRentalReqPick', lang)
   return (
     <View style={s.dateCol}>
       <Text style={s.fieldLabel}>{label}</Text>
@@ -107,8 +107,8 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
 
   return (
     <BottomSheet visible={visible === true} onClose={onClose} title={t('carsRentalReqTitle', lang)} lang={lang} maxHeight={0.92}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView style={s.shrink} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView style={s.scroll} contentContainerStyle={s.scrollEnd} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {!!driver && (
             <View style={s.driver}>
               <Ionicons name="id-card-outline" size={16} color={colors.primaryDark} />
@@ -179,7 +179,11 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
 }
 
 const s = StyleSheet.create({
-  scroll:       { flexGrow: 0 },
+  // The sheet caps its height; without shrinking, the scroll area keeps its full content height and its end is cut off.
+  shrink:       { flexShrink: 1 },
+  scroll:       { flexGrow: 0, flexShrink: 1 },
+  // Room past the last button: the sheet's Modal draws under Android's navigation bar, which the inset does not report.
+  scrollEnd:    { paddingBottom: 56 },
   driver:       { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.soft, marginBottom: 8 },
   driverText:   { flex: 1, ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   hint:         { ...type.small, color: colors.textSecondary, marginBottom: 6 },

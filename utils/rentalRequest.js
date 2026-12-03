@@ -1,10 +1,11 @@
 import { t } from '../constants/i18n'
 import { waUrl, telUrl } from '../constants/cars'
+import { monthNames, intlTrusted } from '../constants/months.js'
+import { dateLocale } from '../constants/i18n.js'
 
 // The rental request: a WhatsApp message written for the user, in the app language, plus the Turkish copy when the
 // firm's desk does not list that language. Pure (no React Native); the sheet only collects the choices.
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = n => String(n).padStart(2, '0')
 
 // Dates are 'YYYY-MM-DD' strings (local calendar days), the way NorthHouses keeps them.
@@ -13,10 +14,18 @@ export const dateOf = iso => { const [y, m, d] = iso.split('-').map(Number); ret
 export const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d) }
 export const dayCount = (from, to) => Math.round((dateOf(to) - dateOf(from)) / 86400000)
 
-// "5 Dec 2026": day, month in letters, year. Never 05/12 (which a renter from the US reads as May 12).
-export function formatRequestDate(iso) {
+// "5 Aralık 2026": day, month in letters in the reader's language, year. Never 05/12 (which a renter from the US
+// reads as May 12). monthNames is always Gregorian and falls back to English only when the engine's Intl is untrusted.
+// Intl first (it puts the month in the right case: Russian "декабря", Greek "Δεκεμβρίου"), as formatPetDate does.
+export function formatRequestDate(iso, lang = 'English') {
   const [y, m, d] = String(iso).split('-').map(Number)
-  return `${d} ${MONTHS[m - 1]} ${y}`
+  if (intlTrusted) {
+    try {
+      return new Intl.DateTimeFormat(dateLocale(lang), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+        .format(new Date(Date.UTC(y, m - 1, d, 12)))
+    } catch { /* composed form below */ }
+  }
+  return `${d} ${monthNames(lang)[m - 1]} ${y}`
 }
 
 export const carLabel = car => (car ? `${car.make} ${car.model}${car.year != null ? ` (${car.year})` : ''}` : null)
@@ -31,12 +40,15 @@ export function buildRequestMessage({ car, from, to, place, lang, deskLanguages 
   const placeIn = l => String(typeof place === 'function' ? place(l) : place).trim()
   const v = {
     car: carLabel(car) || t('carsRentalReqAnyCar', lang),
-    from: formatRequestDate(from), to: formatRequestDate(to), place: placeIn(lang),
+    from: formatRequestDate(from, lang), to: formatRequestDate(to, lang), place: placeIn(lang),
   }
   const main = fill(t('carsRentalReqMsg', lang), v)
   const desk = Array.isArray(deskLanguages) ? deskLanguages : []
   if (lang === 'Turkish' || desk.includes(lang)) return main
-  const tr = fill(t('carsRentalReqMsg', 'Turkish'), { ...v, car: carLabel(car) || t('carsRentalReqAnyCar', 'Turkish'), place: placeIn('Turkish') })
+  const tr = fill(t('carsRentalReqMsg', 'Turkish'), {
+    car: carLabel(car) || t('carsRentalReqAnyCar', 'Turkish'),
+    from: formatRequestDate(from, 'Turkish'), to: formatRequestDate(to, 'Turkish'), place: placeIn('Turkish'),
+  })
   return `${main}\n\n${tr}`
 }
 
