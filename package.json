@@ -115,6 +115,7 @@
     "eatery:images:test": "node scripts/test-eatery-images.mjs",
     "eatery:hours:sql:test": "node scripts/test-eatery-hours-sql.mjs",
     "rental:sql:test": "node scripts/test-rental-sql.mjs",
+    "rental:photos:test": "node scripts/test-rental-photos.mjs",
     "eatery:daily": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs --daily",
     "eatery:daily:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-eatery-daily.mjs",
     "eatery:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs",
