@@ -19,7 +19,7 @@ set -euo pipefail
 TEAM=adateam
 # USD cap for ONE repair job (claude --max-budget-usd). The watcher allows at most 3 repairs per rolling 24 h, so the
 # worst case is 3 x this per day.
-REPAIR_BUDGET_USD=10
+REPAIR_BUDGET_USD=3
 if [[ "$(id -un)" != "$TEAM" && "${1:-}" == run ]]; then
   # Gateway side (user hermes): the job runs as adateam; its full-report sections go out verbatim.
   # The recipient is the gateway's single allowed Telegram user, never a value from the job.
