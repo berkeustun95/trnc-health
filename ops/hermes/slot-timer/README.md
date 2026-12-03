@@ -33,5 +33,5 @@ keeps running throughout.
 ## When ada-dispatcher goes live (after 17 Dec) remove
 The five timers and this folder; the `timer_slot` input, run-name and `if` conditions in the four workflows; `GATE_SLOT` in
 `scripts/data-job-gate.mjs`; the daily-health step "Hermes timer missed"; the Mac missed-slot check in
-`ops/mac/feed-freshness/run.mjs`; `scripts/check-slot-timers.mjs` (and its pre-push block and npm script).
+`ops/mac/feed-freshness/run.mjs` (until the Mac job is removed, `ops/mac/feed-freshness/REMOVE.md`) and the hourly missed-slot check in `ops/hermes/auto-repair/` (its `slots.json` copy and `missedPass`); `scripts/check-slot-timers.mjs` (and its pre-push block and npm script).
 KEEP `scripts/slot-skip.mjs`: it also stops a late cron run after the dispatcher has served the slot.
