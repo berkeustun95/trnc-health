@@ -190,6 +190,24 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Araç Kiralama (20261255): firm page columns, car seats / season rates, the tap's vehicle_id; registered ahead of the apply; red until it runs.
+    ('20261255_rental_firms','dealers','profile_i18n'),
+    ('20261255_rental_firms','dealers','airport_delivery'),
+    ('20261255_rental_firms','dealers','airport_fee'),
+    ('20261255_rental_firms','dealers','desk_languages'),
+    ('20261255_rental_firms','dealers','min_days'),
+    ('20261255_rental_firms','dealers','min_age'),
+    ('20261255_rental_firms','dealers','min_licence_years'),
+    ('20261255_rental_firms','dealers','deposit_amount'),
+    ('20261255_rental_firms','dealers','excess_amount'),
+    ('20261255_rental_firms','dealers','currency'),
+    ('20261255_rental_firms','dealers','payment_methods'),
+    ('20261255_rental_firms','dealers','sort_rank'),
+    ('20261255_rental_firms','dealers','is_founding'),
+    ('20261255_rental_firms','dealers','is_demo'),
+    ('20261255_rental_firms','vehicles','seats'),
+    ('20261255_rental_firms','vehicles','season_rates'),
+    ('20261255_rental_firms','contact_events','vehicle_id'),
     -- 20261219: 13+ tick (Apple 5.1.1(v)); registered ahead of the apply; red until it runs.
     ('20261219_age_confirmed_at','profiles','age_confirmed_at'),
     -- Ehliyet driving schools (1108): registered ahead of the apply; red until it runs.
@@ -816,6 +834,17 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Araç Kiralama (20261255): the admin firm / car functions (G + H tokens carry their grants), the service_role partner lookup and the three CHECK helpers; red until it runs.
+    ('20261255_rental_firms','admin_rental_firms'),
+    ('20261255_rental_firms','admin_rental_upsert_firm'),
+    ('20261255_rental_firms','admin_rental_upsert_car'),
+    ('20261255_rental_firms','admin_rental_remove_car'),
+    ('20261255_rental_firms','admin_rental_set_approval'),
+    ('20261255_rental_firms','admin_rental_set_live'),
+    ('20261255_rental_firms','rental_partner_dealer'),
+    ('20261255_rental_firms','rental_profile_i18n_valid'),
+    ('20261255_rental_firms','rental_season_rates_valid'),
+    ('20261255_rental_firms','rental_desk_languages_valid'),
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
@@ -1095,6 +1124,8 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_trigger tg WHERE NOT tg.tgisinternal AND tg.tgname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Araç Kiralama (20261255): the write-once listing_start_date / partner_no guard on private.rental_firm_ops; red until it runs.
+    ('20261255_rental_firms','rental_firm_ops_guard'),
     -- 20261219: age_confirmed_at server stamp; registered ahead of the apply; red until it runs.
     ('20261219_age_confirmed_at','profiles_age_confirmed_stamp'),
     -- 20261229 Döveç: wipes a deleted user's enquiry PII (AFTER DELETE on profiles) and the atomic enquiry limits (BEFORE INSERT on dovec_leads, advisory lock); registered ahead of the apply; red until it runs.
@@ -1174,6 +1205,30 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Araç Kiralama (20261255): firm / car CHECKs, the vehicle_id CHECK, and private.rental_firm_ops's constraints (action CHECK keeps its 0910 name: the 20261255 H token owns the 16-action set); red until it runs.
+    ('20261255_rental_firms','dealers_profile_i18n_check'),
+    ('20261255_rental_firms','dealers_airport_fee_check'),
+    ('20261255_rental_firms','dealers_desk_languages_check'),
+    ('20261255_rental_firms','dealers_min_days_check'),
+    ('20261255_rental_firms','dealers_min_age_check'),
+    ('20261255_rental_firms','dealers_min_licence_years_check'),
+    ('20261255_rental_firms','dealers_deposit_amount_check'),
+    ('20261255_rental_firms','dealers_excess_amount_check'),
+    ('20261255_rental_firms','dealers_currency_check'),
+    ('20261255_rental_firms','dealers_payment_methods_check'),
+    ('20261255_rental_firms','dealers_sort_rank_check'),
+    ('20261255_rental_firms','dealers_demo_never_active'),
+    ('20261255_rental_firms','vehicles_seats_check'),
+    ('20261255_rental_firms','vehicles_season_rates_check'),
+    ('20261255_rental_firms','contact_events_vehicle_id_check'),
+    ('20261255_rental_firms','rental_firm_ops_pkey'),
+    ('20261255_rental_firms','rental_firm_ops_dealer_fkey'),
+    ('20261255_rental_firms','rental_firm_ops_partner_no_key'),
+    ('20261255_rental_firms','rental_firm_ops_partner_no_check'),
+    ('20261255_rental_firms','rental_firm_ops_kind_check'),
+    ('20261255_rental_firms','rental_firm_ops_approval_check'),
+    ('20261255_rental_firms','rental_firm_ops_notes_check'),
+    ('20261255_rental_firms','rental_firm_ops_next_car_no_check'),
     -- Institutions outside the TRNC (1095). The UNIQUE is per country: names repeat across
     -- countries (YÖK's Ankara Sosyal Bilimler shared our TRNC row …0017's name until 1101).
     ('1095_institutions_country','institutions_country_check'),
@@ -1980,6 +2035,13 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Araç Kiralama (20261255): the six admin functions are EXECUTE for authenticated only (the gate inside refuses non-admins; the H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261255_rental_firms','admin_rental_firms'),
+    ('20261255_rental_firms','admin_rental_upsert_firm'),
+    ('20261255_rental_firms','admin_rental_upsert_car'),
+    ('20261255_rental_firms','admin_rental_remove_car'),
+    ('20261255_rental_firms','admin_rental_set_approval'),
+    ('20261255_rental_firms','admin_rental_set_live'),
     -- Döveç projects (20261229): the freshness helper (anon + authenticated, H token) and the admin counts (authenticated only, H token); registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_feed_is_fresh'),
     ('20261229_dovec_projects','dovec_lead_counts'),
@@ -6169,6 +6231,8 @@ WITH report AS (
            WHERE c.conrelid = to_regclass('public.contact_events') AND c.conname = 'contact_events_action_check')
          IS NOT DISTINCT FROM ARRAY['book','call','call_secondary','email','facebook','instagram','maps','menu',
                                     'order_website','order_whatsapp','route_complete','website','whatsapp']
+      -- 20261255 added page_view, request_whatsapp, qr_scan: one count, one owner, the 20261255_rental_firms token owns the 16-action set once the ledger records it.
+      OR EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
     UNION ALL SELECT '20261157_eatery_order_website','brand_color: text NULL, no default, CHECK lower-case #rrggbb, clients read-only; item_id: bigint NULL, eatery-only CHECK, INSERT for anon + authenticated, no FK, once 1157 is applied',
       NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261157_eatery_order_website.sql')
       OR (COALESCE((SELECT a.atttypid = 'text'::regtype AND NOT a.attnotnull FROM pg_attribute a
@@ -6549,12 +6613,17 @@ WITH report AS (
     -- ► BUMPED FROM 4 TO 7 BY 20261165 (vehicle_sources, dealers, vehicles _select_preview), after the 2026-11-07 apply
     --   run 42416976779 went red on this row alone; the three follow the same contract, which the rest of the row asserts.
     -- 8 since 20261178: places_select_preview_staged pairs with the places form of "unpublished", status = 'staged'.
-    UNION ALL SELECT '1120_eatery_preview_key','reuse contract: is_previewer() only in SELECT policies, each paired with an unpublished condition — is_active, or status = ''staged'' on places (8 since 20261178: eatery_partners, eatery_menu_items, eatery_photos, eatery_item_options, vehicle_sources, dealers, vehicles _select_preview + places_select_preview_staged — supabase/readonly/previewer_policies.sql)',
+    -- ► RETIRED BY 20261255 (Berke, answer 7, 2026-12-03): contact_events gets ce_cars_live_only, a RESTRICTIVE INSERT policy that uses
+    --   NOT is_previewer() so ADA Preview taps are never counted. The count is 9 from then on and the 20261255_rental_firms token OWNS it
+    --   (8 SELECT policies paired with an unpublished condition + exactly that one INSERT policy). Until the ledger records 20261255 this row is unchanged.
+    UNION ALL SELECT '1120_eatery_preview_key','reuse contract (retired by 20261255 once it is applied): is_previewer() only in SELECT policies, each paired with an unpublished condition — is_active, or status = ''staged'' on places (8 since 20261178: eatery_partners, eatery_menu_items, eatery_photos, eatery_item_options, vehicle_sources, dealers, vehicles _select_preview + places_select_preview_staged — supabase/readonly/previewer_policies.sql)',
       NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261120_eatery_preview_key.sql')
       OR ((SELECT count(*) FROM pg_policies WHERE coalesce(qual, '') LIKE '%is_previewer()%' OR coalesce(with_check, '') LIKE '%is_previewer()%') = 8
           AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (coalesce(qual, '') LIKE '%is_previewer()%' OR coalesce(with_check, '') LIKE '%is_previewer()%')
                             AND (cmd IS DISTINCT FROM 'SELECT' OR with_check IS NOT NULL
                                  OR (qual NOT LIKE '%is_active%' AND NOT (tablename = 'places' AND qual LIKE '%''staged''%')))))
+      -- Superseded by the 20261255_rental_firms token (count 9, one INSERT exception named).
+      OR EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
     UNION ALL SELECT '1120_eatery_preview_key','eatery_partners_select_preview applies TO anon, authenticated',
       NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261120_eatery_preview_key.sql')
       OR EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners' AND policyname='eatery_partners_select_preview'
@@ -7505,14 +7574,16 @@ WITH report AS (
   -- 20261165: Araçlar listings. Registered ahead of the apply; RED UNTIL IT RUNS.
   --   Public read = active, unexpired, dealer/source live; photoless and reported rows hidden by RESTRICTIVE policies;
   --   preview reads only unpublished dealers/sources (20261120 contract); private posting through the guard.
-  UNION ALL SELECT '20261165_vehicles','Araçlar policy sets: vehicle_sources 3, dealers 3, vehicles 9 (2 RESTRICTIVE), vehicle_images 5; directory tables SELECT-only; preview policies paired with NOT is_active; vehicles has 34 columns',
+  UNION ALL SELECT '20261165_vehicles','Araçlar policy sets: vehicle_sources 3, dealers 3, vehicles 9 (2 RESTRICTIVE), vehicle_images 5 (dealers 4, vehicles 11 with 4 RESTRICTIVE once 20261254 is applied; vehicles 36 columns once 20261255 is applied); directory tables SELECT-only; preview policies paired with NOT is_active; vehicles has 34 columns',
     COALESCE((SELECT count(*) = 3 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicle_sources' AND cmd = 'SELECT'), false)
-    AND COALESCE((SELECT count(*) = 3 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND cmd = 'SELECT'), false)
+    AND COALESCE((SELECT count(*) = 3 + (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') THEN 1 ELSE 0 END) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND cmd = 'SELECT'), false)
     AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('vehicle_sources','dealers') AND cmd <> 'SELECT'), false)
-    AND COALESCE((SELECT count(*) = 9 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles'), false)
+    AND COALESCE((SELECT count(*) = 9 + (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') THEN 2 ELSE 0 END) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles'), false)
     AND COALESCE((SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies
                    WHERE schemaname = 'public' AND tablename = 'vehicles' AND permissive = 'RESTRICTIVE')
-                 IS NOT DISTINCT FROM ARRAY['vehicles_hide_photoless','vehicles_hide_reported'], false)
+                 IS NOT DISTINCT FROM (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql')
+                                         THEN ARRAY['vehicles_hide_photoless','vehicles_hide_reported','vehicles_private_posting_paused','vehicles_rental_only']
+                                         ELSE ARRAY['vehicles_hide_photoless','vehicles_hide_reported'] END), false)
     AND COALESCE((SELECT count(*) = 5 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicle_images'), false)
     AND COALESCE((SELECT bool_and(cmd = 'SELECT' AND qual LIKE '%NOT %is_active%') FROM pg_policies
                    WHERE schemaname = 'public' AND tablename IN ('vehicle_sources','dealers','vehicles','vehicle_images')
@@ -7521,7 +7592,7 @@ WITH report AS (
                     FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'vehicles_select_public'), false)
     AND COALESCE((SELECT bool_and(relrowsecurity) FROM pg_class
                    WHERE oid IN (to_regclass('public.vehicle_sources'), to_regclass('public.dealers'), to_regclass('public.vehicles'), to_regclass('public.vehicle_images'))), false)
-    AND COALESCE((SELECT count(*) = 34 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vehicles'), false)
+    AND COALESCE((SELECT count(*) = 34 + (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql') THEN 2 ELSE 0 END) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vehicles'), false)
   UNION ALL SELECT '20261165_vehicles','Araçlar grants: anon reads only; authenticated INSERTs exactly the 18 listing fields, no DELETE on vehicles; no client write on dealers/sources; is_active DEFAULT false on both',
     COALESCE((SELECT NOT bool_or(has_table_privilege('anon', t, x)) FROM unnest(ARRAY[to_regclass('public.vehicle_sources'), to_regclass('public.dealers'),
                to_regclass('public.vehicles'), to_regclass('public.vehicle_images')]) t, unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) x), false)
@@ -7599,6 +7670,109 @@ WITH report AS (
     AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%price_per_day IS NULL%' AND pg_get_constraintdef(oid) LIKE '%price IS NULL%'
                          AND (length(pg_get_constraintdef(oid)) - length(replace(pg_get_constraintdef(oid), 'private', ''))) / 7 = 2
                     FROM pg_constraint WHERE conrelid = to_regclass('public.vehicles') AND conname = 'vehicles_price_check'), false)
+  -- 20261254: Araç Kiralama rental-only RLS. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261254_rental_only','vehicles_rental_only (SELECT RESTRICTIVE: rent and not private, or owner, or admin), dealers_rental_only (SELECT RESTRICTIVE: rental company or admin), vehicles_private_posting_paused (INSERT RESTRICTIVE anon + authenticated, WITH CHECK false); vehicles 11 policies, dealers 4',
+    COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] = ARRAY['public']::text[] AND qual LIKE '%''rent''%' AND qual LIKE '%private%' AND qual LIKE '%owner_id%' AND qual LIKE '%is_admin()%' AND with_check IS NULL
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'vehicles_rental_only'), false)
+    AND COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] = ARRAY['public']::text[] AND qual LIKE '%is_rental_company%' AND qual LIKE '%is_admin()%' AND with_check IS NULL
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND policyname = 'dealers_rental_only'), false)
+    AND COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'INSERT' AND roles::text[] = ARRAY['anon','authenticated']::text[] AND with_check = 'false' AND qual IS NULL
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'vehicles_private_posting_paused'), false)
+    AND COALESCE((SELECT count(*) = 11 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles'), false)
+    AND COALESCE((SELECT count(*) = 4 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers'), false)
+  -- 20261255: Araç Kiralama rental firms. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261255_rental_firms','dealers: the 14 firm columns, profile_i18n NOT NULL DEFAULT {}, sort_rank DEFAULT 100, is_founding / is_demo DEFAULT false, is_active still DEFAULT false, dealers_demo_never_active, clients read every column but the two consent ones and write none; vehicles.seats / season_rates readable, not writable',
+    COALESCE((SELECT count(*) = 14 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'dealers'
+                 AND column_name IN ('profile_i18n','airport_delivery','airport_fee','desk_languages','min_days','min_age','min_licence_years','deposit_amount','excess_amount','currency','payment_methods','sort_rank','is_founding','is_demo')), false)
+    AND COALESCE((SELECT string_agg(column_name || '=' || column_default, ',' ORDER BY column_name) FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'dealers' AND column_name IN ('profile_i18n','sort_rank','is_founding','is_demo','is_active'))
+                 = 'is_active=false,is_demo=false,is_founding=false,profile_i18n=''{}''::jsonb,sort_rank=100', false)
+    AND COALESCE((SELECT bool_and(is_nullable = 'NO') FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'dealers' AND column_name IN ('profile_i18n','sort_rank','is_founding','is_demo')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%is_demo%' AND pg_get_constraintdef(oid) LIKE '%is_active%' FROM pg_constraint WHERE conrelid = to_regclass('public.dealers') AND conname = 'dealers_demo_never_active'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%rental_profile_i18n_valid(profile_i18n)%' FROM pg_constraint WHERE conrelid = to_regclass('public.dealers') AND conname = 'dealers_profile_i18n_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%rental_desk_languages_valid(desk_languages)%' FROM pg_constraint WHERE conrelid = to_regclass('public.dealers') AND conname = 'dealers_desk_languages_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%rental_season_rates_valid(season_rates)%' FROM pg_constraint WHERE conrelid = to_regclass('public.vehicles') AND conname = 'vehicles_season_rates_check'), false)
+    AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.dealers') AND a.attnum > 0 AND NOT a.attisdropped
+                     AND NOT has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')) = 'consent_date,consent_note', false)
+    AND COALESCE((SELECT NOT bool_or(has_column_privilege('anon', a.attrelid, a.attnum, 'INSERT,UPDATE') OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT,UPDATE'))
+                    FROM pg_attribute a WHERE a.attrelid = to_regclass('public.dealers') AND a.attnum > 0 AND NOT a.attisdropped), false)
+    AND COALESCE(has_column_privilege('anon', to_regclass('public.vehicles'), 'seats', 'SELECT') AND has_column_privilege('anon', to_regclass('public.vehicles'), 'season_rates', 'SELECT')
+             AND NOT has_column_privilege('authenticated', to_regclass('public.vehicles'), 'seats', 'INSERT,UPDATE') AND NOT has_column_privilege('authenticated', to_regclass('public.vehicles'), 'season_rates', 'INSERT,UPDATE'), false)
+  UNION ALL SELECT '20261255_rental_firms','private.rental_firm_ops + its sequence: RLS on, 0 policies, no privilege for anon / authenticated / PUBLIC (table, columns, sequence); partner_no UNIQUE; kind a/b/c; approval draft/shown/approved/withdrawn; write-once guard on listing_start_date and partner_no',
+    to_regclass('private.rental_firm_ops') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.rental_firm_ops')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'rental_firm_ops') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0])) FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.rental_firm_ops')), false)
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0])) FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('s'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.rental_partner_no_seq')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0])) FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_firm_ops') AND a.attacl IS NOT NULL), false)
+    AND COALESCE((SELECT count(*) = 1 FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_partner_no_key' AND contype = 'u'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''a''%' AND pg_get_constraintdef(oid) LIKE '%''b''%' AND pg_get_constraintdef(oid) LIKE '%''c''%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_kind_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''draft''%' AND pg_get_constraintdef(oid) LIKE '%''shown''%' AND pg_get_constraintdef(oid) LIKE '%''approved''%' AND pg_get_constraintdef(oid) LIKE '%''withdrawn''%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_approval_check'), false)
+    AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE ON private.rental_firm_ops FOR EACH ROW EXECUTE FUNCTION private.rental_firm_ops_guard()%'
+                    FROM pg_trigger WHERE tgrelid = to_regclass('private.rental_firm_ops') AND tgname = 'rental_firm_ops_guard' AND NOT tgisinternal AND tgenabled <> 'D'), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.listing_start_date IS NOT NULL AND NEW.listing_start_date IS DISTINCT FROM OLD.listing_start_date%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%', false)
+  UNION ALL SELECT '20261255_rental_firms','the six admin_rental_* functions: DEFINER, owner postgres, search_path empty, EXECUTE authenticated only, the admin + not-a-guest gate first; set_live is the only function that can set is_active true (set_approval only ever sets it false) and carries NOT_APPROVED / IS_DEMO / NO_CARS; nothing stamps listing_start_date; rental_partner_dealer service_role only; the CHECK helpers and private helpers have no anon / PUBLIC EXECUTE',
+    COALESCE((SELECT bool_and(to_regprocedure(f) IS NOT NULL
+                AND (SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure(f))
+                AND has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
+                AND NOT has_function_privilege('anon', to_regprocedure(f), 'EXECUTE')
+                AND NOT has_function_privilege('service_role', to_regprocedure(f), 'EXECUTE')
+                AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure(f) AND a.grantee = 0)
+                AND pg_get_functiondef(to_regprocedure(f)) LIKE '%IF NOT public.is_admin() OR public.is_anonymous_session() THEN%'
+                AND (pg_get_functiondef(to_regprocedure(f)) NOT LIKE '%SET is_active%' OR f IN ('public.admin_rental_set_live(uuid,boolean)', 'public.admin_rental_set_approval(uuid,text)')))
+                FROM unnest(ARRAY['public.admin_rental_firms()','public.admin_rental_upsert_firm(jsonb)','public.admin_rental_upsert_car(jsonb)','public.admin_rental_remove_car(uuid)',
+                                  'public.admin_rental_set_approval(uuid,text)','public.admin_rental_set_live(uuid,boolean)']) f), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%SET is_active = p_live%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%NOT_APPROVED%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%IS_DEMO%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%NO_CARS%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_set_approval(uuid,text)')) LIKE '%SET is_active = false%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_approval(uuid,text)')) NOT LIKE '%is_active = true%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_upsert_firm(jsonb)')) NOT LIKE '%is_active =%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_upsert_firm(jsonb)')) LIKE '%UNKNOWN_FIELD%', false)
+    AND COALESCE(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.admin_rental_upsert_firm(jsonb)','public.admin_rental_upsert_car(jsonb)','public.admin_rental_set_approval(uuid,text)','public.admin_rental_set_live(uuid,boolean)','public.admin_rental_remove_car(uuid)']) f
+                              WHERE pg_get_functiondef(to_regprocedure(f)) LIKE '%listing_start_date%'), false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.rental_partner_dealer(integer)'), 'EXECUTE')
+             AND NOT has_function_privilege('authenticated', to_regprocedure('public.rental_partner_dealer(integer)'), 'EXECUTE')
+             AND has_function_privilege('service_role', to_regprocedure('public.rental_partner_dealer(integer)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_partner_dealer(integer)') AND a.grantee = 0), false)
+    AND COALESCE((SELECT bool_and(NOT has_function_privilege('anon', to_regprocedure(f), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
+                  AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure(f) AND a.grantee = 0))
+                  FROM unnest(ARRAY['public.rental_profile_i18n_valid(jsonb)','public.rental_desk_languages_valid(text[])','private.rental_firm_ops_guard()','private.rental_json_text_array(jsonb)','private.rental_ops_ensure(uuid)']) f), false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.rental_season_rates_valid(jsonb)'), 'EXECUTE')
+             AND has_function_privilege('authenticated', to_regprocedure('public.rental_season_rates_valid(jsonb)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_season_rates_valid(jsonb)') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261255_rental_firms','contact_events: action vocabulary is exactly the 16-action set (13 + page_view, request_whatsapp, qr_scan), vehicle_id uuid NULL insertable by anon + authenticated (created_at by neither), vehicle_id only on cars, no FK, exactly 5 policies, ce_cars_live_only RESTRICTIVE INSERT (preview excluded, no qr_scan, countable firm); rental_firm_countable DEFINER, anon + authenticated, not PUBLIC',
+    COALESCE((SELECT array_agg(DISTINCT m[1] ORDER BY m[1])
+                FROM pg_constraint c, LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') AS m
+               WHERE c.conrelid = to_regclass('public.contact_events') AND c.conname = 'contact_events_action_check')
+             IS NOT DISTINCT FROM ARRAY['book','call','call_secondary','email','facebook','instagram','maps','menu','order_website','order_whatsapp','page_view','qr_scan','request_whatsapp','route_complete','website','whatsapp'], false)
+    AND COALESCE((SELECT a.atttypid = 'uuid'::regtype AND NOT a.attnotnull FROM pg_attribute a WHERE a.attrelid = to_regclass('public.contact_events') AND a.attname = 'vehicle_id' AND NOT a.attisdropped), false)
+    AND COALESCE(has_column_privilege('anon', to_regclass('public.contact_events'), 'vehicle_id', 'INSERT') AND has_column_privilege('authenticated', to_regclass('public.contact_events'), 'vehicle_id', 'INSERT')
+             AND NOT has_column_privilege('anon', to_regclass('public.contact_events'), 'created_at', 'INSERT') AND NOT has_column_privilege('authenticated', to_regclass('public.contact_events'), 'created_at', 'INSERT'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%vehicle_id IS NULL%' AND pg_get_constraintdef(oid) LIKE '%''cars''%' AND convalidated FROM pg_constraint WHERE conrelid = to_regclass('public.contact_events') AND conname = 'contact_events_vehicle_id_check'), false)
+    AND COALESCE((SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'contact_events')
+                 IS NOT DISTINCT FROM ARRAY['ce_cars_live_only','ce_insert_public','ce_no_delete','ce_no_update','ce_select_admin'], false)
+    AND COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'INSERT' AND roles::text[] = ARRAY['anon','authenticated']::text[] AND qual IS NULL
+                         AND with_check LIKE '%NOT%is_previewer()%' AND with_check LIKE '%page_view%' AND with_check LIKE '%request_whatsapp%'
+                         AND with_check LIKE '%rental_firm_countable(entity_id, vehicle_id)%' AND with_check NOT LIKE '%qr_scan%'
+                    FROM pg_policies WHERE schemaname = 'public' AND tablename = 'contact_events' AND policyname = 'ce_cars_live_only'), false)
+    AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""']
+                         AND p.prosrc LIKE '%d.is_active%' AND p.prosrc LIKE '%d.is_rental_company%' AND p.prosrc LIKE '%NOT d.is_demo%' AND p.prosrc LIKE '%v.dealer_id = d.id%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.rental_firm_countable(uuid,uuid)')), false)
+    AND COALESCE(has_function_privilege('anon', to_regprocedure('private.rental_firm_countable(uuid,uuid)'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('private.rental_firm_countable(uuid,uuid)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_firm_countable(uuid,uuid)') AND a.grantee = 0), false)
+  -- The 1120 reuse contract, re-owned here (Berke, answer 7, 2026-12-03): ONE count, ONE owner. is_previewer() appears in exactly nine policies: the eight SELECT
+  -- policies, each paired with an unpublished condition (is_active, or status = 'staged' on places), and exactly one INSERT policy, ce_cars_live_only, which uses it
+  -- NEGATED so ADA Preview taps are never counted. Any tenth policy, or a ninth that is not that one, turns this red. (The 1120 row is superseded once 20261255 is applied.)
+  UNION ALL SELECT '20261255_rental_firms','is_previewer() reuse contract: exactly 9 policies use it, 8 SELECT policies paired with an unpublished condition + the one INSERT exception ce_cars_live_only (NOT is_previewer(), restrictive); the 1120 row is retired',
+    COALESCE((SELECT count(*) FROM pg_policies WHERE coalesce(qual, '') LIKE '%is_previewer()%' OR coalesce(with_check, '') LIKE '%is_previewer()%') = 9
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (coalesce(qual, '') LIKE '%is_previewer()%' OR coalesce(with_check, '') LIKE '%is_previewer()%')
+                           AND NOT ((cmd = 'SELECT' AND with_check IS NULL AND (qual LIKE '%is_active%' OR (tablename = 'places' AND qual LIKE '%''staged''%')))
+                                    OR (policyname = 'ce_cars_live_only' AND tablename = 'contact_events' AND cmd = 'INSERT' AND permissive = 'RESTRICTIVE' AND qual IS NULL AND with_check LIKE '%NOT%is_previewer()%')))
+         AND (SELECT count(*) FROM pg_policies WHERE cmd = 'INSERT' AND (coalesce(qual, '') LIKE '%is_previewer()%' OR coalesce(with_check, '') LIKE '%is_previewer()%')) = 1, false)
   UNION ALL SELECT '20261165_vehicles','vehicles.owner_id is readable by no client; my_vehicles() is the owner''s path (authenticated only)',
     COALESCE(NOT has_column_privilege('anon', to_regclass('public.vehicles'), 'owner_id', 'SELECT')
          AND NOT has_column_privilege('authenticated', to_regclass('public.vehicles'), 'owner_id', 'SELECT')
@@ -7608,12 +7782,16 @@ WITH report AS (
   -- Every SECURITY DEFINER function that writes or reads vehicles skips the client rules in vehicles_guard (it runs as
   -- postgres). The set is pinned so a new one is a reviewed decision, not an accident (security review 2026-11-07, N1).
   -- 20261181 made admin_content_author the sixth (it reads owner_id behind is_admin()). RED UNTIL 20261181 RUNS.
-  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones',
+  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones (eleven once 20261255 adds the rental admin functions and rental_firm_countable)',
     COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname, p.proname)
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE p.prosecdef AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mvehicles\M')
-      IS NOT DISTINCT FROM ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
-                                 'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'], false)
+      IS NOT DISTINCT FROM (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
+        THEN ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','private.rental_firm_countable','public.admin_content_author',
+                   'public.admin_rental_firms','public.admin_rental_remove_car','public.admin_rental_set_live','public.admin_rental_upsert_car',
+                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
+        ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
+                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END), false)
   -- 20261181: admin_content_author answers for 'vehicle' (Araçlar S3). Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261181_vehicle_admin_author','admin_content_author has the vehicle branch, stays is_admin()-gated, DEFINER with search_path public, no anon EXECUTE',
     COALESCE(pg_get_functiondef(to_regprocedure('public.admin_content_author(text,uuid)')) LIKE '%WHEN ''vehicle''  THEN SELECT owner_id     INTO v_author FROM vehicles%'
