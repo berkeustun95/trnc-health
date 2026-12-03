@@ -42,6 +42,9 @@ function isBlocked() {
   return gate
 }
 
+// The same gate for other counters (utils/rentalEvents.js): resolves true when this phone must not send.
+export const isTestDevice = () => isBlocked().then(blocked => blocked || testDevice)
+
 // Onboarding v2 funnel counts (onboarding_events, INSERT only). No identifier of any kind.
 // Same contract as logAppUpdateEvent (utils/appUpdate.js): never awaited by a caller, never
 // throws. The builder is lazy, so it is .then()ed; no .select() (no SELECT grant -> 42501).

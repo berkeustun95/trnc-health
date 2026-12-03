@@ -77,6 +77,10 @@ const SURFACES = [
   'screens/CarDetailScreen.js',
   'screens/DealerScreen.js',
   'components/cars/VehicleCard.js',
+  // Araç Kiralama (Slice 1): the rental list card, the firm page and the request sheet.
+  'components/cars/RentalCarCard.js',
+  'components/cars/RentalRequestSheet.js',
+  'screens/RentalFirmScreen.js',
   // S3 (2026-11-08): posting, İlanlarım. Status labels, server-error keys and rejection reasons come from constants/cars.js maps.
   'screens/CarPostScreen.js',
   'screens/MyCarsScreen.js',
@@ -384,6 +388,7 @@ const SAME_AS_ENGLISH = {
   // ─── Araçlar (cars), 2026-11-07: the same word in these languages ──────────────────
   'homeServicesTitle': { French: 'Services is the French word' },
   'carsFilterDistrict': { French: 'District is French (as ddDistrict)' },
+  'carsRentalExtras': { Spanish: 'Extras is the Spanish word', German: 'Extras is the German word' },
   'carsDescription': { French: 'Description is French' },
   'carsFuelDiesel': { French: 'Diesel is the French word', German: 'Diesel is the German word' },
   'carsFuelHybrid': { German: 'Hybrid is the German word' },
