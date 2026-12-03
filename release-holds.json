@@ -409,6 +409,14 @@
       "clearedOn": "2026-12-02",
       "clearedBy": "Berke, in chat 2026-12-02 after his iPhone share recording: \"After step 1, do step 2 (flag ON + release hold cleared + merge #656 after CI)\". 4 apps in production, Messenger off. The production OTA itself still waits for his go after the Preview check.",
       "clear": "Only after Berke has seen the share recording (each app, WhatsApp preview card, web page without ADA, Open in ADA) on Preview and says go in chat. Then set cleared to true in a PR. Anchor = cc21c658, the first app commit of this PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": null,
+      "commit": "a3e9f23f8a9c5846026ed1acb855cb31ad56e286",
+      "what": "Araç Kiralama Slice 1 app: rental list, firm page, request sheet, counting, admin Rental tab (branch feat/arac-kiralama-s1-app, PR number set when opened). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-03",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
     }
   ]
 }
