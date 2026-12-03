@@ -13,7 +13,7 @@ workflows on time. The GitHub cron stays as the backup; a late cron run skips it
 - The token is the `GITHUB_DISPATCH_TOKEN=` line of `/etc/ada/github.env` (root 600), handed to the unit as a systemd
   credential. It must be allowed to dispatch workflows (actions: write). `adateam` cannot start the unit (no sudoers change)
   or read the token. The token is never on a command line and never in the journal.
-- `"active": false` in `slots.json` means the Mac check and the daily-health warning "Hermes timer missed" do nothing.
+- `"active": false` in `slots.json` means the watcher's hourly missed-slot check and the daily-health warning "Hermes timer missed" do nothing.
   Flip it to true in a PR only after the timers are installed and the hand test passed.
 
 ## Install (Berke's go first)
@@ -32,6 +32,5 @@ keeps running throughout.
 
 ## When ada-dispatcher goes live (after 17 Dec) remove
 The five timers and this folder; the `timer_slot` input, run-name and `if` conditions in the four workflows; `GATE_SLOT` in
-`scripts/data-job-gate.mjs`; the daily-health step "Hermes timer missed"; the Mac missed-slot check in
-`ops/mac/feed-freshness/run.mjs` (until the Mac job is removed, `ops/mac/feed-freshness/REMOVE.md`) and the hourly missed-slot check in `ops/hermes/auto-repair/` (its `slots.json` copy and `missedPass`); `scripts/check-slot-timers.mjs` (and its pre-push block and npm script).
+`scripts/data-job-gate.mjs`; the daily-health step "Hermes timer missed"; the hourly missed-slot check in `ops/hermes/auto-repair/` (its `slots.json` copy and `missedPass`); `scripts/check-slot-timers.mjs` (and its pre-push block and npm script).
 KEEP `scripts/slot-skip.mjs`: it also stops a late cron run after the dispatcher has served the slot.

@@ -11,10 +11,10 @@
 // SUCCESSFUL run, never from row timestamps: an unchanged feed writes nothing, so updated_at
 // would read stale on a healthy day. daily-health itself is on the list by its last COMPLETED
 // run (red or green): it carries the Novest sync and duty-push checks, so if it stops running,
-// this is what notices (from the Mac job; daily-health cannot report its own absence).
+// this is what notices (from the Hermes watcher; daily-health cannot report its own absence).
 //
-// Runs in daily-health (GITHUB_TOKEN, actions: read) and in the Mac launchd job (`gh api`, the
-// ada-claude-code App token). Read-only. Prints workflow names and ages only (public log).
+// Runs in daily-health (GITHUB_TOKEN, actions: read) and in the Hermes watcher (ops/hermes/auto-repair, its
+// root-held GitHub token). Read-only. Prints workflow names and ages only (public log).
 
 import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -69,7 +69,7 @@ export function describeError(e) {
 export const transient = msg => !/HTTP 4\d\d/.test(msg)
 
 // lastAt: ISO time of the last qualifying run, null = none on record, undefined = unreadable.
-// Unreadable is neither fresh nor stale: the check itself failed, and the Mac job alerts on it once, not per feed.
+// Unreadable is neither fresh nor stale: the check itself failed, and the Hermes watcher alerts on it once, not per feed.
 export function assess(results, now = Date.now()) {
   return results.map(r => {
     if (r.error) return { ...r, stale: false, unreadable: true, why: `unreadable: ${r.error}` }
@@ -79,7 +79,7 @@ export function assess(results, now = Date.now()) {
   })
 }
 
-// The same red states as assess(), as named items for the daily-health issue (additive; the Mac job
+// The same red states as assess(), as named items for the daily-health issue (additive; the Hermes watcher
 // never sets HEALTH_VERDICT_DIR, so it writes none). One feed_unreadable item for all unreadable feeds:
 // outside only when EVERY unreadable feed failed the world's way (HTTP 5xx / network), else ours.
 export const STALE_CODE = {
@@ -157,7 +157,7 @@ if (process.argv.includes('--self')) {
 }
 
 const repo = process.env.GITHUB_REPOSITORY || 'berkeustun95/trnc-health'
-const RETRY_WAIT_S = [5, 10, 20]   // ~35 s in all, inside the Mac job's 120 s limit
+const RETRY_WAIT_S = [5, 10, 20]   // ~35 s in all, well inside the watcher's check time limit
 async function lastRun(feed) {
   let r
   for (let i = 0; ; i++) {
