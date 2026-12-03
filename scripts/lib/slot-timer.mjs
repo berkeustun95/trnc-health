@@ -5,9 +5,9 @@
 //   * the slots (ops/hermes/slot-timer/slots.json, UTC),
 //   * what a "timer-slot run" is (workflow_dispatch whose run title is exactly "<workflow> (timer slot)"),
 //   * when a slot is DONE (a late cron run skips itself),
-//   * when a slot was MISSED (the timer did not fire: Mac alert + daily-health warning).
+//   * when a slot was MISSED (the timer did not fire: Hermes watcher alert + daily-health warning).
 // Used by scripts/slot-skip.mjs, check-feed-freshness.mjs, collect-health-verdicts.mjs, scripts/slot-missed.mjs,
-// the Mac job (ops/mac/feed-freshness/run.mjs) and scripts/check-slot-timers.mjs. No network here except through the
+// the Hermes watcher (ops/hermes/auto-repair) and scripts/check-slot-timers.mjs. No network here except through the
 // injected `getJson`. Public repo: nothing printed from here carries a body, an id of a user or a host.
 
 import { readFileSync } from 'node:fs'
@@ -136,7 +136,7 @@ export async function runsSince(getJson, repo, workflow, sinceMs, maxPages = MAX
   return all
 }
 
-// ─── alert dedupe (the Mac job) ──────────────────────────────────────────────
+// ─── alert dedupe (the Hermes watcher) ──────────────────────────────────────────────
 // `notified`: { slotKey: ISO } of occurrences already alerted. -> { fresh: occurrences not alerted yet, notified: next map }.
 // One message per missed occurrence; keys older than the look-back window plus a day are dropped.
 export function dedupeMissed(missed, notified, nowMs) {

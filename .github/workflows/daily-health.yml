@@ -301,7 +301,7 @@ jobs:
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partner-ids.mjs
 
       # Every feed synced in the last 48 h (Gişe Kıbrıs, Duyurular, Novest photos), measured from
-      # each workflow's last SUCCESSFUL run. The Mac launchd job runs the same script every 6 h.
+      # each workflow's last SUCCESSFUL run. The Hermes watcher (ops/hermes/auto-repair) runs the same script hourly.
       - name: feeds:freshness (every feed synced in 48 h)
         if: success() || failure()
         env:

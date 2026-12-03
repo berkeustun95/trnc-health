@@ -18,7 +18,7 @@ alerting Berke. A root-owned systemd timer runs `ada-watch.mjs tick` every 15 mi
 Why: GitHub crons run 7-18 h late or drop, daily-health cannot report its own absence, and Hermes is always on and holds the token.
 Schedule: **once per hour** (`freshEveryMs` = 55 min; the tick stays every 15 min, so it fires on every 4th tick). About 4-20
 GitHub API calls an hour (4 feeds, up to 5 pages each when a feed is old, 4 slot lists), far under the 5000/h token limit.
-Same semantics and dedupe as `ops/mac/feed-freshness/run.mjs`, state in root's `state.json`:
+Same semantics and dedupe as the former Mac job (removed 2026-12-03), state in root's `state.json`:
 - **Stale**: a stale feed is re-checked once after ~5 min (a stage of the state machine, as for every check). Only a STILL-stale
   re-check sends "⚠️ ADA feed stale — …" (one per feed), THEN starts the repair flow ("🔧 Investigating" follows the alert, so the
   alert is never lost behind a 90 min repair). A one-off (fresh at the re-check) sends nothing. While a feed stays stale: "⚠️ Still
@@ -108,7 +108,7 @@ Sends the four message types to Berke's phone, each prefixed "🧪 TEST —". Ro
 
 ## Rollback
 `sudo bash teardown.sh [--purge]` on Hermes: disables the timer, removes unit and files; state, usage.log and the status note stay unless `--purge`. The
-GitHub alerts keep running throughout, and so does the Mac feed-freshness job until its removal (`ops/mac/feed-freshness/REMOVE.md`, after the Hermes check has run cleanly twice). `ada-team repair` stays installed but unreachable without the watcher.
+GitHub alerts keep running throughout; while the watcher is down nothing checks feed freshness except daily-health's own `feeds:freshness` step. `ada-team repair` stays installed but unreachable without the watcher.
 
 ## Tests
 `npm run hermes-watch:test` (offline, < 2 s; also in pre-push).
