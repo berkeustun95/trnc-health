@@ -23,7 +23,7 @@ const NOW = '2026-12-03T05:50:00Z'   // the 15:20 slot of the day before is 14 h
 let bad = 0
 const t = (name, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` ${extra}`}`) }
 function go(label, { active, runs, now = NOW, keepState = false }) {
-  writeFileSync(join(dir, 'slots.json'), slotsText.replace('"active": false', `"active": ${active}`))
+  writeFileSync(join(dir, 'slots.json'), slotsText.replace(/"active": (true|false)/, `"active": ${active}`))
   writeFileSync(join(dir, 'runs.json'), JSON.stringify(runs))
   if (!keepState) rmSync(join(dir, 'state.json'), { force: true })
   const out = execFileSync(process.execPath, [join(dir, 'run.mjs')], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir,

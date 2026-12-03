@@ -1,5 +1,5 @@
 {
-  "active": false,
+  "active": true,
   "slots": [
     { "workflow": "araclar-photo-cleanup", "utc": "03:10", "timer": "ada-slot-araclar-photo-cleanup" },
     { "workflow": "gisekibris-feed", "utc": "04:15", "timer": "ada-slot-gisekibris-feed" },
