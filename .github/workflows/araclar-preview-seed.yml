@@ -1,8 +1,8 @@
-# ─── Araçlar Preview seed: one INACTIVE test dealer, six cars, CC0 photos ────
+# ─── Araç Kiralama Preview seed: two fictional DEMO rental firms, six rental cars, CC0 photos ────
 #
-# Test data for ADA Preview (Berke, 2026-11-07). Production never shows it: the dealer stays is_active = false, so only
-# is_previewer() sessions read the cars (20261165). CI-only (scripts/lib/prod-write-guard.mjs). Dry by default. The
-# script refuses if the dealer is already active, verifies every upload byte-for-byte, and fails if anon can see a
+# Test data for ADA Preview (Berke, 2026-11-07; reworked 2026-12-03). Production never shows it: both firms are is_demo (never
+# active, 20261255), so only is_previewer() sessions read them. Needs 20261254 + 20261255 applied (the seed refuses otherwise). CI-only (scripts/lib/prod-write-guard.mjs). Dry by default. The
+# script refuses if a demo firm is active, verifies every upload byte-for-byte, and fails if anon can see a
 # single seeded row. Logs carry counts and fixed keys only.
 #
 #   gh workflow run araclar-preview-seed                  # dry: prints the plan
