@@ -1,0 +1,61 @@
+# ─── Araç Kiralama photos: a rental firm's staged photos → vehicle-images, keyed by PARTNER NUMBER ──────────
+#
+# Staged from the Mac (scripts/upload-dealer-photos.mjs --partner <N> <folder>, admin sign-in, metadata stripped there too)
+# into the private bucket dealer-intake. scripts/import-rental-photos.mjs resolves partner #N with rental_partner_dealer()
+# (20261255, service_role only), strips every file again on the server, stores it under partner/rental/<dealer>/<car>/,
+# reads it back byte for byte, THEN writes the vehicle_images rows, sets the logo and empties staging. The firm's active
+# state is never touched; the run fails if anon can see an inactive firm's cars or photo rows.
+# The repo is public, so is every log of this workflow: the input is a number, the output says "partner #N, car c1: 3 photos"
+# and never a name, slug, phone or id. CI-only (scripts/lib/prod-write-guard.mjs). Dry by default.
+#
+#   gh workflow run araclar-rental-photos -f partner=7                  # dry: what is staged
+#   gh workflow run araclar-rental-photos -f partner=7 -f apply=true    # write
+
+name: araclar-rental-photos
+
+on:
+  workflow_dispatch:
+    inputs:
+      partner:
+        description: 'Partner number (1 to 4 digits)'
+        type: string
+        required: true
+      apply:
+        description: 'Write to production (otherwise dry run)'
+        type: boolean
+        default: false
+
+concurrency: { group: prod-araclar-rental-photos, cancel-in-progress: false }
+
+jobs:
+  run:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      IN_PARTNER: ${{ inputs.partner }}
+      IN_APPLY: ${{ inputs.apply }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Secrets
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+      - name: Self-test
+        run: node scripts/test-rental-photos.mjs
+      - name: Import
+        run: |
+          [[ "$IN_PARTNER" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::partner must be a number (1 to 4 digits, no leading zero)"; exit 1; }
+          set -- --partner "$IN_PARTNER"
+          if [ "$IN_APPLY" = "true" ]; then set -- "$@" --apply; fi
+          node scripts/import-rental-photos.mjs "$@"
