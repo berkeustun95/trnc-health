@@ -11,7 +11,7 @@ HENV=/home/hermes/.hermes/.env
 grep -q '^GITHUB_DISPATCH_TOKEN=.' "$ENVF" || { echo "REFUSED: $ENVF has no GITHUB_DISPATCH_TOKEN line" >&2; exit 3; }
 [[ $(stat -c '%u:%a' "$ENVF") == "0:600" ]] || { echo "REFUSED: $ENVF is not root-owned mode 600" >&2; exit 3; }
 grep -q '^TELEGRAM_ALLOWED_USERS=[0-9][0-9]*$' "$HENV" 2>/dev/null || { echo "REFUSED: $HENV has no numeric TELEGRAM_ALLOWED_USERS line" >&2; exit 3; }
-for b in /usr/bin/node /usr/bin/jq /usr/bin/flock /usr/bin/pgrep /usr/local/bin/claude /home/hermes/.local/bin/hermes; do
+for b in /usr/bin/node /usr/bin/jq /usr/bin/flock /usr/bin/pgrep /usr/sbin/runuser /usr/local/bin/claude /home/hermes/.local/bin/hermes; do
   [[ -x $b ]] || { echo "REFUSED: $b is missing" >&2; exit 3; }
 done
 id adateam >/dev/null 2>&1 || { echo "REFUSED: user adateam does not exist" >&2; exit 3; }
@@ -20,7 +20,6 @@ for f in "${FILES[@]}"; do [[ -f $STG/$f ]] || { echo "REFUSED: $f missing from 
 bash -n "$STG/ada-team" || { echo "REFUSED: ada-team does not parse" >&2; exit 3; }
 /usr/bin/node --check "$STG/ada-watch.mjs" && /usr/bin/node --check "$STG/watch-core.mjs" || { echo "REFUSED: node syntax check failed" >&2; exit 3; }
 /usr/bin/node "$STG/ada-watch.mjs" selftest >/dev/null || { echo "REFUSED: ada-watch selftest failed" >&2; exit 3; }
-[[ -d /home/adateam/ada/reports ]] || echo "note: /home/adateam/ada/reports does not exist yet; usage reports are skipped until it does" >&2
 
 install -d -o root -g root -m 0755 /usr/local/lib/ada-watch /usr/local/lib/ada-watch/lib
 # slots.json: the root-owned copy the hourly missed-slot check reads (re-run provision.sh when ops/hermes/slot-timer/slots.json changes, e.g. its active flag)

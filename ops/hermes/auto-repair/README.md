@@ -79,12 +79,12 @@ Agent text is sanitised exactly like the gateway's (U+2060 after `MEDIA` before 
 chars per field). A failed Telegram send is retried 3 times, then logged, not queued.
 
 ## Tokens and spend
-Each repair appends a line to `/var/lib/ada-watch/usage.log` and writes `reports/repair-usage-<job>.md` in the team's reports
-folder (input/output/cache tokens, `total_cost_usd`, turns, duration, subtype, is_error; numbers only, parsed defensively).
+Each repair appends a line to `/var/lib/ada-watch/usage.log` and writes `/var/lib/ada-watch-logs/repair-usage-<job>.md` (root-owned 0644, readable by the team; root never writes into
+/home/adateam) (input/output/cache tokens, `total_cost_usd`, turns, duration, subtype, is_error; numbers only, parsed defensively).
 
 ## Trust
 Root runs only its own copies under `/usr/local/lib/ada-watch/` (0644 root) and never executes or reads config from
-`/home/adateam/ada`. State `/var/lib/ada-watch/` is root 0700 (state.json 0600); log copies `/var/lib/ada-watch-logs/` are 0755 /
+`/home/adateam/ada`. Every child it spawns is called by absolute path (`/usr/sbin/runuser`, `/usr/bin/pgrep`, the node binary) with a PATH of root-owned directories only; the two files it reads from user-controlled homes (the usage JSON, Telegram's allowlist line) are opened no-follow and non-blocking, must be regular files and are size-capped. State `/var/lib/ada-watch/` is root 0700 (state.json 0600); log copies `/var/lib/ada-watch-logs/` are 0755 /
 0644, last 2 MB per failed job, pruned after 7 days. The GitHub token (`GITHUB_DISPATCH_TOKEN` in `/etc/ada/github.env`) arrives as a
 systemd credential; it is never on a command line or in the journal, and is sent only to api.github.com (the log redirect is followed by hand without it).
 No sudoers change. `ada-team repair` refuses unless root enters directly as `adateam` (no `SUDO_USER`), so the gateway cannot start it.
@@ -93,7 +93,7 @@ No sudoers change. `ada-team repair` refuses unless root enters directly as `ada
     bash ops/hermes/auto-repair/provision.sh --dry-run
     bash ops/hermes/auto-repair/provision.sh            # ssh alias defaults to ada-hermes
 `setup.sh` refuses (exit 3, nothing changed) if `/etc/ada/github.env` lacks the key or is not root 600, `/home/hermes/.hermes/.env` has no
-numeric `TELEGRAM_ALLOWED_USERS`, `/usr/bin/node`, `jq`, `flock`, `pgrep`, `claude` or `hermes` is missing, or the syntax check / selftest fails.
+numeric `TELEGRAM_ALLOWED_USERS`, `/usr/bin/node`, `jq`, `flock`, `pgrep`, `/usr/sbin/runuser`, `claude` or `hermes` is missing, or the syntax check / selftest fails.
 It installs the watcher, **re-installs `/usr/local/bin/ada-team`** (root 0755, now with `repair`; `run` and `status` are unchanged),
 the unit and timer, enables the timer, and starts one first pass (records only).
 

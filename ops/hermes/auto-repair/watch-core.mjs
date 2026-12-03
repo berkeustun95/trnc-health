@@ -6,7 +6,10 @@
 // Tests: scripts/test-hermes-watch.mjs (offline).
 
 // Root-owned copy at /usr/local/lib/ada-watch/lib/ (setup.sh); in the repo it is scripts/lib/.
-const slot = await import('./lib/slot-timer.mjs').catch(() => import('../../../scripts/lib/slot-timer.mjs'))
+const slot = await import('./lib/slot-timer.mjs').catch((err) => {
+  if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err
+  return import('../../../scripts/lib/slot-timer.mjs')
+})
 
 export const REPO = 'berkeustun95/trnc-health'
 export const LOG_DIR = '/var/lib/ada-watch-logs'
@@ -257,7 +260,7 @@ export const M = {
   checkRunning: ({ rows }) => `✅ ADA feed check is running again.\n` + rows.map(r => `${r.stale ? '⚠️' : '✓'} ${fmtFeed(r)}`).join('\n'),
   timerMissed: ({ label }) => `⚠️ Hermes timer missed ${label}. The GitHub cron is the backup; the timer needs a look.`,
   interrupted: ({ check }) => `❌ Couldn't fix: ${check} — the repair job was interrupted (server restart or stop); needs a look.`,
-  expired: ({ check }) => `❌ ${check} was not repaired: no repair slot became free within 24 h (another team job kept running). Needs a look.`,
+  expired: ({ check }) => `❌ ${check} was not repaired: it could not be re-checked or repaired within 24 h (GitHub errors or a busy team). Needs a look.`,
 }
 export const TEST_PREFIX = '🧪 TEST — '
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Offline test of the Hermes auto-repair watcher (ops/hermes/auto-repair): its pure logic (watch-core.mjs) and the whole pass
 // (ada-watch.mjs `tick`) run against FAKE effects. No network, no files, no clock, no root. Light (< 2 s).
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
+import { dirname, resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '../ops/hermes/auto-repair/watch-core.mjs'
-import { tick, fakeRun } from '../ops/hermes/auto-repair/ada-watch.mjs'
+import { tick, fakeRun, readRegularFile } from '../ops/hermes/auto-repair/ada-watch.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 let bad = 0
@@ -487,6 +488,38 @@ t('parsePrNumber: only our repo URL, #n or n', core.parsePrNumber(`https://githu
   t('unit: oneshot as root, token only as a credential, 3 h cap', /Type=oneshot/.test(svc) && /User=root/.test(svc) && /LoadCredential=github\.env:\/etc\/ada\/github\.env/.test(svc) && /TimeoutStartSec=3h/.test(svc) && /flock -n/.test(svc))
   const team = readFileSync(resolve(ROOT, 'ops/hermes/ada-team'), 'utf8')
   t('ada-team repair: refused unless entered directly as adateam, never through sudo', /\$\{1:-\}" == repair \]\]/.test(team) && /SUDO_USER/.test(team) && /REPAIR_BUDGET_USD=10/.test(team) && /--max-budget-usd "\$REPAIR_BUDGET_USD"/.test(team) && /timeout 90m/.test(team))
+}
+
+// ── 15. root's children: absolute binaries, no user-writable PATH; root's reads of user-controlled files ──
+{
+  const src = readFileSync(resolve(ROOT, 'ops/hermes/auto-repair/ada-watch.mjs'), 'utf8')
+  const calls = [...src.matchAll(/(?<![.\w])(execFileSync|execFile|spawnSync|spawn|exec|execSync)\(\s*([^,)]*)/g)].filter(m => !/^import/.test(m[0])).map(m => [m[1], m[2].trim()])
+  const spawns = calls.filter(([fn]) => !/^\s*import/.test(fn))
+  const absolute = ([, a]) => a === 'process.execPath' || /^['"]\/[^'"]+['"]$/.test(a) || /^[A-Z_]+$/.test(a) && new RegExp(`const[^\\n]*\\b${a}\\s*=\\s*'\\/`).test(src)
+  t('root children: at least 4 spawns found by the scan', spawns.length >= 4, JSON.stringify(spawns))
+  t('root children: every spawn uses an absolute binary path', spawns.every(absolute), JSON.stringify(spawns.filter(s => !absolute(s))))
+  const resolveConst = v => /^[A-Z_]+$/.test(v) ? (new RegExp(`const ${v} = ('[^']*')`).exec(src)?.[1] ?? `UNRESOLVED(${v})`) : v
+  const paths = [...src.matchAll(/\bPATH:\s*([A-Za-z_'"`][^,}\s]*(?:\s[^,}\s]+)*?)\s*[,}]/g)].map(m => resolveConst(m[1].trim()))
+  t('root children: every PATH given to a child is a root-owned list (no /home, none unresolved)', paths.length >= 3 && paths.every(p => p.startsWith("'") && !p.includes('/home/')), paths.join(' '))
+  t('root children: the PATH constants hold no /home', /const ROOT_PATH = '[^']*'/.test(src) && !/const (ROOT_PATH|CLEAN_PATH) = [^\n]*\/home\//.test(src))
+  t('root children: runuser is /usr/sbin/runuser (where Hermes has it)', /const RUNUSER = '\/usr\/sbin\/runuser'/.test(src) && !/['"]runuser['"]/.test(src))
+  const setup = readFileSync(resolve(ROOT, 'ops/hermes/auto-repair/setup.sh'), 'utf8')
+  t('setup.sh refuses without /usr/sbin/runuser and /usr/bin/pgrep', /for b in [^\n]*\/usr\/bin\/pgrep[^\n]*\/usr\/sbin\/runuser/.test(setup))
+  const dir = mkdtempSync(join(tmpdir(), 'hw-'))
+  try {
+    const ok = join(dir, 'ok.txt'); writeFileSync(ok, 'hello')
+    t('readRegularFile: reads a regular file (positive control)', readRegularFile(ok, 100) === 'hello')
+    const link = join(dir, 'link'); symlinkSync(ok, link)
+    t('readRegularFile: refuses a symlink', (() => { try { readRegularFile(link, 100); return false } catch { return true } })())
+    const big = join(dir, 'big'); writeFileSync(big, 'x'.repeat(200))
+    t('readRegularFile: refuses an oversize file', (() => { try { readRegularFile(big, 100); return false } catch (e) { return /larger/.test(e.message) } })())
+    const fifo = join(dir, 'fifo'); const mk = spawnSync('mkfifo', [fifo])
+    if (mk.status === 0) t('readRegularFile: refuses a FIFO without hanging', (() => { try { readRegularFile(fifo, 100); return false } catch (e) { return /regular/.test(e.message) } })())
+    else console.log('- readRegularFile FIFO case skipped: no mkfifo')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  const core = readFileSync(resolve(ROOT, 'ops/hermes/auto-repair/watch-core.mjs'), 'utf8')
+  t('watch-core: the lib fallback only on ERR_MODULE_NOT_FOUND', /ERR_MODULE_NOT_FOUND/.test(core) && !/\.catch\(\(\) =>/.test(core))
+  t('expired text no longer blames only a busy slot', !/another team job kept running/.test(core.replace(/^.*busy.*$/gm, '')) && /GitHub errors or a busy team/.test(core))
 }
 
 console.log(bad ? `\n✗ ${bad} problem(s)` : '\n✓ hermes watch: all cases')

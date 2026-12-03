@@ -12,18 +12,18 @@
 // call, the usage JSON that call wrote, Telegram's allowlist line). Decisions live in watch-core.mjs.
 //   * GitHub: node fetch, the token only in an Authorization header to api.github.com (never argv, never the journal; a
 //     redirect to the log host is followed by hand WITHOUT the header).
-//   * Repair: `runuser -u adateam -- /usr/local/bin/ada-team repair "<fixed template>"` with a clean env.
+//   * Repair: `/usr/sbin/runuser -u adateam -- /usr/local/bin/ada-team repair "<fixed template>"` with a clean env.
 //   * Telegram: `hermes send` as user hermes, to the single TELEGRAM_ALLOWED_USERS id of the gateway.
 //   * Hourly pass (since 2026-12-03, moved off the Mac): feed freshness + missed Hermes timer slots + a heartbeat dispatch of
 //     hermes-watch-heartbeat.yml (the only workflow it may dispatch, every 6 h at most), and the status note in LOG_DIR.
 import { execFileSync, execFile } from 'node:child_process'
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, openSync, closeSync, fstatSync, readSync, constants, realpathSync,
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, openSync, closeSync, fstatSync, readSync, constants,
   readdirSync, statSync, unlinkSync, chmodSync, appendFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
-  REPO, LOG_DIR, REPORTS_DIR, CHECKS, CHECK_NAMES, WORKFLOW_CHECKS, LIMITS, isCountedFailure, runUrl, buildRequest, parseRepairOutput, parsePrNumber,
+  REPO, LOG_DIR, CHECKS, CHECK_NAMES, WORKFLOW_CHECKS, LIMITS, isCountedFailure, runUrl, buildRequest, parseRepairOutput, parsePrNumber,
   verifyPr, prUrl, parseUsage, usageLine, usageReport, classifyFreshness, newState, trimState, decideRepair, M, TEST_PREFIX, guard, field, selfTest,
   fmtFeed as fmtFeedRow, NOTE_FILE, NOTE_NAME, HEARTBEAT_PATH, HEARTBEAT_BODY, writeAllowed, noteText, slotWorkflows, slotRunsSince, slotSinceMs, loadSlotFile, missedPass,
 } from './watch-core.mjs'
@@ -32,9 +32,14 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const STATE_DIR = '/var/lib/ada-watch'
 const STATE_FILE = `${STATE_DIR}/state.json`
 const USAGE_LOG = `${STATE_DIR}/usage.log`
+const USAGE_REPORT_DIR = LOG_DIR   // root-owned, 0644 files: root never writes into /home/adateam
 const CHECKER = join(HERE, 'check-feed-freshness.mjs')
 const JOBS_DIR = '/home/adateam/ada-jobs'
 const HERMES_ENV = '/home/hermes/.hermes/.env'
+// Root spawns every child by ABSOLUTE path (Node resolves a bare name through options.env.PATH, and a PATH that reaches a
+// directory hermes or adateam can write would be root code execution). No PATH given to a child contains /home.
+const RUNUSER = '/usr/sbin/runuser', PGREP = '/usr/bin/pgrep'
+const ROOT_PATH = '/usr/local/bin:/usr/bin:/bin'
 const CLEAN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 const iso = ms => new Date(ms).toISOString()
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
@@ -268,6 +273,20 @@ export async function fakeRun({ send }, check = 'daily-health') {
 }
 
 // ═══ real effects ═══
+// Root reads files that adateam or hermes control only through this: O_NOFOLLOW (no link), O_NONBLOCK (a FIFO cannot hang the open),
+// then fstat on the SAME fd: a regular file, within the cap. Returns the text, or throws.
+export function readRegularFile(path, cap) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const s = fstatSync(fd)
+    if (!s.isFile()) throw new Error('not a regular file')
+    if (s.size > cap) throw new Error('file is larger than the cap')
+    const buf = Buffer.alloc(s.size); let got = 0
+    while (got < s.size) { const n = readSync(fd, buf, got, s.size - got, got); if (!n) break; got += n }
+    return buf.subarray(0, got).toString('utf8')
+  } finally { closeSync(fd) }
+}
+
 function credentialToken() {
   const dir = process.env.CREDENTIALS_DIRECTORY
   if (!dir) throw new Error('no systemd credential: run it as `systemctl start ada-watch.service`')
@@ -351,15 +370,15 @@ function makeRealDeps(token) {
       } finally { rmSync(dir, { recursive: true, force: true }) }
     },
     async busy() {
-      try { execFileSync('pgrep', ['-u', 'adateam', '-f', '/usr/local/bin/(claude|ada-team)'], { stdio: 'ignore' }); return true } catch (e) { return e.status !== 1 }
+      try { execFileSync(PGREP, ['-u', 'adateam', '-f', '/usr/local/bin/(claude|ada-team)'], { stdio: 'ignore' }); return true } catch (e) { return e.status !== 1 }
     },
     async send(text) {
-      const to = /^TELEGRAM_ALLOWED_USERS=([0-9]+)$/m.exec(readFileSync(HERMES_ENV, 'utf8'))?.[1]
+      const to = /^TELEGRAM_ALLOWED_USERS=([0-9]+)$/m.exec(readRegularFile(HERMES_ENV, 64 * 1024))?.[1]
       if (!to) throw new Error('no numeric TELEGRAM_ALLOWED_USERS')
       for (let i = 0; i < 3; i++) {
         try {
-          execFileSync('runuser', ['-u', 'hermes', '--', '/home/hermes/.local/bin/hermes', 'send', '--to', `telegram:${to}`, '--quiet', '--file', '-'],
-            { input: guard(text), timeout: 60000, stdio: ['pipe', 'ignore', 'ignore'], env: { HOME: '/home/hermes', PATH: '/usr/local/bin:/usr/bin:/bin:/home/hermes/.local/bin' } })
+          execFileSync(RUNUSER, ['-u', 'hermes', '--', '/home/hermes/.local/bin/hermes', 'send', '--to', `telegram:${to}`, '--quiet', '--file', '-'],
+            { input: guard(text), timeout: 60000, stdio: ['pipe', 'ignore', 'ignore'], env: { HOME: '/home/hermes', PATH: ROOT_PATH } })
           return true
         } catch { if (i < 2) await sleep(5000) }
       }
@@ -367,7 +386,7 @@ function makeRealDeps(token) {
     },
     repair(request) {
       return new Promise((resolve) => {
-        execFile('runuser', ['-u', 'adateam', '--', '/usr/local/bin/ada-team', 'repair', request],
+        execFile(RUNUSER, ['-u', 'adateam', '--', '/usr/local/bin/ada-team', 'repair', request],
           { timeout: 100 * 60_000, maxBuffer: 16 * 1024 * 1024, env: { HOME: '/home/adateam', PATH: CLEAN_PATH } },
           (err, stdout) => {
             const text = String(stdout ?? '')
@@ -380,26 +399,16 @@ function makeRealDeps(token) {
       try { appendFileSync(USAGE_LOG, usageLine(entry) + '\n', { mode: 0o600 }) } catch (e) { log(`usage log failed (${e.message})`) }
       if (!entry.jobId || !/^\d{8}-\d{6}$/.test(entry.jobId)) return
       try {
-        if (realpathSync(REPORTS_DIR) !== REPORTS_DIR) throw new Error('reports dir is a link')
-        const fd = openSync(`${REPORTS_DIR}/repair-usage-${entry.jobId}.md`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644)
+        const path = `${USAGE_REPORT_DIR}/repair-usage-${entry.jobId}.md`
+        const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644)
         try { writeFileSync(fd, usageReport(entry)) } finally { closeSync(fd) }
       } catch (e) { log(`usage report not written (${e.message})`) }
     },
   }
 }
-// The JSON adateam's claude wrote: a plain file, not a link, in ada-jobs, size-capped; numbers only come out of it.
+// The JSON adateam's claude wrote: read through readRegularFile (no link, no FIFO, size-capped); numbers only come out of it.
 function readUsage(jobId) {
-  try {
-    const path = `${JOBS_DIR}/${jobId}.json`
-    if (realpathSync(path) !== path) return null
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
-    try {
-      const s = fstatSync(fd)
-      if (!s.isFile() || s.size > 20 * 1024 * 1024) return null
-      const buf = Buffer.alloc(s.size); readSync(fd, buf, 0, s.size, 0)
-      return parseUsage(buf.toString('utf8'))
-    } finally { closeSync(fd) }
-  } catch { return null }
+  try { return parseUsage(readRegularFile(`${JOBS_DIR}/${jobId}.json`, 1024 * 1024)) } catch { return null }
 }
 function pruneLogs() {
   try { for (const f of readdirSync(LOG_DIR)) { if (f === NOTE_NAME) continue; const p = join(LOG_DIR, f); if (Date.now() - statSync(p).mtimeMs > 7 * 24 * 3_600_000) unlinkSync(p) } } catch {}
