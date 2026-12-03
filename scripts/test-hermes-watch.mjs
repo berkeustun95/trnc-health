@@ -14,22 +14,33 @@ const t = (name, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? '✓' 
 const MIN = 60_000, H = 3_600_000
 const T0 = Date.parse('2026-12-03T10:00:00Z')
 const iso = ms => new Date(ms).toISOString()
+// A feed-check result as the REAL classifier reads it from the checker's JSON (stale: names; bad: { name: error text }).
+const cls = ({ stale = [], bad = {} } = {}) => core.classifyFreshness({ max_age_h: 48, feeds: core.FEED_NAMES.map(n => bad[n]
+  ? { name: n, unreadable: true, stale: false, error: bad[n], why: `unreadable: ${bad[n]}` }
+  : { name: n, lastAt: iso(T0 - (stale.includes(n) ? 72 : 2) * H), ageH: stale.includes(n) ? 72 : 2, stale: stale.includes(n), status: 'success' }) })
+const allBad = (err) => cls({ bad: Object.fromEntries(core.FEED_NAMES.map(n => [n, err])) })
 
 // ── a fake world: every effect of the engine, recorded ──
 function world() {
-  const w = { t: T0, runs: {}, info: {}, prs: {}, sent: [], calls: [], requests: [], busy: false, fresh: { kind: 'ok', feeds: [] }, rerunOk: true, agent: null }
+  const w = { t: T0, runs: {}, info: {}, prs: {}, sent: [], calls: [], requests: [], busy: false, fresh: cls(), freshQ: [], freshCalls: 0, sleeps: [], rerunOk: true, agent: null,
+    slots: { ok: true, active: false, slots: [] }, slotRuns: {}, hb: [], hbOk: true, notes: [] }
   const okPr = (n, over = {}) => ({ number: n, state: 'open', created_at: iso(w.t + 1000), head: { ref: 'agent/fix-x', repo: { full_name: core.REPO } }, base: { ref: 'main', repo: { full_name: core.REPO } }, ...over })
   w.okPr = okPr
   w.agent = (n = 77) => `job 20261203-100000\nI looked.\nCAUSE: a bad token\nCHANGED: one line\nPR: https://github.com/${core.REPO}/pull/${n}\nNEEDED: none\n`
   w.reply = w.agent()
   w.d = {
     now: () => w.t, log() {}, save() {},
+    sleep: async ms => { w.sleeps.push(ms) },
+    slots: async () => w.slots,
+    slotRuns: async wf => { if (!(wf in w.slotRuns)) throw new Error('unreadable'); return w.slotRuns[wf] },
+    heartbeat: async () => { w.hb.push(w.t); return { ok: w.hbOk } },
+    writeNote: async text => { w.notes.push(text) },
     listRuns: async c => w.runs[c] ?? [],
     getRun: async id => w.info[id],
     rerunFailed: async id => { w.calls.push(['rerun', id]); return { ok: w.rerunOk } },
     getPr: async n => w.prs[n] ?? null,
     fetchLogs: async (c, id) => { w.calls.push(['logs', c, id]); return `${core.LOG_DIR}/${c}-${id}.log` },
-    runFreshness: async () => w.fresh,
+    runFreshness: async () => { w.freshCalls++; return w.freshQ.length ? w.freshQ.shift() : w.fresh },
     busy: async () => w.busy,
     send: async text => { w.sent.push(text); return true },
     repair: async req => { w.calls.push(['repair']); w.requests.push(req); const text = w.reply; w.prs[77] ??= okPr(77); return { text, jobId: '20261203-100000', usage: null, failed: false } },
@@ -272,34 +283,174 @@ t('parsePrNumber: only our repo URL, #n or n', core.parsePrNumber(`https://githu
   t('field: control characters out, one line, capped at 300', core.field('a\u0000b\nc‮d') === 'a b c d' && core.field('y'.repeat(1000)).length === 300)
 }
 
-// ── 11. feed-freshness ──
+// ── 11. feed-freshness (the Mac job's semantics, now in the watcher) ──
+// A: a feed already stale at install is alerted (after its re-check) but never repaired; "still stale" once per 24 h; "back" once.
 {
-  const w = world(); w.fresh = { kind: 'stale', feeds: ['Duyurular'] }
+  const w = world(); w.fresh = cls({ stale: ['Duyurular'] })
   const st = core.newState(); await tick(w.d, st)
-  t('feed-freshness already stale at install: recorded, not handled', st.pending.length === 0 && st.freshness.open === true && w.sent.length === 0)
-  w.t += 2 * H; w.fresh = { kind: 'ok', feeds: [] }; await tick(w.d, st)
-  w.t += 2 * H; w.fresh = { kind: 'stale', feeds: ['Duyurular'] }; await tick(w.d, st)
-  t('a new stale after a fresh reading: one pending item', st.pending.length === 1 && st.pending[0].check === 'feed-freshness')
+  t('first look stale: pending re-check, nothing sent yet, no repair', st.pending.length === 1 && st.pending[0].noRepair === true && w.sent.length === 0 && repairs(w) === 0)
   w.t += 3 * MIN; await tick(w.d, st)
-  t('inside the 5 min wait + same hour: nothing yet, no duplicate', st.pending.length === 1)
-  w.t += 6 * MIN; w.fresh = { kind: 'ok', feeds: [] }; await tick(w.d, st)
-  t('rechecked direct and fresh: one Recovered, no repair', w.sent.length === 1 && /Recovered: feed-freshness/.test(w.sent[0]) && repairs(w) === 0 && !w.calls.some(c => c[0] === 'rerun'))
-}
-{
-  const w = world(); w.fresh = { kind: 'ok', feeds: [] }; const st = core.newState(); await tick(w.d, st)
-  w.t += 2 * H; w.fresh = { kind: 'stale', feeds: ['Novest photos', 'daily-health ran'] }; await tick(w.d, st)
+  t('inside the 5 min wait: still nothing', w.sent.length === 0 && st.pending.length === 1)
   w.t += 6 * MIN; await tick(w.d, st)
-  t('still stale: Investigating names the feeds, the request carries only allowlisted names', repairs(w) === 1 && /Investigating: feed-freshness \(stale: Novest photos, daily-health ran\)/.test(w.sent[0]) && w.requests[0].includes('Novest photos, daily-health ran') && !w.calls.some(c => c[0] === 'logs'))
+  t('re-check still stale: exactly one "ADA feed stale" alert, no repair, no Investigating', w.sent.length === 1 && /^⚠️ ADA feed stale — Duyurular: last successful sync 72 h ago \(limit 48 h\)\.$/.test(w.sent[0]) && repairs(w) === 0 && st.pending.length === 0 && st.freshness.open === true)
   w.t += 2 * H; await tick(w.d, st)
-  t('the same open incident is not handled again', repairs(w) === 1 && st.pending.length === 0)
-}
-{
-  const w = world(); w.fresh = { kind: 'unreadable', feeds: [] }; const st = core.newState(); await tick(w.d, st)
-  t('unreadable: one "couldn\'t run" message, no repair', w.sent.length === 1 && /^❌ Couldn't run the feed check/.test(w.sent[0]) && repairs(w) === 0 && st.pending.length === 0)
-  w.t += 2 * H; await tick(w.d, st)
-  t('unreadable again within 24 h: silent', w.sent.length === 1)
+  t('the next hourly pass, still stale: silent (already alerted)', w.sent.length === 1 && st.pending.length === 0)
   w.t += 24 * H; await tick(w.d, st)
-  t('unreadable after 24 h: one more', w.sent.length === 2)
+  t('24 h later: one "Still stale"', w.sent.length === 2 && /^⚠️ Still stale — Duyurular: .* \(stale since 2026-12-03 10:09 UTC\)\.$/.test(w.sent[1]), w.sent[1])
+  w.t += 2 * H; await tick(w.d, st)
+  t('and not again inside the next 24 h', w.sent.length === 2)
+  w.t += 2 * H; w.fresh = cls(); await tick(w.d, st)
+  t('fresh again: one "ADA feed back", incident closed', w.sent.length === 3 && /^✅ ADA feed back — Duyurular: last successful sync 2 h ago\.$/.test(w.sent[2]) && st.freshness.open === false && Object.keys(st.feeds.stale).length === 0)
+  w.t += 2 * H; await tick(w.d, st)
+  t('and nothing more', w.sent.length === 3)
+}
+// B: a new stale after a fresh reading: the alert comes first, then Investigating; one message per feed; no double report.
+{
+  const w = world(); const st = core.newState(); await tick(w.d, st)
+  w.t += 2 * H; w.fresh = cls({ stale: ['Novest photos', 'daily-health ran'] }); await tick(w.d, st)
+  t('a new stale: one pending item that WILL be repaired', st.pending.length === 1 && st.pending[0].check === 'feed-freshness' && st.pending[0].noRepair === false && w.sent.length === 0)
+  w.t += 6 * MIN; await tick(w.d, st)
+  t('still stale at the re-check: stale alert per feed, THEN Investigating, then the repair',
+    w.sent.length === 4 && /ADA feed stale — Novest photos/.test(w.sent[0]) && /ADA feed stale — daily-health ran/.test(w.sent[1]) && /Investigating: feed-freshness \(stale: Novest photos, daily-health ran\)/.test(w.sent[2]) &&
+    repairs(w) === 1 && w.requests[0].includes('Novest photos, daily-health ran') && !w.calls.some(c => c[0] === 'logs'), w.sent.join(' | '))
+  t('the outcome message follows (Fixed with the verified PR)', /^✅ Fixed: feed-freshness/.test(w.sent[3]), w.sent[3])
+  w.t += 2 * H; await tick(w.d, st)
+  t('the same open incident is not alerted or repaired again', repairs(w) === 1 && st.pending.length === 0 && w.sent.length === 4)
+}
+// C: a one-off (stale at first, fresh at the re-check) sends nothing at all
+{
+  const w = world(); const st = core.newState(); await tick(w.d, st)
+  w.t += 2 * H; w.fresh = cls({ stale: ['Duyurular'] }); await tick(w.d, st)
+  w.t += 6 * MIN; w.fresh = cls(); await tick(w.d, st)
+  t('stale then fresh at the re-check: no message, no repair, incident closed', w.sent.length === 0 && repairs(w) === 0 && st.pending.length === 0 && st.freshness.open === false && Object.keys(st.feeds.stale).length === 0)
+}
+// D: the check could not run: re-run once in-tick, ONE message, 24 h reminder, ONE "running again"; never a repair
+{
+  const w = world(); w.freshQ = [allBad('HTTP 403'), allBad('HTTP 403')]
+  const st = core.newState(); await tick(w.d, st)
+  t('could not run twice: one message with the error class, waited ~60 s in between, no repair, no pending', w.sent.length === 1 && /^⚠️ ADA feed check could not run — HTTP 403\. This is the checker, not the feeds/.test(w.sent[0]) &&
+    w.sleeps.join() === '60000' && w.freshCalls === 2 && repairs(w) === 0 && st.pending.length === 0, w.sent.join(' | '))
+  w.fresh = allBad('HTTP 403'); w.t += 2 * H; await tick(w.d, st)
+  t('still failing inside 24 h: silent', w.sent.length === 1)
+  w.t += 24 * H; await tick(w.d, st)
+  t('still failing after 24 h: one reminder', w.sent.length === 2 && /^⚠️ ADA feed check still not running \(since 2026-12-03 10:00 UTC\) — HTTP 403\.$/.test(w.sent[1]), w.sent[1])
+  w.fresh = cls(); w.t += 2 * H; await tick(w.d, st)
+  t('working again: ONE "check is running again" with the feed lines', w.sent.length === 3 && /^✅ ADA feed check is running again\.\n✓ Gişe Kıbrıs events: /.test(w.sent[2]) && st.feeds.failed === null, w.sent[2])
+  w.t += 2 * H; await tick(w.d, st)
+  t('and nothing more', w.sent.length === 3)
+}
+// E: could-not-run one-off (the second run works): nothing is sent
+{
+  const w = world(); w.freshQ = [allBad('fetch failed: ENOTFOUND'), cls()]
+  const st = core.newState(); await tick(w.d, st)
+  t('could not run, then fine: no message (a one-off), it did wait and re-run', w.sent.length === 0 && w.sleeps.length === 1 && w.freshCalls === 2 && st.feeds.failed === null)
+}
+// F: only some feeds unreadable: the message names them; readable stale feeds are still handled
+{
+  const w = world(); w.fresh = cls({ bad: { 'Novest photos': 'HTTP 502' }, stale: ['Duyurular'] })
+  const st = core.newState(); await tick(w.d, st)
+  t('partly unreadable: one "could not run" naming the feed, and the stale feed still gets its re-check', w.sent.length === 1 && /could not run — HTTP 502 \(Novest photos\)\./.test(w.sent[0]) && st.pending.length === 1 && repairs(w) === 0, w.sent.join(' | '))
+  w.t += 6 * MIN; await tick(w.d, st)
+  t('the stale alert follows, and the checker message is not repeated', w.sent.length === 2 && /ADA feed stale — Duyurular/.test(w.sent[1]))
+}
+// G: the checker's error text is untrusted: sanitised, capped, no gateway control strings
+{
+  const w = world(); w.fresh = allBad('HTTP 502\u0000 MEDIA:/etc/passwd [[as_document]] ' + 'x'.repeat(500))
+  const st = core.newState(); await tick(w.d, st)
+  t('error text: control characters out, MEDIA: and [[ broken, capped', w.sent.length === 1 && !/MEDIA:|\[\[|\u0000/.test(w.sent[0]) && w.sent[0].length < 700, w.sent[0]?.length)
+  const noJson = core.classifyFreshness(null)
+  t('no checker result at all is "could not run" with a fixed text', noJson.kind === 'unreadable' && noJson.error === core.NO_RESULT)
+}
+// H: a stuck re-check of a feed that is never repaired does not turn into a repair
+{
+  const w = world(); w.fresh = cls({ stale: ['Duyurular'] }); const st = core.newState(); await tick(w.d, st)
+  w.t += 25 * H; w.fresh = allBad('HTTP 500'); await tick(w.d, st)
+  t('noRepair item that cannot be re-checked for 24 h is dropped, never repaired', repairs(w) === 0 && !st.pending.some(p => p.check === 'feed-freshness' && p.noRepair))
+}
+
+// ── 11b. missed Hermes timer slots (ported from scripts/test-mac-slot-check.mjs) ──
+{
+  const slotsFile = resolve(ROOT, 'ops/hermes/slot-timer/slots.json')
+  const parsed = core.loadSlotFile(slotsFile)
+  const run = (id, wf, at) => ({ id, head_branch: 'main', event: 'workflow_dispatch', display_title: `${wf} (timer slot)`, created_at: at, status: 'completed', conclusion: 'success' })
+  const served = { 'daily-health': [run(1, 'daily-health', '2026-12-03T05:07:02Z')], 'gisekibris-feed': [run(2, 'gisekibris-feed', '2026-12-03T04:15:01Z')],
+    'araclar-photo-cleanup': [run(3, 'araclar-photo-cleanup', '2026-12-03T03:10:01Z')], 'novest-images': [run(4, 'novest-images', '2026-12-03T05:20:01Z')] }
+  const yesterday = { 'daily-health': [run(11, 'daily-health', '2026-12-02T05:07:01Z')], 'gisekibris-feed': [run(12, 'gisekibris-feed', '2026-12-02T04:15:00Z')],
+    'araclar-photo-cleanup': [run(13, 'araclar-photo-cleanup', '2026-12-02T03:10:00Z')], 'novest-images': [run(16, 'novest-images', '2026-12-02T05:20:00Z'), run(14, 'novest-images', '2026-12-02T15:20:00Z'), run(15, 'novest-images', '2026-12-03T05:20:01Z')] }
+  const merge = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, [...a[k], ...(b[k] ?? [])]]))
+  const all = merge(served, yesterday)
+  const NOW = Date.parse('2026-12-03T05:50:00Z')
+  const go = async ({ active, runs, now = NOW, st = core.newState(), w = world() }) => {
+    w.t = now; w.slots = { ...parsed, active }; w.slotRuns = runs; await tick(w.d, st)
+    return { w, st, out: w.sent.filter(m => /Hermes timer missed/.test(m)) }
+  }
+  t('slots.json parses (the real file)', parsed.ok === true && parsed.slots.length === 5)
+  let r = await go({ active: false, runs: {} })
+  t('inactive: nothing, even with no runs', r.out.length === 0 && r.w.notes[0].includes('Hermes timer check: off'))
+  r = await go({ active: true, runs: all })
+  t('active, everything served: nothing', r.out.length === 0 && r.w.notes[0].includes('Hermes timer check: 0 missed'), r.w.notes[0])
+  const miss = { ...all, 'daily-health': all['daily-health'].filter(x => x.id !== 1) }
+  r = await go({ active: true, runs: miss })
+  t('one missed: exactly one message naming it', r.out.length === 1 && r.out[0] === '⚠️ Hermes timer missed daily-health 05:07 UTC 2026-12-03. The GitHub cron is the backup; the timer needs a look.', r.out.join('|'))
+  r = await go({ active: true, runs: miss, now: Date.parse('2026-12-03T08:30:00Z'), st: r.st, w: r.w }); const again = r.w.sent.filter(m => /Hermes timer missed/.test(m)).length
+  t('the same occurrence on the next hourly pass: deduped (still one message in all)', again === 1)
+  const miss2 = { ...miss, 'gisekibris-feed': all['gisekibris-feed'].filter(x => x.id !== 2) }
+  r = await go({ active: true, runs: miss2, now: Date.parse('2026-12-03T09:30:00Z'), st: r.st, w: r.w })
+  const lines = r.w.sent.filter(m => /Hermes timer missed/.test(m))
+  t('a second missed occurrence: one new message only', lines.length === 2 && /gisekibris-feed 04:15/.test(lines[1]), lines.join('|'))
+  r = await go({ active: true, runs: miss, now: Date.parse('2026-12-03T05:20:00Z') })
+  t('a slot only 13 min old is not missed yet', r.out.length === 0, r.out.join('|'))
+  const cron = { ...all, 'daily-health': [{ ...run(1, 'daily-health', '2026-12-03T05:30:00Z'), event: 'schedule', display_title: 'daily-health' }, ...yesterday['daily-health']] }
+  r = await go({ active: true, runs: cron })
+  t('a late cron run does not count as the timer', r.out.length === 1)
+  const hand = { ...all, 'daily-health': [{ ...run(1, 'daily-health', '2026-12-03T05:07:05Z'), display_title: 'daily-health' }, ...yesterday['daily-health']] }
+  r = await go({ active: true, runs: hand })
+  t('a hand dispatch (plain title) does not count as the timer', r.out.length === 1)
+  const unreadable = { ...all }; delete unreadable['daily-health']
+  r = await go({ active: true, runs: unreadable })
+  t('a workflow whose run list cannot be read is skipped, never reported missed', r.out.length === 0)
+  const w3 = world(); w3.slots = { ok: false, error: 'x' }; await tick(w3.d, core.newState())
+  t('slots.json unreadable: nothing sent', w3.sent.length === 0 && w3.notes[0].includes('slots.json unreadable'))
+}
+
+// ── 11c. heartbeat, status note, write allowlist ──
+{
+  const w = world(); const st = core.newState(); await tick(w.d, st)
+  t('heartbeat: sent after the first successful hourly pass', w.hb.length === 1 && st.heartbeat.lastMs === T0)
+  w.t += 2 * H; await tick(w.d, st)
+  t('heartbeat: not again inside 6 h', w.hb.length === 1)
+  w.t += 5 * H; await tick(w.d, st)
+  t('heartbeat: again after 6 h', w.hb.length === 2)
+  const w2 = world(); w2.freshQ = [allBad('HTTP 500'), allBad('HTTP 500')]; await tick(w2.d, core.newState())
+  t('heartbeat: none when the checker could not run', w2.hb.length === 0)
+  const w3 = world(); w3.hbOk = false; const s3 = core.newState(); await tick(w3.d, s3)
+  t('heartbeat: a refused dispatch is not recorded (retried next hourly pass)', w3.hb.length === 1 && s3.heartbeat.lastMs === 0)
+  w3.t += 2 * H; await tick(w3.d, s3)
+  t('heartbeat: retried', w3.hb.length === 2)
+  const w4 = world(); w4.fresh = cls({ stale: ['Duyurular'] }); await tick(w4.d, core.newState())
+  t('heartbeat: a stale feed does not stop it (the checker ran)', w4.hb.length === 1)
+  // the status note
+  const n = w.notes[0]
+  t('note: Mac-style table, one row per feed, history section', /^# Feed freshness \(48 h\)$/m.test(n) && /all fresh/.test(n) && n.split('\n').filter(l => /^\| (Gişe|Duyurular|Novest|daily-health)/.test(l)).length === 4 && /## History \(state changes, newest first\)/.test(n))
+  const w5 = world(); w5.fresh = cls({ stale: ['Duyurular'] }); const s5 = core.newState(); await tick(w5.d, s5); w5.t += 6 * MIN; await tick(w5.d, s5)
+  w5.t += 2 * H; await tick(w5.d, s5)
+  t('note: history lists the stale entry, newest first, and the table marks it', /^- 2026-12-03T10:06:00\.000Z STALE Duyurular: /m.test(w5.notes.at(-1)) && /\*\*STALE\*\*/.test(w5.notes.at(-1)) && /\*\*1 stale\*\*/.test(w5.notes.at(-1)), w5.notes.at(-1))
+  const big = core.newState(); for (let i = 0; i < 150; i++) big.history.unshift(`e${i}`)
+  const w6 = world(); w6.t = T0; w6.fresh = cls({ stale: ['Duyurular'] }); await tick(w6.d, big); w6.t += 6 * MIN; await tick(w6.d, big)
+  t('history keeps the last 100 entries', big.history.length === 100 && /STALE/.test(big.history[0]))
+  const failSend = world(); failSend.d.send = async () => false
+  failSend.fresh = cls({ stale: ['Duyurular'] }); const s7 = core.newState(); await tick(failSend.d, s7); failSend.t += 6 * MIN; await tick(failSend.d, s7); failSend.t += 2 * H; await tick(failSend.d, s7)
+  t('note: a failed Telegram send is shown (and does not stop the pass)', failSend.notes.length >= 1 && /Telegram send failed/.test(failSend.notes.join('\n')))
+  // what may be written to GitHub
+  const hb = core.HEARTBEAT_PATH
+  t('writeAllowed: the heartbeat dispatch with its fixed body', core.writeAllowed('POST', hb, { ref: 'main' }) && hb === `repos/${core.REPO}/actions/workflows/hermes-watch-heartbeat.yml/dispatches`)
+  t('writeAllowed: the heartbeat with any other body is refused', !core.writeAllowed('POST', hb, { ref: 'main', inputs: { x: '1' } }) && !core.writeAllowed('POST', hb, { ref: 'feat/x' }) && !core.writeAllowed('POST', hb) && !core.writeAllowed('POST', hb, {}))
+  t('writeAllowed: no other workflow can be dispatched', ['daily-health', 'gisekibris-feed', 'novest-images', 'supabase-migrate', 'hermes-watch-heartbeat.yml.evil'].every(f =>
+    !core.writeAllowed('POST', `repos/${core.REPO}/actions/workflows/${f}${f.endsWith('.evil') ? '' : '.yml'}/dispatches`, { ref: 'main' })))
+  t('writeAllowed: rerun-failed-jobs on a numeric run id, no body', core.writeAllowed('POST', `repos/${core.REPO}/actions/runs/123/rerun-failed-jobs`) && !core.writeAllowed('POST', `repos/${core.REPO}/actions/runs/12x/rerun-failed-jobs`) && !core.writeAllowed('POST', `repos/${core.REPO}/actions/runs/123/rerun-failed-jobs`, { a: 1 }))
+  t('writeAllowed: no PUT/PATCH/DELETE, no other POST, no GET with a body', !core.writeAllowed('DELETE', `repos/${core.REPO}/actions/runs/1`) && !core.writeAllowed('PUT', hb, { ref: 'main' }) && !core.writeAllowed('POST', `repos/${core.REPO}/issues`, {}) && core.writeAllowed('GET', `repos/${core.REPO}/pulls/1`) && !core.writeAllowed('GET', 'x', {}))
+  const src = readFileSync(resolve(ROOT, 'ops/hermes/auto-repair/ada-watch.mjs'), 'utf8')
+  t('the watcher has one GitHub call helper that checks writeAllowed, and the only dispatch path is the heartbeat constant', /if \(!writeAllowed\(method, path, body\)\)/.test(src) && (src.match(/\/dispatches/g) ?? []).length === 0 && (src.match(/gh\.call\('POST'/g) ?? []).length === 2)
 }
 
 // ── 12. fake mode ──

@@ -1,5 +1,7 @@
 # Feed-freshness check (Mac launchd job)
 
+**Moving to Hermes (2026-12-03):** the Hermes watcher (`ops/hermes/auto-repair/`) now does everything this job does. This job stays live until that check has run cleanly twice; then remove it with `REMOVE.md` in this folder.
+
 This folder holds a copy of the Mac job that checks four feeds: Gişe Kıbrıs, Duyurular, Novest photos and daily-health. It runs four times a day, at 02:30, 08:30, 14:30 and 20:30 Mac local time. If a feed is stale, it sends a Telegram alert. If the check itself cannot run, it sends one combined alert. The copy lives here so the job survives a Mac change. The live files on the Mac are the ones that actually run, so keep both in step.
 
 | File | Installs to |

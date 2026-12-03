@@ -14,15 +14,18 @@
 //     redirect to the log host is followed by hand WITHOUT the header).
 //   * Repair: `runuser -u adateam -- /usr/local/bin/ada-team repair "<fixed template>"` with a clean env.
 //   * Telegram: `hermes send` as user hermes, to the single TELEGRAM_ALLOWED_USERS id of the gateway.
+//   * Hourly pass (since 2026-12-03, moved off the Mac): feed freshness + missed Hermes timer slots + a heartbeat dispatch of
+//     hermes-watch-heartbeat.yml (the only workflow it may dispatch, every 6 h at most), and the status note in LOG_DIR.
 import { execFileSync, execFile } from 'node:child_process'
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, openSync, closeSync, fstatSync, readSync, constants, realpathSync,
-  readdirSync, statSync, unlinkSync, appendFileSync, mkdtempSync, rmSync } from 'node:fs'
+  readdirSync, statSync, unlinkSync, chmodSync, appendFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   REPO, LOG_DIR, REPORTS_DIR, CHECKS, CHECK_NAMES, WORKFLOW_CHECKS, LIMITS, isCountedFailure, runUrl, buildRequest, parseRepairOutput, parsePrNumber,
   verifyPr, prUrl, parseUsage, usageLine, usageReport, classifyFreshness, newState, trimState, decideRepair, M, TEST_PREFIX, guard, field, selfTest,
+  fmtFeed as fmtFeedRow, NOTE_FILE, NOTE_NAME, HEARTBEAT_PATH, HEARTBEAT_BODY, writeAllowed, noteText, slotWorkflows, slotRunsSince, slotSinceMs, loadSlotFile, missedPass,
 } from './watch-core.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -37,13 +40,16 @@ const iso = ms => new Date(ms).toISOString()
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
 // ═══ the engine: every effect goes through `d`, so the tests run it with fakes ═══
-// d: now() listRuns(check) getRun(id) rerunFailed(id) getPr(n) fetchLogs(check, runId) runFreshness() busy() send(text)
-//    repair(request) recordUsage(entry) save(state) log(line)
+// d: now() sleep(ms) listRuns(check) getRun(id) rerunFailed(id) getPr(n) fetchLogs(check, runId) runFreshness() busy() send(text)
+//    repair(request) recordUsage(entry) save(state) log(line) slots() slotRuns(workflow, sinceMs) heartbeat() writeNote(text)
 export async function tick(d, st) {
   const now = () => d.now()
   const remove = (it) => { st.pending = st.pending.filter(x => x !== it) }
   const say = async (text) => { try { return await d.send(guard(text)) } catch (e) { d.log(`send failed: ${e.message}`); return false } }
   const once = (key) => { st.msg[key] = now() }
+  st.feeds ??= { stale: {}, failed: null }; st.slots ??= { notified: {} }; st.heartbeat ??= { lastMs: 0 }; st.history ??= []
+  const hist = (text) => { st.history.unshift(`${iso(now())} ${text}`); st.history = st.history.slice(0, LIMITS.historyKeep) }
+  const tell = async (text) => { const ok = await say(text); st.sendFailedAt = ok ? null : iso(now()) }   // the note shows a send that failed and was not followed by a good one
   const addPending = (check, extra) => {
     const key = `${check}:${extra.runId ?? 'fresh'}`
     if (st.pending.some(p => p.key === key)) return
@@ -66,18 +72,82 @@ export async function tick(d, st) {
     }
     st.seeded[check] = true
   }
-  // 2. detection: feed-freshness, about hourly. A stale feed that is already stale at install time is recorded, not handled.
+  // 2. the hourly pass (about every 55 min; the tick is every 15): feed freshness, missed timer slots, the GitHub heartbeat.
+  //    The Mac job's semantics, moved here: stale -> re-check in ~5 min (a stage, below) -> only a still-stale re-check alerts and
+  //    starts the repair flow; a check that could not run is re-run once (in-tick, ~60 s: a stage would only delay the one
+  //    message by 15 min) and only the second result is believed.
   const fr = st.freshness
+  const lookAtFeeds = async () => {
+    let res = await d.runFreshness()
+    if (res.error) { await d.sleep(LIMITS.feedCheckWaitMs); res = await d.runFreshness() }
+    return res
+  }
+  // Health of the checker, per-feed reminders and "back"; returns the stale feeds not alerted yet (they wait for their re-check).
+  const noteFeeds = async (res) => {
+    const fs = st.feeds, rows = res.rows ?? []
+    const row = (n) => rows.find(r => r.name === n) ?? { name: n }
+    if (res.error) {
+      if (!fs.failed) {
+        await tell(M.checkFailed({ error: res.error })); hist(`CHECK FAILED ${field(res.error)}`)
+        fs.failed = { since: iso(now()), lastAlert: iso(now()), error: field(res.error) }
+      } else if (now() - Date.parse(fs.failed.lastAlert) >= LIMITS.remindMs) {
+        await tell(M.checkStillFailing({ since: fs.failed.since, error: res.error })); fs.failed.lastAlert = iso(now())
+      }
+    } else if (fs.failed) {
+      await tell(M.checkRunning({ rows })); hist(`CHECK OK (failed since ${fs.failed.since})`); fs.failed = null
+    }
+    const staleNow = res.kind === 'stale' ? res.feeds : []
+    for (const n of staleNow) {
+      const prev = fs.stale[n]
+      if (prev && now() - Date.parse(prev.lastAlert) >= LIMITS.remindMs) { await tell(M.feedStillStale({ row: row(n), since: prev.since })); prev.lastAlert = iso(now()) }
+    }
+    for (const n of Object.keys(fs.stale)) {
+      if (staleNow.includes(n) || !(res.readable ?? []).includes(n)) continue   // an unreadable feed keeps its state
+      await tell(M.feedBack({ row: row(n) })); hist(`BACK  ${fmtFeedRow(row(n))}`); delete fs.stale[n]
+    }
+    return staleNow.filter(n => !fs.stale[n])
+  }
+  const confirmStale = async (res, names) => {
+    for (const n of names) {
+      if (st.feeds.stale[n]) continue
+      const row = (res.rows ?? []).find(r => r.name === n) ?? { name: n }
+      await tell(M.feedStale({ row, maxAgeH: res.maxAgeH ?? 48 })); hist(`STALE ${fmtFeedRow(row)}`)
+      st.feeds.stale[n] = { since: iso(now()), lastAlert: iso(now()) }
+    }
+  }
   if (now() - fr.lastMs >= LIMITS.freshEveryMs) {
     fr.lastMs = now()
-    const res = await d.runFreshness()
+    const res = await lookAtFeeds()
+    const fresh = await noteFeeds(res)
     if (res.kind === 'ok') { fr.open = false; fr.seeded = true }
-    else if (res.kind === 'stale') {
-      if (!fr.seeded) { fr.open = true; fr.seeded = true; d.log('feed-freshness: already stale at first look, recorded') }
-      else if (!fr.open) { fr.open = true; addPending('feed-freshness', { feeds: res.feeds }) }
-    } else if (now() - (st.msg.unreadable ?? -Infinity) >= LIMITS.msgDedupMs) { once('unreadable'); await say(M.cantRunFeed()) }
+    else if (res.kind === 'stale' && fresh.length && !st.pending.some(p => p.check === 'feed-freshness')) {
+      // noRepair: a feed already stale at install (or while an incident is open) is alerted but never starts a second repair.
+      const noRepair = fr.open || !fr.seeded
+      fr.open = true; fr.seeded = true
+      addPending('feed-freshness', { feeds: res.feeds, noRepair })
+    }
+    let slotNote = 'not checked'
+    try { slotNote = await slotPass() } catch (e) { d.log(`slot check failed (${e.message})`) }
+    if (!res.error) await maybeHeartbeat()
+    try { await d.writeNote(noteText({ nowMs: now(), res, failed: st.feeds.failed, slotNote, heartbeatMs: st.heartbeat.lastMs, history: st.history, sendFailedAt: st.sendFailedAt ?? null })) } catch (e) { d.log(`note not written (${e.message})`) }
   }
   d.save(st)
+  async function slotPass() {
+    const slots = await d.slots()
+    if (!slots?.ok) return 'slots.json unreadable'
+    if (!slots.active) return 'off (slots.json active: false)'
+    const runsByWorkflow = {}
+    for (const wf of slotWorkflows(slots.slots)) { try { runsByWorkflow[wf] = await d.slotRuns(wf, slotSinceMs(now())) } catch {} }   // unreadable list: that workflow is skipped
+    const r = missedPass({ slots: slots.slots, runsByWorkflow, notified: st.slots.notified, nowMs: now() })
+    st.slots.notified = r.notified
+    for (const o of r.fresh) { await tell(M.timerMissed(o)); hist(`TIMER MISSED ${o.key}`) }
+    return `${r.missed} missed`
+  }
+  // A small GitHub-side heartbeat for daily-health to read: only after a pass in which the checker could run, at most once per 6 h.
+  async function maybeHeartbeat() {
+    if (now() - st.heartbeat.lastMs < LIMITS.heartbeatEveryMs) return
+    try { if ((await d.heartbeat()).ok) st.heartbeat.lastMs = now(); else d.log('heartbeat dispatch was not accepted') } catch (e) { d.log(`heartbeat failed (${e.message})`) }
+  }
 
   // 3. a repair that was running when the unit died
   for (const it of [...st.pending].filter(p => p.stage === 'repairing')) {
@@ -86,18 +156,27 @@ export async function tick(d, st) {
   }
 
   // 4. recheck / re-run progress (never blocks for minutes: waiting is a stage, the next tick continues)
-  const recovered = async (it) => { await say(M.recovered(it)); remove(it); if (it.check === 'feed-freshness') fr.open = false; d.save(st) }
+  // A feed one-off alerted nobody, so it says nothing either (the Mac job's rule); the other checks announced nothing before, but their re-run is a visible step, so they report.
+  const recovered = async (it) => { if (it.check !== 'feed-freshness') await say(M.recovered(it)); else d.log(`${it.key}: fresh again at the re-check, one-off`); remove(it); if (it.check === 'feed-freshness') fr.open = false; d.save(st) }
   for (const it of [...st.pending]) {
     try {
-      if (['wait', 'rerunning'].includes(it.stage) && now() - Date.parse(it.detectedAt) > LIMITS.pendingMaxMs) it.stage = 'ready'   // stuck (e.g. GitHub errors): reported by step 5, not kept forever
+      if (['wait', 'rerunning'].includes(it.stage) && now() - Date.parse(it.detectedAt) > LIMITS.pendingMaxMs) {   // stuck (e.g. GitHub errors): reported by step 5, not kept forever
+        if (it.noRepair) { remove(it); fr.open = false; d.save(st); continue }
+        it.stage = 'ready'
+      }
       const mode = CHECKS[it.check].recheck
       if (it.stage === 'wait' && now() >= it.notBefore) {
         if (mode === 'none') it.stage = 'ready'
         else if (mode === 'direct') {
-          const res = await d.runFreshness()
+          const res = await lookAtFeeds()
+          const fresh = await noteFeeds(res)
           if (res.kind === 'ok') { await recovered(it); continue }
-          if (res.kind === 'stale') { it.feeds = res.feeds; it.stage = 'ready' }
-          else { if (now() - (st.msg.unreadable ?? -Infinity) >= LIMITS.msgDedupMs) { once('unreadable'); await say(M.cantRunFeed()) } remove(it); fr.open = false }
+          if (res.kind === 'stale') {
+            await confirmStale(res, fresh)   // the stale alert goes out BEFORE Investigating
+            it.feeds = res.feeds
+            if (it.noRepair) { remove(it); d.save(st); continue }
+            it.stage = 'ready'
+          } else { remove(it); fr.open = false }   // could not run twice: noteFeeds sent the one "could not run" message; nothing is repaired
         } else {
           let run = null
           try { run = await d.getRun(it.runId) } catch (e) { d.log(`${it.key}: run read failed (${e.message})`) }
@@ -121,7 +200,7 @@ export async function tick(d, st) {
 
   // 5. repairs: limits first, then at most ONE repair per tick, and none while another team job runs
   let repaired = false
-  const ready = st.pending.filter(p => p.stage === 'ready').sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))
+  const ready = st.pending.filter(p => p.stage === 'ready' && !p.noRepair).sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))
   for (const it of ready) {
     if (now() - Date.parse(it.detectedAt) > LIMITS.pendingMaxMs) { await say(M.expired(it)); remove(it); d.save(st); continue }
     const fx = st.fixed[it.check]
@@ -199,8 +278,11 @@ function credentialToken() {
 function makeGithub(token) {
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }
   // redirect:'manual' everywhere: the token only ever goes to api.github.com.
-  const call = async (method, path) => {
-    const res = await fetch(`https://api.github.com/${path}`, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(30000) })
+  // Every call is checked against writeAllowed(): the only POSTs are rerun-failed-jobs and the fixed heartbeat dispatch.
+  const call = async (method, path, body) => {
+    if (!writeAllowed(method, path, body)) throw new Error(`refused: ${method} ${path.split('?')[0]} is not on the watcher's list`)
+    const res = await fetch(`https://api.github.com/${path}`, { method, redirect: 'manual', signal: AbortSignal.timeout(30000),
+      headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     return res
   }
   const json = async (path) => {
@@ -225,9 +307,18 @@ function makeRealDeps(token) {
   const log = line => console.log(line)
   return {
     now: () => Date.now(),
+    sleep,
     log,
     save(st) { mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 }); const tmp = `${STATE_FILE}.tmp`; writeFileSync(tmp, JSON.stringify(st, null, 2) + '\n', { mode: 0o600 }); renameSync(tmp, STATE_FILE) },
     listRuns: async (check) => { const j = await gh.json(`repos/${REPO}/actions/workflows/${CHECKS[check].file}/runs?per_page=100&page=1`); if (!Array.isArray(j.workflow_runs)) throw new Error('bad list'); return j.workflow_runs },
+    slots: async () => loadSlotFile(join(HERE, 'slots.json')),   // the root-owned copy next to this file (setup.sh); the repo has none
+    slotRuns: (workflow, sinceMs) => slotRunsSince(gh.json, workflow, sinceMs),
+    async heartbeat() { const res = await gh.call('POST', HEARTBEAT_PATH, HEARTBEAT_BODY); return { ok: res.status === 204 } },
+    async writeNote(text) {
+      mkdirSync(LOG_DIR, { recursive: true, mode: 0o755 })
+      const tmp = `${NOTE_FILE}.tmp`
+      writeFileSync(tmp, text, { mode: 0o644 }); chmodSync(tmp, 0o644); renameSync(tmp, NOTE_FILE)
+    },
     getRun: (id) => gh.json(`repos/${REPO}/actions/runs/${id}`),
     rerunFailed: async (id) => { const res = await gh.call('POST', `repos/${REPO}/actions/runs/${id}/rerun-failed-jobs`); return { ok: res.status === 201 } },
     async getPr(n) { const res = await gh.call('GET', `repos/${REPO}/pulls/${n}`); if (res.status === 404) return null; if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json() },
@@ -256,7 +347,7 @@ function makeRealDeps(token) {
       const dir = mkdtempSync(join(tmpdir(), 'ada-watch-')), out = join(dir, 'r.json')
       try {
         try { execFileSync(process.execPath, [CHECKER, '--json', out], { stdio: 'ignore', timeout: 150000, env: { PATH: CLEAN_PATH, GITHUB_TOKEN: token } }) } catch {}
-        try { return classifyFreshness(JSON.parse(readFileSync(out, 'utf8'))) } catch { return { kind: 'unreadable', feeds: [] } }
+        try { return classifyFreshness(JSON.parse(readFileSync(out, 'utf8'))) } catch { return classifyFreshness(null) }
       } finally { rmSync(dir, { recursive: true, force: true }) }
     },
     async busy() {
@@ -311,7 +402,7 @@ function readUsage(jobId) {
   } catch { return null }
 }
 function pruneLogs() {
-  try { for (const f of readdirSync(LOG_DIR)) { const p = join(LOG_DIR, f); if (Date.now() - statSync(p).mtimeMs > 7 * 24 * 3_600_000) unlinkSync(p) } } catch {}
+  try { for (const f of readdirSync(LOG_DIR)) { if (f === NOTE_NAME) continue; const p = join(LOG_DIR, f); if (Date.now() - statSync(p).mtimeMs > 7 * 24 * 3_600_000) unlinkSync(p) } } catch {}
 }
 function loadState() {
   try { const st = JSON.parse(readFileSync(STATE_FILE, 'utf8')); return st?.v === 1 ? { ...newState(), ...st } : newState() } catch { return newState() }
@@ -338,6 +429,8 @@ async function main(argv) {
     console.log(`repairs in 24 h: ${st.repairs.filter(r => now - Date.parse(r.at) < LIMITS.dayMs).length}/${LIMITS.dayMax}; in 6 h by check: ${st.repairs.filter(r => now - Date.parse(r.at) < LIMITS.perCheckMs).map(r => r.check).join(', ') || 'none'}`)
     console.log(`fixed (open fix PRs): ${Object.entries(st.fixed).map(([k, v]) => `${k} PR #${v.pr} at ${v.at}`).join('; ') || 'none'}`)
     console.log(`feed-freshness: last run ${st.freshness.lastMs ? iso(st.freshness.lastMs) : 'never'}, incident open: ${st.freshness.open}`)
+    console.log(`stale feeds alerted: ${Object.keys(st.feeds?.stale ?? {}).join(', ') || 'none'}; feed check down: ${st.feeds?.failed ? `since ${st.feeds.failed.since}` : 'no'}; heartbeat sent: ${st.heartbeat?.lastMs ? iso(st.heartbeat.lastMs) : 'never'}`)
+    console.log(existsSync(NOTE_FILE) ? `\n--- ${NOTE_FILE} ---\n${readFileSync(NOTE_FILE, 'utf8')}` : `\n(no status note yet: ${NOTE_FILE})`)
     return
   }
   if (cmd === 'tick') {

@@ -10,6 +10,8 @@ const slot = await import('./lib/slot-timer.mjs').catch(() => import('../../../s
 
 export const REPO = 'berkeustun95/trnc-health'
 export const LOG_DIR = '/var/lib/ada-watch-logs'
+export const NOTE_NAME = 'feed-freshness.md'
+export const NOTE_FILE = `${LOG_DIR}/${NOTE_NAME}`   // Mac-style status + history, root-owned 0644 (the vault is not on Hermes)
 export const REPORTS_DIR = '/home/adateam/ada/reports'
 export const REPORT_PREFIX = 'job-'
 
@@ -39,10 +41,27 @@ export const LIMITS = Object.freeze({
   cameBackMs: 24 * HOUR,        // same check red again this soon after a "Fixed" report: no retry
   msgDedupMs: 24 * HOUR,        // "limit" / "waits for your merge" / "couldn't run" messages: at most one per window
   maxRunAgeMs: 24 * HOUR,       // older red runs are ignored
-  freshEveryMs: 55 * MIN,       // feed-freshness runs about once per hour (the tick is every 15 min)
+  freshEveryMs: 55 * MIN,       // the hourly pass (feed freshness, missed timer slots) runs about once per hour (the tick is every 15 min)
+  feedCheckWaitMs: 60_000,      // a feed check that could not run is run once more after this (inside the tick)
+  remindMs: 24 * HOUR,          // "still stale" / "still not running" reminders
+  heartbeatEveryMs: 6 * HOUR,   // the GitHub-side heartbeat dispatch, at most this often
+  historyKeep: 100,
   pendingMaxMs: 24 * HOUR,      // an item still waiting for a repair slot after this long is reported and dropped
   seenKeep: 300,
 })
+
+// ─── what the watcher may WRITE on GitHub ────────────────────────────────────
+// Exactly two POSTs: rerun-failed-jobs on a run id, and the heartbeat dispatch with its fixed body. Nothing else, ever:
+// makeGithub().call refuses anything this says no to, so no code path can dispatch another workflow.
+export const HEARTBEAT_FILE = 'hermes-watch-heartbeat.yml'
+export const HEARTBEAT_PATH = `repos/${REPO}/actions/workflows/${HEARTBEAT_FILE}/dispatches`
+export const HEARTBEAT_BODY = Object.freeze({ ref: 'main' })
+export const writeAllowed = (method, path, body) => {
+  if (method === 'GET') return body === undefined
+  if (method !== 'POST') return false
+  if (path === HEARTBEAT_PATH) return JSON.stringify(body) === JSON.stringify(HEARTBEAT_BODY)
+  return body === undefined && new RegExp(`^repos/${REPO.replace('/', '\\/')}/actions/runs/[1-9][0-9]{0,14}/rerun-failed-jobs$`).test(path)
+}
 
 // ─── which runs count ────────────────────────────────────────────────────────
 // Only a scheduled run, or the Hermes timer's own run of the slot, that ended red on main. A hand dispatch never counts
@@ -158,18 +177,45 @@ export function usageReport({ at, check, runId, jobId, usage: u }) {
 }
 
 // ─── the feed-freshness result (JSON written by check-feed-freshness.mjs --json) ──
-// stale wins over unreadable (a feed that WAS read and is stale is a fact); unreadable alone = the check could not run.
+// kind: stale wins over unreadable (a feed that WAS read and is stale is a fact); unreadable alone = the check could not run.
+// error: set whenever ANY feed could not be read (the checker's own describeError text, sanitised and capped, plus the names
+// of the feeds when only some failed; names only from FEED_NAMES). rows: the readable facts per feed, for messages and the note.
+export const NO_RESULT = 'the checker did not finish (no result)'
 export function classifyFreshness(json) {
-  const feeds = Array.isArray(json?.feeds) ? json.feeds : null
-  if (!feeds || feeds.length === 0) return { kind: 'unreadable', feeds: [] }
-  const stale = feeds.filter(f => f && f.stale === true && !f.unreadable && FEED_NAMES.includes(f.name)).map(f => f.name)
-  if (stale.length) return { kind: 'stale', feeds: stale }
-  if (feeds.some(f => !f || f.unreadable)) return { kind: 'unreadable', feeds: [] }
-  return { kind: 'ok', feeds: [] }
+  const feeds = Array.isArray(json?.feeds) ? json.feeds.filter(f => f && typeof f === 'object' && FEED_NAMES.includes(f.name)) : []
+  if (feeds.length === 0) return { kind: 'unreadable', feeds: [], rows: [], readable: [], error: NO_RESULT, maxAgeH: 48 }
+  const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e7 ? v : null)
+  const lastAt = v => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null)
+  const rows = feeds.map(f => ({ name: f.name, lastAt: lastAt(f.lastAt), ageH: num(f.ageH), stale: f.stale === true && !f.unreadable, unreadable: !!f.unreadable,
+    status: f.status === 'completed' ? 'completed' : 'success', why: f.why ? field(f.why, 120) : null }))
+  const stale = rows.filter(r => r.stale).map(r => r.name)
+  const bad = rows.filter(r => r.unreadable)
+  const errors = [...new Set(feeds.filter(f => f.unreadable).map(f => field(f.error, 200) || 'unreadable'))]
+  const error = bad.length ? errors.join(' / ').slice(0, 300) + (bad.length < rows.length ? ` (${bad.map(r => r.name).join(', ')})` : '') : null
+  const maxAgeH = num(json.max_age_h) ?? 48
+  const base = { rows, readable: rows.filter(r => !r.unreadable).map(r => r.name), error, maxAgeH }
+  if (stale.length) return { kind: 'stale', feeds: stale, ...base }
+  if (bad.length) return { kind: 'unreadable', feeds: [], ...base }
+  return { kind: 'ok', feeds: [], ...base }
+}
+export const fmtFeed = (r) => (r.lastAt && r.ageH !== null ? `${r.name}: last ${r.status === 'completed' ? 'run' : 'successful sync'} ${Math.round(r.ageH)} h ago` : `${r.name}: ${r.why || 'no qualifying run on record'}`)
+
+// ─── the hourly missed-timer-slot check ──────────────────────────────────────
+// scripts/lib/slot-timer.mjs as-is, on the root-owned slots.json copy. -> { workflows, missed, fresh: [{label, key}], notified }
+export const slotWorkflows = (slots) => [...new Set(slots.map(s => s.workflow))]
+export const slotRunsSince = (getJson, workflow, sinceMs) => slot.runsSince(getJson, REPO, workflow, sinceMs)
+export const slotSinceMs = (nowMs) => nowMs - slot.WINDOW_MS - HOUR
+export const loadSlotFile = (file) => slot.loadSlots(file)
+export function missedPass({ slots, runsByWorkflow, notified, nowMs }) {
+  const missed = slot.missedSlots({ slots, runsByWorkflow, nowMs })
+  const d = slot.dedupeMissed(missed, notified, nowMs)
+  return { missed: missed.length, fresh: d.fresh.map(o => ({ label: slot.slotLabel(o), key: slot.slotKey(o) })), notified: d.notified }
 }
 
 // ─── state ───────────────────────────────────────────────────────────────────
-export const newState = () => ({ v: 1, seeded: {}, seen: {}, pending: [], repairs: [], fixed: {}, msg: {}, freshness: { seeded: false, open: false, lastMs: 0 } })
+export const newState = () => ({ v: 1, seeded: {}, seen: {}, pending: [], repairs: [], fixed: {}, msg: {}, freshness: { seeded: false, open: false, lastMs: 0 },
+  // feed alerts (the Mac job's state.json, moved here): stale = { feedName: { since, lastAlert } }, failed = the checker itself is down
+  feeds: { stale: {}, failed: null }, slots: { notified: {} }, heartbeat: { lastMs: 0 }, history: [] })
 export function trimState(st, nowMs) {
   for (const k of Object.keys(st.seen)) st.seen[k] = st.seen[k].slice(-LIMITS.seenKeep)
   st.repairs = st.repairs.filter(r => nowMs - Date.parse(r.at) < 7 * 24 * HOUR)
@@ -203,11 +249,35 @@ export const M = {
   limitCheck: ({ check }) => `❌ ${check} is failing again, but it was already repaired in the last 6 h (limit: one per check per 6 h). Not repairing; needs a look.`,
   cameBack: ({ check }) => `↩️ ${check} came back within 24 h of the fix — not retrying, needs a look`,
   prWait: ({ check, pr }) => `↪️ ${check} is still failing; fix PR #${pr} waits for your merge.`,
-  cantRunFeed: () => `❌ Couldn't run the feed check (GitHub unreachable or the checker failed). Not repairing anything; the Mac check is the second pair of eyes.`,
+  feedStale: ({ row, maxAgeH }) => `⚠️ ADA feed stale — ${fmtFeed(row)} (limit ${maxAgeH} h).`,
+  feedStillStale: ({ row, since }) => `⚠️ Still stale — ${fmtFeed(row)} (stale since ${since.slice(0, 16).replace('T', ' ')} UTC).`,
+  feedBack: ({ row }) => `✅ ADA feed back — ${fmtFeed(row)}.`,
+  checkFailed: ({ error }) => `⚠️ ADA feed check could not run — ${field(error)}. This is the checker, not the feeds; their state is unknown until it runs again. Nothing is repaired for this.`,
+  checkStillFailing: ({ since, error }) => `⚠️ ADA feed check still not running (since ${since.slice(0, 16).replace('T', ' ')} UTC) — ${field(error)}.`,
+  checkRunning: ({ rows }) => `✅ ADA feed check is running again.\n` + rows.map(r => `${r.stale ? '⚠️' : '✓'} ${fmtFeed(r)}`).join('\n'),
+  timerMissed: ({ label }) => `⚠️ Hermes timer missed ${label}. The GitHub cron is the backup; the timer needs a look.`,
   interrupted: ({ check }) => `❌ Couldn't fix: ${check} — the repair job was interrupted (server restart or stop); needs a look.`,
   expired: ({ check }) => `❌ ${check} was not repaired: no repair slot became free within 24 h (another team job kept running). Needs a look.`,
 }
 export const TEST_PREFIX = '🧪 TEST — '
+
+// ─── the status note (Mac-style markdown; written to NOTE_FILE each hourly pass) ──
+export function noteText({ nowMs, res, failed, slotNote, heartbeatMs, history, sendFailedAt }) {
+  const iso = ms => new Date(ms).toISOString()
+  const rows = res?.rows ?? []
+  const nStale = rows.filter(r => r.stale).length
+  const head = `Checked ${iso(nowMs).replace('T', ' ').slice(0, 16)} UTC — ` +
+    (res?.error ? `**check could not run:** ${field(res.error)}${nStale ? ` · ${nStale} stale among the readable` : ''}` : nStale ? `**${nStale} stale**` : 'all fresh') +
+    (sendFailedAt ? ` — ⚠ the last Telegram send failed (${iso(sendFailedAt ? Date.parse(sendFailedAt) : 0).replace('T', ' ').slice(0, 16)} UTC)` : '')
+  const lines = rows.map(r => `| ${r.name} | ${r.lastAt ? r.lastAt.replace('T', ' ').slice(0, 16) + ' UTC' : '—'} | ${r.ageH ?? '—'} h | ${r.unreadable ? '**unreadable**' : r.stale ? '**STALE**' : 'ok'} |`)
+  return ['---', 'type: alert-log', 'source: Hermes ada-watch (systemd ada-watch.timer; this pass runs about hourly)', '---', '',
+    `# Feed freshness (${res?.maxAgeH ?? 48} h)`, '', head, '', '| Feed | Last successful run | Age | State |', '|---|---|---|---|', ...lines, '',
+    `Hermes timer check: ${slotNote || 'not checked'}`,
+    `Heartbeat to GitHub: ${heartbeatMs ? `last sent ${iso(heartbeatMs).replace('T', ' ').slice(0, 16)} UTC` : 'not sent yet'}`,
+    failed ? `Feed check down since ${failed.since.slice(0, 16).replace('T', ' ')} UTC` : '',
+    '', 'Same check as daily-health `feeds:freshness` (scripts/check-feed-freshness.mjs). Telegram fires when a feed goes stale (after a re-check), once a day while it stays stale, and once when it is back.',
+    '', '## History (state changes, newest first)', '', ...(history.length ? history.map(h => `- ${h}`) : ['- (none yet)']), ''].join('\n')
+}
 
 // ─── offline self-test (ada-watch.mjs selftest; the full suite is scripts/test-hermes-watch.mjs) ──
 export function selfTest() {
@@ -222,5 +292,6 @@ export function selfTest() {
   t('a non-allowlisted check is refused', (() => { try { buildRequest({ check: 'x', runId: 1 }); return false } catch { return true } })())
   t('a non-digit run id is refused', (() => { try { buildRequest({ check: 'daily-health', runId: '1; rm' }); return false } catch { return true } })())
   t('the guard breaks MEDIA: and [[', !/MEDIA:|\[\[/.test(guard('MEDIA:/x [[as_document]]')))
+  t('only the rerun and the heartbeat dispatch are writable', writeAllowed('POST', HEARTBEAT_PATH, { ref: 'main' }) && !writeAllowed('POST', 'repos/x/y/actions/workflows/daily-health.yml/dispatches', { ref: 'main' }))
   return out
 }

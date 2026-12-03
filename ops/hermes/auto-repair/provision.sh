@@ -23,12 +23,12 @@ for a in "$@"; do
 done
 [[ $ALIAS =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "REFUSED: odd ssh alias" >&2; exit 1; }
 # source -> name in the staging dir (the layout the root-owned install needs: lib/ next to the checker)
-SRCS="ops/hermes/auto-repair/ada-watch.mjs ops/hermes/auto-repair/watch-core.mjs ops/hermes/auto-repair/ada-watch.service ops/hermes/auto-repair/ada-watch.timer ops/hermes/auto-repair/setup.sh ops/hermes/ada-team scripts/check-feed-freshness.mjs scripts/lib/health-verdict.mjs scripts/lib/health-item-name.mjs scripts/lib/slot-timer.mjs"
+SRCS="ops/hermes/auto-repair/ada-watch.mjs ops/hermes/auto-repair/watch-core.mjs ops/hermes/auto-repair/ada-watch.service ops/hermes/auto-repair/ada-watch.timer ops/hermes/auto-repair/setup.sh ops/hermes/ada-team scripts/check-feed-freshness.mjs ops/hermes/slot-timer/slots.json scripts/lib/health-verdict.mjs scripts/lib/health-item-name.mjs scripts/lib/slot-timer.mjs"
 if (( DRY )); then
   A='<ssh-alias>'
   echo "DRY RUN: nothing below is executed (no network, no ssh)"
   cat <<EOT
-+ stage locally (temp dir, removed after): ada-watch.mjs watch-core.mjs ada-watch.service ada-watch.timer setup.sh ada-team check-feed-freshness.mjs lib/{health-verdict,health-item-name,slot-timer}.mjs
++ stage locally (temp dir, removed after): ada-watch.mjs watch-core.mjs ada-watch.service ada-watch.timer setup.sh ada-team check-feed-freshness.mjs slots.json lib/{health-verdict,health-item-name,slot-timer}.mjs
 + COPYFILE_DISABLE=1 tar --no-xattrs -c -C <local-stage> . | ssh -o LogLevel=ERROR $A 'umask 077; d=\$(mktemp -d /tmp/ada-watch.XXXXXX) && tar -x -C "\$d" && printf %s "\$d"' 2>/dev/null   # -> <staging-dir>
 + ssh -o LogLevel=ERROR -t $A 'sudo bash <staging-dir>/setup.sh --staging <staging-dir>'   # checks /etc/ada/github.env (key, root 600), the Telegram allowlist line, node/jq/flock/pgrep/claude; syntax + selftest; installs under /usr/local/lib/ada-watch (root 0644), ada-team (0755 root), unit + timer; enable --now; one first pass that only records
 note: no secret is set or read; no sudoers change; adateam and hermes get no way to start the unit or read its state
