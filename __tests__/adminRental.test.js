@@ -3,7 +3,7 @@ import {
 } from '../utils/adminRental'
 
 describe('rentalErrorText', () => {
-  test.each(['NOT_ADMIN', 'NOT_APPROVED', 'IS_DEMO', 'NO_CARS', 'UNKNOWN_FIELD', 'IS_DEMO_IMMUTABLE', 'NOT_A_RENTAL_FIRM', 'LISTING_START_WRITE_ONCE'])(
+  test.each(['NOT_ADMIN', 'NOT_APPROVED', 'IS_DEMO', 'NO_CARS', 'NO_CONTACT', 'UNKNOWN_FIELD', 'IS_DEMO_IMMUTABLE', 'NOT_A_RENTAL_FIRM', 'LISTING_START_WRITE_ONCE'])(
     '%s is plain English, not the code', code => {
       const text = rentalErrorText({ message: `${code}: something` })
       expect(text).not.toContain(code)

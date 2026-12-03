@@ -20,6 +20,7 @@ const ERROR_TEXT = {
   NOT_APPROVED: 'Set the approval to "approved" first: a firm only goes live once approved.',
   IS_DEMO: 'A demo firm can never go live.',
   NO_CARS: 'Add at least one active car that has a photo first. Photos come from the Mac upload script.',
+  NO_CONTACT: 'Add a phone or WhatsApp number before going live.',
   UNKNOWN_FIELD: 'The server does not know one of the fields this app sent. Update the app.',
   IS_DEMO_IMMUTABLE: 'A firm cannot be turned into a demo, or out of one.',
   NOT_A_RENTAL_FIRM: 'This is not a rental firm.',
