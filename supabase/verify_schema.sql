@@ -7713,7 +7713,7 @@ WITH report AS (
     AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.listing_start_date IS NOT NULL AND NEW.listing_start_date IS DISTINCT FROM OLD.listing_start_date%'
              AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
              AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%', false)
-  UNION ALL SELECT '20261255_rental_firms','the six admin_rental_* functions: DEFINER, owner postgres, search_path empty, EXECUTE authenticated only, the admin + not-a-guest gate first; set_live is the only function that can set is_active true (set_approval only ever sets it false) and carries NOT_APPROVED / IS_DEMO / NO_CARS; nothing stamps listing_start_date; rental_partner_dealer service_role only; the CHECK helpers and private helpers have no anon / PUBLIC EXECUTE',
+  UNION ALL SELECT '20261255_rental_firms','the six admin_rental_* functions: DEFINER, owner postgres, search_path empty, EXECUTE authenticated only, the admin + not-a-guest gate first; set_live is the only function that can set is_active true (set_approval only ever sets it false) and carries NOT_APPROVED / IS_DEMO / NO_CONTACT / NO_CARS; nothing stamps listing_start_date; rental_partner_dealer service_role only; the CHECK helpers and private helpers have no anon / PUBLIC EXECUTE',
     COALESCE((SELECT bool_and(to_regprocedure(f) IS NOT NULL
                 AND (SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure(f))
                 AND has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
@@ -7727,6 +7727,7 @@ WITH report AS (
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%SET is_active = p_live%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%NOT_APPROVED%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%IS_DEMO%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%NO_CONTACT%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%NO_CARS%', false)
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_set_approval(uuid,text)')) LIKE '%SET is_active = false%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_approval(uuid,text)')) NOT LIKE '%is_active = true%', false)

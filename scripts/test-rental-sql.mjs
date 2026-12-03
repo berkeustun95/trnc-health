@@ -399,6 +399,7 @@ ncheck('other firm fields: negative fee, min_age 15, currency EUR2, payment meth
 ncheck('set_live refuses NOT_APPROVED, then NO_CARS (approved, no car), NO_CARS (car without photo); succeeds with an active car with a photo', async d => {
   const a = await as(d, 'admin', `SELECT public.admin_rental_set_live('${firmId}', true)`)
   await as(d, 'admin', `SELECT public.admin_rental_set_approval('${firmId}', 'approved')`)
+  await as(d, 'admin', `SELECT public.admin_rental_upsert_firm('{"id":"${firmId}","phone":"+905331112233"}')`)
   const b = await as(d, 'admin', `SELECT public.admin_rental_set_live('${firmId}', true)`)
   const c1 = await as(d, 'admin', `SELECT public.admin_rental_upsert_car('{"dealer_id":"${firmId}","make":"Kia","model":"Picanto","year":2022,"gearbox":"manual","fuel":"petrol","seats":4,"price_per_day":22,"season_rates":[{"from":"06-01","to":"09-15","price_per_day":30}]}') AS id`)
   car1 = c1.rows[0]?.id
@@ -408,6 +409,22 @@ ncheck('set_live refuses NOT_APPROVED, then NO_CARS (approved, no car), NO_CARS 
   const live = (await as(d, 'postgres', `SELECT is_active FROM public.dealers WHERE id = '${firmId}'`)).rows[0].is_active
   const lsd = (await as(d, 'postgres', `SELECT listing_start_date FROM private.rental_firm_ops WHERE dealer_id = '${firmId}'`)).rows[0].listing_start_date
   return [/NOT_APPROVED/.test(a.msg) && /NO_CARS/.test(b.msg) && c1.ok && /NO_CARS/.test(c.msg) && e.ok && live === true && lsd === null, [a.msg, b.msg, c.msg, e.msg, live, lsd]]
+})
+ncheck('set_live refuses NO_CONTACT (neither phone nor whatsapp); allowed with phone only, and with whatsapp only', async d => {
+  const mk = async (name, extra) => {
+    const r = await as(d, 'admin', `SELECT public.admin_rental_upsert_firm('{"name":"${name}"${extra}}') AS id`)
+    const id = r.rows[0]?.id
+    await as(d, 'admin', `SELECT public.admin_rental_set_approval('${id}', 'approved')`)
+    const c = await as(d, 'admin', `SELECT public.admin_rental_upsert_car('{"dealer_id":"${id}","make":"K","model":"C"}') AS id`)
+    await as(d, 'postgres', `INSERT INTO public.vehicle_images (vehicle_id, storage_path) VALUES ('${c.rows[0]?.id}', 'seed/nc.jpg')`)
+    return id
+  }
+  const none = await mk('NoContact', '')
+  const ph = await mk('PhoneOnly', ',"phone":"+905331110000"')
+  const wa = await mk('WaOnly', ',"whatsapp":"+905331110001"')
+  const live = id => as(d, 'admin', `SELECT public.admin_rental_set_live('${id}', true)`)
+  const a = await live(none), c = await live(ph), e = await live(wa)
+  return [!a.ok && /NO_CONTACT/.test(a.msg) && c.ok && e.ok, [a.msg, c.msg, e.msg]]
 })
 ncheck('the RPC car is intent rent, source dealer, owner NULL, status active, external_id c1; vehicles_guard did not rewrite it; seats / season_rates stored', async d => {
   const row = (await as(d, 'postgres', `SELECT intent, source, owner_id, status, external_id, dealer_id = '${firmId}' mine, seats, season_rates, currency, published_at IS NOT NULL pub FROM public.vehicles WHERE id = '${car1}'`)).rows[0]
@@ -699,6 +716,24 @@ await caught('ce_cars_live_only without NOT is_previewer()', `DROP POLICY ce_car
     out = await set.fn(d).catch(e => [false, String(e.message || e)])
   }
   t('set_live without the approval check → the set_live check goes red', r.ok && out[0] === false, out)
+}
+
+{
+  const src = readFileSync(mig('20261255_rental_firms.sql'), 'utf8')
+  const anchor = "      RAISE EXCEPTION 'NO_CONTACT' USING ERRCODE = 'P0001';\n"
+  if (!src.includes(anchor)) throw new Error('mutant anchor not found: NO_CONTACT')
+  const p = join(dir, '20261255_rental_firms.sql')
+  writeFileSync(p, src.replace(anchor, '      NULL;\n'))
+  const files = [...MAIN, NEW[0], p]
+  const { d, r } = await ready(files)
+  await seedExec(d)
+  let out = [false, 'not run']
+  if (r.ok) {
+    const set = NEWCHECKS.find(c => c.name.startsWith('set_live refuses NO_CONTACT'))
+    for (const c of NEWCHECKS) { if (c === set) break; await c.fn(d).catch(() => {}) }
+    out = await set.fn(d).catch(e => [false, String(e.message || e)])
+  }
+  t('set_live without the NO_CONTACT refusal → the NO_CONTACT check goes red', r.ok && out[0] === false, out)
 }
 
 console.log(bad ? `\n${bad} FAILED: ${failures.join(' | ')}` : '\nall passed')

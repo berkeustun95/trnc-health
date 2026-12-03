@@ -31,7 +31,9 @@
 --     "private posting paused" policy (anon/authenticated only) never applies to them. Every car they write is
 --     intent 'rent', source 'dealer', owner_id NULL, status 'active'.
 --     admin_rental_upsert_firm never writes is_active; admin_rental_set_live is the only path that does, and it refuses a
---     firm that is not approved (NOT_APPROVED), is a demo (IS_DEMO) or has no active photographed car (NO_CARS).
+--     firm that is not approved (NOT_APPROVED), is a demo (IS_DEMO), has neither a phone nor a WhatsApp
+--     number (NO_CONTACT: a live firm page with no way to reach the firm is a dead end for renters) or has no active
+--     photographed car (NO_CARS), checked in that order.
 --     admin_rental_set_approval moving a firm OUT of 'approved' also switches it off (a firm that withdrew must not stay
 --     on screen).
 --   public.rental_partner_dealer(int): EXECUTE service_role only.
@@ -579,18 +581,23 @@ CREATE OR REPLACE FUNCTION public.admin_rental_set_live(p_dealer uuid, p_live bo
 AS $fn$
 DECLARE
   v_demo     boolean;
+  v_phone    text;
+  v_whatsapp text;
   v_approval text;
 BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
   END IF;
   IF p_live IS NULL THEN RAISE EXCEPTION 'BAD_INPUT' USING ERRCODE = '22023'; END IF;
-  SELECT d.is_demo INTO v_demo FROM public.dealers d WHERE d.id = p_dealer AND d.is_rental_company FOR UPDATE;
+  SELECT d.is_demo, d.phone, d.whatsapp INTO v_demo, v_phone, v_whatsapp FROM public.dealers d WHERE d.id = p_dealer AND d.is_rental_company FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'NOT_A_RENTAL_FIRM' USING ERRCODE = 'P0001'; END IF;
   IF p_live THEN
-    IF v_demo THEN RAISE EXCEPTION 'IS_DEMO' USING ERRCODE = 'P0001'; END IF;
     SELECT o.approval_state INTO v_approval FROM private.rental_firm_ops o WHERE o.dealer_id = p_dealer;
     IF v_approval IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'NOT_APPROVED' USING ERRCODE = 'P0001'; END IF;
+    IF v_demo THEN RAISE EXCEPTION 'IS_DEMO' USING ERRCODE = 'P0001'; END IF;
+    IF pg_catalog.btrim(COALESCE(v_phone, '')) = '' AND pg_catalog.btrim(COALESCE(v_whatsapp, '')) = '' THEN
+      RAISE EXCEPTION 'NO_CONTACT' USING ERRCODE = 'P0001';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM public.vehicles v
                     WHERE v.dealer_id = p_dealer AND v.source = 'dealer' AND v.intent = 'rent' AND v.status = 'active'
                       AND EXISTS (SELECT 1 FROM public.vehicle_images i WHERE i.vehicle_id = v.id)) THEN
@@ -616,7 +623,7 @@ COMMENT ON FUNCTION public.admin_rental_upsert_firm(jsonb) IS 'Admin only: inser
 COMMENT ON FUNCTION public.admin_rental_upsert_car(jsonb) IS 'Admin only: insert or update a rental car (intent rent, source dealer, owner NULL, status active); external_id cN from a per-firm counter, never reused. 20261255.';
 COMMENT ON FUNCTION public.admin_rental_remove_car(uuid) IS 'Admin only: sets a rental car to status removed (never deletes). 20261255.';
 COMMENT ON FUNCTION public.admin_rental_set_approval(uuid, text) IS 'Admin only: draft / shown / approved / withdrawn; leaving approved switches the firm off. 20261255.';
-COMMENT ON FUNCTION public.admin_rental_set_live(uuid, boolean) IS 'Admin only: the only path to dealers.is_active = true; refuses NOT_APPROVED / IS_DEMO / NO_CARS. Never stamps listing_start_date (Slice 2). 20261255.';
+COMMENT ON FUNCTION public.admin_rental_set_live(uuid, boolean) IS 'Admin only: the only path to dealers.is_active = true; refuses NOT_APPROVED / IS_DEMO / NO_CONTACT / NO_CARS (in that order). Never stamps listing_start_date (Slice 2). 20261255.';
 
 CREATE OR REPLACE FUNCTION public.rental_partner_dealer(p_partner_no integer)
   RETURNS uuid
@@ -853,7 +860,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261255_rental_firms.sql', '63d80a612cd31d73521f68fd3db8695cfc183df414d470fb27fa2162a271b5e0')
+VALUES ('20261255_rental_firms.sql', '035f9c9cb50df6755f4ecc6ee1915887ca81e1025a344ea6d4fa0a3f77d38fb7')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
