@@ -133,5 +133,29 @@ const stored = w => JSON.parse(w.store.get(OUTBOX_KEY) || '[]')
   await ob3.flush(); await settle()
   t('item_id: survives the queue across a restart', [...w3.server.values()][0]?.item_id === 7, JSON.stringify([...w3.server.values()]))
 }
+// 9. vehicle_id (20261255): the rental car of a cars tap. Sent when given (a non-empty string), NO key otherwise, kept
+//    across a restart.
+{
+  const w = world(); const ob = make(w)
+  ob.record('cars', 'f1', 'request_whatsapp', null, null, null, 'veh-1')
+  ob.record('cars', 'f2', 'page_view')
+  ob.record('towing', 't1', 'call', 'nicosia')
+  ob.record('cars', 'f3', 'call', null, null, null, 5)
+  ob.record('cars', 'f4', 'call', null, null, null, ''); await settle()
+  const by = id => [...w.server.values()].find(r => r.entity_id === id)
+  t('vehicle_id: sent when given', by('f1')?.vehicle_id === 'veh-1', JSON.stringify(by('f1')))
+  t('vehicle_id: no key when not given (firm page view)', !!by('f2') && !('vehicle_id' in by('f2')), JSON.stringify(by('f2')))
+  t('vehicle_id: no key on another module', !!by('t1') && !('vehicle_id' in by('t1')), JSON.stringify(by('t1')))
+  t('vehicle_id: a number or empty string is never sent', !!by('f3') && !!by('f4') && !('vehicle_id' in by('f3')) && !('vehicle_id' in by('f4')), JSON.stringify([by('f3'), by('f4')]))
+  const w2 = world({ online: false }); const ob2 = make(w2)
+  ob2.record('cars', 'f5', 'request_whatsapp', null, null, null, 'veh-7'); await settle()
+  const w3 = world({ stored: stored(w2) }); const ob3 = make(w3)
+  await ob3.flush(); await settle()
+  t('vehicle_id: survives the queue across a restart', [...w3.server.values()][0]?.vehicle_id === 'veh-7', JSON.stringify([...w3.server.values()]))
+  // An old queued row (no vehicle_id key) still sends unchanged.
+  const w4 = world({ stored: [{ id: 'old-1', module: 'cars', entity_id: 'f9', action: 'call', region: null, t: 1_000_000_000_000 }] })
+  const ob4 = make(w4); await ob4.flush(); await settle()
+  t('vehicle_id: an old queued row sends unchanged', !!w4.server.get('old-1') && !('vehicle_id' in w4.server.get('old-1')), JSON.stringify([...w4.server.values()]))
+}
 console.log(bad ? `\n  ${bad} failure(s).` : '\n  contact outbox: OK')
 process.exit(bad ? 1 : 0)

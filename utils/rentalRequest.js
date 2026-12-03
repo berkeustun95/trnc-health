@@ -1,0 +1,52 @@
+import { t } from '../constants/i18n'
+import { waUrl, telUrl } from '../constants/cars'
+
+// The rental request: a WhatsApp message written for the user, in the app language, plus the Turkish copy when the
+// firm's desk does not list that language. Pure (no React Native); the sheet only collects the choices.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const pad = n => String(n).padStart(2, '0')
+
+// Dates are 'YYYY-MM-DD' strings (local calendar days), the way NorthHouses keeps them.
+export const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export const dateOf = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12) }
+export const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d) }
+export const dayCount = (from, to) => Math.round((dateOf(to) - dateOf(from)) / 86400000)
+
+// "5 Dec 2026": day, month in letters, year. Never 05/12 (which a renter from the US reads as May 12).
+export function formatRequestDate(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number)
+  return `${d} ${MONTHS[m - 1]} ${y}`
+}
+
+export const carLabel = car => (car ? `${car.make} ${car.model}${car.year != null ? ` (${car.year})` : ''}` : null)
+
+const fill = (tpl, v) => tpl.replace('{car}', v.car).replace('{from}', v.from).replace('{to}', v.to).replace('{place}', v.place)
+
+// The text in the user's language; plus, after a blank line, the Turkish copy when the firm's desk languages do not
+// include the user's language (an empty list counts as unknown, so Turkish is added too). A Turkish reader gets it once.
+export function buildRequestMessage({ car, from, to, place, lang, deskLanguages }) {
+  // place: the typed / chosen text, or a function of the language (a firm's pickup point is written per language).
+  const placeIn = l => String(typeof place === 'function' ? place(l) : place).trim()
+  const v = {
+    car: carLabel(car) || t('carsRentalReqAnyCar', lang),
+    from: formatRequestDate(from), to: formatRequestDate(to), place: placeIn(lang),
+  }
+  const main = fill(t('carsRentalReqMsg', lang), v)
+  const desk = Array.isArray(deskLanguages) ? deskLanguages : []
+  if (lang === 'Turkish' || desk.includes(lang)) return main
+  const tr = fill(t('carsRentalReqMsg', 'Turkish'), { ...v, car: carLabel(car) || t('carsRentalReqAnyCar', 'Turkish'), place: placeIn('Turkish') })
+  return `${main}\n\n${tr}`
+}
+
+export const requestWaUrl = (whatsapp, message) => `${waUrl(whatsapp)}?text=${encodeURIComponent(message)}`
+export { telUrl }
+
+// The first thing wrong with the request, as an i18n key, or null. The minimum days of a firm is a hint, never a block:
+// firms make exceptions, and the desk answers.
+export function requestError({ from, to, place }) {
+  if (!from || !to) return 'carsRentalReqErrDates'
+  if (dayCount(from, to) < 1) return 'carsRentalReqErrOrder'
+  if (!String(place || '').trim()) return 'carsRentalReqErrPlace'
+  return null
+}

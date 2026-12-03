@@ -38,7 +38,7 @@ import { claimPendingMedals } from './utils/routeMedals'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
-import { pushCarsLayer, layerKey } from './constants/cars'
+import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
 import { font } from './constants/theme'
@@ -91,6 +91,7 @@ import CarDetailScreen from './screens/CarDetailScreen'
 import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
 import DealerScreen from './screens/DealerScreen'
+import RentalFirmScreen from './screens/RentalFirmScreen'
 import MarketplaceScreen from './screens/MarketplaceScreen'
 import EateryScreen from './screens/EateryScreen'
 import EsimScreen from './screens/EsimScreen'
@@ -3184,14 +3185,15 @@ export default function App() {
     // Each layer is an overlay over the still-mounted list (filters, pages, scroll kept).
     content = (
       <View style={{ flex: 1 }}>
-        <CarsScreen lang={lang} onBack={() => setShowCars(false)} onOpenCar={car => openCarsLayer({ kind: 'car', car })}
-          onPost={() => openCarPost()} onMine={openMyCars} />
+        <CarsScreen lang={lang} onBack={() => setShowCars(false)} onOpenFirm={dealer => openCarsLayer({ kind: 'dealer', dealer })} />
         {carsStack.map(layer => (
           <View key={layerKey(layer)} style={styles.moduleOverlay}>
             {layer.kind === 'car'
               ? <CarDetailScreen car={layer.car} lang={lang} onBack={closeCarsLayer} onOpenDealer={dealer => openCarsLayer({ kind: 'dealer', dealer })} onRequireAccount={requireAccount} />
               : layer.kind === 'dealer'
-                ? <DealerScreen dealer={layer.dealer} lang={lang} onBack={closeCarsLayer} onOpenCar={car => openCarsLayer({ kind: 'car', car })} />
+                ? (RENTAL_ONLY
+                  ? <RentalFirmScreen dealer={layer.dealer} lang={lang} onBack={closeCarsLayer} />
+                  : <DealerScreen dealer={layer.dealer} lang={lang} onBack={closeCarsLayer} onOpenCar={car => openCarsLayer({ kind: 'car', car })} />)
                 : layer.kind === 'mine'
                   ? <MyCarsScreen lang={lang} reloadKey={carsMineReload} onBack={closeCarsLayer} onPost={() => openCarPost()}
                       onEdit={car => openCarPost(car)} onOpenCar={car => openCarsLayer({ kind: 'car', car })} />

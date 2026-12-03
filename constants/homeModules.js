@@ -190,7 +190,7 @@ export const HOME_MODULES = [
     gridLabel: { key: 'menuEhliyet', lines: 2 } },   // per-language size: Russian / German break mid-word at 11pt (GRID_LABEL_FIT)
   // Araçlar (MODULE_FLAGS.cars). Dark: shown only where CARS is true (constants/homeGroups.js GATES: dev / ADA Preview).
   // speedometer-outline because car-outline (transport, towing) and car-sport-outline (garages) are taken.
-  { id: 'cars',               icon: 'speedometer-outline',      tint: 'standard', labelKey: 'menuCars' },
+  { id: 'cars',               icon: 'speedometer-outline',      tint: 'standard', labelKey: 'menuCarRental' },
   // Bandabuliya (MODULE_FLAGS.marketplace). Live 2026-11-12, dark again from 2026-11-22: while off, the tile shows only
   // through HomeScreen's `unlocked` Set on dev (and on ADA Preview only if MARKETPLACE_PREVIEW is true).
   // subKey: a second line under the name; the name is not self-explanatory (Berke, 2026-11-09).
