@@ -62,7 +62,7 @@ Same semantics and dedupe as `ops/mac/feed-freshness/run.mjs`, state in root's `
 3. Limits (root state, checked BEFORE the repair): 1 repair per check per 6 h; 3 per rolling 24 h in total; the same check red
    within 24 h of a "Fixed" report -> no retry; while that fix PR is still open -> no repeat repair. One repair per pass, and none
    while another claude / ada-team job runs as `adateam` (deferred to the next pass; Investigating is only sent when it starts).
-   Worst case spend: 3 repairs/day x `REPAIR_BUDGET_USD` (10, top of `ada-team`).
+   Worst case spend: 3 repairs/day x `REPAIR_BUDGET_USD` (3, top of `ada-team`; Berke 2026-12-03).
 
 ## Messages (sent by the watcher itself, deterministic)
 | Message | When |
