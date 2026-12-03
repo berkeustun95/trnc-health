@@ -488,7 +488,7 @@ t('parsePrNumber: only our repo URL, #n or n', core.parsePrNumber(`https://githu
   const svc = readFileSync(resolve(ROOT, 'ops/hermes/auto-repair/ada-watch.service'), 'utf8')
   t('unit: oneshot as root, token only as a credential, 3 h cap', /Type=oneshot/.test(svc) && /User=root/.test(svc) && /LoadCredential=github\.env:\/etc\/ada\/github\.env/.test(svc) && /TimeoutStartSec=3h/.test(svc) && /flock -n/.test(svc))
   const team = readFileSync(resolve(ROOT, 'ops/hermes/ada-team'), 'utf8')
-  t('ada-team repair: refused unless entered directly as adateam, never through sudo', /\$\{1:-\}" == repair \]\]/.test(team) && /SUDO_USER/.test(team) && /REPAIR_BUDGET_USD=10/.test(team) && /--max-budget-usd "\$REPAIR_BUDGET_USD"/.test(team) && /timeout 90m/.test(team))
+  t('ada-team repair: refused unless entered directly as adateam, never through sudo', /\$\{1:-\}" == repair \]\]/.test(team) && /SUDO_USER/.test(team) && /REPAIR_BUDGET_USD=3\n/.test(team) && /--max-budget-usd "\$REPAIR_BUDGET_USD"/.test(team) && /timeout 90m/.test(team))
 }
 
 // ── 15. root's children: absolute binaries, no user-writable PATH; root's reads of user-controlled files ──
