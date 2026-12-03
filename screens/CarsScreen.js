@@ -1,15 +1,15 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Feather } from '@expo/vector-icons'
 import {
-  ScreenHeader, FilterBar, Dropdown, CardSkeleton, EmptyState, ErrorState, ModuleScreen, OnPhotoLabel,
+  ScreenHeader, FilterBar, Dropdown, CardSkeleton, EmptyState, ErrorState, ModuleScreen, OnPhotoLabel, InlineAlert,
 } from '../components/ui'
 import RentalCarCard from '../components/cars/RentalCarCard'
 import { loadKktcFx, todayStr } from '../utils/kktcFx'
 import { loadRentalList } from '../utils/rentalData'
 import { filterRentalCars, sortRentalCars } from '../utils/rentalFirm'
-import { colors, type, radii, TAP, listBottomPad } from '../constants/theme'
+import { colors, type, radii, TAP, press, listBottomPad } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import {
@@ -37,9 +37,11 @@ function PricePillOff({ text, loading = false }) {
 
 export default function CarsScreen({ lang, onBack, onOpenFirm }) {
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
   const [cars, setCars] = useState(null)             // null = loading
   const [loadError, setLoadError] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const [region, setRegion] = useState(null)
   const [gearbox, setGearbox] = useState(null)
   const [fuel, setFuel] = useState(null)
@@ -59,14 +61,13 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
   }, [])
 
   const load = useCallback(async (pull = false) => {
-    if (pull) setRefreshing(true); else { setCars(null); setLoadError(false) }
+    if (pull) { setRefreshing(true); setRefreshFailed(false) } else { setCars(null); setLoadError(false) }
     try {
       setCars(await loadRentalList())
       setLoadError(false)
     } catch (e) {
       if (__DEV__) console.warn('CarsScreen:', e?.message || e)
-      if (!pull) setCars([])
-      setLoadError(true)
+      if (!pull) { setCars([]); setLoadError(true) } else setRefreshFailed(true)
     }
     setRefreshing(false)
   }, [])
@@ -89,6 +90,12 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
       <SafeAreaView style={s.safe} edges={['top']}>
         <ScreenHeader onBack={onBack} title={t('menuCarRental', lang)} lang={lang} />
         <FilterBar>
+          {activeCount > 0 && (
+            <TouchableOpacity style={s.clear} onPress={clearAll} activeOpacity={press.small} accessibilityRole="button">
+              <Feather name="x" size={14} color={colors.dangerInk} />
+              <Text style={s.clearText}>{t('carsClear', lang)}</Text>
+            </TouchableOpacity>
+          )}
           <Dropdown label={t('carsFilterDistrict', lang)} lang={lang}
             options={REGIONS.map(r => ({ value: r, label: t(REGION_LABEL_KEY[r], lang) }))} value={region} onChange={setRegion} />
           <Dropdown label={t('carsRentalFilterGearbox', lang)} lang={lang}
@@ -111,24 +118,18 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
             <Dropdown label={t('carsRentalSort', lang)} lang={lang}
               options={[{ value: 'price', label: t('carsRentalSortPrice', lang) }]} value={sort} onChange={setSort} />
           )}
-          {activeCount > 0 && (
-            <TouchableOpacity style={s.clear} onPress={clearAll} accessibilityRole="button">
-              <Feather name="x" size={14} color={colors.dangerInk} />
-              <Text style={s.clearText}>{t('carsClear', lang)}</Text>
-            </TouchableOpacity>
-          )}
         </FilterBar>
 
         <View style={s.pane}>
           {loading ? (
-            <View style={s.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={280} style={{ marginBottom: 12 }} />)}</View>
+            <View style={s.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={Math.round((width - 32) * 0.56) + 80} style={{ marginBottom: 12 }} />)}</View>
           ) : loadError && cars.length === 0 ? (
             <ErrorState lang={lang} onRetry={() => load()} style={{ marginTop: 40 }} />
           ) : (
             <FlatList
               data={shown}
               keyExtractor={c => c.id}
-              renderItem={({ item }) => <RentalCarCard car={item} lang={lang} onPress={() => onOpenFirm(item.firm)} />}
+              renderItem={({ item }) => <RentalCarCard car={item} lang={lang} hint={t('carsRentalOpensFirm', lang)} onPress={() => onOpenFirm(item.firm)} />}
               contentContainerStyle={[s.listContent, { paddingBottom: listBottomPad(insets) + TAP }]}
               showsVerticalScrollIndicator={false}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#FFFFFF" colors={[colors.primary]} />}
@@ -136,9 +137,10 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
               initialNumToRender={4}
               maxToRenderPerBatch={4}
               removeClippedSubviews
-              ListHeaderComponent={shown.length > 0
-                ? <OnPhotoLabel style={s.count}>{t('carsRentalCount', lang).replace('{count}', String(shown.length))}</OnPhotoLabel>
-                : null}
+              ListHeaderComponent={<>
+                {refreshFailed && <InlineAlert message={t('uiLoadFailed', lang)} style={s.refreshErr} />}
+                {shown.length > 0 && <OnPhotoLabel style={s.count}>{t('carsRentalCount', lang).replace('{count}', String(shown.length))}</OnPhotoLabel>}
+              </>}
               ListEmptyComponent={
                 <EmptyState icon="car-outline" category="city" style={{ marginTop: 28 }}
                   title={t(activeCount > 0 ? 'carsEmptyFiltered' : 'carsRentalEmptyNone', lang)}
@@ -164,4 +166,5 @@ const s = StyleSheet.create({
   pane:        { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingTop: 4 },
   count:       { marginBottom: 10 },
+  refreshErr:  { marginBottom: 10 },
 })

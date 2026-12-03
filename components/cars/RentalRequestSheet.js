@@ -5,7 +5,7 @@ import {
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button } from '../ui'
-import { colors, type, radii, TAP } from '../../constants/theme'
+import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANG_CODES } from '../../constants/i18n'
 import { addBackListener } from '../../utils/backHandler'
 import { logRentalEvent } from '../../utils/rentalEvents'
@@ -17,14 +17,14 @@ import {
 // The rental request: pick the car, the dates and the pickup place, and ADA opens WhatsApp to the firm with the
 // message already written (no booking, no payment). A firm without WhatsApp gets the Call button only. The minimum
 // age and licence sit at the top: students need them before anything else. The sheet is one Modal (BottomSheet);
-// the dates use the platform picker (a dialog on Android, the compact control on iOS), never a second Modal.
+// the dates are one button each on both platforms; a tap opens the picker (a dialog on Android, inline under the button on iOS), never a second Modal.
 
 const AIRPORT = '__airport__'
 const OTHER = '__other__'
 
 function Chip({ label, on, onPress }) {
   return (
-    <TouchableOpacity style={[s.chip, on && s.chipOn]} onPress={onPress} activeOpacity={0.85}
+    <TouchableOpacity style={[s.chip, on && s.chipOn]} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="radio" accessibilityState={{ selected: on }}>
       <Text style={[s.chipText, on && s.chipTextOn]} numberOfLines={2}>{label}</Text>
     </TouchableOpacity>
@@ -32,32 +32,28 @@ function Chip({ label, on, onPress }) {
 }
 
 function DateField({ label, iso, min, max, lang, onPick }) {
+  const [openIos, setOpenIos] = useState(false)
   const open = () => {
+    if (Platform.OS === 'ios') { setOpenIos(o => !o); return }
     DateTimePickerAndroid.open({
       value: dateOf(iso || min), mode: 'date', minimumDate: dateOf(min), ...(max ? { maximumDate: dateOf(max) } : {}),
       onChange: (e, date) => { if (e.type === 'set' && date) onPick(isoOf(date)) },
     })
   }
+  const text = iso ? formatRequestDate(iso) : t('carsRentalReqPick', lang)
   return (
     <View style={s.dateCol}>
       <Text style={s.fieldLabel}>{label}</Text>
-      {Platform.OS === 'ios'
-        ? (
-          <View style={s.iosDate}>
-            <DateTimePicker value={dateOf(iso || min)} mode="date" display="compact" locale={LANG_CODES[lang] || 'en'}
-              minimumDate={dateOf(min)} {...(max ? { maximumDate: dateOf(max) } : {})}
-              onChange={(_, date) => { if (date) onPick(isoOf(date)) }} />
-          </View>
-        )
-        : (
-          <TouchableOpacity style={s.dateBtn} onPress={open} activeOpacity={0.85} accessibilityRole="button"
-            accessibilityLabel={`${label}, ${iso ? formatRequestDate(iso) : t('carsRentalReqPick', lang)}`}>
-            <Ionicons name="calendar-outline" size={16} color={colors.primaryDark} />
-            <Text style={[s.dateText, !iso && { color: colors.textSecondary }]} numberOfLines={1}>
-              {iso ? formatRequestDate(iso) : t('carsRentalReqPick', lang)}
-            </Text>
-          </TouchableOpacity>
-        )}
+      <TouchableOpacity style={s.dateBtn} onPress={open} activeOpacity={press.small} accessibilityRole="button"
+        accessibilityLabel={`${label}, ${text}`}>
+        <Ionicons name="calendar-outline" size={16} color={colors.primaryDark} />
+        <Text style={[s.dateText, !iso && { color: colors.textSecondary }]} numberOfLines={1}>{text}</Text>
+      </TouchableOpacity>
+      {Platform.OS === 'ios' && openIos && (
+        <DateTimePicker value={dateOf(iso || min)} mode="date" display="inline" locale={LANG_CODES[lang] || 'en'}
+          minimumDate={dateOf(min)} {...(max ? { maximumDate: dateOf(max) } : {})}
+          onChange={(_, date) => { if (date) { onPick(isoOf(date)); setOpenIos(false) } }} />
+      )}
     </View>
   )
 }
@@ -73,9 +69,8 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
   const shown = visible === true
   useEffect(() => {
     if (!shown) return
-    // iOS's compact picker only reports a CHANGE, so it starts on a visible default (today, tomorrow); Android starts empty.
-    const t0 = isoOf(new Date())
-    setCarId(initialCarId || null); setFrom(Platform.OS === 'ios' ? t0 : null); setTo(Platform.OS === 'ios' ? addDays(t0, 1) : null); setChoice(null); setOther(''); setShowErr(false)
+    // Both dates start empty on both platforms: nobody sends dates they never chose.
+    setCarId(initialCarId || null); setFrom(null); setTo(null); setChoice(null); setOther(''); setShowErr(false)
   }, [shown, initialCarId])
 
   // iOS edge swipe goes through this stack, not the Modal (Android back closes the Modal itself).
@@ -143,6 +138,9 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
                 <DateField label={t('carsRentalReqTo', lang)} iso={to} min={from ? addDays(from, 1) : addDays(today, 1)} lang={lang}
                   onPick={setTo} />
               </View>
+              {showErr && (err === 'carsRentalReqErrDates' || err === 'carsRentalReqErrOrder') && (
+                <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>
+              )}
 
               <Text style={s.fieldLabel}>{t('carsRentalReqPlace', lang)}</Text>
               <View style={s.chips} accessibilityRole="radiogroup">
@@ -158,7 +156,7 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
                   accessibilityLabel={t('carsRentalReqPlace', lang)} />
               )}
 
-              {showErr && !!err && <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>}
+              {showErr && err === 'carsRentalReqErrPlace' && <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>}
               <Text style={s.note}>{t('carsRentalReqNote', lang)}</Text>
               <Button title={t('carsRentalRequestCta', lang)} icon="logo-whatsapp" onPress={send} fullWidth style={{ marginTop: 8 }} />
             </>
@@ -182,18 +180,17 @@ const s = StyleSheet.create({
   hint:         { ...type.small, color: colors.textSecondary, marginBottom: 6 },
   fieldLabel:   { ...type.meta, fontFamily: 'Inter_700Bold', color: colors.textSecondary, marginTop: 12, marginBottom: 6 },
   chips:        { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:         { minHeight: 40, maxWidth: '100%', paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', borderRadius: radii.pill,
-                  borderWidth: 1.5, borderColor: colors.border, backgroundColor: 'transparent' },
+  chip:         { minHeight: TAP, maxWidth: '100%', paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', borderRadius: radii.pill,
+                  borderWidth: 1.5, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
   chipOn:       { borderColor: colors.primary, backgroundColor: colors.primary },
   chipText:     { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   chipTextOn:   { color: colors.onPrimary },
   dates:        { flexDirection: 'row', gap: 12 },
   dateCol:      { flex: 1 },
   dateBtn:      { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.md,
-                  borderWidth: 1.5, borderColor: colors.border, backgroundColor: 'transparent' },
+                  borderWidth: 1.5, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
   dateText:     { flex: 1, ...type.body, color: colors.textPrimary },
-  iosDate:      { minHeight: TAP, alignItems: 'flex-start', justifyContent: 'center' },
-  input:        { marginTop: 8, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border,
+  input:        { marginTop: 8, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.fieldBorder,
                   backgroundColor: 'transparent', ...type.body, color: colors.textPrimary },
   error:        { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.dangerInk, marginTop: 10 },
   note:         { ...type.meta, color: colors.textSecondary, marginTop: 12 },

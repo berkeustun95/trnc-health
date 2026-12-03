@@ -78,3 +78,10 @@ describe('requestError / carLabel', () => {
     expect(carLabel(null)).toBeNull()
   })
 })
+
+describe('typed place text', () => {
+  test("$& and $' in the place are written literally", () => {
+    const m = buildRequestMessage({ ...base, place: "Hotel $& $' $`", lang: 'English', deskLanguages: ['English'] })
+    expect(m).toContain("Hotel $& $' $`")
+  })
+})

@@ -141,7 +141,7 @@ export function carContact(car) {
 // Anything else goes as null, so an odd value can never get a tap row refused.
 const REGION_SLUGS = ['nicosia', 'kyrenia', 'famagusta', 'morphou', 'iskele', 'lefke', 'karpaz']
 export const contactRegion = r => (REGION_SLUGS.includes(r) ? r : null)
-export const telUrl = phone => `tel:${phone}`
+export const telUrl = phone => `tel:${String(phone).replace(/[^+0-9]/g, '')}`
 export const waUrl = num => `https://wa.me/${String(num).replace(/\D/g, '')}`
 
 // ─── THE CARS STACK (App.js) ────────────────────────────────────────────────

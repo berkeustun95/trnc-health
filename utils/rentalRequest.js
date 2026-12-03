@@ -21,7 +21,8 @@ export function formatRequestDate(iso) {
 
 export const carLabel = car => (car ? `${car.make} ${car.model}${car.year != null ? ` (${car.year})` : ''}` : null)
 
-const fill = (tpl, v) => tpl.replace('{car}', v.car).replace('{from}', v.from).replace('{to}', v.to).replace('{place}', v.place)
+// Function replacers: typed text (the place) must never expand $& / $' / $` patterns.
+const fill = (tpl, v) => tpl.replace('{car}', () => v.car).replace('{from}', () => v.from).replace('{to}', () => v.to).replace('{place}', () => v.place)
 
 // The text in the user's language; plus, after a blank line, the Turkish copy when the firm's desk languages do not
 // include the user's language (an empty list counts as unknown, so Turkish is added too). A Turkish reader gets it once.

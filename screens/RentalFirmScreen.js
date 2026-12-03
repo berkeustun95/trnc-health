@@ -44,7 +44,7 @@ function FirmHeader({ firm, lang }) {
     <View style={s.card}>
       <View style={s.head}>
         {logo
-          ? <RemoteImage source={{ uri: logo }} style={s.logo} resizeMode="contain" placeholderColor={colors.soft} accessibilityIgnoresInvertColors />
+          ? <RemoteImage source={{ uri: logo }} style={s.logo} resizeMode="contain" placeholderColor={colors.card} accessibilityIgnoresInvertColors />
           : (
             <View style={[s.logo, s.initial]} accessible={false}>
               <Text style={s.initialText}>{(firm.name || '?').trim().charAt(0).toLocaleUpperCase('tr')}</Text>
@@ -167,7 +167,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
               : cars.length === 0
                 ? <Text style={s.none}>{t('carsDealerEmpty', lang)}</Text>
                 : cars.map(car => (
-                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} hint={t('carsRentalRequestThis', lang)}
+                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} solid hint={t('carsRentalRequestThis', lang)}
                     onPress={() => setSheet({ open: true, carId: car.id })} />
                 ))}
 
@@ -192,7 +192,7 @@ const s = StyleSheet.create({
   content:     { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
   card:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 16, paddingVertical: 8, ...elevation.card },
   head:        { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8 },
-  logo:        { width: LOGO, height: LOGO, borderRadius: radii.tile, backgroundColor: colors.soft },
+  logo:        { width: LOGO, height: LOGO, borderRadius: radii.tile, backgroundColor: colors.card },
   initial:     { alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
   initialText: { fontSize: 30, lineHeight: 36, fontFamily: 'Inter_700Bold', color: c.ink },
   name:        { ...type.sheetTitle, fontSize: 20, lineHeight: 26, color: colors.textPrimary },

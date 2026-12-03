@@ -16,7 +16,7 @@ export function rentalPriceLabel(car, lang) {
   return p ? `${p}${t('carsPerDay', lang)}` : null
 }
 
-export default function RentalCarCard({ car, lang, onPress, showFirm = true, hint }) {
+export default function RentalCarCard({ car, lang, onPress, showFirm = true, hint, solid = false }) {
   const { width } = useWindowDimensions()
   const photoH = Math.round((width - 32) * 0.56)
   const images = sortedImages(car.vehicle_images)
@@ -33,9 +33,10 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
   const adaOffer = !!firm && !!firmText(firm, 'ada_offer', lang)
   const student = !!firm && !!firmText(firm, 'student_note', lang)
   return (
-    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
+    <TouchableOpacity style={[s.card, solid && s.cardSolid]} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
       accessibilityHint={hint}
-      accessibilityLabel={[title, car.year != null ? String(car.year) : null, priceText, specs, firm?.name].filter(Boolean).join(', ')}>
+      accessibilityLabel={[title, car.year != null ? String(car.year) : null, priceText, specs, firm?.name,
+        adaOffer ? t('carsRentalAdaOffer', lang) : null, student ? t('carsRentalStudent', lang) : null].filter(Boolean).join(', ')}>
       <View style={{ height: photoH }}>
         {uri
           ? <RemoteImage source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
@@ -67,8 +68,9 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
         ))}
         {!!firm?.name && (
           <View style={s.firmRow}>
-            <Ionicons name="key-outline" size={13} color={category.explore.ink} />
+            <Ionicons name="key-outline" size={13} color={colors.primaryDark} />
             <Text style={s.firm} numberOfLines={1}>{firm.name}</Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.primaryDark} />
           </View>
         )}
       </View>
@@ -78,6 +80,7 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
 
 const s = StyleSheet.create({
   card:         { backgroundColor: CARD_BG, borderRadius: radii.card, marginBottom: 12, overflow: 'hidden', ...elevation.card },
+  cardSolid:    { backgroundColor: colors.card },
   noPhoto:      { backgroundColor: category.city.bg, alignItems: 'center', justifyContent: 'center' },
   badges:       { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   badge:        { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radii.pill, maxWidth: '100%' },
@@ -97,5 +100,5 @@ const s = StyleSheet.create({
   specs:        { ...type.small, color: colors.textSecondary },
   season:       { ...type.meta, color: colors.textSecondary },
   firmRow:      { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  firm:         { flex: 1, ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
+  firm:         { flex: 1, ...type.meta, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
 })
