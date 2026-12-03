@@ -1,0 +1,18 @@
+# ─── Hermes watcher heartbeat ────────────────────────────────────────────────
+# The auto-repair watcher on Hermes (ops/hermes/auto-repair) dispatches this workflow after a good hourly pass, at most once
+# per 6 h. It does nothing: it only leaves a successful run on main. daily-health reads that run (scripts/watcher-silent.mjs):
+# no successful heartbeat in 13 h = the watcher is silent = a warning issue. No secrets, no environment, no permissions.
+# Never dispatch it by hand to "fix" the warning; it would hide a dead watcher.
+
+name: hermes-watch-heartbeat
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  beat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Hermes watcher heartbeat"

@@ -98,9 +98,16 @@ da_out=$(node scripts/check-dispatcher-actor.mjs 2>&1) || {
 }
 
 # Hermes slot timers: slots.json = workflow crons = timer files = wrapper allowlist = timer_slot inputs (scripts/check-slot-timers.mjs). Offline, light.
-st_out=$(node scripts/check-slot-timers.mjs 2>&1 && node scripts/slot-missed.mjs --self 2>&1 && node scripts/test-mac-slot-check.mjs 2>&1) || {
+st_out=$(node scripts/check-slot-timers.mjs 2>&1 && node scripts/slot-missed.mjs --self 2>&1 && node scripts/watcher-silent.mjs --self 2>&1 && node scripts/test-mac-slot-check.mjs 2>&1) || {
   printf '%s\n' "$st_out" >&2
   echo "✗ push blocked: the Hermes slot timers disagree with slots.json or the workflows (node scripts/check-slot-timers.mjs)." >&2
+  exit 1
+}
+
+# Hermes auto-repair watcher (ops/hermes/auto-repair): offline logic test + the shell files parse. Light, no network.
+hw_out=$(node scripts/test-hermes-watch.mjs 2>&1 && for f in ops/hermes/auto-repair/*.sh ops/hermes/ada-team; do bash -n "$f" || exit 1; done) || {
+  printf '%s\n' "$hw_out" >&2
+  echo "✗ push blocked: the Hermes auto-repair watcher test failed or a shell file does not parse (npm run hermes-watch:test)." >&2
   exit 1
 }
 

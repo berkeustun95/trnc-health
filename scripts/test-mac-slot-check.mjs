@@ -22,12 +22,12 @@ const NOW = '2026-12-03T05:50:00Z'   // the 15:20 slot of the day before is 14 h
 
 let bad = 0
 const t = (name, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` ${extra}`}`) }
-function go(label, { active, runs, now = NOW, keepState = false }) {
+function go(label, { active, runs, now = NOW, keepState = false, first = 'result.json', second = null }) {
   writeFileSync(join(dir, 'slots.json'), slotsText.replace(/"active": (true|false)/, `"active": ${active}`))
   writeFileSync(join(dir, 'runs.json'), JSON.stringify(runs))
   if (!keepState) rmSync(join(dir, 'state.json'), { force: true })
   const out = execFileSync(process.execPath, [join(dir, 'run.mjs')], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir,
-    ADA_FF_DRY: '1', ADA_FF_STATE: join(dir, 'state.json'), ADA_FF_NOTE: join(dir, 'note.md'), ADA_FF_RESULT: join(dir, 'result.json'),
+    ADA_FF_DRY: '1', ADA_FF_STATE: join(dir, 'state.json'), ADA_FF_NOTE: join(dir, 'note.md'), ADA_FF_RESULT: join(dir, first), ADA_FF_RECHECK_WAIT_S: '0', ...(second ? { ADA_FF_RESULT2: join(dir, second) } : {}),
     ADA_FF_SLOT_RUNS: join(dir, 'runs.json'), ADA_FF_NOW: now } })
   return { label, out, telegrams: out.split('\n').filter(l => l.startsWith('[dry telegram]')) }
 }
@@ -57,6 +57,15 @@ t('a late cron run does not count as the timer', r.telegrams.length === 1, r.out
 const hand = { ...all, 'daily-health': [{ ...run(1, 'daily-health', '2026-12-03T05:07:05Z'), display_title: 'daily-health' }, ...yesterday['daily-health']] }
 r = go('hand', { active: true, runs: hand })
 t('a hand dispatch (plain title) does not count as the timer', r.telegrams.length === 1, r.out)
+// One-off rule: a failure is checked once more; only the second result drives the alert.
+const staleFeed = { ...result.feeds[0], name: 'Gişe Kıbrıs events', lastAt: '2026-11-30T04:00:00.000Z', ageH: 72, stale: true, status: 'success' }
+writeFileSync(join(dir, 'stale.json'), JSON.stringify({ max_age_h: 48, feeds: [staleFeed] }))
+r = go('stale then fresh', { active: false, runs: {}, first: 'stale.json', second: 'result.json' })
+t('first result stale + second fresh -> no message', r.telegrams.length === 0 && r.out.includes('stale=0'), r.out)
+r = go('stale twice', { active: false, runs: {}, first: 'stale.json', second: 'stale.json' })
+t('both stale -> the stale message', r.telegrams.length === 1 && r.telegrams[0].includes('feed stale') && r.telegrams[0].includes('Gişe Kıbrıs events'), r.out)
+r = go('fresh then stale', { active: false, runs: {}, first: 'result.json', second: 'stale.json' })
+t('a fresh first result is not rechecked (second file unused) -> no message', r.telegrams.length === 0, r.out)
 rmSync(dir, { recursive: true, force: true })
 console.log(bad ? `✗ ${bad} problem(s)` : '✓ mac slot check: all cases')
 process.exit(bad ? 1 : 0)
