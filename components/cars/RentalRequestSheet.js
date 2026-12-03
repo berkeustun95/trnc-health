@@ -39,7 +39,7 @@ function DateField({ label, iso, min, max, lang, onPick, onToggleIos }) {
       onChange: (e, date) => { if (e.type === 'set' && date) onPick(isoOf(date)) },
     })
   }
-  const text = iso ? formatRequestDate(iso, lang) : t('carsRentalReqPick', lang)
+  const text = iso ? formatRequestDate(iso, lang, { short: true }) : t('carsRentalReqPick', lang)
   return (
     <View style={s.dateCol}>
       <Text style={s.fieldLabel}>{label}</Text>

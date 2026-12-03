@@ -14,6 +14,11 @@ describe('dates', () => {
     expect(formatRequestDate('2027-01-31', 'German')).toBe('31. Januar 2027')
     expect(formatRequestDate('2026-12-05', 'Russian')).toMatch(/^5 декабря 2026/)
   })
+  test('short form for the date buttons; unparsable values give an empty string', () => {
+    expect(formatRequestDate('2026-12-18', 'Turkish', { short: true })).toBe('18 Ara 2026')
+    expect(formatRequestDate('2026-12-18', 'Spanish', { short: true }).length).toBeLessThan(16)
+    for (const bad of ['', null, undefined, 'garbage', '2026-12', '2026-13-45']) expect(formatRequestDate(bad, 'Turkish')).toBe('')
+  })
   test('addDays / dayCount cross month and year ends', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
     expect(dayCount('2026-12-05', '2026-12-09')).toBe(4)

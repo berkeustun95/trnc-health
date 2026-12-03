@@ -17,15 +17,21 @@ export const dayCount = (from, to) => Math.round((dateOf(to) - dateOf(from)) / 8
 // "5 Aralık 2026": day, month in letters in the reader's language, year. Never 05/12 (which a renter from the US
 // reads as May 12). monthNames is always Gregorian and falls back to English only when the engine's Intl is untrusted.
 // Intl first (it puts the month in the right case: Russian "декабря", Greek "Δεκεμβρίου"), as formatPetDate does.
-export function formatRequestDate(iso, lang = 'English') {
-  const [y, m, d] = String(iso).split('-').map(Number)
+// short: the month abbreviated ("18 Ara 2026"), for the half-width date buttons, where "18 de diciembre de 2026" would be
+// cut off. The message always gets the full month. An unparsable value gives '' rather than "undefined NaN".
+export function formatRequestDate(iso, lang = 'English', { short = false } = {}) {
+  const m3 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ''))
+  if (!m3) return ''
+  const [y, m, d] = m3.slice(1).map(Number)
+  if (m < 1 || m > 12 || d < 1 || d > 31) return ''
   if (intlTrusted) {
     try {
-      return new Intl.DateTimeFormat(dateLocale(lang), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+      return new Intl.DateTimeFormat(dateLocale(lang), { day: 'numeric', month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC' })
         .format(new Date(Date.UTC(y, m - 1, d, 12)))
     } catch { /* composed form below */ }
   }
-  return `${d} ${monthNames(lang)[m - 1]} ${y}`
+  const name = monthNames(lang)[m - 1]
+  return `${d} ${short ? name.slice(0, 3) : name} ${y}`
 }
 
 export const carLabel = car => (car ? `${car.make} ${car.model}${car.year != null ? ` (${car.year})` : ''}` : null)
