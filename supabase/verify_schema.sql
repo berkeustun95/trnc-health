@@ -7744,7 +7744,7 @@ WITH report AS (
     AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.rental_season_rates_valid(jsonb)'), 'EXECUTE')
              AND has_function_privilege('authenticated', to_regprocedure('public.rental_season_rates_valid(jsonb)'), 'EXECUTE')
              AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_season_rates_valid(jsonb)') AND a.grantee = 0), false)
-  UNION ALL SELECT '20261255_rental_firms','contact_events: action vocabulary is exactly the 16-action set (13 + page_view, request_whatsapp, qr_scan), vehicle_id uuid NULL insertable by anon + authenticated (created_at by neither), vehicle_id only on cars, no FK, exactly 5 policies, ce_cars_live_only RESTRICTIVE INSERT (preview excluded, no qr_scan, countable firm); rental_firm_countable DEFINER, anon + authenticated, not PUBLIC',
+  UNION ALL SELECT '20261255_rental_firms','contact_events action vocabulary is exactly the 16-action set (13 + page_view, request_whatsapp, qr_scan), with vehicle_id uuid NULL insertable by anon + authenticated (created_at by neither), vehicle_id only on cars, no FK, exactly 5 policies, ce_cars_live_only RESTRICTIVE INSERT (preview excluded, no qr_scan, countable firm); rental_firm_countable DEFINER, anon + authenticated, not PUBLIC',
     COALESCE((SELECT array_agg(DISTINCT m[1] ORDER BY m[1])
                 FROM pg_constraint c, LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') AS m
                WHERE c.conrelid = to_regclass('public.contact_events') AND c.conname = 'contact_events_action_check')
