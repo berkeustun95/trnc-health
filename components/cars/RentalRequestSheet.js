@@ -31,10 +31,9 @@ function Chip({ label, on, onPress }) {
   )
 }
 
-function DateField({ label, iso, min, max, lang, onPick }) {
-  const [openIos, setOpenIos] = useState(false)
+function DateField({ label, iso, min, max, lang, onPick, onToggleIos }) {
   const open = () => {
-    if (Platform.OS === 'ios') { setOpenIos(o => !o); return }
+    if (Platform.OS === 'ios') { onToggleIos(); return }
     DateTimePickerAndroid.open({
       value: dateOf(iso || min), mode: 'date', minimumDate: dateOf(min), ...(max ? { maximumDate: dateOf(max) } : {}),
       onChange: (e, date) => { if (e.type === 'set' && date) onPick(isoOf(date)) },
@@ -49,11 +48,6 @@ function DateField({ label, iso, min, max, lang, onPick }) {
         <Ionicons name="calendar-outline" size={16} color={colors.primaryDark} />
         <Text style={[s.dateText, !iso && { color: colors.textSecondary }]} numberOfLines={1}>{text}</Text>
       </TouchableOpacity>
-      {Platform.OS === 'ios' && openIos && (
-        <DateTimePicker value={dateOf(iso || min)} mode="date" display="inline" locale={LANG_CODES[lang] || 'en'}
-          minimumDate={dateOf(min)} {...(max ? { maximumDate: dateOf(max) } : {})}
-          onChange={(_, date) => { if (date) { onPick(isoOf(date)); setOpenIos(false) } }} />
-      )}
     </View>
   )
 }
@@ -65,12 +59,13 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
   const [choice, setChoice] = useState(null)       // AIRPORT | a pickup point index (number) | OTHER
   const [other, setOther] = useState('')
   const [showErr, setShowErr] = useState(false)
+  const [openIos, setOpenIos] = useState(null)     // 'from' | 'to' | null: the one inline iOS picker, full width under the buttons
 
   const shown = visible === true
   useEffect(() => {
     if (!shown) return
     // Both dates start empty on both platforms: nobody sends dates they never chose.
-    setCarId(initialCarId || null); setFrom(null); setTo(null); setChoice(null); setOther(''); setShowErr(false)
+    setCarId(initialCarId || null); setFrom(null); setTo(null); setChoice(null); setOther(''); setShowErr(false); setOpenIos(null)
   }, [shown, initialCarId])
 
   // iOS edge swipe goes through this stack, not the Modal (Android back closes the Modal itself).
@@ -91,6 +86,7 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
       ? l => { const own = pickupPointList(firmText(firm, 'pickup_points', l)); return own.length === points.length ? own[choice] : points[choice] }
       : ''
   const placeOf = typeof placeText === 'function' ? placeText(lang) : placeText
+  const toMin = from ? addDays(from, 1) : addDays(today, 1)
   const err = requestError({ from, to, place: placeOf })
 
   const send = () => {
@@ -134,10 +130,19 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
 
               <View style={s.dates}>
                 <DateField label={t('carsRentalReqFrom', lang)} iso={from} min={today} lang={lang}
-                  onPick={iso => { setFrom(iso); if (to && to <= iso) setTo(null) }} />
-                <DateField label={t('carsRentalReqTo', lang)} iso={to} min={from ? addDays(from, 1) : addDays(today, 1)} lang={lang}
-                  onPick={setTo} />
+                  onPick={iso => { setFrom(iso); if (to && to <= iso) setTo(null) }} onToggleIos={() => setOpenIos(o => o === 'from' ? null : 'from')} />
+                <DateField label={t('carsRentalReqTo', lang)} iso={to} min={toMin} lang={lang}
+                  onPick={setTo} onToggleIos={() => setOpenIos(o => o === 'to' ? null : 'to')} />
               </View>
+              {Platform.OS === 'ios' && openIos && (
+                <DateTimePicker value={dateOf((openIos === 'from' ? from : to) || (openIos === 'from' ? today : toMin))} mode="date"
+                  display="inline" locale={LANG_CODES[lang] || 'en'} minimumDate={dateOf(openIos === 'from' ? today : toMin)}
+                  onChange={(_, date) => {
+                    if (!date) return
+                    if (openIos === 'from') { setFrom(isoOf(date)); if (to && to <= isoOf(date)) setTo(null) } else setTo(isoOf(date))
+                    setOpenIos(null)
+                  }} />
+              )}
               {showErr && (err === 'carsRentalReqErrDates' || err === 'carsRentalReqErrOrder') && (
                 <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>
               )}

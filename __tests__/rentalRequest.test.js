@@ -84,4 +84,8 @@ describe('typed place text', () => {
     const m = buildRequestMessage({ ...base, place: "Hotel $& $' $`", lang: 'English', deskLanguages: ['English'] })
     expect(m).toContain("Hotel $& $' $`")
   })
+  test('a car name holding a placeholder is not filled again', () => {
+    const m = buildRequestMessage({ ...base, car: { make: 'X{from}', model: '{place}', year: null }, lang: 'English', deskLanguages: ['English'] })
+    expect(m).toContain('X{from} {place}')
+  })
 })
