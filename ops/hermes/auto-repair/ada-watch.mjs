@@ -410,9 +410,11 @@ function makeRealDeps(token) {
 function readUsage(jobId) {
   try { return parseUsage(readRegularFile(`${JOBS_DIR}/${jobId}.json`, 1024 * 1024)) } catch { return null }
 }
-function pruneLogs() {
-  try { for (const f of readdirSync(LOG_DIR)) { if (f === NOTE_NAME) continue; const p = join(LOG_DIR, f); if (Date.now() - statSync(p).mtimeMs > 7 * 24 * 3_600_000) unlinkSync(p) } } catch {}
+// repair-usage-* files are tiny and are the per-repair token record: never pruned.
+export function pruneLogsIn(dir, now = Date.now()) {
+  try { for (const f of readdirSync(dir)) { if (f === NOTE_NAME || f.startsWith('repair-usage-')) continue; const p = join(dir, f); if (now - statSync(p).mtimeMs > 7 * 24 * 3_600_000) unlinkSync(p) } } catch {}
 }
+function pruneLogs() { pruneLogsIn(LOG_DIR) }
 function loadState() {
   try { const st = JSON.parse(readFileSync(STATE_FILE, 'utf8')); return st?.v === 1 ? { ...newState(), ...st } : newState() } catch { return newState() }
 }
