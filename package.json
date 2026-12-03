@@ -155,6 +155,7 @@
     "check:prod-writes": "node scripts/check-prod-write-guard.mjs",
     "check:heartbeats": "node scripts/check-data-job-heartbeats.mjs",
     "check:slot-timers": "node scripts/check-slot-timers.mjs",
+    "hermes-watch:test": "node scripts/test-hermes-watch.mjs",
     "slot-missed:test": "node scripts/slot-missed.mjs --self && node scripts/test-mac-slot-check.mjs",
     "check:dispatcher-actor": "node scripts/check-dispatcher-actor.mjs",
     "dispatcher-actor:clock": "node scripts/check-dispatcher-actor.mjs --clock-online",
