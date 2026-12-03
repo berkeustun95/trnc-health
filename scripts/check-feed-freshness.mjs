@@ -169,7 +169,8 @@ async function lastRun(feed) {
 async function getJson(path) {
   if (process.env.GITHUB_TOKEN) {
     const res = await fetch(`https://api.github.com/${path}`, { headers: {
-      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } })
+      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      signal: AbortSignal.timeout(20000) })   // one hung feed becomes "unreadable", not a frozen run
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
   }

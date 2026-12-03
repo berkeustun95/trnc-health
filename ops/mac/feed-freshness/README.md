@@ -41,3 +41,9 @@ Every run also checks the Hermes slot timers (`ops/hermes/slot-timer/`): a slot 
 timer-slot run in its first 15 min sends ONE Telegram message per occurrence (deduped in `state.json` under `slot_notified`).
 It does nothing while the installed `slots.json` has `"active": false`, and a check that cannot run says nothing. Offline test:
 `node scripts/test-mac-slot-check.mjs`.
+
+## One-off failures (2026-12-03)
+A failed first check (could not run, or a stale feed) is checked once more after ~60 s, and only the second result drives
+alerts and state: a one-off sends nothing. The checker runs under `caffeinate -i`, so idle sleep cannot freeze a run (the
+2026-12-02 19:42 "spawnSync ETIMEDOUT" was a launchd reload starting a run as the Mac went to sleep, not a slow feed), and
+each feed request has a 20 s timeout. Test hooks `ADA_FF_RESULT2` and `ADA_FF_RECHECK_WAIT_S` are never set by launchd.
