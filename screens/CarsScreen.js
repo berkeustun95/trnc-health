@@ -28,12 +28,16 @@ const daysOld = iso => (Date.parse(todayStr()) - Date.parse(iso)) / 86400000
 // The price pill while it cannot work: says why instead of offering a filter that would be wrong.
 function PricePillOff({ text, loading = false }) {
   return (
-    <View style={s.pillOff} accessibilityRole="button" accessibilityState={{ disabled: true, busy: loading }} accessibilityLabel={text}>
+    <View style={s.pillOff} hitSlop={PILL_SLOP} accessibilityRole="button" accessibilityState={{ disabled: true, busy: loading }} accessibilityLabel={text}>
       {loading ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <Feather name="slash" size={13} color={colors.textSecondary} />}
       <Text style={s.pillOffText} numberOfLines={1}>{text}</Text>
     </View>
   )
 }
+
+// This screen's filter pills (Showroom look): a soft shadow on the photo and a 44 dp touch height (38 drawn + hitSlop).
+const PILL = { minHeight: 38, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 2 }
+const PILL_SLOP = { top: 3, bottom: 3, left: 0, right: 0 }
 
 export default function CarsScreen({ lang, onBack, onOpenFirm }) {
   const insets = useSafeAreaInsets()
@@ -91,22 +95,22 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
         <ScreenHeader onBack={onBack} title={t('menuCarRental', lang)} lang={lang} />
         <FilterBar>
           {activeCount > 0 && (
-            <TouchableOpacity style={s.clear} onPress={clearAll} activeOpacity={press.small} accessibilityRole="button">
+            <TouchableOpacity style={s.clear} hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }} onPress={clearAll} activeOpacity={press.small} accessibilityRole="button">
               <Feather name="x" size={14} color={colors.dangerInk} />
               <Text style={s.clearText}>{t('carsClear', lang)}</Text>
             </TouchableOpacity>
           )}
-          <Dropdown label={t('carsFilterDistrict', lang)} lang={lang}
+          <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsFilterDistrict', lang)} lang={lang}
             options={REGIONS.map(r => ({ value: r, label: t(REGION_LABEL_KEY[r], lang) }))} value={region} onChange={setRegion} />
-          <Dropdown label={t('carsRentalFilterGearbox', lang)} lang={lang}
+          <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsRentalFilterGearbox', lang)} lang={lang}
             options={Object.entries(GEARBOX_LABEL_KEY).map(([v, k]) => ({ value: v, label: t(k, lang) }))} value={gearbox} onChange={setGearbox} />
-          <Dropdown label={t('carsRentalFilterFuel', lang)} lang={lang}
+          <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsRentalFilterFuel', lang)} lang={lang}
             options={Object.entries(FUEL_LABEL_KEY).map(([v, k]) => ({ value: v, label: t(k, lang) }))} value={fuel} onChange={setFuel} />
-          <Dropdown label={t('carsRentalFilterSeats', lang)} lang={lang}
+          <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsRentalFilterSeats', lang)} lang={lang}
             options={RENTAL_SEAT_OPTIONS.map(n => ({ value: n, label: t('carsRentalSeatsMin', lang).replace('{n}', String(n)) }))}
             value={minSeats} onChange={setMinSeats} />
           {fx.state === 'ok'
-            ? <Dropdown label={t('carsRentalFilterPrice', lang)} title={t('carsPriceTitle', lang)} lang={lang}
+            ? <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsRentalFilterPrice', lang)} title={t('carsPriceTitle', lang)} lang={lang}
                 options={RENTAL_MAX_PRICES.map(p => ({
                   value: p, label: `${t('carsRentalPriceUpTo', lang).replace('{p}', `${CURRENCY_SYMBOL.GBP}${groupDigits(p)}`)}${t('carsPerDay', lang)}`,
                 }))}
@@ -115,14 +119,14 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
               ? <PricePillOff text={t('carsRentalFilterPrice', lang)} loading />
               : <PricePillOff text={t('carsPriceNoRates', lang)} />}
           {fx.state === 'ok' && (
-            <Dropdown label={t('carsRentalSort', lang)} lang={lang}
+            <Dropdown style={PILL} hitSlop={PILL_SLOP} label={t('carsRentalSort', lang)} lang={lang}
               options={[{ value: 'price', label: t('carsRentalSortPrice', lang) }]} value={sort} onChange={setSort} />
           )}
         </FilterBar>
 
         <View style={s.pane}>
           {loading ? (
-            <View style={s.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={Math.round((width - 32) * 0.56) + 80} style={{ marginBottom: 12 }} />)}</View>
+            <View style={s.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={Math.round((width - 32) * 208 / 358) + 110} style={{ marginBottom: 12 }} />)}</View>
           ) : loadError && cars.length === 0 ? (
             <ErrorState lang={lang} onRetry={() => load()} style={{ marginTop: 40 }} />
           ) : (
@@ -157,8 +161,8 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
 
 const s = StyleSheet.create({
   safe:        { flex: 1, backgroundColor: 'transparent' },
-  pillOff:     { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
-                 borderWidth: 1.5, borderColor: colors.border, borderStyle: 'dashed', backgroundColor: colors.soft, maxWidth: 220 },
+  pillOff:     { ...PILL, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
+                 borderWidth: 1.5, borderColor: colors.border, borderStyle: 'dashed', backgroundColor: colors.soft, maxWidth: 220, shadowOpacity: 0, elevation: 0 },
   pillOffText: { flexShrink: 1, fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   clear:       { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, minHeight: 36,
                  borderRadius: radii.pill, backgroundColor: colors.dangerLight },
