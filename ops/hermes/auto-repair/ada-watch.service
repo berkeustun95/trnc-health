@@ -1,0 +1,25 @@
+[Unit]
+Description=ADA auto-repair watcher: detect a red check, re-check, repair through ada-team, report on Telegram
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+# The GitHub token reaches the process only as this systemd credential ($CREDENTIALS_DIRECTORY/github.env): never argv, never the journal.
+LoadCredential=github.env:/etc/ada/github.env
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# systemd never starts a oneshot again while it is active; flock also covers a hand run. 75 = another run holds the lock (fine).
+ExecStart=/usr/bin/flock -n -E 75 /run/ada-watch.lock /usr/bin/node /usr/local/lib/ada-watch/ada-watch.mjs tick
+SuccessExitStatus=75
+# One repair is up to 90 min (ada-team repair); a pass handles at most one repair.
+TimeoutStartSec=3h
+Nice=10
+PrivateTmp=yes
+# Deliberately light: this unit starts the agent team (runuser to adateam, and from there sudo to the root wrappers) and
+# `hermes send` (runuser to hermes), so NoNewPrivileges, a capability bounding set, ProtectHome and ProtectSystem=strict would break them.
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes

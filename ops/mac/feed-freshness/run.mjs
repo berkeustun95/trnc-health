@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 
 const HOME = homedir()
 const HERE = dirname(fileURLToPath(import.meta.url))
-// Test hooks (never set by launchd): ADA_FF_DRY=1 prints instead of sending; ADA_FF_RESULT / _STATE / _NOTE redirect files.
+// Test hooks (never set by launchd): ADA_FF_DRY=1 prints instead of sending; ADA_FF_RESULT / _RESULT2 / _STATE / _NOTE redirect files;
+// ADA_FF_RECHECK_WAIT_S sets the wait before the recheck of a failure (default 60).
 const DRY = process.env.ADA_FF_DRY === '1'
 const STATE = process.env.ADA_FF_STATE || join(HOME, '.local/state/ada-feed-freshness/state.json')
 const NOTE = process.env.ADA_FF_NOTE || join(HOME, 'ObsidianVault/10-ada/alerts/feed-freshness.md')
@@ -46,24 +47,40 @@ async function mintToken() {
 
 const now = process.env.ADA_FF_NOW ? new Date(process.env.ADA_FF_NOW) : new Date()
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : { stale: {}, history: [] }
-const out = process.env.ADA_FF_RESULT || join(tmpdir(), `ada-feed-freshness-${process.pid}.json`)
-let result = null, checkError = null, ghToken = null
-if (!process.env.ADA_FF_RESULT) {
-  try {
-    const token = await mintToken()
-    ghToken = token
+// One check. Test hooks: ADA_FF_RESULT (first run) / ADA_FF_RESULT2 (the recheck) read a result file instead of running it.
+// The checker runs under `caffeinate -i`: a launchd reload's RunAtLoad that starts as the Mac enters clamshell sleep froze
+// the child, and its 150 s timeout then fired at a later dark wake (19:42 "spawnSync ETIMEDOUT", 2026-12-02): not a slow feed.
+let ghToken = null
+async function runCheck(hookFile) {
+  let result = null, checkError = null
+  const out = hookFile || join(tmpdir(), `ada-feed-freshness-${process.pid}.json`)
+  if (!hookFile) {
     try {
-      execFileSync(process.execPath, [join(HERE, 'check-feed-freshness.mjs'), '--json', out], {
-        stdio: ['ignore', 'pipe', 'pipe'], timeout: 150000, env: { ...process.env, GITHUB_TOKEN: token } })
-    } catch (e) { if (!existsSync(out)) throw new Error(`check did not finish: ${describe(e)}`) }
-  } catch (e) { checkError = e.message }
+      const token = ghToken ?? await mintToken()
+      ghToken = token
+      const checker = [join(HERE, 'check-feed-freshness.mjs'), '--json', out]
+      const [bin, args] = existsSync('/usr/bin/caffeinate') ? ['/usr/bin/caffeinate', ['-i', process.execPath, ...checker]] : [process.execPath, checker]
+      try {
+        execFileSync(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 150000, env: { ...process.env, GITHUB_TOKEN: token } })
+      } catch (e) { if (!existsSync(out)) throw new Error(`check did not finish: ${describe(e)}`) }
+    } catch (e) { checkError = e.message }
+  }
+  if (!checkError) {
+    result = JSON.parse(readFileSync(out, 'utf8'))
+    const bad = result.feeds.filter(f => f.unreadable)
+    if (bad.length) checkError = [...new Set(bad.map(f => f.error))].join(' / ') + (bad.length < result.feeds.length ? ` (${bad.map(f => f.name).join(', ')})` : '')
+  }
+  if (!hookFile) try { unlinkSync(out) } catch {}
+  return { result, checkError }
 }
-if (!checkError) {
-  result = JSON.parse(readFileSync(out, 'utf8'))
-  const bad = result.feeds.filter(f => f.unreadable)
-  if (bad.length) checkError = [...new Set(bad.map(f => f.error))].join(' / ') + (bad.length < result.feeds.length ? ` (${bad.map(f => f.name).join(', ')})` : '')
+// A failure (check error or a stale feed) is checked ONCE more after ~60 s; only the second result drives alerts and state,
+// so a one-off (a blip, a wake-up hiccup) sends nothing.
+const failed = r => !!r.checkError || (r.result?.feeds ?? []).some(f => f.stale)
+let { result, checkError } = await runCheck(process.env.ADA_FF_RESULT)
+if (failed({ result, checkError })) {
+  await sleep(process.env.ADA_FF_RECHECK_WAIT_S !== undefined ? Number(process.env.ADA_FF_RECHECK_WAIT_S) : 60)
+  ;({ result, checkError } = await runCheck(process.env.ADA_FF_RESULT2 || process.env.ADA_FF_RESULT))
 }
-if (!process.env.ADA_FF_RESULT) try { unlinkSync(out) } catch {}
 
 const fmt = f => f.lastAt ? `${f.name}: last ${f.status === 'completed' ? 'run' : 'successful sync'} ${Math.round(f.ageH)} h ago` : `${f.name}: ${f.why}`
 const messages = []

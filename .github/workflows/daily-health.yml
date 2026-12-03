@@ -246,6 +246,41 @@ jobs:
             ok)
               [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'No slot was missed in the last 24 hours.' ;;
           esac
+      # Hermes watcher heartbeat (2026-12-03): the watcher (ops/hermes/auto-repair) dispatches hermes-watch-heartbeat.yml after a
+      # good hourly pass, at most every 6 h. No successful heartbeat run on main in the last 13 h = the watcher is silent (a dead
+      # Hermes, or "watcher dead, timers alive"). A warning with its own issue; the job stays green. Does nothing while
+      # ops/hermes/auto-repair/watch.json has active:false (flipped after the install and two clean runs). Berke is mentioned
+      # when it opens; it closes when a heartbeat is back. This step only runs when daily-health itself runs: with Hermes dead
+      # that is the GitHub cron, which can be hours late.
+      - name: Hermes watcher heartbeat (warning, not red)
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          f="$RUNNER_TEMP/watcher-silent.txt"
+          node scripts/watcher-silent.mjs --out "$f" || { echo "watcher-silent did not finish; nothing to report."; exit 0; }
+          state=$(head -n1 "$f")
+          detail=$(sed -n '/^- /p' "$f")
+          title='Hermes watcher silent'
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t and .author.login == "app/github-actions")][0].number // empty')
+          case "$state" in
+            silent)
+              body=$(printf '%s\n\n%s\n\n%s\n\nLatest run: %s/%s/actions/runs/%s' \
+                'The Hermes auto-repair watcher has sent no heartbeat in the last 13 hours (it sends one about every 6 hours). Nothing is checking the feeds, red runs or timer slots on Hermes until it is back; the GitHub cron and the daily-health feed check still run.' \
+                "$detail" \
+                'Rollback: set "active": false in ops/hermes/auto-repair/watch.json (this check stops).' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+              if [ -z "$num" ]; then
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"$'\n\n@berkeustun95'
+              else
+                gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body "$body"
+              fi ;;
+            ok)
+              [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'A heartbeat from the Hermes watcher arrived in the last 13 hours.' ;;
+          esac
       - name: duyurular:staleness
         if: success() || failure()
         run: |
