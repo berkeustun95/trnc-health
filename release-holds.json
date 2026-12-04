@@ -425,6 +425,14 @@
       "since": "2026-12-03",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 686,
+      "commit": "ebe9598e2db2273fa4d01ef727fdc5d5b6942dc3",
+      "what": "Araç Kiralama Showroom look (branch feat/rental-showroom, PR #686). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
     }
   ]
 }

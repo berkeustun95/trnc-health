@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { View, Text, ScrollView, Linking, StyleSheet } from 'react-native'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { View, Text, ScrollView, Image, Linking, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { ScreenHeader, Button, InfoRow, RemoteImage, PageCanvas, CardSkeleton, ErrorState } from '../components/ui'
 import RentalCarCard from '../components/cars/RentalCarCard'
+import { CarPhoto, NoPhoto, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from '../components/cars/showroom'
+import { OnPhotoContext } from '../components/ui/onPhoto'
 import RentalRequestSheet from '../components/cars/RentalRequestSheet'
 import DeskLanguages from '../components/cars/DeskLanguages'
 import { photoUrl, placeLabel } from '../components/cars/VehicleCard'
@@ -13,7 +15,7 @@ import { telUrl } from '../utils/rentalRequest'
 import { firmText, firmFacts, deskLanguageList, moneyLabel, hasValue } from '../utils/rentalFirm'
 import { colors, category as CAT, type, radii, elevation, listBottomPad } from '../constants/theme'
 import { t } from '../constants/i18n'
-import { PAYMENT_LABEL_KEY } from '../constants/cars'
+import { PAYMENT_LABEL_KEY, sortedImages } from '../constants/cars'
 
 // A rental firm's page: who they are, the facts a renter needs first (age, licence, airport delivery, deposit), the ADA
 // offer, then everything else the firm filled in, then its cars. An empty field is hidden (never a "—" row): partners
@@ -21,6 +23,11 @@ import { PAYMENT_LABEL_KEY } from '../constants/cars'
 // Opens over the list from App.js (carsStack); a car tap opens the request sheet with that car chosen.
 
 const LOGO = 72
+// Neutral stand-in for the firm's own colour (the logo ring): one constant, so a per-firm colour can replace it later.
+const FIRM_RING = '#DCE3E6'
+const DARK_FADE = require('../assets/oli-scenes/dark-fade.png')   // black 0.6 -> 0, flipped here so it darkens the photo's lower part
+const HERO_TINT = 0.45   // flat scrim over the whole hero photo; with the fade, white text stays >= 4.5:1 even over a white photo
+const HERO_BAR = 56      // the floating back-button row under the status bar
 const c = CAT.city
 
 // One card of InfoRows; rows with no value are dropped before rendering, and a card with none renders nothing.
@@ -36,32 +43,49 @@ function Rows({ rows }) {
   )
 }
 
-function FirmHeader({ firm, lang }) {
+// Photo hero: the firm's first car photo under a scrim, the logo in a ring, name and place on the photo. The description
+// sits in a white card that overlaps the hero's lower edge.
+function FirmHeader({ firm, lang, photoPath, carsLoaded, top, onHeroLayout }) {
   const logo = photoUrl(firm.logo_path)
   const place = placeLabel(firm.region, firm.area, lang)
   const description = firmText(firm, 'description', lang)
   return (
-    <View style={s.card}>
-      <View style={s.head}>
-        {logo
-          ? <RemoteImage source={{ uri: logo }} style={s.logo} resizeMode="contain" placeholderColor={colors.card} accessibilityIgnoresInvertColors />
-          : (
-            <View style={[s.logo, s.initial]} accessible={false}>
-              <Text style={s.initialText}>{(firm.name || '?').trim().charAt(0).toLocaleUpperCase('tr')}</Text>
-            </View>
-          )}
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={s.name} accessibilityRole="header">{firm.name}</Text>
-          {!!place && (
-            <View style={s.placeRow}>
-              <Ionicons name="location-outline" size={13} color={colors.textSecondary} />
-              <Text style={s.place} numberOfLines={1}>{place}</Text>
-            </View>
-          )}
+    <>
+      <View onLayout={onHeroLayout} style={[s.hero, { paddingTop: top + HERO_BAR + 28, paddingBottom: description ? 44 : 16, marginBottom: description ? -28 : 12 }]}>
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          {photoPath
+            ? <CarPhoto path={photoPath} size={FIRM_PAGE_TRANSFORMS ? FIRM_SIZE : null} style={StyleSheet.absoluteFill} />
+            : carsLoaded ? <NoPhoto size={96} /> : null}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${HERO_TINT})` }]} />
+          <Image source={DARK_FADE} resizeMode="stretch" style={s.heroFade} accessibilityIgnoresInvertColors />
+        </View>
+        <View style={s.head}>
+          <View style={s.ring}>
+            {logo
+              ? <RemoteImage source={{ uri: logo }} style={s.logo} resizeMode="contain" placeholderColor={colors.card} accessibilityIgnoresInvertColors />
+              : (
+                <View style={[s.logo, s.initial]} accessible={false}>
+                  <Text style={s.initialText}>{(firm.name || '?').trim().charAt(0).toLocaleUpperCase('tr')}</Text>
+                </View>
+              )}
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={s.name} numberOfLines={3} accessibilityRole="header">{firm.name}</Text>
+            {!!place && (
+              <View style={s.placeRow}>
+                <Ionicons name="location-outline" size={14} color="#fff" />
+                <Text style={s.place} numberOfLines={1}>{place}</Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
-      {!!description && <Text style={s.description}>{description}</Text>}
-    </View>
+      {!!description && (
+        <View style={[s.card, s.descCard]}>
+          <Text style={s.description}>{description}</Text>
+        </View>
+      )}
+    </>
   )
 }
 
@@ -71,6 +95,14 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
   const [carsError, setCarsError] = useState(false)
   const [sheet, setSheet] = useState({ open: false, carId: null })
   const firmId = firm?.id
+  // The floating header is photo-styled only while the hero is under it; past the hero it turns into a plain bar.
+  const heroH = useRef(0)
+  const [pastHero, setPastHero] = useState(false)
+  const onHeroLayout = useCallback(e => { heroH.current = e.nativeEvent.layout.height }, [])
+  const onScroll = useCallback(e => {
+    const past = heroH.current > 0 && e.nativeEvent.contentOffset.y > heroH.current - insets.top - HERO_BAR
+    setPastHero(p => (p === past ? p : past))
+  }, [insets.top])
 
   const loadCars = useCallback(() => {
     if (!firm) return
@@ -102,6 +134,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
   if (!facts.some(f => f.kind === 'deposit') && tx('deposit_note')) {
     factRows.push({ icon: 'wallet-outline', label: t('carsRentalDeposit', lang), value: tx('deposit_note') })
   }
+  const heroPath = sortedImages((cars || []).find(car => sortedImages(car.vehicle_images)[0]?.storage_path)?.vehicle_images)[0]?.storage_path || null
   const offer = tx('ada_offer')
   const claim = tx('ada_offer_claim')
   const payments = (Array.isArray(firm.payment_methods) ? firm.payment_methods : []).map(m => PAYMENT_LABEL_KEY[m]).filter(Boolean)
@@ -113,18 +146,19 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
 
   return (
     <PageCanvas flat>
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <ScreenHeader onBack={onBack} title={null} lang={lang} />
-        <ScrollView contentContainerStyle={[s.content, { paddingBottom: listBottomPad(insets) }]} showsVerticalScrollIndicator={false}>
-          <FirmHeader firm={firm} lang={lang} />
+      <View style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: listBottomPad(insets) }} showsVerticalScrollIndicator={false}
+          onScroll={onScroll} scrollEventThrottle={16}>
+          <FirmHeader firm={firm} lang={lang} photoPath={heroPath} carsLoaded={cars !== null} top={insets.top} onHeroLayout={onHeroLayout} />
+          <View style={s.content}>
 
           {(wa || !!phone) && (
             <View style={s.actions}>
-              <Button title={wa ? t('carsRentalRequestCta', lang) : t('call', lang)} icon={wa ? 'logo-whatsapp' : 'call'} fullWidth
+              <Button title={wa ? t('carsRentalRequestCta', lang) : t('call', lang)} icon={wa ? 'logo-whatsapp' : 'call'} fullWidth wrap
                 onPress={wa ? () => setSheet({ open: true, carId: null }) : callNow}
                 accessibilityLabel={wa ? undefined : `${t('call', lang)} ${phone}`} />
               {wa && !!phone && (
-                <Button title={t('call', lang)} icon="call" variant="secondary" fullWidth onPress={callNow}
+                <Button title={t('call', lang)} icon="call" variant="secondary" fullWidth wrap onPress={callNow}
                   accessibilityLabel={`${t('call', lang)} ${phone}`} />
               )}
             </View>
@@ -135,7 +169,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
           {!!offer && (
             <View style={s.offer}>
               <View style={s.offerHead}>
-                <Ionicons name="sparkles-outline" size={16} color={colors.primaryDark} />
+                <Ionicons name="sparkles-outline" size={16} color={SHOWROOM_TEAL_LIGHT} />
                 <Text style={s.offerTitle}>{t('carsRentalOffer', lang)}</Text>
               </View>
               <Text style={s.offerText}>{offer}</Text>
@@ -167,7 +201,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
               : cars.length === 0
                 ? <Text style={s.none}>{t('carsDealerEmpty', lang)}</Text>
                 : cars.map(car => (
-                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} solid hint={t('carsRentalRequestThis', lang)}
+                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} hint={t('carsRentalRequestThis', lang)}
                     onPress={() => setSheet({ open: true, carId: car.id })} />
                 ))}
 
@@ -181,30 +215,43 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
             { icon: 'map-outline', label: t('carsRentalDriveArea', lang), value: tx('drive_area') },
             { icon: 'card-outline', label: t('carsRentalPayment', lang), value: payments },
           ]} />
+          </View>
         </ScrollView>
+        <View pointerEvents="box-none" style={[s.bar, { paddingTop: insets.top }, pastHero && s.barSolid]}>
+          <OnPhotoContext.Provider value={!pastHero}>
+            <ScreenHeader onBack={onBack} title={null} lang={lang} />
+          </OnPhotoContext.Provider>
+        </View>
         <RentalRequestSheet visible={sheet.open === true} firm={firm} cars={cars || []} initialCarId={sheet.carId} lang={lang} onClose={closeSheet} />
-      </SafeAreaView>
+      </View>
     </PageCanvas>
   )
 }
 
 const s = StyleSheet.create({
-  content:     { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
+  content:     { paddingHorizontal: 16, gap: 12 },
+  bar:         { position: 'absolute', top: 0, left: 0, right: 0 },
+  barSolid:    { backgroundColor: colors.pageBase, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  hero:        { paddingHorizontal: 16, justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: SHOWROOM_TEAL },
+  heroFade:    { position: 'absolute', left: 0, right: 0, bottom: 0, height: '80%', transform: [{ scaleY: -1 }] },
+  ring:        { padding: 3, borderRadius: radii.tile + 3, backgroundColor: FIRM_RING },
   card:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 16, paddingVertical: 8, ...elevation.card },
-  head:        { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8 },
+  head:        { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  descCard:    { marginHorizontal: 16, marginBottom: 12, paddingVertical: 12 },
   logo:        { width: LOGO, height: LOGO, borderRadius: radii.tile, backgroundColor: colors.card },
   initial:     { alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
   initialText: { fontSize: 30, lineHeight: 36, fontFamily: 'Inter_700Bold', color: c.ink },
-  name:        { ...type.sheetTitle, fontSize: 20, lineHeight: 26, color: colors.textPrimary },
+  // Raw sizes here and on RentalCarCard (title 20/26, price 23/28, firm name 22/28) follow the Showroom mockup, no type token matches.
+  name:        { ...type.sheetTitle, fontSize: 22, lineHeight: 28, color: '#fff' },
   placeRow:    { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  place:       { flex: 1, ...type.small, color: colors.textSecondary },
-  description: { ...type.body, color: colors.textPrimary, paddingBottom: 8 },
+  place:       { flex: 1, ...type.small, color: '#fff' },
+  description: { ...type.body, color: colors.textPrimary },
   actions:     { gap: 8 },
-  offer:       { padding: 16, borderRadius: radii.card, backgroundColor: c.bg, gap: 6 },
+  offer:       { padding: 16, borderRadius: radii.card, backgroundColor: SHOWROOM_TEAL, gap: 6 },
   offerHead:   { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  offerTitle:  { ...type.meta, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
-  offerText:   { ...type.rowTitle, color: colors.textPrimary },
-  offerClaim:  { ...type.small, color: colors.textPrimary },
+  offerTitle:  { ...type.meta, fontFamily: 'Inter_700Bold', color: SHOWROOM_TEAL_LIGHT },
+  offerText:   { ...type.rowTitle, color: '#fff' },
+  offerClaim:  { ...type.small, color: 'rgba(255,255,255,0.86)' },
   langRow:     { flexDirection: 'row', gap: 12, paddingVertical: 8 },
   langIcon:    { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   langLabel:   { ...type.meta, color: colors.textSecondary },

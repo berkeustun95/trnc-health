@@ -34,6 +34,7 @@ export default function FilterDropdown({
   open: openProp, onOpenChange,  // optional controlled open state
   searchPlaceholder = null,      // the search box hint (shown past 10 options); default: search by name or address
   style,
+  hitSlop,                       // optional: enlarges the pill's touch area (undefined = as before)
 }) {
   const insets = useSafeAreaInsets()
   const [openState, setOpenState] = useState(false)
@@ -81,7 +82,7 @@ export default function FilterDropdown({
           <Feather name="chevron-down" size={18} color={colors.textSecondary} />
         </TouchableOpacity>
       ) : (
-        <FilterPill label={label} text={triggerText} active={active} style={style} onPress={() => setOpen(true)} />
+        <FilterPill label={label} text={triggerText} active={active} style={style} hitSlop={hitSlop} onPress={() => setOpen(true)} />
       )}
 
       <Modal
@@ -128,10 +129,11 @@ export default function FilterDropdown({
   )
 }
 
-export function FilterPill({ label, text, active, style, onPress }) {
+export function FilterPill({ label, text, active, style, hitSlop, onPress }) {
   return (
     <TouchableOpacity
       style={[st.pill, active && st.pillActive, style]}
+      hitSlop={hitSlop}
       onPress={onPress}
       activeOpacity={0.8}
       accessibilityRole="button"
