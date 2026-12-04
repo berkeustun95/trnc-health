@@ -110,7 +110,11 @@ const byFolder = new Map()
 for (const t of todo) { const k = maskedFolder(t.target); byFolder.set(k, (byFolder.get(k) ?? 0) + 1) }
 for (const [k, n] of [...byFolder].sort()) console.log(`  ${k}/*.sm.jpg: ${n} to add`)
 if (origBytes) console.log(`size: ${kb(origBytes)} originals -> ${kb(smallBytes)} small (${(100 - (100 * smallBytes) / origBytes).toFixed(0)}% less)`)
-if (!apply) { console.log('DRY RUN: nothing written.'); process.exit(errors.length ? 1 : 0) }
+if (!apply) {
+  console.log('DRY RUN: nothing written.')
+  if (errors.length) console.error([...new Set(errors)].join('\n'))
+  process.exit(errors.length ? 1 : 0)
+}
 console.log(`applied: ${added} added, ${skipped} already there (skipped, never overwritten)`)
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1) }
 process.exit(0)
