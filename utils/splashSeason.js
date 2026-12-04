@@ -101,7 +101,7 @@ export function splashBar({ xmasLaunch, clip, playing, reduce, clipMs, barDarkAt
   if (!xmasLaunch) return 'dark'
   if (!playing) return 'light'
   if (clip === 'christmas') {
-    if (reduce === true) return leaving ? 'dark' : 'light'
+    if (reduce === true) return 'light'
     return leaving || clipMs >= barDarkAt ? 'dark' : 'light'
   }
   return crossingDark ? 'dark' : 'light'

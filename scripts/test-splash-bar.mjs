@@ -18,7 +18,7 @@ check('bridge (clip 0 ms, not started) -> light', bar({ clipMs: 0 }) === 'light'
 check('clip < 333 ms -> light', bar({ clipMs: AT - 1 }) === 'light')
 check('clip >= 333 ms -> dark', bar({ clipMs: AT }) === 'dark' && bar({ clipMs: 4000 }) === 'dark')
 check('leaving -> dark', bar({ leaving: true }) === 'dark')
-check('Reduce Motion: light throughout until leaving, then dark', bar({ reduce: true, clipMs: 9999 }) === 'light' && bar({ reduce: true, leaving: true }) === 'dark')
+check('Reduce Motion: light throughout, also while leaving (the picture is teal)', bar({ reduce: true, clipMs: 9999 }) === 'light' && bar({ reduce: true, leaving: true }) === 'light')
 check('out-of-window (original clip): light before the crossfade midpoint, dark after',
   bar({ clip: 'original' }) === 'light' && bar({ clip: 'original', crossingDark: true }) === 'dark')
 
