@@ -1,0 +1,36 @@
+{
+  "canvas": [
+    1080,
+    2560
+  ],
+  "frame0_bg": "#094546",
+  "frame0_emblem_circle": {
+    "cx": 574,
+    "cy": 1100,
+    "r": 360.0,
+    "note": "smallest circle around the emblem in video frame 0 (canvas px)"
+  },
+  "android_launch": {
+    "slot_dp": 288,
+    "mask_dp": 192,
+    "emblem_circle_r_dp": 76.80000000000001,
+    "emblem_circle_centre": "slot centre",
+    "disc_rgb": [
+      245,
+      250,
+      249
+    ],
+    "disc_soft_edge": "smoothstep over the outer 22% of the mask radius"
+  },
+  "bridge": "emblem circle grows from r 76.8 dp at the screen centre to frame-0 size/position (r = 360 * W/1080, centre x = 574 * W/1080, y = clip top + 1100 * W/1080); glow, snow and ADA fade in over ~300 ms; then the video",
+  "video": {
+    "frames": 125,
+    "fps": 24,
+    "duration_s": 5.208333333333333,
+    "coded": [
+      1088,
+      2560
+    ],
+    "pad_px_each_side": 4
+  }
+}
