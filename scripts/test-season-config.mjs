@@ -24,7 +24,12 @@ const originals = new Map(readFileSync(join(ROOT, 'scripts/fixtures/splash-origi
 
 let failed = 0
 const check = (name, fn) => {
-  try { fn(); console.log(`  ✓ ${name}`) } catch (e) { failed++; console.log(`  ✗ ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}`) }
+  try { fn(); console.log(`  ✓ ${name}`) } catch (e) { failed++; {
+    // node's deep-equal diff marks only the differing lines with '+ ' (actual) / '- ' (expected): name those.
+    const msg = String(e.message).split('\n')
+    const diff = msg.filter(l => /^\s*[+-] (?!actual)/.test(l))
+    console.log(`  ✗ ${name}\n      ${(diff.length ? diff : msg).slice(0, 8).join('\n      ')}`)
+  } }
 }
 const eq = (got, want) => deepStrictEqual(got, want)
 
