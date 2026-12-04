@@ -25,6 +25,8 @@ const AIRPORT = '__airport__'
 const OTHER = '__other__'
 const THUMB_W = 120
 const THUMB_H = 80
+const BIG_TILE = { width: 168 }                    // large text: wider tiles so a make like "Volkswagen" never breaks mid-word
+const BIG_THUMB = { width: 168, height: 112 }
 const DARK_FADE = require('../../assets/oli-scenes/dark-fade.png')   // black 0.6 -> 0, flipped under the banner label
 const BANNER_TINT = 0.35   // flat scrim under the banner label; with the fade, white stays >= 4.5:1 over a white photo
 
@@ -47,26 +49,28 @@ function CarBanner({ car }) {
 
 // One car in the picker: a photo thumbnail (a glyph tile when the car has none). Selected = a thick border AND a check badge.
 function CarTile({ car, on, onPress }) {
+  const big = isLargeText(useWindowDimensions().fontScale)
   const path = firstPhoto(car)
   return (
-    <TouchableOpacity style={s.tile} onPress={onPress} activeOpacity={press.small}
+    <TouchableOpacity style={[s.tile, big && BIG_TILE]} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={carLabel(car)}>
-      <View style={[s.thumb, on && s.thumbOn]}>
+      <View style={[s.thumb, big && BIG_THUMB, on && s.thumbOn]}>
         {path ? <CarPhoto path={path} size={THUMB_SIZE} style={StyleSheet.absoluteFill} /> : <NoPhoto size={30} />}
         {on && (
           <View style={s.check}><Ionicons name="checkmark" size={14} color={colors.onPrimary} /></View>
         )}
       </View>
-      <Text style={[s.tileText, on && s.tileTextOn]} numberOfLines={2}>{carLabel(car)}</Text>
+      <Text style={[s.tileText, on && s.tileTextOn]} numberOfLines={big ? 5 : 2}>{carLabel(car)}</Text>
     </TouchableOpacity>
   )
 }
 
 function Chip({ label, on, onPress }) {
+  const big = isLargeText(useWindowDimensions().fontScale)
   return (
     <TouchableOpacity style={[s.chip, on && s.chipOn]} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="radio" accessibilityState={{ selected: on }}>
-      <Text style={[s.chipText, on && s.chipTextOn]} numberOfLines={2}>{label}</Text>
+      <Text style={[s.chipText, on && s.chipTextOn]} numberOfLines={big ? 5 : 2}>{label}</Text>
     </TouchableOpacity>
   )
 }

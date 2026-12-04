@@ -88,7 +88,7 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
         {!!firm?.name && (
           <View style={s.firmRow}>
             <Ionicons name="key-outline" size={15} color={SHOWROOM_TEAL_LIGHT} />
-            <Text style={s.firm} numberOfLines={1}>{firm.name}</Text>
+            <Text style={s.firm} numberOfLines={big ? 2 : 1}>{firm.name}</Text>
             <Ionicons name="chevron-forward" size={16} color={SHOWROOM_TEAL_LIGHT} />
           </View>
         )}
