@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { ScreenHeader, Button, InfoRow, RemoteImage, PageCanvas, CardSkeleton, ErrorState } from '../components/ui'
 import RentalCarCard from '../components/cars/RentalCarCard'
-import { CarPhoto, NoPhoto, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from '../components/cars/showroom'
+import { CarPhoto, NoPhoto, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT } from '../components/cars/showroom'
 import { OnPhotoContext } from '../components/ui/onPhoto'
 import RentalRequestSheet from '../components/cars/RentalRequestSheet'
 import DeskLanguages from '../components/cars/DeskLanguages'
@@ -54,7 +54,7 @@ function FirmHeader({ firm, lang, photoPath, carsLoaded, top, onHeroLayout }) {
       <View onLayout={onHeroLayout} style={[s.hero, { paddingTop: top + HERO_BAR + 28, paddingBottom: description ? 44 : 16, marginBottom: description ? -28 : 12 }]}>
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           {photoPath
-            ? <CarPhoto path={photoPath} size={FIRM_PAGE_TRANSFORMS ? FIRM_SIZE : null} style={StyleSheet.absoluteFill} />
+            ? <CarPhoto path={photoPath} style={StyleSheet.absoluteFill} />
             : carsLoaded ? <NoPhoto size={96} /> : null}
           <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${HERO_TINT})` }]} />
           <Image source={DARK_FADE} resizeMode="stretch" style={s.heroFade} accessibilityIgnoresInvertColors />

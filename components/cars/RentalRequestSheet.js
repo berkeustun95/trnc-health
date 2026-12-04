@@ -5,7 +5,7 @@ import {
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button } from '../ui'
-import { CarPhoto, NoPhoto, isLargeText, THUMB_SIZE, BANNER_SIZE } from './showroom'
+import { CarPhoto, NoPhoto, isLargeText } from './showroom'
 import { sortedImages } from '../../constants/cars'
 import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANG_CODES } from '../../constants/i18n'
@@ -39,7 +39,7 @@ function CarBanner({ car }) {
   const path = firstPhoto(car)
   return (
     <View style={s.banner} accessible={false}>
-      {path ? <CarPhoto path={path} size={BANNER_SIZE} style={StyleSheet.absoluteFill} /> : <NoPhoto size={56} />}
+      {path ? <CarPhoto path={path} small style={StyleSheet.absoluteFill} /> : <NoPhoto size={56} />}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${BANNER_TINT})` }]} />
       <Image source={DARK_FADE} resizeMode="stretch" pointerEvents="none" style={s.bannerFade} accessibilityIgnoresInvertColors />
       <Text style={s.bannerText} numberOfLines={2}>{carLabel(car)}</Text>
@@ -55,7 +55,7 @@ function CarTile({ car, on, onPress }) {
     <TouchableOpacity style={[s.tile, big && BIG_TILE]} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={carLabel(car)}>
       <View style={[s.thumb, big && BIG_THUMB, on && s.thumbOn]}>
-        {path ? <CarPhoto path={path} size={THUMB_SIZE} style={StyleSheet.absoluteFill} /> : <NoPhoto size={30} />}
+        {path ? <CarPhoto path={path} small style={StyleSheet.absoluteFill} /> : <NoPhoto size={30} />}
         {on && (
           <View style={s.check}><Ionicons name="checkmark" size={14} color={colors.onPrimary} /></View>
         )}

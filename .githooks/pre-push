@@ -200,6 +200,13 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-native-import-
   exit 1
 }
 
+# Free plan, spend cap ON: no Supabase Storage image transform URL in app code (small copies are made in CI instead).
+# See the header of scripts/check-no-storage-transforms.mjs.
+node scripts/check-no-storage-transforms.mjs || {
+  echo "  push blocked: app code builds a Storage image transform URL (free-plan quota); serve a plain file, e.g. smallPhotoPath()."
+  exit 1
+}
+
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-terms-commitment.mjs || {
   echo "  push blocked: the Terms promise 24h removal that the database cannot deliver."
   exit 1

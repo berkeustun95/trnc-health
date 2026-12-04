@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { fuelLabel, gearboxLabel } from './VehicleCard'
-import { CarPhoto, NoPhoto, isLargeText, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, COVER_SIZE, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from './showroom'
+import { CarPhoto, NoPhoto, isLargeText, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT } from './showroom'
 import { colors, category, radii, press, type, ellipsizeSlack } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { carPrice, sortedImages } from '../../constants/cars'
@@ -34,14 +34,13 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
   const firm = showFirm ? car.firm : null
   const adaOffer = !!firm && !!firmText(firm, 'ada_offer', lang)
   const student = !!firm && !!firmText(firm, 'student_note', lang)
-  const size = showFirm ? COVER_SIZE : (FIRM_PAGE_TRANSFORMS ? FIRM_SIZE : null)
   return (
     <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
       accessibilityHint={hint}
       accessibilityLabel={[title, car.year != null ? String(car.year) : null, priceText, specs.map(x => x.text).join(' · '), firm?.name,
         adaOffer ? t('carsRentalAdaOffer', lang) : null, student ? t('carsRentalStudent', lang) : null].filter(Boolean).join(', ')}>
       <View style={{ height: photoH }}>
-        {path ? <CarPhoto path={path} size={size} style={StyleSheet.absoluteFill} /> : <NoPhoto />}
+        {path ? <CarPhoto path={path} small style={StyleSheet.absoluteFill} /> : <NoPhoto />}
         {(adaOffer || student) && (
           <View pointerEvents="none" style={[s.badges, { right: images.length > 1 ? 64 : 12 }]}>
             {adaOffer && <View style={[s.badge, s.badgeOffer]}><Text style={s.badgeText} numberOfLines={1}>{t('carsRentalAdaOffer', lang)}</Text></View>}

@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { FIRMS, CARS, photoPath as path } from './lib/araclar-demo-rental.mjs'
+import { makeSmallCopy, smallTarget, SMALL_CACHE } from './lib/rental-small-photo.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -86,6 +87,7 @@ const anon = createClient(URL, ANON, { auth: { persistSession: false, autoRefres
   if (error) fail(`upsert firms: ${error.message}`)
 }
 
+// Each photo also gets its one small copy next to it (same as scripts/backfill-rental-small-photos.mjs), so a fresh seed matches the backfill.
 // Photos first, each verified by fetching its public URL back and comparing the bytes.
 for (const id of photoIds) {
   const { error } = await db.storage.from(BUCKET).upload(path(id), bytes.get(id), { contentType: 'image/jpeg', upsert: true })
@@ -94,8 +96,15 @@ for (const id of photoIds) {
   const res = await fetch(`${url}?v=${Date.now()}`)
   const got = Buffer.from(await res.arrayBuffer())
   if (!res.ok || !got.equals(bytes.get(id))) fail(`verify ${id}: HTTP ${res.status}, ${got.length} bytes back`)
+  const small = await makeSmallCopy(bytes.get(id))
+  const smallPath = smallTarget(path(id))
+  const { error: sErr } = await db.storage.from(BUCKET).upload(smallPath, small.bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: SMALL_CACHE })
+  if (sErr) fail(`upload small copy of ${id}: ${sErr.message}`)
+  const sRes = await fetch(`${db.storage.from(BUCKET).getPublicUrl(smallPath).data.publicUrl}?v=${Date.now()}`)
+  const sGot = Buffer.from(await sRes.arrayBuffer())
+  if (!sRes.ok || !sGot.equals(small.bytes)) fail(`verify small copy of ${id}: HTTP ${sRes.status}, ${sGot.length} bytes back`)
 }
-console.log(`photos: ${photoIds.length}/${photoIds.length} uploaded and read back byte-identical`)
+console.log(`photos: ${photoIds.length}/${photoIds.length} uploaded and read back byte-identical, each with its small copy`)
 
 {
   const { error } = await db.from('vehicles').upsert(CARS.map(c => c.row), { onConflict: 'id' })

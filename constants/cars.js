@@ -315,3 +315,13 @@ export const REJECT_REASON_KEY = {
   duplicate: 'carsRejectDuplicate', contact: 'carsRejectContact', rules: 'carsRejectRules',
 }
 export const rejectionText = (reason, tr) => (REJECT_REASON_KEY[reason] ? tr(REJECT_REASON_KEY[reason]) : reason)
+
+// ─── SMALL PHOTO COPY (Araç Kiralama, no Storage image transformations) ─────
+// One 720 px JPEG per partner photo, stored next to the original (scripts/lib/rental-small-photo.mjs makes it, in CI).
+// Same name with .sm.jpg in place of the extension; hashed names stay hashed, so a new original gets a new small path.
+// No vehicle_images row ever points at it. null = no such path (nothing falsy, no image extension, already a small copy).
+export function smallPhotoPath(path) {
+  if (typeof path !== 'string' || !path || /\.sm\.jpg$/i.test(path)) return null
+  const m = path.match(/^(.+)\.(jpe?g|png|webp)$/i)
+  return m ? `${m[1]}.sm.jpg` : null
+}
