@@ -115,3 +115,11 @@ describe('adminPushRequest: Data jobs', () => {
     expect(req({ screen: 'admin', tab: 'datajob' })).toBeNull()
   })
 })
+
+describe('adminPushRequest: Rental monthly close', () => {
+  test('opens the Rental tab, with or without the Bandabuliya flag', () => {
+    expect(load()({ screen: 'admin', tab: 'Rental' })).toEqual({ tab: 'Rental' })
+    expect(load({ flag: false })({ screen: 'admin', tab: 'Rental' })).toEqual({ tab: 'Rental' })
+    expect(load()({ screen: 'marketplace', tab: 'Rental' })).toBeNull()
+  })
+})

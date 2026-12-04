@@ -845,6 +845,18 @@ WITH report AS (
     ('20261255_rental_firms','rental_profile_i18n_valid'),
     ('20261255_rental_firms','rental_season_rates_valid'),
     ('20261255_rental_firms','rental_desk_languages_valid'),
+    -- Araç Kiralama Slice 2 (20261256): the section launch stamp, promoted flag, reminder mark and billing view (G + H tokens carry their grants); red until it runs.
+    ('20261256_rental_billing','admin_rental_mark_section_launched'),
+    ('20261256_rental_billing','admin_rental_set_promoted'),
+    ('20261256_rental_billing','admin_rental_mark_reminder_sent'),
+    ('20261256_rental_billing','admin_rental_billing'),
+    -- Araç Kiralama Slice 2 (20261257): the daily close (owner-only EXECUTE, H token) and the two admin functions (G + H tokens carry their grants); red until it runs.
+    ('20261257_rental_monthly','rental_close_months'),
+    ('20261257_rental_monthly','admin_rental_monthly'),
+    ('20261257_rental_monthly','admin_rental_mark_month_sent'),
+    -- Araç Kiralama Slice 2 (20261258): the admin QR issue function and the Worker-key-gated scan counter (G + H tokens carry their grants); red until it runs.
+    ('20261258_rental_qr','admin_rental_issue_qr'),
+    ('20261258_rental_qr','rental_qr_scan'),
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
@@ -1126,6 +1138,9 @@ WITH report AS (
   FROM (VALUES
     -- Araç Kiralama (20261255): the write-once listing_start_date / partner_no guard on private.rental_firm_ops; red until it runs.
     ('20261255_rental_firms','rental_firm_ops_guard'),
+    -- Araç Kiralama Slice 2 (20261257): the freeze on the monthly snapshots (row: UPDATE / DELETE, statement: TRUNCATE); red until it runs.
+    ('20261257_rental_monthly','rental_snapshot_guard'),
+    ('20261257_rental_monthly','rental_snapshot_no_truncate'),
     -- 20261219: age_confirmed_at server stamp; registered ahead of the apply; red until it runs.
     ('20261219_age_confirmed_at','profiles_age_confirmed_stamp'),
     -- 20261229 Döveç: wipes a deleted user's enquiry PII (AFTER DELETE on profiles) and the atomic enquiry limits (BEFORE INSERT on dovec_leads, advisory lock); registered ahead of the apply; red until it runs.
@@ -1229,6 +1244,19 @@ WITH report AS (
     ('20261255_rental_firms','rental_firm_ops_approval_check'),
     ('20261255_rental_firms','rental_firm_ops_notes_check'),
     ('20261255_rental_firms','rental_firm_ops_next_car_no_check'),
+    -- Araç Kiralama Slice 2 (20261256): the one-row settings table and the promoted pair; red until it runs.
+    ('20261256_rental_billing','rental_settings_pkey'),
+    ('20261256_rental_billing','rental_settings_single_row_check'),
+    ('20261256_rental_billing','rental_firm_ops_promoted_check'),
+    -- Araç Kiralama Slice 2 (20261257): the frozen monthly snapshots' constraints; red until it runs.
+    ('20261257_rental_monthly','rental_monthly_snapshots_pkey'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_dealer_fkey'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_month_check'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_counts_check'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_sent_check'),
+    -- Araç Kiralama Slice 2 (20261258): the poster code's UNIQUE and format CHECK on private.rental_firm_ops; red until it runs.
+    ('20261258_rental_qr','rental_firm_ops_qr_code_key'),
+    ('20261258_rental_qr','rental_firm_ops_qr_code_check'),
     -- Institutions outside the TRNC (1095). The UNIQUE is per country: names repeat across
     -- countries (YÖK's Ankara Sosyal Bilimler shared our TRNC row …0017's name until 1101).
     ('1095_institutions_country','institutions_country_check'),
@@ -2042,6 +2070,17 @@ WITH report AS (
     ('20261255_rental_firms','admin_rental_remove_car'),
     ('20261255_rental_firms','admin_rental_set_approval'),
     ('20261255_rental_firms','admin_rental_set_live'),
+    -- Araç Kiralama Slice 2 (20261256): the four new admin functions, EXECUTE for authenticated only (H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261256_rental_billing','admin_rental_mark_section_launched'),
+    ('20261256_rental_billing','admin_rental_set_promoted'),
+    ('20261256_rental_billing','admin_rental_mark_reminder_sent'),
+    ('20261256_rental_billing','admin_rental_billing'),
+    -- Araç Kiralama Slice 2 (20261257): the monthly read and the sent stamp, EXECUTE for authenticated only (H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261257_rental_monthly','admin_rental_monthly'),
+    ('20261257_rental_monthly','admin_rental_mark_month_sent'),
+    -- Araç Kiralama Slice 2 (20261258): both functions are granted to authenticated (the scan also to anon; the H token asserts the exact grants); red until it runs.
+    ('20261258_rental_qr','admin_rental_issue_qr'),
+    ('20261258_rental_qr','rental_qr_scan'),
     -- Döveç projects (20261229): the freshness helper (anon + authenticated, H token) and the admin counts (authenticated only, H token); registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_feed_is_fresh'),
     ('20261229_dovec_projects','dovec_lead_counts'),
@@ -7027,8 +7066,10 @@ WITH report AS (
     --     Ten since 20261241 added dovec_health_watchdog (admin alerts) and 20261242 added dovec_notify_undelivered (the one in-app notice when a Dovec enquiry could not be
     --     delivered; it sets type 'dovec_undelivered', 4-column INSERT, one row per enquiry). It is the first writer with
     --     search_path '' and so writes `public.notifications`: the anchors accept the qualified spelling too.
-    UNION ALL SELECT '1066_notification_type','10 notification writers, all ten set type, none uses the 3-column INSERT',
-      COALESCE((SELECT count(*) = 10
+    --     Eleven since 20261257 added rental_close_months (the daily Araç Kiralama close: when it created monthly rows it inserts one admin_alert notice per
+    --     admin, "<N> rental firms' monthly numbers are ready"; sets type, 4-column INSERT with the public. qualifier). Berke, 2026-11-13 rule.
+    UNION ALL SELECT '1066_notification_type','11 notification writers, all eleven set type, none uses the 3-column INSERT',
+      COALESCE((SELECT count(*) = 11
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -7713,7 +7754,7 @@ WITH report AS (
     AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.listing_start_date IS NOT NULL AND NEW.listing_start_date IS DISTINCT FROM OLD.listing_start_date%'
              AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
              AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%', false)
-  UNION ALL SELECT '20261255_rental_firms','the six admin_rental_* functions: DEFINER, owner postgres, search_path empty, EXECUTE authenticated only, the admin + not-a-guest gate first; set_live is the only function that can set is_active true (set_approval only ever sets it false) and carries NOT_APPROVED / IS_DEMO / NO_CONTACT / NO_CARS; nothing stamps listing_start_date; rental_partner_dealer service_role only; the CHECK helpers and private helpers have no anon / PUBLIC EXECUTE',
+  UNION ALL SELECT '20261255_rental_firms','the six admin_rental_* functions: DEFINER, owner postgres, search_path empty, EXECUTE authenticated only, the admin + not-a-guest gate first; set_live is the only function that can set is_active true (set_approval only ever sets it false) and carries NOT_APPROVED / IS_DEMO / NO_CONTACT / NO_CARS; none of the other four stamps listing_start_date (the stamp in set_live is owned by 20261256); rental_partner_dealer service_role only; the CHECK helpers and private helpers have no anon / PUBLIC EXECUTE',
     COALESCE((SELECT bool_and(to_regprocedure(f) IS NOT NULL
                 AND (SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure(f))
                 AND has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
@@ -7733,7 +7774,8 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_approval(uuid,text)')) NOT LIKE '%is_active = true%', false)
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_upsert_firm(jsonb)')) NOT LIKE '%is_active =%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_upsert_firm(jsonb)')) LIKE '%UNKNOWN_FIELD%', false)
-    AND COALESCE(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.admin_rental_upsert_firm(jsonb)','public.admin_rental_upsert_car(jsonb)','public.admin_rental_set_approval(uuid,text)','public.admin_rental_set_live(uuid,boolean)','public.admin_rental_remove_car(uuid)']) f
+    -- ► 20261256 REPLACED set_live, which now stamps listing_start_date after the section launch: that half is OWNED by the 20261256_rental_billing token (one count, one owner). The other four stay here.
+    AND COALESCE(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.admin_rental_upsert_firm(jsonb)','public.admin_rental_upsert_car(jsonb)','public.admin_rental_set_approval(uuid,text)','public.admin_rental_remove_car(uuid)']) f
                               WHERE pg_get_functiondef(to_regprocedure(f)) LIKE '%listing_start_date%'), false)
     AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.rental_partner_dealer(integer)'), 'EXECUTE')
              AND NOT has_function_privilege('authenticated', to_regprocedure('public.rental_partner_dealer(integer)'), 'EXECUTE')
@@ -7793,6 +7835,146 @@ WITH report AS (
                    'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
         ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
                    'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END), false)
+  -- 20261256: Araç Kiralama Slice 2 (1/3): section launch date, listing start stamp, billing view, promoted. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261256_rental_billing','private.rental_settings: exactly one row, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns); rental_firm_ops gained promoted (NOT NULL DEFAULT false), promoted_since, free_reminder_sent_at and still has no client privilege; promoted_check ties them; private.rental_today reads Asia/Famagusta (never Europe/Istanbul), no client EXECUTE',
+    to_regclass('private.rental_settings') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.rental_settings')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename IN ('rental_settings', 'rental_firm_ops')) = 0
+    AND COALESCE((SELECT count(*) = 1 FROM private.rental_settings), false)
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.rental_settings')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_settings') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.rental_settings'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.rental_settings'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND COALESCE((SELECT string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' ORDER BY column_name) FROM information_schema.columns
+                   WHERE table_schema = 'private' AND table_name = 'rental_firm_ops' AND column_name IN ('promoted', 'promoted_since', 'free_reminder_sent_at'))
+                 = 'free_reminder_sent_at:timestamp with time zone:YES:,promoted:boolean:NO:false,promoted_since:date:YES:', false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%promoted = (promoted_since IS NOT NULL)%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_promoted_check'), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_firm_ops') AND a.attacl IS NOT NULL), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_today()')) LIKE '%Asia/Famagusta%' AND pg_get_functiondef(to_regprocedure('private.rental_today()')) NOT LIKE '%Europe/Istanbul%', false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('private.rental_today()'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('private.rental_today()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_today()') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261256_rental_billing','the write-once guard keeps LISTING_START_WRITE_ONCE and PARTNER_NO_WRITE_ONCE and adds DEMO_NO_LISTING_START; no correction / restart function exists (the start date is set once, never restarted)',
+    COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.listing_start_date IS NOT NULL AND NEW.listing_start_date IS DISTINCT FROM OLD.listing_start_date%'
+         AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
+         AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%'
+         AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%DEMO_NO_LISTING_START%', false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                   WHERE n.nspname = 'public' AND p.proname LIKE 'admin_rental%' AND (p.proname LIKE '%correct%' OR p.proname LIKE '%restart%')), false)
+  UNION ALL SELECT '20261256_rental_billing','the five admin functions (launch, set_live, set_promoted, mark_reminder_sent, billing): DEFINER, owner postgres, search_path empty, EXECUTE authenticated only (not anon / service_role / PUBLIC), the admin + not-a-guest gate is the first statement; set_live keeps NOT_APPROVED < IS_DEMO < NO_CONTACT < NO_CARS in that order and stamps only through private.rental_today() when the section has launched and the date is empty; the launch stamps only active + approved + non-demo firms with no date',
+    COALESCE((SELECT bool_and(to_regprocedure(f) IS NOT NULL
+                AND (SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure(f))
+                AND has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
+                AND NOT has_function_privilege('anon', to_regprocedure(f), 'EXECUTE')
+                AND NOT has_function_privilege('service_role', to_regprocedure(f), 'EXECUTE')
+                AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure(f) AND a.grantee = 0)
+                AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(to_regprocedure(f))) > 0
+                AND pg_get_functiondef(to_regprocedure(f)) NOT LIKE '%Europe/Istanbul%')
+                FROM unnest(ARRAY['public.admin_rental_mark_section_launched()','public.admin_rental_set_live(uuid,boolean)','public.admin_rental_set_promoted(uuid,boolean)',
+                                  'public.admin_rental_mark_reminder_sent(uuid)','public.admin_rental_billing()']) f), false)
+    AND COALESCE(position('NOT_APPROVED' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)'))) > 0
+             AND position('IS_DEMO' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)'))) > position('NOT_APPROVED' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')))
+             AND position('NO_CONTACT' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)'))) > position('IS_DEMO' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')))
+             AND position('NO_CARS' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)'))) > position('NO_CONTACT' IN pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')))
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%SET is_active = p_live%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%IF p_live AND v_launched IS NOT NULL THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%listing_start_date = private.rental_today()%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_set_live(uuid,boolean)')) LIKE '%o.listing_start_date IS NULL%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_rental_mark_section_launched()')) LIKE '%AND d.is_rental_company AND d.is_active AND NOT d.is_demo%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_mark_section_launched()')) LIKE '%o.approval_state = ''approved'' AND o.listing_start_date IS NULL%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_mark_section_launched()')) LIKE '%IF v_date IS NOT NULL THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%AND NOT d.is_demo%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%interval ''6 months''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%f.reminder IS NULL%', false)
+  -- 20261257: Araç Kiralama Slice 2 (2/3): frozen monthly snapshots, the daily close, admin read + sent stamp. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261257_rental_monthly','private.rental_monthly_snapshots: RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns); (dealer_id, month) PRIMARY KEY, FK to dealers, month = first of month, counts >= 0, sent_at / sent_by together; frozen by a row trigger (BEFORE DELETE OR UPDATE) and a TRUNCATE trigger sharing one guard that raises SNAPSHOT_FROZEN / SNAPSHOT_SENT_ONCE and lets only sent_at / sent_by change',
+    to_regclass('private.rental_monthly_snapshots') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.rental_monthly_snapshots')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'rental_monthly_snapshots') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.rental_monthly_snapshots')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_monthly_snapshots') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.rental_monthly_snapshots'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.rental_monthly_snapshots'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE 'PRIMARY KEY (dealer_id, month)' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_pkey'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%REFERENCES dealers(id)%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_dealer_fkey'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%EXTRACT(day FROM month)%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_month_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%sent_at IS NULL%sent_by IS NULL%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_sent_check'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%BEFORE DELETE OR UPDATE ON private.rental_monthly_snapshots FOR EACH ROW EXECUTE FUNCTION private.rental_snapshot_guard()%') FROM pg_trigger WHERE tgrelid = to_regclass('private.rental_monthly_snapshots') AND tgname = 'rental_snapshot_guard' AND NOT tgisinternal AND tgenabled <> 'D'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%BEFORE TRUNCATE ON private.rental_monthly_snapshots FOR EACH STATEMENT EXECUTE FUNCTION private.rental_snapshot_guard()%') FROM pg_trigger WHERE tgrelid = to_regclass('private.rental_monthly_snapshots') AND tgname = 'rental_snapshot_no_truncate' AND NOT tgisinternal AND tgenabled <> 'D'), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%SNAPSHOT_FROZEN%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%SNAPSHOT_SENT_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%IF TG_OP IN (''DELETE'', ''TRUNCATE'') THEN%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%NEW.page_views IS DISTINCT FROM OLD.page_views%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%NEW.qr_scans IS DISTINCT FROM OLD.qr_scans%', false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('private.rental_snapshot_guard()'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('private.rental_snapshot_guard()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_snapshot_guard()') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261257_rental_monthly','rental_close_months: DEFINER, owner postgres, search_path empty, EXECUTE for the OWNER ONLY (no anon / authenticated / service_role / PUBLIC); does nothing before the launch, closes only finished Famagusta months, firms live by listing_start_date and never a demo, ON CONFLICT DO NOTHING, notifies admins only when rows were created, swallows no error; data_jobs row rental-monthly-close (cron_sql, maintenance, 36 hours, one owner of the job name); admin_rental_monthly / admin_rental_mark_month_sent: DEFINER, authenticated only, admin gate first',
+    COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.rental_close_months(timestamptz)')), false)
+    AND NOT COALESCE(has_function_privilege('anon', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE') OR has_function_privilege('authenticated', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE')
+                  OR has_function_privilege('service_role', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE'), true)
+    AND NOT COALESCE((SELECT bool_or(a.grantee <> p.proowner) FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_close_months(timestamptz)')), true)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%IF v_launch IS NULL THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%Asia/Famagusta%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) NOT LIKE '%Europe/Istanbul%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%o.listing_start_date <= (m.month + interval ''1 month'')::date - 1%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%AND NOT d.is_demo%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%ON CONFLICT (dealer_id, month) DO NOTHING%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%IF v_rows > 0 THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%INSERT INTO public.notifications (user_id, title, body, type) VALUES (r.id, ''Rental'', v_body, ''admin_alert'')%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%FROM public.profiles p WHERE p.role = ''admin''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) NOT LIKE '%EXCEPTION%', false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['rental-monthly-close']), false)
+    AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'maintenance' AND cron_jobnames = ARRAY['rental-monthly-close'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND NOT switchable AND NOT paused
+                    FROM public.data_jobs WHERE key = 'rental-monthly-close'), false)
+    AND COALESCE((SELECT bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(p.oid)) > 0)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_rental_monthly(date)'), to_regprocedure('public.admin_rental_mark_month_sent(uuid,date)'))), false)
+  -- 20261258: Araç Kiralama Slice 2 (3/3): the poster code and the scan counter. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261258_rental_qr','private.rental_firm_ops.qr_code: nullable text, UNIQUE, format CHECK (10 chars of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ), no client privilege on the table or any column; the guard adds QR_CODE_WRITE_ONCE and DEMO_NO_QR and keeps the 20261256 rules; private.rental_qr_generate draws from gen_random_uuid and has no client EXECUTE',
+    COALESCE((SELECT data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL FROM information_schema.columns WHERE table_schema = 'private' AND table_name = 'rental_firm_ops' AND column_name = 'qr_code'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) = 'UNIQUE (qr_code)' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_qr_code_key' AND contype = 'u'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%23456789ABCDEFGHJKLMNPQRSTUVWXYZ%{10}%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_qr_code_check'), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.rental_firm_ops'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.rental_firm_ops'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_firm_ops') AND a.attacl IS NOT NULL), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.qr_code IS NOT NULL AND NEW.qr_code IS DISTINCT FROM OLD.qr_code%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%QR_CODE_WRITE_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%DEMO_NO_QR%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%DEMO_NO_LISTING_START%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) LIKE '%gen_random_uuid()%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) NOT LIKE '%slug%' AND pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) NOT LIKE '%dealer%'
+             AND NOT has_function_privilege('anon', to_regprocedure('private.rental_qr_generate()'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('private.rental_qr_generate()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_qr_generate()') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261258_rental_qr','rental_qr_scan: DEFINER, owner postgres, search_path empty, EXECUTE for anon + authenticated only (not PUBLIC, not service_role), the Worker-key check is the first statement and answers forbidden without raising, answers carry only a status, writes one bare cars / qr_scan contact_events row (no IP, user agent, user id, vehicle), never raises; admin_rental_issue_qr: DEFINER, authenticated only, admin gate first, refuses a demo firm; contact_events still refuses a client qr_scan (ce_cars_live_only has no qr_scan)',
+    COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.rental_qr_scan(text)')), false)
+    AND COALESCE(has_function_privilege('anon', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE')
+             AND NOT has_function_privilege('service_role', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_qr_scan(text)') AND a.grantee = 0), false)
+    AND COALESCE(position('BEGIN' || E'\n' || '  IF NOT public.eatery_worker_key_ok() THEN' || E'\n' || '    RETURN pg_catalog.jsonb_build_object(''status'', ''forbidden'');' IN pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%''status'', ''ok''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%''status'', ''not_found''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%VALUES (''cars'', v_dealer, ''qr_scan'')%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%IF NOT FOUND OR v_demo THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%inet_client_addr%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%auth.uid%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%request.headers%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%RAISE%', false)
+    AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_rental_issue_qr(uuid)')), false)
+    AND COALESCE(has_function_privilege('authenticated', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT has_function_privilege('anon', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT has_function_privilege('service_role', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.admin_rental_issue_qr(uuid)') AND a.grantee = 0)
+             AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)')) LIKE '%IF v_demo THEN RAISE EXCEPTION ''IS_DEMO''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)')) LIKE '%IF v_code IS NOT NULL THEN%', false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(with_check NOT LIKE '%qr_scan%' AND permissive = 'RESTRICTIVE') FROM pg_policies WHERE schemaname = 'public' AND tablename = 'contact_events' AND policyname = 'ce_cars_live_only'), false)
+    AND COALESCE((SELECT NOT c.relforcerowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.contact_events')), false)
   -- 20261181: admin_content_author answers for 'vehicle' (Araçlar S3). Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261181_vehicle_admin_author','admin_content_author has the vehicle branch, stays is_admin()-gated, DEFINER with search_path public, no anon EXECUTE',
     COALESCE(pg_get_functiondef(to_regprocedure('public.admin_content_author(text,uuid)')) LIKE '%WHEN ''vehicle''  THEN SELECT owner_id     INTO v_author FROM vehicles%'
@@ -8088,7 +8270,9 @@ FROM (VALUES
   -- 90-day retention on data_job_runs (20261205), 03:43 UTC daily.
   ('20261205_data_jobs','purge-data-job-runs'),
   -- Data jobs watchdog (20261211), minutes 14 and 44; exact schedule + command are the 20261211 row below.
-  ('20261211_data_jobs_watchdog','data-jobs-watchdog')
+  ('20261211_data_jobs_watchdog','data-jobs-watchdog'),
+  -- Araç Kiralama Slice 2 (20261257): closes the finished months daily at 00:20 UTC; exact schedule + command are the 20261257 row below.
+  ('20261257_rental_monthly','rental-monthly-close')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
@@ -8320,6 +8504,14 @@ SELECT '20261211_data_jobs_watchdog', 'data-jobs-watchdog: schedule 14,44 * * * 
             WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'data-jobs-watchdog' AND active
                     AND schedule = '14,44 * * * *'
                     AND btrim(command) = 'SELECT public.data_jobs_watchdog();') = 1
+              THEN 'OK'
+            ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
+UNION ALL
+SELECT '20261257_rental_monthly', 'rental-monthly-close: schedule 20 0 * * * and the exact call',
+       CASE WHEN NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'rental-monthly-close') THEN 'MISSING'
+            WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'rental-monthly-close' AND active
+                    AND schedule = '20 0 * * *'
+                    AND btrim(command) = 'SELECT public.rental_close_months();') = 1
               THEN 'OK'
             ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
 -- 1205-Q2-END
