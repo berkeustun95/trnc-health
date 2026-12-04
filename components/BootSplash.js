@@ -379,8 +379,9 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone, onB
     if (!XMAS_LAUNCH || (X && Platform.OS === 'ios' && reduce !== true)) { morph.setValue(0); return }
     if (crossStarted.current) return
     crossStarted.current = true
-    // Status-bar icons flip to dark at the fade's midpoint, not its start.
-    crossTimer.current = setTimeout(() => setCrossingDark(true), motion.base / 2)
+    // Status-bar icons flip to dark once half the teal is gone: with Easing.in(cubic) that is 0.79 of the fade
+    // (1 - t^3 = 0.5), not its time midpoint, where the teal is still 88% opaque (device check 2026-12-04).
+    crossTimer.current = setTimeout(() => setCrossingDark(true), motion.base * 0.79)
     Animated.timing(morph, { toValue: 0, duration: motion.base, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start()
   }, [firstShown, shownAt])
 
