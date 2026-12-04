@@ -354,9 +354,9 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261253_daily_health_item_names.sql', 'be245249781e3ce8642d6b04f70e2b45d123d34a135810ecab6bfb2b116649df'),
   ('20261254_rental_only.sql', 'c99afcea6193abf133ddd891443dd211cfdd4580e9349037482dcb41d0f8ebda'),
   ('20261255_rental_firms.sql', '5637854178565d69a09bcb4b17dc46ff38a5d4a478a6bc10108599771a63c483'),
-  ('20261256_rental_billing.sql', 'bf61c40dd4ef2ce4a97127544c33992e14f6183f54059da12ef104edd6b145e1'),
-  ('20261257_rental_monthly.sql', '8a175445fbaa2e24ffd6983d60d21e1850a18a580fcf833dc2e368e713539158'),
-  ('20261258_rental_qr.sql', 'fb57d4a4280221d32dc7f984568a19fcea71d902a4cb76e184b0343a77aa5130')
+  ('20261256_rental_billing.sql', 'ea77efd850692f3d979d9ac8ed8f915092bff0a2ed9a83999c15e799290adf71'),
+  ('20261257_rental_monthly.sql', 'f6dc30add949ac2b8f8cd4cb8b876fcc70a9d14b58c09c85c3dd935c0fef3edc'),
+  ('20261258_rental_qr.sql', 'a0b7288ba36db1246492b758f97f2d7f1923b19ec0fdf34c3e0a2ec292515b40')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

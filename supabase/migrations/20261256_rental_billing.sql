@@ -233,10 +233,13 @@ CREATE OR REPLACE FUNCTION public.admin_rental_mark_reminder_sent(p_dealer uuid)
   SECURITY DEFINER
   SET search_path = ''
 AS $fn$
+DECLARE v_demo boolean;
 BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
   END IF;
+  SELECT d.is_demo INTO v_demo FROM public.dealers d WHERE d.id = p_dealer AND d.is_rental_company;
+  IF v_demo THEN RAISE EXCEPTION 'IS_DEMO' USING ERRCODE = 'P0001'; END IF;
   PERFORM private.rental_ops_ensure(p_dealer);
   UPDATE private.rental_firm_ops o SET free_reminder_sent_at = COALESCE(o.free_reminder_sent_at, pg_catalog.now())
    WHERE o.dealer_id = p_dealer;
@@ -473,6 +476,12 @@ BEGIN
     v_msg := NULL;
     BEGIN PERFORM public.admin_rental_set_promoted(v_demo, true); EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
     IF v_msg IS DISTINCT FROM 'IS_DEMO' THEN RAISE EXCEPTION 'set_promoted on a demo firm gave %', v_msg; END IF;
+    v_msg := NULL;
+    BEGIN PERFORM public.admin_rental_mark_reminder_sent(v_demo); EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+    IF v_msg IS DISTINCT FROM 'IS_DEMO' THEN RAISE EXCEPTION 'mark_reminder_sent on a demo firm gave %', v_msg; END IF;
+    IF (SELECT o.free_reminder_sent_at FROM private.rental_firm_ops o WHERE o.dealer_id = v_demo) IS NOT NULL THEN
+      RAISE EXCEPTION 'mark_reminder_sent stamped a demo firm';
+    END IF;
 
     -- (8) billing: free_until = start + 6 months, warn inside the last 30 days, a sent reminder silences it, demo firms absent
     UPDATE private.rental_firm_ops SET listing_start_date = (v_today - interval '6 months')::date + 20 WHERE dealer_id = v_w1;
@@ -631,7 +640,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261256_rental_billing.sql', 'bf61c40dd4ef2ce4a97127544c33992e14f6183f54059da12ef104edd6b145e1')
+VALUES ('20261256_rental_billing.sql', 'ea77efd850692f3d979d9ac8ed8f915092bff0a2ed9a83999c15e799290adf71')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

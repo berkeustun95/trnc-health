@@ -76,7 +76,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.push_log'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%kind%') THEN
     RAISE EXCEPTION 'REFUSING: push_log has a CHECK on kind; rental_monthly would be refused. Nothing applied.';
   END IF;
-  IF (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.contact_events') AND conname = 'contact_events_action_check') NOT LIKE '%qr_scan%' THEN
+  IF COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.contact_events') AND conname = 'contact_events_action_check'), '') NOT LIKE '%qr_scan%' THEN
     RAISE EXCEPTION 'REFUSING: contact_events_action_check does not admit qr_scan. Nothing applied.';
   END IF;
   -- the close reads contact_events as the function owner: the owner must read every row (no FORCE ROW LEVEL SECURITY without BYPASSRLS)
@@ -315,6 +315,7 @@ DECLARE
   v_ret    int;
   v_n      int;
   v_adm_n  int;
+  v_launch0 date;
   v_notif0 int;
   v_push0  int;
   v_f1 uuid; v_f2 uuid; v_f3 uuid; v_f4 uuid; v_f5 uuid;
@@ -326,6 +327,7 @@ BEGIN
   SELECT p.id INTO v_admin FROM public.profiles p WHERE p.role = 'admin' ORDER BY p.id LIMIT 1;
   IF v_admin IS NULL THEN RAISE EXCEPTION 'need one admin profile to run the positive controls with'; END IF;
   SELECT count(*) INTO v_adm_n FROM public.profiles WHERE role = 'admin';
+  SELECT s.section_launched_on INTO v_launch0 FROM private.rental_settings s;
 
   BEGIN
     PERFORM set_config('request.jwt.claims', pg_catalog.json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
@@ -501,7 +503,7 @@ BEGIN
   END;
   PERFORM set_config('request.jwt.claims', '', true);
 
-  IF EXISTS (SELECT 1 FROM public.dealers WHERE slug LIKE 's2m-%') OR (SELECT section_launched_on FROM private.rental_settings) IS NOT NULL THEN
+  IF EXISTS (SELECT 1 FROM public.dealers WHERE slug LIKE 's2m-%') OR (SELECT section_launched_on FROM private.rental_settings) IS DISTINCT FROM v_launch0 THEN
     RAISE EXCEPTION 'the self-test did not roll back';
   END IF;
 END $$;
@@ -599,7 +601,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261257_rental_monthly.sql', '8a175445fbaa2e24ffd6983d60d21e1850a18a580fcf833dc2e368e713539158')
+VALUES ('20261257_rental_monthly.sql', 'f6dc30add949ac2b8f8cd4cb8b876fcc70a9d14b58c09c85c3dd935c0fef3edc')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

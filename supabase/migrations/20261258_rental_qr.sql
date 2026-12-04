@@ -59,7 +59,7 @@ BEGIN
   IF to_regprocedure('public.rental_qr_scan(text)') IS NOT NULL OR to_regprocedure('public.admin_rental_issue_qr(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION 'REFUSING: a QR function already exists. Nothing applied.';
   END IF;
-  IF (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.contact_events') AND conname = 'contact_events_action_check') NOT LIKE '%qr_scan%' THEN
+  IF COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.contact_events') AND conname = 'contact_events_action_check'), '') NOT LIKE '%qr_scan%' THEN
     RAISE EXCEPTION 'REFUSING: contact_events_action_check does not admit qr_scan. Nothing applied.';
   END IF;
   -- The scan writes contact_events as the function owner (postgres): the owner must pass RLS on contact_events.
@@ -366,7 +366,6 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM IS DISTINCT FROM 'S2_SELFTEST_ROLLBACK' THEN RAISE; END IF;
   END;
-  RESET ROLE;
   PERFORM set_config('request.jwt.claims', '', true);
   PERFORM set_config('request.headers', '', true);
 
@@ -451,7 +450,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261258_rental_qr.sql', 'fb57d4a4280221d32dc7f984568a19fcea71d902a4cb76e184b0343a77aa5130')
+VALUES ('20261258_rental_qr.sql', 'a0b7288ba36db1246492b758f97f2d7f1923b19ec0fdf34c3e0a2ec292515b40')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
