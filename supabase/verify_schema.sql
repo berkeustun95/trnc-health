@@ -854,6 +854,9 @@ WITH report AS (
     ('20261257_rental_monthly','rental_close_months'),
     ('20261257_rental_monthly','admin_rental_monthly'),
     ('20261257_rental_monthly','admin_rental_mark_month_sent'),
+    -- Araç Kiralama Slice 2 (20261258): the admin QR issue function and the Worker-key-gated scan counter (G + H tokens carry their grants); red until it runs.
+    ('20261258_rental_qr','admin_rental_issue_qr'),
+    ('20261258_rental_qr','rental_qr_scan'),
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
@@ -1251,6 +1254,9 @@ WITH report AS (
     ('20261257_rental_monthly','rental_monthly_snapshots_month_check'),
     ('20261257_rental_monthly','rental_monthly_snapshots_counts_check'),
     ('20261257_rental_monthly','rental_monthly_snapshots_sent_check'),
+    -- Araç Kiralama Slice 2 (20261258): the poster code's UNIQUE and format CHECK on private.rental_firm_ops; red until it runs.
+    ('20261258_rental_qr','rental_firm_ops_qr_code_key'),
+    ('20261258_rental_qr','rental_firm_ops_qr_code_check'),
     -- Institutions outside the TRNC (1095). The UNIQUE is per country: names repeat across
     -- countries (YÖK's Ankara Sosyal Bilimler shared our TRNC row …0017's name until 1101).
     ('1095_institutions_country','institutions_country_check'),
@@ -2072,6 +2078,9 @@ WITH report AS (
     -- Araç Kiralama Slice 2 (20261257): the monthly read and the sent stamp, EXECUTE for authenticated only (H token asserts anon / PUBLIC / service_role have none); red until it runs.
     ('20261257_rental_monthly','admin_rental_monthly'),
     ('20261257_rental_monthly','admin_rental_mark_month_sent'),
+    -- Araç Kiralama Slice 2 (20261258): both functions are granted to authenticated (the scan also to anon; the H token asserts the exact grants); red until it runs.
+    ('20261258_rental_qr','admin_rental_issue_qr'),
+    ('20261258_rental_qr','rental_qr_scan'),
     -- Döveç projects (20261229): the freshness helper (anon + authenticated, H token) and the admin counts (authenticated only, H token); registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_feed_is_fresh'),
     ('20261229_dovec_projects','dovec_lead_counts'),
@@ -7924,6 +7933,48 @@ WITH report AS (
                     AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
                     AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(p.oid)) > 0)
                     FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_rental_monthly(date)'), to_regprocedure('public.admin_rental_mark_month_sent(uuid,date)'))), false)
+  -- 20261258: Araç Kiralama Slice 2 (3/3): the poster code and the scan counter. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261258_rental_qr','private.rental_firm_ops.qr_code: nullable text, UNIQUE, format CHECK (10 chars of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ), no client privilege on the table or any column; the guard adds QR_CODE_WRITE_ONCE and DEMO_NO_QR and keeps the 20261256 rules; private.rental_qr_generate draws from gen_random_uuid and has no client EXECUTE',
+    COALESCE((SELECT data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL FROM information_schema.columns WHERE table_schema = 'private' AND table_name = 'rental_firm_ops' AND column_name = 'qr_code'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) = 'UNIQUE (qr_code)' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_qr_code_key' AND contype = 'u'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%23456789ABCDEFGHJKLMNPQRSTUVWXYZ%{10}%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_firm_ops') AND conname = 'rental_firm_ops_qr_code_check'), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.rental_firm_ops'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.rental_firm_ops'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_firm_ops') AND a.attacl IS NOT NULL), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%OLD.qr_code IS NOT NULL AND NEW.qr_code IS DISTINCT FROM OLD.qr_code%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%QR_CODE_WRITE_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%DEMO_NO_QR%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%LISTING_START_WRITE_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%DEMO_NO_LISTING_START%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_firm_ops_guard()')) LIKE '%PARTNER_NO_WRITE_ONCE%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) LIKE '%gen_random_uuid()%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) NOT LIKE '%slug%' AND pg_get_functiondef(to_regprocedure('private.rental_qr_generate()')) NOT LIKE '%dealer%'
+             AND NOT has_function_privilege('anon', to_regprocedure('private.rental_qr_generate()'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('private.rental_qr_generate()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_qr_generate()') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261258_rental_qr','rental_qr_scan: DEFINER, owner postgres, search_path empty, EXECUTE for anon + authenticated only (not PUBLIC, not service_role), the Worker-key check is the first statement and answers forbidden without raising, answers carry only a status, writes one bare cars / qr_scan contact_events row (no IP, user agent, user id, vehicle), never raises; admin_rental_issue_qr: DEFINER, authenticated only, admin gate first, refuses a demo firm; contact_events still refuses a client qr_scan (ce_cars_live_only has no qr_scan)',
+    COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.rental_qr_scan(text)')), false)
+    AND COALESCE(has_function_privilege('anon', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE')
+             AND NOT has_function_privilege('service_role', to_regprocedure('public.rental_qr_scan(text)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_qr_scan(text)') AND a.grantee = 0), false)
+    AND COALESCE(position('BEGIN' || E'\n' || '  IF NOT public.eatery_worker_key_ok() THEN' || E'\n' || '    RETURN pg_catalog.jsonb_build_object(''status'', ''forbidden'');' IN pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%''status'', ''ok''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%''status'', ''not_found''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%VALUES (''cars'', v_dealer, ''qr_scan'')%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) LIKE '%IF NOT FOUND OR v_demo THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%inet_client_addr%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%auth.uid%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%request.headers%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_qr_scan(text)')) NOT LIKE '%RAISE%', false)
+    AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_rental_issue_qr(uuid)')), false)
+    AND COALESCE(has_function_privilege('authenticated', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT has_function_privilege('anon', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT has_function_privilege('service_role', to_regprocedure('public.admin_rental_issue_qr(uuid)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.admin_rental_issue_qr(uuid)') AND a.grantee = 0)
+             AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)')) LIKE '%IF v_demo THEN RAISE EXCEPTION ''IS_DEMO''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_rental_issue_qr(uuid)')) LIKE '%IF v_code IS NOT NULL THEN%', false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(with_check NOT LIKE '%qr_scan%' AND permissive = 'RESTRICTIVE') FROM pg_policies WHERE schemaname = 'public' AND tablename = 'contact_events' AND policyname = 'ce_cars_live_only'), false)
+    AND COALESCE((SELECT NOT c.relforcerowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.contact_events')), false)
   -- 20261181: admin_content_author answers for 'vehicle' (Araçlar S3). Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261181_vehicle_admin_author','admin_content_author has the vehicle branch, stays is_admin()-gated, DEFINER with search_path public, no anon EXECUTE',
     COALESCE(pg_get_functiondef(to_regprocedure('public.admin_content_author(text,uuid)')) LIKE '%WHEN ''vehicle''  THEN SELECT owner_id     INTO v_author FROM vehicles%'
