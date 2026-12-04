@@ -11,9 +11,12 @@
 
 export const SEASON_BY_RUNTIME = { '1.4.4': 'christmas' }
 
-// Both days inclusive, as localDay() strings ('YYYY-MM-DD' compares lexically). Outside it a
-// Christmas binary plays the original clip but keeps the Christmas launch screen and icon.
-export const CHRISTMAS_WINDOW = { from: '2026-12-15', to: '2027-01-06' }
+// NOT a start date (Berke 2026-12-04): the Christmas clip plays on any local day up to and including `to`
+// (inclusive; localDay() strings, 'YYYY-MM-DD' compares lexically); from the day after, the original clip plays
+// (a Christmas binary keeps the Christmas launch screen and icon). `floor` is only a sanity check for a wrong
+// clock: no 1.4.4 binary can exist before it, so an earlier day (1970 after a dead battery) counts as a bad
+// clock and plays the original.
+export const CHRISTMAS_WINDOW = { floor: '2026-12-01', to: '2027-01-06' }
 
 // ADA Preview only: ada://splash-preview/<original|christmas|clear> sets this, so the out-of-window
 // clip can be checked on the test phone. Honoured only through the preview-binary check.
@@ -25,7 +28,7 @@ export function seasonForRuntime(runtime) {
 
 export function inChristmasWindow(day) {
   return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-    day >= CHRISTMAS_WINDOW.from && day <= CHRISTMAS_WINDOW.to
+    day >= CHRISTMAS_WINDOW.floor && day <= CHRISTMAS_WINDOW.to
 }
 
 // 'christmas' | 'original'. Anything unreadable (bad clock, thrown error) is the original clip.

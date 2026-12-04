@@ -70,7 +70,7 @@ const VIDEO_PATH = devPath ? devPath === 'native' : HAS_VIDEO_MODULES
 // iOS and on every Android (androidx core-splashscreen draws the same icon below 12; unmeasured).
 const MORPH = VIDEO_PATH || Platform.OS === 'ios' || Platform.Version >= 31
 const IS_PREVIEW = Constants.expoConfig?.extra?.appVariant === 'preview'
-// A Christmas binary with the video modules: teal launch copy, Christmas bridge/clip in the window.
+// A Christmas binary with the video modules: teal launch copy, Christmas bridge/clip until 2027-01-06 (no start date).
 const XMAS_LAUNCH = seasonForRuntime(RUNTIME) === 'christmas' && VIDEO_PATH
 // The bar style of the very first JS frame, decided at module eval: App.js starts its splash bar state from it,
 // so nothing under the splash can draw a dark bar on the teal launch copy before BootSplash has mounted.
@@ -168,7 +168,7 @@ if (HOLD_NATIVE) {
   hideNativeSplash()
 }
 
-// Christmas binary: the Christmas clip inside the window, the original outside it; ADA Preview can force
+// Christmas binary: the Christmas clip up to and including 2027-01-06 (no start date), the original after it; ADA Preview can force
 // either (ada://splash-preview/...). Any failure is the original clip.
 async function chooseClip(day) {
   try {
