@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { fuelLabel, gearboxLabel } from './VehicleCard'
-import { CarPhoto, NoPhoto, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, COVER_SIZE, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from './showroom'
+import { CarPhoto, NoPhoto, isLargeText, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, COVER_SIZE, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from './showroom'
 import { colors, category, radii, press, type, ellipsizeSlack } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { carPrice, sortedImages } from '../../constants/cars'
@@ -17,7 +17,8 @@ export function rentalPriceLabel(car, lang) {
 }
 
 export default function RentalCarCard({ car, lang, onPress, showFirm = true, hint }) {
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
+  const big = isLargeText(fontScale)
   const photoH = Math.round((width - 32) * 208 / 358)
   const images = sortedImages(car.vehicle_images)
   const path = images[0]?.storage_path
@@ -67,8 +68,8 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
         </View>
       </View>
       <View style={s.body}>
-        <View style={s.titleRow}>
-          <Text style={s.title} numberOfLines={2}>{title}</Text>
+        <View style={big ? s.titleStack : s.titleRow}>
+          <Text style={s.title} numberOfLines={big ? 3 : 2}>{title}</Text>
           {car.year != null && <Text style={s.year}>{car.year}</Text>}
         </View>
         {specs.length > 0 && (
@@ -118,6 +119,7 @@ const s = StyleSheet.create({
   tagAsk:       { flexShrink: 1, fontSize: 14, lineHeight: 18, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   body:         { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 3 },
   titleRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  titleStack:   { alignItems: 'flex-start' },   // large text: the year goes under the name, which gets the full width
   title:        { flexShrink: 1, fontSize: 20, lineHeight: 26, fontFamily: 'Inter_700Bold', color: '#fff' },
   year:         { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: SHOWROOM_TEAL_LIGHT },
   specs:        { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 2 },

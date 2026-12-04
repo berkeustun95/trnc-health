@@ -17,6 +17,10 @@ export const SHOWROOM_TEAL_LIGHT = '#A9D8D3'
 // serve the raw originals there again, one line.
 export const FIRM_PAGE_TRANSFORMS = true
 
+// Android's text-size setting at or above this (Samsung steps 1.3 / 1.5 / 1.7 / 2.0) switches side-by-side text to stacked,
+// so long labels wrap instead of being cut. No cap on the font itself.
+export const isLargeText = fontScale => fontScale >= 1.3
+
 // Transform sizes (Storage image transforms are enabled on this project).
 export const COVER_SIZE = { width: 720, height: 418, quality: 60 }   // list card cover
 export const THUMB_SIZE = { width: 240, height: 160, quality: 60 }   // request-sheet car thumb

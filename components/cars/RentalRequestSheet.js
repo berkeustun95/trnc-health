@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  View, Text, Image, TouchableOpacity, TextInput, ScrollView, Linking, Platform, KeyboardAvoidingView, StyleSheet,
+  View, Text, Image, TouchableOpacity, TextInput, ScrollView, Linking, Platform, KeyboardAvoidingView, StyleSheet, useWindowDimensions,
 } from 'react-native'
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button } from '../ui'
-import { CarPhoto, NoPhoto, THUMB_SIZE, BANNER_SIZE } from './showroom'
+import { CarPhoto, NoPhoto, isLargeText, THUMB_SIZE, BANNER_SIZE } from './showroom'
 import { sortedImages } from '../../constants/cars'
 import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANG_CODES } from '../../constants/i18n'
@@ -71,7 +71,7 @@ function Chip({ label, on, onPress }) {
   )
 }
 
-function DateField({ label, iso, min, max, lang, onPick, onToggleIos }) {
+function DateField({ label, iso, min, max, lang, onPick, onToggleIos, stacked }) {
   const open = () => {
     if (Platform.OS === 'ios') { onToggleIos(); return }
     DateTimePickerAndroid.open({
@@ -81,18 +81,19 @@ function DateField({ label, iso, min, max, lang, onPick, onToggleIos }) {
   }
   const text = iso ? formatRequestDate(iso, lang, { short: true }) : t('carsRentalReqPick', lang)
   return (
-    <View style={s.dateCol}>
+    <View style={stacked ? null : s.dateCol}>
       <Text style={s.fieldLabel}>{label}</Text>
       <TouchableOpacity style={s.dateBtn} onPress={open} activeOpacity={press.small} accessibilityRole="button"
         accessibilityLabel={`${label}, ${text}`}>
         <Ionicons name="calendar-outline" size={16} color={colors.primaryDark} />
-        <Text style={[s.dateText, !iso && { color: colors.textSecondary }]} numberOfLines={1}>{text}</Text>
+        <Text style={[s.dateText, !iso && { color: colors.textSecondary }]} numberOfLines={2}>{text}</Text>
       </TouchableOpacity>
     </View>
   )
 }
 
 export default function RentalRequestSheet({ visible, firm, cars, initialCarId, lang, onClose }) {
+  const big = isLargeText(useWindowDimensions().fontScale)
   const [carId, setCarId] = useState(null)
   const [from, setFrom] = useState(null)
   const [to, setTo] = useState(null)
@@ -169,10 +170,10 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
                 </>
               )}
 
-              <View style={s.dates}>
-                <DateField label={t('carsRentalReqFrom', lang)} iso={from} min={today} lang={lang}
+              <View style={big ? s.datesStack : s.dates}>
+                <DateField label={t('carsRentalReqFrom', lang)} iso={from} min={today} lang={lang} stacked={big}
                   onPick={iso => { setFrom(iso); if (to && to <= iso) setTo(null) }} onToggleIos={() => setOpenIos(o => o === 'from' ? null : 'from')} />
-                <DateField label={t('carsRentalReqTo', lang)} iso={to} min={toMin} lang={lang}
+                <DateField label={t('carsRentalReqTo', lang)} iso={to} min={toMin} lang={lang} stacked={big}
                   onPick={setTo} onToggleIos={() => setOpenIos(o => o === 'to' ? null : 'to')} />
               </View>
               {Platform.OS === 'ios' && openIos && (
@@ -202,16 +203,17 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
           )}
 
           {!wa && !!phone && <Text style={s.hint}>{t('carsRentalReqCallOnly', lang)}</Text>}
+          {!!wa && big && <Text style={[s.note, s.noteInScroll]}>{t('carsRentalReqNote', lang)}</Text>}
         </ScrollView>
         {(!!wa || !!phone) && (
           <View style={s.footer}>
             {!!wa && showErr && !!err && <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>}
-            {!!wa && <Text style={s.note}>{t('carsRentalReqNote', lang)}</Text>}
-            <View style={s.footerBtns}>
-              {!!wa && <Button title={t('carsRentalRequestCta', lang)} icon="logo-whatsapp" onPress={send} wrap style={s.footerMain} />}
+            {!!wa && !big && <Text style={s.note}>{t('carsRentalReqNote', lang)}</Text>}
+            <View style={big ? s.footerStack : s.footerBtns}>
+              {!!wa && <Button title={t('carsRentalRequestCta', lang)} icon="logo-whatsapp" onPress={send} wrap style={big ? null : s.footerMain} />}
               {!!phone && (
-                <Button title={t('call', lang)} icon="call" variant={wa ? 'outline' : 'primary'} onPress={call}
-                  style={wa ? s.footerCall : s.footerMain} accessibilityLabel={`${t('call', lang)} ${phone}`} />
+                <Button title={t('call', lang)} icon="call" variant={wa ? 'outline' : 'primary'} onPress={call} wrap
+                  style={big ? null : (wa ? s.footerCall : s.footerMain)} accessibilityLabel={`${t('call', lang)} ${phone}`} />
               )}
             </View>
           </View>
@@ -232,6 +234,9 @@ const s = StyleSheet.create({
   footerBtns:   { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginTop: 10 },
   footerMain:   { flex: 1 },
   footerCall:   { flexShrink: 0 },
+  // Large text: WhatsApp above Ara, full width, and the note moves into the scroll so the pinned part stays small.
+  footerStack:  { gap: 8, marginTop: 10 },
+  noteInScroll: { marginTop: 14 },
   banner:       { height: 150, borderRadius: radii.card, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, marginBottom: 8, backgroundColor: 'transparent' },
   bannerFade:   { position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%', transform: [{ scaleY: -1 }] },
   bannerText:   { ...type.sheetTitle, fontSize: 20, lineHeight: 26, color: '#fff' },
@@ -255,6 +260,7 @@ const s = StyleSheet.create({
   chipText:     { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   chipTextOn:   { color: colors.onPrimary },
   dates:        { flexDirection: 'row', gap: 12 },
+  datesStack:   { gap: 4 },
   dateCol:      { flex: 1 },
   dateBtn:      { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.md,
                   borderWidth: 1.5, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },

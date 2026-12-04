@@ -154,11 +154,11 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
 
           {(wa || !!phone) && (
             <View style={s.actions}>
-              <Button title={wa ? t('carsRentalRequestCta', lang) : t('call', lang)} icon={wa ? 'logo-whatsapp' : 'call'} fullWidth
+              <Button title={wa ? t('carsRentalRequestCta', lang) : t('call', lang)} icon={wa ? 'logo-whatsapp' : 'call'} fullWidth wrap
                 onPress={wa ? () => setSheet({ open: true, carId: null }) : callNow}
                 accessibilityLabel={wa ? undefined : `${t('call', lang)} ${phone}`} />
               {wa && !!phone && (
-                <Button title={t('call', lang)} icon="call" variant="secondary" fullWidth onPress={callNow}
+                <Button title={t('call', lang)} icon="call" variant="secondary" fullWidth wrap onPress={callNow}
                   accessibilityLabel={`${t('call', lang)} ${phone}`} />
               )}
             </View>
