@@ -2,7 +2,7 @@ import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'r
 import { Ionicons } from '@expo/vector-icons'
 import { fuelLabel, gearboxLabel } from './VehicleCard'
 import { CarPhoto, NoPhoto, SHOWROOM_TEAL, SHOWROOM_TEAL_LIGHT, COVER_SIZE, FIRM_SIZE, FIRM_PAGE_TRANSFORMS } from './showroom'
-import { colors, category, radii, press } from '../../constants/theme'
+import { colors, category, radii, press, type, ellipsizeSlack } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { carPrice, sortedImages } from '../../constants/cars'
 import { firmText, seasonRatesOf } from '../../utils/rentalFirm'
@@ -61,14 +61,14 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
             : (
               <>
                 <Ionicons name="call" size={16} color={colors.primaryDark} />
-                <Text style={s.tagAsk} numberOfLines={1}>{t('carsRentalAskPrice', lang)}</Text>
+                <Text style={s.tagAsk} numberOfLines={2}>{t('carsRentalAskPrice', lang)}</Text>
               </>
             )}
         </View>
       </View>
       <View style={s.body}>
         <View style={s.titleRow}>
-          <Text style={s.title} numberOfLines={1}>{title}</Text>
+          <Text style={s.title} numberOfLines={2}>{title}</Text>
           {car.year != null && <Text style={s.year}>{car.year}</Text>}
         </View>
         {specs.length > 0 && (
@@ -103,20 +103,21 @@ const s = StyleSheet.create({
   badge:        { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radii.pill, maxWidth: '100%' },
   badgeOffer:   { backgroundColor: colors.primary },
   badgeStudent: { backgroundColor: category.explore.ink },
-  badgeText:    { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_700Bold', color: '#fff' },
+  badgeText:    { ...type.meta, fontFamily: 'Inter_700Bold', color: '#fff' },
   count:        { position: 'absolute', right: 12, top: 12, flexDirection: 'row', alignItems: 'center', gap: 4,
                   paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.pill, backgroundColor: 'rgba(0,0,0,0.6)' },
-  countText:    { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_700Bold', color: '#fff' },
+  countText:    { ...type.meta, fontFamily: 'Inter_700Bold', color: '#fff' },
+  // Raw sizes below (price 23/28, title 20/26) follow the Showroom mockup, no type token matches.
   tagRow:       { marginTop: -20, paddingHorizontal: 14, alignItems: 'flex-end' },
   tag:          { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, maxWidth: '75%', paddingHorizontal: 14, paddingVertical: 6,
                   borderRadius: 16, backgroundColor: '#fff',
                   shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
-  tagMoney:     { flexShrink: 1 },
+  tagMoney:     { flexShrink: 1, ...ellipsizeSlack },
   tagPrice:     { fontSize: 23, lineHeight: 28, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   tagPer:       { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   tagAsk:       { flexShrink: 1, fontSize: 14, lineHeight: 18, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   body:         { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 3 },
-  titleRow:     { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  titleRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   title:        { flexShrink: 1, fontSize: 20, lineHeight: 26, fontFamily: 'Inter_700Bold', color: '#fff' },
   year:         { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: SHOWROOM_TEAL_LIGHT },
   specs:        { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 2 },

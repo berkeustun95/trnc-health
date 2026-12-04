@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { View, Text, ScrollView, Image, Linking, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -45,13 +45,13 @@ function Rows({ rows }) {
 
 // Photo hero: the firm's first car photo under a scrim, the logo in a ring, name and place on the photo. The description
 // sits in a white card that overlaps the hero's lower edge.
-function FirmHeader({ firm, lang, photoPath, top }) {
+function FirmHeader({ firm, lang, photoPath, top, onHeroLayout }) {
   const logo = photoUrl(firm.logo_path)
   const place = placeLabel(firm.region, firm.area, lang)
   const description = firmText(firm, 'description', lang)
   return (
     <>
-      <View style={[s.hero, { paddingTop: top + HERO_BAR + 28, paddingBottom: description ? 44 : 16, marginBottom: description ? -28 : 12 }]}>
+      <View onLayout={onHeroLayout} style={[s.hero, { paddingTop: top + HERO_BAR + 28, paddingBottom: description ? 44 : 16, marginBottom: description ? -28 : 12 }]}>
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           {photoPath
             ? <CarPhoto path={photoPath} size={FIRM_PAGE_TRANSFORMS ? FIRM_SIZE : null} style={StyleSheet.absoluteFill} />
@@ -95,6 +95,14 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
   const [carsError, setCarsError] = useState(false)
   const [sheet, setSheet] = useState({ open: false, carId: null })
   const firmId = firm?.id
+  // The floating header is photo-styled only while the hero is under it; past the hero it turns into a plain bar.
+  const heroH = useRef(0)
+  const [pastHero, setPastHero] = useState(false)
+  const onHeroLayout = useCallback(e => { heroH.current = e.nativeEvent.layout.height }, [])
+  const onScroll = useCallback(e => {
+    const past = heroH.current > 0 && e.nativeEvent.contentOffset.y > heroH.current - insets.top - HERO_BAR
+    setPastHero(p => (p === past ? p : past))
+  }, [insets.top])
 
   const loadCars = useCallback(() => {
     if (!firm) return
@@ -139,8 +147,9 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
   return (
     <PageCanvas flat>
       <View style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ paddingBottom: listBottomPad(insets) }} showsVerticalScrollIndicator={false}>
-          <FirmHeader firm={firm} lang={lang} photoPath={heroPath} top={insets.top} />
+        <ScrollView contentContainerStyle={{ paddingBottom: listBottomPad(insets) }} showsVerticalScrollIndicator={false}
+          onScroll={onScroll} scrollEventThrottle={16}>
+          <FirmHeader firm={firm} lang={lang} photoPath={heroPath} top={insets.top} onHeroLayout={onHeroLayout} />
           <View style={s.content}>
 
           {(wa || !!phone) && (
@@ -192,7 +201,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
               : cars.length === 0
                 ? <Text style={s.none}>{t('carsDealerEmpty', lang)}</Text>
                 : cars.map(car => (
-                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} solid hint={t('carsRentalRequestThis', lang)}
+                  <RentalCarCard key={car.id} car={car} lang={lang} showFirm={false} hint={t('carsRentalRequestThis', lang)}
                     onPress={() => setSheet({ open: true, carId: car.id })} />
                 ))}
 
@@ -208,8 +217,8 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
           ]} />
           </View>
         </ScrollView>
-        <View pointerEvents="box-none" style={[s.bar, { paddingTop: insets.top }]}>
-          <OnPhotoContext.Provider value={true}>
+        <View pointerEvents="box-none" style={[s.bar, { paddingTop: insets.top }, pastHero && s.barSolid]}>
+          <OnPhotoContext.Provider value={!pastHero}>
             <ScreenHeader onBack={onBack} title={null} lang={lang} />
           </OnPhotoContext.Provider>
         </View>
@@ -222,6 +231,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
 const s = StyleSheet.create({
   content:     { paddingHorizontal: 16, gap: 12 },
   bar:         { position: 'absolute', top: 0, left: 0, right: 0 },
+  barSolid:    { backgroundColor: colors.pageBase, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   hero:        { paddingHorizontal: 16, justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: SHOWROOM_TEAL },
   heroFade:    { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: '80%', transform: [{ scaleY: -1 }] },
   ring:        { padding: 3, borderRadius: radii.tile + 3, backgroundColor: FIRM_RING },
@@ -231,6 +241,7 @@ const s = StyleSheet.create({
   logo:        { width: LOGO, height: LOGO, borderRadius: radii.tile, backgroundColor: colors.card },
   initial:     { alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
   initialText: { fontSize: 30, lineHeight: 36, fontFamily: 'Inter_700Bold', color: c.ink },
+  // Raw sizes here and on RentalCarCard (title 20/26, price 23/28, firm name 22/28) follow the Showroom mockup, no type token matches.
   name:        { ...type.sheetTitle, fontSize: 22, lineHeight: 28, color: '#fff' },
   placeRow:    { flexDirection: 'row', alignItems: 'center', gap: 4 },
   place:       { flex: 1, ...type.small, color: '#fff' },
