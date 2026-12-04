@@ -69,6 +69,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   `ListCard` do this automatically through `useOnPhoto()`; never hand-roll it.
 - Text straight on the photo is white and must sit on the header scrim or a dark pill (`PILL_ALPHA` 0.55,
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
+- Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (rental list, firm page, request sheet) may use dark-teal
+  `SHOWROOM_TEAL` (#0B4544) cards instead of white ones. Does not extend to any other module or partner screen.
 
 ## 6. No navy and no dark grey-blue/slate
 - No navy and no dark grey-blue/slate anywhere in ADA's own frame: no surface, header, bar, button, chip,
@@ -91,6 +93,8 @@ or partners, or partner buttons (labels, colours, targets). Partner surfaces inc
 Anything that changes how a partner LOOKS (even a frame change that crops, recolours or reorders their
 content) → stop and flag it for Berke's approval. A paid placement must still read as distinct from ADA's
 editorial guidance.
+Exception, Araç Kiralama ONLY (Berke, 2026-12-04): the rental screens may crop partner car photos into covers (Storage
+transform + `cover`) and show them on dark-teal cards. Does not extend to any other module or partner screen.
 
 ## 8. Event page "Bilet al": pending partner decision
 The position of the "Bilet al" (buy ticket) button on the event detail page (`EventDetailScreen` in

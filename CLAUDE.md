@@ -267,6 +267,9 @@ name joined to a clinic review is a health disclosure about an identified person
   `BackHandler.addEventListener` directly (iOS edge swipe skips it). `npm run backlistener:check` and
   `npm run backchain:check` run in `npm run ota`; add a backchain case when a layer joins the chain.
 - Spot-check new UI in Turkish before declaring it done (longer strings surface layout bugs).
+- **Araç Kiralama style exceptions (Berke, 2026-12-04), this module ONLY:** non-white dark-teal (`SHOWROOM_TEAL`) cards, and
+  cropping partner car photos into covers (`components/cars/showroom.js`). They do not extend to any other module or
+  partner screen (ada-style §5, §7).
 
 ## Verification principles
 1. A green check is evidence only once seen red. Fix what the test measures; never widen a tolerance.
