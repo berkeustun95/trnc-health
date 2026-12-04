@@ -13,10 +13,11 @@
 //
 // Flags (comments are ignored, strings are not):
 //   1. the text `render/image` (the transform endpoint) anywhere in code;
-//   2. `transform: {` anywhere (an OBJECT: a React Native style transform is always an array, `transform: [`);
+//   2. a `transform` key (bare, 'single' or "double" quoted) whose value is not an array literal, anywhere: `transform: {`,
+//      `transform: opts`, `'transform': {` (a React Native style transform is always an array, `transform: [`); `text-transform:` is not a key);
 //   3. the identifier `transform` as a key (`{ transform }`, `transform: size`) inside the arguments of a Storage call:
 //      getPublicUrl( createSignedUrl( createSignedUrls( download( — an options object built in a variable is caught by 2
-//      when it holds an object, and by the call-argument rule when the variable is named transform.
+//      whatever it holds (bar an array), and by the call-argument rule when the variable is named transform.
 // Blind spot: an options object built elsewhere and spread (`...opts`) into a call, with `transform` set by a variable.
 //
 //   node scripts/check-no-storage-transforms.mjs --self    fixtures: every pattern must trip, every look-alike must not
@@ -68,7 +69,7 @@ export function scanSource(src) {
   const found = new Map()   // line -> reason
   const add = (idx, why) => { const l = lineOf(text, idx); if (!found.has(l)) found.set(l, why) }
   for (const m of text.matchAll(/render\/image/g)) add(m.index, 'a /render/image URL')
-  for (const m of text.matchAll(/\btransform\s*:\s*\{/g)) add(m.index, 'a transform object')
+  for (const m of text.matchAll(/(?<![\w-])['"]?transform['"]?\s*:\s*(?!\[|\s)/g)) add(m.index, 'a transform key that is not an array')
   for (const m of text.matchAll(STORAGE_CALL)) {
     const [a, b] = callArgs(text, m.index + m[0].length - 1)
     const args = text.slice(a, b)
@@ -87,6 +88,11 @@ if (process.argv.includes('--self')) {
     'download with transform': "const r = await bucket.download(p, { transform: { width: 50, resize: 'cover' } })",
     'options built in a variable': "const opts = {\n  transform: { width: 720 },\n}\nbucket.getPublicUrl(p, opts)",
     'multi-line call': "bucket.getPublicUrl(\n  path,\n  {\n    transform,\n  },\n)",
+    'variable value in a variable-built options': "const opts = { transform: COVER }\nbucket.getPublicUrl(p, opts)",
+    'single-quoted key': "const o = { 'transform': { width: 1 } }",
+    'double-quoted key': 'const o = { "transform": { width: 1 } }',
+    'identifier value, no call': "const o = { transform: X }",
+    'key then newline value': "const o = { transform:\n  { width: 1 } }",
     'a /render/image/public/ string': "const u = `${base}/storage/v1/render/image/public/cars/a.jpg?width=100`",
   }
   const NEG = {

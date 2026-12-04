@@ -16,7 +16,7 @@ export const SHOWROOM_TEAL_LIGHT = '#A9D8D3'
 // so long labels wrap instead of being cut. No cap on the font itself.
 export const isLargeText = fontScale => fontScale >= 1.3
 
-// A car photo. `small` (list cards, request sheet) serves the small copy made in CI (smallPhotoPath); a demo/legacy photo may
+// A car photo. `small` (every rental card, firm page cars included, and the request sheet; only the firm page hero keeps the original) serves the small copy made in CI (smallPhotoPath); a demo/legacy photo may
 // have no small copy yet, so if it fails to load it switches ONCE to the original (never loops). No Storage image transforms.
 export function CarPhoto({ path, small, style, resizeMode = 'cover', ...rest }) {
   const [failedPath, setFailedPath] = useState(null)   // per path: a recycled list cell starts fresh

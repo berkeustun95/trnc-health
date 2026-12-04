@@ -40,7 +40,7 @@ export default function RentalCarCard({ car, lang, onPress, showFirm = true, hin
       accessibilityLabel={[title, car.year != null ? String(car.year) : null, priceText, specs.map(x => x.text).join(' · '), firm?.name,
         adaOffer ? t('carsRentalAdaOffer', lang) : null, student ? t('carsRentalStudent', lang) : null].filter(Boolean).join(', ')}>
       <View style={{ height: photoH }}>
-        {path ? <CarPhoto path={path} small={showFirm} style={StyleSheet.absoluteFill} /> : <NoPhoto />}
+        {path ? <CarPhoto path={path} small style={StyleSheet.absoluteFill} /> : <NoPhoto />}
         {(adaOffer || student) && (
           <View pointerEvents="none" style={[s.badges, { right: images.length > 1 ? 64 : 12 }]}>
             {adaOffer && <View style={[s.badge, s.badgeOffer]}><Text style={s.badgeText} numberOfLines={1}>{t('carsRentalAdaOffer', lang)}</Text></View>}
