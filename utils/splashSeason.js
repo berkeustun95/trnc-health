@@ -70,8 +70,8 @@ export const ORIGINAL_TIMINGS = {
   SAFETY_MS: 5000,
 }
 
-// splash-christmas.mp4: 125 frames at 24 fps. The Android bridge (launch emblem grows into frame 0)
-// is 300 ms, a duration from the approved plan.
+// splash-christmas.mp4: 125 frames at 24 fps. The Android bridge (the plain teal launch copy fades out over
+// frame 0) is 300 ms, a duration from the approved plan.
 export const CHRISTMAS_DURATION_MS = 5208
 export const CHRISTMAS_BRIDGE_MS = 300
 export const CHRISTMAS_TIMINGS = clipTimings(CHRISTMAS_DURATION_MS, CHRISTMAS_BRIDGE_MS)
@@ -82,16 +82,34 @@ export function parseSplashPreviewLink(url) {
   return m ? m[1] : null
 }
 
-// The Android bridge's numbers for a screen W dp wide. Frame 0's emblem is the circle (574, 1100) r 360 on
-// the 1080x2560 canvas: relative to the clip box's centre (540, 1280) it sits at o = (34, -180) canvas px
-// (k = W / 1080 dp per canvas px). The launch emblem is r 76.8 dp at the screen centre = the box centre, so
-// the clip's copy starts at scale s0 = 76.8 / (360 k), shifted by T0 = -s0 o. RN applies
-// [translateX, translateY, scale] about the view's centre: a box point q lands at T + s (q - centre).
-// Everything is linear in the eased progress p (0 = launch, 1 = identity).
-export function bridgeGeometry(W) {
-  const k = W / 1080
-  const ox = 34 * k
-  const oy = -180 * k
-  const s0 = 76.8 / (360 * k)
-  return { k, ox, oy, s0 }
+// The clip's box on a screen W dp wide whose splash centre is at cy: edge to edge, 1080x2560 scaled to W, centred
+// vertically on cy. ONE function for every layer that draws Christmas art (the first still, the video, the last
+// still, the iOS launch copy and the Android bridge), so they can never disagree by a pixel and nothing needs a
+// transform to line up.
+export const CLIP_CANVAS = { w: 1080, h: 2560 }
+export function clipBox(W, cy) {
+  const height = W * CLIP_CANVAS.h / CLIP_CANVAS.w
+  return { left: 0, top: cy - height / 2, width: W, height }
+}
+
+// The status-bar icon style the boot splash wants ('light' | 'dark') for one moment of its life. The original
+// season is dark everywhere. A Christmas binary: light on the teal launch copy, the bridge and the first
+// `barDarkAt` ms of the Christmas clip (its top is teal), dark from then on and while leaving; Reduce Motion's
+// still is teal until it leaves; an original clip on a Christmas binary is light until the teal copy's
+// crossfade passes its midpoint (`crossingDark`).
+export function splashBar({ xmasLaunch, clip, playing, reduce, clipMs, barDarkAt, crossingDark, leaving }) {
+  if (!xmasLaunch) return 'dark'
+  if (!playing) return 'light'
+  if (clip === 'christmas') {
+    if (reduce === true) return leaving ? 'dark' : 'light'
+    return leaving || clipMs >= barDarkAt ? 'dark' : 'light'
+  }
+  return crossingDark ? 'dark' : 'light'
+}
+
+// What SplashStatusBar renders: while the splash is up (`splashUp` is its wanted style, 'light' | 'dark'; false
+// when it is not) every screen under it shows the SPLASH's style, then its own. Any truthy value that is not
+// 'light' stays dark, which is exactly how a plain `true` behaved before the context carried a style.
+export function statusBarFor(splashUp, style) {
+  return splashUp ? (splashUp === 'light' ? 'light' : 'dark') : style
 }

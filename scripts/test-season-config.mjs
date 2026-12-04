@@ -63,16 +63,16 @@ if (season === 'christmas') {
   }))
   check('expo-splash-screen plugin options, both platforms', () => eq(plugin, ['expo-splash-screen', {
     backgroundColor: '#094546',
-    android: { image: X + 'splash-icon.png', imageWidth: 288, backgroundColor: '#094546' },
+    android: { image: X + 'splash-transparent.png', imageWidth: 288, backgroundColor: '#094546' },
     ios: { image: X + 'splash-christmas-ios.png', resizeMode: 'cover', enableFullScreenImage_legacy: true, backgroundColor: '#094546' },
   }]))
-  check('top-level splash (Expo Go manifest)', () => eq(c.splash, { image: X + 'splash-icon.png', resizeMode: 'contain', backgroundColor: '#094546' }))
+  check('top-level splash (Expo Go manifest)', () => eq(c.splash, { image: X + 'splash-transparent.png', resizeMode: 'contain', backgroundColor: '#094546' }))
   check('app canvas colour and status bar stay today\'s (no teal under screens)', () => {
     eq(c.backgroundColor, fixture.seasonal.backgroundColor); eq(c.androidStatusBar, fixture.seasonal.androidStatusBar)
   })
   check('every Christmas file exists', () => {
     const files = [c.icon, c.android.adaptiveIcon.foregroundImage, c.android.adaptiveIcon.backgroundImage, c.splash.image, plugin[1].android.image, plugin[1].ios.image,
-      X + 'splash-christmas.mp4', X + 'splash-christmas-first.jpg', X + 'splash-christmas-last.jpg', X + 'morph-android@3x.png']
+      X + 'splash-christmas.mp4', X + 'splash-christmas-first.jpg', X + 'splash-christmas-last.jpg']
     const missing = files.filter(f => !existsSync(join(ROOT, f)))
     eq(missing, [])
   })

@@ -1,4 +1,4 @@
-import { StatusBar } from 'expo-status-bar'
+import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS } from '../constants/redesign'
 import { useState, useEffect } from 'react'
 import { useScrollMemory } from '../utils/scrollMemory'
@@ -961,7 +961,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
     // Under the floating tab bar (redesign tab) the bottom inset is inside the bar's footprint.
     <PageCanvas>
     <SafeAreaView style={s.safe} edges={underTabBar ? ['top'] : ['top', 'bottom']}>
-      {REDESIGN && <StatusBar style="dark" />}
+      {REDESIGN && <SplashStatusBar style="dark" />}
       <KeyboardAwareForm>
         <ScrollView
           {...profileMem}

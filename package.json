@@ -150,7 +150,7 @@
     "hero:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-hero-contrast.mjs",
     "contact:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-contact-outbox.mjs",
     "labels:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-tile-labels.mjs",
-    "splash:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-boot-splash-day.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-splash-originals.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-season-config.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-splash-bridge.mjs",
+    "splash:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-boot-splash-day.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-splash-originals.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-season-config.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-splash-box.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-splash-bar.mjs",
     "backchain:check": "node scripts/check-back-chain.cjs",
     "backlistener:check": "node scripts/check-back-listener.mjs",
     "check:prod-writes": "node scripts/check-prod-write-guard.mjs",

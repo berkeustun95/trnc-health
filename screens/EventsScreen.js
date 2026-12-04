@@ -23,7 +23,7 @@ import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
 import { REDESIGN } from '../constants/redesign'
-import { StatusBar } from 'expo-status-bar'
+import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
 import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
 import {
@@ -791,7 +791,7 @@ export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistri
         offset survives the round trip. */}
     {selectedEvent && (
       <View style={s.detailOverlay}>
-        {REDESIGN && <StatusBar style="dark" />}
+        {REDESIGN && <SplashStatusBar style="dark" />}
         <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate} />
       </View>
     )}

@@ -58,7 +58,7 @@ const SEASONS = {
     adaptiveFg: './assets/brand/xmas-2026/adaptive-icon.png',
     adaptiveBg: './assets/brand/xmas-2026/adaptive-background.png',
     adaptiveBgColor: '#094546',
-    splashImage: './assets/brand/xmas-2026/splash-icon.png',
+    splashImage: './assets/brand/xmas-2026/splash-transparent.png',
     splashIos: './assets/brand/xmas-2026/splash-christmas-ios.png',
     splashIosResize: 'cover',
     splashColor: '#094546',
@@ -156,7 +156,7 @@ export default {
     },
     plugins: [
       '@react-native-community/datetimepicker',
-      // Season 'christmas': teal #094546; Android = the emblem in a white disc (splash-icon.png, 288 dp slot),
+      // Season 'christmas': teal #094546; Android = PLAIN teal (a fully transparent 288 dp icon, so no emblem, disc or app-icon fallback),
       // iOS = the clip's first frame edge to edge ('cover' + the full-screen image view; BootSplash.js draws
       // the same geometry). The text below describes the 'original' season.
       // Native splash = the 1.4.1 look: the v2 logo on white. BootSplash.js draws an identical frame
