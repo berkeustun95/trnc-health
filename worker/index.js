@@ -3,7 +3,11 @@
 // Restaurant side (20261194): POST /pin enrols this phone (device token in an HttpOnly cookie only), POST /status changes
 // the status, POST /forget revokes this phone (eatery_partner_device_revoke) and clears the cookie, POST /token renews the action token. The Worker key (env.ADA_WORKER_KEY) is
 // sent to Supabase from here only, never taken from a client header; unset = customer-only page, every write refused.
+// /r/<code> (rental-firm QR): a scan counter + store redirect, and /r/<code>.png the printable QR (see handleRental below).
 // Every other request is handed to the static-assets binding untouched (privacy/support/delete-account).
+
+import { encode as encodeQr, toPixelRows } from './qr.js'
+import { encodePng1bit } from './png.js'
 
 const CODE_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/
 const TZ = 'Europe/Nicosia'
@@ -471,9 +475,67 @@ async function restaurantAction(action, request, url, env, code) {
   return respondJson({ status: SET_RESULTS.includes(r.status) ? r.status : 'error' }, SET_RESULTS.includes(r.status) ? 200 : 503)
 }
 
+// ─── /r/<code>: rental-firm QR (getadaapp.com/r/*) ──────────────────────────
+// 10 characters from the same alphabet as the DB (20261258). UPPERCASE ONLY: the DB regex is uppercase and the QR encodes the
+// uppercase URL, so a lowercase or otherwise odd code is invalid (it still redirects, it is just never counted).
+const RENTAL_CODE_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/
+const STORE_IOS = 'https://apps.apple.com/app/id6783996527'
+const STORE_ANDROID = 'https://play.google.com/store/apps/details?id=com.berkeustun95.ada'
+const SITE = 'https://getadaapp.com/'
+
+// iPhone/iPad/iPod UAs go to the App Store. iPadOS "desktop mode" Safari sends a plain Macintosh UA and cannot be told from a
+// Mac on the server (it needs touch points, a client-side signal), so it goes to the website, as does every Mac, like any other UA.
+const storeFor = ua => /iPhone|iPad|iPod/.test(ua) ? STORE_IOS : /Android/i.test(ua) ? STORE_ANDROID : SITE
+
+// One response shape for every GET/HEAD outcome (counted, unknown code, invalid code, RPC failure, bot, rate-limited, HEAD):
+// 302, Location from the User-Agent only, no body. Nothing here may depend on whether a code exists.
+const redirect = location => new Response(null, { status: 302, headers: {
+  Location: location, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow',
+  'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' } })
+
+// Separate limiter from the PIN one so scans can never eat PIN budget. The IP is only the limiter key; it is never stored or logged.
+async function scanRateOk(request, env, code) {
+  if (typeof env.QR_RATE_LIMITER?.limit !== 'function') return true
+  try {
+    const { success } = await env.QR_RATE_LIMITER.limit({ key: `qr:${code}:${request.headers.get('cf-connecting-ip') || 'unknown'}` })
+    return success !== false
+  } catch { return true }
+}
+
+async function qrPng(code) {
+  const qr = encodeQr(`https://getadaapp.com/r/${code}`, { ecl: 'Q' })
+  const { width, height, rows } = toPixelRows(qr, Math.ceil(1000 / (qr.size + 8)))
+  return encodePng1bit({ width, height, rows })
+}
+
+async function handleRental(request, url, env, ctx) {
+  const method = request.method
+  if (method !== 'GET' && method !== 'HEAD') return plainResponse('Method Not Allowed', 405, { Allow: 'GET, HEAD' })
+  const seg = url.pathname.slice('/r/'.length)
+  if (seg.endsWith('.png') && !seg.includes('/')) {
+    const code = seg.slice(0, -4)
+    if (!RENTAL_CODE_RE.test(code)) return plainResponse('Not Found', 404)
+    const headers = {
+      'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="ada-qr-${code}.png"`,
+      'Cache-Control': 'public, max-age=31536000, immutable', 'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }
+    return new Response(method === 'HEAD' ? null : await qrPng(code), { status: 200, headers })
+  }
+  const ua = request.headers.get('user-agent') || ''
+  const target = redirect(storeFor(ua))
+  // Count only a real GET of a well-formed code: never HEAD, a crawler or a request with no User-Agent, a bad code, or a limited caller.
+  if (method !== 'GET' || !ua || BOT_UA.test(ua) || !RENTAL_CODE_RE.test(seg) || !hasKey(env)) return target
+  if (!(await scanRateOk(request, env, seg))) return target
+  const counted = rpc(env, 'rental_qr_scan', { p_code: seg }, true).catch(() => null)
+  if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(counted)
+  else await counted
+  return target
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
+    if (url.pathname.startsWith('/r/')) return handleRental(request, url, env, ctx)
     const m = url.pathname.match(/^\/o\/([^/]*?)(?:\/(check|pin|status|forget|token))?\/?$/)
     if (!m) return env.ASSETS.fetch(request)
     const isCheck = m[2] === 'check'
