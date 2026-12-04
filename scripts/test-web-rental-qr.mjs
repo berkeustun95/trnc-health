@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const worker = (await import(join(ROOT, 'worker', 'index.js'))).default
+const workerMod = await import(join(ROOT, 'worker', 'index.js'))
+const worker = workerMod.default
+const { limiterIpKey } = workerMod
 const qrmod = await import(join(ROOT, 'worker', 'qr.js'))
 const { encode, formatBits, rsRemainder } = qrmod
 
@@ -46,10 +48,10 @@ const SITE = 'https://getadaapp.com/'
 const CODE = 'ABCD2345XY'
 
 // Runs the Worker with a ctx that records waitUntil, then settles it, so a counted scan has finished before we look.
-async function run(path, { method = 'GET', ua = IPHONE, ip, env = mkEnv(), ctx = true } = {}) {
+async function run(path, { method = 'GET', ua = IPHONE, ip, env = mkEnv(), ctx = true, extra = {} } = {}) {
   const pending = []
   const c = ctx ? { waitUntil: p => { pending.push(p) } } : undefined
-  const headers = { ...(ua ? { 'user-agent': ua } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) }
+  const headers = { ...(ua ? { 'user-agent': ua } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}), ...extra }
   const res = await worker.fetch(new Request('https://getadaapp.com' + path, { method, headers }), env, c)
   await Promise.all(pending)
   return res
@@ -358,6 +360,91 @@ await test('encoder: the URL needs v4 at Q (v3 only fits 32 bytes) and v3 at M; 
   const auto = encode(REF_URL(CODE), { ecl: 'Q' })
   assert.deepEqual(auto.modules, encode(REF_URL(CODE), { ecl: 'Q', mask: auto.mask }).modules)
   assert.throws(() => encode('x'.repeat(200)), /too long/)
+})
+
+// ─── review follow-ups: IPv6 /64 key, prefetch, PNG cache ────────────────────
+await test('limiter key: IPv6 callers key on their /64 (expanded, compressed forms), IPv4 and missing IP untouched', async () => {
+  const k = limiterIpKey
+  assert.equal(k('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), k('2001:db8:1:2:1:2:3:4'), 'same /64, same key')
+  assert.notEqual(k('2001:db8:1:2::1'), k('2001:db8:1:3::1'), 'different /64, different key')
+  assert.equal(k('2001:db8::1'), '2001:db8:0:0::/64')
+  assert.equal(k('2001:db8::1'), k('2001:0db8:0000:0000:ffff::9'))
+  assert.equal(k('::1'), '0:0:0:0::/64')
+  assert.equal(k('::'), '0:0:0:0::/64')
+  assert.equal(k('2001:DB8:0:0:0:0:0:1'), k('2001:db8::2'))
+  assert.equal(k('2001:db8:5::'), '2001:db8:5:0::/64')
+  assert.equal(k('1:2:3:4:5:6:7::'), '1:2:3:4::/64')
+  assert.equal(k('::ffff:203.0.113.7'), '0:0:0:0::/64')
+  assert.equal(k('203.0.113.7'), '203.0.113.7')
+  assert.equal(k(null), 'unknown')
+  assert.equal(k(''), 'unknown')
+  await run('/r/' + CODE, { ip: '2001:db8:1:2::abcd' })
+  await run('/r/' + CODE, { ip: '2001:db8:1:2:ffff::1' })
+  assert.equal(limiterKeys[0], limiterKeys[1], 'two addresses in one /64 hit one limiter key')
+  assert.equal(limiterKeys[0], 'qr:' + CODE + ':2001:db8:1:2::/64')
+  await run('/r/' + CODE, { ip: '2001:db8:1:3::1' })
+  assert.notEqual(limiterKeys[2], limiterKeys[0])
+})
+
+await test('prefetch GET (Sec-Purpose / Purpose: prefetch) is never counted and gives the identical response', async () => {
+  const normal = await shape(await run('/r/' + CODE, { ip: '203.0.113.7' }))
+  rpcCalls.length = 0; limiterKeys.length = 0
+  for (const extra of [{ 'sec-purpose': 'prefetch' }, { 'sec-purpose': 'prefetch;prerender' }, { purpose: 'prefetch' }, { purpose: 'Prefetch' }]) {
+    assert.equal(await shape(await run('/r/' + CODE, { ip: '203.0.113.7', extra })), normal, JSON.stringify(extra))
+  }
+  assert.equal(rpcCalls.length, 0)
+  assert.equal(limiterKeys.length, 0, 'a prefetch does not even spend limiter budget')
+  await run('/r/' + CODE, { ip: '203.0.113.7', extra: { purpose: 'preview' } })
+  assert.equal(rpcCalls.length, 1, 'positive control: a non-prefetch Purpose still counts')
+})
+
+const mkCache = () => {
+  const store = new Map(); const c = { puts: 0, matches: 0 }
+  c.match = async req => { c.matches++; const r = store.get(req.url); return r ? r.clone() : undefined }
+  c.put = async (req, res) => { c.puts++; store.set(req.url, res) }
+  c.store = store
+  return c
+}
+const withCaches = async (cache, fn) => {
+  globalThis.caches = { default: cache }
+  try { await fn() } finally { delete globalThis.caches }
+}
+
+await test('PNG cache: miss renders and puts under the canonical URL, hit is served from cache without re-render, never calls rpc', async () => {
+  const cache = mkCache()
+  await withCaches(cache, async () => {
+    const a = await run('/r/' + CODE + '.png?x=1')
+    assert.equal(a.status, 200)
+    const bytesA = new Uint8Array(await a.arrayBuffer())
+    assert.equal(cache.puts, 1)
+    assert.deepEqual([...cache.store.keys()], ['https://getadaapp.com/r/' + CODE + '.png'])
+    const marker = new Response('CACHED', { status: 200, headers: { 'Content-Type': 'image/png' } })
+    cache.store.set('https://getadaapp.com/r/' + CODE + '.png', marker)
+    const b = await run('/r/' + CODE + '.png')
+    assert.equal(await b.text(), 'CACHED', 'hit comes from the cache, not a re-render')
+    assert.equal(cache.puts, 1, 'a hit does not put again')
+    assert.ok(bytesA.length > 100)
+  })
+  assert.equal(rpcCalls.length, 0)
+  assert.equal(limiterKeys.length, 0)
+})
+
+await test('PNG cache: HEAD never touches the cache; no `caches` (node) just renders; a throwing cache still serves', async () => {
+  const cache = mkCache()
+  await withCaches(cache, async () => {
+    const h = await run('/r/' + CODE + '.png', { method: 'HEAD' })
+    assert.equal(h.status, 200)
+    assert.equal(cache.matches + cache.puts, 0)
+    const res = await run('/r/' + CODE + '.png', { ctx: false })
+    assert.equal(res.status, 200, 'works without ctx.waitUntil too')
+  })
+  assert.equal(typeof globalThis.caches, 'undefined')
+  const plain = await run('/r/' + CODE + '.png')
+  assert.equal(plain.status, 200)
+  assert.equal(plain.headers.get('content-type'), 'image/png')
+  assert.ok((await plain.arrayBuffer()).byteLength > 100)
+  const bad = { match: async () => { throw new Error('x') }, put: async () => { throw new Error('y') } }
+  await withCaches(bad, async () => { assert.equal((await run('/r/' + CODE + '.png')).status, 200) })
 })
 
 // ─── hygiene ─────────────────────────────────────────────────────────────────

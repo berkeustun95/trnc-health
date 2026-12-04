@@ -494,10 +494,27 @@ const redirect = location => new Response(null, { status: 302, headers: {
   'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' } })
 
 // Separate limiter from the PIN one so scans can never eat PIN budget. The IP is only the limiter key; it is never stored or logged.
+// An IPv6 caller can rotate through a whole /64, so the key is the /64 prefix (first four hextets, '::' expanded); IPv4 is unchanged.
+export function limiterIpKey(ip) {
+  if (!ip) return 'unknown'
+  if (!ip.includes(':')) return ip
+  let a = ip.split('%')[0].toLowerCase()
+  const dot = a.lastIndexOf('.')
+  if (dot !== -1) a = a.slice(0, a.lastIndexOf(':') + 1) + '0:0'
+  const parts = a.split('::')
+  if (parts.length > 2) return ip
+  const head = parts[0] ? parts[0].split(':') : []
+  const tail = parts.length === 2 && parts[1] ? parts[1].split(':') : []
+  const fill = parts.length === 2 ? 8 - head.length - tail.length : 0
+  const groups = [...head, ...Array(Math.max(fill, 0)).fill('0'), ...tail]
+  if (groups.length !== 8 || groups.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return ip
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':') + '::/64'
+}
+
 async function scanRateOk(request, env, code) {
   if (typeof env.QR_RATE_LIMITER?.limit !== 'function') return true
   try {
-    const { success } = await env.QR_RATE_LIMITER.limit({ key: `qr:${code}:${request.headers.get('cf-connecting-ip') || 'unknown'}` })
+    const { success } = await env.QR_RATE_LIMITER.limit({ key: `qr:${code}:${limiterIpKey(request.headers.get('cf-connecting-ip'))}` })
     return success !== false
   } catch { return true }
 }
@@ -519,12 +536,28 @@ async function handleRental(request, url, env, ctx) {
       'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="ada-qr-${code}.png"`,
       'Cache-Control': 'public, max-age=31536000, immutable', 'X-Robots-Tag': 'noindex, nofollow',
       'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }
-    return new Response(method === 'HEAD' ? null : await qrPng(code), { status: 200, headers })
+    if (method === 'HEAD') return new Response(null, { status: 200, headers })
+    // The PNG is a pure function of the code, so cache it per canonical URL (no query string, no request headers in the key).
+    const cache = typeof caches !== 'undefined' ? caches.default : null
+    const cacheKey = cache ? new Request(`https://getadaapp.com/r/${code}.png`) : null
+    if (cache) {
+      try { const hit = await cache.match(cacheKey); if (hit) return hit } catch { /* render */ }
+    }
+    const res = new Response(await qrPng(code), { status: 200, headers })
+    if (cache) {
+      try {
+        const put = cache.put(cacheKey, res.clone()).catch(() => null)
+        if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(put)
+      } catch { /* serve uncached */ }
+    }
+    return res
   }
   const ua = request.headers.get('user-agent') || ''
   const target = redirect(storeFor(ua))
   // Count only a real GET of a well-formed code: never HEAD, a crawler or a request with no User-Agent, a bad code, or a limited caller.
   if (method !== 'GET' || !ua || BOT_UA.test(ua) || !RENTAL_CODE_RE.test(seg) || !hasKey(env)) return target
+  // A browser prefetch (Sec-Purpose / Purpose: prefetch) is not a scan: same redirect, no count, limiter untouched.
+  if (/prefetch/i.test(`${request.headers.get('sec-purpose') || ''} ${request.headers.get('purpose') || ''}`)) return target
   if (!(await scanRateOk(request, env, seg))) return target
   const counted = rpc(env, 'rental_qr_scan', { p_code: seg }, true).catch(() => null)
   if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(counted)

@@ -57,8 +57,8 @@
   // Per-IP limit on restaurant PIN tries (POST /o/<code>/pin); worker/index.js no-ops if the binding is absent.
   "ratelimits": [
     { "name": "PIN_RATE_LIMITER", "namespace_id": "2026111301", "simple": { "limit": 5, "period": 60 } },
-    // Per code + IP limit on counted QR scans (GET /r/<code>); a limited scan still redirects, it is just not counted. Own namespace so scans never eat PIN budget.
-    { "name": "QR_RATE_LIMITER", "namespace_id": "2026120401", "simple": { "limit": 20, "period": 60 } }
+    // Per code + caller limit (2 per 60 s; IPv6 keyed on the /64) on counted QR scans (GET /r/<code>); a limited scan still redirects, it is just not counted. Own namespace so scans never eat PIN budget.
+    { "name": "QR_RATE_LIMITER", "namespace_id": "2026120401", "simple": { "limit": 2, "period": 60 } }
   ],
   "assets": {
     "binding": "ASSETS",
