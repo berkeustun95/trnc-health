@@ -281,12 +281,12 @@ function BillingBlock({ dealerId, entry, reload }) {
       {qr != null && <Text style={s.code} selectable>{qr}</Text>}
       {qrLink != null && (
         <>
-          <Text style={s.hint} selectable>{qrLink}</Text>
+          <Text style={s.link} selectable>{qrLink}</Text>
           <Button title="Download QR (PNG)" variant="secondary" onPress={downloadQr} fullWidth style={{ marginTop: 8 }} />
-          <Button title="Share link" variant="secondary" onPress={shareQr} fullWidth style={{ marginTop: 8 }} />
+          <Button title="Share link" variant="text" onPress={shareQr} fullWidth style={{ marginTop: 8 }} />
         </>
       )}
-      <Text style={s.hint}>The code is fixed once issued; pressing again shows it. Scans are counted only after the web update goes live.</Text>
+      <Text style={[s.hint, { marginTop: 8 }]}>The code is fixed once issued; pressing again shows it.</Text>
       {!!err && <Text style={s.error}>{err}</Text>}
     </View>
   )
@@ -483,6 +483,7 @@ const s = StyleSheet.create({
   title:     { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   h2:        { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 6 },
   h3:        { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginTop: 14, marginBottom: 4 },
+  link:      { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textPrimary, marginTop: 6, lineHeight: 17 },
   hint:      { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2, lineHeight: 17 },
   warnText:  { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.tintLifestyleFg, marginTop: 6, lineHeight: 18 },
   code:      { fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.textPrimary, letterSpacing: 2, marginTop: 8 },
