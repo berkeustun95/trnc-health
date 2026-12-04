@@ -38,20 +38,29 @@ const car = readFileSync(join(demoDir, '3c1e2f6a-6b7d-4f0e-9a51-0e7c2b8d4a01.jpg
 const GPS = { IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '35/1 20/1 1234/100', GPSLongitudeRef: 'E', GPSLongitude: '33/1 19/1 4321/100' } }
 const EXIF = { IFD0: { Make: 'Apple', Model: 'iPhone 15', Software: 'ADA-test' }, ...GPS }
 const XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="35,20.2N" exif:GPSLongitude="33,19.7E"/></rdf:RDF></x:xmpmeta>'
-const phone = await sharp(car).withExif(EXIF).withXmp(XMP).withMetadata({ orientation: 6 }).jpeg({ quality: 85 }).toBuffer()
+const iptcApp13 = (() => {
+  const ds = Buffer.concat([[2, 5, 'IPTC-CAPTION-TEST'], [2, 80, 'IPTC-BYLINE-TEST']].map(([r, d, t]) => Buffer.concat([Buffer.from([0x1c, r, d, 0, t.length]), Buffer.from(t, 'latin1')])))
+  const res = Buffer.concat([Buffer.from('8BIM'), Buffer.from([0x04, 0x04, 0, 0]), Buffer.from([0, 0, 0, ds.length]), ds, ...(ds.length % 2 ? [Buffer.alloc(1)] : [])])
+  const body = Buffer.concat([Buffer.from('Photoshop 3.0\0', 'latin1'), res])
+  return Buffer.concat([Buffer.from([0xff, 0xed, (body.length + 2) >> 8, (body.length + 2) & 255]), body])
+})()
+const withIptc = jpg => Buffer.concat([jpg.subarray(0, 2), iptcApp13, jpg.subarray(2)])
+const phone = withIptc(await sharp(car).withExif(EXIF).withXmp(XMP).withIccProfile('p3').withMetadata({ orientation: 6 }).jpeg({ quality: 85 }).toBuffer())
 const inM = await sharp(phone).metadata()
-const BAD_TEXT = /Apple|iPhone|ADA-test|xmpmeta|GPSLatitude|GPSLongitude|35,20|33,19/
+const BAD_TEXT = /IPTC-CAPTION|IPTC-BYLINE|Apple|iPhone|ADA-test|xmpmeta|GPSLatitude|GPSLongitude|35,20|33,19/
 const verdict = async (bytes, inW, inH) => {   // inW/inH: the input's size AS DISPLAYED (orientation applied)
   const m = await sharp(bytes).metadata(), mf = metadataFound(bytes), text = Buffer.from(bytes).toString('latin1')
   const w = Math.min(SMALL_WIDTH, inW), h = Math.round(inH * w / inW)
-  return { clean: mf.found.length === 0 && mf.gps === false, noExifXmp: !m.exif && !m.xmp, noText: !BAD_TEXT.test(text) && !text.includes('Exif'),
+  return { clean: mf.found.length === 0 && mf.gps === false, noExifXmp: !m.exif && !m.xmp && !m.icc && !m.iptc, noText: !BAD_TEXT.test(text) && !text.includes('Exif'),
     noOrientation: !m.orientation || m.orientation === 1, dims: m.width === w && Math.abs(m.height - h) <= 1, jpeg: m.format === 'jpeg', got: [m.width, m.height, m.orientation] }
 }
 const allOk = v => v.clean && v.noExifXmp && v.noText && v.noOrientation && v.dims && v.jpeg
 const shownW = inM.height, shownH = inM.width   // orientation 6 swaps the axes
+check('GPS: the input carries an ICC profile and IPTC (red first)', !!inM.icc && !!inM.iptc && phone.toString('latin1').includes('IPTC-CAPTION-TEST'), [!!inM.icc, !!inM.iptc])
 check('GPS: the input carries GPS, Make/Model, XMP and orientation 6 (red first)', metadataFound(phone).gps === true && metadataFound(phone).found.length > 0 && !!inM.exif && !!inM.xmp && inM.orientation === 6 && BAD_TEXT.test(phone.toString('latin1')), metadataFound(phone))
 const small = await makeSmallCopy(phone)
 const v1 = await verdict(small.bytes, shownW, shownH)
+{ const sm0 = await sharp(small.bytes).metadata(); check('GPS: the small copy has no ICC profile and no IPTC (sharp metadata)', !sm0.icc && !sm0.iptc && !small.bytes.toString('latin1').includes('IPTC-'), [!!sm0.icc, !!sm0.iptc]) }
 check('GPS: the small copy is clean, JPEG, no Exif/XMP/orientation, no metadata text, width <= 720, rotated in the pixels', allOk(v1) && small.width === v1.got[0] && small.height === v1.got[1], v1)
 check('GPS: the rotation is real (output is taller-than-wide only if the displayed input was)', (small.width < small.height) === (shownW < shownH), [small.width, small.height, shownW, shownH])
 const bytesFromBad = await sharp(phone).rotate().resize({ width: SMALL_WIDTH, withoutEnlargement: true }).withMetadata().jpeg({ quality: SMALL_QUALITY, mozjpeg: true }).toBuffer()
@@ -207,7 +216,7 @@ process.on('exit', () => writeFileSync(process.env.FAKE_LOG, JSON.stringify({ ..
 const done = data => ({ then: r => r({ data, error: null }) })
 export const createClient = () => {
   const from = t => { const c = { select: () => c, eq: () => c, in: () => c, order: () => c,
-    range: (a, b) => done(t === 'vehicles' ? S.vehicles.slice(a, b + 1) : []),
+    range: (a, b) => done(t === 'vehicles' ? S.vehicles.slice(a, S.cap ? Math.min(b + 1, a + S.cap) : b + 1) : []),
     insert: () => { log.writes.push(t); return done(null) }, upsert: () => { log.writes.push(t); return done(null) }, update: () => { log.writes.push(t); return done(null) }, delete: () => { log.writes.push(t); return done(null) },
     then: r => r({ data: t === 'dealers' ? S.dealers : [], error: null }) }; return c }
   return { from, storage: { from: () => ({
@@ -283,6 +292,12 @@ const backfillVerdict = (x, { apply }) => {
     try { const x = sandbox('scripts/backfill-rental-small-photos.mjs', fakeBackfill, bfState, args, m); r = pred(x) } catch (e) { r = `ANCHOR: ${e.message}` }
     check(`backfill red control: when ${what}, the check goes red`, r === true, r)
   }
+  const capped = sandbox('scripts/backfill-rental-small-photos.mjs', fakeBackfill, { ...bfState, cap: 2 }, [])
+  check('backfill paging: a server that caps rows per page below PAGE (2 of 3 cars) still has every car seen', capped.r.status === 0 && /3 car\(s\) of rental firms, 10 partner original\(s\)/.test(capped.r.stdout), capped.r.stdout.slice(0, 300))
+  try {
+    const old = sandbox('scripts/backfill-rental-small-photos.mjs', fakeBackfill, { ...bfState, cap: 2 }, [], [['for (let from = 0; ;) {', 'for (let from = 0; ; from += 1000) {'], ['    from += data.length\n', '']])
+    check('backfill paging red control: with the old from += PAGE a capped server skips a car', !/3 car\(s\) of rental firms/.test(old.r.stdout) && /2 car\(s\) of rental firms/.test(old.r.stdout), old.r.stdout.slice(0, 300))
+  } catch (e) { check('backfill paging red control anchor', false, e.message) }
   mut('it overwrites (upsert true)', [['upsert: false', 'upsert: true']], ['--apply'], x => x.log.uploads.some(u => u.upsert === true))
   mut('it takes paths outside partner/', [["i.storage_path.startsWith('partner/') && ", '']], [], x => x.r.status !== 0 || /outside/.test(x.r.stdout) || x.r.stderr.length > 0)
   mut('it prints the real folder (unmasked)', [["return [BUCKET, 'partner', ...rest].join('/')", "return path.slice(0, path.lastIndexOf('/'))"]], [], x => UUID_RE.test(x.r.stdout))
@@ -296,6 +311,10 @@ check('backfill: guard first, add-only (no remove / delete / upsert / insert / u
 const wf = readFileSync(resolve(ROOT, '.github/workflows/araclar-rental-small-photos.yml'), 'utf8')
 check('workflow: dispatch only, dry by default, production environment, actor rule, pinned actions, self-test before the backfill, apply only from the input', /workflow_dispatch:/.test(wf) && !/\n\s*(schedule|push|pull_request):/.test(wf) && /apply:[\s\S]*?default: false/.test(wf) && /environment: production/.test(wf)
   && /github\.actor == 'ada-dispatcher\[bot\]'/.test(wf) && [...wf.matchAll(/uses: (\S+)/g)].every(m => /@[0-9a-f]{40}$/.test(m[1])) && wf.indexOf('test-rental-small-photo.mjs') < wf.indexOf('backfill-rental-small-photos.mjs') && !/\$\{\{\s*inputs\./.test(wf.replace('IN_APPLY: ${{ inputs.apply }}', '')))
+const wfImp = readFileSync(resolve(ROOT, '.github/workflows/araclar-rental-photos.yml'), 'utf8')
+const grp = t => (t.match(/^concurrency:.*group:\s*([\w-]+)/m) || [])[1]
+check('workflows: the small-copy backfill and the rental photo importer share ONE concurrency group, never cancelling', !!grp(wf) && grp(wf) === grp(wfImp) && grp(wf) === 'prod-araclar-rental-photos' && /cancel-in-progress: false/.test(wf) && /cancel-in-progress: false/.test(wfImp), [grp(wf), grp(wfImp)])
+check('workflows red control: a different group name is detected', grp(wf.replace('prod-araclar-rental-photos', 'prod-araclar-rental-small-photos')) !== grp(wfImp))
 check('strip-vehicle-photo-metadata --apply removes the small copy of a replaced partner original', code('scripts/strip-vehicle-photo-metadata.mjs').includes("d.path.startsWith('partner/') ? smallPhotoPath(d.path)") && code('scripts/strip-vehicle-photo-metadata.mjs').includes('bucket.remove(small ? [d.path, small] : [d.path])'))
 check('seed: uploads and verifies each demo photo\'s small copy', code('scripts/seed-araclar-preview.mjs').includes('makeSmallCopy(bytes.get(id))') && code('scripts/seed-araclar-preview.mjs').includes('verify small copy of'))
 check('upload-dealer-photos.mjs is unchanged by this work (the copy is made in CI)', !/makeSmallCopy|smallPhotoPath|\.sm\.jpg/.test(code('scripts/upload-dealer-photos.mjs')))

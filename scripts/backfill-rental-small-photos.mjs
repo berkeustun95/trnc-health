@@ -47,11 +47,12 @@ must('read the rental firms', fErr)
 const originals = new Set()
 let carsSeen = 0
 if (firms.length) {
-  for (let from = 0; ; from += PAGE) {
+  for (let from = 0; ;) {
     const { data, error } = await db.from('vehicles').select('id, vehicle_images(storage_path)').in('dealer_id', firms.map(f => f.id)).order('id').range(from, from + PAGE - 1)
     must('read the cars', error)
     if (!data.length) break
     carsSeen += data.length
+    from += data.length
     for (const v of data) for (const i of v.vehicle_images ?? []) {
       if (typeof i.storage_path === 'string' && i.storage_path.startsWith('partner/') && !/\.sm\.jpg$/i.test(i.storage_path) && smallPhotoPath(i.storage_path)) originals.add(i.storage_path)
     }
