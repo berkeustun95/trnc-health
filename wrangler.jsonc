@@ -2,7 +2,7 @@
 //
 // ⚠ THIS FILE MAKES `web/` PUBLISH. It did not, until 2026-08-30.
 //   `npm run web:deploy` uploads EVERYTHING in ./web as the Worker's asset
-//   manifest and serves it at the two routes below. Both are registered with
+//   manifest and serves its pages at the routes below. /privacy and /support are registered with
 //   the app stores: /privacy is the Privacy URL, /support is the Support URL.
 //
 // ─── WHY THIS LIVES HERE NOW ────────────────────────────────────────────────
@@ -23,14 +23,17 @@
 // Each one has an observable consequence in production, verified by curl
 // against the live site on 2026-08-30 BEFORE this file moved:
 //
-//   routes (exactly two, no wildcard)
-//       The Worker owns ONLY /privacy and /support. Everything else on the
-//       zone — including /logo.png, which both pages reference — never reaches
-//       the Worker and is served by Vercel (ada-web), 242933 B, verified live.
+//   routes (an exact list; the only wildcards are /o/* and /r/*)
+//       The Worker owns ONLY /support, /privacy, /delete-account, /o/* (restaurant order
+//       verification) and /r/* (rental-firm QR: scan counter + store redirect, and the
+//       printable /r/<code>.png). Everything else on the zone — including /logo.png, which
+//       both pages reference — never reaches the Worker and is served by Vercel (ada-web),
+//       242933 B, verified live. Route patterns are literal: getadaapp.com/r/* matches only
+//       paths starting with "/r/" (not /ru, /ro or a bare /r, which falls to Vercel).
 //       web/logo.png — a stale 80957 B DIFFERENT image — was DELETED on 2026-08-30
-//       rather than guarded: with no file there is nothing for a future wildcard
-//       route to shadow. The no-wildcard assertion stays anyway, because it
-//       protects every other Vercel-served path too, not just that one.
+//       rather than guarded: with no file there is nothing for a wildcard route to shadow.
+//       `npm run web:check` asserts the exact route list, that no two routes overlap, and
+//       that ada-web (when present on this Mac) serves nothing under /r/.
 //
 //   not_found_handling: "none"
 //       An unmatched path falls THROUGH to Vercel instead of the Worker
@@ -53,7 +56,9 @@
   // ADA_WORKER_KEY is a Worker SECRET too (restaurant order status; unset = customer-only page). Never a var.
   // Per-IP limit on restaurant PIN tries (POST /o/<code>/pin); worker/index.js no-ops if the binding is absent.
   "ratelimits": [
-    { "name": "PIN_RATE_LIMITER", "namespace_id": "2026111301", "simple": { "limit": 5, "period": 60 } }
+    { "name": "PIN_RATE_LIMITER", "namespace_id": "2026111301", "simple": { "limit": 5, "period": 60 } },
+    // Per code + caller limit (2 per 60 s; IPv6 keyed on the /64) on counted QR scans (GET /r/<code>); a limited scan still redirects, it is just not counted. Own namespace so scans never eat PIN budget.
+    { "name": "QR_RATE_LIMITER", "namespace_id": "2026120401", "simple": { "limit": 2, "period": 60 } }
   ],
   "assets": {
     "binding": "ASSETS",
@@ -65,6 +70,7 @@
     { "pattern": "getadaapp.com/support", "zone_name": "getadaapp.com" },
     { "pattern": "getadaapp.com/privacy", "zone_name": "getadaapp.com" },
     { "pattern": "getadaapp.com/delete-account", "zone_name": "getadaapp.com" },
-    { "pattern": "getadaapp.com/o/*", "zone_name": "getadaapp.com" }
+    { "pattern": "getadaapp.com/o/*", "zone_name": "getadaapp.com" },
+    { "pattern": "getadaapp.com/r/*", "zone_name": "getadaapp.com" }
   ]
 }

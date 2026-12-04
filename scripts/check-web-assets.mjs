@@ -27,7 +27,7 @@
 // flipping not_found_handling. All three asset settings were measured against the
 // live site by curl on 2026-08-30 before this project moved into the repo:
 //
-//   two exact routes, no wildcard  →  /privacyzz falls through to Vercel, and
+//   exact page routes, no catch-all →  /privacyzz falls through to Vercel, and
 //                                     /logo.png is served by Vercel, not by us
 //   not_found_handling: "none"     →  that fall-through happens at all
 //   html_handling: auto-trailing-slash → /privacy/ 308s to /privacy
@@ -35,8 +35,9 @@
 // A changed setting is invisible until production, which is exactly the kind of
 // thing this repo insists on asserting rather than remembering.
 
-import { readFileSync, existsSync, statSync } from 'node:fs'
+import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -48,8 +49,50 @@ const REQUIRED_PAGES = [
   { file: 'delete-account.html', route: 'getadaapp.com/delete-account', role: 'Play DELETE-ACCOUNT URL' },
 ]
 
-// The one wildcard the Worker may own: /o/<code> order verification (worker/index.js).
+// The only wildcards the Worker may own (worker/index.js): /o/<code> order verification and /r/<code> rental-firm QR.
 const ORDER_ROUTE = 'getadaapp.com/o/*'
+const RENTAL_ROUTE = 'getadaapp.com/r/*'
+
+// Cloudflare route patterns are LITERAL host+path with `*` as the only wildcard: getadaapp.com/r/* matches paths that start with
+// "/r/" and nothing else — not /ru, not /ro/x, and not a bare /r (that one falls through to Vercel, which is fine).
+function routeMatches(pattern, host, path) {
+  const re = new RegExp('^' + pattern.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$')
+  return re.test(host + path)
+}
+
+// Two patterns overlap when some URL matches both. Only trailing-`*` or exact patterns are supported (anything else is reported).
+function routeOverlap(a, b) {
+  const stem = p => (p.endsWith('*') ? p.slice(0, -1) : p)
+  const wild = p => p.endsWith('*')
+  if (!wild(a) && !wild(b)) return a === b
+  if (wild(a) && wild(b)) return stem(a).startsWith(stem(b)) || stem(b).startsWith(stem(a))
+  const [w, e] = wild(a) ? [a, b] : [b, a]
+  return e.startsWith(stem(w))
+}
+
+// ada-web (Vercel) is the site behind every path the Worker does not own. It must serve NOTHING under /r/, or a clash would be
+// resolved silently by whichever one wins. Facts are read here; check() judges them. Absent on this Mac (CI) = skip, not pass.
+const ADA_WEB_DIR = process.env.ADA_WEB_DIR || join(homedir(), 'ada-web')
+function readAdaWeb(dir) {
+  if (!existsSync(dir)) return { present: false, dir }
+  const app = join(dir, 'app')
+  const dirs = p => (existsSync(p) ? readdirSync(p, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [])
+  const topDirs = dirs(app)
+  const groupDirs = topDirs.filter(d => /^\(.+\)$/.test(d))
+  const rFolders = []
+  if (topDirs.includes('r')) rFolders.push('app/r')
+  for (const g of groupDirs) if (dirs(join(app, g)).includes('r')) rFolders.push(`app/${g}/r`)
+  const publicR = existsSync(join(dir, 'public', 'r'))
+  const cfgFiles = readdirSync(dir).filter(f => /^next\.config\./.test(f))
+  const cfgText = cfgFiles.map(f => readFileSync(join(dir, f), 'utf8')).join('\n')
+  const cfgMentions = /['"`]\/r(?:\/|['"`:*])/.test(cfgText)
+  const dynamicTop = topDirs.filter(d => /^\[.+\]$/.test(d))
+  const localesPath = join(app, '_lib', 'locales.ts')
+  const localesSrc = existsSync(localesPath) ? readFileSync(localesPath, 'utf8') : null
+  const arr = localesSrc?.match(/LOCALES\s*=\s*\[([^\]]*)\]/)?.[1]
+  const locales = arr === undefined ? null : [...arr.matchAll(/['"]([^'"]+)['"]/g)].map(m => m[1])
+  return { present: true, dir, topDirs, groupDirs, rFolders, publicR, cfgFiles, cfgMentions, dynamicTop, locales }
+}
 
 const EXPECTED_ASSETS = {
   directory:           './web',
@@ -91,7 +134,7 @@ function readWorld() {
   }
   const mainPath = cfg.main ? join(ROOT, cfg.main) : null
   const worker = mainPath && existsSync(mainPath) && statSync(mainPath).isFile() ? readFileSync(mainPath, 'utf8') : null
-  return { cfg, pages, worker }
+  return { cfg, pages, worker, adaWeb: readAdaWeb(ADA_WEB_DIR), match: routeMatches }
 }
 
 function check(world, log = console.log) {
@@ -143,15 +186,63 @@ function check(world, log = console.log) {
   //    Worker would answer 404 for each one it has no asset for.
   const routes = (cfg.routes ?? []).map(r => (typeof r === 'string' ? r : r.pattern))
   log(`    · routes declared (${routes.length}): ${routes.join(', ') || '(none)'}`)
-  const wanted = [...REQUIRED_PAGES.map(p => p.route), ORDER_ROUTE]
+  const wanted = [...REQUIRED_PAGES.map(p => p.route), ORDER_ROUTE, RENTAL_ROUTE]
   const missing = wanted.filter(r => !routes.includes(r))
   const extra   = routes.filter(r => !wanted.includes(r))
   if (routes.length !== wanted.length || missing.length || extra.length) {
     if (missing.length) problems.push(`route(s) missing from wrangler.jsonc: ${missing.join(', ')}`)
-    if (extra.length)   problems.push(`unexpected route(s): ${extra.join(', ')} — a wildcard would shadow Vercel-served paths like /logo.png (only ${ORDER_ROUTE} is allowed)`)
+    if (extra.length)   problems.push(`unexpected route(s): ${extra.join(', ')} — a wildcard would shadow Vercel-served paths like /logo.png (only ${ORDER_ROUTE} and ${RENTAL_ROUTE} are allowed)`)
     log(`    ✗ expected exactly ${wanted.length}: ${wanted.join(', ')}`)
   } else {
-    log(`    ✓ exactly the ${wanted.length} expected routes (3 pages + ${ORDER_ROUTE}, no other wildcard)`)
+    log(`    ✓ exactly the ${wanted.length} expected routes (3 pages + ${ORDER_ROUTE} + ${RENTAL_ROUTE}, no other wildcard)`)
+  }
+
+  // ── route clashes: no two Worker routes may match the same URL ──
+  const unsupported = routes.filter(r => r.split('*').length > 2 || (r.includes('*') && !r.endsWith('*')))
+  if (unsupported.length) {
+    problems.push(`route pattern(s) with a non-trailing or repeated * are not supported by the clash check: ${unsupported.join(', ')}`)
+    log(`    ✗ unsupported route pattern(s): ${unsupported.join(', ')}`)
+  }
+  const clashes = []
+  for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) if (routeOverlap(routes[i], routes[j])) clashes.push(`${routes[i]} <-> ${routes[j]}`)
+  if (clashes.length) {
+    problems.push(`overlapping Worker routes: ${clashes.join('; ')}`)
+    log(`    ✗ overlapping routes: ${clashes.join('; ')}`)
+  } else {
+    log(`    ✓ no two of the ${routes.length} routes overlap: ${routes.join(' | ')}`)
+  }
+
+  // ── the matcher itself: a literal prefix, so /r/* must not swallow /ru or /ro (positive control first) ──
+  const match = world.match ?? routeMatches
+  const controls = [
+    ['/r/X', true], ['/r/ABCD2345XY', true], ['/r/ABCD2345XY.png', true],
+    ['/ru', false], ['/ru/X', false], ['/ro/x', false], ['/r', false], ['/rental/X', false],
+  ]
+  const bad = controls.filter(([p, want]) => match(RENTAL_ROUTE, 'getadaapp.com', p) !== want)
+  if (bad.length) {
+    problems.push(`route matcher disagrees with Cloudflare's literal patterns for ${RENTAL_ROUTE}: ${bad.map(([p, w]) => `${p} should ${w ? '' : 'not '}match`).join(', ')}`)
+    log(`    ✗ matcher controls: ${bad.map(([p]) => p).join(', ')}`)
+  } else {
+    log(`    ✓ matcher: ${RENTAL_ROUTE} matches ${controls.filter(c => c[1]).map(c => c[0]).join(', ')}; does not match ${controls.filter(c => !c[1]).map(c => c[0]).join(', ')}`)
+  }
+
+  // ── ada-web must serve nothing under /r/ ──
+  const aw = world.adaWeb
+  if (!aw || !aw.present) {
+    log(`    · ada-web not present at ${aw?.dir ?? ADA_WEB_DIR}: /r/ clash check SKIPPED (not a pass; run on the Mac that has ~/ada-web)`)
+  } else {
+    const found = []
+    if (aw.rFolders.length) found.push(`route folder ${aw.rFolders.join(', ')}`)
+    if (aw.publicR) found.push('public/r')
+    if (aw.cfgMentions) found.push(`${aw.cfgFiles.join(', ')} mentions /r/ (rewrite or redirect)`)
+    if (aw.locales === null) found.push('cannot read LOCALES from app/_lib/locales.ts (the [lang] segment could take "r")')
+    else if (aw.locales.includes('r')) found.push('[lang] accepts "r"')
+    if (found.length) {
+      problems.push(`ada-web would serve /r/: ${found.join('; ')} (${aw.dir})`)
+      log(`    ✗ ada-web serves /r/: ${found.join('; ')}`)
+    } else {
+      log(`    ✓ ada-web (${aw.dir}) serves nothing under /r/: top-level app dirs [${aw.topDirs.join(', ')}] (route groups: ${aw.groupDirs.join(', ') || 'none'}) have no r folder; public/r absent; ${aw.cfgFiles.join(', ') || 'no next.config'} has no /r/ rewrite or redirect; [lang] values = [${aw.locales.join(', ')}] (no "r"); dynamic top-level segments: ${aw.dynamicTop.join(', ') || 'none'}`)
+    }
   }
 
   // ── the order-verify Worker script (static checks on its source) ──
@@ -180,6 +271,12 @@ function check(world, log = console.log) {
       ['CSP: nonce script-src, no unsafe-inline for scripts, connect-src self',
         /script-src 'nonce-\$\{nonce\}'/.test(w) && /connect-src 'self'/.test(w) && !/script-src[^`"]*unsafe-inline/.test(w),
         "CSP must allow scripts only by per-response nonce and connect only to 'self'"],
+      ['/r/ handler is wired before the /o/ match and never counts HEAD or bots',
+        /startsWith\('\/r\/'\)\)\s*return\s+handleRental/.test(w) && /method\s*!==\s*'GET'\s*\|\|[^\n]*BOT_UA\.test\(ua\)/.test(w),
+        'worker must route /r/ to handleRental and skip the scan RPC for non-GET and bot requests'],
+      ['ratelimit namespace ids are unique',
+        new Set((cfg.ratelimits ?? []).map(r => r.namespace_id)).size === (cfg.ratelimits ?? []).length && (cfg.ratelimits ?? []).some(r => r.name === 'QR_RATE_LIMITER'),
+        'each ratelimits entry needs its own namespace_id, and QR_RATE_LIMITER (scans) must exist separately from PIN_RATE_LIMITER'],
       ['bot user-agents refused on the /check endpoint (no RPC)',
         /BOT_UA\.test/.test(w) && /whatsapp/i.test(w) && /status:\s*'bot'/.test(w),
         'the /check endpoint must refuse link-preview/crawler UAs (WhatsApp etc.) before calling the RPC'],
@@ -210,7 +307,7 @@ function self() {
   }
   console.log('  baseline: the real world PASSES, so any red below is caused by the mutation\n')
 
-  const clone = () => ({ cfg: JSON.parse(JSON.stringify(real.cfg)), pages: { ...real.pages }, worker: real.worker })
+  const clone = () => ({ cfg: JSON.parse(JSON.stringify(real.cfg)), pages: { ...real.pages }, worker: real.worker, adaWeb: real.adaWeb, match: real.match })
   const cases = [
     ['support.html deleted', w => { w.pages['support.html'] = null },
                              w => w.pages['support.html'] === null],
@@ -254,12 +351,24 @@ function self() {
                              w => !w.worker.includes("script-src 'nonce-${nonce}'")],
     ['bot check removed', w => { w.worker = real.worker.replaceAll('BOT_UA.test', 'NOBOT.test') },
                              w => !w.worker.includes('BOT_UA.test')],
+    ['/r/* route dropped', w => { w.cfg.routes = w.cfg.routes.filter(r => r.pattern !== RENTAL_ROUTE) },
+                             w => !w.cfg.routes.some(r => r.pattern === RENTAL_ROUTE)],
+    ['overlapping route /r/ABC* added', w => { w.cfg.routes.push({ pattern: 'getadaapp.com/r/ABC*', zone_name: 'getadaapp.com' }) },
+                             w => w.cfg.routes.some(r => r.pattern === 'getadaapp.com/r/ABC*'), /overlapping Worker routes: getadaapp\.com\/r\/\* <-> getadaapp\.com\/r\/ABC\*/],
+    ['matcher treats /r/* as a bare prefix (/ru matches)', w => { w.match = (p, h, path) => (h + path).startsWith(p.replace(/\*$/, '').replace(/\/$/, '')) },
+                             w => w.match(RENTAL_ROUTE, 'getadaapp.com', '/ru') === true],
+    ['ada-web gains app/r', w => { w.adaWeb = { ...real.adaWeb, present: true, dir: '(mutation)', topDirs: ['r'], groupDirs: [], rFolders: ['app/r'], publicR: false, cfgFiles: [], cfgMentions: false, dynamicTop: [], locales: ['tr', 'en'] } },
+                             w => w.adaWeb.rFolders.length === 1],
+    ['ada-web [lang] accepts "r"', w => { w.adaWeb = { present: true, dir: '(mutation)', topDirs: [], groupDirs: [], rFolders: [], publicR: false, cfgFiles: [], cfgMentions: false, dynamicTop: ['[lang]'], locales: ['tr', 'r'] } },
+                             w => w.adaWeb.locales.includes('r')],
+    ['worker stops excluding bots from the count', w => { w.worker = real.worker.replace(' || BOT_UA.test(ua) ||', ' ||') },
+                             w => !w.worker.includes('BOT_UA.test(ua)')],
     ['other wildcard route added', w => { w.cfg.routes.push({ pattern: 'getadaapp.com/*', zone_name: 'getadaapp.com' }) },
                              w => w.cfg.routes.some(r => r.pattern.endsWith('/*'))],
   ]
 
   let bad = 0
-  for (const [name, mutate, landed] of cases) {
+  for (const [name, mutate, landed, mustSay] of cases) {
     const w = clone()
     mutate(w)
     if (!landed(w)) {                       // (a) did the break actually happen?
@@ -271,7 +380,11 @@ function self() {
       console.error(`    ✗ ${name.padEnd(40)} mutation landed but the guard stayed GREEN`)
       bad++; continue
     }
-    console.log(`    ✓ ${name.padEnd(40)} red: ${found[0]}`)
+    if (mustSay && !found.some(f => mustSay.test(f))) {
+      console.error(`    ✗ ${name.padEnd(40)} red, but not for the expected reason: ${found.join(' | ')}`)
+      bad++; continue
+    }
+    console.log(`    ✓ ${name.padEnd(40)} red: ${mustSay ? found.find(f => mustSay.test(f)) : found[0]}`)
   }
   console.log(`\n  ${cases.length - bad}/${cases.length} failure paths reachable`)
   return bad === 0 ? 0 : 1
