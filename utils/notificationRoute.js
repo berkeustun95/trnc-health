@@ -25,12 +25,14 @@ export function notificationRoute(item) {
   return DUTY_KEYWORDS.some(kw => title.includes(kw)) ? 'duty' : null
 }
 
-// Admin pushes: data jobs (`tab: 'datajobs'`) → the Data jobs tab. The admin photo-review reminder push (20261196) → AdminScreen's Bandabuliya tab, Photos view. Only AdminScreen reads
+// Admin pushes: data jobs (`tab: 'datajobs'`) → the Data jobs tab; the rental monthly close (`tab: 'Rental'`) → the Rental tab. The admin photo-review reminder push (20261196) → AdminScreen's Bandabuliya tab, Photos view. Only AdminScreen reads
 // the request, so a non-admin tap is a no-op; a dark bundle ignores it like every Bandabuliya push.
 export function adminPushRequest(data) {
   if (data?.screen !== 'admin') return null
   // Data jobs is admin-only and has no module flag; only AdminScreen reads the request, so a non-admin tap is a no-op.
   if (data.tab === 'datajobs') return { tab: 'DataJobs' }
+  // The rental monthly close (20261257) pushes {screen:'admin', tab:'Rental'}: the Rental tab, where the monthly numbers sit.
+  if (data.tab === 'Rental') return { tab: 'Rental' }
   if (!MARKETPLACE || data.tab !== 'marketplace') return null
   return { tab: 'Bandabuliya', view: 'Photos' }
 }

@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TextInput, TouchableOpacity, Switch, ActivityIn
 import { supabase } from '../lib/supabase'
 import { colors, shadow } from '../constants/theme'
 import { Button, ConfirmDialog } from './ui'
+import AdminRentalMonthly from './AdminRentalMonthly'
 import { REGIONS } from '../constants/regions'
 import { FUELS, GEARBOXES } from '../constants/cars'
 import {
@@ -344,6 +345,8 @@ export default function AdminRentalFirms() {
                 <Button title="Add firm" onPress={() => setOpenId('new')} style={s.flex} fullWidth />
                 <Button title="Add DEMO firm" variant="secondary" onPress={() => setOpenId('demo')} style={s.flex} fullWidth />
               </View>
+              <AdminRentalMonthly />
+              <Text style={[s.h2, { marginTop: 10 }]}>Firms</Text>
               {firms.length === 0 && <Text style={s.hint}>No rental firms yet.</Text>}
               {firms.map(x => {
                 const sm = firmSummary(x)
