@@ -233,7 +233,7 @@ const s = StyleSheet.create({
   footerMain:   { flex: 1 },
   footerCall:   { flexShrink: 0 },
   banner:       { height: 150, borderRadius: radii.card, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, marginBottom: 8, backgroundColor: 'transparent' },
-  bannerFade:   { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: '75%', transform: [{ scaleY: -1 }] },
+  bannerFade:   { position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%', transform: [{ scaleY: -1 }] },
   bannerText:   { ...type.sheetTitle, fontSize: 20, lineHeight: 26, color: '#fff' },
   tiles:        { gap: 10, paddingRight: 4 },
   tile:         { width: THUMB_W },

@@ -45,7 +45,7 @@ function Rows({ rows }) {
 
 // Photo hero: the firm's first car photo under a scrim, the logo in a ring, name and place on the photo. The description
 // sits in a white card that overlaps the hero's lower edge.
-function FirmHeader({ firm, lang, photoPath, top, onHeroLayout }) {
+function FirmHeader({ firm, lang, photoPath, carsLoaded, top, onHeroLayout }) {
   const logo = photoUrl(firm.logo_path)
   const place = placeLabel(firm.region, firm.area, lang)
   const description = firmText(firm, 'description', lang)
@@ -55,7 +55,7 @@ function FirmHeader({ firm, lang, photoPath, top, onHeroLayout }) {
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           {photoPath
             ? <CarPhoto path={photoPath} size={FIRM_PAGE_TRANSFORMS ? FIRM_SIZE : null} style={StyleSheet.absoluteFill} />
-            : <NoPhoto size={96} />}
+            : carsLoaded ? <NoPhoto size={96} /> : null}
           <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${HERO_TINT})` }]} />
           <Image source={DARK_FADE} resizeMode="stretch" style={s.heroFade} accessibilityIgnoresInvertColors />
         </View>
@@ -149,7 +149,7 @@ export default function RentalFirmScreen({ dealer: firm, lang, onBack }) {
       <View style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ paddingBottom: listBottomPad(insets) }} showsVerticalScrollIndicator={false}
           onScroll={onScroll} scrollEventThrottle={16}>
-          <FirmHeader firm={firm} lang={lang} photoPath={heroPath} top={insets.top} onHeroLayout={onHeroLayout} />
+          <FirmHeader firm={firm} lang={lang} photoPath={heroPath} carsLoaded={cars !== null} top={insets.top} onHeroLayout={onHeroLayout} />
           <View style={s.content}>
 
           {(wa || !!phone) && (
@@ -233,7 +233,7 @@ const s = StyleSheet.create({
   bar:         { position: 'absolute', top: 0, left: 0, right: 0 },
   barSolid:    { backgroundColor: colors.pageBase, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   hero:        { paddingHorizontal: 16, justifyContent: 'flex-end', overflow: 'hidden', backgroundColor: SHOWROOM_TEAL },
-  heroFade:    { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: '80%', transform: [{ scaleY: -1 }] },
+  heroFade:    { position: 'absolute', left: 0, right: 0, bottom: 0, height: '80%', transform: [{ scaleY: -1 }] },
   ring:        { padding: 3, borderRadius: radii.tile + 3, backgroundColor: FIRM_RING },
   card:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 16, paddingVertical: 8, ...elevation.card },
   head:        { flexDirection: 'row', alignItems: 'center', gap: 14 },
