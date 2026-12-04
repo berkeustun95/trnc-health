@@ -409,6 +409,14 @@
       "clearedOn": "2026-12-02",
       "clearedBy": "Berke, in chat 2026-12-02 after his iPhone share recording: \"After step 1, do step 2 (flag ON + release hold cleared + merge #656 after CI)\". 4 apps in production, Messenger off. The production OTA itself still waits for his go after the Preview check.",
       "clear": "Only after Berke has seen the share recording (each app, WhatsApp preview card, web page without ADA, Open in ADA) on Preview and says go in chat. Then set cleared to true in a PR. Anchor = cc21c658, the first app commit of this PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 689,
+      "commit": "85509894d985062c1cd6a2460a1a84435bcf2cee",
+      "what": "Christmas 2026 splash + icon, store build 1.4.4 (branch feat/christmas-1.4.4, PR #689). Runtime 1.4.4 only; a temporary season, the 1.4.5 return build is stacked on it.",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has watched the Christmas splash on the Android Preview build and gives go in chat; 1.4.4 is a store build. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
