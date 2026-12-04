@@ -21,6 +21,14 @@ async function loadFirms() {
   return data
 }
 
+// admin_rental_billing (20261256): the launch stamp and one row per non-demo firm. Its failure never hides the firm list
+// (the migration may not be applied yet), so it resolves to null.
+async function loadBilling() {
+  const { data, error } = await supabase.rpc('admin_rental_billing')
+  if (error || !data || !Array.isArray(data.firms)) throw error || new Error('admin_rental_billing returned no list')
+  return data
+}
+
 function Field({ label, value, onChangeText, multiline, keyboardType, placeholder, hint }) {
   return (
     <View style={s.field}>
@@ -226,8 +234,52 @@ function FirmForm({ firm, isDemo, onSaved, onCancel }) {
   )
 }
 
+// ─── Billing, promoted, QR code (tracking only: no prices anywhere) ─────────
+function BillingBlock({ dealerId, entry, reload }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const [qr, setQr] = useState(null)
+  async function run(fn) {
+    setBusy(true); setErr(null)
+    const { data, error } = await fn()
+    setBusy(false)
+    if (error) { setErr(rentalErrorText(error)); return null }
+    return data ?? true
+  }
+  const setPromoted = async v => { if (await run(() => supabase.rpc('admin_rental_set_promoted', { p_dealer: dealerId, p_promoted: v }))) await reload() }
+  const markReminder = async () => { if (await run(() => supabase.rpc('admin_rental_mark_reminder_sent', { p_dealer: dealerId }))) await reload() }
+  const issueQr = async () => {
+    const d = await run(() => supabase.rpc('admin_rental_issue_qr', { p_dealer: dealerId }))
+    if (d && typeof d.qr_code === 'string') setQr(d.qr_code)
+  }
+
+  return (
+    <View style={s.card}>
+      <Text style={s.h2}>Billing and QR</Text>
+      {entry == null
+        ? <Text style={s.hint}>No billing row for this firm.</Text>
+        : (
+          <>
+            <Text style={s.hint}>{entry.listing_start_date ? `Listing started ${entry.listing_start_date}. Free until ${entry.free_until}.` : 'Not started yet: the start date is stamped when the firm goes live after the section launch.'}</Text>
+            {entry.warn === true && <Text style={s.warnText}>{`Free period ends ${entry.free_until}: tell the firm before then.`}</Text>}
+            {entry.free_reminder_sent_at ? <Text style={s.hint}>{`Reminder sent ${String(entry.free_reminder_sent_at).slice(0, 10)}.`}</Text> : null}
+            {entry.warn === true && <Button title="Mark reminder sent" variant="secondary" onPress={markReminder} loading={busy} fullWidth style={{ marginTop: 8 }} />}
+            <View style={s.switchRow}>
+              <Text style={s.label}>Promoted (tracking only)</Text>
+              <Switch value={entry.promoted === true} onValueChange={setPromoted} disabled={busy} accessibilityLabel="Promoted" />
+            </View>
+          </>
+        )}
+      <Button title="Issue QR code" variant="secondary" onPress={issueQr} loading={busy} fullWidth style={{ marginTop: 8 }} />
+      {qr != null && <Text style={s.code} selectable>{qr}</Text>}
+      <Text style={s.hint}>The code is fixed once issued; pressing again shows it. Printable QR comes later.</Text>
+      {!!err && <Text style={s.error}>{err}</Text>}
+    </View>
+  )
+}
+
 // ─── One firm: approval, live, cars ─────────────────────────────────────────
-function FirmDetail({ firm, onBack, reload }) {
+function FirmDetail({ firm, billing, onBack, reload }) {
   const sum = firmSummary(firm)
   const [mode, setMode] = useState('view')              // view | edit | car
   const [car, setCar] = useState(null)
@@ -288,6 +340,8 @@ function FirmDetail({ firm, onBack, reload }) {
         {!!err && <Text style={s.error}>{err}</Text>}
       </View>
 
+      {!firm.is_demo && billing !== null && <BillingBlock dealerId={firm.id} entry={billing.firms.find(f => f.dealer_id === firm.id)} reload={reload} />}
+
       <View style={s.card}>
         <Text style={s.h2}>Cars ({cars.length})</Text>
         <Text style={s.hint}>{`Photos: Mac upload script, partner ${no != null ? `#${no}` : '(demo: no number)'}, folder c<k> = the car's id below. No photo upload in the app.`}</Text>
@@ -317,9 +371,23 @@ export default function AdminRentalFirms() {
   const [firms, setFirms] = useState(undefined)         // undefined loading, null failed
   const [refreshing, setRefreshing] = useState(false)
   const [openId, setOpenId] = useState(null)            // firm id | 'new' | 'demo'
+  const [billing, setBilling] = useState(null)          // null = not loaded or failed
+  const [launching, setLaunching] = useState(false)
+  const [confirmLaunch, setConfirmLaunch] = useState(false)
+  const [launchMsg, setLaunchMsg] = useState(null)
   const load = useCallback(async () => {
-    try { setFirms(await loadFirms()) } catch { setFirms(null) }
+    const [f, b] = await Promise.allSettled([loadFirms(), loadBilling()])
+    setBilling(b.status === 'fulfilled' ? b.value : null)
+    setFirms(f.status === 'fulfilled' ? f.value : null)
   }, [])
+  async function launchSection() {
+    setConfirmLaunch(false); setLaunching(true); setLaunchMsg(null)
+    const { data, error } = await supabase.rpc('admin_rental_mark_section_launched')
+    setLaunching(false)
+    if (error) return setLaunchMsg(rentalErrorText(error))
+    setLaunchMsg(data?.already_launched ? 'The section was already launched.' : `Section launched. ${data?.firms_stamped ?? 0} live firm(s) got today as their start date.`)
+    await load()
+  }
   useEffect(() => { load() }, [load])
 
   if (firms === undefined) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
@@ -338,13 +406,28 @@ export default function AdminRentalFirms() {
       {openId === 'new' || openId === 'demo'
         ? <FirmForm firm={null} isDemo={openId === 'demo'} onSaved={async id => { await load(); setOpenId(id || null) }} onCancel={() => setOpenId(null)} />
         : open
-          ? <FirmDetail firm={open} onBack={() => setOpenId(null)} reload={load} />
+          ? <FirmDetail firm={open} billing={billing} onBack={() => setOpenId(null)} reload={load} />
           : (
             <>
               <View style={s.row}>
                 <Button title="Add firm" onPress={() => setOpenId('new')} style={s.flex} fullWidth />
                 <Button title="Add DEMO firm" variant="secondary" onPress={() => setOpenId('demo')} style={s.flex} fullWidth />
               </View>
+              {billing != null && (
+                <View style={s.card}>
+                  <Text style={s.h2}>Section launch</Text>
+                  {billing.section_launched_on
+                    ? <Text style={s.hint}>{`Launched on ${billing.section_launched_on}.`}</Text>
+                    : (
+                      <>
+                        <Text style={s.hint}>Run this once, only after the production go-live check. It stamps today as the listing start date of every live firm and cannot be undone.</Text>
+                        <Button title="Launch section" variant="danger" onPress={() => setConfirmLaunch(true)} loading={launching} fullWidth style={{ marginTop: 8 }} />
+                      </>
+                    )}
+                  {!!launchMsg && <Text style={s.hint}>{launchMsg}</Text>}
+                </View>
+              )}
+              {billing == null && <Text style={s.hint}>Billing could not be loaded (the launch, billing and QR controls are hidden). Pull down to retry.</Text>}
               <AdminRentalMonthly />
               <Text style={[s.h2, { marginTop: 10 }]}>Firms</Text>
               {firms.length === 0 && <Text style={s.hint}>No rental firms yet.</Text>}
@@ -365,6 +448,9 @@ export default function AdminRentalFirms() {
               })}
             </>
           )}
+      <ConfirmDialog visible={confirmLaunch === true} title="Launch the rental section?"
+        message="This cannot be undone. Do it only after the production go-live check. Every live firm gets today as its listing start date, and its free period starts."
+        confirmLabel="Launch" destructive onConfirm={launchSection} onCancel={() => setConfirmLaunch(false)} lang="English" />
     </ScrollView>
   )
 }
@@ -380,6 +466,8 @@ const s = StyleSheet.create({
   h2:        { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 6 },
   h3:        { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginTop: 14, marginBottom: 4 },
   hint:      { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2, lineHeight: 17 },
+  warnText:  { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.tintLifestyleFg, marginTop: 6, lineHeight: 18 },
+  code:      { fontSize: 18, fontFamily: 'Inter_700Bold', color: colors.textPrimary, letterSpacing: 2, marginTop: 8 },
   error:     { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.dangerInk, marginTop: 8, lineHeight: 18 },
   field:     { marginTop: 10 },
   label:     { fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 4 },

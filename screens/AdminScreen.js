@@ -723,9 +723,16 @@ function DashboardTab({ onNavigate }) {
           .eq('source', 'novest').order('last_seen_at', { ascending: false }).limit(1),
       ])
       const pendingPlaces = pendingPlacesCount ?? 0
+      // Rental (20261256/57): firms near the end of their free period, and monthly messages not yet sent. A failed call (the
+      // migration may not be applied) counts as nothing rather than breaking the dashboard.
+      const [bill, mon] = await Promise.allSettled([supabase.rpc('admin_rental_billing'), supabase.rpc('admin_rental_monthly')])
+      const billFirms = bill.status === 'fulfilled' ? bill.value?.data?.firms : null
+      const monMonths = mon.status === 'fulfilled' ? mon.value?.data?.months : null
+      const rentalWarn = Array.isArray(billFirms) ? billFirms.filter(f => f.warn === true).length : 0
+      const rentalUnsent = Array.isArray(monMonths) ? monMonths.reduce((a, m) => a + (Number(m.unsent) || 0), 0) : 0
       const mk = MARKETPLACE ? await adminPendingPhotoSummary() : { count: 0, oldestAt: null }
       const pendingMkPhotos = mk ? mk.count : null
-      setStats({ pendingMkPhotos, mkOldestAt: mk?.oldestAt ?? null, novestLastSeen: novestSeen?.[0]?.last_seen_at ?? null, facilities, users, pendingClaims, pendingChanges, pendingProviders, pendingCredentials, pendingDocs, pendingEvents, pendingProperties, pendingAgents, pendingHomeServices, pendingTransport, pendingInsurance, pendingGrooming, pendingPlaces, pendingJobPostings, pendingCars, pendingReports, esimTotal, esimTourist, esimStudent })
+      setStats({ rentalWarn, rentalUnsent, pendingMkPhotos, mkOldestAt: mk?.oldestAt ?? null, novestLastSeen: novestSeen?.[0]?.last_seen_at ?? null, facilities, users, pendingClaims, pendingChanges, pendingProviders, pendingCredentials, pendingDocs, pendingEvents, pendingProperties, pendingAgents, pendingHomeServices, pendingTransport, pendingInsurance, pendingGrooming, pendingPlaces, pendingJobPostings, pendingCars, pendingReports, esimTotal, esimTourist, esimStudent })
     }
     load()
   }, [])
@@ -754,6 +761,7 @@ function DashboardTab({ onNavigate }) {
     (stats.pendingPlaces ?? 0)       > 0 && { label: 'Places to review',                count: stats.pendingPlaces,          tab: 'Places',       color: placeColors.beach.text },
     (stats.pendingJobPostings ?? 0)  > 0 && { label: 'Job postings awaiting approval',  count: stats.pendingJobPostings,     tab: 'JobPostings',  color: colors.primary },
     (stats.pendingCars ?? 0)         > 0 && { label: 'Car listings to approve',          count: stats.pendingCars,            tab: 'Cars',         color: colors.danger },
+    (stats.rentalWarn ?? 0) + (stats.rentalUnsent ?? 0) > 0 && { label: 'Rental firms', sub: [stats.rentalWarn > 0 && `${stats.rentalWarn} near the end of the free period`, stats.rentalUnsent > 0 && `${stats.rentalUnsent} monthly message(s) not sent`].filter(Boolean).join(' · '), count: stats.rentalWarn + stats.rentalUnsent, tab: 'Rental', color: colors.accent },
     stats.pendingMkPhotos !== 0 && stats.pendingMkPhotos !== undefined && { label: stats.pendingMkPhotos === null ? 'Bandabuliya photo queue could not be checked' : 'Bandabuliya photos to review', sub: stats.pendingMkPhotos !== null && stats.mkOldestAt ? `Oldest waiting ${photoWait(stats.mkOldestAt)}` : null, count: stats.pendingMkPhotos ?? '?', tab: 'Bandabuliya', color: colors.danger },
   ].filter(Boolean)
 
