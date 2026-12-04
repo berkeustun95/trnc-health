@@ -65,6 +65,9 @@ const SEASONS = {
   },
 }
 const SZ = SEASONS[SEASON]
+// Preview keeps its PREVIEW-banner icons in the original season only; in a seasonal build it shows the
+// seasonal icon so the icon can be checked on the Preview build before the store build (plan §6).
+const PREVIEW_ICONS = IS_PREVIEW && SEASON === 'original'
 
 export default {
   expo: {
@@ -73,7 +76,7 @@ export default {
     version: '1.4.4',
     orientation: 'portrait',
     // ADA Preview keeps its own launcher icons in both seasons, so it stays tellable from production.
-    icon: IS_PREVIEW ? './assets/brand/v2/preview-icon.png' : SZ.icon,
+    icon: PREVIEW_ICONS ? './assets/brand/v2/preview-icon.png' : SZ.icon,
     splash: {
       image: SZ.splashImage,
       resizeMode: 'contain',
@@ -131,9 +134,9 @@ export default {
         },
       },
       adaptiveIcon: {
-        foregroundImage: IS_PREVIEW ? './assets/brand/v2/preview-adaptive-icon.png' : SZ.adaptiveFg,
-        ...(SZ.adaptiveBg && !IS_PREVIEW ? { backgroundImage: SZ.adaptiveBg } : {}),
-        backgroundColor: IS_PREVIEW ? '#FFFFFF' : SZ.adaptiveBgColor,
+        foregroundImage: PREVIEW_ICONS ? './assets/brand/v2/preview-adaptive-icon.png' : SZ.adaptiveFg,
+        ...(SZ.adaptiveBg && !PREVIEW_ICONS ? { backgroundImage: SZ.adaptiveBg } : {}),
+        backgroundColor: PREVIEW_ICONS ? '#FFFFFF' : SZ.adaptiveBgColor,
         monochromeImage: './assets/brand/v2/monochrome-icon.png',
       },
       minSdkVersion: 24,
