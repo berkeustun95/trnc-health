@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  View, Text, TouchableOpacity, TextInput, ScrollView, Linking, Platform, KeyboardAvoidingView, StyleSheet,
+  View, Text, Image, TouchableOpacity, TextInput, ScrollView, Linking, Platform, KeyboardAvoidingView, StyleSheet,
 } from 'react-native'
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button } from '../ui'
+import { CarPhoto, NoPhoto, THUMB_SIZE, BANNER_SIZE } from './showroom'
+import { sortedImages } from '../../constants/cars'
 import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANG_CODES } from '../../constants/i18n'
 import { addBackListener } from '../../utils/backHandler'
@@ -21,6 +23,44 @@ import {
 
 const AIRPORT = '__airport__'
 const OTHER = '__other__'
+const THUMB_W = 120
+const THUMB_H = 80
+const DARK_FADE = require('../../assets/oli-scenes/dark-fade.png')   // black 0.6 -> 0, flipped under the banner label
+const BANNER_TINT = 0.35   // flat scrim under the banner label; with the fade, white stays >= 4.5:1 over a white photo
+
+function firstPhoto(car) {
+  return sortedImages(car?.vehicle_images)[0]?.storage_path || null
+}
+
+// The chosen car, big, with its name on the photo.
+function CarBanner({ car }) {
+  const path = firstPhoto(car)
+  return (
+    <View style={s.banner} accessible={false}>
+      {path ? <CarPhoto path={path} size={BANNER_SIZE} style={StyleSheet.absoluteFill} /> : <NoPhoto size={56} />}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${BANNER_TINT})` }]} />
+      <Image source={DARK_FADE} resizeMode="stretch" pointerEvents="none" style={s.bannerFade} accessibilityIgnoresInvertColors />
+      <Text style={s.bannerText} numberOfLines={2}>{carLabel(car)}</Text>
+    </View>
+  )
+}
+
+// One car in the picker: a photo thumbnail (a glyph tile when the car has none). Selected = a thick border AND a check badge.
+function CarTile({ car, on, onPress }) {
+  const path = firstPhoto(car)
+  return (
+    <TouchableOpacity style={s.tile} onPress={onPress} activeOpacity={press.small}
+      accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={carLabel(car)}>
+      <View style={[s.thumb, on && s.thumbOn]}>
+        {path ? <CarPhoto path={path} size={THUMB_SIZE} style={StyleSheet.absoluteFill} /> : <NoPhoto size={30} />}
+        {on && (
+          <View style={s.check}><Ionicons name="checkmark" size={14} color={colors.onPrimary} /></View>
+        )}
+      </View>
+      <Text style={[s.tileText, on && s.tileTextOn]} numberOfLines={2}>{carLabel(car)}</Text>
+    </TouchableOpacity>
+  )
+}
 
 function Chip({ label, on, onPress }) {
   return (
@@ -109,6 +149,7 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
     <BottomSheet visible={visible === true} onClose={onClose} title={t('carsRentalReqTitle', lang)} lang={lang} maxHeight={0.92}>
       <KeyboardAvoidingView style={s.shrink} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={s.scroll} contentContainerStyle={s.scrollEnd} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {!!wa && !!car && <CarBanner car={car} />}
           {!!driver && (
             <View style={s.driver}>
               <Ionicons name="id-card-outline" size={16} color={colors.primaryDark} />
@@ -122,9 +163,9 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
               {(cars || []).length > 0 && (
                 <>
                   <Text style={s.fieldLabel}>{t('carsRentalReqCar', lang)}</Text>
-                  <View style={s.chips} accessibilityRole="radiogroup">
-                    {cars.map(c => <Chip key={c.id} label={carLabel(c)} on={c.id === carId} onPress={() => setCarId(c.id === carId ? null : c.id)} />)}
-                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tiles} accessibilityRole="radiogroup">
+                    {cars.map(c => <CarTile key={c.id} car={c} on={c.id === carId} onPress={() => setCarId(c.id === carId ? null : c.id)} />)}
+                  </ScrollView>
                 </>
               )}
 
@@ -143,9 +184,6 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
                     setOpenIos(null)
                   }} />
               )}
-              {showErr && (err === 'carsRentalReqErrDates' || err === 'carsRentalReqErrOrder') && (
-                <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>
-              )}
 
               <Text style={s.fieldLabel}>{t('carsRentalReqPlace', lang)}</Text>
               <View style={s.chips} accessibilityRole="radiogroup">
@@ -160,19 +198,24 @@ export default function RentalRequestSheet({ visible, firm, cars, initialCarId, 
                   placeholder={t('carsRentalReqPlaceHint', lang)} placeholderTextColor={colors.textSecondary}
                   accessibilityLabel={t('carsRentalReqPlace', lang)} />
               )}
-
-              {showErr && err === 'carsRentalReqErrPlace' && <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>}
-              <Text style={s.note}>{t('carsRentalReqNote', lang)}</Text>
-              <Button title={t('carsRentalRequestCta', lang)} icon="logo-whatsapp" onPress={send} fullWidth style={{ marginTop: 8 }} />
             </>
           )}
 
           {!wa && !!phone && <Text style={s.hint}>{t('carsRentalReqCallOnly', lang)}</Text>}
-          {!!phone && (
-            <Button title={t('call', lang)} icon="call" variant={wa ? 'secondary' : 'primary'} onPress={call} fullWidth
-              style={{ marginTop: 10 }} accessibilityLabel={`${t('call', lang)} ${phone}`} />
-          )}
         </ScrollView>
+        {(!!wa || !!phone) && (
+          <View style={s.footer}>
+            {!!wa && showErr && !!err && <Text style={s.error} accessibilityLiveRegion="polite">{t(err, lang)}</Text>}
+            {!!wa && <Text style={s.note}>{t('carsRentalReqNote', lang)}</Text>}
+            <View style={s.footerBtns}>
+              {!!wa && <Button title={t('carsRentalRequestCta', lang)} icon="logo-whatsapp" onPress={send} wrap style={s.footerMain} />}
+              {!!phone && (
+                <Button title={t('call', lang)} icon="call" variant={wa ? 'outline' : 'primary'} onPress={call}
+                  style={wa ? s.footerCall : s.footerMain} accessibilityLabel={`${t('call', lang)} ${phone}`} />
+              )}
+            </View>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </BottomSheet>
   )
@@ -182,8 +225,25 @@ const s = StyleSheet.create({
   // The sheet caps its height; without shrinking, the scroll area keeps its full content height and its end is cut off.
   shrink:       { flexShrink: 1 },
   scroll:       { flexGrow: 0, flexShrink: 1 },
-  // Room past the last button: the sheet's Modal draws under Android's navigation bar, which the inset does not report.
-  scrollEnd:    { paddingBottom: 56 },
+  scrollEnd:    { paddingBottom: 12 },
+  // Pinned under the scroll. Room past the buttons: the sheet's Modal draws under Android's navigation bar, which the inset does not report.
+  footer:       { flexShrink: 0, paddingTop: 10, paddingBottom: Platform.OS === 'android' ? 40 : 8, backgroundColor: colors.card,
+                  borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  footerBtns:   { flexDirection: 'row', alignItems: 'stretch', gap: 10, marginTop: 10 },
+  footerMain:   { flex: 1 },
+  footerCall:   { flexShrink: 0 },
+  banner:       { height: 150, borderRadius: radii.card, overflow: 'hidden', justifyContent: 'flex-end', padding: 14, marginBottom: 8, backgroundColor: 'transparent' },
+  bannerFade:   { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: '75%', transform: [{ scaleY: -1 }] },
+  bannerText:   { ...type.sheetTitle, fontSize: 20, lineHeight: 26, color: '#fff' },
+  tiles:        { gap: 10, paddingRight: 4 },
+  tile:         { width: THUMB_W },
+  thumb:        { width: THUMB_W, height: THUMB_H, borderRadius: radii.md, overflow: 'hidden', borderWidth: 3, borderColor: 'transparent',
+                  backgroundColor: 'transparent' },
+  thumbOn:      { borderColor: colors.primary },
+  check:        { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
+                  backgroundColor: colors.primary },
+  tileText:     { ...type.meta, color: colors.textSecondary, marginTop: 6 },
+  tileTextOn:   { fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   driver:       { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.soft, marginBottom: 8 },
   driverText:   { flex: 1, ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   hint:         { ...type.small, color: colors.textSecondary, marginBottom: 6 },

@@ -20,6 +20,7 @@ export const FIRM_PAGE_TRANSFORMS = true
 // Transform sizes (Storage image transforms are enabled on this project).
 export const COVER_SIZE = { width: 720, height: 418, quality: 60 }   // list card cover
 export const THUMB_SIZE = { width: 240, height: 160, quality: 60 }   // request-sheet car thumb
+export const BANNER_SIZE = { width: 720, quality: 65 }              // request-sheet car banner (width only, the crop stays in the app)
 export const FIRM_SIZE = { width: 1080, quality: 75 }                // firm hero + firm car photos (no server crop)
 
 export function transformedUrl(path, size) {
