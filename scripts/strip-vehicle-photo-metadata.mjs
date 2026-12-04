@@ -13,12 +13,15 @@
 // Apply writes the clean copy to a NEW path (a fresh uuid in the same folder), repoints the vehicle_images row(s) to it,
 // then deletes the original. Never an overwrite at the same URL: a CDN or a phone's image cache could keep serving the
 // original, GPS and all, under that URL (review 2026-11-08). A dirty file no row points at is simply deleted (an orphan).
+// The original's small copy (partner/ only, scripts/lib/rental-small-photo.mjs) goes with it; the app shows the original
+// until araclar-rental-small-photos adds a copy for the new path. A small copy is an ordinary file here: scanned, clean.
 // A file the stripper refuses (not JPEG / PNG / WebP, or unparseable) is reported and left alone: the check stays red
 // until a person looks at it. Public logs: yes/no lines and error codes, no paths, no counts.
 import { createClient } from '@supabase/supabase-js'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { randomUUID } from 'node:crypto'
 import { writeVerdict } from './lib/health-verdict.mjs'
+import { smallPhotoPath } from '../constants/cars.js'
 import { stripImageMetadata, metadataFound, FORMAT_MIME, FORMAT_EXT } from '../supabase/functions/_shared/image-metadata.mjs'
 
 const args = process.argv.slice(2)
@@ -83,7 +86,8 @@ if (apply) {
       const { error: moveErr } = await db.from('vehicle_images').update({ storage_path: next }).eq('storage_path', d.path)
       if (moveErr) { errors.push(`repoint rows: ${moveErr.code}`); await bucket.remove([next]); continue }
     }
-    const { error: rmErr } = await bucket.remove([d.path])
+    const small = d.path.startsWith('partner/') ? smallPhotoPath(d.path) : null
+    const { error: rmErr } = await bucket.remove(small ? [d.path, small] : [d.path])
     if (rmErr) errors.push(`delete original: ${rmErr.statusCode || rmErr.name}`)
   }
   console.log(`applied: stripped ${yes(dirty.length)} · errors ${yes(errors.length)}`)

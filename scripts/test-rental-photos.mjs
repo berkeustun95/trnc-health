@@ -81,7 +81,7 @@ function sandbox(file, fakeSource, state, args, env) {
     writeFileSync(join(tmp, 'script.mjs'), src)
     writeFileSync(join(tmp, 'fake-supabase.mjs'), fakeSource)
     writeFileSync(join(tmp, 'state.json'), JSON.stringify(state))
-    const r = spawnSync(process.execPath, [join(tmp, 'script.mjs'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_ACTIONS: 'true', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fake', EXPO_PUBLIC_SUPABASE_URL: 'https://fake.invalid', EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-key', FAKE_STATE: join(tmp, 'state.json'), FAKE_LOG: join(tmp, 'log.json'), ...env } })
+    const r = spawnSync(process.execPath, [join(tmp, 'script.mjs'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_NO_WARNINGS: '1', GITHUB_ACTIONS: 'true', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fake', EXPO_PUBLIC_SUPABASE_URL: 'https://fake.invalid', EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-key', FAKE_STATE: join(tmp, 'state.json'), FAKE_LOG: join(tmp, 'log.json'), ...env } })
     const logPath = join(tmp, 'log.json')
     return { r, log: existsSync(logPath) ? JSON.parse(readFileSync(logPath, 'utf8')) : null }
   } finally { rmSync(tmp, { recursive: true, force: true }) }

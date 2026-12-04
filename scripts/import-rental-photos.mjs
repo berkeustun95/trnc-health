@@ -17,11 +17,17 @@
 // stored at partner/rental/<dealer uuid>/logo-<hash>.<ext>, dealers.logo_path is set, the previous logo file is deleted.
 // A car folder that is not one of this firm's rental cars REFUSES the run (nothing written). The nightly sweep never
 // lists partner/ (scripts/cleanup-vehicle-photos.mjs; proved in scripts/test-rental-photos.mjs).
+// Every car photo also gets ONE small copy (720 px JPEG, scripts/lib/rental-small-photo.mjs) at smallPhotoPath(live path),
+// made from the stripped original, stored and read back BEFORE the rows are linked, for photos already stored too (a legacy
+// set gets its copy). Old originals are removed together with their small copies. No vehicle_images row for a small copy.
+// The logo gets NO small copy: it is shown only on the firm page, at original size.
 // The firm's active state is never touched.
 import { createHash } from 'node:crypto'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { orderPhotos, incompleteSet } from './lib/dealer-csv.mjs'
 import { parsePartnerNo, CAR_REF_RE, stagingPrefix, livePhotoPath, liveLogoPath, ownsLivePath, partnerTag, carLine, logoLine, VEHICLE_IMAGE_PATH_RE } from './lib/rental-photos.mjs'
+import { makeSmallCopy, smallTarget, SMALL_CACHE } from './lib/rental-small-photo.mjs'
+import { smallPhotoPath } from '../constants/cars.js'
 import { stripImageMetadata, metadataFound, FORMAT_EXT, FORMAT_MIME } from '../supabase/functions/_shared/image-metadata.mjs'
 
 const args = process.argv.slice(2)
@@ -116,6 +122,9 @@ const clean = async (path) => {
     for (const f of files) f.file = livePhotoPath(dealerId, car.id, f.n, hash(f.bytes, 32), f.ext)
     if (new Set(files.map(f => hash(f.bytes, 32))).size !== files.length) problems.push(`${ref}: the same photo is there twice`)
     for (const f of files) if (!VEHICLE_IMAGE_PATH_RE.test(f.file)) problems.push(`${ref}: stored path refused by vehicle_images_path_check`)
+    for (const [i, f] of files.entries()) {
+      try { f.small = await makeSmallCopy(f.bytes); f.smallFile = smallTarget(f.file) } catch (e) { problems.push(`${ref}/${i + 1}: small copy: ${e.message}`) }
+    }
     sets.set(ref, { car, files, staged: entries.filter(e => e.id).map(e => ({ path: `${PREFIX}/${ref}/${e.name}`, stamp: stampOf(e) })) })
   }
 }
@@ -123,6 +132,11 @@ const clean = async (path) => {
 console.log(`${tag}: ${sets.size} car folder(s) staged${logo ? ' + logo' : ''}; firm ${dealerLive ? 'ACTIVE' : 'inactive'}; ${cars.length} rental car(s) in ADA`)
 for (const [ref, s] of sets) console.log(`  ${carLine(N, ref, s.files.length)}`)
 if (logo) console.log(`  ${logoLine(N)}`)
+{
+  const all = [...sets.values()].flatMap(s => s.files).filter(f => f.small)
+  const o = all.reduce((a, f) => a + f.bytes.length, 0), sm = all.reduce((a, f) => a + f.small.bytes.length, 0)
+  if (all.length) console.log(`  ${tag}: small copies: ${all.length} to store, ${(o / 1024).toFixed(0)} KB originals -> ${(sm / 1024).toFixed(0)} KB small (${(100 - 100 * sm / o).toFixed(0)}% less)`)
+}
 const noPhoto = cars.filter(c => !sets.has(c.external_id) && !c.vehicle_images.length).map(c => c.external_id)
 if (noPhoto.length) console.log(`  ${tag}: no photo yet (hidden until one arrives): ${noPhoto.sort().join(', ')}`)
 if (problems.length) { console.log('\nproblems (nothing written):'); for (const p of problems) console.log(`  ${tag}: ${p}`) }
@@ -136,6 +150,10 @@ for (const [ref, s] of sets) {
   const have = s.car.vehicle_images
   const paths = s.files.map(f => f.file)
   for (const [i, f] of s.files.entries()) {
+    const { error: sErr } = await bucket.upload(f.smallFile, f.small.bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: SMALL_CACHE })
+    must(`upload ${ref} small copy ${i + 1}`, sErr)
+    const { data: sBack, error: sRErr } = await bucket.download(f.smallFile)
+    if (sRErr || !Buffer.from(await sBack.arrayBuffer()).equals(f.small.bytes)) fail(`${tag}, car ${ref}: verify small copy ${i + 1} failed, the stored file differs`)
     if (have.some(h => h.storage_path === paths[i])) continue
     const { error } = await bucket.upload(paths[i], f.bytes, { contentType: f.mime, upsert: true, cacheControl: '31536000' })
     must(`upload ${ref} photo ${i + 1}`, error)
@@ -148,7 +166,8 @@ for (const [ref, s] of sets) {
   if (old.length) {
     const { error } = await db.from('vehicle_images').delete().in('id', old.map(o => o.id))
     if (error) { errors.push(`${ref}: old photo rows not removed; its staged set is kept for the next run`); continue }
-    const { error: rmErr } = await bucket.remove(old.map(o => o.storage_path).filter(p => ownsLivePath(dealerId, p)))
+    const owned = old.map(o => o.storage_path).filter(p => ownsLivePath(dealerId, p))
+    const { error: rmErr } = await bucket.remove([...owned, ...owned.map(smallPhotoPath).filter(Boolean)])
     if (rmErr) errors.push(`${ref}: old photo files not removed`)
   }
   const { error } = await db.from('vehicle_images')

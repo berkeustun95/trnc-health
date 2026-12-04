@@ -53,6 +53,8 @@ jobs:
           done
       - name: Self-test
         run: node scripts/test-rental-photos.mjs
+      - name: Small-copy self-test
+        run: node scripts/test-rental-small-photo.mjs
       - name: Import
         run: |
           [[ "$IN_PARTNER" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::partner must be a number (1 to 4 digits, no leading zero)"; exit 1; }
