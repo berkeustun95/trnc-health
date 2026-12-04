@@ -13,7 +13,7 @@ const n = v => (Number.isFinite(Number(v)) && v != null ? Number(v) : 0)
 
 export function rentalMonthlyMessage(row) {
   return [
-    `Merhaba ${row?.name || ''},`,
+    row?.name ? `Merhaba ${row.name},` : 'Merhaba,',
     `ADA'daki sayfanızın ${turkishMonth(row?.month)} özeti:`,
     `• Görüntülenme: ${n(row?.page_views)}`,
     `• Arama: ${n(row?.calls)}`,

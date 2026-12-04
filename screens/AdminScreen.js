@@ -761,7 +761,7 @@ function DashboardTab({ onNavigate }) {
     (stats.pendingPlaces ?? 0)       > 0 && { label: 'Places to review',                count: stats.pendingPlaces,          tab: 'Places',       color: placeColors.beach.text },
     (stats.pendingJobPostings ?? 0)  > 0 && { label: 'Job postings awaiting approval',  count: stats.pendingJobPostings,     tab: 'JobPostings',  color: colors.primary },
     (stats.pendingCars ?? 0)         > 0 && { label: 'Car listings to approve',          count: stats.pendingCars,            tab: 'Cars',         color: colors.danger },
-    (stats.rentalWarn ?? 0) + (stats.rentalUnsent ?? 0) > 0 && { label: 'Rental firms', sub: [stats.rentalWarn > 0 && `${stats.rentalWarn} near the end of the free period`, stats.rentalUnsent > 0 && `${stats.rentalUnsent} monthly message(s) not sent`].filter(Boolean).join(' · '), count: stats.rentalWarn + stats.rentalUnsent, tab: 'Rental', color: colors.accent },
+    (stats.rentalWarn ?? 0) + (stats.rentalUnsent ?? 0) > 0 && { label: 'Rental firms', sub: [stats.rentalWarn > 0 && `${stats.rentalWarn} near the end of the free period`, stats.rentalUnsent > 0 && `${stats.rentalUnsent} monthly message(s) not sent`].filter(Boolean).join(' · '), count: stats.rentalWarn + stats.rentalUnsent, tab: 'Rental', color: colors.danger },
     stats.pendingMkPhotos !== 0 && stats.pendingMkPhotos !== undefined && { label: stats.pendingMkPhotos === null ? 'Bandabuliya photo queue could not be checked' : 'Bandabuliya photos to review', sub: stats.pendingMkPhotos !== null && stats.mkOldestAt ? `Oldest waiting ${photoWait(stats.mkOldestAt)}` : null, count: stats.pendingMkPhotos ?? '?', tab: 'Bandabuliya', color: colors.danger },
   ].filter(Boolean)
 

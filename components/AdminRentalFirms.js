@@ -380,6 +380,10 @@ export default function AdminRentalFirms() {
     setBilling(b.status === 'fulfilled' ? b.value : null)
     setFirms(f.status === 'fulfilled' ? f.value : null)
   }, [])
+  const launchCount = billing == null ? 0 : firms?.filter(x => {
+    const sm = firmSummary(x)
+    return !x.is_demo && sm.live && sm.approval === 'approved' && billing.firms.some(b => b.dealer_id === x.id && !b.listing_start_date)
+  }).length ?? 0
   async function launchSection() {
     setConfirmLaunch(false); setLaunching(true); setLaunchMsg(null)
     const { data, error } = await supabase.rpc('admin_rental_mark_section_launched')
@@ -421,7 +425,7 @@ export default function AdminRentalFirms() {
                     : (
                       <>
                         <Text style={s.hint}>Run this once, only after the production go-live check. It stamps today as the listing start date of every live firm and cannot be undone.</Text>
-                        <Button title="Launch section" variant="danger" onPress={() => setConfirmLaunch(true)} loading={launching} fullWidth style={{ marginTop: 8 }} />
+                        <Button title="Launch section" variant="danger" onPress={() => setConfirmLaunch(true)} loading={launching} disabled={launching || refreshing} fullWidth style={{ marginTop: 8 }} />
                       </>
                     )}
                   {!!launchMsg && <Text style={s.hint}>{launchMsg}</Text>}
@@ -449,7 +453,7 @@ export default function AdminRentalFirms() {
             </>
           )}
       <ConfirmDialog visible={confirmLaunch === true} title="Launch the rental section?"
-        message="This cannot be undone. Do it only after the production go-live check. Every live firm gets today as its listing start date, and its free period starts."
+        message={`This cannot be undone. Do it only after the production go-live check. ${launchCount} live firm(s) get today as their listing start date, and their free period starts.`}
         confirmLabel="Launch" destructive onConfirm={launchSection} onCancel={() => setConfirmLaunch(false)} lang="English" />
     </ScrollView>
   )
@@ -475,7 +479,7 @@ const s = StyleSheet.create({
   inputMulti:{ minHeight: 72, maxHeight: 160, paddingTop: 10, textAlignVertical: 'top' },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginTop: 6 },
   chips:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:      { minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
+  chip:      { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
   chipOn:    { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText:  { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   chipTextOn:{ color: colors.onPrimary },

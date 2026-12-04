@@ -20,6 +20,9 @@ describe('rentalMonthlyMessage', () => {
     expect(m).toContain('WhatsApp talebi: 3')
     expect(m).toContain('QR taraması: 2')
   })
+  test('an empty name greets without a stray space', () => {
+    expect(rentalMonthlyMessage({ ...row, name: '' }).split('\n')[0]).toBe('Merhaba,')
+  })
   test('zeros and missing counts are shown as 0', () => {
     const m = rentalMonthlyMessage({ ...row, page_views: 0, calls: null, whatsapp_requests: undefined, qr_scans: 0 })
     expect(m).toContain('Görüntülenme: 0')

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Share, StyleSheet } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { colors, shadow } from '../constants/theme'
-import { Button } from './ui'
+import { Button, ConfirmDialog } from './ui'
 import { rentalErrorText } from '../utils/adminRental'
 import { turkishMonth, rentalMonthlyMessage, rentalWhatsAppLink } from '../utils/rentalMonthlySummary'
 
@@ -20,7 +20,7 @@ function Count({ label, value }) {
   return (
     <View style={s.count}>
       <Text style={s.countValue}>{value ?? 0}</Text>
-      <Text style={s.countLabel}>{label}</Text>
+      <Text style={s.countLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
     </View>
   )
 }
@@ -68,6 +68,7 @@ export default function AdminRentalMonthly() {
   const [month, setMonth] = useState(null)                // null = the newest closed month
   const [busyId, setBusyId] = useState(null)
   const [err, setErr] = useState(null)
+  const [confirmRow, setConfirmRow] = useState(null)
 
   const load = useCallback(async m => {
     try {
@@ -111,7 +112,7 @@ export default function AdminRentalMonthly() {
         </View>
         {!!err && <Text style={s.error}>{err}</Text>}
         {data.rows.length === 0 && <Text style={s.hint}>No firms in this month.</Text>}
-        {data.rows.map(r => <MonthRow key={`${r.dealer_id}-${r.month}`} row={r} busy={busyId === r.dealer_id} onMarkSent={markSent} />)}
+        {data.rows.map(r => <MonthRow key={`${r.dealer_id}-${r.month}`} row={r} busy={busyId === r.dealer_id} onMarkSent={setConfirmRow} />)}
       </>
     )
   }
@@ -120,6 +121,9 @@ export default function AdminRentalMonthly() {
       <Text style={s.h2}>Monthly numbers</Text>
       <Text style={s.hint}>One message per firm per closed month. Send it by WhatsApp or Share, then mark it sent.</Text>
       {body}
+      <ConfirmDialog visible={confirmRow != null} title="Mark as sent?"
+        message={`Mark ${confirmRow?.name || 'this firm'} as sent for ${turkishMonth(confirmRow?.month)}? This cannot be undone.`}
+        confirmLabel="Mark sent" onConfirm={() => { const r = confirmRow; setConfirmRow(null); markSent(r) }} onCancel={() => setConfirmRow(null)} lang="English" />
     </View>
   )
 }
@@ -142,7 +146,7 @@ const s = StyleSheet.create({
   pill:       { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 20 },
   pillText:   { fontSize: 11, fontFamily: 'Inter_700Bold' },
   months:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  chip:       { minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
+  chip:       { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent' },
   chipOn:     { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText:   { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   chipTextOn: { color: colors.onPrimary },
