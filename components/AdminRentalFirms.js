@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { View, Text, ScrollView, TextInput, TouchableOpacity, Switch, ActivityIndicator, RefreshControl, StyleSheet } from 'react-native'
+import { View, Text, ScrollView, TextInput, TouchableOpacity, Switch, ActivityIndicator, RefreshControl, Linking, Share, StyleSheet } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { colors, shadow } from '../constants/theme'
 import { Button, ConfirmDialog } from './ui'
@@ -234,6 +234,9 @@ function FirmForm({ firm, isDemo, onSaved, onCancel }) {
   )
 }
 
+// Same alphabet as the DB and the Worker (no 0/1/I/O).
+const QR_CODE_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/
+
 // ─── Billing, promoted, QR code (tracking only: no prices anywhere) ─────────
 function BillingBlock({ dealerId, entry, reload }) {
   const [busy, setBusy] = useState(false)
@@ -252,6 +255,10 @@ function BillingBlock({ dealerId, entry, reload }) {
     const d = await run(() => supabase.rpc('admin_rental_issue_qr', { p_dealer: dealerId }))
     if (d && typeof d.qr_code === 'string') setQr(d.qr_code)
   }
+
+  const qrLink = typeof qr === 'string' && QR_CODE_RE.test(qr) ? `https://getadaapp.com/r/${qr}` : null
+  const downloadQr = () => { setErr(null); Linking.openURL(`${qrLink}.png`).catch(() => setErr('Could not open the QR image.')) }
+  const shareQr = () => { setErr(null); Share.share({ message: qrLink }).catch(() => setErr('Could not open the share sheet.')) }
 
   return (
     <View style={s.card}>
@@ -272,7 +279,14 @@ function BillingBlock({ dealerId, entry, reload }) {
         )}
       <Button title="Issue QR code" variant="secondary" onPress={issueQr} loading={busy} fullWidth style={{ marginTop: 8 }} />
       {qr != null && <Text style={s.code} selectable>{qr}</Text>}
-      <Text style={s.hint}>The code is fixed once issued; pressing again shows it. Printable QR comes later.</Text>
+      {qrLink != null && (
+        <>
+          <Text style={s.hint} selectable>{qrLink}</Text>
+          <Button title="Download QR (PNG)" variant="secondary" onPress={downloadQr} fullWidth style={{ marginTop: 8 }} />
+          <Button title="Share link" variant="secondary" onPress={shareQr} fullWidth style={{ marginTop: 8 }} />
+        </>
+      )}
+      <Text style={s.hint}>The code is fixed once issued; pressing again shows it. Scans are counted only after the web update goes live.</Text>
       {!!err && <Text style={s.error}>{err}</Text>}
     </View>
   )
