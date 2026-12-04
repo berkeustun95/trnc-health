@@ -4,7 +4,7 @@ import { requireOptionalNativeModule } from 'expo'
 import Constants from 'expo-constants'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
-import { font, colors } from '../constants/theme'
+import { font, colors, motion } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { BOOT_SPLASH_LIVE } from '../constants/flags'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -314,7 +314,10 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   const bridgeStarted = useRef(false)
   const [bridgeDone, setBridgeDone] = useState(false)
   const [barDark, setBarDark] = useState(false)
-  const [crossing, setCrossing] = useState(false)
+  const [crossingDark, setCrossingDark] = useState(false)
+  const crossStarted = useRef(false)
+  const crossTimer = useRef(null)
+  useEffect(() => () => clearTimeout(crossTimer.current), [])
   // The Android bridge: frame 0's emblem grows from the launch emblem (geometry and the transform-order
   // reasoning in bridgeGeometry, checked by scripts/test-splash-bridge.mjs). The morph image takes the
   // same path (its emblem is at its centre).
@@ -380,16 +383,19 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   // The still under the morph copy is the clip's frame 0 at the native logo's size: swap, no fade.
   // A Christmas binary: iOS's launch copy IS frame 0 (swap); the Android Christmas clip hands over through
   // its bridge; an original clip (or Reduce Motion's picture) differs from the teal copy, so that one fades
-  // out over 300 ms (opacity only, safe under Reduce Motion) instead of a hard teal-to-white swap.
+  // out over motion.base (opacity only, safe under Reduce Motion) instead of a hard teal-to-white swap.
   useEffect(() => {
     if (!(firstShown || shownAt != null)) return
     if (androidBridge) return
     if (!XMAS_LAUNCH || (X && Platform.OS === 'ios' && reduce !== true)) { morph.setValue(0); return }
-    setCrossing(true)
-    Animated.timing(morph, { toValue: 0, duration: 300, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start()
+    if (crossStarted.current) return
+    crossStarted.current = true
+    // Status-bar icons flip to dark at the fade's midpoint, not its start.
+    crossTimer.current = setTimeout(() => setCrossingDark(true), motion.base / 2)
+    Animated.timing(morph, { toValue: 0, duration: motion.base, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start()
   }, [firstShown, shownAt])
 
-  // Android Christmas clip: once the first still is up the launch emblem grows into frame 0 (300 ms), then
+  // Android Christmas clip: once the first still is up the launch emblem grows into frame 0 (300 ms, plan-defined, deliberately not motion.base), then
   // the clip starts. Bounded: a still that never reports still starts it after 800 ms.
   const startBridge = () => {
     if (bridgeStarted.current) return
@@ -473,18 +479,20 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   // Below the gate: on the held frame Oli's ears fill the top of the screen.
   const s = Math.max(0.85, Math.min(1.1, W / 390))
   // Christmas: the ball hangs low, so the wordmark goes in the clean white band under it (its solid art
-  // ends at XMAS_ART_END of the clip's height), scaled down to fit that band; the tagline is dropped when
-  // the band is too small to keep it readable (the accessibility label keeps it).
+  // ends at XMAS_ART_END of the clip's height), scaled down to fit that band. One layout: wordmark only, no
+  // tagline on the Christmas clip (the accessibility label keeps it).
   const artEnd = top + XMAS_ART_END * ch
   const room = 2 * cy - insets.bottom - 12 - artEnd
-  const xWordScale = Math.max(0.55, Math.min(s, room / 92))
+  // Wordmark height at scale 1 (190 wide, 184:570 aspect). Floor 0.55: on a very short band the wordmark may
+  // overlap the faint shadow under the ball rather than shrink further.
+  const WORD_H = 190 * 184 / 570
+  const ws = X ? Math.max(0.55, Math.min(0.64, room / WORD_H)) : s
   const wordTop = X
-    ? artEnd + Math.max(2, (room - 92 * xWordScale) / 2)
+    ? artEnd + Math.max(2, (room - WORD_H * ws) / 2)
     : Math.min(cy + 130 * (W / 390), 2 * cy - insets.bottom - 110)
-  const ws = X ? xWordScale : s
-  const showTagline = !X || xWordScale >= 0.75
+  const showTagline = !X
   const bg = X ? TEAL : BG
-  const barLight = X ? reduce === true || !(barDark || leaving) : XMAS_LAUNCH && !crossing
+  const barLight = X ? (reduce === true ? !leaving : !(barDark || leaving)) : XMAS_LAUNCH && !crossingDark
 
   return (
     <Animated.View
