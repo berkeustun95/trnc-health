@@ -449,6 +449,14 @@
       "since": "2026-12-04",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (the Worker /r/ route deployed via web:deploy and 20261256-58 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 691,
+      "commit": "fc707a9808a32b0c9dac9953630e70830e6b8b09",
+      "what": "Araç Kiralama: small photo copies instead of Storage image transforms (list/cards/request sheet), PR #691",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen the rental list, request sheet and firm page on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
     }
   ]
 }
