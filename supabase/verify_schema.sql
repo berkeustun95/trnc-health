@@ -850,6 +850,10 @@ WITH report AS (
     ('20261256_rental_billing','admin_rental_set_promoted'),
     ('20261256_rental_billing','admin_rental_mark_reminder_sent'),
     ('20261256_rental_billing','admin_rental_billing'),
+    -- Araç Kiralama Slice 2 (20261257): the daily close (owner-only EXECUTE, H token) and the two admin functions (G + H tokens carry their grants); red until it runs.
+    ('20261257_rental_monthly','rental_close_months'),
+    ('20261257_rental_monthly','admin_rental_monthly'),
+    ('20261257_rental_monthly','admin_rental_mark_month_sent'),
     -- 20261227: the only write path on ad_house_daily; registered ahead of the apply; red until it runs.
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
@@ -1131,6 +1135,9 @@ WITH report AS (
   FROM (VALUES
     -- Araç Kiralama (20261255): the write-once listing_start_date / partner_no guard on private.rental_firm_ops; red until it runs.
     ('20261255_rental_firms','rental_firm_ops_guard'),
+    -- Araç Kiralama Slice 2 (20261257): the freeze on the monthly snapshots (row: UPDATE / DELETE, statement: TRUNCATE); red until it runs.
+    ('20261257_rental_monthly','rental_snapshot_guard'),
+    ('20261257_rental_monthly','rental_snapshot_no_truncate'),
     -- 20261219: age_confirmed_at server stamp; registered ahead of the apply; red until it runs.
     ('20261219_age_confirmed_at','profiles_age_confirmed_stamp'),
     -- 20261229 Döveç: wipes a deleted user's enquiry PII (AFTER DELETE on profiles) and the atomic enquiry limits (BEFORE INSERT on dovec_leads, advisory lock); registered ahead of the apply; red until it runs.
@@ -1238,6 +1245,12 @@ WITH report AS (
     ('20261256_rental_billing','rental_settings_pkey'),
     ('20261256_rental_billing','rental_settings_single_row_check'),
     ('20261256_rental_billing','rental_firm_ops_promoted_check'),
+    -- Araç Kiralama Slice 2 (20261257): the frozen monthly snapshots' constraints; red until it runs.
+    ('20261257_rental_monthly','rental_monthly_snapshots_pkey'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_dealer_fkey'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_month_check'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_counts_check'),
+    ('20261257_rental_monthly','rental_monthly_snapshots_sent_check'),
     -- Institutions outside the TRNC (1095). The UNIQUE is per country: names repeat across
     -- countries (YÖK's Ankara Sosyal Bilimler shared our TRNC row …0017's name until 1101).
     ('1095_institutions_country','institutions_country_check'),
@@ -2056,6 +2069,9 @@ WITH report AS (
     ('20261256_rental_billing','admin_rental_set_promoted'),
     ('20261256_rental_billing','admin_rental_mark_reminder_sent'),
     ('20261256_rental_billing','admin_rental_billing'),
+    -- Araç Kiralama Slice 2 (20261257): the monthly read and the sent stamp, EXECUTE for authenticated only (H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261257_rental_monthly','admin_rental_monthly'),
+    ('20261257_rental_monthly','admin_rental_mark_month_sent'),
     -- Döveç projects (20261229): the freshness helper (anon + authenticated, H token) and the admin counts (authenticated only, H token); registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_feed_is_fresh'),
     ('20261229_dovec_projects','dovec_lead_counts'),
@@ -7041,8 +7057,10 @@ WITH report AS (
     --     Ten since 20261241 added dovec_health_watchdog (admin alerts) and 20261242 added dovec_notify_undelivered (the one in-app notice when a Dovec enquiry could not be
     --     delivered; it sets type 'dovec_undelivered', 4-column INSERT, one row per enquiry). It is the first writer with
     --     search_path '' and so writes `public.notifications`: the anchors accept the qualified spelling too.
-    UNION ALL SELECT '1066_notification_type','10 notification writers, all ten set type, none uses the 3-column INSERT',
-      COALESCE((SELECT count(*) = 10
+    --     Eleven since 20261257 added rental_close_months (the daily Araç Kiralama close: when it created monthly rows it inserts one admin_alert notice per
+    --     admin, "<N> rental firms' monthly numbers are ready"; sets type, 4-column INSERT with the public. qualifier). Berke, 2026-11-13 rule.
+    UNION ALL SELECT '1066_notification_type','11 notification writers, all eleven set type, none uses the 3-column INSERT',
+      COALESCE((SELECT count(*) = 11
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -7860,6 +7878,52 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%AND NOT d.is_demo%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%interval ''6 months''%'
              AND pg_get_functiondef(to_regprocedure('public.admin_rental_billing()')) LIKE '%f.reminder IS NULL%', false)
+  -- 20261257: Araç Kiralama Slice 2 (2/3): frozen monthly snapshots, the daily close, admin read + sent stamp. Registered ahead of the apply; RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261257_rental_monthly','private.rental_monthly_snapshots: RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns); (dealer_id, month) PRIMARY KEY, FK to dealers, month = first of month, counts >= 0, sent_at / sent_by together; frozen by a row trigger (BEFORE DELETE OR UPDATE) and a TRUNCATE trigger sharing one guard that raises SNAPSHOT_FROZEN / SNAPSHOT_SENT_ONCE and lets only sent_at / sent_by change',
+    to_regclass('private.rental_monthly_snapshots') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.rental_monthly_snapshots')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'rental_monthly_snapshots') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.rental_monthly_snapshots')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.rental_monthly_snapshots') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.rental_monthly_snapshots'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.rental_monthly_snapshots'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE 'PRIMARY KEY (dealer_id, month)' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_pkey'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%REFERENCES dealers(id)%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_dealer_fkey'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%EXTRACT(day FROM month)%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_month_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%sent_at IS NULL%sent_by IS NULL%' FROM pg_constraint WHERE conrelid = to_regclass('private.rental_monthly_snapshots') AND conname = 'rental_monthly_snapshots_sent_check'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%BEFORE DELETE OR UPDATE ON private.rental_monthly_snapshots FOR EACH ROW EXECUTE FUNCTION private.rental_snapshot_guard()%') FROM pg_trigger WHERE tgrelid = to_regclass('private.rental_monthly_snapshots') AND tgname = 'rental_snapshot_guard' AND NOT tgisinternal AND tgenabled <> 'D'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%BEFORE TRUNCATE ON private.rental_monthly_snapshots FOR EACH STATEMENT EXECUTE FUNCTION private.rental_snapshot_guard()%') FROM pg_trigger WHERE tgrelid = to_regclass('private.rental_monthly_snapshots') AND tgname = 'rental_snapshot_no_truncate' AND NOT tgisinternal AND tgenabled <> 'D'), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%SNAPSHOT_FROZEN%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%SNAPSHOT_SENT_ONCE%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%IF TG_OP IN (''DELETE'', ''TRUNCATE'') THEN%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%NEW.page_views IS DISTINCT FROM OLD.page_views%'
+             AND pg_get_functiondef(to_regprocedure('private.rental_snapshot_guard()')) LIKE '%NEW.qr_scans IS DISTINCT FROM OLD.qr_scans%', false)
+    AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('private.rental_snapshot_guard()'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('private.rental_snapshot_guard()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.rental_snapshot_guard()') AND a.grantee = 0), false)
+  UNION ALL SELECT '20261257_rental_monthly','rental_close_months: DEFINER, owner postgres, search_path empty, EXECUTE for the OWNER ONLY (no anon / authenticated / service_role / PUBLIC); does nothing before the launch, closes only finished Famagusta months, firms live by listing_start_date and never a demo, ON CONFLICT DO NOTHING, notifies admins only when rows were created, swallows no error; data_jobs row rental-monthly-close (cron_sql, maintenance, 36 hours, one owner of the job name); admin_rental_monthly / admin_rental_mark_month_sent: DEFINER, authenticated only, admin gate first',
+    COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('public.rental_close_months(timestamptz)')), false)
+    AND NOT COALESCE(has_function_privilege('anon', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE') OR has_function_privilege('authenticated', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE')
+                  OR has_function_privilege('service_role', to_regprocedure('public.rental_close_months(timestamptz)'), 'EXECUTE'), true)
+    AND NOT COALESCE((SELECT bool_or(a.grantee <> p.proowner) FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.rental_close_months(timestamptz)')), true)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%IF v_launch IS NULL THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%Asia/Famagusta%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) NOT LIKE '%Europe/Istanbul%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%o.listing_start_date <= (m.month + interval ''1 month'')::date - 1%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%AND NOT d.is_demo%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%ON CONFLICT (dealer_id, month) DO NOTHING%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%IF v_rows > 0 THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%INSERT INTO public.notifications (user_id, title, body, type) VALUES (r.id, ''Rental'', v_body, ''admin_alert'')%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) LIKE '%FROM public.profiles p WHERE p.role = ''admin''%'
+             AND pg_get_functiondef(to_regprocedure('public.rental_close_months(timestamptz)')) NOT LIKE '%EXCEPTION%', false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['rental-monthly-close']), false)
+    AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'maintenance' AND cron_jobnames = ARRAY['rental-monthly-close'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND NOT switchable AND NOT paused
+                    FROM public.data_jobs WHERE key = 'rental-monthly-close'), false)
+    AND COALESCE((SELECT bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('BEGIN' || E'\n' || '  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN pg_get_functiondef(p.oid)) > 0)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_rental_monthly(date)'), to_regprocedure('public.admin_rental_mark_month_sent(uuid,date)'))), false)
   -- 20261181: admin_content_author answers for 'vehicle' (Araçlar S3). Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261181_vehicle_admin_author','admin_content_author has the vehicle branch, stays is_admin()-gated, DEFINER with search_path public, no anon EXECUTE',
     COALESCE(pg_get_functiondef(to_regprocedure('public.admin_content_author(text,uuid)')) LIKE '%WHEN ''vehicle''  THEN SELECT owner_id     INTO v_author FROM vehicles%'
@@ -8155,7 +8219,9 @@ FROM (VALUES
   -- 90-day retention on data_job_runs (20261205), 03:43 UTC daily.
   ('20261205_data_jobs','purge-data-job-runs'),
   -- Data jobs watchdog (20261211), minutes 14 and 44; exact schedule + command are the 20261211 row below.
-  ('20261211_data_jobs_watchdog','data-jobs-watchdog')
+  ('20261211_data_jobs_watchdog','data-jobs-watchdog'),
+  -- Araç Kiralama Slice 2 (20261257): closes the finished months daily at 00:20 UTC; exact schedule + command are the 20261257 row below.
+  ('20261257_rental_monthly','rental-monthly-close')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
@@ -8387,6 +8453,14 @@ SELECT '20261211_data_jobs_watchdog', 'data-jobs-watchdog: schedule 14,44 * * * 
             WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'data-jobs-watchdog' AND active
                     AND schedule = '14,44 * * * *'
                     AND btrim(command) = 'SELECT public.data_jobs_watchdog();') = 1
+              THEN 'OK'
+            ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
+UNION ALL
+SELECT '20261257_rental_monthly', 'rental-monthly-close: schedule 20 0 * * * and the exact call',
+       CASE WHEN NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'rental-monthly-close') THEN 'MISSING'
+            WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'rental-monthly-close' AND active
+                    AND schedule = '20 0 * * *'
+                    AND btrim(command) = 'SELECT public.rental_close_months();') = 1
               THEN 'OK'
             ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
 -- 1205-Q2-END
