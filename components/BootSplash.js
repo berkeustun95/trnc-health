@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Image, Animated, Easing, StyleSheet, Platform, AccessibilityInfo, Dimensions, useWindowDimensions } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import Constants from 'expo-constants'
@@ -8,7 +8,13 @@ import { font, colors } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { BOOT_SPLASH_LIVE } from '../constants/flags'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Updates from 'expo-updates'
 import { BOOT_SPLASH_KEY, localDay, shouldPlaySplash, splashRecord } from '../utils/bootSplashDay'
+import {
+  ORIGINAL_TIMINGS, CHRISTMAS_TIMINGS, CHRISTMAS_BRIDGE_MS, PREVIEW_CLIP_KEY,
+  seasonForRuntime, pickClip, parseSplashPreviewLink, bridgeGeometry,
+} from '../utils/splashSeason'
+import { CAN_RESET_ONBOARDING as PREVIEW_BINARY } from '../utils/previewTools'
 
 // ─── Boot splash: the Oli & Maki gate clip, played ONCE ───────────────────────
 //
@@ -32,6 +38,28 @@ const WORDMARK = require('../assets/splash/wordmark.png')
 const CLIP_W = 1080
 const CLIP_H = 2560
 
+// ─── Christmas 2026 (store build 1.4.4, Berke 2026-12-04) ───────────────────────────────
+// The binary's season is its runtime version (utils/splashSeason.js): read from the NATIVE side, so it
+// always matches the launch art the installed binary has. A dev bundle has no runtime: its config version.
+// Only a Christmas binary has the teal launch screen; every other binary runs the code below as before.
+const TEAL = '#094546'
+const XMAS_VIDEO = require('../assets/brand/xmas-2026/splash-christmas.mp4')
+const XMAS_FIRST = require('../assets/brand/xmas-2026/splash-christmas-first.jpg')
+const XMAS_LAST = require('../assets/brand/xmas-2026/splash-christmas-last.jpg')
+const XMAS_MORPH = require('../assets/brand/xmas-2026/morph-android.png')
+const RUNTIME = typeof Updates.runtimeVersion === 'string'
+  ? Updates.runtimeVersion
+  : __DEV__ ? Constants.expoConfig?.version : null
+// The clip this launch plays, finalised in claimSplash() (reads the date + the Preview override).
+let launchClip = 'original'
+// Where Oli & Maki's last frame stops being solid art, as a share of the clip's height (measured on
+// splash-christmas-last.jpg: solid to 0.82, a faint shadow to 0.84, clean white below).
+const XMAS_ART_END = 0.84
+// The status-bar icons go from light to dark once the top of the clip is white: the mean luminance of
+// the top 120 px of the 1088x2560 video (ffmpeg crop, gray, per frame) first passes mid-grey (128) at
+// frame 8 (132), i.e. 8 / 24 s = 333 ms into the clip, and is 255 from frame 12 (500 ms).
+const XMAS_BAR_DARK_AT = 333
+
 // ─── Which first frame ──────────────────────────────────────────────────────
 // No shipped binary has expo-splash-screen yet, so the native splash hides on the first JS
 // frame and this one starts as a copy of it ("morph", Berke 2026-10-23). A binary that has the
@@ -45,6 +73,8 @@ const VIDEO_PATH = devPath ? devPath === 'native' : HAS_VIDEO_MODULES
 // iOS and on every Android (androidx core-splashscreen draws the same icon below 12; unmeasured).
 const MORPH = VIDEO_PATH || Platform.OS === 'ios' || Platform.Version >= 31
 const IS_PREVIEW = Constants.expoConfig?.extra?.appVariant === 'preview'
+// A Christmas binary with the video modules: teal launch copy, Christmas bridge/clip in the window.
+const XMAS_LAUNCH = seasonForRuntime(RUNTIME) === 'christmas' && VIDEO_PATH
 
 // 1.4.1 native frame. Android 12+: the v2 adaptive-icon foreground centred on white; it draws
 // 288 dp wide, centred on the SCREEN (SM-G985F / Android 13, measured 2026-10-26; the OEM icon
@@ -65,12 +95,26 @@ const MORPH_LOGO = VIDEO_PATH || Platform.OS === 'ios' ? 0.4915 : IS_PREVIEW ? 0
 const CLIP_LOGO = 398 / 1080
 const LOGO_TO_GATE = 1000
 
-function MorphFrame({ opacity, W, cx, cy, onLoad }) {
+// The copy of the native launch frame. Christmas binary: teal, and on Android the emblem in a white disc
+// (morph-android, 288 dp), on iOS the clip's first frame edge to edge. `bridge` (Android Christmas clip
+// only) grows the emblem into the clip's frame 0 while `first` fades in over it (see XMAS bridge below).
+function MorphFrame({ opacity, W, cx, cy, ch, onLoad, xmas, bridge }) {
+  const bg = xmas ? TEAL : colors.card
+  const ios = Platform.OS === 'ios'
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.card, opacity }]}>
-      {Platform.OS === 'ios'
-        ? <Image source={MORPH_IMAGE} fadeDuration={0} onLoad={onLoad} onError={onLoad} resizeMode="contain" style={{ position: 'absolute', left: 0, top: cy - W / 2, width: W, height: W }} />
-        : <Image source={MORPH_IMAGE} fadeDuration={0} onLoad={onLoad} onError={onLoad} style={{ position: 'absolute', left: cx - MORPH_ANDROID_W / 2, top: cy - MORPH_ANDROID_W / 2, width: MORPH_ANDROID_W, height: MORPH_ANDROID_W }} />}
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: bg, opacity }]}>
+      {ios && xmas
+        // The launch image is 1080x2560 on a full-screen view with scaleAspectFill: scale W / 1080, centred
+        // vertically. iPhone 14 (390x844): 0.3611, 390x924, top -40 = cy - ch / 2 (cy = 422), the clip's own box.
+        ? <Image source={XMAS_FIRST} fadeDuration={0} onLoad={onLoad} onError={onLoad} style={{ position: 'absolute', left: 0, top: cy - ch / 2, width: W, height: ch }} />
+        : ios
+          ? <Image source={MORPH_IMAGE} fadeDuration={0} onLoad={onLoad} onError={onLoad} resizeMode="contain" style={{ position: 'absolute', left: 0, top: cy - W / 2, width: W, height: W }} />
+          : bridge
+            ? <>
+                <Animated.Image source={XMAS_FIRST} fadeDuration={0} style={{ position: 'absolute', left: 0, top: cy - ch / 2, width: W, height: ch, opacity: bridge.firstOpacity, transform: bridge.first }} />
+                <Animated.Image source={XMAS_MORPH} fadeDuration={0} onLoad={onLoad} onError={onLoad} style={{ position: 'absolute', left: cx - MORPH_ANDROID_W / 2, top: cy - MORPH_ANDROID_W / 2, width: MORPH_ANDROID_W, height: MORPH_ANDROID_W, opacity: bridge.morphOpacity, transform: bridge.morph }} />
+              </>
+            : <Image source={xmas ? XMAS_MORPH : MORPH_IMAGE} fadeDuration={0} onLoad={onLoad} onError={onLoad} style={{ position: 'absolute', left: cx - MORPH_ANDROID_W / 2, top: cy - MORPH_ANDROID_W / 2, width: MORPH_ANDROID_W, height: MORPH_ANDROID_W }} />}
     </Animated.View>
   )
 }
@@ -104,7 +148,7 @@ export const SPLASH_ON = BOOT_SPLASH_LIVE || IS_PREVIEW
 // capped by HARD_CAP once mounted), a skipped launch (claimSplash false), and SAFETY_MS from module
 // eval for the cases where nothing mounts (claimSplash hangs, play never resolves).
 const HOLD_NATIVE = SPLASH_ON && VIDEO_PATH
-const SAFETY_MS = 5000
+const SAFETY_MS = XMAS_LAUNCH ? CHRISTMAS_TIMINGS.SAFETY_MS : ORIGINAL_TIMINGS.SAFETY_MS
 let nativeHidden = false
 function hideNativeSplash() {
   if (nativeHidden) return
@@ -126,6 +170,31 @@ if (HOLD_NATIVE) {
   hideNativeSplash()
 }
 
+// Christmas binary: the Christmas clip inside the window, the original outside it; ADA Preview can force
+// either (ada://splash-preview/...). Any failure is the original clip.
+async function chooseClip(day) {
+  try {
+    if (!XMAS_LAUNCH) return 'original'
+    const previewClip = PREVIEW_BINARY ? await AsyncStorage.getItem(PREVIEW_CLIP_KEY) : null
+    return pickClip({ runtime: RUNTIME, day, previewBinary: PREVIEW_BINARY, previewClip })
+  } catch {
+    return 'original'
+  }
+}
+
+// ada://splash-preview/original | christmas | clear, ADA Preview only: sets the clip override and re-arms
+// today's play, so the next cold start shows it. A production binary ignores the link.
+export async function applySplashPreviewLink(url) {
+  const clip = parseSplashPreviewLink(url)
+  if (!clip || !PREVIEW_BINARY) return false
+  try {
+    if (clip === 'clear') await AsyncStorage.removeItem(PREVIEW_CLIP_KEY)
+    else await AsyncStorage.setItem(PREVIEW_CLIP_KEY, clip)
+    await AsyncStorage.removeItem(BOOT_SPLASH_KEY)
+  } catch {}
+  return true
+}
+
 // Should this cold start play the clip? Records the play at once, so a launch killed mid-clip
 // does not replay it the same day. A storage failure skips: the launch is then exactly as before.
 export async function claimSplash(build) {
@@ -137,6 +206,7 @@ export async function claimSplash(build) {
       return false
     }
     await AsyncStorage.setItem(BOOT_SPLASH_KEY, splashRecord(day, build))
+    launchClip = await chooseClip(day)
     return true
   } catch {
     if (HOLD_NATIVE) hideNativeSplash()
@@ -159,17 +229,19 @@ function loadExpoVideo() {
 // Reports the clip's own position and end, so the wordmark and exit follow what is on screen
 // rather than the wall clock (a 1.4.1 iPhone played the clip slower than real time and the exit
 // cut Oli mid-pop, Berke 2026-10-28). `onFail` hands timing back to the wall-clock fallback.
-function ClipVideo({ top, cw, ch, onShown, onProgress, onEnd, onFail }) {
+function ClipVideo({ source, top, cw, ch, startPaused, go, onShown, onProgress, onEnd, onFail }) {
   const { useVideoPlayer, VideoView } = loadExpoVideo()
-  const player = useVideoPlayer(VIDEO, p => {
+  const player = useVideoPlayer(source, p => {
     p.muted = true
     p.loop = false
     p.audioMixingMode = 'mixWithOthers'
     p.showNowPlayingNotification = false
     p.staysActiveInBackground = false
     p.timeUpdateEventInterval = 0.1
-    p.play()
+    if (!startPaused) p.play()
   })
+  // The Android Christmas bridge decodes the clip first and starts it when the bridge ends.
+  useEffect(() => { if (startPaused && go) player.play() }, [go, player])
   useEffect(() => {
     const subs = [
       player.addListener('statusChange', ({ status }) => { if (status === 'error') onFail() }),
@@ -197,19 +269,14 @@ function ClipVideo({ top, cw, ch, onShown, onProgress, onEnd, onFail }) {
 // the old clip 958 ms later, so its approved beats move by that much. VIDEO_PATH reads them off the
 // player's position and end; the WebP path, Reduce Motion and a clip that never reports a frame
 // fall back to the wall clock from `shownAt`.
-const WORD_IN = 2560
-// The fade starts once the clip has landed on its held smile (Berke 2026-10-24): its end, plus up
-// to EXIT_MAX - EXIT_MIN for the app to be ready.
-const EXIT_MIN = 3360
-const EXIT_MAX = 3610
-const EXIT_FADE = 250
-const REDUCED_MIN = 1200
-// Whatever happens (the clip never decodes, onDisplay never fires), the splash is gone this
-// long after it mounts: while it is up it takes every touch and holds back the force-update
-// notice. Durations here are Berke's approved timings (2026-10-24; moved +958 ms for the white
-// clip, approved on device 2026-10-27), not motion tokens.
-const HARD_CAP = 5000
-const CLIP_WATCHDOG = 1200
+// The values live in utils/splashSeason.js: ORIGINAL_TIMINGS (literals, WORD_IN 2560, EXIT_MIN 3360, EXIT_MAX 3610,
+// EXIT_FADE 250, REDUCED_MIN 1200, HARD_CAP 5000, CLIP_WATCHDOG 1200) and CHRISTMAS_TIMINGS, derived from the
+// 5.21 s clip. The exit starts once the clip has landed on its end (EXIT_MIN) plus up to EXIT_MAX - EXIT_MIN
+// for the app to be ready. Whatever happens (the clip never decodes, onDisplay never fires), the splash is gone
+// HARD_CAP after it mounts: while it is up it takes every touch and holds back the force-update notice.
+// Durations here are Berke's approved timings (original 2026-10-24, moved +958 ms for the white clip, approved
+// on device 2026-10-27; the 300 ms Christmas bridge from the plan 2026-12-04), not motion tokens.
+const HARD_CAP_MOUNT = XMAS_LAUNCH ? CHRISTMAS_TIMINGS.HARD_CAP : ORIGINAL_TIMINGS.HARD_CAP
 
 // `play` is null while App is still asking claimSplash(): only the copy of the native frame shows,
 // so a skipped launch looks exactly like one without a splash.
@@ -220,6 +287,10 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   // root draws full-screen; the native frame is centred on the screen.
   const cy = Platform.OS === 'android' ? Dimensions.get('screen').height / 2 : H / 2
   const reduce = useReduceMotion()
+  // The clip this launch plays (claimSplash has finalised it before play turns true).
+  const X = !!play && launchClip === 'christmas'
+  const T = X ? CHRISTMAS_TIMINGS : ORIGINAL_TIMINGS
+  const androidBridge = X && Platform.OS === 'android' && reduce !== true
   const ExpoImage = loadExpoImage()
   const morph = useRef(new Animated.Value(1)).current
   const word = useRef(new Animated.Value(0)).current
@@ -237,13 +308,33 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   const readyAt = useRef(null)
   const done = useRef(false)
   const [leaving, setLeaving] = useState(false)
+  // Christmas Android bridge: one value p 0 -> 1 drives the grow; Christmas status bar and the crossfade
+  // out of the Christmas launch copy (an original clip on a Christmas binary) use the two flags.
+  const bridgeP = useRef(new Animated.Value(0)).current
+  const bridgeStarted = useRef(false)
+  const [bridgeDone, setBridgeDone] = useState(false)
+  const [barDark, setBarDark] = useState(false)
+  const [crossing, setCrossing] = useState(false)
+  // The Android bridge: frame 0's emblem grows from the launch emblem (geometry and the transform-order
+  // reasoning in bridgeGeometry, checked by scripts/test-splash-bridge.mjs). The morph image takes the
+  // same path (its emblem is at its centre).
+  const bridge = useMemo(() => {
+    const { ox, oy, s0 } = bridgeGeometry(W)
+    const lerp = (a, b) => bridgeP.interpolate({ inputRange: [0, 1], outputRange: [a, b] })
+    return {
+      first: [{ translateX: lerp(-s0 * ox, 0) }, { translateY: lerp(-s0 * oy, 0) }, { scale: lerp(s0, 1) }],
+      firstOpacity: lerp(0, 1),
+      morph: [{ translateX: lerp(0, ox) }, { translateY: lerp(0, oy) }, { scale: lerp(1, 1 / s0) }],
+      morphOpacity: lerp(1, 0),
+    }
+  }, [W, bridgeP])
 
   const finish = () => {
     if (done.current) return
     done.current = true
     if (HOLD_NATIVE) hideNativeSplash()
     setLeaving(true)
-    Animated.timing(exit, { toValue: 0, duration: EXIT_FADE, easing: Easing.in(Easing.cubic), useNativeDriver: true })
+    Animated.timing(exit, { toValue: 0, duration: T.EXIT_FADE, easing: Easing.in(Easing.cubic), useNativeDriver: true })
       .start(() => onDone?.())
   }
 
@@ -256,7 +347,8 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   }
   const onClipShown = () => {
     if (!clipFailed.current) setClipDriven(true)
-    setShownAt(t0 => t0 ?? Date.now())
+    // The bridge's end starts the clocks (the clip plays from then); a clip decoded during it must not.
+    if (!androidBridge) setShownAt(t0 => t0 ?? Date.now())
     if (HOLD_NATIVE) hideNativeSplash()
   }
   const onClipFail = () => {
@@ -265,11 +357,14 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
     setShownAt(t0 => t0 ?? Date.now())
     if (HOLD_NATIVE) hideNativeSplash()
   }
-  const onClipProgress = s => { if (s * 1000 >= WORD_IN) showWord() }
+  const onClipProgress = s => {
+    if (s * 1000 >= T.WORD_IN) showWord()
+    if (X && s * 1000 >= XMAS_BAR_DARK_AT) setBarDark(true)
+  }
   const onClipEnd = () => { showWord(); setClipEnded(true) }
 
   useEffect(() => {
-    const timer = setTimeout(finish, HARD_CAP)
+    const timer = setTimeout(finish, HARD_CAP_MOUNT)
     return () => clearTimeout(timer)
   }, [])
 
@@ -283,35 +378,66 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   }, [reduce])
 
   // The still under the morph copy is the clip's frame 0 at the native logo's size: swap, no fade.
+  // A Christmas binary: iOS's launch copy IS frame 0 (swap); the Android Christmas clip hands over through
+  // its bridge; an original clip (or Reduce Motion's picture) differs from the teal copy, so that one fades
+  // out over 300 ms (opacity only, safe under Reduce Motion) instead of a hard teal-to-white swap.
   useEffect(() => {
-    if (firstShown || shownAt != null) morph.setValue(0)
+    if (!(firstShown || shownAt != null)) return
+    if (androidBridge) return
+    if (!XMAS_LAUNCH || (X && Platform.OS === 'ios' && reduce !== true)) { morph.setValue(0); return }
+    setCrossing(true)
+    Animated.timing(morph, { toValue: 0, duration: 300, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start()
   }, [firstShown, shownAt])
+
+  // Android Christmas clip: once the first still is up the launch emblem grows into frame 0 (300 ms), then
+  // the clip starts. Bounded: a still that never reports still starts it after 800 ms.
+  const startBridge = () => {
+    if (bridgeStarted.current) return
+    bridgeStarted.current = true
+    Animated.timing(bridgeP, { toValue: 1, duration: CHRISTMAS_BRIDGE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+      .start(() => { morph.setValue(0); setBridgeDone(true); setShownAt(t0 => t0 ?? Date.now()) })
+  }
+  useEffect(() => {
+    if (androidBridge && reduce === false && firstShown) startBridge()
+  }, [androidBridge, reduce, firstShown])
+  useEffect(() => {
+    if (!androidBridge || reduce !== false) return
+    const timer = setTimeout(startBridge, 800)
+    return () => clearTimeout(timer)
+  }, [androidBridge, reduce])
 
   // VIDEO_PATH only (the WebP path's timing is live behaviour): the still is up but the clip never
   // reports a frame or an error, so start the clocks anyway.
   useEffect(() => {
     if (!VIDEO_PATH || !firstShown || shownAt != null || reduce !== false) return
-    const timer = setTimeout(() => setShownAt(t0 => t0 ?? Date.now()), CLIP_WATCHDOG)
+    const timer = setTimeout(() => setShownAt(t0 => t0 ?? Date.now()), T.CLIP_WATCHDOG)
     return () => clearTimeout(timer)
   }, [firstShown, shownAt, reduce])
 
   useEffect(() => {
-    if (shownAt == null || reduce) return
+    if (shownAt == null || reduce || X) return
     Animated.timing(zoom, { toValue: 1, duration: LOGO_TO_GATE, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start()
   }, [shownAt])
 
   // Wall-clock fallback; a clip that starts after the watchdog takes the timing over.
   useEffect(() => {
     if (shownAt == null || reduce || clipDriven) return
-    const timer = setTimeout(showWord, Math.max(0, WORD_IN - (Date.now() - shownAt)))
+    const timer = setTimeout(showWord, Math.max(0, T.WORD_IN - (Date.now() - shownAt)))
     return () => clearTimeout(timer)
   }, [shownAt, clipDriven])
 
+  // Christmas: the status-bar icons go dark once the top of the clip is white (wall-clock fallback).
+  useEffect(() => {
+    if (!X || shownAt == null || reduce || clipDriven) return
+    const timer = setTimeout(() => setBarDark(true), Math.max(0, XMAS_BAR_DARK_AT - (Date.now() - shownAt)))
+    return () => clearTimeout(timer)
+  }, [X, shownAt, clipDriven])
+
   useEffect(() => {
     if (shownAt == null || clipDriven) return
-    const min = reduce ? REDUCED_MIN : EXIT_MIN
+    const min = reduce ? T.REDUCED_MIN : T.EXIT_MIN
     const sinceShown = readyAt.current == null ? Infinity : readyAt.current - shownAt
-    const at = Math.min(EXIT_MAX, Math.max(min, sinceShown))
+    const at = Math.min(T.EXIT_MAX, Math.max(min, sinceShown))
     const timer = setTimeout(finish, Math.max(0, at - (Date.now() - shownAt)))
     return () => clearTimeout(timer)
   }, [ready, shownAt, clipDriven])
@@ -319,9 +445,14 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   useEffect(() => {
     if (!clipDriven || !clipEnded) return
     if (ready) { finish(); return }
-    const timer = setTimeout(finish, EXIT_MAX - EXIT_MIN)
+    const timer = setTimeout(finish, T.EXIT_MAX - T.EXIT_MIN)
     return () => clearTimeout(timer)
   }, [clipDriven, clipEnded, ready])
+
+  // Cover the width (the arms run off the screen edge, as in the clip), gate at the
+  // window's vertical centre.
+  const cw = W
+  const ch = W * CLIP_H / CLIP_W
 
   // Undecided: look exactly like the native splash. With no morph to draw (Android < 12, a
   // stage-A binary) that is its plain window colour, never the app underneath.
@@ -330,49 +461,57 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
   if (!play) {
     return (
       <>
-        <StatusBar style="dark" />
+        <StatusBar style={XMAS_LAUNCH ? 'light' : 'dark'} />
         {MORPH
-          ? <MorphFrame opacity={1} W={W} cx={W / 2} cy={cy} onLoad={releaseNative} />
+          ? <MorphFrame opacity={1} W={W} cx={W / 2} cy={cy} ch={ch} xmas={XMAS_LAUNCH} onLoad={releaseNative} />
           : <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]} />}
       </>
     )
   }
 
-  // Cover the width (the arms run off the screen edge, as in the clip), gate at the
-  // window's vertical centre.
-  const cw = W
-  const ch = W * CLIP_H / CLIP_W
   const top = cy - ch / 2
   // Below the gate: on the held frame Oli's ears fill the top of the screen.
-  const wordTop = Math.min(cy + 130 * (W / 390), 2 * cy - insets.bottom - 110)
   const s = Math.max(0.85, Math.min(1.1, W / 390))
+  // Christmas: the ball hangs low, so the wordmark goes in the clean white band under it (its solid art
+  // ends at XMAS_ART_END of the clip's height), scaled down to fit that band; the tagline is dropped when
+  // the band is too small to keep it readable (the accessibility label keeps it).
+  const artEnd = top + XMAS_ART_END * ch
+  const room = 2 * cy - insets.bottom - 12 - artEnd
+  const xWordScale = Math.max(0.55, Math.min(s, room / 92))
+  const wordTop = X
+    ? artEnd + Math.max(2, (room - 92 * xWordScale) / 2)
+    : Math.min(cy + 130 * (W / 390), 2 * cy - insets.bottom - 110)
+  const ws = X ? xWordScale : s
+  const showTagline = !X || xWordScale >= 0.75
+  const bg = X ? TEAL : BG
+  const barLight = X ? reduce === true || !(barDark || leaving) : XMAS_LAUNCH && !crossing
 
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, { backgroundColor: BG, opacity: exit }]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: bg, opacity: exit }]}
       pointerEvents={leaving ? 'none' : 'auto'}
       accessible
       accessibilityRole="image"
       accessibilityLabel={`ADA, ${t('splashTagline', lang)}`}
       importantForAccessibility="yes"
     >
-      <StatusBar style="dark" />
+      <StatusBar style={barLight ? 'light' : 'dark'} />
       <View style={StyleSheet.absoluteFill} importantForAccessibility="no-hide-descendants">
-        {/* Scaled about the clip's centre (= the native logo's centre) from startScale to 1. */}
-        <Animated.View style={{ position: 'absolute', left: 0, top, width: cw, height: ch, transform: [{ scale: zoom }] }}>
+        {/* Scaled about the clip's centre (= the native logo's centre) from startScale to 1; the Christmas clip starts at identity. */}
+        <Animated.View style={{ position: 'absolute', left: 0, top, width: cw, height: ch, ...(X ? {} : { transform: [{ scale: zoom }] }) }}>
           {/* Decoding the clip takes ~0.6 s on the S20+; its first frames are this same still
               logo, so the still shows at once and the clip starts on top of it invisibly. */}
           {/* VIDEO_PATH: a TextureView inside a fading parent composites over black on Android
               (measured 2026-10-26). LAST sits under FIRST + the clip, decoded early; on exit they
               unmount so only LAST + wordmark + BG fade (the clip holds this frame once it ends). */}
           {VIDEO_PATH && reduce === false && (
-            <Image source={LAST} fadeDuration={0} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
+            <Image source={X ? XMAS_LAST : LAST} fadeDuration={0} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
           )}
           {reduce === false && !(VIDEO_PATH && leaving) && (
-            <Image source={FIRST} fadeDuration={0} onLoad={() => { setFirstShown(true); if (HOLD_NATIVE) hideNativeSplash() }} onError={() => { if (!VIDEO_PATH) return; setFirstShown(true); if (HOLD_NATIVE) hideNativeSplash() }} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
+            <Image source={X ? XMAS_FIRST : FIRST} fadeDuration={0} onLoad={() => { setFirstShown(true); if (HOLD_NATIVE) hideNativeSplash() }} onError={() => { if (!VIDEO_PATH) return; setFirstShown(true); if (HOLD_NATIVE) hideNativeSplash() }} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
           )}
           {reduce === false && VIDEO_PATH && !leaving && (
-            <ClipVideo top={0} cw={cw} ch={ch} onShown={onClipShown} onProgress={onClipProgress} onEnd={onClipEnd} onFail={onClipFail} />
+            <ClipVideo source={X ? XMAS_VIDEO : VIDEO} startPaused={androidBridge} go={bridgeDone} top={0} cw={cw} ch={ch} onShown={onClipShown} onProgress={onClipProgress} onEnd={onClipEnd} onFail={onClipFail} />
           )}
           {reduce === false && !VIDEO_PATH && (
             <ExpoImage
@@ -386,19 +525,21 @@ export default function BootSplash({ play, ready, lang, fontsLoaded, onDone }) {
             />
           )}
           {reduce === true && (
-            <Image source={LAST} fadeDuration={0} onLoad={() => { setShownAt(t0 => t0 ?? Date.now()); if (HOLD_NATIVE) hideNativeSplash() }} onError={() => { setShownAt(t0 => t0 ?? Date.now()); if (HOLD_NATIVE) hideNativeSplash() }} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
+            <Image source={X ? XMAS_FIRST : LAST} fadeDuration={0} onLoad={() => { setShownAt(t0 => t0 ?? Date.now()); if (HOLD_NATIVE) hideNativeSplash() }} onError={() => { setShownAt(t0 => t0 ?? Date.now()); if (HOLD_NATIVE) hideNativeSplash() }} style={{ position: 'absolute', left: 0, top: 0, width: cw, height: ch }} />
           )}
         </Animated.View>
+        {!(X && reduce === true) && (
         <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: wordTop, alignItems: 'center', opacity: word }}>
-          <Image source={WORDMARK} fadeDuration={0} style={{ width: 190 * s, height: 190 * s * 184 / 570 }} resizeMode="contain" />
-          {fontsLoaded && (
-            <Text style={[styles.tagline, { fontSize: 17 * s }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>
+          <Image source={WORDMARK} fadeDuration={0} style={{ width: 190 * ws, height: 190 * ws * 184 / 570 }} resizeMode="contain" />
+          {fontsLoaded && showTagline && (
+            <Text style={[styles.tagline, { fontSize: 17 * ws }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>
               {t('splashTagline', lang)}
             </Text>
           )}
         </Animated.View>
+        )}
       </View>
-      {MORPH && <MorphFrame opacity={morph} W={W} cx={W / 2} cy={cy} onLoad={releaseNative} />}
+      {MORPH && <MorphFrame opacity={morph} W={W} cx={W / 2} cy={cy} ch={ch} xmas={XMAS_LAUNCH} bridge={androidBridge && !bridgeDone ? bridge : null} onLoad={releaseNative} />}
     </Animated.View>
   )
 }

@@ -42,7 +42,7 @@ import { pushCarsLayer, layerKey } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
 import { font } from './constants/theme'
-import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, claimSplash } from './components/BootSplash'
+import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, claimSplash, applySplashPreviewLink } from './components/BootSplash'
 import { REGION_TO_DUTY } from './constants/regions'
 import { EXPLORE_REVIEW } from './utils/exploreReview'
 import ScreenHeader from './components/ScreenHeader'
@@ -1323,6 +1323,8 @@ export default function App() {
         Alert.alert(t('testDeviceTitle', deviceLangRef.current), t('testDeviceBody', deviceLangRef.current))
         return
       }
+      // ADA Preview only (the function checks the binary): picks the splash clip for the next cold start.
+      if (await applySplashPreviewLink(url)) return
       // Before the auth branch: a share link carries no tokens. Parked until the user is in the app.
       const duyId = parseDuyuruDeepLink(url)
       if (duyId) {
