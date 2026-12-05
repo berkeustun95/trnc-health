@@ -35,18 +35,53 @@ const APP_ID = IS_PREVIEW ? 'com.berkeustun95.ada.preview' : 'com.berkeustun95.a
 // the two bundle ids and to "Maps SDK for iOS". A change needs a native build.
 const IOS_GOOGLE_MAPS_KEY = process.env.GOOGLE_MAPS_IOS_API_KEY
 
+// ─── Season: the ONE switch between the Christmas 2026 look and today's (Berke 2026-12-04) ────
+// 'christmas' = store build 1.4.4 (launch screen, icon, splash clip), 'original' = today's files,
+// byte for byte (1.4.5 flips it back). It must agree with SEASON_BY_RUNTIME in utils/splashSeason.js,
+// which the app reads from the binary's runtime version: scripts/check-splash-season.mjs (in both
+// `ota` chains) and scripts/test-season-config.mjs fail on a mismatch. Keep the literal on one
+// line: those scripts regex it.
+const SEASON = 'christmas'
+const SEASONS = {
+  original: {
+    icon: './assets/brand/v2/icon.png',
+    adaptiveFg: './assets/brand/v2/adaptive-icon.png',
+    adaptiveBg: undefined,
+    adaptiveBgColor: '#FFFFFF',
+    splashImage: './assets/brand/v2/splash-icon.png',
+    splashIos: './assets/brand/v2/splash-icon.png',
+    splashIosResize: 'contain',
+    splashColor: '#FFFFFF',
+  },
+  christmas: {
+    icon: './assets/brand/xmas-2026/icon.png',
+    adaptiveFg: './assets/brand/xmas-2026/adaptive-icon.png',
+    adaptiveBg: './assets/brand/xmas-2026/adaptive-background.png',
+    adaptiveBgColor: '#094546',
+    splashImage: './assets/brand/xmas-2026/splash-transparent.png',
+    splashIos: './assets/brand/xmas-2026/splash-christmas-ios.png',
+    splashIosResize: 'cover',
+    splashColor: '#094546',
+  },
+}
+const SZ = SEASONS[SEASON]
+// Preview keeps its PREVIEW-banner icons in the original season only; in a seasonal build it shows the
+// seasonal icon so the icon can be checked on the Preview build before the store build (plan §6).
+const PREVIEW_ICONS = IS_PREVIEW && SEASON === 'original'
+
 export default {
   expo: {
     name: IS_PREVIEW ? 'ADA Preview' : 'ADA',
     slug: 'trnc-health',
-    version: '1.4.3',
+    version: '1.4.4',
     orientation: 'portrait',
-    icon: IS_PREVIEW ? './assets/brand/v2/preview-icon.png' : './assets/brand/v2/icon.png',
+    // ADA Preview keeps its own launcher icons in both seasons, so it stays tellable from production.
+    icon: PREVIEW_ICONS ? './assets/brand/v2/preview-icon.png' : SZ.icon,
     splash: {
-      image: './assets/brand/v2/splash-icon.png',
+      image: SZ.splashImage,
       resizeMode: 'contain',
       // Expo Go / manifest only; the native splash colour is the expo-splash-screen plugin below.
-      backgroundColor: '#FFFFFF',
+      backgroundColor: SZ.splashColor,
     },
     // expo-system-ui: the window background under the JS root. Equals colors.bg, the App.js boot
     // loader, so there is no #303030 dark-mode flash between the Android launch screen and the loader.
@@ -99,8 +134,9 @@ export default {
         },
       },
       adaptiveIcon: {
-        foregroundImage: IS_PREVIEW ? './assets/brand/v2/preview-adaptive-icon.png' : './assets/brand/v2/adaptive-icon.png',
-        backgroundColor: '#FFFFFF',
+        foregroundImage: PREVIEW_ICONS ? './assets/brand/v2/preview-adaptive-icon.png' : SZ.adaptiveFg,
+        ...(SZ.adaptiveBg && !PREVIEW_ICONS ? { backgroundImage: SZ.adaptiveBg } : {}),
+        backgroundColor: PREVIEW_ICONS ? '#FFFFFF' : SZ.adaptiveBgColor,
         monochromeImage: './assets/brand/v2/monochrome-icon.png',
       },
       minSdkVersion: 24,
@@ -120,6 +156,9 @@ export default {
     },
     plugins: [
       '@react-native-community/datetimepicker',
+      // Season 'christmas': teal #094546; Android = PLAIN teal (a fully transparent 288 dp icon, so no emblem, disc or app-icon fallback),
+      // iOS = the clip's first frame edge to edge ('cover' + the full-screen image view; BootSplash.js draws
+      // the same geometry). The text below describes the 'original' season.
       // Native splash = the 1.4.1 look: the v2 logo on white. BootSplash.js draws an identical frame
       // (MorphFrame) and cross-fades it into the clip's first still. Every value is set: the props
       // path defaults differ from the legacy one (imageWidth 100, no fullscreen).
@@ -132,17 +171,17 @@ export default {
       [
         'expo-splash-screen',
         {
-          backgroundColor: '#FFFFFF',
+          backgroundColor: SZ.splashColor,
           android: {
-            image: './assets/brand/v2/splash-icon.png',
+            image: SZ.splashImage,
             imageWidth: 288,
-            backgroundColor: '#FFFFFF',
+            backgroundColor: SZ.splashColor,
           },
           ios: {
-            image: './assets/brand/v2/splash-icon.png',
-            resizeMode: 'contain',
+            image: SZ.splashIos,
+            resizeMode: SZ.splashIosResize,
             enableFullScreenImage_legacy: true,
-            backgroundColor: '#FFFFFF',
+            backgroundColor: SZ.splashColor,
           },
         },
       ],

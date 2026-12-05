@@ -12,7 +12,7 @@
 // Clustering is supercluster — pure JS, one pure-JS dependency (kdbush), no native module,
 // so it ships over OTA and needs no rebuild.
 
-import { StatusBar } from 'expo-status-bar'
+import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EATERY } from '../constants/redesign'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
@@ -966,7 +966,7 @@ export default function ExploreMapScreen({
 
   return (
     <View style={s.container}>
-      {REDESIGN && <StatusBar style="dark" />}
+      {REDESIGN && <SplashStatusBar style="dark" />}
       {/* ─── MAP / LIST, AS A PAIR ────────────────────────────────────────────
           A segmented control rather than a lone "list" button: a pair states that there
           are two views of one thing, where a single button reads as an action leaving the

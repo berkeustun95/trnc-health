@@ -1,0 +1,28 @@
+# ADA 1.4.4 iOS "What's new" (App Store Connect). Same text as Android changelog 34. One block per language, paste by hand.
+
+[English (en-GB)]
+ADA is dressed up for the holidays: a new festive icon and a cheerful opening with Oli & Maki. Happy holidays from all of us!
+
+[Turkish (tr-TR)]
+ADA yılbaşı için süslendi: yepyeni bir simge ve Oli & Maki ile şenlikli bir açılış. Mutlu yıllar!
+
+[German (de-DE)]
+ADA hat sich für die Feiertage herausgeputzt: ein neues festliches Symbol und ein fröhlicher Start mit Oli & Maki. Frohe Feiertage von uns allen!
+
+[French (fr-FR)]
+ADA s'est mise sur son trente-et-un pour les fêtes : une nouvelle icône festive et une ouverture joyeuse avec Oli & Maki. Joyeuses fêtes de la part de toute l'équipe !
+
+[Spanish (es-ES)]
+ADA se ha vestido de fiesta: un nuevo icono festivo y una apertura alegre con Oli & Maki. ¡Felices fiestas de parte de todos nosotros!
+
+[Russian (ru-RU)]
+ADA нарядилась к праздникам: новая праздничная иконка и весёлая заставка с Oli & Maki. С праздниками от всей нашей команды!
+
+[Greek (el-GR)]
+Το ADA στολίστηκε για τις γιορτές: νέο γιορτινό εικονίδιο και χαρούμενη εκκίνηση με τους Oli & Maki. Καλές γιορτές από όλους μας!
+
+[Arabic (ar)]
+تزيّنت ADA بحلّة احتفالية: أيقونة جديدة وافتتاحية مبهجة مع Oli & Maki. كل عام وأنتم بخير من جميعنا!
+
+[Persian (fa)]
+ADA برای جشن‌های پایان سال آراسته شد: آیکونی جشن‌گونه و آغازی شاد با Oli & Maki. از طرف همهٔ ما، سال نو مبارک!

@@ -1,0 +1,24 @@
+{
+  "canvas": [
+    1080,
+    2560
+  ],
+  "frame0_bg": "#094546",
+  "frame0_emblem_circle": {
+    "cx": 574,
+    "cy": 1100,
+    "r": 360.0,
+    "note": "smallest circle around the emblem in video frame 0 (canvas px)"
+  },
+  "bridge": "Android: the launch screen is plain teal (transparent splash icon); the JS teal copy fades out (300 ms, opacity only) over the first still, drawn in the clip's box (left 0, top = cy - H/2, width W, height W*2560/1080); then the video. No transform.",
+  "video": {
+    "frames": 125,
+    "fps": 24,
+    "duration_s": 5.208333333333333,
+    "coded": [
+      1088,
+      2560
+    ],
+    "pad_px_each_side": 4
+  }
+}

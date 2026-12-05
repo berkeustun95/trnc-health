@@ -1,0 +1,59 @@
+{
+  "capturedFrom": "831a90de",
+  "seasonal": {
+    "icon": "./assets/brand/v2/icon.png",
+    "splash": {
+      "image": "./assets/brand/v2/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "backgroundColor": "#F7F8FA",
+    "androidStatusBar": {
+      "backgroundColor": "#FFFFFF"
+    },
+    "androidAdaptiveIcon": {
+      "foregroundImage": "./assets/brand/v2/adaptive-icon.png",
+      "backgroundColor": "#FFFFFF",
+      "monochromeImage": "./assets/brand/v2/monochrome-icon.png"
+    },
+    "splashPlugin": [
+      "expo-splash-screen",
+      {
+        "backgroundColor": "#FFFFFF",
+        "android": {
+          "image": "./assets/brand/v2/splash-icon.png",
+          "imageWidth": 288,
+          "backgroundColor": "#FFFFFF"
+        },
+        "ios": {
+          "image": "./assets/brand/v2/splash-icon.png",
+          "resizeMode": "contain",
+          "enableFullScreenImage_legacy": true,
+          "backgroundColor": "#FFFFFF"
+        }
+      }
+    ]
+  },
+  "bootSplashRequires": {
+    "CLIP": "require('../assets/splash/gate-video.webp')",
+    "VIDEO": "require('../assets/splash/gate-video.mp4')",
+    "FIRST": "require('../assets/splash/gate-video-first.jpg')",
+    "LAST": "require('../assets/splash/gate-video-last.jpg')",
+    "WORDMARK": "require('../assets/splash/wordmark.png')"
+  },
+  "morphRequires": [
+    "../assets/splash/morph-ios.png",
+    "../assets/splash/morph-android-preview.png",
+    "../assets/splash/morph-android.png"
+  ],
+  "originalTimings": {
+    "WORD_IN": 2560,
+    "EXIT_MIN": 3360,
+    "EXIT_MAX": 3610,
+    "EXIT_FADE": 250,
+    "REDUCED_MIN": 1200,
+    "HARD_CAP": 5000,
+    "CLIP_WATCHDOG": 1200,
+    "SAFETY_MS": 5000
+  }
+}

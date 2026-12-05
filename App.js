@@ -42,7 +42,7 @@ import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
 import { font } from './constants/theme'
-import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, claimSplash } from './components/BootSplash'
+import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, SPLASH_LAUNCH_BAR, claimSplash, applySplashPreviewLink } from './components/BootSplash'
 import { REGION_TO_DUTY } from './constants/regions'
 import { EXPLORE_REVIEW } from './utils/exploreReview'
 import ScreenHeader from './components/ScreenHeader'
@@ -693,6 +693,8 @@ export default function App() {
     claimSplash(build).then(setSplashPlay)
   }, [])
   const splashUp = splashPlay !== false && !bootSplashDone
+  // The bar style the splash wants ('light' on the Christmas teal), reported by BootSplash; SplashStatusBar follows it.
+  const [splashBarStyle, setSplashBarStyle] = useState(SPLASH_LAUNCH_BAR)
   // Read by the launch OTA apply below (utils/otaLaunchApply.js).
   const touchedRef = useRef(false)
   const sheetUpRef = useRef(false)
@@ -1324,6 +1326,8 @@ export default function App() {
         Alert.alert(t('testDeviceTitle', deviceLangRef.current), t('testDeviceBody', deviceLangRef.current))
         return
       }
+      // ADA Preview only (the function checks the binary): picks the splash clip for the next cold start.
+      if (await applySplashPreviewLink(url)) return
       // Before the auth branch: a share link carries no tokens. Parked until the user is in the app.
       const duyId = parseDuyuruDeepLink(url)
       if (duyId) {
@@ -3719,7 +3723,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider onTouchStart={() => { touchedRef.current = true }}>
-     <SplashUpContext.Provider value={splashUp}>
+     <SplashUpContext.Provider value={splashUp ? splashBarStyle : false}>
       <View style={styles.rootFill} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
         {content}
       </View>
@@ -3990,7 +3994,7 @@ export default function App() {
       {REDESIGN && fontsLoaded && <PermissionPrimer lang={lang} />}
       {/* Last in the final return so it covers everything until it fades out. */}
       {splashUp && (
-        <BootSplash play={splashPlay} ready={bootReady} lang={lang} fontsLoaded={fontsLoaded} onDone={() => setBootSplashDone(true)} />
+        <BootSplash play={splashPlay} ready={bootReady} lang={lang} fontsLoaded={fontsLoaded} onDone={() => setBootSplashDone(true)} onBarStyle={setSplashBarStyle} />
       )}
      </SplashUpContext.Provider>
     </SafeAreaProvider>

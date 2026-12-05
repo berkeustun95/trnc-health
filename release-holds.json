@@ -457,6 +457,16 @@
       "since": "2026-12-04",
       "cleared": false,
       "clear": "Only after Berke has seen the rental list, request sheet and firm page on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 689,
+      "commit": "69aca0e76756b0f37856c73e91be008c01c6228d",
+      "what": "Christmas 2026 splash + icon, store build 1.4.4 (branch feat/christmas-1.4.4, PR #689). Runtime 1.4.4 only; a temporary season, the 1.4.5 return build is stacked on it.",
+      "since": "2026-12-04",
+      "cleared": true,
+      "clearedOn": "2026-12-04",
+      "clearedBy": "Berke, in chat 2026-12-04: \"clear #689's hold\" (after the 1.4.4 Android Preview device check, build 50b63a67)",
+      "clear": "Only after Berke has watched the Christmas splash on the Android Preview build and gives go in chat; 1.4.4 is a store build. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
