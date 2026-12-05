@@ -28,7 +28,7 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   every non-photo ADA page: no per-group tint (group colour lives in chips and icons). Secondary
   text sitting directly on it is `colors.textSecondaryOnPage`; inside white cards it stays
   `textSecondary`. **Partner pages** (Dorm, Novest PropertyDetail, Eatery partner incl. its banner bar and pinned tabs,
-  the Eatery basket and AddressEditor, HomeService partner, Pet Hotel, Ehliyet, KKTCELL landing,
+  the Eatery basket and AddressEditor, RentalFirmScreen, HomeService partner, Pet Hotel, Ehliyet, KKTCELL landing,
   North Houses) use `<PageCanvas flat>`: pageBase only, no gradient, with their original
   `textSecondary` / `primary` / `dangerInk` (Berke 2026-11-02: grey text read washed out on the
   teal). The Eatery quiz is ADA's and keeps the gradient. No photo behind the status bar → dark icons. Cards stay white
@@ -69,6 +69,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   `ListCard` do this automatically through `useOnPhoto()`; never hand-roll it.
 - Text straight on the photo is white and must sit on the header scrim or a dark pill (`PILL_ALPHA` 0.55,
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
+- Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may use dark-teal
+  `SHOWROOM_TEAL` (#0B4544) cards instead of white ones. Does not extend to any other module or partner screen.
 
 ## 6. No navy and no dark grey-blue/slate
 - No navy and no dark grey-blue/slate anywhere in ADA's own frame: no surface, header, bar, button, chip,
@@ -91,6 +93,8 @@ or partners, or partner buttons (labels, colours, targets). Partner surfaces inc
 Anything that changes how a partner LOOKS (even a frame change that crops, recolours or reorders their
 content) → stop and flag it for Berke's approval. A paid placement must still read as distinct from ADA's
 editorial guidance.
+Exception, Araç Kiralama ONLY (Berke, 2026-12-04): the rental screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may crop partner car photos into covers (Storage
+transform + `cover`) and show them on dark-teal cards. Does not extend to any other module or partner screen.
 
 ## 8. Event page "Bilet al": pending partner decision
 The position of the "Bilet al" (buy ticket) button on the event detail page (`EventDetailScreen` in

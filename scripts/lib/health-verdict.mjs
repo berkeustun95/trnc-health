@@ -7,7 +7,7 @@
 // This repo is public: items carry codes, kinds, dates and SOURCE counts only (never user totals,
 // ids, names, matched text or URLs).
 //
-// ITEM  { code, kind: 'outside'|'ada', n?, at?, since?, old_from?, clears_on? }
+// ITEM  { code, kind: 'outside'|'ada', n?, at?, since?, old_from?, clears_on?, item? }
 //   code      one of CODES below (closed list; regex ^[a-z0-9_]{1,48}$). Each code lists the kinds it
 //             may carry, and whether n / at / old are allowed.
 //   kind      'outside' = the world outside ADA (a partner's site, GitHub, a certificate): needs `since`.
@@ -15,12 +15,14 @@
 //   n         integer 1..999, ONLY on codes with allowsN (duyurular_many_down). A SOURCE count.
 //   at        YYYY-MM-DD, ONLY on codes whose label has {at} (optional there: dropped when absent).
 //   since     YYYY-MM-DD, REQUIRED when kind === 'outside', forbidden otherwise.
+//   item      a partner slug (^[a-z0-9-]{1,64}$), ONLY on codes with allowsItem (six eatery codes). Optional. The Data-jobs
+//             push shows the partner's display name through the code's labelItem (SQL side, 20261253); labelOf/renderItem here are unchanged.
 //   old_from  YYYY-MM-DD, clears_on  YYYY-MM-DD | 'by_hand': only on codes with allowsOld (ada). The bad
 //             event is over; the item stays only until the window forgets it / someone clears it by hand.
 //             Both or neither.
 //
 // EXPORTS
-//   CODES                     code -> { label, kinds, allowsN?, allowsAt?, allowsOld? }
+//   CODES                     code -> { label, kinds, allowsN?, allowsAt?, allowsOld?, allowsItem?, labelItem? }
 //   CHECK_KEYS                check key -> short name; every key owns a `<key>_could_not_run` code
 //   LABEL_MAX                 40
 //   validateItem(item)        -> string[] of problems (messages never echo user-supplied values)
@@ -50,8 +52,9 @@
 //   ADA: <label>, old event DD.MM, clears DD.MM     (or ", clears by hand")
 // Lines never start with "- " (the #634 change-detection reads `^- ` lines).
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanItemName, NAME_MAX } from './health-item-name.mjs'
 
 export const LABEL_MAX = 40
 export const NEEDS_ACTION_DAYS = 3
@@ -103,12 +106,13 @@ export const CODES = {
   duy_visible_low: ada('Duyurular: few visible'),
   duy_newest_old: ada('Duyurular: newest >7 days'),
   duy_anon_mismatch: ada('Duyurular: app count mismatch'),
-  eatery_menu_old: ada('Eatery: menu check overdue'),
-  eatery_site_down: { label: 'Eatery: partner site unreadable', kinds: ['outside'] },
-  eatery_site_read: ada('Eatery: partner site read broken'),
-  eatery_id_gone: ada('Eatery: cart id gone'),
-  eatery_no_id: ada('Eatery: item has no id'),
-  eatery_no_reader: ada('Eatery: no site reader'),
+  // the six eatery codes below may carry `item` (a partner slug); `labelItem` is the NAMED wording the Data-jobs push uses for it
+  eatery_menu_old: { ...ada('Eatery: menu check overdue'), allowsAt: true, allowsItem: true, labelItem: 'Eatery: {item} menu {days} days old' },
+  eatery_site_down: { label: 'Eatery: partner site unreadable', kinds: ['outside'], allowsItem: true, labelItem: 'Eatery: {item} site unreadable' },
+  eatery_site_read: { ...ada('Eatery: partner site read broken'), allowsItem: true, labelItem: 'Eatery: {item} site read broken' },
+  eatery_id_gone: { ...ada('Eatery: cart id gone'), allowsItem: true, labelItem: 'Eatery: {item} cart id gone' },
+  eatery_no_id: { ...ada('Eatery: item has no id'), allowsItem: true, labelItem: 'Eatery: {item} item has no id' },
+  eatery_no_reader: { ...ada('Eatery: no site reader'), allowsItem: true, labelItem: 'Eatery: {item} has no site reader' },
   eatery_db_read: ada('Eatery: menu read failed'),
   feed_stale_gise: ada('Gişe Kıbrıs: no sync 48 h'),
   feed_stale_duyurular: ada('Duyurular: no sync 48 h'),
@@ -124,14 +128,15 @@ for (const [key, name] of Object.entries(CHECK_KEYS)) CODES[`${key}_could_not_ru
 
 const CODE_RE = /^[a-z0-9_]{1,48}$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const ITEM_KEYS = new Set(['code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on'])
+const ITEM_KEYS = new Set(['code', 'kind', 'n', 'at', 'since', 'old_from', 'clears_on', 'item'])
+const SLUG_RE = /^[a-z0-9-]{1,64}$/
 export const isDate = s => typeof s === 'string' && DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
 
 export function validateItem(item) {
   const p = []
   if (!item || typeof item !== 'object' || Array.isArray(item)) return ['item is not an object']
   for (const k of Object.keys(item)) if (!ITEM_KEYS.has(k)) p.push('unknown field')
-  const spec = typeof item.code === 'string' && CODE_RE.test(item.code) ? CODES[item.code] : undefined
+  const spec = typeof item.code === 'string' && CODE_RE.test(item.code) && Object.hasOwn(CODES, item.code) ? CODES[item.code] : undefined
   if (!spec) return [...p, 'code not in the closed list']
   if (!spec.kinds.includes(item.kind)) p.push('kind not allowed for this code')
   if (spec.allowsN) {
@@ -140,6 +145,9 @@ export function validateItem(item) {
   if (spec.allowsAt) {
     if (item.at !== undefined && !isDate(item.at)) p.push('at must be YYYY-MM-DD')
   } else if (item.at !== undefined) p.push('at not allowed on this code')
+  if (spec.allowsItem) {
+    if (item.item !== undefined && !(typeof item.item === 'string' && SLUG_RE.test(item.item))) p.push('item must be a partner slug')
+  } else if (item.item !== undefined) p.push('item not allowed on this code')
   if (item.kind === 'outside') {
     if (!isDate(item.since)) p.push('outside needs since YYYY-MM-DD')
   } else if (item.since !== undefined) p.push('since only on outside')
@@ -151,6 +159,7 @@ export function validateItem(item) {
     }
   } else if (item.old_from !== undefined || item.clears_on !== undefined) p.push('old fields not allowed on this code')
   if (spec.label.length > LABEL_MAX) p.push(`label over ${LABEL_MAX} chars`)
+  if (spec.labelItem && spec.labelItem.length > LABEL_MAX) p.push(`named label over ${LABEL_MAX} chars`)
   return p
 }
 
@@ -222,15 +231,70 @@ export function isOutsideError(msg) {
 // ── rendering ────────────────────────────────────────────────────────────────
 const ddmm = d => `${d.slice(8, 10)}.${d.slice(5, 7)}`
 
-export function labelOf(item) {
-  let l = CODES[item.code].label
-  if (item.at) l = l.replace('{at}', item.at)
-  else l = l.replace(' since {at}', '')
-  return l.replace('{n}', item.n ?? '')
+// ── partner names (public partners only) ─────────────────────────────────────
+// names.json = { <slug>: <display name> } next to the verdict files. The check scripts write a name ONLY for a partner a
+// logged-out visitor can see (scripts/lib/eatery-public.mjs: anon read + is_active + not in NAME_HOLD + ungated or in NAME_SHIPPED with its flag on); the collector reads it to name the issue line.
+// It is never uploaded and never sent to the database (the DB looks names up itself, 20261253). Same sanitising as the SQL
+// renderer (health-item-name.mjs, the exact twin of public.data_job_item_name()): only letters, digits and & ' , stay; everything else
+// ("@", "://", ".", control and bidi characters) becomes a space, so the issue line shows exactly what the push shows and GitHub
+// can turn nothing in it into a mention or a link. Over 30 characters -> 29 + '…'.
+export const NAMES_FILE = 'names.json'
+export { NAME_MAX }
+export function readNames(env = process.env) {
+  const out = Object.create(null)
+  const p = env.HEALTH_VERDICT_DIR ? join(env.HEALTH_VERDICT_DIR, NAMES_FILE) : null
+  if (!p || !existsSync(p)) return out
+  try {
+    const o = JSON.parse(readFileSync(p, 'utf8'))
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (SLUG_RE.test(k) && typeof v === 'string' && cleanItemName(v) === v) out[k] = v
+  } catch { /* unreadable = no names = generic labels */ }
+  return out
+}
+// entries = { slug: rawName }; merges into the file (two checks write it, one after the other). Never throws.
+export function writeNames(entries, { env = process.env } = {}) {
+  if (!env.HEALTH_VERDICT_DIR) return { written: false }
+  const merged = { ...readNames(env) }
+  for (const [slug, raw] of Object.entries(entries)) {
+    const n = cleanItemName(raw)
+    if (SLUG_RE.test(slug) && n) merged[slug] = n
+  }
+  try {
+    mkdirSync(env.HEALTH_VERDICT_DIR, { recursive: true })
+    writeFileSync(join(env.HEALTH_VERDICT_DIR, NAMES_FILE), JSON.stringify(merged, null, 2) + '\n')
+    return { written: true }
+  } catch {
+    console.log('::warning title=health verdict::partner names not written')
+    return { written: false }
+  }
 }
 
-export function renderItem(item, todayStr = today()) {
-  const label = labelOf(item)
+// Whole UTC days from a YYYY-MM-DD to another; null when either is not a real date.
+export const daysBetween = (from, to) => (isDate(from) && isDate(to) ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) : null)
+
+// names = { slug: cleanItemName(name) } (optional). A named wording needs: the code's labelItem, an item slug with a name in `names`,
+// and {days} filled from `at` (not future). Anything missing -> the generic label, exactly as before.
+export function labelOf(item, names, todayStr = today()) {
+  const spec = CODES[item.code]
+  let l = spec.label
+  let shown = null
+  if (spec.labelItem && typeof item.item === 'string' && names && Object.hasOwn(names, item.item) && cleanItemName(names[item.item]) === names[item.item]) {
+    let named = spec.labelItem
+    let ok = true
+    if (named.includes('{days}')) {
+      const d = daysBetween(item.at, todayStr)
+      if (d === null || d < 0) ok = false
+      else named = named.replace('{days}', String(d))
+    }
+    if (ok) { l = named; shown = names[item.item] }
+  }
+  if (item.at) l = l.replace('{at}', item.at)
+  else l = l.replace(' since {at}', '')
+  l = l.replace('{n}', item.n ?? '')
+  return shown === null ? l : l.replace('{item}', () => shown) // last, like the SQL: a name never meets another placeholder
+}
+
+export function renderItem(item, todayStr = today(), names) {
+  const label = labelOf(item, names, todayStr)
   if (item.kind === 'outside') {
     const d = Math.floor((Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${item.since}T00:00:00Z`)) / DAY)
     return d >= NEEDS_ACTION_DAYS ? `outside: ${label}, ${d} days, needs action` : `outside: ${label}, since ${ddmm(item.since)}`
@@ -239,6 +303,8 @@ export function renderItem(item, todayStr = today()) {
   return `ADA: ${label}`
 }
 
-export function renderItems(items, todayStr = today()) {
-  return [...items.filter(i => i.kind === 'outside'), ...items.filter(i => i.kind !== 'outside')].map(i => renderItem(i, todayStr))
+// Identical lines print once (the SQL renderer does the same): two partners both unnamed read as one generic line.
+export function renderItems(items, todayStr = today(), names) {
+  const lines = [...items.filter(i => i.kind === 'outside'), ...items.filter(i => i.kind !== 'outside')].map(i => renderItem(i, todayStr, names))
+  return [...new Set(lines)]
 }

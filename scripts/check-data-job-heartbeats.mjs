@@ -30,6 +30,13 @@
 //     that are gated (a pinned expression, so a dry dispatch never reads it), GATE_CHAIN only on duyurular-fetch;
 //     and the working job `needs: gate` with EXACTLY the `if` below, inside the actor rule (only the exact output `false` stops it; a failed
 //     gate job lets the feed run: fail-open);
+//   * TIMER-BACKED workflows (gisekibris-feed, novest-images, araclar-photo-cleanup, daily-health; Hermes timer backstop) carry a
+//     first job `slot` (scripts/slot-skip.mjs): permissions exactly contents+actions read, no environment, no secrets, every
+//     step continue-on-error: true (fail-open), the one script step with the exact env, outputs.run; every working job
+//     `needs` it with the exact `if` (`!cancelled() && needs.slot.outputs.run != 'false'`, plus the gate output where
+//     there is a gate: the gate then needs slot too and takes GATE_SLOT and the timer key); the workflow has a boolean
+//     timer_slot input (default false) and the run-name; and every condition in the working job that names the schedule
+//     also names `inputs.timer_slot == true` (a timer run behaves as a scheduled one: WRITE, REAL_RUN, the record step);
 //   * the allowlist equals the seed's github keys, and every github key has a scheduled workflow with that name.
 // Prints what it found, so a workflow the patterns MISSED is a visible absence, not a silent one.
 // Every problem line starts with the red cross, so a blocked push shows it.
@@ -58,15 +65,20 @@ const GATE_CALL = 'scripts/data-job-gate.mjs'
 const GATE_OLD = "!cancelled() && needs.gate.outputs.run != 'false'"
 const GATE_IF = `\${{ ACTOR_OK && (${GATE_OLD}) }}`
 const KEY_SCHEDULE = "${{ github.event_name == 'schedule' && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}"
+const SLOT_CALL = 'scripts/slot-skip.mjs'
+const SLOT_OLD = "!cancelled() && needs.slot.outputs.run != 'false'"
+const SLOT_GATE_OLD = "!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false'"
+const KEY_SLOT = "${{ (github.event_name == 'schedule' || inputs.timer_slot == true) && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}"
+const TIMER_PIN = "${{ inputs.timer_slot == true && 'true' || 'false' }}"
 const KEY_CHAIN = "${{ (github.event_name == 'schedule' || inputs.chain == true) && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}"
 
 // Where each scheduled workflow's record step must be: the one place a table is unavoidable ("the expected job").
 export const EXPECT = Object.freeze({
-  'gisekibris-feed': { job: 'sync', gate: { key: KEY_SCHEDULE } },
+  'gisekibris-feed': { job: 'sync', slot: true, gate: { key: KEY_SLOT, slot: true } },
   'duyurular-fetch': { job: 'fetch', before: 'Chain the next run', gate: { key: KEY_CHAIN, chain: true } },
-  'novest-images': { job: 'run', gate: { key: KEY_SCHEDULE } },
-  'araclar-photo-cleanup': { job: 'run' },
-  'daily-health': { job: 'health' },
+  'novest-images': { job: 'run', slot: true, gate: { key: KEY_SLOT, slot: true } },
+  'araclar-photo-cleanup': { job: 'run', slot: true },
+  'daily-health': { job: 'health', slot: true },
   'duyurular-paused-recheck': { job: 'record', work: 'recheck' },
 })
 
@@ -132,14 +144,17 @@ export function gateProblems(doc, ex, ok) {
     if ('if' in c.s) out.push('the gate step must have no if (it must always answer)')
     const env = c.s.env && typeof c.s.env === 'object' ? c.s.env : {}
     if (env.SUPABASE_SERVICE_ROLE_KEY !== ex.gate.key) out.push(`the gate step's SUPABASE_SERVICE_ROLE_KEY must be exactly ${ex.gate.key}, found ${JSON.stringify(env.SUPABASE_SERVICE_ROLE_KEY)} (a dry or hand dispatch must not get the key)`)
-    const want = ['EXPO_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', ...(ex.gate.chain ? ['GATE_CHAIN'] : [])].sort()
+    const want = ['EXPO_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', ...(ex.gate.chain ? ['GATE_CHAIN'] : []), ...(ex.gate.slot ? ['GATE_SLOT'] : [])].sort()
     if (JSON.stringify(Object.keys(env).sort()) !== JSON.stringify(want)) out.push(`the gate step's env must be exactly [${want}], found [${Object.keys(env).sort()}]`)
+    if (ex.gate.slot && env.GATE_SLOT !== TIMER_PIN) out.push(`GATE_SLOT must be ${TIMER_PIN}, found ${JSON.stringify(env.GATE_SLOT)}`)
     if (ex.gate.chain && env.GATE_CHAIN !== '${{ inputs.chain == true }}') out.push(`GATE_CHAIN must be \${{ inputs.chain == true }}, found ${JSON.stringify(env.GATE_CHAIN)}`)
   }
-  if (normIf(g.if) !== buildIf(ok)) out.push(`job gate: if must be exactly ${buildIf(ok)} (the actor rule alone: it must run on every other event), found ${JSON.stringify(g.if)}`)
+  const gateIf = ex.slot ? buildIf(ok, SLOT_OLD) : buildIf(ok)
+  if (normIf(g.if) !== gateIf) out.push(`job gate: if must be exactly ${gateIf} (${ex.slot ? 'the actor rule and the slot output' : 'the actor rule alone: it must run on every other event'}), found ${JSON.stringify(g.if)}`)
   if (g['continue-on-error'] !== undefined && g['continue-on-error'] !== false) out.push('job gate must not set job-level continue-on-error (put it on every step instead)')
   for (const s of steps) if (s?.['continue-on-error'] !== true) out.push(`job gate: step '${s?.name ?? s?.uses ?? s?.id}' must set continue-on-error: true (a failing gate step must leave the job green so the feed runs)`)
-  if (asArr(g.needs).length) out.push('job gate must not need another job')
+  if (ex.slot) { if (JSON.stringify(asArr(g.needs)) !== '["slot"]') out.push(`job gate must need exactly slot, found ${JSON.stringify(asArr(g.needs))}`) }
+  else if (asArr(g.needs).length) out.push('job gate must not need another job')
   const envName = typeof g.environment === 'string' ? g.environment : g.environment?.name
   if (envName !== 'production') out.push('job gate must have environment: production (the key lives there)')
   if (JSON.stringify(g.permissions) !== JSON.stringify({ contents: 'read' })) out.push(`job gate permissions must be exactly {contents: read}, found ${JSON.stringify(g.permissions)}`)
@@ -151,8 +166,56 @@ export function gateProblems(doc, ex, ok) {
   if (!w) out.push(`no job '${ex.job}'`)
   else {
     if (!asArr(w.needs).includes('gate')) out.push(`job ${ex.job} must need gate`)
-    if (normIf(w.if) !== buildIf(ok, GATE_OLD)) out.push(`job ${ex.job}: if must be exactly ${buildIf(ok, GATE_OLD)}, found ${JSON.stringify(w.if)}`)
+    const wantIf = buildIf(ok, ex.slot ? SLOT_GATE_OLD : GATE_OLD)
+    if (ex.slot && !asArr(w.needs).includes('slot')) out.push(`job ${ex.job} must need slot`)
+    if (normIf(w.if) !== wantIf) out.push(`job ${ex.job}: if must be exactly ${wantIf}, found ${JSON.stringify(w.if)}`)
   }
+  return out
+}
+
+export function slotProblems(doc, ex, ok, name) {
+  const out = [], jobs = doc.jobs ?? {}
+  const sj = jobs.slot, w = jobs[ex.job]
+  const ti = doc?.on && typeof doc.on === 'object' ? doc.on.workflow_dispatch?.inputs?.timer_slot : undefined
+  if (!ti || ti.type !== 'boolean' || ti.default !== false) out.push('workflow_dispatch needs a timer_slot input: type boolean, default false')
+  const rn = `\${{ inputs.timer_slot && '${name} (timer slot)' || '${name}' }}`
+  if (doc['run-name'] !== rn) out.push(`run-name must be exactly ${rn} (the freshness check and slot-skip read the title), found ${JSON.stringify(doc['run-name'])}`)
+  if (!sj) { out.push("no job 'slot'"); return out }
+  const calls = []
+  for (const [jn, j] of Object.entries(jobs)) asArr(j?.steps).forEach((st) => { if (typeof st?.run === 'string' && st.run.includes(SLOT_CALL)) calls.push({ jn, st }) })
+  if (calls.length !== 1) out.push(`${calls.length} steps run the slot script, exactly 1 required`)
+  const c = calls[0]
+  if (c) {
+    if (c.jn !== 'slot') out.push(`the slot script runs in job '${c.jn}', expected 'slot'`)
+    if (c.st.run.trim() !== `node ${SLOT_CALL}`) out.push(`the slot step's run must be exactly: node ${SLOT_CALL} (found ${JSON.stringify(c.st.run.trim().slice(0, 120))})`)
+    if (c.st.id !== 'slot') out.push(`the slot step must have id: slot, found ${JSON.stringify(c.st.id)}`)
+    if ('working-directory' in c.st || 'shell' in c.st) out.push('the slot step must not set working-directory or shell')
+    if ('if' in c.st) out.push('the slot step must have no if (it must always answer)')
+    const want = { GITHUB_TOKEN: '${{ github.token }}', SLOT_WORKFLOW: name, TIMER_SLOT: TIMER_PIN }
+    if (JSON.stringify(c.st.env && Object.fromEntries(Object.entries(c.st.env).sort())) !== JSON.stringify(Object.fromEntries(Object.entries(want).sort()))) out.push(`the slot step's env must be exactly ${JSON.stringify(want)}, found ${JSON.stringify(c.st.env)}`)
+  }
+  for (const st of asArr(sj.steps)) if (st?.['continue-on-error'] !== true) out.push(`job slot: step '${st?.name ?? st?.uses ?? st?.id}' must set continue-on-error: true (fail-open: a failing step must leave the run going)`)
+  if (JSON.stringify(sj.permissions) !== JSON.stringify({ contents: 'read', actions: 'read' })) out.push(`job slot permissions must be exactly {contents: read, actions: read}, found ${JSON.stringify(sj.permissions)}`)
+  if ('environment' in sj) out.push('job slot must have no environment')
+  if (JSON.stringify(sj).includes('secrets.')) out.push('job slot must not mention secrets.')
+  if ('if' in sj) out.push('job slot must have no if')
+  if (asArr(sj.needs).length) out.push('job slot must not need another job')
+  if (sj['continue-on-error'] !== undefined && sj['continue-on-error'] !== false) out.push('job slot must not set job-level continue-on-error (put it on every step)')
+  if (sj.outputs?.run !== '${{ steps.slot.outputs.run }}') out.push(`job slot outputs.run must be \${{ steps.slot.outputs.run }}, found ${JSON.stringify(sj.outputs?.run)}`)
+  const co = asArr(sj.steps).filter(st => typeof st?.uses === 'string' && st.uses.startsWith('actions/checkout@'))
+  if (co.length !== 1 || co[0].with?.['persist-credentials'] !== false) out.push('job slot must check out once with persist-credentials: false')
+  if (!w) return out
+  if (!asArr(w.needs).includes('slot')) out.push(`job ${ex.job} must need slot`)
+  if (!ex.gate && normIf(w.if) !== buildIf(ok, SLOT_OLD)) out.push(`job ${ex.job}: if must be exactly ${buildIf(ok, SLOT_OLD)}, found ${JSON.stringify(w.if)}`)
+  // A timer run stands in for the schedule: every condition of the working job that names the schedule names the timer too.
+  const SCH = "github.event_name == 'schedule'", TIM = 'inputs.timer_slot == true'
+  const strs = []
+  for (const [k, v] of Object.entries(w.env ?? {})) strs.push([`env ${k}`, v])
+  for (const st of asArr(w.steps)) {
+    if ('if' in st) strs.push([`step '${st.name ?? st.id ?? st.uses}' if`, st.if])
+    for (const [k, v] of Object.entries(st.env ?? {})) strs.push([`step '${st.name ?? st.id}' env ${k}`, v])
+  }
+  for (const [where, v] of strs) if (typeof v === 'string' && v.includes(SCH) && !v.includes(TIM)) out.push(`job ${ex.job}: ${where} names the schedule but not ${TIM} (a timer-slot run must behave as a scheduled one)`)
   return out
 }
 
@@ -173,7 +236,8 @@ export function inspectWorkflow(src, expect = EXPECT, file = '') {
   if (!a.expr) { problems.push(...a.problems); return out }
   const ok = a.expr
   if (ex.gate) problems.push(...gateProblems(doc, ex, ok))
-  problems.push(...defaultsProblems(doc, Object.keys(jobs).filter(j => j === ex.job || j === 'gate')))
+  if (ex.slot) problems.push(...slotProblems(doc, ex, ok, name))
+  problems.push(...defaultsProblems(doc, Object.keys(jobs).filter(j => j === ex.job || j === 'gate' || j === 'slot')))
 
   const rec = []
   for (const [jn, j] of Object.entries(jobs))
@@ -262,42 +326,60 @@ export function check({ workflows, seedSql, allowlist, expect = EXPECT }) {
 if (process.argv.includes('--selftest')) {
   let bad = 0
   const t = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log(`  ${ok ? '✓' : '✗'} ${label.padEnd(72)}  ${JSON.stringify(got)}${ok ? '' : `  wanted ${JSON.stringify(want)}`}`) }
-  const sql = "  ('job-a', 'github',    'feed', '{}', 'x', interval '1 hour', 1),\n  ('job-f', 'github',    'feed', '{}', 'x', interval '1 hour', 2),\n  ('job-r', 'github',    'feed', '{}', 'x', interval '1 hour', 3),\n  ('cron-c', 'cron_http', 'feed', ARRAY['c'], NULL, interval '1 hour', 4),\n"
-  const ex = { 'job-a': { job: 'x', gate: { key: KEY_SCHEDULE } }, 'job-f': { job: 'x', before: 'Chain', gate: { key: KEY_CHAIN, chain: true } }, 'job-r': { job: 'rec', work: 'work' } }
+  const sql = "  ('job-a', 'github',    'feed', '{}', 'x', interval '1 hour', 1),\n  ('job-f', 'github',    'feed', '{}', 'x', interval '1 hour', 2),\n  ('job-r', 'github',    'feed', '{}', 'x', interval '1 hour', 3),\n  ('job-s', 'github',    'feed', '{}', 'x', interval '1 hour', 5),\n  ('job-n', 'github',    'feed', '{}', 'x', interval '1 hour', 6),\n  ('cron-c', 'cron_http', 'feed', ARRAY['c'], NULL, interval '1 hour', 4),\n"
+  const ex = { 'job-a': { job: 'x', gate: { key: KEY_SCHEDULE } }, 'job-f': { job: 'x', before: 'Chain', gate: { key: KEY_CHAIN, chain: true } }, 'job-r': { job: 'rec', work: 'work' }, 'job-s': { job: 'x', slot: true, gate: { key: KEY_SLOT, slot: true } }, 'job-n': { job: 'x', slot: true } }
   const OK = `!${DENY}`
-  const gateJob = (chain) => ({
-    if: buildIf(OK), environment: 'production', permissions: { contents: 'read' }, outputs: { run: '${{ steps.gate.outputs.run }}' },
+  const gateJob = (chain, slot) => ({
+    ...(slot ? { needs: 'slot' } : {}), if: slot ? buildIf(OK, SLOT_OLD) : buildIf(OK), environment: 'production', permissions: { contents: 'read' }, outputs: { run: '${{ steps.gate.outputs.run }}' },
     steps: [{ uses: 'actions/checkout@abc', with: { 'persist-credentials': false }, 'continue-on-error': true }, { uses: 'actions/setup-node@abc', 'continue-on-error': true },
-      { name: 'Pause switch', id: 'gate', 'continue-on-error': true, env: { SUPABASE_SERVICE_ROLE_KEY: chain ? KEY_CHAIN : KEY_SCHEDULE, EXPO_PUBLIC_SUPABASE_URL: '${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}', ...(chain ? { GATE_CHAIN: '${{ inputs.chain == true }}' } : {}) }, run: `node ${GATE_CALL}` }],
+      { name: 'Pause switch', id: 'gate', 'continue-on-error': true, env: { SUPABASE_SERVICE_ROLE_KEY: chain ? KEY_CHAIN : slot ? KEY_SLOT : KEY_SCHEDULE, EXPO_PUBLIC_SUPABASE_URL: '${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}', ...(chain ? { GATE_CHAIN: '${{ inputs.chain == true }}' } : {}), ...(slot ? { GATE_SLOT: TIMER_PIN } : {}) }, run: `node ${GATE_CALL}` }],
   })
   const gated = (o, chain) => { o.jobs.gate = gateJob(chain); o.jobs.x.needs = 'gate'; o.jobs.x.if = buildIf(OK, GATE_OLD) }
+  const slotJob = (name) => ({
+    'runs-on': 'u', permissions: { contents: 'read', actions: 'read' }, outputs: { run: '${{ steps.slot.outputs.run }}' },
+    steps: [{ uses: 'actions/checkout@abc', with: { 'persist-credentials': false }, 'continue-on-error': true }, { uses: 'actions/setup-node@abc', 'continue-on-error': true },
+      { name: 'Slot', id: 'slot', 'continue-on-error': true, env: { GITHUB_TOKEN: '${{ github.token }}', SLOT_WORKFLOW: name, TIMER_SLOT: TIMER_PIN }, run: `node ${SLOT_CALL}` }],
+  })
+  const slotted = (o, name, withGate) => {
+    o.on.workflow_dispatch = { inputs: { timer_slot: { type: 'boolean', default: false } } }
+    o['run-name'] = `\${{ inputs.timer_slot && '${name} (timer slot)' || '${name}' }}`
+    o.jobs = { slot: slotJob(name), ...o.jobs }
+    if (withGate) { o.jobs.gate = gateJob(false, true); o.jobs.x.needs = ['slot', 'gate']; o.jobs.x.if = buildIf(OK, SLOT_GATE_OLD) }
+    else { o.jobs.x.needs = 'slot'; o.jobs.x.if = buildIf(OK, SLOT_OLD) }
+  }
   const RUN = `node ${CALL} --status="$S" --real-run="$RR"`
   const SCHED_OLD = "always() && github.event_name == 'schedule'"
   const SCHED_IF = buildIf(OK, SCHED_OLD)
-  const recStep = (status = JOB_STATUS) => ({ name: 'Record', if: `\${{ ${SCHED_OLD} }}`, 'timeout-minutes': 2, env: { S: status, RR: "${{ github.event_name == 'schedule' }}" }, run: RUN })
+  const recStep = (status = JOB_STATUS, timer = false) => ({ name: 'Record', if: timer ? "${{ always() && (github.event_name == 'schedule' || inputs.timer_slot == true) }}" : `\${{ ${SCHED_OLD} }}`, 'timeout-minutes': 2, env: { S: status, RR: timer ? "${{ github.event_name == 'schedule' || inputs.timer_slot == true }}" : "${{ github.event_name == 'schedule' }}" }, run: RUN })
   const base = (name) => {
     const o = { name, on: { schedule: [{ cron: '1 * * * *' }], workflow_dispatch: {} }, concurrency: { group: 'g', 'cancel-in-progress': false } }
     if (name === 'job-r') o.jobs = {
       work: { 'runs-on': 'u', steps: [{ run: 'echo hi' }] },
       rec: { needs: ['work'], if: SCHED_IF, environment: 'production', 'runs-on': 'u', steps: [{ uses: 'a/b@1' }, recStep('${{ needs.work.result }}')] },
     }
+    else if (name === 'job-s' || name === 'job-n') {
+      o.jobs = { x: { steps: [{ run: 'echo hi' }, recStep(JOB_STATUS, true)] } }
+      slotted(o, name, name === 'job-s')
+    }
     else if (name === 'job-f') { o.jobs = { x: { steps: [{ run: 'echo hi' }, recStep(), { name: 'Chain the next run', run: 'echo chain' }] } }; gated(o, true) }
     else { o.jobs = { x: { steps: [{ run: 'echo hi' }, recStep()] }, other: { steps: [{ run: 'echo o' }] } }; gated(o, false) }
     return o
   }
   const mk = (name, mut) => { const o = base(name); if (mut) mut(o); return yaml.dump(o, { lineWidth: -1 }) }
-  const good = () => ({ 'a.yml': mk('job-a'), 'f.yml': mk('job-f'), 'r.yml': mk('job-r') })
-  const run = (w) => check({ workflows: w, seedSql: sql, allowlist: ['job-a', 'job-f', 'job-r'], expect: ex }).problems
+  const good = () => ({ 'a.yml': mk('job-a'), 'f.yml': mk('job-f'), 'r.yml': mk('job-r'), 's.yml': mk('job-s'), 'n.yml': mk('job-n') })
+  const run = (w) => check({ workflows: w, seedSql: sql, allowlist: ['job-a', 'job-f', 'job-n', 'job-r', 'job-s'], expect: ex }).problems
   // A red case: one broken workflow must produce a problem that names its rule.
   const red = (label, replace, needle) => { const hit = run({ ...good(), ...replace }).find(x => x.includes(needle)); t(`red: ${label}`, hit ? hit.slice(0, 110) : null, hit ? hit.slice(0, 110) : '(a problem containing ' + JSON.stringify(needle) + ')') }
   const redA = (label, mut, needle) => red(label, { 'a.yml': mk('job-a', mut) }, needle)
   const redF = (label, mut, needle) => red(label, { 'f.yml': mk('job-f', mut) }, needle)
   const redR = (label, mut, needle) => red(label, { 'r.yml': mk('job-r', mut) }, needle)
+  const redS = (label, mut, needle) => red(label, { 's.yml': mk('job-s', mut) }, needle)
+  const redN = (label, mut, needle) => red(label, { 'n.yml': mk('job-n', mut) }, needle)
   const rs = (o, job = 'x') => o.jobs[job].steps.find(s => s.name === 'Record')
 
   t('EXPECT: exactly the three switchable workflows carry a gate', Object.entries(EXPECT).filter(([, v]) => v.gate).map(([k]) => k).sort(), ['duyurular-fetch', 'gisekibris-feed', 'novest-images'])
   t('EXPECT: gate script allowlist equals the gated workflows', [...GATE_JOBS].sort(), Object.entries(EXPECT).filter(([, v]) => v.gate).map(([k]) => k).sort())
-  t('registry parse: github rows only', registryKeys(sql), ['job-a', 'job-f', 'job-r'])
+  t('registry parse: github rows only', registryKeys(sql), ['job-a', 'job-f', 'job-r', 'job-s', 'job-n'])
   t('a correct set is clean', run(good()), [])
   t('EXPECT covers exactly the six jobs of the allowlist', Object.keys(EXPECT).sort(), [...JOBS].sort())
 
@@ -373,6 +455,57 @@ if (process.argv.includes('--selftest')) {
   redF('fetch: key only for schedule (a chain run would not be gated)', o => { o.jobs.gate.steps.find(s => s.id === 'gate').env.SUPABASE_SERVICE_ROLE_KEY = KEY_SCHEDULE }, 'must be exactly')
   redF('fetch: no chain step', o => { o.jobs.x.steps.pop() }, "no step named 'Chain")
   t('fetch: a step after the chain is fine (positive control)', run({ ...good(), 'f.yml': mk('job-f', o => { o.jobs.x.steps.push({ run: 'echo tail' }) }) }), [])
+  // ─── Hermes timer backstop: the slot job, its wiring, and the timer-as-schedule rule ───
+  const ss = (o) => o.jobs.slot.steps.find(x => x.id === 'slot')
+  t('slot: a correct gated + a correct ungated workflow are clean (positive control)', [run(good()).length, Object.keys(EXPECT).filter(k => EXPECT[k].slot).sort()], [0, ['araclar-photo-cleanup', 'daily-health', 'gisekibris-feed', 'novest-images']])
+  redS('slot: no slot job', o => { delete o.jobs.slot }, "no job 'slot'")
+  redN('slot: no slot job (ungated)', o => { delete o.jobs.slot }, "no job 'slot'")
+  redS('slot: the working job does not need slot', o => { o.jobs.x.needs = ['gate'] }, 'must need slot')
+  redN('slot: the working job does not need slot (ungated)', o => { delete o.jobs.x.needs }, 'must need slot')
+  redS('slot: the gate does not need slot', o => { delete o.jobs.gate.needs }, 'must need exactly slot')
+  redS('slot: the gate needs slot and something else', o => { o.jobs.gate.needs = ['slot', 'x'] }, 'must need exactly slot')
+  redS('slot: working job if forgets the slot output', o => { o.jobs.x.if = buildIf(OK, GATE_OLD) }, 'if must be exactly')
+  redS('slot: working job if forgets the gate output', o => { o.jobs.x.if = buildIf(OK, SLOT_OLD) }, 'if must be exactly')
+  redS('slot: gate if forgets the slot output', o => { o.jobs.gate.if = buildIf(OK) }, 'job gate: if must be exactly')
+  redS('slot: a skipped slot cannot stop the gate if it is == true (fail-closed form)', o => { o.jobs.x.if = buildIf(OK, "!cancelled() && needs.slot.outputs.run == 'true' && needs.gate.outputs.run != 'false'") }, 'if must be exactly')
+  redN('slot: ungated working job if forgets the slot output', o => { o.jobs.x.if = buildIf(OK) }, 'if must be exactly')
+  redN('slot: ungated working job if with always() (cancel would not halt it)', o => { o.jobs.x.if = buildIf(OK, "always() && needs.slot.outputs.run != 'false'") }, 'if must be exactly')
+  redS('slot: the gate does not get GATE_SLOT', o => { delete o.jobs.gate.steps.find(x => x.id === 'gate').env.GATE_SLOT }, 'env must be exactly')
+  redS('slot: GATE_SLOT hard-wired true', o => { o.jobs.gate.steps.find(x => x.id === 'gate').env.GATE_SLOT = 'true' }, 'GATE_SLOT must be')
+  redS('slot: the gate key only for schedule (a timer run would not be gated)', o => { o.jobs.gate.steps.find(x => x.id === 'gate').env.SUPABASE_SERVICE_ROLE_KEY = KEY_SCHEDULE }, 'must be exactly')
+  redN('slot: slot job with an environment', o => { o.jobs.slot.environment = 'production' }, 'no environment')
+  redN('slot: slot job with write permission', o => { o.jobs.slot.permissions = { contents: 'read', actions: 'read', issues: 'write' } }, 'permissions must be exactly')
+  redN('slot: slot job without actions: read', o => { o.jobs.slot.permissions = { contents: 'read' } }, 'permissions must be exactly')
+  redN('slot: slot job without a permissions block', o => { delete o.jobs.slot.permissions }, 'permissions must be exactly')
+  redN('slot: secrets on the slot job', o => { ss(o).env.K = '${{ secrets.K }}' }, 'must not mention secrets.')
+  redN('slot: slot job with an if', o => { o.jobs.slot.if = "${{ github.event_name == 'schedule' }}" }, 'job slot must have no if')
+  redN('slot: slot job needing another job', o => { o.jobs.slot.needs = 'x' }, 'must not need another job')
+  redN('slot: slot job with a job-level continue-on-error', o => { o.jobs.slot['continue-on-error'] = true }, 'job-level continue-on-error')
+  redN('slot: slot script step without continue-on-error (fail-closed)', o => { delete ss(o)['continue-on-error'] }, 'must set continue-on-error: true')
+  redN('slot: slot checkout without continue-on-error', o => { delete o.jobs.slot.steps[0]['continue-on-error'] }, 'must set continue-on-error: true')
+  redN('slot: slot script step with an if', o => { ss(o).if = '${{ success() }}' }, 'must have no if')
+  redN('slot: slot script with an argument', o => { ss(o).run = `node ${SLOT_CALL} --x` }, 'must be exactly')
+  redN('slot: slot script behind an echo', o => { ss(o).run = `echo node ${SLOT_CALL}` }, 'must be exactly')
+  redN('slot: slot script run twice', o => { o.jobs.slot.steps.push({ run: `node ${SLOT_CALL}`, 'continue-on-error': true }) }, 'exactly 1 required')
+  redN('slot: slot script run in the working job', o => { o.jobs.x.steps.unshift({ run: `node ${SLOT_CALL}` }) }, 'exactly 1 required')
+  redN('slot: SLOT_WORKFLOW names another workflow', o => { ss(o).env.SLOT_WORKFLOW = 'other' }, 'env must be exactly')
+  redN('slot: TIMER_SLOT hard-wired false', o => { ss(o).env.TIMER_SLOT = 'false' }, 'env must be exactly')
+  redN('slot: an extra env var on the slot step', o => { ss(o).env.EXTRA = '1' }, 'env must be exactly')
+  redN('slot: slot step with working-directory', o => { ss(o)['working-directory'] = 'evil' }, 'working-directory or shell')
+  redN('slot: slot step id is not slot', o => { ss(o).id = 'x' }, 'must have id: slot')
+  redN('slot: outputs.run missing', o => { delete o.jobs.slot.outputs }, 'outputs.run must be')
+  redN('slot: checkout keeps credentials', o => { o.jobs.slot.steps[0].with['persist-credentials'] = true }, 'persist-credentials: false')
+  redN('slot: no timer_slot input', o => { o.on.workflow_dispatch = {} }, 'timer_slot input')
+  redN('slot: timer_slot input defaults true', o => { o.on.workflow_dispatch.inputs.timer_slot.default = true }, 'timer_slot input')
+  redN('slot: timer_slot input is a string', o => { o.on.workflow_dispatch.inputs.timer_slot.type = 'string' }, 'timer_slot input')
+  redN('slot: run-name missing', o => { delete o['run-name'] }, 'run-name must be exactly')
+  redN('slot: run-name names the wrong workflow', o => { o['run-name'] = "${{ inputs.timer_slot && 'other (timer slot)' || 'other' }}" }, 'run-name must be exactly')
+  redN('slot: record step if names the schedule but not the timer', o => { rs(o).if = `\${{ ${SCHED_OLD} }}` }, 'names the schedule but not inputs.timer_slot == true')
+  redN('slot: REAL_RUN names the schedule but not the timer', o => { rs(o).env.RR = "${{ github.event_name == 'schedule' }}" }, 'names the schedule but not inputs.timer_slot == true')
+  redN('slot: a job-env WRITE gate names the schedule but not the timer', o => { o.jobs.x.env = { WRITE: "${{ github.event_name == 'schedule' || inputs.apply == true }}" } }, 'env WRITE names the schedule but not')
+  redN('slot: another step condition names the schedule but not the timer', o => { o.jobs.x.steps.unshift({ name: 'Watchdog', if: "${{ github.event_name == 'schedule' }}", run: 'echo w' }) }, "step 'Watchdog' if names the schedule")
+  t('slot: a step condition naming both is fine (positive control)', run({ ...good(), 'n.yml': mk('job-n', o => { o.jobs.x.steps.unshift({ name: 'Watchdog', if: "${{ github.event_name == 'schedule' || inputs.timer_slot == true }}", run: 'echo w' }) }) }), [])
+  t('slot: a schedule mention OUTSIDE the working job (weekly-heartbeat style) is fine (positive control)', run({ ...good(), 'n.yml': mk('job-n', o => { o.jobs.weekly = { if: "${{ github.event_name == 'schedule' }}", steps: [{ run: 'echo w' }] } }) }), [])
   redR('recheck: the record job does not need the working job', o => { o.jobs.rec.needs = [] }, 'must need work')
   redR('recheck: the record job has no environment production', o => { delete o.jobs.rec.environment }, 'environment: production')
   redR('recheck: the record job has a job-level continue-on-error', o => { o.jobs.rec['continue-on-error'] = true }, 'must not set job-level continue-on-error')
@@ -394,7 +527,7 @@ if (process.argv.includes('--selftest')) {
   t('a dispatch-only workflow is not scheduled', isScheduled({ on: { workflow_dispatch: {} } }), false)
   red('a scheduled workflow with no EXPECT entry', { 'c.yml': mk('other', o => { o.jobs.x.steps.pop() }) }, 'no wiring expectation')
   red('a name not in the registry', { 'z.yml': mk('job-z') }, 'is not a github key')
-  t('red: a seeded job with no workflow', check({ workflows: { 'a.yml': mk('job-a') }, seedSql: sql, allowlist: ['job-a', 'job-f', 'job-r'], expect: ex }).problems.some(p => p.includes("seeded github job 'job-f'")), true)
+  t('red: a seeded job with no workflow', check({ workflows: { 'a.yml': mk('job-a') }, seedSql: sql, allowlist: ['job-a', 'job-f', 'job-n', 'job-r', 'job-s'], expect: ex }).problems.some(p => p.includes("seeded github job 'job-f'")), true)
   t('red: an allowlist that differs', check({ workflows: good(), seedSql: sql, allowlist: ['job-a', 'job-f', 'job-r', 'job-x'], expect: ex }).problems.some(p => p.includes('allowlist')), true)
   red('an unparsable workflow', { 'bad.yml': 'name: [unclosed\non: {' }, 'does not parse')
   red('an unscheduled workflow calling the script', { 'c.yml': `name: job-a\non:\n  workflow_dispatch:\njobs:\n  x:\n    steps:\n      - run: node ${CALL}\n` }, 'has no schedule')

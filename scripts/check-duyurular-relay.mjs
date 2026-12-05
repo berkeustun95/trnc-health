@@ -109,7 +109,7 @@ try {
   {
     t('the shipped allowlist is exactly the five hosts, in order', HOSTS, ['www.euburs.eu', 'www.gazimagusabelediyesi.org', 'adakent.edu.tr', 'www.degirmenlikakincilar.org', 'ktezo.org'])
     t('ktezo.org is on it (approved 2026-12-01)', HOSTS.includes('ktezo.org'), true)
-    t('production limits', R.DEFAULT_LIMITS, { connectMs: 10000, lifetimeMs: 60000, idleMs: 20000, maxUpBytes: 65536, maxDownBytes: 16 * 1024 * 1024, maxConcurrent: 8, hostGapMs: 1000, gapWaitMaxMs: 5000, rateMax: 30, rateWindowMs: 60000, dailyCap: 1500, authFails: 10, authWindowMs: 60000, authBlockMs: 600000, unauthMax: 120, unauthWindowMs: 60000 })
+    t('production limits', R.DEFAULT_LIMITS, { connectMs: 10000, lifetimeMs: 60000, idleMs: 20000, maxUpBytes: 65536, maxDownBytes: 16 * 1024 * 1024, maxConcurrent: 8, hostGapMs: 1000, gapWaitMaxMs: 5000, rateMax: 90, rateWindowMs: 60000, dailyCap: 4000, authFails: 10, authWindowMs: 60000, authBlockMs: 600000, unauthMax: 120, unauthWindowMs: 60000 })
     t('limits are frozen; port; error codes', [Object.isFrozen(R.DEFAULT_LIMITS), R.PORT, [...R.ERROR_CODES]], [true, 8444, ['unauthorized', 'rate_limited', 'forbidden_host', 'busy', 'rate_cap', 'daily_cap', 'address_refused', 'upstream_connect', 'upstream_timeout', 'internal']])
     t('the shipped file validates', R.validateAllowedHosts(HOSTS).length, 5)
     const bads = {

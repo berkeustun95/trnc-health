@@ -1,0 +1,11 @@
+[Unit]
+Description=ADA timer slot ada-slot-araclar-photo-cleanup (03:10 UTC)
+
+[Timer]
+OnCalendar=*-*-* 03:10:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=ada-slot@araclar-photo-cleanup.service
+
+[Install]
+WantedBy=timers.target

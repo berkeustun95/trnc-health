@@ -92,6 +92,14 @@ function notifyItems(failedRows, now, days) {
   return [{ code: 'notify_below', kind: 'ada', old_from, clears_on: clears.includes(null) ? 'by_hand' : clears.sort().at(-1) }]
 }
 
+// The Actions log is public (the repo is public): a verdict per flow and per push kind, never a count
+// or a percentage (Berke, 2026-12-02). Counts stay in the DB; read them on the admin screen.
+const plain = s => s.replace(/\x1b\[[0-9;]*m/g, '')
+function flowLine(r, ok) { return `  ${ok ? c.g('PASS') : c.r('FAIL')}  ${r.label}` }
+// Error text from PostgREST or read-all-rows can carry a row count ("read 412 rows, expected 413"): digits never reach the log.
+function publicErr(msg) { return String(msg ?? '').replace(/\d+/g, '#') }
+function pushLine(kind, v) { return `  ${c.d('push')}  ${kind.padEnd(28)} ${v.sent > 0 ? `ok ${c.d('(request sent to Expo; not proof of delivery)')}` : c.y('none sent (no token)')}` }
+
 // ─── --self: prove the matcher can actually say NO ──────────────────────────
 //
 // The failure mode for a check like this is a matcher so loose that everything passes —
@@ -127,6 +135,15 @@ if (process.argv.includes('--self')) {
     const ok = got === want && !items.flatMap(validateItem).length && !JSON.stringify(items).match(/\d{3,}\/|"n"/)
     if (!ok) bad++
     console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  items: ${label} → ${got || 'none'} (want ${want || 'none'})`)
+  }
+  const lines = [flowLine({ label: 'content report → admins', hit: 7, total: 7 }, true), flowLine({ label: 'order → provider', hit: 18, total: 21 }, false),
+                 pushLine('order_status', { sent: 14, total: 21 }), pushLine('content_report', { sent: 0, total: 3 }),
+                 publicErr('read 412 rows, expected 413'), publicErr('notifications: timeout after 8000 ms')]
+  const want = ['PASS  content report → admins', 'FAIL  order → provider', 'order_status', 'none sent', 'read # rows, expected #', 'notifications: timeout']
+  for (const [i, l] of lines.entries()) {
+    const ok = !/\d/.test(plain(l)) && plain(l).includes(want[i])
+    if (!ok) bad++
+    console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  public line has no count: ${plain(l).trim()}`)
   }
   console.log(bad ? c.r(`\n${bad} self-test failure(s)\n`) : c.g('\nmatcher accepts and REJECTS correctly\n'))
   process.exit(bad ? 1 : 0)
@@ -183,7 +200,7 @@ async function fetchAll(label, query) {
   if (error) throw new Error(`${label}: ${error.message}`)
   const rows = data ?? []
   if (count != null && rows.length < count) {
-    console.error(c.r(`\n  ${label}: server returned ${rows.length} of ${count} rows — TRUNCATED.`))
+    console.error(c.r(`\n  ${label}: server returned fewer rows than it counted — TRUNCATED.`))
     console.error(c.d('  Any percentage from here would measure a slice while reporting as if it'))
     console.error(c.d('  measured everything. Narrow the window with --days.\n'))
     process.exit(2)
@@ -332,7 +349,7 @@ async function run() {
       // NOT a pass and NOT a failure. Zero events means the check had nothing to measure,
       // and reporting that as green is exactly how a broken thing looks healthy.
       const why = r.unverifiable
-        ? `all ${r.unverifiable} event(s) excluded — ownership at event time unprovable`
+        ? 'all events excluded — ownership at event time unprovable'
         : 'no events in window — nothing measured'
       console.log(`  ${c.y('n/a ')}  ${r.label.padEnd(30)} ${c.d(why)}`)
       continue
@@ -341,16 +358,16 @@ async function run() {
     const pct = Math.round((r.hit / r.total) * 100)
     const ok = pct >= PASS_PCT
     if (!ok) { failed++; failedRows.push(r) }
-    console.log(`  ${ok ? c.g('PASS') : c.r('FAIL')}  ${r.label.padEnd(30)} ${String(pct).padStart(3)}%  (${r.hit}/${r.total} notified)`)
+    console.log(flowLine(r, ok))
     if (r.titleHit !== null && r.hit > 0 && r.titleHit < r.hit) {
       // PRINTS, does not fail. A title we do not recognise still proves a notification
       // was sent; it means constants/i18n.js and notify_owner_text() (20260923) have
       // drifted apart — two copies of the same strings, one in each language, exactly
       // like NON_CLAIMABLE_CATEGORIES. Worth knowing, not worth blocking on.
-      console.log(`        ${c.y('drift:')} ${r.hit - r.titleHit} of ${r.hit} carried a title not in constants/i18n.js`)
+      console.log(`        ${c.y('drift:')} some carried a title not in constants/i18n.js`)
     }
-    if (r.skipped) console.log(`        ${c.d(`${r.skipped} at unclaimed facilities — no owner to notify, correctly skipped`)}`)
-    if (r.unverifiable) console.log(`        ${c.y(`${r.unverifiable} excluded:`)} ${c.d('facility has no claim_requests row, so ownership at event time is unprovable')}`)
+    if (r.skipped) console.log(`        ${c.d('some at unclaimed facilities — no owner to notify, correctly skipped')}`)
+    if (r.unverifiable) console.log(`        ${c.y('some excluded:')} ${c.d('facility has no claim_requests row, so ownership at event time is unprovable')}`)
   }
 
   // ── push_log, once 20260923 is live ──
@@ -362,7 +379,7 @@ async function run() {
   } else if (pushErr) {
     // A truncation (rows received !== exact count), a permission error or anything else is NOT "not applied":
     // exit 2 = could not measure, never a quiet note (see the truncation header above).
-    console.error(c.r(`  push_log read FAILED: ${pushErr.message}`))
+    console.error(c.r(`  push_log read FAILED: ${publicErr(pushErr.message)}`))
     process.exit(2)
   } else {
     const by = {}
@@ -375,7 +392,7 @@ async function run() {
       console.log(`  ${c.d('push_log is empty — no notifications sent since the migration')}`)
     } else {
       for (const [k, v] of Object.entries(by)) {
-        console.log(`  ${c.d('push')}  ${k.padEnd(28)} ${v.sent}/${v.total} had a token ${c.d('(request sent to Expo; not proof of delivery)')}`)
+        console.log(pushLine(k, v))
       }
     }
   }
@@ -392,4 +409,4 @@ async function run() {
   console.log(c.g(`\n  All ${measured} measured flow(s) at or above ${PASS_PCT}%.\n`))
 }
 
-run().catch(e => { console.error(c.r('\n  ' + e.message + '\n')); process.exit(2) })
+run().catch(e => { console.error(c.r('\n  ' + publicErr(e.message) + '\n')); process.exit(2) })

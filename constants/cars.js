@@ -14,6 +14,31 @@ export const VEHICLE_COLS = [
 
 export const DEALER_COLS = 'id, slug, name, logo_path, phone, whatsapp, region, area, website, is_rental_company'
 
+// ─── ARAÇ KİRALAMA (rental-only, Slice 1) ───────────────────────────────────
+// true = Araçlar is the rental section: no sale list, no İlan ver / İlanlarım. The sale screens and files stay in the
+// repo, unreachable; the database hides sale and private rows from everyone but admins and owners (20261254).
+export const RENTAL_ONLY = true
+
+// Rental firms read in the list and on the firm page. Named columns, as everywhere (consent_date / consent_note are not
+// client-readable). profile_i18n is the firm's free text per language (utils/rentalFirm.js firmText).
+export const RENTAL_DEALER_COLS = [
+  'id, slug, name, logo_path, phone, whatsapp, region, area, website, is_rental_company',
+  'profile_i18n, airport_delivery, airport_fee, desk_languages, min_days, min_age, min_licence_years',
+  'deposit_amount, excess_amount, currency, payment_methods, sort_rank, is_founding, is_demo',
+].join(', ')
+export const RENTAL_CAR_COLS = [
+  'id, intent, source, dealer_id, make, model, year, fuel, gearbox, seats, price_per_day, currency, season_rates',
+  'region, area, description, contact_phone, whatsapp, status, published_at',
+  'vehicle_images(id, storage_path, sort_order, is_primary)',
+].join(', ')
+
+export const PAYMENT_LABEL_KEY = {
+  cash: 'carsRentalPayCash', card: 'carsRentalPayCard', bank_transfer: 'carsRentalPayBank', online: 'carsRentalPayOnline',
+}
+// Max price per day filter, in GBP (converted at the KKTC rate like the sale bands were); seats = "at least".
+export const RENTAL_MAX_PRICES = [25, 40, 60, 80]
+export const RENTAL_SEAT_OPTIONS = [2, 4, 5, 7]
+
 export const VEHICLE_BUCKET = 'vehicle-images'
 export const CARS_PAGE = 20
 
@@ -116,7 +141,7 @@ export function carContact(car) {
 // Anything else goes as null, so an odd value can never get a tap row refused.
 const REGION_SLUGS = ['nicosia', 'kyrenia', 'famagusta', 'morphou', 'iskele', 'lefke', 'karpaz']
 export const contactRegion = r => (REGION_SLUGS.includes(r) ? r : null)
-export const telUrl = phone => `tel:${phone}`
+export const telUrl = phone => `tel:${String(phone).replace(/[^+0-9]/g, '')}`
 export const waUrl = num => `https://wa.me/${String(num).replace(/\D/g, '')}`
 
 // ─── THE CARS STACK (App.js) ────────────────────────────────────────────────
@@ -290,3 +315,13 @@ export const REJECT_REASON_KEY = {
   duplicate: 'carsRejectDuplicate', contact: 'carsRejectContact', rules: 'carsRejectRules',
 }
 export const rejectionText = (reason, tr) => (REJECT_REASON_KEY[reason] ? tr(REJECT_REASON_KEY[reason]) : reason)
+
+// ─── SMALL PHOTO COPY (Araç Kiralama, no Storage image transformations) ─────
+// One 720 px JPEG per partner photo, stored next to the original (scripts/lib/rental-small-photo.mjs makes it, in CI).
+// Same name with .sm.jpg in place of the extension; hashed names stay hashed, so a new original gets a new small path.
+// No vehicle_images row ever points at it. null = no such path (nothing falsy, no image extension, already a small copy).
+export function smallPhotoPath(path) {
+  if (typeof path !== 'string' || !path || /\.sm\.jpg$/i.test(path)) return null
+  const m = path.match(/^(.+)\.(jpe?g|png|webp)$/i)
+  return m ? `${m[1]}.sm.jpg` : null
+}

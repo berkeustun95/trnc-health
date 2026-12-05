@@ -10,8 +10,16 @@
 #                              The report sections are also sent to Berke on Telegram directly with
 #                              `hermes send` (no LLM in between: the 2026-10-13 test showed the gateway's
 #                              model rewrites the report it relays, 1.4k chars in, 798 out).
+#   ada-team repair "<request>" automatic repair job for the Hermes watcher (ops/hermes/auto-repair): same reset as run,
+#                              claude -p with --output-format json (raw JSON kept in ~/ada-jobs/<id>.json for the usage
+#                              log) and a budget cap, 90 min. Callable ONLY when entered directly as adateam by root
+#                              (runuser from the watcher's systemd unit); refused through sudo (SUDO_USER), so the gateway
+#                              user cannot reach it: the gateway's output sanitising and Telegram branch cover `run` only.
 set -euo pipefail
 TEAM=adateam
+# USD cap for ONE repair job (claude --max-budget-usd). The watcher allows at most 3 repairs per rolling 24 h, so the
+# worst case is 3 x this per day.
+REPAIR_BUDGET_USD=3
 if [[ "$(id -un)" != "$TEAM" && "${1:-}" == run ]]; then
   # Gateway side (user hermes): the job runs as adateam; its full-report sections go out verbatim.
   # The recipient is the gateway's single allowed Telegram user, never a value from the job.
@@ -37,10 +45,31 @@ if [[ "$(id -un)" != "$TEAM" && "${1:-}" == run ]]; then
   fi
   exit "$rc"
 fi
+if [[ "${1:-}" == repair ]]; then
+  # Never via the gateway's sudo path: root enters directly as adateam; sudo (any user) always sets SUDO_USER.
+  [[ "$(id -un)" == "$TEAM" && -z "${SUDO_USER:-}${SUDO_UID:-}${SUDO_COMMAND:-}" ]] || { echo "REFUSED: ada-team repair runs only when root enters directly as $TEAM"; exit 1; }
+fi
 [[ "$(id -un)" == "$TEAM" ]] || exec sudo -n -u "$TEAM" /usr/local/bin/ada-team "$@"
 export HOME=/home/$TEAM PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
 cd "$HOME"
 REPO=$HOME/ada; JOBS=$HOME/ada-jobs
+# Reset to what Berke merged (shared by run and repair); sets the global `drift`.
+prep_team() {
+  git -C "$REPO" fetch -q origin
+  # The team runs on the agents AND skills Berke merged: edits to either happen in a worktree on agent/*.
+  # Both are forced to origin/main, because an agent's `skills:` preload names skill folders: a stale
+  # .claude/skills (the ff-only below is skipped on a dirty tree) would run a new agent without its skills.
+  TEAM_DIRS=(.claude/agents .claude/skills)
+  drift=$( { git -C "$REPO" diff --name-only HEAD -- "${TEAM_DIRS[@]}"
+             git -C "$REPO" ls-files --others -- "${TEAM_DIRS[@]}"; } | sort -u | tr '\n' ' ')
+  git -C "$REPO" restore --source=HEAD --staged --worktree -- "${TEAM_DIRS[@]}"
+  git -C "$REPO" clean -fdxq -- "${TEAM_DIRS[@]}"
+  [[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]] && git -C "$REPO" checkout -q main && git -C "$REPO" merge -q --ff-only origin/main || true
+  git -C "$REPO" restore --source=origin/main --staged --worktree -- "${TEAM_DIRS[@]}"
+  if [[ -n "$(git -C "$REPO" diff --name-only origin/main -- "${TEAM_DIRS[@]}")$(git -C "$REPO" diff --cached --name-only origin/main -- "${TEAM_DIRS[@]}")$(git -C "$REPO" ls-files --others -- "${TEAM_DIRS[@]}")" ]]; then
+    echo "REFUSED: ${TEAM_DIRS[*]} in $REPO still differ from origin/main after the reset"; exit 1
+  fi
+}
 case "${1:-}" in
   status)
     git -C "$REPO" fetch -q origin
@@ -53,20 +82,7 @@ case "${1:-}" in
     shift; req="$*"
     [[ ${#req} -ge 3 ]] || { echo "usage: ada-team run \"<request>\""; exit 2; }
     id=$(date +%Y%m%d-%H%M%S); out=$JOBS/$id.md; report=$REPO/reports/job-$id.md
-    git -C "$REPO" fetch -q origin
-    # The team runs on the agents AND skills Berke merged: edits to either happen in a worktree on agent/*.
-    # Both are forced to origin/main, because an agent's `skills:` preload names skill folders: a stale
-    # .claude/skills (the ff-only below is skipped on a dirty tree) would run a new agent without its skills.
-    TEAM_DIRS=(.claude/agents .claude/skills)
-    drift=$( { git -C "$REPO" diff --name-only HEAD -- "${TEAM_DIRS[@]}"
-               git -C "$REPO" ls-files --others -- "${TEAM_DIRS[@]}"; } | sort -u | tr '\n' ' ')
-    git -C "$REPO" restore --source=HEAD --staged --worktree -- "${TEAM_DIRS[@]}"
-    git -C "$REPO" clean -fdxq -- "${TEAM_DIRS[@]}"
-    [[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]] && git -C "$REPO" checkout -q main && git -C "$REPO" merge -q --ff-only origin/main || true
-    git -C "$REPO" restore --source=origin/main --staged --worktree -- "${TEAM_DIRS[@]}"
-    if [[ -n "$(git -C "$REPO" diff --name-only origin/main -- "${TEAM_DIRS[@]}")$(git -C "$REPO" diff --cached --name-only origin/main -- "${TEAM_DIRS[@]}")$(git -C "$REPO" ls-files --others -- "${TEAM_DIRS[@]}")" ]]; then
-      echo "REFUSED: ${TEAM_DIRS[*]} in $REPO still differ from origin/main after the reset"; exit 1
-    fi
+    prep_team
     echo "$req" > "$JOBS/$id.request"
     : > "$out"
     [[ -z "$drift" ]] || echo "(reset .claude/agents + .claude/skills to origin/main before this run; discarded: $drift)" >> "$out"
@@ -83,5 +99,28 @@ $req" >> "$out" 2> "$JOBS/$id.err" || echo "(team run exited with code $? — se
     done < <(find "$REPO/reports" -maxdepth 1 -type f -name '*.md' -newer "$JOBS/$id.request" -print0 2>/dev/null | sort -z)
     [[ $found == 1 ]] || printf '\n(no report file written to %s/reports during job %s)\n' "$REPO" "$id"
     ;;
-  *) echo "usage: ada-team status | ada-team run \"<request>\""; exit 2 ;;
+  repair)
+    shift; req="$*"
+    [[ ${#req} -ge 3 ]] || { echo "usage: ada-team repair \"<request>\""; exit 2; }
+    id=$(date +%Y%m%d-%H%M%S); out=$JOBS/$id.md; report=$REPO/reports/job-$id.md
+    prep_team
+    echo "$req" > "$JOBS/$id.request"
+    : > "$out"
+    [[ -z "$drift" ]] || echo "(reset .claude/agents + .claude/skills to origin/main before this run; discarded: $drift)" >> "$out"
+    cd "$REPO"
+    rc=0
+    timeout 90m /usr/local/bin/claude -p --agent principal-engineer --permission-mode dontAsk --output-format json --max-budget-usd "$REPAIR_BUDGET_USD" \
+"Automatic repair job from the Hermes watcher (job $id), not from Berke: nobody is reading this live. You are on the Hermes server: follow the 'Hermes server' section of CLAUDE.md and release-engineer's 'On the Hermes server' flow (agent/* branches, wrappers, no production). If you need a decision from Berke, do not wait: say so in the NEEDED line. Write your full report to $report.
+
+$req" > "$JOBS/$id.json" 2> "$JOBS/$id.err" || rc=$?
+    jq -r '.result // empty' "$JOBS/$id.json" >> "$out" 2>/dev/null || true
+    [[ $rc == 0 ]] || echo "(repair run exited with code $rc — see $JOBS/$id.err)" >> "$out"
+    echo "job $id"; cat "$out"
+    found=0
+    while IFS= read -r -d '' f; do
+      found=1; printf '\n===== full report: reports/%s =====\n' "${f##*/}"; cat "$f"
+    done < <(find "$REPO/reports" -maxdepth 1 -type f -name '*.md' -newer "$JOBS/$id.request" -print0 2>/dev/null | sort -z)
+    [[ $found == 1 ]] || printf '\n(no report file written to %s/reports during job %s)\n' "$REPO" "$id"
+    ;;
+  *) echo "usage: ada-team status | ada-team run \"<request>\" | ada-team repair \"<request>\" (watcher only)"; exit 2 ;;
 esac

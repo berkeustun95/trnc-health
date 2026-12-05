@@ -411,8 +411,56 @@
       "clear": "Only after Berke has seen the share recording (each app, WhatsApp preview card, web page without ADA, Open in ADA) on Preview and says go in chat. Then set cleared to true in a PR. Anchor = cc21c658, the first app commit of this PR. Merge with a merge commit, never squash."
     },
     {
+      "pr": 682,
+      "commit": "a3e9f23f8a9c5846026ed1acb855cb31ad56e286",
+      "what": "Araç Kiralama Slice 1 app: rental list, firm page, request sheet, counting, admin Rental tab (branch feat/arac-kiralama-s1-app, PR #682). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-03",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 685,
+      "commit": "5e9158805d47012e57010bfd8c6dd83026dd52f1",
+      "what": "Araç Kiralama request sheet fix: dates in the reader's language, sheet scrolls to its last button (branch fix/rental-request-dates-sheet, PR #685). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-03",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 686,
+      "commit": "ebe9598e2db2273fa4d01ef727fdc5d5b6942dc3",
+      "what": "Araç Kiralama Showroom look (branch feat/rental-showroom, PR #686). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 687,
+      "commit": "2caea7f4c4f9825421ea52205852a804626cf2dd",
+      "what": "Araç Kiralama Slice 2 admin: monthly numbers, billing, launch stamp, QR code (branch feat/rental-s2, PR #687). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261256 + 20261257 + 20261258 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 688,
+      "commit": "e668a03cbb0a3b1680022754114e8ab5f77255d4",
+      "what": "Araç Kiralama admin: QR link + Download QR (PNG) + Share link (branch feat/rental-qr-link, PR #688). Tile stays dark: MODULE_FLAGS.cars is false.",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (the Worker /r/ route deployed via web:deploy and 20261256-58 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 691,
+      "commit": "fc707a9808a32b0c9dac9953630e70830e6b8b09",
+      "what": "Araç Kiralama: small photo copies instead of Storage image transforms (list/cards/request sheet), PR #691",
+      "since": "2026-12-04",
+      "cleared": false,
+      "clear": "Only after Berke has seen the rental list, request sheet and firm page on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 689,
-      "commit": "85509894d985062c1cd6a2460a1a84435bcf2cee",
+      "commit": "69aca0e76756b0f37856c73e91be008c01c6228d",
       "what": "Christmas 2026 splash + icon, store build 1.4.4 (branch feat/christmas-1.4.4, PR #689). Runtime 1.4.4 only; a temporary season, the 1.4.5 return build is stacked on it.",
       "since": "2026-12-04",
       "cleared": true,

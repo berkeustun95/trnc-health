@@ -44,6 +44,7 @@
 # sweep's cap, still fail the job, which opens the "sync is red" issue.
 
 name: gisekibris-feed
+run-name: ${{ inputs.timer_slot && 'gisekibris-feed (timer slot)' || 'gisekibris-feed' }}
 
 on:
   schedule:
@@ -60,6 +61,10 @@ on:
         description: 'Also hide Buy Ticket (ticket_url = null, max 5) on rows outside the feed whose page is dead. With dry: show what it would null.'
         type: boolean
         default: false
+      timer_slot:
+        description: 'Hermes timer only. Never set by hand: it makes this run count as the 04:15 UTC slot (see ops/hermes/slot-timer/README.md)'
+        type: boolean
+        default: false
 
 concurrency:
   # Two overlapping runs would both upsert and both mirror images. Harmless but
@@ -68,6 +73,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ─── Has this slot already been served? (Hermes timer backstop) ─────────────
+  # The Hermes timer starts this workflow on time (timer_slot=true); GitHub's cron can arrive hours late. Whichever
+  # comes second finds the slot served and skips the whole run: no gate call, no write, no heartbeat row.
+  # Read-only token, no secrets, no environment. FAIL-OPEN: any error lets the run go ahead. A hand dispatch is never
+  # checked. See scripts/slot-skip.mjs and ops/hermes/slot-timer/README.md.
+  slot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.slot.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+        continue-on-error: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+        continue-on-error: true
+      - name: Slot already served?
+        id: slot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLOT_WORKFLOW: gisekibris-feed
+          TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
+        run: node scripts/slot-skip.mjs
+        continue-on-error: true
+
   # ─── The pause switch (data jobs, slice 3) ─────────────────────────────────
   # Asks public.data_job_gate whether gisekibris-feed is paused (admin screen "Data jobs"). A paused answer skips
   # the working job below: nothing writes, no heartbeat row (the gate records one skipped_paused row), no alert step runs.
@@ -75,7 +111,8 @@ jobs:
   # continue-on-error: true and the job has none (a job-level one is forbidden by scripts/check-dispatcher-actor.mjs);
   # only the exact output `false` stops it. See scripts/data-job-gate.mjs.
   gate:
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false)) }}
+    needs: slot
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 5
@@ -95,8 +132,9 @@ jobs:
       - name: Pause switch (data_job_gate)
         id: gate
         env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ github.event_name == 'schedule' && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ (github.event_name == 'schedule' || inputs.timer_slot == true) && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          GATE_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
         run: node scripts/data-job-gate.mjs
         continue-on-error: true
 
@@ -106,8 +144,8 @@ jobs:
     # workflow_dispatch on a branch first: what can break is `npm ci` rebuilding
     # sharp's native binary, and Node 24 from setup-node on the new image.
     runs-on: ubuntu-24.04
-    needs: gate
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false)) && (!cancelled() && needs.gate.outputs.run != 'false') }}
+    needs: [slot, gate]
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false') }}
     environment: production
     # Setting this block zeroes every scope it does not list, so contents: read is
     # what keeps checkout working. issues: write is for the three issue steps
@@ -126,6 +164,13 @@ jobs:
       # A schedule has no inputs, so it always resolves to a real sync.
       DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry == true && 'true' || 'false' }}
     steps:
+      # A timer-slot run is the scheduled sync and nothing else: dry / null_dead_links are for hand runs.
+      - name: Timer slot runs take the defaults only
+        if: ${{ inputs.timer_slot == true && (inputs.dry == true || inputs.null_dead_links == true) }}
+        run: |
+          echo "::error::a timer-slot run takes no dry / null_dead_links; dispatch by hand without timer_slot"
+          exit 1
+
       # ─── Actions are pinned to COMMIT SHAs, not to a moving tag ─────────
       # A major tag is MUTABLE: whoever controls it can change what runs here
       # without a commit in this repo. That matters more than usual because this
@@ -248,9 +293,11 @@ jobs:
         run: node scripts/check-gisekibris-urls.mjs --apply
 
       - name: Import
+        env:
+          TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
         run: |
           echo "event=$GITHUB_EVENT_NAME dry=$DRY"
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$DRY" != "false" ]; then
+          if { [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$TIMER_SLOT" = "true" ]; } && [ "$DRY" != "false" ]; then
             echo "::error::a scheduled run resolved to a dry run; the DRY input is broken"; exit 1
           fi
           if [ "$DRY" = "true" ]; then node scripts/import-gisekibris-events.mjs --dry
@@ -391,7 +438,7 @@ jobs:
   #   `npm run gisekibris:health` no longer runs locally: it needs the service key,
   #   and no Mac holds one since 2026-10-01.
   weekly-heartbeat:
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false)) && (github.event_name == 'schedule') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04   # pinned with sync — see the note there
     environment: production
     timeout-minutes: 10

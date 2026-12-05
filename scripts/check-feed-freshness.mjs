@@ -11,27 +11,48 @@
 // SUCCESSFUL run, never from row timestamps: an unchanged feed writes nothing, so updated_at
 // would read stale on a healthy day. daily-health itself is on the list by its last COMPLETED
 // run (red or green): it carries the Novest sync and duty-push checks, so if it stops running,
-// this is what notices (from the Mac job; daily-health cannot report its own absence).
+// this is what notices (from the Hermes watcher; daily-health cannot report its own absence).
 //
-// Runs in daily-health (GITHUB_TOKEN, actions: read) and in the Mac launchd job (`gh api`, the
-// ada-claude-code App token). Read-only. Prints workflow names and ages only (public log).
+// Runs in daily-health (GITHUB_TOKEN, actions: read) and in the Hermes watcher (ops/hermes/auto-repair, its
+// root-held GitHub token). Read-only. Prints workflow names and ages only (public log).
 
 import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { writeVerdict, validateItem, isOutsideError, today } from './lib/health-verdict.mjs'
+import { isTimerSlotRun, runsPath } from './lib/slot-timer.mjs'
 
 export const MAX_AGE_H = 48
-// `filter` narrows which runs count, so a run that did not sync cannot pass for one:
-//   gisekibris-feed: a manual dispatch may be DRY (input `dry`), so only scheduled runs count.
-//   duyurular-fetch: the chain re-dispatches itself (workflow_dispatch), so no event filter; main
-//     only. duyurular:health question 1 (a successful fetch < 2 h, from the DB) is the real guard.
-//   novest-images: a manual dispatch is DRY by default, so only scheduled runs count.
+// Which runs count, decided HERE from the unfiltered runs list (pickLast). Never by GitHub's own
+// `status=` / `event=` / `branch=` query filters: on 2026-12-02 `status=completed` left out a finished
+// manual daily-health run (46863371016) hours after it ended, and with the 12 Nov-1 Dec runs deleted the
+// check read "504 h ago" and sent a false Telegram alert.
+//   gisekibris-feed: a manual dispatch may be DRY (input `dry`), so only scheduled runs count, and only green ones
+//     (plus the Hermes timer's own run of the slot, title "<workflow> (timer slot)": it syncs for real).
+//   duyurular-fetch: the chain re-dispatches itself (workflow_dispatch), so any event; green only.
+//     duyurular:health question 1 (a successful fetch < 2 h, from the DB) is the real guard.
+//   novest-images: a manual dispatch is DRY by default, so only scheduled green runs count.
+//   daily-health: "stale" = it has not RUN. Any finished run counts, red or green (a red run is already
+//     reported by daily-health itself); a cancelled or skipped run did not run its checks.
 export const FEEDS = [
-  { name: 'Gişe Kıbrıs events', workflow: 'gisekibris-feed.yml', status: 'success',   filter: '&branch=main&event=schedule' },
-  { name: 'Duyurular',          workflow: 'duyurular-fetch.yml', status: 'success',   filter: '&branch=main' },
-  { name: 'Novest photos',      workflow: 'novest-images.yml',   status: 'success',   filter: '&branch=main&event=schedule' },
-  { name: 'daily-health ran',   workflow: 'daily-health.yml',    status: 'completed', filter: '&branch=main' },
+  { name: 'Gişe Kıbrıs events', workflow: 'gisekibris-feed.yml', status: 'success',   events: ['schedule'] },
+  { name: 'Duyurular',          workflow: 'duyurular-fetch.yml', status: 'success',   events: null },
+  { name: 'Novest photos',      workflow: 'novest-images.yml',   status: 'success',   events: ['schedule'] },
+  { name: 'daily-health ran',   workflow: 'daily-health.yml',    status: 'completed', events: null },
 ]
+const NOT_RUN = ['cancelled', 'skipped']
+// A feed that counts `schedule` runs also counts the Hermes timer's run of the same slot (event workflow_dispatch,
+// title exactly "<workflow> (timer slot)", main): see scripts/lib/slot-timer.mjs.
+export function qualifies(run, { workflow, status, events }) {
+  if (run?.head_branch !== 'main' || run.status !== 'completed') return false
+  if (events && !events.includes(run.event) && !(events.includes('schedule') && isTimerSlotRun(run, workflow.replace(/\.yml$/, '')))) return false
+  return status === 'success' ? run.conclusion === 'success' : !NOT_RUN.includes(run.conclusion)
+}
+// Newest qualifying run by created_at (the list is newest-first, but never trust order).
+export function pickLast(runs, feed) {
+  return (runs ?? []).filter(r => qualifies(r, feed)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null
+}
+export { runsPath }
+export const MAX_PAGES = 5
 const H = 36e5
 
 // One readable line from a failure. A crashing child (the gh wrapper's token mint) prints Node's banner
@@ -48,7 +69,7 @@ export function describeError(e) {
 export const transient = msg => !/HTTP 4\d\d/.test(msg)
 
 // lastAt: ISO time of the last qualifying run, null = none on record, undefined = unreadable.
-// Unreadable is neither fresh nor stale: the check itself failed, and the Mac job alerts on it once, not per feed.
+// Unreadable is neither fresh nor stale: the check itself failed, and the Hermes watcher alerts on it once, not per feed.
 export function assess(results, now = Date.now()) {
   return results.map(r => {
     if (r.error) return { ...r, stale: false, unreadable: true, why: `unreadable: ${r.error}` }
@@ -58,7 +79,7 @@ export function assess(results, now = Date.now()) {
   })
 }
 
-// The same red states as assess(), as named items for the daily-health issue (additive; the Mac job
+// The same red states as assess(), as named items for the daily-health issue (additive; the Hermes watcher
 // never sets HEALTH_VERDICT_DIR, so it writes none). One feed_unreadable item for all unreadable feeds:
 // outside only when EVERY unreadable feed failed the world's way (HTTP 5xx / network), else ours.
 export const STALE_CODE = {
@@ -93,10 +114,31 @@ if (process.argv.includes('--self')) {
   t('fetch error → message + cause code', describeError(Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND' } })), 'fetch failed: ENOTFOUND')
   t('HTTP 403 is not retried', transient('HTTP 403'), false)
   t('network error is retried', transient('fetch failed: ENOTFOUND'), true)
-  t('daily-health counts any completion', FEEDS.find(f => f.workflow === 'daily-health.yml').status, 'completed')
-  t('Gişe Kıbrıs: a dry manual dispatch does not count', FEEDS.find(f => f.workflow === 'gisekibris-feed.yml').filter.includes('event=schedule'), true)
-  t('Novest: a dry manual dispatch does not count', FEEDS.find(f => f.workflow === 'novest-images.yml').filter.includes('event=schedule'), true)
-  t('every feed is read from main only', FEEDS.every(f => f.filter.includes('branch=main')), true)
+  const feed = w => FEEDS.find(f => f.workflow === w)
+  const run = (id, extra) => ({ id, head_branch: 'main', status: 'completed', conclusion: 'success', event: 'schedule', created_at: '2026-11-14T05:00:00Z', ...extra })
+  // The 2026-12-02 shape: newest is a finished manual red run, the next one is weeks old.
+  const dec2 = [run(46863371016, { event: 'workflow_dispatch', conclusion: 'failure', created_at: '2026-11-14T10:39:26Z' }), run(43019268965, { conclusion: 'failure', created_at: '2026-10-24T12:18:59Z' })]
+  t('daily-health: a finished manual red run counts', pickLast(dec2, feed('daily-health.yml'))?.id, 46863371016)
+  t('daily-health: a cancelled run does not count', pickLast([run(1, { conclusion: 'cancelled', created_at: '2026-11-14T11:00:00Z' }), run(2)], feed('daily-health.yml'))?.id, 2)
+  t('daily-health: a run still going does not count', pickLast([run(1, { status: 'in_progress', conclusion: null, created_at: '2026-11-14T11:00:00Z' }), run(2)], feed('daily-health.yml'))?.id, 2)
+  t('Gişe Kıbrıs: a dry manual dispatch does not count', pickLast([run(1, { event: 'workflow_dispatch', created_at: '2026-11-14T11:00:00Z' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Gişe Kıbrıs: a red scheduled run does not count', pickLast([run(1, { conclusion: 'failure', created_at: '2026-11-14T11:00:00Z' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Novest: a dry manual dispatch does not count', pickLast([run(1, { event: 'workflow_dispatch', created_at: '2026-11-14T11:00:00Z' })], feed('novest-images.yml')), null)
+  t('Duyurular: the chain\'s own dispatches count', pickLast([run(1, { event: 'workflow_dispatch' })], feed('duyurular-fetch.yml'))?.id, 1)
+  // Hermes timer backstop: a timer-slot run (workflow_dispatch titled "<workflow> (timer slot)") stands for the cron run.
+  const timer = (wfName, extra) => run(1, { event: 'workflow_dispatch', display_title: `${wfName} (timer slot)`, created_at: '2026-11-14T11:00:00Z', ...extra })
+  t('Gişe: a green timer-slot run counts', pickLast([timer('gisekibris-feed'), run(2)], feed('gisekibris-feed.yml'))?.id, 1)
+  t('Novest: a green timer-slot run counts', pickLast([timer('novest-images')], feed('novest-images.yml'))?.id, 1)
+  t('Gişe: a red timer-slot run does not count', pickLast([timer('gisekibris-feed', { conclusion: 'failure' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Gişe: a hand dispatch with another title does not count', pickLast([timer('gisekibris-feed', { display_title: 'gisekibris-feed' }), run(2)], feed('gisekibris-feed.yml'))?.id, 2)
+  t('Gişe: a timer-titled run on a feature branch does not count', pickLast([timer('gisekibris-feed', { head_branch: 'feat/x' })], feed('gisekibris-feed.yml')), null)
+  t('Gişe: the title only containing the words mid-string does not count', pickLast([timer('gisekibris-feed', { display_title: 'x gisekibris-feed (timer slot) y' })], feed('gisekibris-feed.yml')), null)
+  t('Gişe: another workflow\'s timer title does not count', pickLast([timer('novest-images')], feed('gisekibris-feed.yml')), null)
+  t('Gişe: a timer-titled SCHEDULE-less push event does not count', pickLast([timer('gisekibris-feed', { event: 'push' })], feed('gisekibris-feed.yml')), null)
+  t('Duyurular: unchanged (any event already counts)', pickLast([timer('duyurular-fetch')], feed('duyurular-fetch.yml'))?.id, 1)
+  t('every feed is read from main only', FEEDS.every(f => pickLast([run(1, { head_branch: 'feat/x' })], f) === null), true)
+  t('newest by created_at, not list order', pickLast([run(1), run(2, { created_at: '2026-11-14T06:00:00Z' })], feed('duyurular-fetch.yml'))?.id, 2)
+  t('the runs URL carries no GitHub-side filter', /[?&](status|event|branch)=/.test(runsPath('o/r', 'x.yml', 1)), false)
   const wf = (workflow, extra) => ({ name: workflow, workflow, status: 'success', ...extra })
   const feedCase = (label, rows, want) => { const items = feedItems(assess(rows, now), now); t(`items: ${label} → ${items.map(i => `${i.code}/${i.kind}`).join(',') || 'none'}`, `${items.map(i => i.code + '/' + i.kind).join(',')}|${items.flatMap(validateItem).length}`, `${want}|0`) }
   feedCase('all fresh', FEEDS.map(f => wf(f.workflow, { lastAt: '2026-11-14T10:00:00Z' })), '')
@@ -115,7 +157,7 @@ if (process.argv.includes('--self')) {
 }
 
 const repo = process.env.GITHUB_REPOSITORY || 'berkeustun95/trnc-health'
-const RETRY_WAIT_S = [5, 10, 20]   // ~35 s in all, inside the Mac job's 120 s limit
+const RETRY_WAIT_S = [5, 10, 20]   // ~35 s in all, well inside the watcher's check time limit
 async function lastRun(feed) {
   let r
   for (let i = 0; ; i++) {
@@ -124,20 +166,27 @@ async function lastRun(feed) {
     await new Promise(ok => setTimeout(ok, RETRY_WAIT_S[i] * 1000))
   }
 }
-async function lastRunOnce({ workflow, status, filter = '' }) {
-  const path = `repos/${repo}/actions/workflows/${workflow}/runs?status=${status}${filter}&per_page=1`
+async function getJson(path) {
+  if (process.env.GITHUB_TOKEN) {
+    const res = await fetch(`https://api.github.com/${path}`, { headers: {
+      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      signal: AbortSignal.timeout(20000) })   // one hung feed becomes "unreadable", not a frozen run
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  }
+  return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, maxBuffer: 64 * 2 ** 20 }))
+}
+// Pages newest-first until a qualifying run turns up or the list ends; past MAX_PAGES (500 runs, ~10 days of
+// the Duyurular chain) the newest qualifying run is older than anything that could be fresh, so "none" is stale.
+async function lastRunOnce(feed) {
   try {
-    let body
-    if (process.env.GITHUB_TOKEN) {
-      const res = await fetch(`https://api.github.com/${path}`, { headers: {
-        Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } })
-      if (!res.ok) return { error: `HTTP ${res.status}` }
-      body = await res.json()
-    } else {
-      body = JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }))
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const runs = (await getJson(runsPath(repo, feed.workflow, page))).workflow_runs ?? []
+      const run = pickLast(runs, feed)
+      if (run) return { lastAt: run.updated_at, runId: run.id }
+      if (runs.length < 100) break
     }
-    const run = body.workflow_runs?.[0]
-    return { lastAt: run ? run.updated_at : null, runId: run?.id ?? null }
+    return { lastAt: null, runId: null }
   } catch (e) {
     return { error: describeError(e) }
   }

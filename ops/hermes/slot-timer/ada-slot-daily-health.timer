@@ -1,0 +1,11 @@
+[Unit]
+Description=ADA timer slot ada-slot-daily-health (05:07 UTC)
+
+[Timer]
+OnCalendar=*-*-* 05:07:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=ada-slot@daily-health.service
+
+[Install]
+WantedBy=timers.target

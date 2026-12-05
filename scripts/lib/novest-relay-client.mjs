@@ -31,7 +31,8 @@ export function resolveNovestRoute(env = process.env) {
   if (missing.length) throw new Error(`NOVEST_ROUTE=${raw} needs ${missing.join(', ')} (missing)`)
   parseRelayUrl(env.NOVEST_RELAY_URL)
   if (raw === 'relay') return 'relay'
-  return env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? 'relay' : 'direct'
+  // A Hermes timer-slot run is a workflow_dispatch that stands in for the schedule, so it takes the scheduled route.
+  return env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.TIMER_SLOT !== 'true' ? 'relay' : 'direct'
 }
 
 // Feed data that decides deletions must come from Novest directly, never through the relay.

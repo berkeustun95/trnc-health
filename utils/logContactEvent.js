@@ -97,6 +97,14 @@ async function send(row) {
     const res = await q
     if (!res?.error) return 'delivered'
     if (res.error.code === '23505' || res.status === 409) return 'duplicate'
+    // A 'cars' tap the database refuses (a firm that is not live, a demo firm, a Preview request, 20261255) comes back
+    // as 401 for a request without a session, which is otherwise retried: flush() stops at the first retry, so one such
+    // row would pin every tap behind it for 7 days. Cars taps are dropped on 401 instead; the cost is a cars tap lost
+    // when a session expires mid-send.
+    if (res.status === 401 && row?.module === 'cars') {
+      warn(new Error(`cars insert refused (401 ${res.error.code}): ${res.error.message}`))
+      return 'drop'
+    }
     // Refused for good (a CHECK, a permission): retrying cannot help and would pin the queue.
     if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429 && res.status !== 401) {
       warn(new Error(`insert refused (${res.status} ${res.error.code}): ${res.error.message}`))
@@ -120,11 +128,12 @@ try {
 
 // lang: the app language (full English name, LANGUAGES key). Only connectivity passes it (20261112).
 // itemId: the eatery dish (eatery_menu_items.id) of an order-on-site tap (20261157). A dish, never a person: RULE TWO stands.
-export function logContactEvent(module, entityId, action, region = null, lang = null, itemId = null) {
+// vehicleId: the rental car (vehicles.id, a uuid) of a cars tap (20261255). A car, never a person: RULE TWO stands.
+export function logContactEvent(module, entityId, action, region = null, lang = null, itemId = null, vehicleId = null) {
   try {
     // entityId is NOT NULL in the table; a null here would be a rejected round-trip.
     if (!module || !entityId || !action) return
-    outbox.record(module, entityId, action, region, lang, itemId)
+    outbox.record(module, entityId, action, region, lang, itemId, vehicleId)
   } catch (e) {
     warn(e)
   }

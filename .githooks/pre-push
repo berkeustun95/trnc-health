@@ -81,12 +81,33 @@ rc_out=$(node scripts/test-record-checks.mjs 2>&1) || {
   exit 1
 }
 
+# notify:health prints into the PUBLIC daily-health log: a verdict per flow / push kind, never a count (Berke, 2026-12-02).
+nh_out=$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-notify-health.mjs --self 2>&1) || {
+  printf '%s\n' "$nh_out" >&2
+  echo "✗ push blocked: the notify:health self-test failed (node scripts/check-notify-health.mjs --self)." >&2
+  exit 1
+}
+
 # Dispatcher actor rule (data jobs, slice 6): every guarded GitHub Actions job (environment, secrets, write permission)
 # carries the canonical actor rule in its own if, so the future ada-dispatcher App can only run three workflows with
 # default inputs (scripts/check-dispatcher-actor.mjs). Offline; its 30-day clock line is informational.
 da_out=$(node scripts/check-dispatcher-actor.mjs 2>&1) || {
   printf '%s\n' "$da_out" >&2
   echo "✗ push blocked: a guarded workflow job lacks (or has a wrong) dispatcher actor rule; see scripts/check-dispatcher-actor.mjs." >&2
+  exit 1
+}
+
+# Hermes slot timers: slots.json = workflow crons = timer files = wrapper allowlist = timer_slot inputs (scripts/check-slot-timers.mjs). Offline, light.
+st_out=$(node scripts/check-slot-timers.mjs 2>&1 && node scripts/slot-missed.mjs --self 2>&1 && node scripts/watcher-silent.mjs --self 2>&1) || {
+  printf '%s\n' "$st_out" >&2
+  echo "✗ push blocked: the Hermes slot timers disagree with slots.json or the workflows (node scripts/check-slot-timers.mjs)." >&2
+  exit 1
+}
+
+# Hermes auto-repair watcher (ops/hermes/auto-repair): offline logic test + the shell files parse. Light, no network.
+hw_out=$(node scripts/test-hermes-watch.mjs 2>&1 && for f in ops/hermes/auto-repair/*.sh ops/hermes/ada-team; do bash -n "$f" || exit 1; done) || {
+  printf '%s\n' "$hw_out" >&2
+  echo "✗ push blocked: the Hermes auto-repair watcher test failed or a shell file does not parse (npm run hermes-watch:test)." >&2
   exit 1
 }
 
@@ -179,14 +200,21 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-native-import-
   exit 1
 }
 
+# Free plan, spend cap ON: no Supabase Storage image transform URL in app code (small copies are made in CI instead).
+# See the header of scripts/check-no-storage-transforms.mjs.
+node scripts/check-no-storage-transforms.mjs || {
+  echo "  push blocked: app code builds a Storage image transform URL (free-plan quota); serve a plain file, e.g. smallPhotoPath()."
+  exit 1
+}
+
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-terms-commitment.mjs || {
   echo "  push blocked: the Terms promise 24h removal that the database cannot deliver."
   exit 1
 }
 
-# The SQL copy of the daily-health vocabulary (20261250) must equal scripts/lib/health-verdict.mjs.
+# The SQL copy of the daily-health vocabulary (20261250 + 20261253) must equal scripts/lib/health-verdict.mjs.
 node scripts/check-health-codes-sql.mjs || {
-  echo "  push blocked: supabase/migrations/20261250_daily_health_checks.sql differs from scripts/lib/health-verdict.mjs (npm run health-codes:check)."
+  echo "  push blocked: supabase/migrations/20261250 + 20261253 (daily-health vocabulary) differ from scripts/lib/health-verdict.mjs (npm run health-codes:check)."
   exit 1
 }
 

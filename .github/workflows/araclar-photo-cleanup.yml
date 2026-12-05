@@ -12,6 +12,7 @@
 #   gh workflow run araclar-photo-cleanup -f apply=true   # delete now
 
 name: araclar-photo-cleanup
+run-name: ${{ inputs.timer_slot && 'araclar-photo-cleanup (timer slot)' || 'araclar-photo-cleanup' }}
 
 on:
   schedule:
@@ -22,12 +23,48 @@ on:
         description: 'Delete (otherwise --dry)'
         type: boolean
         default: false
+      timer_slot:
+        description: 'Hermes timer only. Never set by hand: it makes this run count as the scheduled slot (see ops/hermes/slot-timer/README.md)'
+        type: boolean
+        default: false
 
 concurrency: { group: prod-araclar-photo-cleanup, cancel-in-progress: false }
 
 jobs:
+  # ─── Has this slot already been served? (Hermes timer backstop) ─────────────
+  # The Hermes timer starts this workflow on time (timer_slot=true); GitHub's cron can arrive hours late. Whichever
+  # comes second finds the slot served and skips the whole run: no write, no heartbeat row.
+  # Read-only token, no secrets, no environment. FAIL-OPEN: any error lets the run go ahead. A hand dispatch is never
+  # checked. See scripts/slot-skip.mjs and ops/hermes/slot-timer/README.md.
+  slot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.slot.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+        continue-on-error: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+        continue-on-error: true
+      - name: Slot already served?
+        id: slot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLOT_WORKFLOW: araclar-photo-cleanup
+          TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
+        run: node scripts/slot-skip.mjs
+        continue-on-error: true
+
   run:
-    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    needs: slot
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') && (!cancelled() && needs.slot.outputs.run != 'false') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 15
@@ -37,9 +74,14 @@ jobs:
     env:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
-      # A scheduled run has no inputs, so writing is decided here, once: schedule = delete, dispatch = only with apply.
-      WRITE: ${{ github.event_name == 'schedule' || inputs.apply == true }}
+      # A scheduled run has no inputs, so writing is decided here, once: schedule or Hermes timer slot = delete, dispatch = only with apply.
+      WRITE: ${{ github.event_name == 'schedule' || inputs.timer_slot == true || inputs.apply == true }}
     steps:
+      - name: Timer slot runs take the defaults only
+        if: ${{ inputs.timer_slot == true && inputs.apply == true }}
+        run: |
+          echo "::error::a timer-slot run takes no apply input; dispatch by hand without timer_slot"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
         with: { node-version: '24', cache: npm }
