@@ -140,7 +140,8 @@ export default function CarsScreen({ lang, onBack, onOpenFirm }) {
               windowSize={5}
               initialNumToRender={4}
               maxToRenderPerBatch={4}
-              removeClippedSubviews
+              // No removeClippedSubviews: on the 1.4.4 Preview (2026-12-05) a list cover stayed undrawn (card teal, not the
+              // grey loading colour) while the photo came from cache, a known Android detach/reattach blank (see AccommodationScreen).
               ListHeaderComponent={<>
                 {refreshFailed && <InlineAlert message={t('uiLoadFailed', lang)} style={s.refreshErr} />}
                 {shown.length > 0 && <OnPhotoLabel style={s.count}>{t('carsRentalCount', lang).replace('{count}', String(shown.length))}</OnPhotoLabel>}
