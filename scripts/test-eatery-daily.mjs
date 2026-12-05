@@ -55,6 +55,39 @@ await expect('unreadable content-range -> RED', { rows: [{ slug: 'a', menu_verif
 await expect('missing anon key -> RED', { rows: [] }, 'red', { EXPO_PUBLIC_SUPABASE_ANON_KEY: '' })
 await expect('server down (connection refused) -> RED', { rows: [] }, 'red', { EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1' })
 
+// MENU_AGE_PAUSED (2026-12-05): a paused slug skips ONLY the 30-day age rule, and every run says so (not red)
+const PAUSED = 'bidda-badadez'
+const PAUSE_NOTE = new RegExp(`::warning title=Eatery menu::${PAUSED}: menu check paused`)
+const B = d => ({ slug: PAUSED, name: 'Bidda Badadez', is_active: true, menu_verified_on: d })
+const expectOut = async (label, rows, want, note) => {
+  reply = { status: 200, rows, range: null }
+  const r = await run({})
+  n++
+  const ok = (want === 'green' ? r.code === 0 : r.code !== 0) && PAUSE_NOTE.test(r.o) === note
+  if (!ok) { bad++; console.log(`  ✗ ${label}: wanted ${want} with${note ? '' : 'out'} the paused note, exit ${r.code}\n${r.o}${r.e}`) }
+  else console.log(`  ✓ ${label.padEnd(58)} exit ${r.code}`)
+}
+await expectOut('paused partner 40 days old -> green + paused note', [B(day(40))], 'green', true)
+await expectOut('paused partner with NO date -> RED', [B(null)], 'red', true)
+await expectOut('paused partner with a future date -> RED', [B(day(-1))], 'red', true)
+await expectOut('paused 40d + another partner 31d -> RED', [{ slug: 'crunchy-express', menu_verified_on: day(31) }, B(day(40))], 'red', true)
+await expectOut('another partner 40 days old is not paused -> RED', [{ slug: 'crunchy-express', menu_verified_on: day(40) }], 'red', false)
+{
+  reply = { status: 200, rows: [{ slug: PAUSED, menu_verified_on: day(40) }], range: null }
+  const r = await run({})
+  n++
+  if (r.code !== 0 || !/::warning title=Eatery menu::partner #1: menu check paused/.test(r.o) || r.o.includes(PAUSED)) { bad++; console.log(`  ✗ a paused partner that is not public must be noted as partner #N, never by slug\n${r.o}`) }
+  else console.log('  ✓ a paused partner that is not public is noted as partner #1')
+}
+await expectOut('paused slug not among active rows -> green, no note', [{ slug: 'crunchy-express', menu_verified_on: day(3) }], 'green', false)
+{
+  reply = { status: 200, rows: [{ slug: 'crunchy-express', menu_verified_on: day(3) }], range: null }
+  const r = await run({})
+  n++
+  if (!/a menu pause entry matches no active partner/.test(r.o) || r.o.includes(PAUSED)) { bad++; console.log(`  ✗ an unmatched pause entry must print the generic line without the slug\n${r.o}`) }
+  else console.log('  ✓ an unmatched pause entry prints a generic line, no slug')
+}
+
 // flags are ignored: both are false in flags.js and the mock is still asked
 seen.length = 0
 reply = { status: 200, rows: [], range: null }

@@ -298,16 +298,20 @@ async function rest(base, key, path) {
 }
 
 // ─── --daily: active partners must have a fresh menu ────────────────────────
+// Menu-age limit paused per slug (Berke 2026-12-05; vault 10-ada/2026-12-05_bidda-menu-check.md). Skips ONLY the age limit:
+// a missing, invalid or future date stays red. Every run prints a ::warning:: per paused active partner so the pause stays
+// visible. Delete the entry together with the partner.
+const MENU_AGE_PAUSED = { 'bidda-badadez': '2026-12-05' }
 // Pure: rows = [{ slug, menu_verified_on }] as the anon key sees them. Returns one line per offender. label = partnerLabel(pub):
 // the anon key sees ACTIVE rows, but active is not public (module or gate flag off, NAME_HOLD), so the default hides everyone.
-function dailyProblems(rows, todayISO, label = partnerLabel()) {
+function dailyProblems(rows, todayISO, label = partnerLabel(), paused = MENU_AGE_PAUSED) {
   const out = []
   for (const r of rows) {
     const d = r.menu_verified_on
     if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) { out.push(`${label(r.slug)}: menu_verified_on missing or invalid (${d})`); continue }
     const age = Math.round((Date.parse(todayISO) - Date.parse(d)) / 86400000)
     if (age < 0) out.push(`${label(r.slug)}: menu_verified_on ${d} is in the future`)
-    else if (age > MENU_MAX_AGE_DAYS) out.push(`${label(r.slug)}: menu verified ${d}, ${age} days ago (max ${MENU_MAX_AGE_DAYS})`)
+    else if (age > MENU_MAX_AGE_DAYS && !Object.hasOwn(paused, r.slug)) out.push(`${label(r.slug)}: menu verified ${d}, ${age} days ago (max ${MENU_MAX_AGE_DAYS})`)
   }
   return out
 }
@@ -342,6 +346,12 @@ async function dailyMain() {
   mustFail('daily garbage date', dailyProblems([{ slug: 'x', menu_verified_on: 'soon' }], today))
   mustFail('daily future date', dailyProblems([{ slug: 'x', menu_verified_on: ago(-1) }], today))
   mustPass('daily no rows', dailyProblems([], today))
+  const P = { x: '2026-12-05' }
+  mustPass('daily paused 40d stale', dailyProblems([{ slug: 'x', menu_verified_on: ago(40) }], today, undefined, P))
+  mustFail('daily paused missing date', dailyProblems([{ slug: 'x', menu_verified_on: null }], today, undefined, P))
+  mustFail('daily paused future date', dailyProblems([{ slug: 'x', menu_verified_on: ago(-1) }], today, undefined, P))
+  mustFail('daily pause is per slug', dailyProblems([{ slug: 'y', menu_verified_on: ago(40) }], today, undefined, P))
+  mustFail('daily pause is not inherited', dailyProblems([{ slug: 'toString', menu_verified_on: ago(40) }], today, undefined, P))
   // every red path names itself; a green one does not
   const itemCodes = (rows, read) => dailyItems(rows, today, read).map(i => i.code).join()
   for (const [name, rows, read, want] of [['31d stale', [{ slug: 'x', menu_verified_on: ago(31) }], false, 'eatery_menu_old'], ['missing date', [{ slug: 'x', menu_verified_on: null }], false, 'eatery_menu_old'],
@@ -420,6 +430,10 @@ async function dailyMain() {
     for (const r of rows) {
       const age = r.menu_verified_on ? Math.round((Date.parse(today) - Date.parse(r.menu_verified_on)) / 86400000) : 'n/a'
       console.log(`active partner ${label(r.slug)}: menu_verified_on ${r.menu_verified_on ?? 'missing'} (${age} days)`)
+    }
+    for (const [slug, since] of Object.entries(MENU_AGE_PAUSED)) {
+      if (rows.some(r => r.slug === slug)) console.log(`::warning title=Eatery menu::${label(slug)}: menu check paused since ${since} (30-day limit skipped; date still checked)`)
+      else console.log('a menu pause entry matches no active partner: delete it from MENU_AGE_PAUSED in scripts/check-eatery-partners.mjs')
     }
     for (const p of dailyProblems(rows, today, label)) problems.push(p)
   }
