@@ -1,28 +1,28 @@
 # ADA 1.4.4 iOS "What's new" (App Store Connect). Same text as Android changelog 34. One block per language, paste by hand.
 
 [English (en-GB)]
-ADA has a Christmas look until early January: a new festive icon and a cheerful opening with Oli & Maki. Happy holidays from all of us!
+ADA is dressed up for the holidays: a new festive icon and a cheerful opening with Oli & Maki. Happy holidays from all of us!
 
 [Turkish (tr-TR)]
-ADA, Ocak başına kadar Noel havasında: yepyeni bir simge ve Oli & Maki ile şenlikli bir açılış. Mutlu yıllar!
+ADA yılbaşı için süslendi: yepyeni bir simge ve Oli & Maki ile şenlikli bir açılış. Mutlu yıllar!
 
 [German (de-DE)]
-ADA trägt bis Anfang Januar ein Weihnachtsdesign: ein neues Symbol und ein festlicher Start mit Oli & Maki. Frohe Feiertage!
+ADA hat sich für die Feiertage herausgeputzt: ein neues festliches Symbol und ein fröhlicher Start mit Oli & Maki. Frohe Feiertage von uns allen!
 
 [French (fr-FR)]
-ADA se met aux couleurs de Noël jusqu'au début janvier : une nouvelle icône et une ouverture de fête avec Oli & Maki. Joyeuses fêtes !
+ADA s'est mise sur son trente-et-un pour les fêtes : une nouvelle icône festive et une ouverture joyeuse avec Oli & Maki. Joyeuses fêtes de la part de toute l'équipe !
 
 [Spanish (es-ES)]
-ADA se viste de Navidad hasta principios de enero: un icono nuevo y una apertura festiva con Oli & Maki. ¡Felices fiestas!
+ADA se ha vestido de fiesta: un nuevo icono festivo y una apertura alegre con Oli & Maki. ¡Felices fiestas de parte de todos nosotros!
 
 [Russian (ru-RU)]
-До начала января ADA в рождественском настроении: новая иконка и праздничная заставка при запуске с Oli & Maki. С праздниками!
+ADA нарядилась к праздникам: новая праздничная иконка и весёлая заставка с Oli & Maki. С праздниками от всей нашей команды!
 
 [Greek (el-GR)]
-Μέχρι τις αρχές Ιανουαρίου το ADA φοράει τα γιορτινά του: νέο εικονίδιο και χαρούμενη εκκίνηση με τους Oli & Maki. Καλές γιορτές!
+Το ADA στολίστηκε για τις γιορτές: νέο γιορτινό εικονίδιο και χαρούμενη εκκίνηση με τους Oli & Maki. Καλές γιορτές από όλους μας!
 
 [Arabic (ar)]
-يرتدي ADA حلّة عيد الميلاد حتى مطلع يناير: أيقونة جديدة وافتتاحية احتفالية مع Oli & Maki. كل عام وأنتم بخير!
+تزيّن ADA لموسم العطلات: أيقونة احتفالية جديدة وافتتاحية مبهجة مع Oli & Maki. عطلات سعيدة من جميعنا!
 
 [Persian (fa)]
-ADA تا اوایل ژانویه حال‌وهوای کریسمس دارد: آیکونی تازه و شروعی شاد و جشن‌گونه با Oli & Maki. روزهای خوشی داشته باشید!
+ADA برای تعطیلات آراسته شده: آیکونی جشن‌گونه و تازه و شروعی شاد با Oli & Maki. تعطیلات خوشی از طرف همهٔ ما!
