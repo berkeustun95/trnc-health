@@ -41,7 +41,7 @@ const IOS_GOOGLE_MAPS_KEY = process.env.GOOGLE_MAPS_IOS_API_KEY
 // which the app reads from the binary's runtime version: scripts/check-splash-season.mjs (in both
 // `ota` chains) and scripts/test-season-config.mjs fail on a mismatch. Keep the literal on one
 // line: those scripts regex it.
-const SEASON = 'christmas'
+const SEASON = 'original'
 const SEASONS = {
   original: {
     icon: './assets/brand/v2/icon.png',
@@ -73,7 +73,7 @@ export default {
   expo: {
     name: IS_PREVIEW ? 'ADA Preview' : 'ADA',
     slug: 'trnc-health',
-    version: '1.4.4',
+    version: '1.4.5',
     orientation: 'portrait',
     // ADA Preview keeps its own launcher icons in both seasons, so it stays tellable from production.
     icon: PREVIEW_ICONS ? './assets/brand/v2/preview-icon.png' : SZ.icon,
