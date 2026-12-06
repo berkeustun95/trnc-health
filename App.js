@@ -1349,8 +1349,8 @@ export default function App() {
         else pendingDuyuruRef.current = duyId
         return
       }
-      const evId = parseEventDeepLink(url)
-      if (evId || isEventsListDeepLink(url)) {
+      const evId = EVENTS_SOCIAL ? parseEventDeepLink(url) : null
+      if (EVENTS_SOCIAL && (evId || isEventsListDeepLink(url))) {
         if (evId) bumpEventStat(evId, 'app_link_open')
         const target = evId || true
         if (duyuruReadyRef.current && openEventLinkRef.current) openEventLinkRef.current(target)
@@ -1957,8 +1957,9 @@ export default function App() {
       case 'eatery_order': openEateryOrderPush(data); break
       case 'admin': openAdminPush(data); break
       case 'marketplace': openMarketplacePush(data); break
-      case 'event': if (data.event_id) openEventFromHome(data.event_id); break
+      case 'event': if (EVENTS_SOCIAL && data.event_id) openEventFromHome(data.event_id); break
       case 'event_directions': {
+        if (!EVENTS_SOCIAL) break
         const lat = Number(data.lat), lng = Number(data.lng)
         if (data.lat != null && data.lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
           Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`).catch(() => {})

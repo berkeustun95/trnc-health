@@ -68,14 +68,25 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
   )
 }
 
+const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
+
 export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, ranges = MAP_EVENT_RANGES }) {
   const scrollRef = useRef(null)
+  const rangeRef = useRef(null)
+  const chipX = useRef({})
+  // Only the events-social range bar (the `ranges` prop) follows the active chip; the live mode keeps its own bar as it was.
+  const flagPath = ranges !== MAP_EVENT_RANGES
   useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: false }) }, [range, venueKey])
+  useEffect(() => {
+    if (!flagPath || venueKey) return
+    const x = chipX.current[range]
+    if (x != null) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true })
+  }, [range, venueKey, flagPath])
   return (
     <View style={[s.wrap, bottom != null && { bottom }]} pointerEvents="box-none">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.ranges} style={s.rangeBar}>
+      <ScrollView ref={rangeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.ranges} style={s.rangeBar}>
         {venueKey ? (
-          <TouchableOpacity style={[s.range, s.rangeOn]} onPress={onClearVenue} activeOpacity={0.85}
+          <TouchableOpacity style={[s.range, s.rangeOn]} onPress={onClearVenue} activeOpacity={0.85} hitSlop={CHIP_SLOP}
             accessibilityRole="button" accessibilityLabel={t('uiClose', lang)}>
             <Text style={[s.rangeText, s.rangeTextOn]} numberOfLines={1}>{venueLabel(events[0]?.location) || t('menuEvents', lang)}</Text>
             <Ionicons name="close" size={14} color={EVENT_INK} />
@@ -83,7 +94,12 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
         ) : ranges.map(r => {
           const on = r.key === range
           return (
-            <TouchableOpacity key={r.key} style={[s.range, on && s.rangeOn]} onPress={() => onRange(r.key)} activeOpacity={0.85}
+            <TouchableOpacity key={r.key} style={[s.range, on && s.rangeOn]} onPress={() => onRange(r.key)} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+              onLayout={flagPath ? ev => {
+                const x = ev.nativeEvent.layout.x
+                chipX.current[r.key] = x
+                if (on) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false })
+              } : undefined}
               accessibilityRole="button" accessibilityState={{ selected: on }}>
               <Text style={[s.rangeText, on && s.rangeTextOn]}>{t(r.labelKey, lang)}</Text>
               <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>

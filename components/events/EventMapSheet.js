@@ -5,12 +5,13 @@ import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button, RemoteImage } from '../ui'
 import GoingToggle from './GoingToggle'
-import { EVENT_INK, whenLabel, venueLabel } from '../MapEvents'
+import { EVENT_INK, venueLabel } from '../MapEvents'
 import { eventIcon } from '../../constants/mapEvents'
 import { openTicketUrl } from '../../utils/events'
 import { addBackListener } from '../../utils/backHandler'
-import { colors, type, radii } from '../../constants/theme'
+import { colors, type, radii, category } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { eventShareDay } from '../../constants/eventShare'
 
 // event = the row the map holds (EventsScreen's columns), or null. onOpenDetails(event) = App's onSelectEvent via handOff.
 export default function EventMapSheet({ event, lang, session, onRequireAccount, onGoingAdded, onClose, onOpenDetails }) {
@@ -32,10 +33,10 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
       {!!e && (
         <ScrollView style={s.scroll} contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
           {e.images?.[0]
-            ? <RemoteImage source={{ uri: e.images[0] }} style={s.poster} resizeMode="cover" accessibilityIgnoresInvertColors />
+            ? <RemoteImage source={{ uri: e.images[0] }} style={s.poster} resizeMode="contain" accessibilityIgnoresInvertColors />
             : <View style={[s.poster, s.posterIcon]}><Ionicons name={eventIcon(e.category)} size={40} color={EVENT_INK} /></View>}
           <Text style={s.title} accessibilityRole="header">{e.title}</Text>
-          <Text style={s.when}>{whenLabel(e, lang)}</Text>
+          <Text style={s.when}>{eventShareDay(e.start_date, lang)}</Text>
           {!!e.location && <Text style={s.where} numberOfLines={2}>{venueLabel(e.location)}</Text>}
           <GoingToggle eventId={e.id} startDate={e.start_date} lang={lang} session={session}
             onRequireAccount={key => { onClose(); return onRequireAccount?.(key) }} onGoingAdded={onGoingAdded} />
@@ -52,8 +53,8 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
 const s = StyleSheet.create({
   scroll:     { flexGrow: 0 },
   body:       { paddingBottom: 8 },
-  poster:     { width: '100%', height: 168, borderRadius: radii.card, backgroundColor: colors.border, marginBottom: 12 },
-  posterIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1EAFB' },
+  poster:     { width: '100%', height: 168, borderRadius: radii.card, backgroundColor: category.explore.bg, marginBottom: 12 },
+  posterIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: category.explore.bg },
   title:      { ...type.sheetTitle, color: colors.textPrimary },
   when:       { ...type.small, color: EVENT_INK, fontFamily: 'Inter_600SemiBold', marginTop: 4 },
   where:      { ...type.small, color: colors.textSecondary, marginTop: 2 },

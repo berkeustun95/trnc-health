@@ -465,7 +465,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                     fullWidth style={rd.buyBtn} />
                 ) : null}
                 {EVENTS_SOCIAL && (
-                  <Button icon="share-outline" title={t('duyShare', lang)} variant="secondary" onPress={() => setSharing(true)}
+                  <Button icon="share-outline" title={t('duyShare', lang)} variant="text" onPress={() => setSharing(true)}
                     fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
                 )}
               </View>

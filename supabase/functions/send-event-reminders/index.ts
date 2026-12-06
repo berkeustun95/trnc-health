@@ -30,8 +30,8 @@ async function finishRun(supabase: any, id: number | null, fields: Record<string
   if (id == null) return
   try {
     const { error } = await supabase.from('event_reminder_runs').update({ ...fields, finished_at: new Date().toISOString() }).eq('id', id)
-    if (error) console.error('event_reminder_runs finish failed', error.message)
-  } catch (e) { console.error('event_reminder_runs finish threw', String(e)) }
+    if (error) console.error('event_reminder_runs finish failed', error.code)
+  } catch (e) { console.error('event_reminder_runs finish threw') }
 }
 
 const chunks = <T,>(a: T[], n: number): T[][] => {
@@ -77,7 +77,7 @@ serve(async (req) => {
   try {
     const { data } = await supabase.from('event_reminder_runs').insert({}).select('id').maybeSingle()
     runId = data?.id ?? null
-  } catch (e) { console.error('event_reminder_runs start threw', String(e)) }
+  } catch (e) { console.error('event_reminder_runs start threw') }
 
   const errorKinds: Record<string, number> = Object.create(null)
   const note = (kind: string, n = 1) => {
@@ -163,7 +163,7 @@ serve(async (req) => {
     const { data, error } = await supabase.from('event_reminder_sends')
       .upsert(chunk.map(s => ({ user_id: s.userId, event_id: s.eventId, kind: s.kind })), { onConflict: 'user_id,event_id,kind', ignoreDuplicates: true })
       .select('user_id, event_id, kind')
-    if (error) { claimChunksFailed++; note('claim_failed'); console.error('event_reminder_sends claim failed', error.message); continue }
+    if (error) { claimChunksFailed++; note('claim_failed'); console.error('event_reminder_sends claim failed', error.code); continue }
     for (const r of (data ?? []) as { user_id: string; event_id: string; kind: Planned['kind'] }[]) claimed.push({ userId: r.user_id, eventId: r.event_id, kind: r.kind })
   }
   if (!claimed.length) {
