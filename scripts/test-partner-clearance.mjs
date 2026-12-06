@@ -1,6 +1,6 @@
 // utils/partnerClearance.js: nothing a free pin or cluster draws may overlap a partner logo.
 import assert from 'node:assert/strict'
-import { clearOfPartners, toScreen, markerBox } from '../utils/partnerClearance.js'
+import { clearOfPartners, toScreen, markerBox, eventClusterSize } from '../utils/partnerClearance.js'
 
 const W = 400, H = 800
 // ~0.004° lat across 800 dp → 1 dp ≈ 0.000005°, a close old-city zoom.
@@ -34,6 +34,44 @@ const p = toScreen(partner.lng, partner.lat, region, W, H)
 const m = toScreen(out[0].drawAt.longitude, out[0].drawAt.latitude, region, W, H)
 const b = markerBox(out[0])
 assert.ok(m.y + b.t >= p.y + 26, `moved cluster top ${m.y + b.t} clears logo bottom ${p.y + 26}`)
+
+// ─── Event overlay (EVENTS_SOCIAL): venue pins and event clusters ──────────────────────────
+const venueAt = (dx, dy, n = 1) => ({ type: 'Feature', properties: { venue: { events: Array.from({ length: n }, (_, i) => ({ id: i })) } },
+  geometry: { coordinates: [partner.lng + dLng(dx), partner.lat - dLat(dy)] } })
+const eventClusterAt = (dx, dy, n = 10) => ({ type: 'Feature', properties: { cluster: true, eventCluster: true, cluster_id: 7, point_count: n },
+  geometry: { coordinates: [partner.lng + dLng(dx), partner.lat - dLat(dy)] } })
+
+assert.deepEqual(markerBox(venueAt(0, 0)), { l: -18, r: 18, t: -18, b: 18 }, 'single venue: 36 dp square (32 disc + padding)')
+assert.deepEqual(markerBox(venueAt(0, 0, 3)), { l: -22, r: 22, t: -18, b: 18 }, 'multi venue: + the 8 dp the badge sticks out')
+assert.deepEqual(markerBox(venueAt(0, 0, 12)), { l: -24, r: 24, t: -18, b: 18 }, 'venue with a 2-digit badge')
+assert.equal(eventClusterSize(5), 40); assert.equal(eventClusterSize(50), 48); assert.equal(eventClusterSize(500), 56)
+assert.deepEqual(markerBox(eventClusterAt(0, 0, 5)), { l: -20, r: 20, t: -20, b: 20 }, 'event cluster box from its own size, not the place cluster')
+assert.notDeepEqual(markerBox(eventClusterAt(0, 0, 5)), markerBox(clusterAt(0, 0, 5)), 'event cluster differs from a place cluster')
+
+// A venue pin on a partner logo: hidden. Beside it, clear: kept. Just outside the 26 + 4 gap: kept.
+out = clearOfPartners([venueAt(10, 10)], [partner], region, W, H)
+assert.equal(out.length, 0, 'venue pin over a partner hidden')
+out = clearOfPartners([venueAt(60, 0)], [partner], region, W, H)
+assert.equal(out.length, 1, 'venue pin well clear kept')
+out = clearOfPartners([venueAt(26 + 4 + 18 + 0.5, 0)], [partner], region, W, H)
+assert.equal(out.length, 1, 'venue pin just outside the gap kept')
+out = clearOfPartners([venueAt(26 + 4 + 18 - 0.5, 0)], [partner], region, W, H)
+assert.equal(out.length, 0, 'venue pin just inside the gap hidden')
+// A multi-event venue's box is 22 dp each side (single: 18), so it is hidden from 4 dp further away.
+out = clearOfPartners([venueAt(-(26 + 4 + 22 + 0.5), 0, 3)], [partner], region, W, H)
+assert.equal(out.length, 1, 'badge venue left of the logo: box is 22 wide each side, clear just outside it')
+out = clearOfPartners([venueAt(-(26 + 4 + 22 - 0.5), 0, 3)], [partner], region, W, H)
+assert.equal(out.length, 0, 'badge venue 1 dp closer: hit')
+
+// An event cluster on a partner: moved below with the EVENT size, not hidden; the moved box clears the logo.
+out = clearOfPartners([eventClusterAt(5, 10, 50)], [partner], region, W, H)
+assert.equal(out.length, 1, 'event cluster kept (moved)')
+assert.ok(out[0].drawAt && out[0].properties.eventCluster, 'event cluster has drawAt and keeps its flag')
+const em = toScreen(out[0].drawAt.longitude, out[0].drawAt.latitude, region, W, H)
+assert.ok(em.y + markerBox(out[0]).t >= p.y + 26, 'moved event cluster clears the logo bottom (48 dp bubble)')
+// A free event pin between two partners where the cluster has nowhere to go: dropped, never drawn over a logo.
+out = clearOfPartners([eventClusterAt(0, 20, 5)], [partner, { lat: partner.lat - dLat(60), lng: partner.lng }], region, W, H)
+assert.equal(out.length, 0, 'event cluster squeezed between two partners dropped')
 
 // No partners: identity.
 const cs = [pinAt(0, 30)]

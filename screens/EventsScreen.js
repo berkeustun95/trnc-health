@@ -96,6 +96,15 @@ const DATE_FILTERS = [
   { key: 'week',    labelKey: 'dateThisWeek' },
   { key: 'month',   labelKey: 'dateThisMonth' },
 ]
+// EVENTS_SOCIAL: "Bu akşam" after "Bugün". The constant above is what production runs.
+const DATE_FILTERS_SOCIAL = [
+  { key: 'all',     labelKey: 'filterAll' },
+  { key: 'today',   labelKey: 'dateToday' },
+  { key: 'tonight', labelKey: 'dateTonight' },
+  { key: 'weekend', labelKey: 'dateThisWeekend' },
+  { key: 'week',    labelKey: 'dateThisWeek' },
+  { key: 'month',   labelKey: 'dateThisMonth' },
+]
 
 
 function matchesDate(event, key, pickedDate) {
@@ -661,7 +670,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   style={itemStyle}
                   label={t('ddDate', lang)}
                   lang={lang}
-                  options={DATE_FILTERS.filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
+                  options={(EVENTS_SOCIAL ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
                   value={dateFilter === 'all' || dateFilter === 'picked' ? null : dateFilter}
                   selectedLabel={dateFilter === 'picked' && pickedDate
                     ? formatPetDate(pickedDate, lang) : null}

@@ -9,7 +9,22 @@
 const PARTNER = { l: -26, r: 26, t: -26, b: 26 }
 const GAP = 4
 
+// Event bubble, shared with components/MapEvents.js EventClusterMarker (EVENTS_SOCIAL overlay).
+export const eventClusterSize = n => (n < 10 ? 40 : n < 100 ? 48 : 56)
+
 export function markerBox(c) {
+  if (c.properties?.eventCluster) {
+    const h = eventClusterSize(c.properties.point_count) / 2
+    return { l: -h, r: h, t: -h, b: h }
+  }
+  // An event venue pin: the marker wrapper (EventVenueMarker) is the 32 dp disc + 2 dp padding all round, centred
+  // on the point; a multi-event venue adds its badge in the row (18 dp, 22 from 10 events, overlapping the disc by 10).
+  if (c.properties?.venue) {
+    const n = c.properties.venue.events.length
+    const extra = n < 2 ? 0 : (n < 10 ? 18 : 22) - 10
+    const w = 36 + extra
+    return { l: -w / 2, r: w / 2, t: -18, b: 18 }
+  }
   if (c.properties?.cluster) {
     const n = c.properties.point_count
     const h = (n < 10 ? 38 : n < 100 ? 46 : 54) / 2   // ExploreMapScreen ClusterMarker sizes

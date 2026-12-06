@@ -2942,7 +2942,7 @@ export default function App() {
         <ExploreScreen lang={lang} onBack={() => setShowExplore(false)} userLocation={userLocation} onSelectPlace={setSelectedExplorePlace}
           // Stage 3 sections: events open their detail (back returns here); "Harita" opens the Keşfet tab in that mode.
           onSelectEvent={MODULE_FLAGS.events ? row => { setOpenedEvent(row); setEventFromHome(true); setShowEvents(true) } : undefined}
-          onOpenMapEvents={MODULE_FLAGS.events ? () => { setShowExplore(false); setMapRoutesMode(false); setMapEventsMode(true); setActiveTab('map') } : undefined}
+          onOpenMapEvents={MODULE_FLAGS.events ? () => { setShowExplore(false); setMapRoutesMode(false); setMapEventsMode(true); if (EVENTS_SOCIAL) setMapEventRange('week'); setActiveTab('map') } : undefined}
           onOpenRoutes={EXPLORE_ROUTES_LIVE ? () => { setShowExplore(false); setMapEventsMode(false); setMapRoutesMode(true); setActiveTab('map') } : undefined} session={session} onRequireAccount={requireAccount} placeFavorites={placeFavorites} onTogglePlaceFavorite={togglePlaceFavorite} isAdmin={isAdmin} onAdNavigate={openAdRoute} placeOverlay={explorePlaceEl} backRef={exploreBackRef} />
       </BLErrorBoundary>
     ) : (
@@ -3486,6 +3486,7 @@ export default function App() {
                 lang={lang}
                 session={session}
                 onRequireAccount={requireAccount}
+                onGoingAdded={EVENTS_SOCIAL ? askPushAfterGoing : undefined}
                 initialRoutesMode={mapRoutesMode}
                 initialEventsMode={mapEventsMode}
                 initialEventRange={mapEventRange}

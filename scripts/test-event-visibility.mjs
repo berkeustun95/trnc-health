@@ -1,6 +1,6 @@
 // When events stop being listed (utils/eventVisibility.js) — shared by Etkinlikler and the Home strip.
 //   node scripts/test-event-visibility.mjs
-import { eventListedUntil, isEventOver, isEventOnNow, maybeListedFilter, isRunningFromEarlierDay, ongoingEndLabel, eventOverlaps, startsSoon } from '../utils/eventVisibility.js'
+import { eventListedUntil, isEventOver, isEventOnNow, maybeListedFilter, isRunningFromEarlierDay, ongoingEndLabel, eventOverlaps, startsSoon, tonightEnd, dateRange } from '../utils/eventVisibility.js'
 
 let bad = 0
 const t = (name, got, want) => {
@@ -98,6 +98,34 @@ t('Bugün: last night, no end, listed until 06:00 today → in (still on after m
 t('soon: starts in 2 h', startsSoon({ start_date: '2026-11-01T15:30:00Z' }, NOW, 6), true)
 t('soon: running already → NOT soon', startsSoon(festival, NOW, 6), false)
 t('soon: starts in 8 h → not soon', startsSoon({ start_date: '2026-11-01T21:30:00Z' }, NOW, 6), false)
+
+// ─── "Bu akşam": from now to the next 05:00 Cyprus time, across both DST switch weekends ─────────
+const te = iso => tonightEnd(at(iso)).toISOString()
+t('tonight: 18:00 winter (+2) → 05:00 next morning = 03:00Z', te('2026-11-11T16:00:00Z'), '2026-11-12T03:00:00.000Z')
+t('tonight: 02:00 after midnight → the same morning 05:00', te('2026-11-12T00:00:00Z'), '2026-11-12T03:00:00.000Z')
+t('tonight: 04:59 local → 1 min left', te('2026-11-12T02:59:00Z'), '2026-11-12T03:00:00.000Z')
+t('tonight: exactly 05:00 local → the NEXT 05:00', te('2026-11-12T03:00:00Z'), '2026-11-13T03:00:00.000Z')
+t('tonight: summer (+3) 22:00 → 05:00 = 02:00Z', te('2026-07-10T19:00:00Z'), '2026-07-11T02:00:00.000Z')
+t('tonight Oct switch: Sat 21:00 (+3) → Sun 05:00 (+2) = 03:00Z', te('2026-10-24T18:00:00Z'), '2026-10-25T03:00:00.000Z')
+t('tonight Oct switch: 03:30 local before the switch (00:30Z)', te('2026-10-25T00:30:00Z'), '2026-10-25T03:00:00.000Z')
+t('tonight Oct switch: 03:30 local after the switch (01:30Z)', te('2026-10-25T01:30:00Z'), '2026-10-25T03:00:00.000Z')
+t('tonight Oct switch: Sun 20:00 (+2) → Mon 05:00', te('2026-10-25T18:00:00Z'), '2026-10-26T03:00:00.000Z')
+t('tonight Mar switch: Sat 20:00 (+2) → Sun 05:00 (+3) = 02:00Z', te('2027-03-27T18:00:00Z'), '2027-03-28T02:00:00.000Z')
+t('tonight Mar switch: 02:30 local before the switch (00:30Z)', te('2027-03-28T00:30:00Z'), '2027-03-28T02:00:00.000Z')
+t('tonight Mar switch: 04:30 local after the switch (01:30Z)', te('2027-03-28T01:30:00Z'), '2027-03-28T02:00:00.000Z')
+t('tonight Mar switch: Sun 20:00 (+3) → Mon 05:00', te('2027-03-28T17:00:00Z'), '2027-03-29T02:00:00.000Z')
+{
+  const now = at('2026-11-11T16:00:00Z')   // Wed 18:00 Cyprus
+  const r = dateRange('tonight', null, now)
+  t('tonight range: from = now', r.from.toISOString(), now.toISOString())
+  const inT = e => eventOverlaps(e, r.from, r.to)
+  t('tonight: 21:00 show → in', inT({ start_date: '2026-11-11T19:00:00Z' }), true)
+  t('tonight: 01:00 after-midnight show (next day) → in', inT({ start_date: '2026-11-11T23:00:00Z' }), true)
+  t('tonight: 05:30 morning start → out', inT({ start_date: '2026-11-12T03:30:00Z', end_date: '2026-11-12T10:00:00Z' }), false)
+  t('tonight: ended at 15:00 → out', inT({ start_date: '2026-11-11T10:00:00Z', end_date: '2026-11-11T13:00:00Z' }), false)
+  t('tonight: festival running now → in', inT({ start_date: '2026-11-08T10:00:00Z', end_date: '2026-11-14T20:00:00Z' }), true)
+  t('other keys unchanged: today is 00:00..23:59 Cyprus-local-of-machine', dateRange('today', null, now).from.getHours(), 0)
+}
 
 if (bad) { console.error(`\n${bad} failing`); process.exit(1) }
 console.log('\nall passing')

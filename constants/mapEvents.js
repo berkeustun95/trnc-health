@@ -7,6 +7,13 @@ export const MAP_EVENT_RANGES = [
   { key: 'weekend', labelKey: 'dateThisWeekend' },
   { key: 'week',    labelKey: 'dateThisWeek' },
 ]
+// EVENTS_SOCIAL: "Bu akşam" second (map and list). A separate export, so the constant above stays byte-for-byte.
+export const MAP_EVENT_RANGES_SOCIAL = [
+  { key: 'today',   labelKey: 'dateToday' },
+  { key: 'tonight', labelKey: 'dateTonight' },
+  { key: 'weekend', labelKey: 'dateThisWeekend' },
+  { key: 'week',    labelKey: 'dateThisWeek' },
+]
 export const DEFAULT_EVENT_RANGE = 'week'
 
 // One icon per category; the retired concert/festival keys still read as music.

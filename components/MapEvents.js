@@ -10,13 +10,14 @@ import { t } from '../constants/i18n'
 import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
 import { RemoteImage } from './ui'
+import { eventClusterSize } from '../utils/partnerClearance'
 
 export const EVENT_INK = CAT.explore.ink
 const EVENT_BG = CAT.explore.bg
 
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-const whenLabel = (e, lang) => { const s = new Date(e.start_date); return `${formatPetDate(s, lang)} · ${hhmm(s)}` }
-const venueLabel = loc => (loc || '').split(',')[0].trim()
+export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return `${formatPetDate(s, lang)} · ${hhmm(s)}` }
+export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
 export function EventVenueMarker({ venue, active, onPress }) {
@@ -44,7 +45,30 @@ export function EventVenueMarker({ venue, active, onPress }) {
   )
 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom }) {
+// EVENTS_SOCIAL overlay: a cluster of event venues, drawn in the event colour so it never reads as a place cluster.
+// Tracks briefly, then stops (ClusterMarker). `drawAt` = clearOfPartners moved it below a partner logo.
+export function EventClusterMarker({ cluster, drawAt, onPress }) {
+  const [tracks, setTracks] = useState(true)
+  const count = cluster.properties.point_count
+  useEffect(() => {
+    setTracks(true)
+    const id = setTimeout(() => setTracks(false), 300)
+    return () => clearTimeout(id)
+  }, [count, !!drawAt])
+  const [lng, lat] = cluster.geometry.coordinates
+  const size = eventClusterSize(count)
+  return (
+    <Marker coordinate={drawAt ?? { latitude: lat, longitude: lng }} tracksViewChanges={tracks}
+      anchor={{ x: 0.5, y: 0.5 }} onPress={e => { e.stopPropagation(); onPress(cluster) }}>
+      <View style={[m.bubble, { width: size, height: size, borderRadius: size / 2 }]} collapsable={false}>
+        <Ionicons name="calendar" size={12} color="#fff" />
+        <Text style={m.bubbleCount}>{count}</Text>
+      </View>
+    </Marker>
+  )
+}
+
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, ranges = MAP_EVENT_RANGES }) {
   const scrollRef = useRef(null)
   useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: false }) }, [range, venueKey])
   return (
@@ -56,7 +80,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
             <Text style={[s.rangeText, s.rangeTextOn]} numberOfLines={1}>{venueLabel(events[0]?.location) || t('menuEvents', lang)}</Text>
             <Ionicons name="close" size={14} color={EVENT_INK} />
           </TouchableOpacity>
-        ) : MAP_EVENT_RANGES.map(r => {
+        ) : ranges.map(r => {
           const on = r.key === range
           return (
             <TouchableOpacity key={r.key} style={[s.range, on && s.rangeOn]} onPress={() => onRange(r.key)} activeOpacity={0.85}
@@ -101,6 +125,8 @@ const m = StyleSheet.create({
   wrap:      { flexDirection: 'row', alignItems: 'flex-start', padding: 2 },
   badge:     { marginLeft: -10, marginTop: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: '#fff', borderWidth: 1.5, borderColor: EVENT_INK, alignItems: 'center', justifyContent: 'center' },
+  bubble:    { alignItems: 'center', justifyContent: 'center', backgroundColor: EVENT_INK, borderWidth: 2.5, borderColor: '#fff' },
+  bubbleCount: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#fff', marginTop: -1 },
   badgeText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: EVENT_INK },
 })
 
