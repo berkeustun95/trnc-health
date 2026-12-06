@@ -14,8 +14,8 @@
 // sha256 of the source at generation: 22ce677e7f68e27fa6ee8fa823f9010e8c2a09d46f13b970cc84a20d56cd08db
 export default `ADA – North Cyprus Assistant (Android package com.berkeustun95.ada), published on Google Play by P&D Digital, operated by Astarte Digital Trading Ltd. (TRNC, company no. MŞ29454).
 
-Version: 2026-11-19
-Last updated: December 2, 2026
+Version: 2026-12-06
+Last updated: December 6, 2026
 
 WHO WE ARE
 
@@ -80,6 +80,7 @@ Location: ADA uses your device's location only if you allow it, and you can turn
 • Names of places from Google — wherever ADA shows a place that comes from Google — the check-in lists, the check-ins in your profile and the Explore map — its name is requested from Google through our server when it is shown, and ADA does not save it. These requests carry only the place's identifier, nothing about you. A place from Google appears as a pin on the Explore map once someone whose check-ins are visible has checked in there; we keep the pin's position for less than 30 days, and the pin shows no people.
 • Maps — the maps in ADA are Google Maps (on iPhone, Apple Maps in versions of ADA that do not yet include Google Maps). To draw a map, your phone connects to Google or Apple directly, which receives your device's internet address and the area being shown, under its own privacy policy.
 • Contact taps — when you tap a call, WhatsApp, website or directions button for a listed business or partner, we record that the tap happened, for which business, and one of the seven broad districts of the TRNC it relates to (for example Girne or Lefke): the district your location places you in, or the one you chose in the app. We never record your account, your device or your exact position with it, so it cannot be traced back to you. We use these counts to tell businesses how many people contacted them through ADA.
+• Events you plan to attend — if you tap “I'm going” on an event, we save that you plan to go, linked to your account. We use it to show your list in My plans (Planlarım) and to send you up to three reminder notifications: the day before, about 3 hours before, and if tickets stop being sold. Other people see only the total number of people going, shown from 3 upward, never names. You can remove any entry in My plans. Entries are deleted 30 days after the event, and immediately when your account is deleted.
 • Booking requests to partners — when you send a booking request to a partner through ADA (for example a daily-rental apartment), we record: which apartment, the check-in and check-out dates, how many guests, and when the request was sent. We do not record your name or phone number; they go to the partner only in your WhatsApp message. The record contains nothing about your account or your device. We use these counts to tell partners how many requests they get through ADA. To prevent misuse, the app keeps the times of your recent requests on your phone only, for 24 hours, and records at most 3 requests an hour and 10 a day. WhatsApp always opens with your message ready.
 • Places you submit — if you submit a place and use your current location for its pin, that position is saved as the place's location and shown publicly once the place is approved.
 • Delivery location — for delivery you mark your door on a map; moving the map needs no location permission. “Use my current location” uses your phone's position, if you allow it, only to place the pin. The pin is added to your WhatsApp message to the restaurant as a map link and saved with that address on your phone. It is not sent to us.
@@ -88,7 +89,7 @@ Microphone (Ask Oli): if you tap the microphone in Ask Oli, your speech is conve
 
 Ask Oli chat: Ask Oli answers only from ADA's own information — listings, duty pharmacy rotas, events, places and partners — by matching your words to topics. It is not an AI, and what you type or say to Oli is not sent to any AI provider or other third party. If you are signed in, your questions and Oli's answers are saved to your account so that you can see them again. Your chat history is shown only to you, is deleted automatically after 90 days, and you can delete it at any time with “Delete my chat history” in Ask Oli. As a guest, your chat is not saved: it is kept only on your phone while the app is open.
 
-Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app. When an announcement is shared and the shared page is opened, we keep only daily totals, without knowing who you are.
+Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app. When content such as an announcement or an event is shared and the shared page is opened, we keep only daily totals, without knowing who you are.
 
 2. WHY WE PROCESS YOUR DATA, AND ON WHAT LEGAL BASIS
 
@@ -182,6 +183,7 @@ Different data is kept for different lengths of time.
 • Content we have removed: content removed for breaching our community standards is retained internally so that we can identify repeat breaches by the same account. It is no longer visible to other users.
 • Route badges: retained for as long as your account is active, and deleted with it. A guest's badge is kept only on the phone, for 7 days.
 • Check-ins: retained for as long as your account is active, and deleted with it. A check-in you delete is removed at once.
+• Events you plan to attend: deleted 30 days after the event, and immediately with your account. An entry you remove in My plans is removed at once.
 • Order records — 30 days: deleted automatically 30 days after the order was created. The verification page stops confirming an order 2 hours after it was created. The restaurant can change an order's status for 12 hours after it was created.
 • Booking requests — 12 months: the record of a request (apartment, dates, number of guests, time sent) is deleted automatically after 12 months.
 • Bandabuliya listings and photos: a listing you delete is hidden at once and permanently deleted, with its photos, 30 days later, unless a report about it is still open. A listing that has been expired for more than 90 days is hidden in the same way and, unless a report about it is still open, permanently deleted about 30 days later. Photo files that no listing uses any more are removed within two days (a nightly job removes every such file once it is more than 24 hours old).
