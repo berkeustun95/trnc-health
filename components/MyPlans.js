@@ -2,6 +2,7 @@
 // Private to the owner; every row can be removed. Upcoming first (soonest), past after, greyed.
 import { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
 import { IconButton, RemoteImage } from './ui'
 import { colors, type } from '../constants/theme'
@@ -52,7 +53,8 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
         : loadError
         ? (
           <TouchableOpacity onPress={() => { setRows(null); setTries(n => n + 1) }} accessibilityRole="button" activeOpacity={0.7} style={s.retry}>
-            <Text style={hintStyle}>{t('myPlansFailed', lang)}</Text>
+            <Ionicons name="refresh" size={18} color={colors.textSecondary} />
+            <Text style={[hintStyle, s.retryText]}>{t('myPlansLoadFailed', lang)}</Text>
           </TouchableOpacity>
         )
         : rows.length === 0
@@ -84,7 +86,8 @@ const s = StyleSheet.create({
   row:   { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6,
            borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 6 },
   pastText: { color: colors.textSecondary },
-  retry: { paddingVertical: 8 },
+  retry: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  retryText: { flex: 1 },
   skelRow: { alignItems: 'center' },
   skelText: { flex: 1, gap: 8 },
   skelLine: { height: 12, borderRadius: 6, backgroundColor: colors.soft, width: '70%' },

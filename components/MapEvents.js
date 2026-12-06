@@ -86,7 +86,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
     <View style={[s.wrap, bottom != null && { bottom }]} pointerEvents="box-none">
       <ScrollView ref={rangeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.ranges} style={s.rangeBar}>
         {venueKey ? (
-          <TouchableOpacity style={[s.range, s.rangeOn]} onPress={onClearVenue} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+          <TouchableOpacity style={[s.range, s.rangeOn]} onPress={onClearVenue} activeOpacity={0.85} hitSlop={flagPath ? CHIP_SLOP : undefined}
             accessibilityRole="button" accessibilityLabel={t('uiClose', lang)}>
             <Text style={[s.rangeText, s.rangeTextOn]} numberOfLines={1}>{venueLabel(events[0]?.location) || t('menuEvents', lang)}</Text>
             <Ionicons name="close" size={14} color={EVENT_INK} />
@@ -94,7 +94,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
         ) : ranges.map(r => {
           const on = r.key === range
           return (
-            <TouchableOpacity key={r.key} style={[s.range, on && s.rangeOn]} onPress={() => onRange(r.key)} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+            <TouchableOpacity key={r.key} style={[s.range, on && s.rangeOn]} onPress={() => onRange(r.key)} activeOpacity={0.85} hitSlop={flagPath ? CHIP_SLOP : undefined}
               onLayout={flagPath ? ev => {
                 const x = ev.nativeEvent.layout.x
                 chipX.current[r.key] = x
