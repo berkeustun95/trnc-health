@@ -7,7 +7,7 @@ import { BottomSheet } from '../ui'
 import { SHARE_APPS, shareAppLabel, shareUrl } from '../../constants/duyuruShare'
 import { bumpAnnouncementStat } from '../../utils/duyuruStats'
 
-// Share an announcement through one installed app. openURL itself says whether the app exists
+// Share an announcement (or, with buildUrl/bump props, an event) through one installed app. openURL itself says whether the app exists
 // (resolve = it opened, reject = nothing handles the scheme): canOpenURL would need native
 // scheme declarations, and openURL + catch behaves the same on both platforms. The sheet only
 // counts what happened (daily totals, no user): share_<app> or share_missing_<app>.
@@ -37,7 +37,7 @@ function ShareRow({ app, lang, missing, onPress, divider }) {
   )
 }
 
-export default function ShareSheet({ item, lang, onClose }) {
+export default function ShareSheet({ item, lang, onClose, buildUrl = shareUrl, bump = bumpAnnouncementStat }) {
   const last = useRef(item)
   if (item) last.current = item
   const shown = last.current
@@ -47,10 +47,10 @@ export default function ShareSheet({ item, lang, onClose }) {
   const share = app => {
     if (!shown) return
     const label = shareAppLabel(app, lang)
-    Linking.openURL(shareUrl(app.key, shown, lang, Platform.OS)).then(
-      () => { bumpAnnouncementStat(shown.id, `share_${app.key}`); onClose() },
+    Linking.openURL(buildUrl(app.key, shown, lang, Platform.OS)).then(
+      () => { bump(shown.id, `share_${app.key}`); onClose() },
       () => {
-        bumpAnnouncementStat(shown.id, `share_missing_${app.key}`)
+        bump(shown.id, `share_missing_${app.key}`)
         setMissing(app.key)
         if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(t('duyShareNotInstalled', lang).replace('{app}', () => label))
       },

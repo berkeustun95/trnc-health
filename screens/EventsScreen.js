@@ -22,7 +22,10 @@ import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
+import ShareSheet from '../components/duyurular/ShareSheet'
+import { eventShareUrl } from '../constants/eventShare'
+import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
 import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
@@ -298,6 +301,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
   const [imgIndex, setImgIndex] = useState(0)
   const [viewerIndex, setViewerIndex] = useState(null)
   const [heroRatio, setHeroRatio] = useState(1)
+  const [sharing, setSharing] = useState(false)
   const images = event.images ?? []
   const insets = useSafeAreaInsets()
 
@@ -407,7 +411,8 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
     return (
       <PageCanvas>
       <SafeAreaView style={rd.detailSafe} edges={['top']}>
-        <KitHeader onBack={onBack} lang={lang} />
+        <KitHeader onBack={onBack} lang={lang}
+          actions={EVENTS_SOCIAL ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
         <FlatList
           data={[{ key: 'detail' }]}
           keyExtractor={i => i.key}
@@ -445,11 +450,16 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
                   <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(event)}
                     fullWidth style={rd.buyBtn} />
                 ) : null}
+                {EVENTS_SOCIAL && (
+                  <Button icon="share-outline" title={t('duyShare', lang)} variant="secondary" onPress={() => setSharing(true)}
+                    fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
+                )}
               </View>
             </View>
           )}
         />
         {viewer}
+        {EVENTS_SOCIAL && <ShareSheet item={sharing ? event : null} lang={lang} onClose={() => setSharing(false)} buildUrl={eventShareUrl} bump={bumpEventStat} />}
       </SafeAreaView>
       </PageCanvas>
     )
@@ -947,6 +957,7 @@ const rd = StyleSheet.create({
   descTitle:     { ...type.rowTitle, color: C.textPrimary, marginBottom: 6 },
   descText:      { ...type.body, color: C.textPrimary },
   buyBtn:        { marginTop: 20 },
+  shareBtn:      { marginTop: 12 },
 })
 
 const s = REDESIGN

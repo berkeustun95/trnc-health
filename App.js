@@ -29,6 +29,8 @@ import { fetchNotifications, notificationRoute, marketplaceListingTarget, create
 import { pushRoute, pushIntake } from './utils/pushRoute'
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
+import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
+import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
 import { colors, typeColors, shadow } from './constants/theme'
@@ -967,6 +969,8 @@ export default function App() {
   const pendingDuyuruRef = useRef(null)        // an ada://duyuru/<id> link that arrived before the user reached the app; drained once they do
   const duyuruReadyRef = useRef(false)         // true while the app is showing (session, onboarding done); read by the link handler
   const openDuyuruRef = useRef(null)           // set beside oliNavigate
+  const pendingEventLinkRef = useRef(null)     // an ada://etkinlik/<uuid> (the id) or ada://etkinlikler (true) link parked the same way
+  const openEventLinkRef = useRef(null)        // set beside oliNavigate
   const pendingPushRef = useRef(null)          // a tap that arrived before the session restored; drained by the cold-start effect
   const handledPushIdsRef = useRef(new Set())  // notification ids already routed this runtime
   const prevUidRef = useRef(undefined)
@@ -1334,6 +1338,14 @@ export default function App() {
         bumpAnnouncementStat(duyId, 'app_link_open')
         if (duyuruReadyRef.current && openDuyuruRef.current) openDuyuruRef.current(duyId)
         else pendingDuyuruRef.current = duyId
+        return
+      }
+      const evId = parseEventDeepLink(url)
+      if (evId || isEventsListDeepLink(url)) {
+        if (evId) bumpEventStat(evId, 'app_link_open')
+        const target = evId || true
+        if (duyuruReadyRef.current && openEventLinkRef.current) openEventLinkRef.current(target)
+        else pendingEventLinkRef.current = target
         return
       }
       try {
@@ -2330,6 +2342,12 @@ export default function App() {
     const id = pendingDuyuruRef.current
     pendingDuyuruRef.current = null
     openDuyuruRef.current(id)
+  }, [duyuruReady])
+  useEffect(() => {
+    if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
+    const target = pendingEventLinkRef.current
+    pendingEventLinkRef.current = null
+    openEventLinkRef.current(target)
   }, [duyuruReady])
 
   if (showPasswordReset) {
@@ -3634,6 +3652,7 @@ export default function App() {
   }
   oliNavigateRef.current = oliNavigate
   openDuyuruRef.current = id => { oliNavigate('duyurular'); setDuyuruOpenId(id) }
+  openEventLinkRef.current = target => { if (target === true) { oliNavigate('events'); setOpenedEvent(null); setEventFromHome(false) } else { oliNavigate(null); openEventFromHome(target) } }
 
   // City-welcome routing: same reset-then-open shape as oliNavigate, but it also
   // carries the region so the target screen opens filtered to that city.

@@ -776,3 +776,9 @@ export const VELES_LIVE = true   // true from the go-live PR; production waits o
 // reasoning: a feature inside a live module, no waitlist). Dev bundles and ADA Preview show it through DUYURU_SHARE in
 // constants/redesign.js; the ada://duyuru/<id> deep link is not gated (it only opens an announcement).
 export const DUYURU_SHARE_LIVE = true
+
+// Events social, part 1: sharing one event (the detail header icon and its "Paylaş" button). false = production shows no
+// share entry point and renders exactly what it did before. NOT a MODULE_FLAGS key (the DUYURU_SHARE_LIVE reasoning: a feature
+// inside a live module, no waitlist). Dev bundles and ADA Preview show it through EVENTS_SOCIAL in constants/redesign.js; the
+// ada://etkinlik/<uuid> and ada://etkinlikler deep links are not gated (they only open content).
+export const EVENTS_SOCIAL_LIVE = false
