@@ -1,5 +1,5 @@
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL } from '../constants/redesign'
 import { useState, useEffect } from 'react'
 import { useScrollMemory } from '../utils/scrollMemory'
 import {
@@ -44,6 +44,7 @@ import LegalScreen from './LegalScreen'
 import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
+import MyPlans from '../components/MyPlans'
 import MuseumPassport from '../components/MuseumPassport'
 import { PRESET_AVATARS } from '../constants/avatars'
 import Avatar, { prefetchAvatars, invalidateAvatar } from '../components/Avatar'
@@ -151,7 +152,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -1367,6 +1368,11 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {ROUTE_MEDALS_LIVE && (
             <OwnRouteBadges session={session} lang={lang} sectionStyle={s.marketingSection}
               titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={s.marketingLabel} hintStyle={s.fieldHint} />
+          )}
+
+          {EVENTS_SOCIAL && (
+            <MyPlans session={session} lang={lang} sectionStyle={s.marketingSection}
+              titleStyle={s.sectionTitle} hintStyle={s.fieldHint} onOpenEvent={onOpenEvent} />
           )}
 
           {CHECKINS && (

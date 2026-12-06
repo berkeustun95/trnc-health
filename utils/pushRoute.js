@@ -16,6 +16,9 @@ export function pushRoute(data, { studentHub } = {}) {
   if (screen === 'eatery_order') return 'eatery_order'
   if (screen === 'admin') return 'admin'
   if (screen === 'marketplace' || screen === 'marketplace_conversation') return 'marketplace'
+  // Event reminders (send-event-reminders). Not flag-gated: while the module is dark a production user has no going rows, so
+  // no such push exists for them; and a tap on one must never be dropped because this bundle's flag differs.
+  if (screen === 'event' || screen === 'event_directions') return screen
   return null
 }
 

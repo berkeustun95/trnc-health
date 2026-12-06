@@ -8,6 +8,7 @@ describe('pushRoute', () => {
     ['duty', 'duty'], ['weekend', 'weekend'], ['profile', 'profile'], ['notifications', 'notifications'],
     ['conversation', 'conversation'], ['eatery_order', 'eatery_order'], ['admin', 'admin'],
     ['marketplace', 'marketplace'], ['marketplace_conversation', 'marketplace'],
+    ['event', 'event'], ['event_directions', 'event_directions'],
   ])('screen %s -> %s', (screen, kind) => {
     expect(pushRoute({ screen }, on)).toBe(kind)
   })
@@ -21,6 +22,11 @@ describe('pushRoute', () => {
   test('other kinds do not depend on studentHub', () => {
     expect(pushRoute({ screen: 'duty' }, { studentHub: false })).toBe('duty')
     expect(pushRoute({ screen: 'marketplace' })).toBe('marketplace')
+  })
+
+  test('event routes are not gated by studentHub', () => {
+    expect(pushRoute({ screen: 'event', event_id: 'x' }, { studentHub: false })).toBe('event')
+    expect(pushRoute({ screen: 'event_directions' })).toBe('event_directions')
   })
 
   test('unknown screen and non-object data -> null', () => {

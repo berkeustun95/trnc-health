@@ -24,6 +24,7 @@ import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
 import ShareSheet from '../components/duyurular/ShareSheet'
+import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
@@ -297,7 +298,7 @@ function ImageViewer({ images, startIndex, onClose, lang }) {
 const HERO_MIN_RATIO = 3 / 4
 const HERO_MAX_RATIO = 16 / 9
 
-function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
+function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequireAccount, onGoingAdded }) {
   const [imgIndex, setImgIndex] = useState(0)
   const [viewerIndex, setViewerIndex] = useState(null)
   const [heroRatio, setHeroRatio] = useState(1)
@@ -440,6 +441,10 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
                   <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
                   <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
+                {EVENTS_SOCIAL && (
+                  <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
+                    onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
+                )}
                 {event.description ? (
                   <View style={rd.descBlock}>
                     <Text style={rd.descTitle}>{t('aboutThisEvent', lang)}</Text>
@@ -576,7 +581,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -802,7 +807,8 @@ export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistri
     {selectedEvent && (
       <View style={s.detailOverlay}>
         {REDESIGN && <SplashStatusBar style="dark" />}
-        <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate} />
+        <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate}
+          session={session} onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
       </View>
     )}
     </View>

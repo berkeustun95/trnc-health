@@ -27,6 +27,7 @@ import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
+import { PENDING_GOING_KEY, parsePendingGoing } from './utils/eventGoing'
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
@@ -39,7 +40,7 @@ import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
@@ -1165,6 +1166,14 @@ export default function App() {
     } catch {}
     setShowEvents(true)
   }
+  // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
+  // existing registration effect (primer, permission, token); a denial leaves the going row saved.
+  async function askPushAfterGoing() {
+    try {
+      const { status } = await Notifications.getPermissionsAsync()
+      if (status !== 'granted') setPushRetry(n => n + 1)
+    } catch {}
+  }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
   // layer above the tabs closes, as the tab bar would.
   function openWeekendOnMap() {
@@ -1948,6 +1957,14 @@ export default function App() {
       case 'eatery_order': openEateryOrderPush(data); break
       case 'admin': openAdminPush(data); break
       case 'marketplace': openMarketplacePush(data); break
+      case 'event': if (data.event_id) openEventFromHome(data.event_id); break
+      case 'event_directions': {
+        const lat = Number(data.lat), lng = Number(data.lng)
+        if (data.lat != null && data.lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+          Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`).catch(() => {})
+        } else if (data.event_id) openEventFromHome(data.event_id)
+        break
+      }
     }
   }
   const takePushResponse = (response, source) => {
@@ -2343,6 +2360,22 @@ export default function App() {
     pendingDuyuruRef.current = null
     openDuyuruRef.current(id)
   }, [duyuruReady])
+  // A "Gidiyorum" tap parked by a guest (GoingToggle) lands here once a real account is in the app: the going row is
+  // written first, then the event opens with the toggle on. Never on a guest session; older than 24 h is dropped.
+  useEffect(() => {
+    if (!EVENTS_SOCIAL || !duyuruReady || !session || isGuest(session)) return
+    ;(async () => {
+      try {
+        const raw = await AsyncStorage.getItem(PENDING_GOING_KEY)
+        if (raw == null) return
+        await AsyncStorage.removeItem(PENDING_GOING_KEY)
+        const id = parsePendingGoing(raw)
+        if (!id) return
+        await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
+        openEventFromHome(id)
+      } catch {}
+    })()
+  }, [duyuruReady, session?.user?.id])
   useEffect(() => {
     if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
     const target = pendingEventLinkRef.current
@@ -2786,6 +2819,7 @@ export default function App() {
   } else if (showEvents) {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
+          session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
           selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
@@ -3496,6 +3530,7 @@ export default function App() {
             onLangChange={newLang => setProfile(prev => ({ ...prev, preferred_language: newLang }))}
             onAvatarChange={url => setProfile(prev => ({ ...prev, avatar_url: url }))}
             onOpenMyListings={MARKETPLACE ? () => setShowMarketplace('mine') : null}
+            onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
           />
         )}
 
