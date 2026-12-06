@@ -22,7 +22,11 @@ import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
+import ShareSheet from '../components/duyurular/ShareSheet'
+import GoingToggle from '../components/events/GoingToggle'
+import { eventShareUrl } from '../constants/eventShare'
+import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
 import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
@@ -88,6 +92,15 @@ function categoryLabel(category, lang) {
 const DATE_FILTERS = [
   { key: 'all',     labelKey: 'filterAll' },
   { key: 'today',   labelKey: 'dateToday' },
+  { key: 'weekend', labelKey: 'dateThisWeekend' },
+  { key: 'week',    labelKey: 'dateThisWeek' },
+  { key: 'month',   labelKey: 'dateThisMonth' },
+]
+// EVENTS_SOCIAL: "Bu akşam" after "Bugün". The constant above is what production runs.
+const DATE_FILTERS_SOCIAL = [
+  { key: 'all',     labelKey: 'filterAll' },
+  { key: 'today',   labelKey: 'dateToday' },
+  { key: 'tonight', labelKey: 'dateTonight' },
   { key: 'weekend', labelKey: 'dateThisWeekend' },
   { key: 'week',    labelKey: 'dateThisWeek' },
   { key: 'month',   labelKey: 'dateThisMonth' },
@@ -294,10 +307,11 @@ function ImageViewer({ images, startIndex, onClose, lang }) {
 const HERO_MIN_RATIO = 3 / 4
 const HERO_MAX_RATIO = 16 / 9
 
-function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
+function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequireAccount, onGoingAdded }) {
   const [imgIndex, setImgIndex] = useState(0)
   const [viewerIndex, setViewerIndex] = useState(null)
   const [heroRatio, setHeroRatio] = useState(1)
+  const [sharing, setSharing] = useState(false)
   const images = event.images ?? []
   const insets = useSafeAreaInsets()
 
@@ -407,7 +421,8 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
     return (
       <PageCanvas>
       <SafeAreaView style={rd.detailSafe} edges={['top']}>
-        <KitHeader onBack={onBack} lang={lang} />
+        <KitHeader onBack={onBack} lang={lang}
+          actions={EVENTS_SOCIAL ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
         <FlatList
           data={[{ key: 'detail' }]}
           keyExtractor={i => i.key}
@@ -435,6 +450,10 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
                   <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
                   <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
+                {EVENTS_SOCIAL && (
+                  <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
+                    onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
+                )}
                 {event.description ? (
                   <View style={rd.descBlock}>
                     <Text style={rd.descTitle}>{t('aboutThisEvent', lang)}</Text>
@@ -445,11 +464,16 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate }) {
                   <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(event)}
                     fullWidth style={rd.buyBtn} />
                 ) : null}
+                {EVENTS_SOCIAL && (
+                  <Button icon="share-outline" title={t('duyShare', lang)} variant="text" onPress={() => setSharing(true)}
+                    fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
+                )}
               </View>
             </View>
           )}
         />
         {viewer}
+        {EVENTS_SOCIAL && <ShareSheet item={sharing ? event : null} lang={lang} onClose={() => setSharing(false)} buildUrl={eventShareUrl} bump={bumpEventStat} />}
       </SafeAreaView>
       </PageCanvas>
     )
@@ -566,7 +590,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -646,7 +670,7 @@ export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistri
                   style={itemStyle}
                   label={t('ddDate', lang)}
                   lang={lang}
-                  options={DATE_FILTERS.filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
+                  options={(EVENTS_SOCIAL ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
                   value={dateFilter === 'all' || dateFilter === 'picked' ? null : dateFilter}
                   selectedLabel={dateFilter === 'picked' && pickedDate
                     ? formatPetDate(pickedDate, lang) : null}
@@ -792,7 +816,8 @@ export default function EventsScreen({ onAdNavigate, lang, onBack, initialDistri
     {selectedEvent && (
       <View style={s.detailOverlay}>
         {REDESIGN && <SplashStatusBar style="dark" />}
-        <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate} />
+        <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate}
+          session={session} onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
       </View>
     )}
     </View>
@@ -947,6 +972,7 @@ const rd = StyleSheet.create({
   descTitle:     { ...type.rowTitle, color: C.textPrimary, marginBottom: 6 },
   descText:      { ...type.body, color: C.textPrimary },
   buyBtn:        { marginTop: 20 },
+  shareBtn:      { marginTop: 12 },
 })
 
 const s = REDESIGN

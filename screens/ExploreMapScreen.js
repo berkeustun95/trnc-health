@@ -13,7 +13,7 @@
 // so it ships over OTA and needs no rebuild.
 
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS, EATERY } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL } from '../constants/redesign'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
@@ -47,11 +47,12 @@ import { EXPLORE_ROUTES_LIVE, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { useRouteMedal } from '../utils/routeMedals'
 import { EXPLORE_REVIEW, reviewStatuses } from '../utils/exploreReview'
 import { routesLayerVisible, resolveRoutes, ROUTE_COLOR, walkStep, walkAdvance, legKey } from '../constants/walkingRoutes'
-import { EventVenueMarker, EventStrip, EVENT_INK } from '../components/MapEvents'
+import { EventVenueMarker, EventClusterMarker, EventStrip, EVENT_INK } from '../components/MapEvents'
+import EventMapSheet from '../components/events/EventMapSheet'
 import { HotelMarker, HotelCard, HOTEL_INK, HOTEL_COLUMNS } from '../components/MapHotels'
 import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
-import { eventsInRange, venueGroups, MAP_EVENT_RANGES, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
+import { eventsInRange, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
@@ -96,6 +97,13 @@ const GOOGLE_PIN_COLOR = placeColors.googlePlace.text
 // below at Google's 256px tile scale. minPoints 3 keeps a lone pair of neighbours as two
 // real pins — at this dataset size a bubble reading "2" is noise, not a summary.
 const CLUSTER_OPTS = { radius: 48, extent: 512, minZoom: 0, maxZoom: 17, minPoints: 3 }
+// EVENTS_SOCIAL overlay: event venues cluster on their OWN index, and its clusters carry `eventCluster` so
+// partnerClearance sizes them as event bubbles (a place cluster has a different size).
+const EVENT_CLUSTER_OPTS = { ...CLUSTER_OPTS, map: () => ({ eventCluster: true }), reduce: (acc) => { acc.eventCluster = true } }
+// The range chips: the flagged list adds "Bu akşam". With the flag off this IS MAP_EVENT_RANGES.
+const EVENT_RANGES = EVENTS_SOCIAL ? MAP_EVENT_RANGES_SOCIAL : MAP_EVENT_RANGES
+// A restored / pushed range that the list no longer has falls back to the default.
+const pickEventRange = k => (!EVENTS_SOCIAL || EVENT_RANGES.some(r => r.key === k) ? k : DEFAULT_EVENT_RANGE)
 
 // Region -> Google zoom level. The (width / 256) term is not optional: without it the
 // zoom is only right on a 256pt-wide viewport and every cluster radius drifts with
@@ -175,7 +183,7 @@ function Chip({ label, count, color, colorBg, active, icon, ionicon, onPress }) 
   )
 }
 
-function ChipRow({ sources, selectedKeys, onSetKeys, onToggleKey, servicesOn, onServices, openNow, canOpenNow, onOpenNow, officialOnly, canOfficial, onOfficial, showRoutes, routesMode, onRoutes, showEvents, eventsMode, eventsCount, onEvents, showHotels, hotelsMode, onHotels, lang }) {
+function ChipRow({ sources, selectedKeys, onSetKeys, onToggleKey, servicesOn, onServices, openNow, canOpenNow, onOpenNow, officialOnly, canOfficial, onOfficial, showRoutes, routesMode, onRoutes, showEvents, eventsMode, eventsOn, eventsCount, onEvents, showHotels, hotelsMode, onHotels, lang }) {
   const layerMode = routesMode || eventsMode || hotelsMode
   return (
     <ScrollView
@@ -230,13 +238,14 @@ function ChipRow({ sources, selectedKeys, onSetKeys, onToggleKey, servicesOn, on
         />
       )}
       {/* Events: a MODE like routes — venue markers replace the pins (2026-11-07). Before Yürüyüş:
-          this week's events are the freshest thing on the map. */}
+          this week's events are the freshest thing on the map. Under EVENTS_SOCIAL a LAYER instead: on top
+          of the normal map, nothing hides (eventsMode here is the mode flag; eventsOn the chip state). */}
       {showEvents && (
         <Chip
           label={t('menuEvents', lang)}
           ionicon="calendar"
           count={eventsCount}
-          active={eventsMode}
+          active={eventsOn}
           color={EVENT_INK}
           colorBg="#F1EAFB"
           onPress={onEvents}
@@ -451,6 +460,7 @@ export default function ExploreMapScreen({
   // Route medals (ROUTE_MEDALS_LIVE): who is walking, and the guest sign-in gate.
   session = null,
   onRequireAccount,
+  onGoingAdded,                // EVENTS_SOCIAL: App asks for push permission after a first "Gidiyorum" (askPushAfterGoing)
   // Opens EventDetailScreen (App.js openEventFromMap). Events mode exists only when it is passed.
   onSelectEvent,
   // Opens Oteller pre-searched to one hotel (its card + booking button). Hotels layer exists only when passed.
@@ -499,8 +509,13 @@ export default function ExploreMapScreen({
   const [routesError, setRoutesError]     = useState(false)
   const [routesMode, setRoutesMode]       = useState(snap?.routesMode ?? initialRoutesMode)
   const [eventsMode, setEventsMode]       = useState(snap?.eventsMode ?? initialEventsMode)
-  const [eventRange, setEventRange]       = useState(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE)
+  const [eventRange, setEventRange]       = useState(() => pickEventRange(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE))
   const [eventVenue, setEventVenue]       = useState(null)
+  const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
+  // eventsMode is the one on/off state. The old path reads it as a MODE (it hides the pins); under
+  // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
+  const eventsAsMode = !EVENTS_SOCIAL && eventsMode
+  const eventsLayer  = EVENTS_SOCIAL && eventsMode
   const [eventRows, setEventRows]         = useState([])
   const [hotelsMode, setHotelsMode]       = useState(snap?.hotelsMode ?? false)
   const [hotelRows, setHotelRows]         = useState([])
@@ -674,7 +689,7 @@ export default function ExploreMapScreen({
   }, [!!onSelectEvent])
   const eventCounts = useMemo(() => {
     const now = new Date()
-    return Object.fromEntries(MAP_EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
+    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
   }, [eventRows])
   const rangedEvents = useMemo(() => eventsInRange(eventRows, eventRange), [eventRows, eventRange])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
@@ -811,7 +826,10 @@ export default function ExploreMapScreen({
       mapRef.current?.animateToRegion({ ...pts[0], latitudeDelta: 0.05, longitudeDelta: 0.05 }, 400)
     } else fitTo(pts, 0.35)
   }, [eventsMode, eventRange, eventVenues.length])
-  const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); setEventsMode(false); setEventVenue(null); setHotelsMode(false); setHotel(null) }, [])
+  // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
+  // Routes and Hotels turn it off.
+  const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])
+  const leaveEventsLayer = useCallback(() => { setEventsMode(false); setEventVenue(null); setEventSheet(null) }, [])
 
   const startWalk = useCallback(() => {
     if (!selectedRoute) return
@@ -924,6 +942,30 @@ export default function ExploreMapScreen({
     const longitudeDelta = (360 * (width / 256)) / Math.pow(2, zoom)
     mapRef.current?.animateToRegion({ latitude: lat, longitude: lng, longitudeDelta, latitudeDelta: longitudeDelta * (height / width) }, 350)
   }, [hotelIndex, width, height])
+
+  // Events overlay (EVENTS_SOCIAL): venues on their own index, like hotelIndex, so an event bubble never merges with
+  // a place bubble. The output goes through clearOfPartners too: Android ignores zIndex, partner logos stay on top.
+  const eventIndex = useMemo(() => {
+    const idx = new Supercluster(EVENT_CLUSTER_OPTS)
+    idx.load(eventsLayer ? eventVenues.map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })) : [])
+    return idx
+  }, [eventsLayer, eventVenues])
+  const eventClusters = useMemo(
+    () => (eventsLayer ? clearOfPartners(eventIndex.getClusters(regionToBBox(region), regionToZoom(region, width)), partnerPins, region, width, height) : []),
+    [eventsLayer, eventIndex, region, width, height, partnerPins]
+  )
+  const expandEventCluster = useCallback(c => {
+    const [lng, lat] = c.geometry.coordinates
+    const zoom = Math.min(eventIndex.getClusterExpansionZoom(c.properties.cluster_id), CLUSTER_OPTS.maxZoom)
+    const longitudeDelta = (360 * (width / 256)) / Math.pow(2, zoom)
+    mapRef.current?.animateToRegion({ latitude: lat, longitude: lng, longitudeDelta, latitudeDelta: longitudeDelta * (height / width) }, 350)
+  }, [eventIndex, width, height])
+  // One event: its sheet. Several at one venue: the strip filters to the venue, a card tap then opens the sheet.
+  const pickEventVenue = useCallback(v => {
+    if (v.events.length === 1) { setEventVenue(null); setEventSheet(v.events[0]) } else setEventVenue(v.key)
+  }, [])
+  const closeEventSheet = useCallback(() => setEventSheet(null), [])
+  const openEventDetails = useCallback(e => { setEventSheet(null); handOff(() => onSelectEvent?.(e)) }, [handOff, onSelectEvent])
 
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
@@ -1046,10 +1088,10 @@ export default function ExploreMapScreen({
               coordinate={{ latitude: c.properties.hotel.lat, longitude: c.properties.hotel.lng }}
               onPress={() => setHotel(c.properties.hotel)} />
         ))}
-        {eventsMode && eventVenues.map(v => (
+        {eventsAsMode && eventVenues.map(v => (
           <EventVenueMarker key={`ev:${v.key}`} venue={v} active={v.key === eventVenue} onPress={vv => setEventVenue(vv.key)} />
         ))}
-        {!routesMode && !eventsMode && !hotelsMode && GOOGLE_LAYER && !(officialOnly && canOfficial) && googlePins.map(g => (
+        {!routesMode && !eventsAsMode && !hotelsMode && GOOGLE_LAYER && !(officialOnly && canOfficial) && googlePins.map(g => (
           <Marker
             key={`g:${g.google_place_id}`}
             coordinate={{ latitude: g.latitude, longitude: g.longitude }}
@@ -1058,7 +1100,7 @@ export default function ExploreMapScreen({
             onPress={e => { e.stopPropagation(); setSelected(null); setGooglePlace({ id: g.google_place_id }) }}
           />
         ))}
-        {!routesMode && !eventsMode && !hotelsMode && clusters.map(c => {
+        {!routesMode && !eventsAsMode && !hotelsMode && clusters.map(c => {
           if (c.properties.cluster) {
             return <ClusterMarker key={`c:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandCluster} />
           }
@@ -1076,7 +1118,12 @@ export default function ExploreMapScreen({
             />
           )
         })}
-        {!routesMode && !eventsMode && !hotelsMode && partnerPins.map(pin => (
+        {/* Events overlay: above the place layer, below the partner logos (draw order; clearOfPartners keeps them apart). */}
+        {eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
+          ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandEventCluster} />
+          : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickEventVenue} />
+        ))}
+        {!routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
           <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
         ))}
       </MapView>
@@ -1110,9 +1157,10 @@ export default function ExploreMapScreen({
         routesMode={routesMode}
         onRoutes={() => (routesMode ? leaveRoutes() : enterRoutes())}
         showEvents={eventRows.length > 0}
-        eventsMode={eventsMode}
-        eventsCount={eventCounts[DEFAULT_EVENT_RANGE]}
-        onEvents={() => (eventsMode ? leaveRoutes() : enterEvents())}
+        eventsMode={eventsAsMode}
+        eventsOn={eventsMode}
+        eventsCount={eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
+        onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
         onHotels={() => (hotelsMode ? leaveRoutes() : enterHotels())}
@@ -1170,7 +1218,7 @@ export default function ExploreMapScreen({
         : <RoutePicker routes={routes} lang={lang} error={routesError} onSelectRoute={openRoute} bottom={panelBottom} />
       )}
 
-      {eventsMode && (
+      {eventsAsMode && (
         <EventStrip
           bottom={panelBottom}
           events={stripEvents}
@@ -1180,6 +1228,22 @@ export default function ExploreMapScreen({
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
           onOpen={e => handOff(() => onSelectEvent?.(e))}
+          lang={lang}
+        />
+      )}
+
+      {/* Overlay strip: in place of the Yakınımda şimdi pill; a place card or Google sheet has the bottom to itself. */}
+      {eventsLayer && !routesMode && !hotelsMode && !selected && !googlePlace && (
+        <EventStrip
+          bottom={panelBottom}
+          events={stripEvents}
+          counts={eventCounts}
+          ranges={EVENT_RANGES}
+          range={eventRange}
+          onRange={k => { setEventVenue(null); setEventRange(k) }}
+          venueKey={eventVenue}
+          onClearVenue={() => setEventVenue(null)}
+          onOpen={setEventSheet}
           lang={lang}
         />
       )}
@@ -1221,6 +1285,10 @@ export default function ExploreMapScreen({
             else handOff(() => onSelectUnclaimed?.(pin.row), pin.id)
           }}
         />
+      )}
+      {EVENTS_SOCIAL && (
+        <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={onRequireAccount}
+          onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails} />
       )}
       {GOOGLE_LAYER && (
         // showName={false}: over a map, EEA SST §15.1 — see GooglePlaceSheet.

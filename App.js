@@ -27,8 +27,11 @@ import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
+import { PENDING_GOING_KEY, parsePendingGoing } from './utils/eventGoing'
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
+import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
+import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
 import { colors, typeColors, shadow } from './constants/theme'
@@ -37,7 +40,7 @@ import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
@@ -967,6 +970,8 @@ export default function App() {
   const pendingDuyuruRef = useRef(null)        // an ada://duyuru/<id> link that arrived before the user reached the app; drained once they do
   const duyuruReadyRef = useRef(false)         // true while the app is showing (session, onboarding done); read by the link handler
   const openDuyuruRef = useRef(null)           // set beside oliNavigate
+  const pendingEventLinkRef = useRef(null)     // an ada://etkinlik/<uuid> (the id) or ada://etkinlikler (true) link parked the same way
+  const openEventLinkRef = useRef(null)        // set beside oliNavigate
   const pendingPushRef = useRef(null)          // a tap that arrived before the session restored; drained by the cold-start effect
   const handledPushIdsRef = useRef(new Set())  // notification ids already routed this runtime
   const prevUidRef = useRef(undefined)
@@ -1161,6 +1166,14 @@ export default function App() {
     } catch {}
     setShowEvents(true)
   }
+  // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
+  // existing registration effect (primer, permission, token); a denial leaves the going row saved.
+  async function askPushAfterGoing() {
+    try {
+      const { status } = await Notifications.getPermissionsAsync()
+      if (status !== 'granted') setPushRetry(n => n + 1)
+    } catch {}
+  }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
   // layer above the tabs closes, as the tab bar would.
   function openWeekendOnMap() {
@@ -1334,6 +1347,14 @@ export default function App() {
         bumpAnnouncementStat(duyId, 'app_link_open')
         if (duyuruReadyRef.current && openDuyuruRef.current) openDuyuruRef.current(duyId)
         else pendingDuyuruRef.current = duyId
+        return
+      }
+      const evId = EVENTS_SOCIAL ? parseEventDeepLink(url) : null
+      if (EVENTS_SOCIAL && (evId || isEventsListDeepLink(url))) {
+        if (evId) bumpEventStat(evId, 'app_link_open')
+        const target = evId || true
+        if (duyuruReadyRef.current && openEventLinkRef.current) openEventLinkRef.current(target)
+        else pendingEventLinkRef.current = target
         return
       }
       try {
@@ -1936,6 +1957,15 @@ export default function App() {
       case 'eatery_order': openEateryOrderPush(data); break
       case 'admin': openAdminPush(data); break
       case 'marketplace': openMarketplacePush(data); break
+      case 'event': if (EVENTS_SOCIAL && data.event_id) openEventFromHome(data.event_id); break
+      case 'event_directions': {
+        if (!EVENTS_SOCIAL) break
+        const lat = Number(data.lat), lng = Number(data.lng)
+        if (data.lat != null && data.lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+          Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`).catch(() => {})
+        } else if (data.event_id) openEventFromHome(data.event_id)
+        break
+      }
     }
   }
   const takePushResponse = (response, source) => {
@@ -2330,6 +2360,28 @@ export default function App() {
     const id = pendingDuyuruRef.current
     pendingDuyuruRef.current = null
     openDuyuruRef.current(id)
+  }, [duyuruReady])
+  // A "Gidiyorum" tap parked by a guest (GoingToggle) lands here once a real account is in the app: the going row is
+  // written first, then the event opens with the toggle on. Never on a guest session; older than 24 h is dropped.
+  useEffect(() => {
+    if (!EVENTS_SOCIAL || !duyuruReady || !session || isGuest(session)) return
+    ;(async () => {
+      try {
+        const raw = await AsyncStorage.getItem(PENDING_GOING_KEY)
+        if (raw == null) return
+        await AsyncStorage.removeItem(PENDING_GOING_KEY)
+        const id = parsePendingGoing(raw)
+        if (!id) return
+        await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
+        openEventFromHome(id)
+      } catch {}
+    })()
+  }, [duyuruReady, session?.user?.id])
+  useEffect(() => {
+    if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
+    const target = pendingEventLinkRef.current
+    pendingEventLinkRef.current = null
+    openEventLinkRef.current(target)
   }, [duyuruReady])
 
   if (showPasswordReset) {
@@ -2768,6 +2820,7 @@ export default function App() {
   } else if (showEvents) {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
+          session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
           selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
@@ -2890,7 +2943,7 @@ export default function App() {
         <ExploreScreen lang={lang} onBack={() => setShowExplore(false)} userLocation={userLocation} onSelectPlace={setSelectedExplorePlace}
           // Stage 3 sections: events open their detail (back returns here); "Harita" opens the Keşfet tab in that mode.
           onSelectEvent={MODULE_FLAGS.events ? row => { setOpenedEvent(row); setEventFromHome(true); setShowEvents(true) } : undefined}
-          onOpenMapEvents={MODULE_FLAGS.events ? () => { setShowExplore(false); setMapRoutesMode(false); setMapEventsMode(true); setActiveTab('map') } : undefined}
+          onOpenMapEvents={MODULE_FLAGS.events ? () => { setShowExplore(false); setMapRoutesMode(false); setMapEventsMode(true); if (EVENTS_SOCIAL) setMapEventRange('week'); setActiveTab('map') } : undefined}
           onOpenRoutes={EXPLORE_ROUTES_LIVE ? () => { setShowExplore(false); setMapEventsMode(false); setMapRoutesMode(true); setActiveTab('map') } : undefined} session={session} onRequireAccount={requireAccount} placeFavorites={placeFavorites} onTogglePlaceFavorite={togglePlaceFavorite} isAdmin={isAdmin} onAdNavigate={openAdRoute} placeOverlay={explorePlaceEl} backRef={exploreBackRef} />
       </BLErrorBoundary>
     ) : (
@@ -3434,6 +3487,7 @@ export default function App() {
                 lang={lang}
                 session={session}
                 onRequireAccount={requireAccount}
+                onGoingAdded={EVENTS_SOCIAL ? askPushAfterGoing : undefined}
                 initialRoutesMode={mapRoutesMode}
                 initialEventsMode={mapEventsMode}
                 initialEventRange={mapEventRange}
@@ -3478,6 +3532,7 @@ export default function App() {
             onLangChange={newLang => setProfile(prev => ({ ...prev, preferred_language: newLang }))}
             onAvatarChange={url => setProfile(prev => ({ ...prev, avatar_url: url }))}
             onOpenMyListings={MARKETPLACE ? () => setShowMarketplace('mine') : null}
+            onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
           />
         )}
 
@@ -3634,6 +3689,7 @@ export default function App() {
   }
   oliNavigateRef.current = oliNavigate
   openDuyuruRef.current = id => { oliNavigate('duyurular'); setDuyuruOpenId(id) }
+  openEventLinkRef.current = target => { if (target === true) { oliNavigate('events'); setOpenedEvent(null); setEventFromHome(false) } else { oliNavigate(null); openEventFromHome(target) } }
 
   // City-welcome routing: same reset-then-open shape as oliNavigate, but it also
   // carries the region so the target screen opens filtered to that city.

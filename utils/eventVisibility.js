@@ -30,11 +30,11 @@ function cyprusParts(instant) {
     if ([y, m, d, hh, mm].every(Number.isFinite)) {
       const wall = Date.UTC(y, m - 1, d, hh % 24, mm)
       const offsetMs = Math.round((wall - instant.getTime()) / 60000) * 60000
-      return { y, m, d, offsetMs }
+      return { y, m, d, hh: hh % 24, offsetMs }
     }
   } catch {}
   const t = new Date(instant.getTime() + 3 * H)
-  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), offsetMs: 3 * H }
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), hh: t.getUTCHours(), offsetMs: 3 * H }
 }
 
 // The instant an event stops being listed (Date), or null if start_date is unreadable.
@@ -118,6 +118,16 @@ export function startsSoon(event, now, soonHours) {
   return delta >= 0 && delta <= soonHours * H
 }
 
+// "Bu akşam" (EVENTS_SOCIAL): from now to the next 05:00 Cyprus time, so a 01:00 show counts as tonight's.
+// Named zone, DST-safe like eventListedUntil: 05:00 read as UTC, shifted by the offset in force then
+// (read 3 h earlier, still after the 03:00/04:00 switch).
+export const TONIGHT_END_HOUR = 5
+export function tonightEnd(now = new Date()) {
+  const { y, m, d, hh } = cyprusParts(now)
+  const wallAsUtc = Date.UTC(y, m - 1, d + (hh >= TONIGHT_END_HOUR ? 1 : 0), TONIGHT_END_HOUR, 0)
+  return new Date(wallAsUtc - cyprusParts(new Date(wallAsUtc - 3 * H)).offsetMs)
+}
+
 export const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 const endOfDay   = d => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x }
 const addDays    = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
@@ -145,6 +155,9 @@ export function dateRange(key, pickedDate, now = new Date()) {
     // is a strict superset of 'weekend'.
     case 'week':
       return { from: today, to: endOfDay(addDays(today, dow === 0 ? 0 : 7 - dow)) }
+
+    case 'tonight':
+      return { from: now, to: tonightEnd(now) }
 
     case 'month':
       return { from: today, to: endOfDay(new Date(today.getFullYear(), today.getMonth() + 1, 0)) }

@@ -30,7 +30,7 @@ export const SHARE_TEXT_MAX = 200
 const TITLE_MAX = 90
 const INSTITUTION_MAX = 60
 
-function cut(str, max) {
+export function cut(str, max) {
   const s = String(str ?? '').replace(/\s+/g, ' ').trim()
   if (s.length <= max) return s
   let out = s.slice(0, Math.max(0, max - 1))
@@ -51,21 +51,27 @@ export function shareText(item, lang) {
   return fill(tpl, title, institution, link)
 }
 
-// Telegram takes the link as its own parameter, so its text is the first line only.
-const withoutLink = text => text.split('\n')[0]
+// Telegram takes the link as its own parameter, so its text is the first line only (and, when the link sits inline, without it).
+const withoutLink = (text, link) => {
+  const first = text.split('\n')[0]
+  return first.includes(link) ? first.split(link).join('').trimEnd() : first
+}
 
-export function shareUrl(appKey, item, lang, platformOS) {
-  const link = duyuruLink(item.id)
-  const text = shareText(item, lang)
+// The per-app scheme URL for a ready message + link (pure; shared with eventShare).
+export function schemeShareUrl(appKey, link, text, platformOS) {
   const enc = encodeURIComponent
   switch (appKey) {
     case 'whatsapp':  return `whatsapp://send?text=${enc(text)}`
-    case 'telegram':  return `tg://msg_url?url=${enc(link)}&text=${enc(withoutLink(text))}`
+    case 'telegram':  return `tg://msg_url?url=${enc(link)}&text=${enc(withoutLink(text, link))}`
     case 'viber':     return `viber://forward?text=${enc(text)}`
     case 'messenger': return `fb-messenger://share?link=${enc(link)}`
     case 'sms':       return `${platformOS === 'ios' ? 'sms:&body=' : 'sms:?body='}${enc(text)}`
     default:          return null
   }
+}
+
+export function shareUrl(appKey, item, lang, platformOS) {
+  return schemeShareUrl(appKey, duyuruLink(item.id), shareText(item, lang), platformOS)
 }
 
 // ada://duyuru/<digits> → the announcement id, else null. Digits only, 1-15, no leading zero.

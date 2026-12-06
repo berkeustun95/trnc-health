@@ -13,6 +13,7 @@
     "marketplace-maintenance": { "verify_jwt": true },
     "marketplace-photo-review": { "verify_jwt": true },
     "send-duty-notification": { "verify_jwt": true },
+    "send-event-reminders":   { "verify_jwt": true },
     "send-weekend-digest":    { "verify_jwt": true },
     "sync-dovec":             { "verify_jwt": true },
     "sync-novest":            { "verify_jwt": true },

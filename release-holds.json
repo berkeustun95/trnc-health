@@ -475,6 +475,16 @@
       "since": "2026-12-05",
       "cleared": false,
       "clear": "Only after Berke has seen the rental list fix on Preview (video or his own check) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 700,
+      "commit": "0ad732f4955373fedac007dca06a429a6f2047d9",
+      "what": "Events social: share one event, Gidiyorum + Planlarım + reminders, events layer on Keşfet, all dark (EVENTS_SOCIAL_LIVE false), PR #700",
+      "since": "2026-12-06",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 0ad732f4, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
+      "clearedOn": "2026-12-06",
+      "clearedBy": "Berke 2026-12-06 (chat, gate 2): accepted riding along DARK (EVENTS_SOCIAL_LIVE stays false), as the Döveç holds (#643), so the rental OTA to 1.4.4 can ship with no visible change. Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
     }
   ]
 }

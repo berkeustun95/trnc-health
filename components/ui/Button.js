@@ -23,7 +23,7 @@ const VARIANTS = {
 
 export default function Button({
   title, onPress, variant = 'primary', icon, loading = false, loadingTitle, disabled = false,
-  disabledHint, fullWidth = false, accessibilityLabel, style,
+  disabledHint, fullWidth = false, accessibilityLabel, selected, style,
   size,   // 'lg' = the 52pt pill used on the photo-led Welcome / onboarding
   wrap = false,   // opt-in: the label may take two centred lines instead of truncating
 }) {
@@ -41,7 +41,7 @@ export default function Button({
         activeOpacity={press.small}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel || title}
-        accessibilityState={{ disabled: off, busy: loading }}
+        accessibilityState={selected === undefined ? { disabled: off, busy: loading } : { disabled: off, busy: loading, selected }}
         style={[
           s.btn,
           (variant === 'text' || variant === 'onDarkText') && s.textBtn,

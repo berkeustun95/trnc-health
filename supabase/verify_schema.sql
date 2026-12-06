@@ -168,6 +168,11 @@ WITH report AS (
     ('20261227_ad_house_daily','ad_house_daily'),
     -- Duyuru share daily counters (20261252): registered ahead of the apply; red until it runs.
     ('20261252_announcement_share_daily','announcement_share_daily'),
+    -- Events social (20261260 / 20261261): the share counter, the private going list, the send-once reminder ledger and the run log; registered ahead of the apply; red until it runs.
+    ('20261260_event_share_daily','event_share_daily'),
+    ('20261261_event_going','event_going'),
+    ('20261261_event_going','event_reminder_sends'),
+    ('20261261_event_going','event_reminder_runs'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -694,6 +699,28 @@ WITH report AS (
     ('20261252_announcement_share_daily','announcement_share_daily','announcement_id'),
     ('20261252_announcement_share_daily','announcement_share_daily','event'),
     ('20261252_announcement_share_daily','announcement_share_daily','n'),
+    -- Events social (20261260 / 20261261): every column; the H tokens own the exact column set of event_share_daily; red until applied.
+    ('20261260_event_share_daily','event_share_daily','day'),
+    ('20261260_event_share_daily','event_share_daily','event_id'),
+    ('20261260_event_share_daily','event_share_daily','event'),
+    ('20261260_event_share_daily','event_share_daily','n'),
+    ('20261261_event_going','event_going','user_id'),
+    ('20261261_event_going','event_going','event_id'),
+    ('20261261_event_going','event_going','created_at'),
+    ('20261261_event_going','event_reminder_sends','user_id'),
+    ('20261261_event_going','event_reminder_sends','event_id'),
+    ('20261261_event_going','event_reminder_sends','kind'),
+    ('20261261_event_going','event_reminder_sends','sent_at'),
+    ('20261261_event_going','event_reminder_runs','id'),
+    ('20261261_event_going','event_reminder_runs','started_at'),
+    ('20261261_event_going','event_reminder_runs','finished_at'),
+    ('20261261_event_going','event_reminder_runs','outcome'),
+    ('20261261_event_going','event_reminder_runs','claimed'),
+    ('20261261_event_going','event_reminder_runs','off_sale_events'),
+    ('20261261_event_going','event_reminder_runs','push_attempted'),
+    ('20261261_event_going','event_reminder_runs','push_ok'),
+    ('20261261_event_going','event_reminder_runs','push_errors'),
+    ('20261261_event_going','event_reminder_runs','error_kinds'),
     -- 20261228: every column the app (and the sync function) reads or writes.
     ('20261228_live_scores_ktff','ktff_leagues','league_id'),
     ('20261228_live_scores_ktff','ktff_leagues','name_tr'),
@@ -861,6 +888,13 @@ WITH report AS (
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- 20261252: the only write path on announcement_share_daily; registered ahead of the apply; red until it runs.
     ('20261252_announcement_share_daily','bump_announcement_stat'),
+    -- Events social (20261260 / 20261261): the share bump, the 3+ count rule, the caller's own plans, the public event card and the listed-until helper (private.event_off_sale is private: the H token reads it); red until applied.
+    ('20261260_event_share_daily','bump_event_stat'),
+    ('20261261_event_going','event_going_count'),
+    ('20261261_event_going','event_going_counts'),
+    ('20261261_event_going','my_event_plans'),
+    ('20261261_event_going','event_public_card'),
+    ('20261261_event_going','event_listed_until'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1818,6 +1852,22 @@ WITH report AS (
     ('20261252_announcement_share_daily','announcement_share_daily_pkey'),
     ('20261252_announcement_share_daily','announcement_share_daily_event_check'),
     ('20261252_announcement_share_daily','announcement_share_daily_n_check'),
+    -- Events social (20261260 / 20261261): keys, CHECKs and the cascading foreign keys (event_share_daily has NONE, by design: its H token asserts that); red until applied.
+    ('20261260_event_share_daily','event_share_daily_pkey'),
+    ('20261260_event_share_daily','event_share_daily_event_check'),
+    ('20261260_event_share_daily','event_share_daily_n_check'),
+    ('20261261_event_going','event_going_pkey'),
+    ('20261261_event_going','event_going_user_id_fkey'),
+    ('20261261_event_going','event_going_event_id_fkey'),
+    ('20261261_event_going','event_reminder_sends_pkey'),
+    ('20261261_event_going','event_reminder_sends_kind_check'),
+    ('20261261_event_going','event_reminder_sends_user_id_fkey'),
+    ('20261261_event_going','event_reminder_sends_event_id_fkey'),
+    ('20261261_event_going','event_reminder_runs_pkey'),
+    ('20261261_event_going','event_reminder_runs_outcome_check'),
+    ('20261261_event_going','event_reminder_runs_counts_check'),
+    ('20261261_event_going','event_reminder_runs_error_kinds_check'),
+    ('20261261_event_going','event_reminder_runs_finished_check'),
     -- 20261228. The logo CHECKs are what keep a non-bucket URL out of a column the app renders; the endpoint CHECK bounds the sync-state keys.
     ('20261228_live_scores_ktff','ktff_leagues_pkey'),
     ('20261228_live_scores_ktff','ktff_leagues_id_check'),
@@ -1905,6 +1955,9 @@ WITH report AS (
     -- KTFF fixtures (20261228): the week picker and the due-gate's match window.
     ('20261228_live_scores_ktff','ktff_fixtures_league_week_idx'),
     ('20261228_live_scores_ktff','ktff_fixtures_kickoff_idx'),
+    -- Events social (20261261): the per-event lookups behind the count and the cascade; red until applied.
+    ('20261261_event_going','event_going_event_idx'),
+    ('20261261_event_going','event_reminder_sends_event_idx'),
     -- Döveç projects (20261229): the list, a user's rate-limit window, the retention sweep and the retry gate.
     ('20261229_dovec_projects','dovec_projects_listed_idx'),
     ('20261229_dovec_projects','dovec_leads_user_created_idx'),
@@ -2090,6 +2143,12 @@ WITH report AS (
     ('20261227_ad_house_daily','bump_house_ad_counter'),
     -- Duyuru share counter (20261252): EXECUTE also reaches anon (H token); registered ahead of the apply; red until it runs.
     ('20261252_announcement_share_daily','bump_announcement_stat'),
+    -- Events social (20261260 / 20261261): EXECUTE for authenticated; four of the five also reach anon and my_event_plans does not (H tokens); red until applied.
+    ('20261260_event_share_daily','bump_event_stat'),
+    ('20261261_event_going','event_going_count'),
+    ('20261261_event_going','event_going_counts'),
+    ('20261261_event_going','my_event_plans'),
+    ('20261261_event_going','event_public_card'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -3336,6 +3395,121 @@ WITH report AS (
       AND COALESCE((SELECT strpos(d, 'item') > 0 AND strpos(d, 'COLLATE "C"') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
     -- 1253-END
+    -- 1260-BEGIN
+    -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
+      COALESCE((SELECT c.relrowsecurity
+                       AND has_table_privilege('authenticated', c.oid, 'SELECT')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                  FROM pg_class c WHERE c.oid = to_regclass('public.event_share_daily')), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_share_daily')
+                   = 'event_share_daily_select_admin:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT strpos(qual, 'is_admin') > 0 AND with_check IS NULL
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_share_daily' AND policyname = 'event_share_daily_select_admin'), false)
+      AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                     WHERE a.attrelid = to_regclass('public.event_share_daily') AND a.attnum > 0 AND NOT a.attisdropped)
+                   = 'day,event,event_id,n', false)
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_share_daily') AND c.contype = 'f')
+      AND COALESCE((SELECT TRUE
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_whatsapp''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_telegram''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_viber''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_messenger''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''share_missing_sms''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_view''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_ios''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_store_android''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''web_open_app''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''app_link_open''%'
+                      FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_share_daily') AND c.conname = 'event_share_daily_event_check'), false)
+    UNION ALL SELECT '20261260_event_share_daily','bump_event_stat(uuid,text): one overload, DEFINER, search_path pinned; EXECUTE anon + authenticated, no PUBLIC; counts only approved / cancelled events; Famagusta day; no auth.uid()',
+      COALESCE((SELECT p.prosecdef AND p.prorettype = 'void'::regtype
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND p.proacl IS NOT NULL
+                       AND has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.bump_event_stat(uuid,text)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'bump_event_stat') = 1
+      AND COALESCE((SELECT strpos(d, 'FROM public.events ev WHERE ev.id = p_id AND ev.status IN (''approved'', ''cancelled'')') > 0
+                       AND strpos(d, 'Asia/Famagusta') > 0
+                       AND strpos(d, 'auth.uid()') = 0
+                       AND strpos(d, 'p_event NOT IN (') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.bump_event_stat(uuid,text)')) d) f), false)
+    -- 1260-END
+    -- 1261-BEGIN
+    -- 20261261 event_going + the reminder ledger and run log: red until applied, never an error. No notifications writer: the 1066_notification_type writer count is NOT changed (reminders are push only).
+    -- Tables: RLS on all three; event_going has exactly its three own-row policies (SELECT / INSERT / DELETE, authenticated) and authenticated holds SELECT, INSERT, DELETE only, anon nothing, no PUBLIC;
+    -- the ledger and the run log have ZERO policies and no anon / authenticated privilege (table or column). Both foreign keys of event_going and of the ledger cascade.
+    UNION ALL SELECT '20261261_event_going','event_going / event_reminder_sends / event_reminder_runs: RLS on; event_going = exactly event_going_{delete,insert,select}_own (authenticated), each with the own-row and the not-a-guest clause; authenticated SELECT+INSERT+DELETE only; ledger + runs: 0 policies, no app grant; FKs cascade',
+      COALESCE((SELECT bool_and(c.relrowsecurity) AND count(*) = 3
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.event_going'), to_regclass('public.event_reminder_sends'), to_regclass('public.event_reminder_runs'))), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going')
+                   = 'event_going_delete_own:DELETE:PERMISSIVE:{authenticated},event_going_insert_own:INSERT:PERMISSIVE:{authenticated},event_going_select_own:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT bool_and(position('is_anonymous_session' IN coalesce(qual, with_check)) > 0 AND position('auth.uid()' IN coalesce(qual, with_check)) > 0)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going'), false)
+      AND COALESCE((SELECT with_check LIKE '%approved%' AND with_check LIKE '%start_date%'
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going' AND policyname = 'event_going_insert_own'), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_reminder_sends', 'event_reminder_runs')) = 0
+      AND COALESCE((SELECT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,DELETE')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'UPDATE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'UPDATE,REFERENCES')
+                  FROM pg_class c WHERE c.oid = to_regclass('public.event_going')), false)
+      AND COALESCE((SELECT bool_and(NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.event_reminder_sends'), to_regclass('public.event_reminder_runs'))), false)
+      AND COALESCE((SELECT bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.event_going'), to_regclass('public.event_reminder_sends'), to_regclass('public.event_reminder_runs'))), false)
+      AND (SELECT count(*) FROM pg_constraint c WHERE c.contype = 'f' AND c.confdeltype = 'c'
+              AND c.conrelid IN (to_regclass('public.event_going'), to_regclass('public.event_reminder_sends'))
+              AND c.confrelid IN ('auth.users'::regclass, to_regclass('public.events'))) = 4
+    -- Functions: one overload each; the four client functions are DEFINER with a pinned path; EXECUTE anon + authenticated for count / counts / card, authenticated only for my_event_plans; the two helpers are owner-only INVOKER; no PUBLIC anywhere.
+    -- Bodies: the 3+ rule, the 200-id slice, the caller-only plans, the hidden link and count once ended, the 06:00 Famagusta cut-off and the 20 h off-sale window.
+    UNION ALL SELECT '20261261_event_going','event_going_count / _counts / my_event_plans / event_public_card (DEFINER, pinned, EXECUTE as designed) + event_listed_until / private.event_off_sale (owner-only, INVOKER); 3+ rule, own-plans-only, ended hides link + count, 06:00 Famagusta, 20 h window',
+      COALESCE((SELECT count(*) = 4 AND bool_and(p.prosecdef AND p.proacl IS NOT NULL
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                       AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND has_function_privilege('anon', p.oid, 'EXECUTE') IS NOT DISTINCT FROM (p.proname <> 'my_event_plans'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.event_going_count(uuid)'), to_regprocedure('public.event_going_counts(uuid[])'),
+                                                  to_regprocedure('public.my_event_plans()'), to_regprocedure('public.event_public_card(uuid)'))), false)
+      AND COALESCE((SELECT count(*) = 2 AND bool_and(NOT p.prosecdef AND p.proacl IS NOT NULL
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                       AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.event_listed_until(public.events)'), to_regprocedure('private.event_off_sale(public.events)'))), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname IN ('event_going_count','event_going_counts','my_event_plans','event_public_card','event_listed_until'))
+                                              OR (p.pronamespace = to_regnamespace('private') AND p.proname = 'event_off_sale')) = 6
+      AND COALESCE((SELECT strpos(d, 'c.n >= 3') > 0 AND strpos(d, 'e.status IN (''approved'', ''cancelled'')') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.event_going_count(uuid)')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'HAVING count(*) >= 3') > 0 AND strpos(d, 'p_ids[1:200]') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.event_going_counts(uuid[])')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'g.user_id = (select auth.uid())') > 0 AND strpos(d, 'NOT (select public.is_anonymous_session())') > 0
+                       AND strpos(d, 'e.status IN (''approved'', ''cancelled'')') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.my_event_plans()')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'CASE WHEN x.ended THEN NULL ELSE e.ticket_url END') > 0
+                       AND strpos(d, 'CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END') > 0
+                       AND strpos(d, 'e.status IN (''approved'', ''cancelled'')') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.event_public_card(uuid)')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'Asia/Famagusta') > 0 AND strpos(d, 'interval ''6 hours''') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.event_listed_until(public.events)')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'cancelled') > 0 AND strpos(d, 'gisekibris') > 0 AND strpos(d, 'interval ''20 hours''') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('private.event_off_sale(public.events)')) d) f), false)
+    -- 1261-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',
@@ -8571,6 +8745,30 @@ SELECT '20261251_duty_push_receipts', 'duty-push-receipts: exactly one job, acti
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
             ELSE 'duty-push-receipts IS NOT THE ACTIVE JOB AT 13,43 * * * * WITH THE NULL-OUT, THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261251)' END
+UNION ALL
+-- ─── 20261262: event-reminders (15-minute tick, Vault key, 60 s timeout) and purge-event-going (daily 30-day purge) ───
+-- Own these two jobs' schedule and command. Red until the file is applied.
+SELECT '20261262_event_reminders_cron', 'event-reminders: exactly one job, active, schedule 1,16,31,46 * * * *, send-event-reminders URL + Vault lookup + timeout_milliseconds := 60000, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-reminders') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-reminders' AND active
+                    AND schedule = '1,16,31,46 * * * *'
+                    AND command LIKE '%/functions/v1/send-event-reminders%'
+                    AND command LIKE '%timeout_milliseconds := 60000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-reminders IS NOT THE ACTIVE JOB AT 1,16,31,46 * * * * WITH THE FUNCTION URL, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261262)' END
+UNION ALL
+SELECT '20261262_event_reminders_cron', 'purge-event-going: exactly one job, active, schedule 49 3 * * *, deletes event_going + event_reminder_sends by event_listed_until older than 30 days, and event_reminder_runs older than 90 days',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-event-going') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'purge-event-going' AND active
+                    AND schedule = '49 3 * * *'
+                    AND command LIKE '%DELETE FROM public.event_going g%'
+                    AND command LIKE '%DELETE FROM public.event_reminder_sends s%'
+                    AND command LIKE '%public.event_listed_until(e) < now() - interval ''30 days''%'
+                    AND command LIKE '%DELETE FROM public.event_reminder_runs WHERE started_at < now() - interval ''90 days''%') = 1
+              THEN 'OK'
+            ELSE 'purge-event-going IS NOT THE ACTIVE JOB AT 49 3 * * * WITH THE 30-DAY AND 90-DAY PURGES ← FIX (20261262)' END
 ORDER BY status ASC, migration;
 
 
