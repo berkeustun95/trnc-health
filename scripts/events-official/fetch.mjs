@@ -6,7 +6,7 @@
 import { politeFetch } from '../duyurular/lib/http.mjs'
 import { dayKey } from './nicosia.mjs'
 import { SOURCES } from './sources.mjs'
-import { Tally, arucadCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates } from './plan.mjs'
+import { Tally, screenCandidates, arucadCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates } from './plan.mjs'
 import { ParserBreak, parseIcs, parseTribe, parseCiuList, parseEulFeed, parseEulPage, parseGirneRest } from './parse.mjs'
 
 export class Unreachable extends Error {}
@@ -95,7 +95,8 @@ export async function fetchSources(keys, idx, now = new Date(), get = realGet) {
   for (const src of SOURCES.filter(s => keys.includes(s.key))) {
     const tally = new Tally()
     try {
-      out.push({ key: src.key, reachable: true, ...(await FETCHERS[src.key](src, idx, now, get)) })
+      const r = await FETCHERS[src.key](src, idx, now, get)
+      out.push({ key: src.key, reachable: true, ...r, cands: screenCandidates(r.cands, src.key, r.tally) })
     } catch (e) {
       const brk = e instanceof ParserBreak
       out.push({ key: src.key, reachable: !(e instanceof Unreachable), seen: 0, cands: [], tally,

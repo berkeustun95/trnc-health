@@ -4,7 +4,7 @@
 
 import { ParserBreak, parseIcs, parseTribe, parseCiuList, parseEulFeed, parseEulPage, parseGirneRest } from './parse.mjs'
 import { Tally, classifyPublic, makeVenueIndex, loadVenues, venueKeyOf, locationFor, similarTitles, findGiseDuplicate, TITLE_OVERLAP,
-  arucadCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates, eventRow, planImport, unmatchedVenues, MUTABLE } from './plan.mjs'
+  arucadCandidates, screenCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates, eventRow, planImport, unmatchedVenues, MUTABLE } from './plan.mjs'
 import { findDates, findTime, resolveDate, trncInstant, trncDay } from './extract.mjs'
 import { wallToInstant, dayKey, isLocalMidnight } from './nicosia.mjs'
 import { fetchSources, Unreachable } from './fetch.mjs'
@@ -243,7 +243,7 @@ console.log('Import plan (draft/approved, idempotence, withdrawal, rejected rows
   t('every row is source=official, ticket_url null, no images key', [p1.inserts[0].source, p1.inserts[0].ticket_url, 'images' in p1.inserts[0]], ['official', null, false])
   const p2 = planImport({ cands: [A], existing: [], gise: [], live: true, idx })
   t('EVENTS_FIND_LIVE=true: new rows are approved', p2.inserts[0].status, 'approved')
-  const stored = { id: 'e1', external_id: 'off-arucad-1', status: 'draft', ...Object.fromEntries(MUTABLE.map(f => [f, eventRow(A, idx)[f]])), start_date: '2026-12-12 15:00:00+00' }
+  const stored = { id: 'e1', external_id: 'off-arucad-1', source: 'official', organizer_id: null, status: 'draft', ...Object.fromEntries(MUTABLE.map(f => [f, eventRow(A, idx)[f]])), start_date: '2026-12-12 15:00:00+00' }
   const p3 = planImport({ cands: [A], existing: [stored], gise: [], live: false, idx })
   t('re-run is idempotent: unchanged, nothing inserted or updated', [p3.inserts.length, p3.updates.length, p3.unchanged], [0, 0, 1])
   const p4 = planImport({ cands: [{ ...A, title: 'Resim Sergisi (yeni)' }], existing: [stored], gise: [], live: true, idx })
@@ -257,6 +257,50 @@ console.log('Import plan (draft/approved, idempotence, withdrawal, rejected rows
   const p7 = planImport({ cands: [A], existing: [{ ...stored, status: 'rejected' }], gise: [], live: true, idx })
   t('a rejected row is never revived or re-written', [p7.inserts.length, p7.updates.length, p7.promote.length, p7.leftRejected], [0, 0, 0, 1])
   t('candidates in = own + duplicates + left_rejected', [p1.inserts.length + p1.updates.length + p1.unchanged + p1.duplicates + p1.leftRejected], [2])
+}
+
+console.log('Squatted external_id: a row we did not create is never updated, promoted, withdrawn or overwritten')
+{
+  const cand = (id, title, location, o = {}) => ({ source: 'arucad', sourceId: id, externalId: `off-arucad-${id}`, organizer: 'ARUCAD', url: `https://arucad.edu.tr/e/${id}`,
+    title, titleI18n: null, description: 'özet', descriptionI18n: null, category: 'other', priceFrom: null, start: day('2026-12-12T15:00:00Z'), end: null, dayOnly: false, location, ...o })
+  const A = cand('1', 'Resim Sergisi', 'Art Rooms')
+  const mine = { id: 'e1', external_id: 'off-arucad-1', source: 'official', organizer_id: null, status: 'draft', ...Object.fromEntries(MUTABLE.map(f => [f, eventRow(A, idx)[f]])), start_date: '2026-12-12 15:00:00+00' }
+  const squat = o => ({ ...mine, id: 'x1', title: 'Customer title', ...o })
+  for (const [label, row] of [['source=manual, organizer set', squat({ source: 'manual', organizer_id: 'u1' })],
+    ['source=official, organizer set', squat({ organizer_id: 'u1' })], ['source=manual, no organizer', squat({ source: 'manual' })]]) {
+    const p = planImport({ cands: [A], existing: [row], gise: [], live: true, idx })
+    t(`${label}: no insert/update/promote/withdraw/source row, counted as foreign`, [p.inserts.length, p.updates.length, p.promote.length, p.withdraw.length, p.sources.length, p.foreign, p.foreignRows], [0, 0, 0, 0, 0, 1, 1])
+  }
+  const sq = squat({ organizer_id: 'u1', status: 'approved' })
+  const pd = planImport({ cands: [A, { ...A, sourceId: '2', externalId: 'off-arucad-2', title: 'Konser' }], existing: [sq], gise: [], live: false, idx })
+  t('a foreign row does not block our other candidates', [pd.inserts.map(r => r.external_id), pd.foreign], [['off-arucad-2'], 1])
+  const D = cand('3', 'Daniil Bulayev Davinspiro Camerata', 'Salamis Antik Tiyatro, Gazimağusa')
+  const sqD = squat({ external_id: 'off-arucad-3', id: 'x3', organizer_id: 'u1', title: D.title, location: D.location, start_date: D.start.toISOString() })
+  const pw = planImport({ cands: [], existing: [sqD], gise: GISE, live: false, idx })
+  t('a foreign row that looks like a Gişe duplicate is never withdrawn', pw.withdraw.length, 0)
+  const pm = planImport({ cands: [A], existing: [mine], gise: [], live: true, idx })
+  t('positive control: OUR row (official, no organizer) is still promoted', [pm.promote, pm.foreign], [['e1'], 0])
+  const pu = planImport({ cands: [{ ...A, title: 'Yeni' }], existing: [mine], gise: [], live: false, idx })
+  t('an update carries the row id (the write is by id, ours only)', pu.updates.map(u => u.id), ['e1'])
+}
+
+console.log('Source URLs: https only, on the source\'s own host')
+{
+  const c = (source, url) => ({ source, title: 'T', url })
+  const tl = new Tally()
+  const kept = [
+    ...screenCandidates([c('gazimagusa', 'https://www.gazimagusabelediyesi.org/events/a'), c('gazimagusa', 'http://www.gazimagusabelediyesi.org/events/b'), c('gazimagusa', 'https://evil.example/events/c'),
+      c('gazimagusa', 'https://gazimagusabelediyesi.org.evil.example/x'), c('gazimagusa', 'not a url'), c('gazimagusa', 'https://sub.gazimagusabelediyesi.org/x')], 'gazimagusa', tl),
+  ]
+  t('gazimagusa: only the https own-host link survives', kept.map(x => x.url), ['https://www.gazimagusabelediyesi.org/events/a'])
+  t('skip reasons are tallied', tl.skipped, { non_https_url: 2, off_host_url: 3 })
+  const ok = k => hs => hs.map(h => screenCandidates([c(k, `https://${h}/x`)], k, new Tally()).length)
+  t('www and bare variants, per source', [ok('girne')(['www.girnebelediyesi.com', 'girnebelediyesi.com']), ok('arucad')(['arucad.edu.tr', 'www.arucad.edu.tr']),
+    ok('eul')(['www.eul.edu.tr', 'eul.edu.tr']), ok('ciu')(['ciu.edu.tr', 'www.ciu.edu.tr'])], [[1, 1], [1, 1], [1, 1], [1, 1]])
+  t('a link on another source\'s host is off-host', screenCandidates([c('girne', 'https://arucad.edu.tr/x')], 'girne', new Tally()).length, 0)
+  const get = async () => ({ status: 200, text: ICS.replace('https://www.gazimagusabelediyesi.org/events/surici', 'http://www.gazimagusabelediyesi.org/events/surici') })
+  const [r] = await fetchSources(['gazimagusa'], idx, NOW, get)
+  t('through fetchSources: the http link is dropped and tallied, the other candidate stays', [r.cands.map(x => x.sourceId), r.tally.skipped.non_https_url], [['em-102'], 1])
 }
 
 console.log('Cyprus time: real Europe/Nicosia offset (EET +02:00 winter, EEST +03:00 summer), never a fixed +3')
