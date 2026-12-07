@@ -50,7 +50,7 @@ assert.equal(eventVenueKey({ source: 'manual', location: 'Hall, Annex, Lefkoşa'
 assert.equal(eventVenueKey({ location: 'Just a hall' }), 'Just a hall')
 
 // official text: tr / en / fallback
-const off = { source: 'official', title: 'Stored', description: 'D', description_i18n: { tr: 'tr-d', en: 'en-d' } }
+const offRow = { source: 'official', title: 'Stored', description: 'D', description_i18n: { tr: 'tr-d', en: 'en-d' } }
 const srcs = [{ title_i18n: { tr: 'tr-t', en: 'en-t' } }]
 assert.deepEqual(officialText(off, 'Turkish', srcs), { title: 'tr-t', description: 'tr-d' })
 assert.deepEqual(officialText(off, 'German', srcs), { title: 'en-t', description: 'en-d' })
@@ -63,13 +63,13 @@ assert.equal(sourceUrl({ url: 'http://x' }), null)
 assert.equal(sourceUrl({ url: 'https://x.y' }), 'https://x.y')
 
 // date-only official rows (00:00 Cyprus, no end) show no time; Gişe/manual rows and real times keep theirs
-const off = o => ({ source: 'official', ...o })
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-12-20T00:00:00+02:00' })), true)
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-07-20T00:00:00+03:00' })), true)
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-07-19T21:00:00Z' })), true)
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-07-20T00:00:00Z' })), false) // 03:00 Cyprus
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-12-20T00:30:00+02:00' })), false)
-assert.equal(isDateOnlyOfficial(off({ start_date: '2026-12-20T00:00:00+02:00', end_date: '2026-12-20T02:00:00+02:00' })), false)
+const offRow = o => ({ source: 'official', ...o })
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:00:00+02:00' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-20T00:00:00+03:00' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-19T21:00:00Z' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-20T00:00:00Z' })), false) // 03:00 Cyprus
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:30:00+02:00' })), false)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:00:00+02:00', end_date: '2026-12-20T02:00:00+02:00' })), false)
 assert.equal(isDateOnlyOfficial({ source: 'gisekibris', start_date: '2026-12-20T00:00:00+02:00' }), false)
 assert.equal(isDateOnlyOfficial({ start_date: '2026-12-20T00:00:00+02:00' }), false)
 assert.equal(isDateOnlyOfficial(null), false)
