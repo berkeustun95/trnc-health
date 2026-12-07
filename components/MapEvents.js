@@ -102,7 +102,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
               } : undefined}
               accessibilityRole="button" accessibilityState={{ selected: on }}>
               <Text style={[s.rangeText, on && s.rangeTextOn]}>{t(r.labelKey, lang)}</Text>
-              <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>
+              {!loading && <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>}
             </TouchableOpacity>
           )
         })}

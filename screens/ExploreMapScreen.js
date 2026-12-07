@@ -1161,10 +1161,10 @@ export default function ExploreMapScreen({
         showRoutes={showRoutesChip}
         routesMode={routesMode}
         onRoutes={() => (routesMode ? leaveRoutes() : enterRoutes())}
-        showEvents={eventRows.length > 0}
+        showEvents={eventRows.length > 0 || (eventsMode && eventsLoading)}
         eventsMode={eventsAsMode}
         eventsOn={eventsMode}
-        eventsCount={eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
+        eventsCount={eventsLoading ? undefined : eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
         onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
