@@ -473,11 +473,11 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                     <Text style={rd.descText}>{dDesc}</Text>
                   </View>
                 ) : null}
-                {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
                 {event.ticket_url ? (
                   <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(event)}
                     fullWidth style={rd.buyBtn} />
                 ) : null}
+                {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
                 {EVENTS_SOCIAL && !event._preview && (
                   <Button icon="share-outline" title={t('duyShare', lang)} variant="text" onPress={() => setSharing(true)}
                     fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
@@ -568,8 +568,6 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                   <Text style={s.descText}>{dDesc}</Text>
                 </View>
               ) : null}
-              {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
-
               {event.ticket_url ? (
                 <TouchableOpacity style={s.buyBtn} onPress={() => openTicketUrl(event)} activeOpacity={0.85}>
                   <Ionicons name="ticket-outline" size={18} color="#fff" />
@@ -577,6 +575,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                   <Feather name="external-link" size={15} color="#fff" />
                 </TouchableOpacity>
               ) : null}
+              {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
             </View>
           </View>
         )}
@@ -819,14 +818,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           ListEmptyComponent={
             loadError ? <ErrorState lang={lang} onRetry={retry} />
             : searchEmpty ? (
-              <View style={s.emptyWrap}>
-                <Ionicons name="search-outline" size={40} color={colors.border} style={{ marginBottom: 10 }} />
-                <Text style={s.emptyText}>{t('evSearchEmpty', lang)}</Text>
-                <TouchableOpacity onPress={() => { setQuery(''); setDateFilter('week'); setPickedDate(null) }} activeOpacity={0.7}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel={t('evSearchEmptyTap', lang)}>
-                  <Text style={[s.emptyText, s.emptyLink]}>{t('evSearchEmptyTap', lang)}</Text>
-                </TouchableOpacity>
-              </View>
+              <EmptyState icon="search-outline" category="explore" title={t('evSearchEmpty', lang)}
+                action={{ label: t('evSearchEmptyTap', lang), onPress: () => {
+                  setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setDateFilter('week'); setPickedDate(null)
+                } }} />
             )
             : REDESIGN ? <EmptyState icon="calendar-outline" category="explore" title={t('noUpcomingEvents', lang)} />
             : <View style={s.emptyWrap}>
@@ -1020,7 +1015,6 @@ const legacy = StyleSheet.create({
   emptyWrap:          { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 80 },
   emptyCard:          { backgroundColor: colors.cardBg, borderRadius: 16, paddingHorizontal: 24, paddingVertical: 20, alignItems: 'center', ...shadow },
   emptyText:          { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
-  emptyLink:          { fontFamily: 'Inter_600SemiBold', color: colors.primary, textDecorationLine: 'underline', marginTop: 6, paddingHorizontal: 24 },
 })
 
 // Redesign. Card GEOMETRY is unchanged (CARD_H, the square poster THUMB_W): the poster is

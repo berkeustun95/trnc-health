@@ -112,7 +112,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
         {!venueKey && onFree && (freeAvail || freeOn) && (
           <TouchableOpacity style={[s.range, freeOn && s.rangeOn]} onPress={onFree} activeOpacity={0.85} hitSlop={CHIP_SLOP}
             accessibilityRole="button" accessibilityState={{ selected: freeOn }}>
-            <Text style={[s.rangeText, freeOn && s.rangeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
+            <Text style={[s.rangeText, freeOn && s.freeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -177,6 +177,7 @@ const s = StyleSheet.create({
   rangeOn:     { backgroundColor: EVENT_BG, borderColor: EVENT_INK },
   rangeText:   { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary, maxWidth: 220 },
   rangeTextOn: { color: EVENT_INK },
+  freeTextOn:  { color: colors.primaryDark },
   rangeCount:  { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
   row:         { paddingHorizontal: 16, gap: 10 },
   card:        { backgroundColor: colors.cardBg, borderRadius: radii.card, ...elevation.floating },
