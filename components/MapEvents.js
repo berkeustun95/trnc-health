@@ -11,12 +11,14 @@ import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
 import { RemoteImage } from './ui'
 import { eventClusterSize } from '../utils/partnerClearance'
+import { isDateOnlyOfficial } from '../utils/eventVisibility'
+import { EVENTS_FIND } from '../constants/redesign'
 
 export const EVENT_INK = CAT.explore.ink
 const EVENT_BG = CAT.explore.bg
 
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return `${formatPetDate(s, lang)} · ${hhmm(s)}` }
+export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return EVENTS_FIND && isDateOnlyOfficial(e) ? formatPetDate(s, lang) : `${formatPetDate(s, lang)} · ${hhmm(s)}` }
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).

@@ -30,11 +30,21 @@ function cyprusParts(instant) {
     if ([y, m, d, hh, mm].every(Number.isFinite)) {
       const wall = Date.UTC(y, m - 1, d, hh % 24, mm)
       const offsetMs = Math.round((wall - instant.getTime()) / 60000) * 60000
-      return { y, m, d, hh: hh % 24, offsetMs }
+      return { y, m, d, hh: hh % 24, mm, offsetMs }
     }
   } catch {}
   const t = new Date(instant.getTime() + 3 * H)
-  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), hh: t.getUTCHours(), offsetMs: 3 * H }
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), hh: t.getUTCHours(), mm: t.getUTCMinutes(), offsetMs: 3 * H }
+}
+
+// Official rows whose source gave only a date are stored at 00:00 Cyprus time: no time to show (no end_date, exactly 00:00).
+// Gişe/manual rows keep their 00:00 (real for nightlife). Callers gate this on EVENTS_FIND.
+export function isDateOnlyOfficial(event) {
+  if (!event || event.source !== 'official' || event.end_date || !event.start_date) return false
+  const s = new Date(event.start_date)
+  if (Number.isNaN(s.getTime())) return false
+  const p = cyprusParts(s)
+  return p.hh === 0 && p.mm === 0
 }
 
 // The instant an event stops being listed (Date), or null if start_date is unreadable.

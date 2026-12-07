@@ -1,6 +1,7 @@
 // Events round 2: search folding/aliases/token-AND, the Ücretsiz predicate, venue key, official text. Node, no deps.
 import assert from 'node:assert/strict'
 import { searchEvents, isFreeEvent, eventHaystack } from '../utils/eventSearch.js'
+import { isDateOnlyOfficial } from '../utils/eventVisibility.js'
 import { eventVenueKey, officialText, sourceDisplayName, sourceUrl } from '../utils/eventFind.js'
 
 const ev = (o) => ({ id: o.title, category: 'music', ...o })
@@ -60,4 +61,16 @@ assert.equal(sourceDisplayName('eul', 'French'), 'European University of Lefke')
 assert.equal(sourceDisplayName('nope', 'Turkish'), null)
 assert.equal(sourceUrl({ url: 'http://x' }), null)
 assert.equal(sourceUrl({ url: 'https://x.y' }), 'https://x.y')
+
+// date-only official rows (00:00 Cyprus, no end) show no time; Gişe/manual rows and real times keep theirs
+const offRow = o => ({ source: 'official', ...o })
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:00:00+02:00' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-20T00:00:00+03:00' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-19T21:00:00Z' })), true)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-07-20T00:00:00Z' })), false) // 03:00 Cyprus
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:30:00+02:00' })), false)
+assert.equal(isDateOnlyOfficial(offRow({ start_date: '2026-12-20T00:00:00+02:00', end_date: '2026-12-20T02:00:00+02:00' })), false)
+assert.equal(isDateOnlyOfficial({ source: 'gisekibris', start_date: '2026-12-20T00:00:00+02:00' }), false)
+assert.equal(isDateOnlyOfficial({ start_date: '2026-12-20T00:00:00+02:00' }), false)
+assert.equal(isDateOnlyOfficial(null), false)
 console.log('event search: OK')
