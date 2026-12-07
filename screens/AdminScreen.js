@@ -9,6 +9,7 @@ import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
+import { placePhotoPath } from '../utils/submissionPhotos'
 import { signOutThisDevice } from '../utils/signOut'
 import { colors, placeColors, shadow, type as typeScale, radii, elevation, TAP } from '../constants/theme'
 import { t, LANGUAGES, dateLocale } from '../constants/i18n'
@@ -702,7 +703,7 @@ function DashboardTab({ onNavigate }) {
         supabase.from('facilities').select('*', { count: 'exact', head: true }).eq('status', 'pending').neq('type', 'grooming'),
         supabase.from('provider_credentials').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('provider_documents').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
-        supabase.from('events').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('events').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('properties').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('estate_agents').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('home_services').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
@@ -2718,11 +2719,18 @@ function EventsTab() {
     setLoading(true)
     let query = supabase
       .from('events')
-      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, organizer_id, created_at, profiles(full_name, phone)')
+      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at')
       .order('created_at', { ascending: false })
     if (filter !== 'all') query = query.eq('status', filter)
     const { data } = await query
-    setEvents(data ?? [])
+    const rows = data ?? []
+    // organizer_id is private; admins get contact through the admin-only RPC
+    let byEvent = {}
+    if (rows.length) {
+      const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
+      byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
+    }
+    setEvents(rows.map(e => ({ ...e, profiles: byEvent[e.id] ?? null })))
     setLoading(false)
   }, [filter])
 
@@ -3935,7 +3943,7 @@ function PlacesTab() {
     // beaches/landmarks sources — they duplicated every backfilled row. The old tables still
     // exist (the DROP migration is separate/later); nothing writes to them anymore.
     let q = supabase.from('places')
-      .select('id, name, region, status, rejection_reason, submitted_by, photos, category, access_type, blue_flag, created_at')
+      .select('id, name, region, status, rejection_reason, submitted_by, photos, cover_image_url, category, access_type, blue_flag, created_at')
       .order('created_at', { ascending: false })
     if (filter !== 'all') q = q.eq('status', filter)
     const { data } = await q
@@ -3950,7 +3958,18 @@ function PlacesTab() {
 
   async function approve(item) {
     const table = PLACE_TABLE[item._type]
-    await supabase.from(table).update({ status: 'active', rejection_reason: null }).eq('id', item.id)
+    // Pending photos sit in the private place-submissions bucket; publish them (move, same path) first.
+    // "Not found" = already published or legacy; any other error aborts the approve.
+    const paths = [...new Set([item.cover_image_url, ...(item.photo_urls || [])].map(placePhotoPath).filter(Boolean))].filter(path => item.submitted_by && path.startsWith(`${item.submitted_by}/`))
+    for (const path of paths) {
+      const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
+      if (mvErr && !/not.?found|does not exist/i.test(mvErr.message || '')) {
+        Alert.alert('Photo publish failed', `${mvErr.message}\n\nThe place was NOT approved.`)
+        return
+      }
+    }
+    const { error } = await supabase.from(table).update({ status: 'active', rejection_reason: null }).eq('id', item.id)
+    if (error) Alert.alert('Approve failed', error.message)
     load()
   }
 
