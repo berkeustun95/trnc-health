@@ -45,11 +45,9 @@
 --   • event-images: since only admins create events now, writes are admin-only. The "authenticated upload event
 --     images" INSERT and the "organizer delete own event images" DELETE (which had no guest guard) are replaced by
 --     event_images_admin_insert / event_images_admin_delete (admin and not a guest). Reading stays public (a
---     public bucket). The bucket gets a 5 MB limit and jpeg/png/webp only.
---     ⚠ These limits bind service_role too. The Gişe Kıbrıs importer (scripts/import-gisekibris-events.mjs)
---     mirrors source images with their ORIGINAL content type when they are under 300 KB or the re-encode is not
---     smaller, and its ALLOWED_EXT/MIME_EXT accept gif and avif. A gif/avif (or `image/jpg`) source image is
---     refused by the bucket from now on, and the importer counts it as a failed mirror.
+--     public bucket). The bucket keeps its current settings: NO size or mime limit is added, because the Gişe
+--     Kıbrıs importer (service_role, scripts/import-gisekibris-events.mjs) mirrors source images with their original
+--     content type (gif, avif, image/jpg) and a limit would make those mirrors fail. Writes are admin-only anyway.
 --   • place-submissions: NEW PRIVATE bucket (5 MB, jpeg/png/webp) for photos of a Keşfet place that is still
 --     pending. The app uploads to `<uid>/<timestamp>/<i>.<ext>` and keeps storing the deterministic place-photos
 --     public URL for that path in places.photos / cover_image_url; it 404s until an admin approves the place and
@@ -246,7 +244,7 @@ REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM anon;
 GRANT EXECUTE ON FUNCTION public.admin_event_organizers(uuid[]) TO authenticated;
 
 -- ─── 4. GAP 5 — storage ───────────────────────────────────────────────────────────────────────────
--- 4a. event-images: admin-only writes, 5 MB, jpeg/png/webp.
+-- 4a. event-images: admin-only writes (bucket limits deliberately untouched).
 DROP POLICY IF EXISTS "authenticated upload event images" ON storage.objects;
 DROP POLICY IF EXISTS "organizer delete own event images" ON storage.objects;
 DROP POLICY IF EXISTS "event_images_admin_insert" ON storage.objects;
@@ -262,10 +260,6 @@ CREATE POLICY "event_images_admin_delete" ON storage.objects
   USING (bucket_id = 'event-images'
          AND NOT (select public.is_anonymous_session())
          AND (select public.is_admin()));
-
-UPDATE storage.buckets
-   SET file_size_limit = 5242880, allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']
- WHERE id = 'event-images';
 
 -- 4b. place-submissions: private, owner-folder writes, admin read / delete / move-out.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -611,9 +605,9 @@ DECLARE
   v_n int; v_names text; v_bad text;
 BEGIN
   -- buckets
-  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'event-images' AND public AND file_size_limit = 5242880
-                  AND allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']) THEN
-    RAISE EXCEPTION 'event-images is not public / 5 MB / jpeg-png-webp';
+  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'event-images' AND public AND file_size_limit IS NULL
+                  AND allowed_mime_types IS NULL) THEN
+    RAISE EXCEPTION 'event-images is not public with its original no-limit settings';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'place-submissions' AND NOT public AND file_size_limit = 5242880
                   AND allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']) THEN
@@ -697,7 +691,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261264_events_photos_security.sql', '762beee50fd9a8f3022c474744bb3318c0c9e2ce3d1814d49cc704a18e4533dd')
+VALUES ('20261264_events_photos_security.sql', '502eba7119a61e3060d30aa4d752d691d9995af3a71bef6576144e66bf85eb0e')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
@@ -711,6 +705,6 @@ NOTIFY pgrst, 'reload schema';
 --   events: DROP POLICY events_insert_admin_only; restore ev_guard_write from the probed body (md5 7174f9e4…);
 --   GRANT SELECT ON public.events TO anon, authenticated; DROP FUNCTION admin_event_organizers(uuid[]).
 --   storage: DROP the new policies; recreate "authenticated upload event images" (INSERT, foldername[2] = uid, non-guest)
---   and "organizer delete own event images" (DELETE, foldername[2] = uid); event-images limits back to NULL;
+--   and "organizer delete own event images" (DELETE, foldername[2] = uid); (event-images limits were never changed);
 --   empty place-submissions / photo-quarantine through the Storage API, then DELETE their storage.buckets rows;
 --   DROP TRIGGER places_guard_private_photos; DROP FUNCTION places_guard_private_photos(); revert verify_schema.

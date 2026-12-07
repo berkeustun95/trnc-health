@@ -273,8 +273,8 @@ tm('owner DELETE of own pending photo works', await q(d1, 'cust', `DELETE FROM s
 console.log(' phase 1 leaves place-photos as it was (old app builds keep uploading)')
 tm('customer INSERT into place-photos still works in phase 1', await q(d1, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${CUST}/1700000000000/7.jpg')`), true)
 t('photo-quarantine has no storage policy: nobody but service_role', (await q(d1, 'pg', `SELECT count(*)::int c FROM pg_policies WHERE schemaname='storage' AND (coalesce(qual,'')||coalesce(with_check,'')) LIKE '%photo-quarantine%'`)).rows[0].c, 0)
-t('buckets: event-images 5 MB public, place-submissions private, quarantine private', (await q(d1, 'pg', `SELECT id, public, file_size_limit FROM storage.buckets WHERE id IN ('event-images','place-submissions','photo-quarantine') ORDER BY id`)).rows,
-  [{ id: 'event-images', public: true, file_size_limit: 5242880 }, { id: 'photo-quarantine', public: false, file_size_limit: null }, { id: 'place-submissions', public: false, file_size_limit: 5242880 }])
+t('buckets: event-images public with NO limits (unchanged), place-submissions private, quarantine private', (await q(d1, 'pg', `SELECT id, public, file_size_limit FROM storage.buckets WHERE id IN ('event-images','place-submissions','photo-quarantine') ORDER BY id`)).rows,
+  [{ id: 'event-images', public: true, file_size_limit: null }, { id: 'photo-quarantine', public: false, file_size_limit: null }, { id: 'place-submissions', public: false, file_size_limit: 5242880 }])
 
 // ── Phase 2 ──────────────────────────────────────────────────────────────────────────────────────────────
 console.log('\nPHASE 2 (20261265)')
@@ -315,6 +315,7 @@ await refused('4: table-level SELECT not revoked', P1, 'REVOKE SELECT ON public.
 await refused('4: PUBLIC keeps the table grant', P1, 'REVOKE SELECT ON public.events FROM anon, authenticated, PUBLIC;', 'REVOKE SELECT ON public.events FROM anon, authenticated;\nGRANT SELECT ON public.events TO PUBLIC;')
 await refused('4: admin_event_organizers open to anon', P1, 'REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM anon;', '')
 await refused('4: admin_event_organizers not gated', P1, '  IF NOT is_admin() THEN\n    RAISE EXCEPTION \'ADMIN_ONLY\';\n  END IF;\n  RETURN QUERY', '  RETURN QUERY')
+await refused('5: event-images gets a size/mime limit (would break the Gişe mirror)', P1, "-- 4b. place-submissions", "UPDATE storage.buckets SET file_size_limit = 5242880 WHERE id = 'event-images';\n-- 4b. place-submissions")
 await refused('5: event-images insert not admin-only', P1, "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session())\n              AND (select public.is_admin()));", "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session()));")
 await refused('5: old event-images upload policy survives', P1, 'DROP POLICY IF EXISTS "authenticated upload event images" ON storage.objects;', '')
 await refused('5: place-submissions insert lacks the uid pin', P1, "AND (storage.foldername(name))[1] = (select auth.uid())::text);\nCREATE POLICY \"place_submissions_select\"", "AND true);\nCREATE POLICY \"place_submissions_select\"")

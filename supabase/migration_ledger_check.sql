@@ -362,7 +362,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261261_event_going.sql', '8c135a454f7d8eda231515ac44afcf0ae08ff8559ac7d31204a16fed259e0fe0'),
   ('20261262_event_reminders_cron.sql', '47a0f34e03807a68a4d951e6dde396d3941902582368fa71141885474bc41d2f'),
   ('20261263_app_versions_ios_latest_144.sql', '5b68adf92f415c5981c80b834d3e5ebafb6eaf4532ba00efb000749797626b80'),
-  ('20261264_events_photos_security.sql', '762beee50fd9a8f3022c474744bb3318c0c9e2ce3d1814d49cc704a18e4533dd'),
+  ('20261264_events_photos_security.sql', '502eba7119a61e3060d30aa4d752d691d9995af3a71bef6576144e66bf85eb0e'),
   ('20261265_place_photos_admin_insert.sql', '479285488a35c0ca13c3ef58dfacbb623bba3886746d39f0b6878d5596a64718')
 )
 SELECT * FROM (

@@ -8359,10 +8359,10 @@ WITH report AS (
                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
                   = 'public.admin_event_organizers, public.ev_guard_write', false)
-  -- 20261264 (c): the photo buckets. event-images admin-only writes + 5 MB + jpeg/png/webp; place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
+  -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
-  UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public 5 MB jpeg/png/webp, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
-    COALESCE((SELECT public AND file_size_limit = 5242880 AND allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp'] FROM storage.buckets WHERE id = 'event-images'), false)
+  UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public, no size/mime limit, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
+    COALESCE((SELECT public AND file_size_limit IS NULL AND allowed_mime_types IS NULL FROM storage.buckets WHERE id = 'event-images'), false)
     AND COALESCE((SELECT NOT public AND file_size_limit = 5242880 AND allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp'] FROM storage.buckets WHERE id = 'place-submissions'), false)
     AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'photo-quarantine'), false)
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
