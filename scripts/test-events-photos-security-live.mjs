@@ -1,14 +1,20 @@
 #!/usr/bin/env node
-// ─── LIVE check of 20261264 (and, with --phase2, 20261265) — run AFTER the apply ──────────────────────────────────
+// ─── LIVE check of 20261264 + 20261265 (and, with --phase2, 20261266) — run AFTER the apply ──────────────────────────
 //
 //   node scripts/test-events-photos-security-live.mjs            # after 20261264
-//   node scripts/test-events-photos-security-live.mjs --phase2   # after 20261265 (place-photos uploads refused)
+//   node scripts/test-events-photos-security-live.mjs --phase2   # after 20261266 (place-photos uploads refused)
 //
 // Reads QA_TEST_EMAIL / QA_TEST_PASSWORD (account 1) and QA_TEST2_EMAIL / QA_TEST2_PASSWORD (account 2) from .env or the
 // environment and the anon key; NEVER prints a password, token, uid, signed URL or response body. It is read-mostly: the only
 // writes are ONE own-folder upload into place-submissions per run (and the uploads the denials try); every object it creates
 // is deleted by its owner at the end and the cleanup is itself checked. NOT run against prod from CI: it needs the two test
 // logins, which live only in the Mac's .env (the QA accounts are ordinary customers, never admins).
+//
+// The photo-change cases (20261265) create NOTHING: a customer cannot delete a place_photo_changes row (no DELETE grant, no
+// cancel function), so a live request could not be cleaned up by the test. They are refusals and controls only; the full request /
+// approve / reject flow is proven by the PGlite script, and the first real request is made on ADA Preview by the account that owns
+// a live place. If a QA account owns an active place, the direct-photo-update lock is also tried on it (refused = nothing changes;
+// if it ever succeeded the original photos are written straight back and the case fails).
 //
 // What this CANNOT show: an admin's side (admin_event_organizers answering, an admin moving a pending photo): no admin login
 // exists in this repo. Those are proved by the PGlite script and, for the real Storage API move, by the first approve of a
@@ -68,7 +74,7 @@ const created = []   // [bucket, path, ownerToken]
 const main = async () => {
   const A = await login(...CREDS[0]), B = await login(...CREDS[1])
   if (!A.uid || !B.uid || A.uid === B.uid) { console.error('the two QA accounts must be two different people'); process.exit(1) }
-  console.log(`20261264${PHASE2 ? ' + 20261265' : ''} live check against ${new URL(URL_).host.split('.')[0].slice(0, 4)}…  (two QA customers, no admin)\n`)
+  console.log(`20261264 + 20261265${PHASE2 ? ' + 20261266' : ''} live check against ${new URL(URL_).host.split('.')[0].slice(0, 4)}…  (two QA customers, no admin)\n`)
 
   console.log('── events ─────────────────────────────────────────────')
   const approved = await rest('events?select=id,title,start_date&status=eq.approved&limit=1', A.token)
@@ -140,12 +146,58 @@ const main = async () => {
     row('CONTROL the failed move left nothing public', '400/404', await short(stillPrivate), stillPrivate.status === 400 || stillPrivate.status === 404)
   }
 
+  console.log('\n── photo change on a live place (20261265) ───────────')
+  const rpcPost = (fn, token, body) => rest(`rpc/${fn}`, token, { method: 'POST', body: JSON.stringify(body) })
+  const says = async (r, part) => { try { return String((await r.clone().json()).message || '').includes(part) } catch { return false } }
+  const mineR = await rest('place_photo_changes?select=id,place_id,submitted_by', A.token)
+  const mineJ = mineR.ok ? await mineR.json() : []
+  row('CONTROL a customer reads place_photo_changes (200; only their own rows can appear)', '200, every row is theirs', `${await short(mineR)}, rows ${mineJ.length}, foreign rows ${mineJ.filter(x => x.submitted_by !== A.uid).length}`, mineR.ok && mineJ.every(x => x.submitted_by === A.uid))
+  const anonR = await rest('place_photo_changes?select=id', null)
+  await denied('REFUSED anon reads place_photo_changes', anonR, '401/403 permission denied')
+  const wIns = await rest('place_photo_changes', A.token, { method: 'POST', body: JSON.stringify({ place_id: '00000000-0000-4000-8000-000000000000', submitted_by: A.uid, photos: [] }) })
+  await denied('REFUSED a customer inserts into place_photo_changes directly', wIns, '403 permission denied')
+  const wUpd = await rest(`place_photo_changes?submitted_by=eq.${A.uid}`, A.token, { method: 'PATCH', body: JSON.stringify({ photos: [] }) })
+  await denied('REFUSED a customer updates place_photo_changes directly', wUpd, '403 permission denied')
+  const wDel = await rest(`place_photo_changes?submitted_by=eq.${A.uid}`, A.token, { method: 'DELETE' })
+  await denied('REFUSED a customer deletes from place_photo_changes directly', wDel, '403 permission denied')
+  const fake = '00000000-0000-4000-8000-0000000000aa'
+  const apA = await rpcPost('approve_place_photo_change', A.token, { p_change_id: fake })
+  row('REFUSED a customer calls approve_place_photo_change (the function ran and said ADMIN_ONLY)', '4xx ADMIN_ONLY', await short(apA), apA.status >= 400 && apA.status < 500 && await says(apA, 'ADMIN_ONLY'))
+  const rjA = await rpcPost('reject_place_photo_change', A.token, { p_change_id: fake })
+  row('REFUSED a customer calls reject_place_photo_change (ADMIN_ONLY)', '4xx ADMIN_ONLY', await short(rjA), rjA.status >= 400 && rjA.status < 500 && await says(rjA, 'ADMIN_ONLY'))
+  await denied('REFUSED anon calls approve_place_photo_change', await rpcPost('approve_place_photo_change', null, { p_change_id: fake }), '401/403 permission denied')
+  await denied('REFUSED anon calls reject_place_photo_change', await rpcPost('reject_place_photo_change', null, { p_change_id: fake }), '401/403 permission denied')
+  await denied('REFUSED anon calls request_place_photo_change', await rpcPost('request_place_photo_change', null, { p_place_id: fake, p_keep: [], p_new_paths: [] }), '401/403 permission denied')
+  const pl = await rest('places?select=id,submitted_by,provider_id,photos,cover_image_url&status=eq.active&limit=200', A.token)
+  const plJ = pl.ok ? await pl.json() : []
+  const foreign = plJ.find(x => ![A.uid, B.uid].includes(x.submitted_by) && ![A.uid, B.uid].includes(x.provider_id))
+  if (foreign) {
+    const nonOwner = await rpcPost('request_place_photo_change', A.token, { p_place_id: foreign.id, p_keep: [], p_new_paths: [] })
+    row('REFUSED a customer requests a photo change on a live place that is not theirs (the function ran: "not found or not yours")', '4xx not found or not yours', await short(nonOwner), nonOwner.status >= 400 && nonOwner.status < 500 && await says(nonOwner, 'not found or not yours'))
+    const direct = await rest(`places?id=eq.${foreign.id}`, A.token, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photos: [] }) })
+    const dj = direct.ok ? await direct.json() : []
+    row('REFUSED a customer\'s direct photo update of someone else\'s live place changes nothing', '4xx, or 200 with 0 rows', `${await short(direct)}, rows ${Array.isArray(dj) ? dj.length : '?'}`, (direct.status >= 400 && direct.status < 500) || (direct.ok && Array.isArray(dj) && dj.length === 0))
+  } else console.log('  SKIP not-your-place cases: no live place that neither QA account owns was readable')
+  const nowhere = await rpcPost('request_place_photo_change', A.token, { p_place_id: fake, p_keep: [], p_new_paths: [] })
+  row('REFUSED a request for a place that does not exist gives the same answer as a foreign one', '4xx not found or not yours', await short(nowhere), nowhere.status >= 400 && nowhere.status < 500 && await says(nowhere, 'not found or not yours'))
+  const owned = plJ.find(x => [A.uid, B.uid].includes(x.submitted_by) || [A.uid, B.uid].includes(x.provider_id))
+  if (owned) {
+    const tok = (owned.submitted_by === A.uid || owned.provider_id === A.uid) ? A.token : B.token
+    const cur = owned.photos || []
+    const attempt = await rest(`places?id=eq.${owned.id}`, tok, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photos: [...cur, 'https://invalid.example/qa-lock-test.jpg'] }) })
+    const aj = attempt.ok ? await attempt.json() : []
+    if (attempt.ok && Array.isArray(aj) && aj.length) await rest(`places?id=eq.${owned.id}`, tok, { method: 'PATCH', body: JSON.stringify({ photos: cur, cover_image_url: owned.cover_image_url }) })
+    row('REFUSED the owner changes the photos of their own LIVE place directly ("through review"); restored if it ever worked', '403 / "photos of a live place change through review"', `${await short(attempt)}${await says(attempt, 'through review') ? ' [lock message]' : ''}`, attempt.status === 403 || (attempt.status >= 400 && attempt.status < 500 && await says(attempt, 'through review')))
+    const same = await rest(`places?id=eq.${owned.id}`, tok, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ photos: cur, cover_image_url: owned.cover_image_url }) })
+    row('CONTROL the same owner re-sending the SAME photos is not refused (the lock is about a change)', '200', await short(same), same.ok)
+  } else console.log('  SKIP owner-lock case: neither QA account owns a live place (a customer cannot create one without an admin)')
+
   console.log('\n── storage: place-photos ─────────────────────────────')
   if (PHASE2) {
     const pp = await upload('place-photos', `${A.uid}/${stamp}/p2.jpg`, A.token)
     if (pp.ok) created.push(['place-photos', `${A.uid}/${stamp}/p2.jpg`, A.token])
     await denied('REFUSED (phase 2) a customer uploads to place-photos', pp, '403 / row-level security')
-  } else console.log('  SKIP phase 2 case (place-photos upload refused): run with --phase2 after 20261265 is applied')
+  } else console.log('  SKIP phase 2 case (place-photos upload refused): run with --phase2 after 20261266 is applied')
 }
 
 try { await main() } finally {

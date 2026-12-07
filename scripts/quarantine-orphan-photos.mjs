@@ -1,7 +1,7 @@
 // ─── Quarantine orphan photos: MOVE (never delete) unreferenced public-bucket objects into photo-quarantine ─────────
 //
 // place-photos `<uuid>/…` and event-images `events/<uuid>/…` are public buckets any signed-in person could write to
-// before 20261264/20261265. An object no events / places row (any status) references, older than 24 h, is moved to the
+// before 20261264/20261266. An object no events / places row (any status) references, older than 24 h, is moved to the
 // PRIVATE photo-quarantine bucket (no storage policy: service role only) as `<bucket>/<path>`, so it stops being
 // public and can be moved back. Nothing is deleted.
 //
