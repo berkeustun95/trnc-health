@@ -485,6 +485,16 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 0ad732f4, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
       "clearedOn": "2026-12-06",
       "clearedBy": "Berke 2026-12-06 (chat, gate 2): accepted riding along DARK (EVENTS_SOCIAL_LIVE stays false), as the Döveç holds (#643), so the rental OTA to 1.4.4 can ship with no visible change. Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
+    },
+    {
+      "pr": 706,
+      "commit": "f50e1e5f553b822538603df75935be2cab79022c",
+      "what": "Events social fix round (fixes 1-5, 8, primer over event sheet, no map flash before Auth, loading/error states on the Keşfet events strip), all dark (EVENTS_SOCIAL_LIVE false), PR #706",
+      "since": "2026-12-07",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = f50e1e5f, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
+      "clearedOn": "2026-12-07",
+      "clearedBy": "Berke 2026-12-07 (chat): watched duzeltme-3b/4b, approved merging #706 to main as riding DARK (EVENTS_SOCIAL_LIVE stays false). Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
     }
   ]
 }
