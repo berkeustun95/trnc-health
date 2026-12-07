@@ -12,7 +12,10 @@ const LONG = 'Çok Uzun Bir Etkinlik Adı '.repeat(12)
 describe('eventLink', () => {
   it('is the public page for the id', () => {
     expect(EVENT_SHARE_BASE).toBe('https://getadaapp.com/etkinlik/')
-    expect(eventLink(ID)).toBe(`https://getadaapp.com/etkinlik/${ID}`)
+    expect(eventLink(ID, 'Turkish')).toBe(`https://getadaapp.com/etkinlik/${ID}?lang=tr`)
+  })
+  it('carries the sharer language as the web code: Turkish tr, every other language en', () => {
+    LANGS.forEach(l => expect(eventLink(ID, l)).toBe(`https://getadaapp.com/etkinlik/${ID}?lang=${l === 'Turkish' ? 'tr' : 'en'}`))
   })
 })
 
@@ -41,7 +44,7 @@ describe('eventShareText', () => {
   })
   LANGS.forEach(l => {
     it(`${l}: stays within ${SHARE_TEXT_MAX} characters and the link survives, long or short`, () => {
-      const link = eventLink(ID)
+      const link = eventLink(ID, l)
       for (const e of [ev(), ev({ title: LONG, location: LONG }), ev({ title: LONG, location: null, organizer_name: LONG })]) {
         const text = eventShareText(e, l)
         expect(text.length).toBeLessThanOrEqual(SHARE_TEXT_MAX)
@@ -57,14 +60,18 @@ describe('eventShareUrl', () => {
   it('builds each app URL from the event link', () => {
     const enc = encodeURIComponent
     expect(eventShareUrl('whatsapp', e, 'English', 'ios')).toBe(`whatsapp://send?text=${enc(eventShareText(e, 'English'))}`)
-    expect(eventShareUrl('messenger', e, 'English', 'ios')).toBe(`fb-messenger://share?link=${enc(eventLink(ID))}`)
+    expect(eventShareUrl('messenger', e, 'English', 'ios')).toBe(`fb-messenger://share?link=${enc(eventLink(ID, 'English'))}`)
     expect(eventShareUrl('sms', e, 'English', 'android')).toMatch(/^sms:\?body=/)
     expect(eventShareUrl('nope', e, 'English', 'ios')).toBeNull()
   })
   it('Telegram carries the link once, as its own parameter', () => {
     const url = eventShareUrl('telegram', e, 'English', 'ios')
-    expect(url.startsWith(`tg://msg_url?url=${encodeURIComponent(eventLink(ID))}&text=`)).toBe(true)
+    expect(url.startsWith(`tg://msg_url?url=${encodeURIComponent(eventLink(ID, 'English'))}&text=`)).toBe(true)
     expect(decodeURIComponent(url.split('&text=')[1])).not.toContain('getadaapp.com')
+  })
+  it('a Turkish sharer gets the ?lang=tr link in Messenger and in the text', () => {
+    expect(eventShareUrl('messenger', e, 'Turkish', 'ios')).toBe(`fb-messenger://share?link=${encodeURIComponent(eventLink(ID, 'Turkish'))}`)
+    expect(decodeURIComponent(eventShareUrl('whatsapp', e, 'Turkish', 'ios'))).toContain(`/etkinlik/${ID}?lang=tr`)
   })
   it('reuses the duyuru app list', () => { expect(SHARE_APPS.length).toBeGreaterThan(0) })
 })
