@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors } from '../../constants/theme'
+import { colors, type } from '../../constants/theme'
 import { t, dateLocale } from '../../constants/i18n'
 import { fetchPlaceVenues, fetchUpcomingAtVenues } from '../../utils/eventFindData'
 
@@ -42,9 +42,9 @@ export default function PlaceUpcomingEvents({ placeId, lang, onOpenEvent, style 
 
 const s = StyleSheet.create({
   wrap:  { marginTop: 20 },
-  title: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 6 },
+  title: { ...type.sectionHeading, color: colors.textPrimary, marginBottom: -4 },
   row:   { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8,
            borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  name:  { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
-  when:  { fontSize: 12, lineHeight: 17, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  name:  { ...type.rowTitle, color: colors.textPrimary },
+  when:  { ...type.meta, color: colors.textSecondary },
 })

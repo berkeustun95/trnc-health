@@ -717,6 +717,10 @@ export default function ExploreMapScreen({
     const now = new Date()
     return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
   }, [eventRows])
+  const freeEventCounts = useMemo(() => {
+    const now = new Date()
+    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).filter(isFreeEvent).length]))
+  }, [eventRows])
   const inRangeEvents = useMemo(() => eventsInRange(eventRows, eventRange), [eventRows, eventRange])
   const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
   const freeAvail = useMemo(() => inRangeEvents.some(isFreeEvent), [inRangeEvents])
@@ -1253,7 +1257,7 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
@@ -1272,7 +1276,7 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           ranges={EVENT_RANGES}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}

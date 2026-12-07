@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { PageCanvas, ScreenHeader as KitHeader, InfoRow, Button } from '../components/ui'
 import { colors as C, type, listBottomPad } from '../constants/theme'
 import { t, dateLocale } from '../constants/i18n'
-import { eventVenueKey } from '../utils/eventFind'
+import { eventVenueKey, sourceUrl } from '../utils/eventFind'
 import { isEventOver } from '../utils/eventVisibility'
 import { fetchVenuePlace, fetchPlaceAddress } from '../utils/eventFindData'
 
@@ -36,10 +36,11 @@ export default function EventVenueScreen({ venue, event, events, lang, onBack, o
   // The event's own pin first, else the linked place's.
   const lat = event.latitude ?? place?.latitude
   const lng = event.longitude ?? place?.longitude
-  const canDirect = (lat != null && lng != null) || !!event.location_url || !!event.location
+  const canDirect = (lat != null && lng != null) || !!sourceUrl({ url: event.location_url }) || !!event.location
   function openDirections() {
     if (lat != null && lng != null) { Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`); return }
-    if (event.location_url) { Linking.openURL(event.location_url); return }
+    const mapUrl = sourceUrl({ url: event.location_url })
+    if (mapUrl) { Linking.openURL(mapUrl); return }
     if (event.location) Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(event.location)}`)
   }
 
@@ -47,9 +48,8 @@ export default function EventVenueScreen({ venue, event, events, lang, onBack, o
     <View>
       <Text style={s.title} accessibilityRole="header">{venue}</Text>
       <View style={s.rows}>
-        <InfoRow icon="location-outline" category="explore" label={t('labelAddress', lang)} value={event.location}
-          divider={!!place?.address} />
-        {!!place?.address && <InfoRow icon="map-outline" category="explore" label={t('labelAddress', lang)} value={place.address} divider={false} />}
+        <InfoRow icon="location-outline" category="explore" label={t('labelAddress', lang)} value={place?.address || event.location}
+          divider={false} />
       </View>
       {canDirect && <Button icon="navigate-outline" title={t('getDirections', lang)} onPress={openDirections} fullWidth style={s.directions} />}
       {upcoming.length > 0 && <Text style={s.section} accessibilityRole="header">{t('evVenueUpcoming', lang)}</Text>}

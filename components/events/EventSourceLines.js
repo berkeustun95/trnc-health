@@ -2,7 +2,7 @@
 // Module-level (it sits inside the detail's render-prop list).
 import { View, Text, TouchableOpacity, Linking, StyleSheet } from 'react-native'
 import { Feather } from '@expo/vector-icons'
-import { colors } from '../../constants/theme'
+import { colors, type } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { sourceDisplayName, sourceUrl } from '../../utils/eventFind'
 
@@ -11,11 +11,11 @@ export default function EventSourceLines({ sources, lang, style }) {
   if (!rows.length) return null
   return (
     <View style={[s.wrap, style]}>
-      {rows.map(r => (
-        <TouchableOpacity key={r.url} style={s.row} onPress={() => Linking.openURL(r.url).catch(() => {})} activeOpacity={0.75}
+      {rows.map((r, i) => (
+        <TouchableOpacity key={`${r.url}-${i}`} style={s.row} onPress={() => Linking.openURL(r.url).catch(() => {})} activeOpacity={0.75}
           accessibilityRole="link" accessibilityLabel={t('evSourceLine', lang).replace('{name}', r.name)}>
           <Text style={s.text}>{t('evSourceLine', lang).replace('{name}', r.name)}</Text>
-          <Feather name="external-link" size={14} color={colors.primary} />
+          <Feather name="external-link" size={14} color={colors.primaryDark} />
         </TouchableOpacity>
       ))}
     </View>
@@ -25,5 +25,5 @@ export default function EventSourceLines({ sources, lang, style }) {
 const s = StyleSheet.create({
   wrap: { marginTop: 16, gap: 2 },
   row:  { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
-  text: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.primary, textDecorationLine: 'underline' },
+  text: { flexShrink: 1, ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark, textDecorationLine: 'underline' },
 })
