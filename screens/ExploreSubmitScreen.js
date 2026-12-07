@@ -53,7 +53,8 @@ function categoryLabel(c, lang) {
 function mapSubmitError(err, lang) {
   const m = err?.message || ''
   if (m.includes('resubmit_place: limit reached')) return t('exploreResubmitLimit', lang)
-  if (/already|pending/i.test(m) && m.includes('photo')) return t('explorePhotosPending', lang)
+  if (m.includes('request_place_photo_change: a photo change is already waiting for review')) return t('explorePhotosPending', lang)
+  if (m.includes('request_place_photo_change: nothing changes')) return t('explorePhotosUnchanged', lang)
   if (m.includes('BLOCKED_TERM') || m.includes('BLOCKED_PAYMENT')) return t('exploreBlockedContent', lang)
   return t('exploreSubmitFailed', lang)
 }
