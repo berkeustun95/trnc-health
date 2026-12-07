@@ -1,9 +1,13 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 20261265 — Photo change on a LIVE Keşfet place goes to review (Berke's decision, 2026-12-07)
+-- 20261266 — Photo change on a LIVE Keşfet place goes to review (Berke's decision, 2026-12-07)
 -- ═══════════════════════════════════════════════════════════════════════════
 --
--- Applied in the SAME run as 20261264 (which creates the private place-submissions bucket and the places
--- private-photo trigger this file builds on). 20261266 (place-photos writes admin-only) is applied later.
+-- APPLY ORDER: 20261264 + THIS file in ONE run (files="20261264_events_photos_security.sql 20261266_place_photo_changes.sql");
+-- 20261264 creates the private place-submissions bucket and the places private-photo trigger this file builds on.
+-- 20261265_place_photos_admin_insert.sql (place-photos writes admin-only, phase 2 of #710) is applied LATER, after the
+-- app that uploads to place-submissions is live. This file does not need 20261265 and works whether or not it has been
+-- applied; 20261265 applies cleanly after this one (it touches only storage.objects policies, this file none).
+-- The number is higher than 20261265 on purpose: #710's file names stay unchanged.
 --
 -- ─── WHAT CHANGES, IN PLAIN ENGLISH ────────────────────────────────────────────────────────────────
 --   Before: the owner of an ACTIVE place could replace its photos / cover with a direct UPDATE, live, no review.
@@ -83,9 +87,9 @@ BEGIN
     RAISE EXCEPTION 'REFUSING: places lacks one of id / status / photos / cover_image_url / submitted_by / provider_id. Nothing applied.';
   END IF;
   -- the numbers the VERIFICATION section compares against: places triggers other than mine, and how many fire on INSERT
-  PERFORM set_config('mig1265.places_triggers',
+  PERFORM set_config('mig1266.places_triggers',
     (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND tgname <> 'places_guard_photo_lock')::text, true);
-  PERFORM set_config('mig1265.places_insert_triggers',
+  PERFORM set_config('mig1266.places_insert_triggers',
     (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0)::text, true);
 END $pre$;
 
@@ -396,12 +400,12 @@ BEGIN
     RAISE EXCEPTION 'places_guard_photo_lock is missing or is not an enabled BEFORE UPDATE row trigger: %', v_s;
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND tgname <> 'places_guard_photo_lock')
-       IS DISTINCT FROM current_setting('mig1265.places_triggers')::int THEN
-    RAISE EXCEPTION 'the other places triggers changed during this file (was %)', current_setting('mig1265.places_triggers');
+       IS DISTINCT FROM current_setting('mig1266.places_triggers')::int THEN
+    RAISE EXCEPTION 'the other places triggers changed during this file (was %)', current_setting('mig1266.places_triggers');
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0)
-       IS DISTINCT FROM current_setting('mig1265.places_insert_triggers')::int THEN
-    RAISE EXCEPTION 'the INSERT-firing trigger count on places changed (was %): 20261207 counts those', current_setting('mig1265.places_insert_triggers');
+       IS DISTINCT FROM current_setting('mig1266.places_insert_triggers')::int THEN
+    RAISE EXCEPTION 'the INSERT-firing trigger count on places changed (was %): 20261207 counts those', current_setting('mig1266.places_insert_triggers');
   END IF;
   -- the 20261264 private-photo trigger and the existing update guard are still there (positive control for the set above)
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND tgname = 'places_guard_private_photos' AND NOT tgisinternal)
@@ -422,7 +426,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261265_place_photo_changes.sql', '0d9b8b9471bdb9421e46bf9a5c5262391c504aa2e139dea649595f485dd4805d')
+VALUES ('20261266_place_photo_changes.sql', '91aeca9342591d4acb1c593e1f26206fb99836c24151785b2ef0cff0ec9dc738')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

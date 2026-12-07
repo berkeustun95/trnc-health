@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// ─── LIVE check of 20261264 + 20261265 (and, with --phase2, 20261266) — run AFTER the apply ──────────────────────────
+// ─── LIVE check of 20261264 + 20261266 (and, with --phase2, 20261265) — run AFTER the apply ──────────────────────────
 //
 //   node scripts/test-events-photos-security-live.mjs            # after 20261264
-//   node scripts/test-events-photos-security-live.mjs --phase2   # after 20261266 (place-photos uploads refused)
+//   node scripts/test-events-photos-security-live.mjs --phase2   # after 20261265 (place-photos uploads refused)
 //
 // Reads QA_TEST_EMAIL / QA_TEST_PASSWORD (account 1) and QA_TEST2_EMAIL / QA_TEST2_PASSWORD (account 2) from .env or the
 // environment and the anon key; NEVER prints a password, token, uid, signed URL or response body. It is read-mostly: the only
@@ -10,7 +10,7 @@
 // is deleted by its owner at the end and the cleanup is itself checked. NOT run against prod from CI: it needs the two test
 // logins, which live only in the Mac's .env (the QA accounts are ordinary customers, never admins).
 //
-// The photo-change cases (20261265) create NOTHING: a customer cannot delete a place_photo_changes row (no DELETE grant, no
+// The photo-change cases (20261266) create NOTHING: a customer cannot delete a place_photo_changes row (no DELETE grant, no
 // cancel function), so a live request could not be cleaned up by the test. They are refusals and controls only; the full request /
 // approve / reject flow is proven by the PGlite script, and the first real request is made on ADA Preview by the account that owns
 // a live place. If a QA account owns an active place, the direct-photo-update lock is also tried on it (refused = nothing changes;
@@ -74,7 +74,7 @@ const created = []   // [bucket, path, ownerToken]
 const main = async () => {
   const A = await login(...CREDS[0]), B = await login(...CREDS[1])
   if (!A.uid || !B.uid || A.uid === B.uid) { console.error('the two QA accounts must be two different people'); process.exit(1) }
-  console.log(`20261264 + 20261265${PHASE2 ? ' + 20261266' : ''} live check against ${new URL(URL_).host.split('.')[0].slice(0, 4)}…  (two QA customers, no admin)\n`)
+  console.log(`20261264 + 20261266${PHASE2 ? ' + 20261265' : ''} live check against ${new URL(URL_).host.split('.')[0].slice(0, 4)}…  (two QA customers, no admin)\n`)
 
   console.log('── events ─────────────────────────────────────────────')
   const approved = await rest('events?select=id,title,start_date&status=eq.approved&limit=1', A.token)
@@ -146,7 +146,7 @@ const main = async () => {
     row('CONTROL the failed move left nothing public', '400/404', await short(stillPrivate), stillPrivate.status === 400 || stillPrivate.status === 404)
   }
 
-  console.log('\n── photo change on a live place (20261265) ───────────')
+  console.log('\n── photo change on a live place (20261266) ───────────')
   const rpcPost = (fn, token, body) => rest(`rpc/${fn}`, token, { method: 'POST', body: JSON.stringify(body) })
   const says = async (r, part) => { try { return String((await r.clone().json()).message || '').includes(part) } catch { return false } }
   const mineR = await rest('place_photo_changes?select=id,place_id,submitted_by', A.token)
@@ -197,7 +197,7 @@ const main = async () => {
     const pp = await upload('place-photos', `${A.uid}/${stamp}/p2.jpg`, A.token)
     if (pp.ok) created.push(['place-photos', `${A.uid}/${stamp}/p2.jpg`, A.token])
     await denied('REFUSED (phase 2) a customer uploads to place-photos', pp, '403 / row-level security')
-  } else console.log('  SKIP phase 2 case (place-photos upload refused): run with --phase2 after 20261266 is applied')
+  } else console.log('  SKIP phase 2 case (place-photos upload refused): run with --phase2 after 20261265 is applied')
 }
 
 try { await main() } finally {

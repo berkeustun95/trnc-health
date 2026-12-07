@@ -173,8 +173,8 @@ WITH report AS (
     ('20261261_event_going','event_going'),
     ('20261261_event_going','event_reminder_sends'),
     ('20261261_event_going','event_reminder_runs'),
-    -- 20261265: pending photo changes of live Keşfet places (RLS, one SELECT policy, written only by the three RPCs; the H token owns the shape); red until applied.
-    ('20261265_place_photo_changes','place_photo_changes'),
+    -- 20261266: pending photo changes of live Keşfet places (RLS, one SELECT policy, written only by the three RPCs; the H token owns the shape); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -709,12 +709,12 @@ WITH report AS (
     ('20261261_event_going','event_going','user_id'),
     ('20261261_event_going','event_going','event_id'),
     ('20261261_event_going','event_going','created_at'),
-    -- 20261265: every column of place_photo_changes (the H token owns the exact set of five); red until applied.
-    ('20261265_place_photo_changes','place_photo_changes','id'),
-    ('20261265_place_photo_changes','place_photo_changes','place_id'),
-    ('20261265_place_photo_changes','place_photo_changes','submitted_by'),
-    ('20261265_place_photo_changes','place_photo_changes','photos'),
-    ('20261265_place_photo_changes','place_photo_changes','created_at'),
+    -- 20261266: every column of place_photo_changes (the H token owns the exact set of five); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes','id'),
+    ('20261266_place_photo_changes','place_photo_changes','place_id'),
+    ('20261266_place_photo_changes','place_photo_changes','submitted_by'),
+    ('20261266_place_photo_changes','place_photo_changes','photos'),
+    ('20261266_place_photo_changes','place_photo_changes','created_at'),
     ('20261261_event_going','event_reminder_sends','user_id'),
     ('20261261_event_going','event_reminder_sends','event_id'),
     ('20261261_event_going','event_reminder_sends','kind'),
@@ -906,11 +906,11 @@ WITH report AS (
     -- 20261264: the admin's organiser-contact read (DEFINER, is_admin-gated) and the places guard that refuses a private photo going live; red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
     ('20261264_events_photos_security','places_guard_private_photos'),
-    -- 20261265: the photo-change RPCs (DEFINER; request = the owner, approve / reject = admin only) and the lock trigger function; red until applied.
-    ('20261265_place_photo_changes','request_place_photo_change'),
-    ('20261265_place_photo_changes','approve_place_photo_change'),
-    ('20261265_place_photo_changes','reject_place_photo_change'),
-    ('20261265_place_photo_changes','places_guard_photo_lock'),
+    -- 20261266: the photo-change RPCs (DEFINER; request = the owner, approve / reject = admin only) and the lock trigger function; red until applied.
+    ('20261266_place_photo_changes','request_place_photo_change'),
+    ('20261266_place_photo_changes','approve_place_photo_change'),
+    ('20261266_place_photo_changes','reject_place_photo_change'),
+    ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1188,8 +1188,8 @@ WITH report AS (
   FROM (VALUES
     -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
     ('20261264_events_photos_security','places_guard_private_photos'),
-    -- 20261265: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
-    ('20261265_place_photo_changes','places_guard_photo_lock'),
+    -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
+    ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- Araç Kiralama (20261255): the write-once listing_start_date / partner_no guard on private.rental_firm_ops; red until it runs.
     ('20261255_rental_firms','rental_firm_ops_guard'),
     -- Araç Kiralama Slice 2 (20261257): the freeze on the monthly snapshots (row: UPDATE / DELETE, statement: TRUNCATE); red until it runs.
@@ -1885,12 +1885,12 @@ WITH report AS (
     ('20261261_event_going','event_reminder_sends_event_id_fkey'),
     ('20261261_event_going','event_reminder_runs_pkey'),
     ('20261261_event_going','event_reminder_runs_outcome_check'),
-    -- 20261265: place_photo_changes keys, the 5-photo CHECK and the two cascading foreign keys (the H token asserts the definitions); red until applied.
-    ('20261265_place_photo_changes','place_photo_changes_pkey'),
-    ('20261265_place_photo_changes','place_photo_changes_place_id_key'),
-    ('20261265_place_photo_changes','place_photo_changes_photos_check'),
-    ('20261265_place_photo_changes','place_photo_changes_place_id_fkey'),
-    ('20261265_place_photo_changes','place_photo_changes_submitted_by_fkey'),
+    -- 20261266: place_photo_changes keys, the 5-photo CHECK and the two cascading foreign keys (the H token asserts the definitions); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes_pkey'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
+    ('20261266_place_photo_changes','place_photo_changes_photos_check'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_fkey'),
+    ('20261266_place_photo_changes','place_photo_changes_submitted_by_fkey'),
     ('20261261_event_going','event_reminder_runs_counts_check'),
     ('20261261_event_going','event_reminder_runs_error_kinds_check'),
     ('20261261_event_going','event_reminder_runs_finished_check'),
@@ -1981,9 +1981,9 @@ WITH report AS (
     -- KTFF fixtures (20261228): the week picker and the due-gate's match window.
     ('20261228_live_scores_ktff','ktff_fixtures_league_week_idx'),
     ('20261228_live_scores_ktff','ktff_fixtures_kickoff_idx'),
-    -- 20261265: the primary key and the one-pending-change-per-place UNIQUE index (correctness: a second pending change for a place must be impossible); red until applied.
-    ('20261265_place_photo_changes','place_photo_changes_pkey'),
-    ('20261265_place_photo_changes','place_photo_changes_place_id_key'),
+    -- 20261266: the primary key and the one-pending-change-per-place UNIQUE index (correctness: a second pending change for a place must be impossible); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes_pkey'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
     -- Events social (20261261): the per-event lookups behind the count and the cascade; red until applied.
     ('20261261_event_going','event_going_event_idx'),
     ('20261261_event_going','event_reminder_sends_event_idx'),
@@ -2180,10 +2180,10 @@ WITH report AS (
     ('20261261_event_going','event_public_card'),
     -- 20261264: admin_event_organizers is EXECUTE for authenticated only, anon and PUBLIC revoked by name (H token); red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
-    -- 20261265: the three photo-change RPCs are EXECUTE for authenticated (anon and PUBLIC revoked by name; the H token asserts that); red until applied.
-    ('20261265_place_photo_changes','request_place_photo_change'),
-    ('20261265_place_photo_changes','approve_place_photo_change'),
-    ('20261265_place_photo_changes','reject_place_photo_change'),
+    -- 20261266: the three photo-change RPCs are EXECUTE for authenticated (anon and PUBLIC revoked by name; the H token asserts that); red until applied.
+    ('20261266_place_photo_changes','request_place_photo_change'),
+    ('20261266_place_photo_changes','approve_place_photo_change'),
+    ('20261266_place_photo_changes','reject_place_photo_change'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -4218,8 +4218,8 @@ WITH report AS (
     -- ► 39 → 38 BY 20261182 (vehicle_images_upload dropped: car photos go through the vehicle-photo function). Red until it applies.
     -- ► 38 → 41 BY 20261188 (the three admin-only dealer_intake_* policies on the private staging bucket). Red until it applies.
     -- ► 41 → 43 BY 20261183 (the two marketplace photos policies), same commit; red until it applies.
-    -- ► 43 → 47 BY 20261264 (event-images: 2 dropped + 2 admin ones; place-submissions: insert / select / delete / admin_move). 20261266 swaps place_photos_upload for
-    --   place_photos_admin_insert (47 stays 47), so the name list carries BOTH names and the 20261264 / 20261266 tokens own which one must exist. Red until it applies.
+    -- ► 43 → 47 BY 20261264 (event-images: 2 dropped + 2 admin ones; place-submissions: insert / select / delete / admin_move). 20261265 swaps place_photos_upload for
+    --   place_photos_admin_insert (47 stays 47), so the name list carries BOTH names and the 20261264 / 20261265 tokens own which one must exist. Red until it applies.
     UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies, all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects') = 47
@@ -8416,9 +8416,9 @@ WITH report AS (
                      AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
                      AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.places_guard_private_photos()')), false)
-  -- 20261265 (a): place_photo_changes. RLS on, exactly the five columns, pk + UNIQUE(place_id) + two cascading FKs + the <= 5 CHECK, the FULL policy set = one SELECT policy
+  -- 20261266 (a): place_photo_changes. RLS on, exactly the five columns, pk + UNIQUE(place_id) + two cascading FKs + the <= 5 CHECK, the FULL policy set = one SELECT policy
   -- (authenticated, guest-guarded, owner-or-admin), anon holds nothing, authenticated holds SELECT only (table and columns), PUBLIC nothing. RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261265_place_photo_changes','place_photo_changes: RLS on, 5 columns, pk + unique(place_id) + 2 cascading FKs + <=5 CHECK, one SELECT policy (guest-guarded owner-or-admin), anon none, authenticated SELECT only',
+  UNION ALL SELECT '20261266_place_photo_changes','place_photo_changes: RLS on, 5 columns, pk + unique(place_id) + 2 cascading FKs + <=5 CHECK, one SELECT policy (guest-guarded owner-or-admin), anon none, authenticated SELECT only',
     COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.place_photo_changes')), false)
     AND COALESCE((SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) = 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], created_at:timestamp with time zone'
                     FROM pg_attribute WHERE attrelid = to_regclass('public.place_photo_changes') AND attnum > 0 AND NOT attisdropped), false)
@@ -8436,10 +8436,10 @@ WITH report AS (
                  AND NOT has_any_column_privilege('authenticated', to_regclass('public.place_photo_changes'), 'INSERT,UPDATE,REFERENCES')
                  AND has_table_privilege('authenticated', to_regclass('public.place_photo_changes'), 'SELECT')
                  AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.place_photo_changes') AND a.grantee = 0), false)
-  -- 20261265 (b): the three RPCs and the lock trigger function: DEFINER, pinned path, no PUBLIC / anon grantee, authenticated EXECUTE on the RPCs and NOT on the trigger function;
+  -- 20261266 (b): the three RPCs and the lock trigger function: DEFINER, pinned path, no PUBLIC / anon grantee, authenticated EXECUTE on the RPCs and NOT on the trigger function;
   -- code shapes (anchored): the server-built base URL, the guest guard, the place-submissions existence check, the ownership and status checks, the admin checks, the
   -- publish-first check, the lock's session / active / admin shape; the trigger fires BEFORE UPDATE only (the INSERT-trigger count of 20261207 is untouched). RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261265_place_photo_changes','photo-change RPCs + places_guard_photo_lock: DEFINER, pinned, ACL (no PUBLIC / anon), code shapes, trigger BEFORE UPDATE only',
+  UNION ALL SELECT '20261266_place_photo_changes','photo-change RPCs + places_guard_photo_lock: DEFINER, pinned, ACL (no PUBLIC / anon), code shapes, trigger BEFORE UPDATE only',
     COALESCE((SELECT count(*) = 4 AND bool_and(p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%' AND pg_get_userbyid(p.proowner) = 'postgres'
                                                 AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.grantee = 0 OR r.rolname = 'anon')
                                                 AND has_function_privilege('authenticated', p.oid, 'EXECUTE') = (p.proname <> 'places_guard_photo_lock'))
@@ -8458,10 +8458,10 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%role = ''admin''%', false)
     AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0)
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.places') AND t.tgname = 'places_guard_photo_lock' AND NOT t.tgisinternal), false)
-  -- 20261266 (phase 2, applied only after the app OTA that uploads to place-submissions is live): TWO legal states. Not recorded in the ledger = place_photos_upload is
+  -- 20261265 (phase 2, applied only after the app OTA that uploads to place-submissions is live): TWO legal states. Not recorded in the ledger = place_photos_upload is
   -- still there (old app builds upload straight to place-photos). Recorded = the only INSERT reaching place-photos is the admin one and the bucket is 5 MB jpeg/png/webp.
-  UNION ALL SELECT '20261266_place_photos_admin_insert','place-photos writes: phase 1 state (place_photos_upload present) until 20261266 is recorded, then admin-only INSERT + 5 MB jpeg/png/webp',
-    CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photos_admin_insert.sql')
+  UNION ALL SELECT '20261265_place_photos_admin_insert','place-photos writes: phase 1 state (place_photos_upload present) until 20261265 is recorded, then admin-only INSERT + 5 MB jpeg/png/webp',
+    CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261265_place_photos_admin_insert.sql')
       THEN COALESCE((SELECT count(*) = 1 AND bool_and(policyname = 'place_photos_admin_insert' AND with_check LIKE '%is_admin()%' AND with_check LIKE '%is_anonymous_session()%')
                        FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'ALL') AND permissive = 'PERMISSIVE'
                         AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%place-photos%'), false)
@@ -8948,7 +8948,7 @@ GROUP BY tablename ORDER BY tablename;
 --                • estate-agent-documents INSERT pins the uploader UID by folder segment [1].
 --                  (event-images: since 20261264 INSERT and DELETE are admin-only, event_images_admin_insert /
 --                  event_images_admin_delete; place-submissions (private) has place_submissions_insert / _select /
---                  _delete / _admin_move; photo-quarantine has no policy; 20261266 replaces place_photos_upload with
+--                  _delete / _admin_move; photo-quarantine has no policy; 20261265 replaces place_photos_upload with
 --                  place_photos_admin_insert.)
 --                • public image buckets — SEE THE NEXT PARAGRAPH, THIS IS NOW PARTLY CLOSED.
 --                  facility-images / property-images / event-images keep their broad

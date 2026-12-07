@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 20261266 — Events + photos security, PHASE 2 (place-photos writes become admin-only)
+-- 20261265 — Events + photos security, PHASE 2 (place-photos writes become admin-only)
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- ⚠ DO NOT APPLY UNTIL THE APP OTA THAT UPLOADS PENDING PLACE PHOTOS TO place-submissions IS LIVE.
@@ -7,8 +7,7 @@
 --   place-photos, and from this file on only an admin may. Runtime 1.4.2 is FROZEN and never gets the OTA, so
 --   its users cannot submit a place with photos after this applies (they update to 1.4.3 to get it back).
 --   Written and dry-run now so the release is one approval; applied only on Berke's go after the OTA is live.
---   Requires 20261264 (the place-submissions bucket, the move policy, the places trigger). Renumbered from 20261265 (never applied)
---   when 20261265_place_photo_changes.sql took that number; its content is unchanged.
+--   Requires 20261264 (the place-submissions bucket, the move policy, the places trigger).
 --
 -- ─── WHAT CHANGES, IN PLAIN ENGLISH ──────────────────────────────────────────────────────────────────
 --   place-photos (a PUBLIC bucket: anyone with a URL reads it, RLS is not evaluated for reads):
@@ -42,7 +41,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_submissions_admin_move') THEN
     RAISE EXCEPTION 'REFUSING: place_submissions_admin_move is missing. Nothing applied.';
   END IF;
-  PERFORM set_config('mig1266.storage_policies',
+  PERFORM set_config('mig1265.storage_policies',
     (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects')::text, true);
 END $pre$;
 
@@ -89,8 +88,8 @@ BEGIN
      AND (coalesce(qual, '') || coalesce(with_check, '')) NOT LIKE '%bucket_id%';
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'bucket-unscoped permissive storage policy: %', v_bad; END IF;
   SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects';
-  IF v_n IS DISTINCT FROM current_setting('mig1266.storage_policies')::int THEN
-    RAISE EXCEPTION 'storage.objects has % policies, expected % (one dropped, one added)', v_n, current_setting('mig1266.storage_policies');
+  IF v_n IS DISTINCT FROM current_setting('mig1265.storage_policies')::int THEN
+    RAISE EXCEPTION 'storage.objects has % policies, expected % (one dropped, one added)', v_n, current_setting('mig1265.storage_policies');
   END IF;
 END $$;
 
@@ -105,7 +104,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261266_place_photos_admin_insert.sql', '9285f43158c2f0110ff39f7b78f1d4eded3307664015e45319b7d9db1c1221c9')
+VALUES ('20261265_place_photos_admin_insert.sql', '479285488a35c0ca13c3ef58dfacbb623bba3886746d39f0b6878d5596a64718')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

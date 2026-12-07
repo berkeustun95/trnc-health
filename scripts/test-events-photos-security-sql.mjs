@@ -1,4 +1,4 @@
-// 20261264 (events + photos security, phase 1), 20261265 (photo change on a live place) and 20261266 (phase 2) against the PGlite harness
+// 20261264 (events + photos security, phase 1), 20261266 (photo change on a live place) and 20261265 (phase 2) against the PGlite harness
 // (PostgreSQL 18; prod is 17.6: supabase/CLAUDE.md). The fixture is seeded from the LIVE definitions read by probe run
 // 47907971083 (scripts/fixtures/events-photos-live-defs.json): the 25 events columns, the 6 events policies, the live
 // ev_guard_write body, the places policies, the storage policies of event-images and place-photos. It does NOT model
@@ -15,7 +15,7 @@ import { freshDb, applyFile as applyRaw } from './migration-harness.mjs'
 const dir = f => fileURLToPath(new URL(`../supabase/migrations/${f}`, import.meta.url))
 const LIVE = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/events-photos-live-defs.json', import.meta.url)), 'utf8'))
 const SOC1 = '20261260_event_share_daily.sql', SOC2 = '20261261_event_going.sql'
-const P1 = '20261264_events_photos_security.sql', PC = '20261265_place_photo_changes.sql', P2 = '20261266_place_photos_admin_insert.sql'
+const P1 = '20261264_events_photos_security.sql', PC = '20261266_place_photo_changes.sql', P2 = '20261265_place_photos_admin_insert.sql'
 const CUST = '00000000-0000-4000-8000-000000000001', OTHER = '00000000-0000-4000-8000-000000000002',
       ADMIN = '00000000-0000-4000-8000-000000000004', PROV = '00000000-0000-4000-8000-000000000005'
 const E_APP = '11111111-1111-4111-8111-111111111111', E_CX = '22222222-2222-4222-8222-222222222222',
@@ -148,7 +148,7 @@ console.log('RED FIRST: live shapes, migration NOT applied (each of these is the
   tm('anon has the column privilege (table-level)', await q(d, 'pg', `SELECT has_column_privilege('anon','public.events','organizer_id','SELECT') AS x`), true)
   tm('customer can INSERT into event-images (own folder, no admin)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('event-images','events/${CUST}/a.jpg')`), true)
   tm('customer can INSERT into place-photos (any path)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${PATH}')`), true)
-  t('verify_schema H tokens of this release (a b c d, the two of 20261265, the phase-2 old state) on the unmigrated fixture: all red except the phase-2 old-state one', tokenSummary(await tokens(d)), 'FFFFFFT')
+  t('verify_schema H tokens of this release (a b c d, the two of 20261266, the phase-2 old state) on the unmigrated fixture: all red except the phase-2 old-state one', tokenSummary(await tokens(d)), 'FFFFFFT')
   tm('a place can go active with whatever photos (no trigger)', await q(d, 'pg', `UPDATE public.places SET photos=ARRAY['${URL_OF(PATH)}'] WHERE id='${PLACE}'`), true)
 }
 
@@ -161,7 +161,7 @@ const r1 = await applyFile(d1, dir(P1))
 t('20261264 applies, incl. its own assertions', r1, { ok: true, msg: null })
 if (!r1.ok) { console.log(`\n${bad} FAILED (phase 1 did not apply)`); process.exit(1) }
 t('re-run is safe', await applyFile(d1, dir(P1)), { ok: true, msg: null })
-t('verify_schema H tokens after phase 1: the four of 20261264 green, the two of 20261265 red (not applied), the phase-2 token in its not-applied state', tokenSummary(await tokens(d1)), 'TTTTFFT')
+t('verify_schema H tokens after phase 1: the four of 20261264 green, the two of 20261266 red (not applied), the phase-2 token in its not-applied state', tokenSummary(await tokens(d1)), 'TTTTFFT')
 await seedEvents(d1)
 
 console.log(' Gap 1: only admins create events')
@@ -279,7 +279,7 @@ t('photo-quarantine has no storage policy: nobody but service_role', (await q(d1
 t('buckets: event-images public with NO limits (unchanged), place-submissions private, quarantine private', (await q(d1, 'pg', `SELECT id, public, file_size_limit FROM storage.buckets WHERE id IN ('event-images','place-submissions','photo-quarantine') ORDER BY id`)).rows,
   [{ id: 'event-images', public: true, file_size_limit: null }, { id: 'photo-quarantine', public: false, file_size_limit: null }, { id: 'place-submissions', public: false, file_size_limit: 5242880 }])
 
-// ── Photo change on a live place (20261265): red first, then the full battery, then mutants ──────────────
+// ── Photo change on a live place (20261266): red first, then the full battery, then mutants ──────────────
 const BASE = 'https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/place-photos/'
 const PL_A = 'a0000000-0000-4000-8000-0000000000a1', PL_C = 'a0000000-0000-4000-8000-0000000000c1', PL_P = 'a0000000-0000-4000-8000-0000000000b1',
       PL_E = 'a0000000-0000-4000-8000-0000000000e1', PL_X = 'a0000000-0000-4000-8000-0000000000f1', PL_R = 'a0000000-0000-4000-8000-0000000000d1',
@@ -313,7 +313,7 @@ const zero = r => ({ ok: r.ok && r.rows.length > 0, msg: r.ok ? 'affected 0 rows
 const move = (d, p) => q(d, 'admin', `UPDATE storage.objects SET bucket_id='place-photos' WHERE bucket_id='place-submissions' AND name='${p}' RETURNING id`).then(r => ({ ok: r.ok && r.rows.length === 1 }))
 const chgCnt = (d, who, where = 'true') => q(d, who, `SELECT count(*)::int c FROM public.place_photo_changes WHERE ${where}`).then(r => r.ok ? r.rows[0].c : r.msg)
 
-// the 20261265 battery: every case a role could try, a positive control beside every refusal
+// the 20261266 battery: every case a role could try, a positive control beside every refusal
 async function battery(d) {
   console.log(' direct-update lock on places.photos / cover_image_url')
   await seedPhotos(d)
@@ -451,7 +451,7 @@ async function battery(d) {
     [['places_guard_photo_lock', false, true, true], ['places_guard_private_photos', true, true, true], ['places_guard_update', false, true, true]])
 }
 
-console.log('\nPHOTO CHANGE ON A LIVE PLACE (20261265): RED FIRST, with only 20261264 applied')
+console.log('\nPHOTO CHANGE ON A LIVE PLACE (20261266): RED FIRST, with only 20261264 applied')
 {
   const d = await fresh(); for (const f of [SOC1, SOC2, P1]) await applyFile(d, dir(f))
   await seedPhotos(d)
@@ -465,24 +465,24 @@ console.log('\nPHOTO CHANGE ON A LIVE PLACE (20261265): RED FIRST, with only 202
   t('baseline INSERT-firing triggers on places (20261207 counts these; must not change)', (await q(d, 'pg', `SELECT count(*)::int c FROM pg_trigger WHERE tgrelid='public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0`)).rows[0].c, 1)
 }
 
-console.log('\nAFTER 20261265: the full battery (owner / other customer / guest / admin / anon / service role)')
+console.log('\nAFTER 20261266: the full battery (owner / other customer / guest / admin / anon / service role)')
 const dp = await fresh(); for (const f of [SOC1, SOC2, P1]) await applyFile(dp, dir(f))
 const rpc = await applyFile(dp, dir(PC))
-t('20261265 applies on 20261264, incl. its own assertions (and prints no row data)', rpc, { ok: true, msg: null })
-if (!rpc.ok) { console.log(`\n${bad} FAILED (20261265 did not apply)`); process.exit(1) }
+t('20261266 applies on 20261264, incl. its own assertions (and prints no row data)', rpc, { ok: true, msg: null })
+if (!rpc.ok) { console.log(`\n${bad} FAILED (20261266 did not apply)`); process.exit(1) }
 t('re-run is safe', await applyFile(dp, dir(PC)), { ok: true, msg: null })
-t('INSERT-firing triggers on places unchanged by 20261265', (await q(dp, 'pg', `SELECT count(*)::int c FROM pg_trigger WHERE tgrelid='public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0`)).rows[0].c, 1)
+t('INSERT-firing triggers on places unchanged by 20261266', (await q(dp, 'pg', `SELECT count(*)::int c FROM pg_trigger WHERE tgrelid='public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0`)).rows[0].c, 1)
 t('the base URL constant of the test = the constant in the migration', readFileSync(dir(PC), 'utf8').includes(`c_base constant text := '${BASE}'`), true)
 await battery(dp)
 const okMain = nOk, badMain = bad
 
 // ── Phase 2 ──────────────────────────────────────────────────────────────────────────────────────────────
-console.log('\nPHASE 2 (20261266), after 20261265 (the photo-change migration is applied first, as in the release run)')
+console.log('\nPHASE 2 (20261265), after 20261266 (the photo-change migration is applied first, as in the release run)')
 t('refuses on a database without phase 1', (await applyFile(await fresh(), dir(P2))).msg, 'REFUSING: 20261264_events_photos_security.sql has not been applied. Nothing applied.')
-t('20261265 applies on top of phase 1 (the release run applies it before phase 2)', await applyFile(d1, dir(PC)), { ok: true, msg: null })
-t('verify_schema H tokens after 20261265, phase 2 still in its old state: all green', tokenSummary(await tokens(d1)), 'TTTTTTT')
+t('20261266 applies on top of phase 1 (the release run applies it before phase 2)', await applyFile(d1, dir(PC)), { ok: true, msg: null })
+t('verify_schema H tokens after 20261266, phase 2 still in its old state: all green', tokenSummary(await tokens(d1)), 'TTTTTTT')
 const r2 = await applyFile(d1, dir(P2))
-t('20261266 applies, incl. its own assertions', r2, { ok: true, msg: null })
+t('20261265 applies, incl. its own assertions', r2, { ok: true, msg: null })
 t('re-run is safe', await applyFile(d1, dir(P2)), { ok: true, msg: null })
 t('verify_schema H tokens after phase 2 (the stamp row is inserted by the file): all green', tokenSummary(await tokens(d1)), 'TTTTTTT')
 tm('customer INSERT into place-photos refused now', await q(d1, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${CUST}/1700000000000/8.jpg')`), false, 'row-level security')
@@ -539,11 +539,11 @@ await refused('P2: place_photos_upload kept', P2, 'DROP POLICY IF EXISTS "place_
 await refused('P2: admin insert lacks is_admin', P2, "AND NOT (select public.is_anonymous_session())\n              AND (select public.is_admin()));", "AND NOT (select public.is_anonymous_session()));", [P1])
 await refused('P2: place-photos limits not set', P2, "SET file_size_limit = 5242880, allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']\n WHERE id = 'place-photos';", "SET file_size_limit = 5242880\n WHERE id = 'place-photos';", [P1])
 
-// ── Mutants of 20261265: each break must turn the run red ─────────────────────────────────────────────────
+// ── Mutants of 20261266: each break must turn the run red ─────────────────────────────────────────────────
 // Two layers per mutant. (a) the file as mutated: do its OWN in-migration assertions refuse it? (b) the file as mutated with the
 // verification section cut out: does the behavioural battery above go red? A mutant counts as caught when (b) is red, or (b) cannot
 // even apply; (a) is reported beside it. A mutant that neither layer notices fails the run.
-console.log('\nMUTANTS of 20261265 (each must turn the run red)')
+console.log('\nMUTANTS of 20261266 (each must turn the run red)')
 const stripVerify = sql => {
   const a = sql.indexOf('-- verification:begin'), b = sql.indexOf('-- verification:end')
   if (a < 0 || b < a) throw new Error('verification markers not found')
@@ -590,8 +590,8 @@ await mut('approve does not wait for the photos to be published', "RAISE EXCEPTI
 await mut('approve does not set the cover', 'SET photos = v_chg.photos, cover_image_url = v_chg.photos[1]', 'SET photos = v_chg.photos')
 await mut('approve ignores a place that is no longer active', "IF v_status IS DISTINCT FROM 'active' THEN\n    RAISE EXCEPTION 'approve_place_photo_change: the place", "IF false THEN\n    RAISE EXCEPTION 'approve_place_photo_change: the place")
 await mut('reject returns every proposed path, moved or not', "AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = x.p);\n  RETURN v_paths;", ";\n  RETURN v_paths;")
-console.log(`  mutants of 20261265 caught: ${mutCaught} of ${mutN}`)
+console.log(`  mutants of 20261266 caught: ${mutCaught} of ${mutN}`)
 
-console.log(`\ncounts: ok ${nOk}, BAD ${bad}, mutants of 20261265 caught ${mutCaught} of ${mutN}`)
+console.log(`\ncounts: ok ${nOk}, BAD ${bad}, mutants of 20261266 caught ${mutCaught} of ${mutN}`)
 console.log(bad ? `\n${bad} FAILED` : '\nall passed')
 process.exit(bad ? 1 : 0)
