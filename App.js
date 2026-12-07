@@ -27,7 +27,7 @@ import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
-import { PENDING_GOING_KEY, parsePendingGoing } from './utils/eventGoing'
+import { PENDING_GOING_KEY, parsePendingGoing, holdGoingReads } from './utils/eventGoing'
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
@@ -588,6 +588,7 @@ export default function App() {
   const [locationCanAsk, setLocationCanAsk] = useState(true)
   // Bumped by the notifications inbox's "Bildirimleri aç" (a tap → the explanation shows again).
   const [pushRetry, setPushRetry] = useState(0)
+  const pushPrimerVariant = useRef(null)
   const enableLocation = useCallback(async () => {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
     const r = await requestWithPrimer('location')
@@ -959,6 +960,9 @@ export default function App() {
   const loadProfileRef = useRef(null)
   const offlineShownRef = useRef(false)   // the offline screen was up for this load: reload Home's data when it recovers
   const toSignUpRef = useRef(false)
+  const gateSigningUpRef = useRef(false)
+  const gateMapEventsRef = useRef(null)   // { range, event }: the Keşfet events range and the sheet's event row a guest's "Gidiyorum" gate came from; sign-up unmounts the map
+  const openedEventRef = useRef(null)
   // The onboarding step as last rendered (the back chain reads it; it is derived below that hook), and the
   // DEVICE language for guest push saves: the device copy, not the server-first `lang`, so a failed
   // language re-save heals on the next registration instead of re-sending the old server value.
@@ -1171,7 +1175,7 @@ export default function App() {
   async function askPushAfterGoing() {
     try {
       const { status } = await Notifications.getPermissionsAsync()
-      if (status !== 'granted') setPushRetry(n => n + 1)
+      if (status !== 'granted') { pushPrimerVariant.current = 'eventGoing'; setPushRetry(n => n + 1) }
     } catch {}
   }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
@@ -1183,8 +1187,9 @@ export default function App() {
   function closeExploreBeach() { setShowExploreBeach(false); setExploreBeachRegion(null) }
 
   // Returns true if the action was gated (caller should stop). Guests only.
-  function requireAccount(messageKey) {
+  function requireAccount(messageKey, mapEvents) {
     if (!isGuest(session)) return false
+    gateMapEventsRef.current = mapEvents ?? null
     setGateKey(messageKey)
     return true
   }
@@ -1213,11 +1218,25 @@ export default function App() {
   // We dropped upgrade-in-place, so the guest session is discarded and the user
   // goes through the normal signup. Favourites live in AsyncStorage and survive.
   async function gateSignUp() {
-    setGateKey(null)
+    if (gateSigningUpRef.current) return
+    gateSigningUpRef.current = true
+    // The gate sheet stays up until the sign-out lands: closing it first showed the guest shell (Keşfet) for the
+    // push-token clear + sign-out round trip before Auth replaced it.
     setAuthMode('signup')
     toSignUpRef.current = true
     setShowWelcome(false)
-    await signOutThisDevice()
+    // The Auth screen replaces the whole tab shell, so Keşfet remounts after sign-in with its local layer state gone:
+    // hand the events layer back through the initial props the remount reads.
+    // The shell comes back already on the event detail (the sheet's row has EventsScreen's columns), so no map frame
+    // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
+    const gm = gateMapEventsRef.current
+    gateMapEventsRef.current = null
+    try { await signOutThisDevice() } finally { gateSigningUpRef.current = false; setGateKey(null) }
+    // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
+    if (gm?.range) {
+      setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
+      if (gm.event) { setOpenedEvent(withReadableTitle(gm.event)); setEventFromHome(true); setShowEvents(true) }
+    }
   }
 
   async function selectLang(langKey) {
@@ -1882,10 +1901,12 @@ export default function App() {
     async function registerPushToken() {
       try {
         if (!Device.isDevice) return
+        const primerVariant = pushPrimerVariant.current ?? undefined
+        pushPrimerVariant.current = null
         const { status } = pushRetry === 0
           ? await Notifications.getPermissionsAsync()
           : REDESIGN
-            ? await requestWithPrimer('notifications')
+            ? await requestWithPrimer('notifications', { variant: primerVariant })
             : await Notifications.requestPermissionsAsync()
         if (status !== 'granted') return
         if (pushRetry > 0 && dutyOfferRef.current !== OFFER_GRANTED) {
@@ -2361,11 +2382,13 @@ export default function App() {
     pendingDuyuruRef.current = null
     openDuyuruRef.current(id)
   }, [duyuruReady])
+  openedEventRef.current = openedEvent
   // A "Gidiyorum" tap parked by a guest (GoingToggle) lands here once a real account is in the app: the going row is
   // written first, then the event opens with the toggle on. Never on a guest session; older than 24 h is dropped.
   useEffect(() => {
     if (!EVENTS_SOCIAL || !duyuruReady || !session || isGuest(session)) return
-    ;(async () => {
+    // Registered synchronously, before the storage read: a GoingToggle mounted on this commit holds its read for it.
+    holdGoingReads((async () => {
       try {
         const raw = await AsyncStorage.getItem(PENDING_GOING_KEY)
         if (raw == null) return
@@ -2373,9 +2396,9 @@ export default function App() {
         const id = parsePendingGoing(raw)
         if (!id) return
         await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
-        openEventFromHome(id)
+        if (openedEventRef.current?.id !== id) openEventFromHome(id)
       } catch {}
-    })()
+    })())
   }, [duyuruReady, session?.user?.id])
   useEffect(() => {
     if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
@@ -2540,7 +2563,7 @@ export default function App() {
       />
     )
   } else if (!session) {
-    content = <AuthScreen lang={lang} initialMode={authMode} onBack={() => setShowWelcome(true)} onModeChange={authModeChanged} onLangChange={l => { setPendingLang(l); AsyncStorage.setItem('@trnc_lang', l).catch(() => {}) }} />
+    content = <AuthScreen lang={lang} initialMode={authMode} onBack={() => { setMapEventsMode(false); setOpenedEvent(null); setEventFromHome(false); setShowEvents(false); setShowWelcome(true) }} onModeChange={authModeChanged} onLangChange={l => { setPendingLang(l); AsyncStorage.setItem('@trnc_lang', l).catch(() => {}) }} />
   } else if (profileLoadFailedUid === session.user.id || loadStalledUid === session.user.id) {
     content = <ProfileLoadFailedScreen lang={lang} offline={profileLoadOffline && profileLoadFailedUid === session.user.id} onRetry={retryProfileLoad} />
   } else if ((loading || !profile) && (onbPending === PENDING_DUTY || onbPending === PENDING_SIGNIN)) {
@@ -4029,7 +4052,7 @@ export default function App() {
         ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
-        onClose={() => setGateKey(null)}
+        onClose={() => { gateMapEventsRef.current = null; setGateKey(null) }}
       />
 
       {/* In the FINAL return, next to PolicyUpdateNotice — never in the content selector.

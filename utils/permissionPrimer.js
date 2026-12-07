@@ -57,9 +57,9 @@ function waitForHost() {
     hostWaiters.push(done)
   })
 }
-async function showPrimer(kind) {
+async function showPrimer(kind, variant) {
   if (!(await waitForHost())) return 'continue'   // nothing can draw it: the OS dialog, as before
-  return new Promise(resolve => { request = { kind, resolve }; update() })
+  return new Promise(resolve => { request = { kind, variant, resolve }; update() })
 }
 
 async function readState() {
@@ -88,14 +88,15 @@ function queued(fn) {
 }
 
 // → { status, canAskAgain, asked } — asked: the OS dialog was shown (so a "No" just happened).
-export function requestWithPrimer(kind, { auto = false } = {}) {
+// variant: optional copy set in components/PermissionPrimer.js (e.g. 'eventGoing'); no variant = the generic copy.
+export function requestWithPrimer(kind, { auto = false, variant } = {}) {
   return queued(async () => {
     const api = API[kind]
     const cur = await api.get()
     const now = { status: cur.status, canAskAgain: cur.canAskAgain !== false, asked: false }
     if (cur.status === 'granted' || cur.canAskAgain === false) return now
     if (auto && !(await autoAllowed(kind))) return now
-    if ((await showPrimer(kind)) !== 'continue') {
+    if ((await showPrimer(kind, variant)) !== 'continue') {
       if (auto) await recordLater(kind)
       return now
     }

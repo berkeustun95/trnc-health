@@ -9,6 +9,7 @@ import { colors, type } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { eventShareDay } from '../constants/eventShare'
 import { sortPlans } from '../utils/eventGoing'
+import { readableTitle } from '../utils/readableTitle'
 
 
 export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintStyle, onOpenEvent }) {
@@ -64,10 +65,10 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
           return (
             <View key={r.event_id} style={s.row}>
               <TouchableOpacity style={s.open} disabled={past || !onOpenEvent} onPress={() => onOpenEvent?.(r.event_id)}
-                accessibilityRole="button" accessibilityLabel={r.title} activeOpacity={0.7}>
+                accessibilityRole="button" accessibilityLabel={readableTitle(r.title)} activeOpacity={0.7}>
                 {r.image ? <RemoteImage source={{ uri: r.image }} style={s.thumb} /> : <View style={s.thumb} />}
                 <View style={s.text}>
-                  <Text style={[s.title, past && s.pastText]} numberOfLines={2}>{r.title}</Text>
+                  <Text style={[s.title, past && s.pastText]} numberOfLines={2}>{readableTitle(r.title)}</Text>
                   <Text style={s.meta} numberOfLines={1}>{eventShareDay(r.start_date, lang)}</Text>
                   {!!r.location && <Text style={s.meta} numberOfLines={1}>{r.location}</Text>}
                   {past && <Text style={s.ended}>{t('myPlansEnded', lang)}</Text>}

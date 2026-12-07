@@ -32,7 +32,7 @@
     { "venue": "Grand Opera Hotel Girne", "city": "Girne", "event_count": 1, "latitude": 35.334049, "longitude": 33.329435 },
     { "venue": "Imagine Cafe Bar", "city": "Lefkoşa", "event_count": 2, "latitude": 35.175458, "longitude": 33.362165 },
     { "venue": "Mısırlızade Sahnesi", "city": "Lefkoşa", "event_count": 0, "latitude": 35.178715, "longitude": 33.357781,
-      "note": "INDOOR stage. Distinct from 'Mısırlızade Açık Hava Sahnesi' (open-air) — different spaces, not spelling variants. Keep both." },
+      "note": "OWNS the pin (owner-supplied; indoor stage = the former cinema building). Now the FORMER name of 'Rauf Denktaş Üniversitesi Kültür Merkezi (eski Mısırlızade Sineması)', which inherits this pin through `aliases`; this entry stays because older events rows hold the name. Distinct from 'Mısırlızade Açık Hava Sahnesi' (open-air, NO pin) — different spaces, not spelling variants. Keep all three." },
     { "venue": "Acapulco Live", "city": "Girne", "event_count": 1, "latitude": 35.330457, "longitude": 33.4209,
       "note": "Shared pin with Acapulco Hotel — same property. SEPARATE ENTRY ON PURPOSE: the feed spells them differently and matching is byte-for-byte. Do not dedupe." },
     { "venue": "Bedi's Beach", "city": "Gazimağusa", "event_count": 1, "latitude": 35.187839, "longitude": 33.903837 },
