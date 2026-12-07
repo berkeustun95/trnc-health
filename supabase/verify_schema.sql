@@ -3590,7 +3590,7 @@ WITH report AS (
                       FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_sources') AND c.conname = 'event_sources_source_check'), false)
       AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%https://%' FROM pg_constraint c
                      WHERE c.conrelid = to_regclass('public.event_sources') AND c.conname = 'event_sources_url_check'), false)
-    UNION ALL SELECT '20261267_events_find_sources','preview_official_events(): DEFINER, STABLE, owner postgres, search_path empty; EXECUTE anon + authenticated, no PUBLIC; gated on is_previewer(), official drafts only, still-listed only, no organizer_id',
+    UNION ALL SELECT '20261267_events_find_sources','preview_official_events(): DEFINER, STABLE, owner postgres, search_path empty; EXECUTE anon + authenticated, no PUBLIC; gated on is_previewer(), official drafts with a source row only, still-listed only, no organizer_id',
       COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
                        AND p.proconfig @> ARRAY['search_path=""']
                        AND p.proacl IS NOT NULL
@@ -3599,6 +3599,7 @@ WITH report AS (
                        AND pg_get_function_result(p.oid) NOT LIKE '%organizer_id%' AND pg_get_function_result(p.oid) LIKE '%sources jsonb%'
                        AND strpos(p.prosrc, 'public.is_previewer()') > 0
                        AND strpos(p.prosrc, 'e.source = ''official'' AND e.status = ''draft''') > 0
+                       AND strpos(p.prosrc, 'FROM public.event_sources es WHERE es.event_id = e.id)') > 0
                        AND strpos(p.prosrc, 'Asia/Famagusta') > 0
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.preview_official_events()')), false)
       AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'preview_official_events') = 1

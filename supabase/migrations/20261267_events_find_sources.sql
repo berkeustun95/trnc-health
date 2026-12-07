@@ -36,7 +36,8 @@
 --     empty set. Read only.
 --   ⚠ Deviation from the 20261120 reuse contract ("is_previewer() only in SELECT policies, paired with an
 --     unpublished restriction"): here it gates a read-only SECURITY DEFINER function, paired with
---     status = 'draft' AND source = 'official'. The verify_schema policy counters (they count POLICIES) are
+--     status = 'draft' AND source = 'official' AND at least one event_sources row (a customer can label their own
+--     draft 'official'; only service_role writes event_sources). The verify_schema policy counters (they count POLICIES) are
 --     unaffected; the contract is kept in spirit (previewer-only, unpublished rows only, no writes).
 --
 -- ─── NOTES ──────────────────────────────────────────────────────────────────
@@ -152,6 +153,7 @@ AS $fn$
     FROM public.events e
    WHERE (SELECT public.is_previewer())
      AND e.source = 'official' AND e.status = 'draft'
+     AND EXISTS (SELECT 1 FROM public.event_sources es WHERE es.event_id = e.id)
      AND COALESCE(e.end_date,
            (((e.start_date AT TIME ZONE 'Asia/Famagusta')::date + 1)::timestamp + interval '6 hours') AT TIME ZONE 'Asia/Famagusta'
          ) > now()
@@ -167,7 +169,7 @@ COMMENT ON FUNCTION public.preview_official_events() IS
 DO $$
 DECLARE
   t text; v_n int; v_names text; v_fn record; v_hashes int; v_ok boolean;
-  v_d uuid; v_old uuid; v_dm uuid; v_ap uuid;
+  v_d uuid; v_old uuid; v_dm uuid; v_ap uuid; v_self uuid; v_nself int;
   r record; h record; v_cnt int; v_srcs jsonb; v_report text := '';
   c_key constant text := 'zz-20261267-probe-key-not-a-secret';
 BEGIN
@@ -238,9 +240,13 @@ BEGIN
       VALUES ('zz-probe-20261267-manual-draft', 'zz-probe', 'draft', now() + interval '3 days', 'manual', NULL) RETURNING id INTO v_dm;
     INSERT INTO public.events (title, organizer_name, status, start_date, source, external_id)
       VALUES ('zz-probe-20261267-official-approved', 'zz-probe', 'approved', now() + interval '3 days', 'official', 'zz-20261267-c') RETURNING id INTO v_ap;
+    INSERT INTO public.events (title, organizer_name, status, start_date, source, external_id)
+      VALUES ('zz-probe-20261267-self-labelled-official', 'zz-probe', 'draft', now() + interval '3 days', 'official', 'zz-20261267-d') RETURNING id INTO v_self;
     INSERT INTO public.event_sources (event_id, source, external_id, url, title_i18n) VALUES
       (v_d, 'girne', 'zz-1', 'https://example.invalid/a', '{"tr":"zz","en":"zz"}'),
-      (v_ap, 'girne', 'zz-2', 'https://example.invalid/b', NULL);
+      (v_ap, 'girne', 'zz-2', 'https://example.invalid/b', NULL),
+      (v_old, 'girne', 'zz-3', 'https://example.invalid/c', NULL),
+      (v_dm, 'girne', 'zz-4', 'https://example.invalid/d', NULL);
 
     -- CHECK constraints refuse bad rows (each with a good row above as the control).
     FOR h IN SELECT * FROM (VALUES
@@ -269,16 +275,19 @@ BEGIN
         PERFORM set_config('request.headers', h.hdr, true);
         SELECT count(*) INTO v_n FROM public.preview_official_events() WHERE title LIKE 'zz-probe-20261267-%';
         SELECT count(*) INTO v_cnt FROM public.preview_official_events() WHERE id = v_d;
+        SELECT count(*) INTO v_nself FROM public.preview_official_events() WHERE id = v_self;
         v_srcs := (SELECT sources FROM public.preview_official_events() WHERE id = v_d);
         RESET ROLE;
         PERFORM set_config('request.jwt.claims', '', true);
         PERFORM set_config('request.headers', '', true);
         IF h.what = 'key header' THEN
-          -- positive control: the draft official future event comes back with its one source; the past, manual and approved ones do not.
+          -- positive control: the draft official future event comes back with its one source; the past, manual, approved and source-less self-labelled ones do not.
           IF v_n IS DISTINCT FROM 1 OR v_cnt IS DISTINCT FROM 1 OR jsonb_array_length(v_srcs) IS DISTINCT FROM 1 OR v_srcs -> 0 ->> 'source' IS DISTINCT FROM 'girne' THEN
             RAISE EXCEPTION 'CONTROL FAILED: % / key header gets % probe rows (want exactly the one official draft), sources %', r.who, v_n, v_srcs;
           END IF;
-        ELSIF v_n IS DISTINCT FROM 0 OR v_cnt IS DISTINCT FROM 0 THEN
+          -- a draft that merely labels itself 'official' has no event_sources row (only service_role writes them): never listed.
+          IF v_nself IS DISTINCT FROM 0 THEN RAISE EXCEPTION '% / key header lists a self-labelled official draft with no source row', r.who; END IF;
+        ELSIF v_n IS DISTINCT FROM 0 OR v_cnt IS DISTINCT FROM 0 OR v_nself IS DISTINCT FROM 0 THEN
           RAISE EXCEPTION '% / % gets % probe rows from preview_official_events()', r.who, h.what, v_n;
         END IF;
       END LOOP;
@@ -360,7 +369,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261267_events_find_sources.sql', '59a38b53d67c680b2c8b5c66e48c316513e2ea19f8dcfd7ff69ecdc52b446408')
+VALUES ('20261267_events_find_sources.sql', '5df09a673fbce3aad63e49076e17350e212202f06135bd79ef8589b7a7beeab4')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
