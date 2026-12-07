@@ -69,6 +69,24 @@
     { "venue": "Gloria Jean’s Coffees Edremit", "city": "Girne", "event_count": 1, "latitude": 35.333914, "longitude": 33.267095,
       "note": "New venue in the 2026-10-01 live feed. Pin OWNER-SUPPLIED 2026-10-01. The feed spells this one with a CURLY apostrophe (U+2019) and its Lapta sibling with a STRAIGHT one (U+0027). Matching is byte-for-byte: do not normalise either." },
     { "venue": "Gloria Jean's Coffees Lapta", "city": "Girne", "event_count": 1, "latitude": 35.350479, "longitude": 33.175996,
-      "note": "New venue in the 2026-10-01 live feed. Pin OWNER-SUPPLIED 2026-10-01. STRAIGHT apostrophe (U+0027), unlike the Edremit entry (U+2019). Matching is byte-for-byte: do not normalise either." }
+      "note": "New venue in the 2026-10-01 live feed. Pin OWNER-SUPPLIED 2026-10-01. STRAIGHT apostrophe (U+0027), unlike the Edremit entry (U+2019). Matching is byte-for-byte: do not normalise either." },
+    { "venue": "Rüstem Kitabevi", "city": "Lefkoşa", "event_count": 0, "latitude": 35.177215, "longitude": 33.361147,
+      "note": "OSM node/8173344017; Wikipedia agrees. Approved by Berke 2026-12-07." },
+    { "venue": "Korineum Golf & Beach Resort", "city": "Girne", "event_count": 0, "latitude": 35.325349, "longitude": 33.516441,
+      "note": "OSM node/6738942785 'Hotel Korineum'; a booking listing agrees within 36 m. Approved by Berke 2026-12-07." },
+    { "venue": "KÜKOM / Rauf Raif Denktaş Kültür ve Kongre Sarayı", "city": "Gazimağusa", "event_count": 0, "latitude": 35.165083, "longitude": 33.905839,
+      "note": "OSM relation/4783861. Approved by Berke 2026-12-07." },
+    { "venue": "Merit Royal Diamond Hotel", "city": "Girne", "event_count": 0, "latitude": 35.354236, "longitude": 33.210167,
+      "note": "OSM node/10004148617; the hotel's own map agrees within 70 m. Approved by Berke 2026-12-07." },
+    { "venue": "Golden Cage", "city": "Girne", "event_count": 0, "latitude": 35.3319324, "longitude": 33.3645774,
+      "note": "Shared pin with Cratos Premium Hotel: it is Cratos's restaurant (Yenidüzen 2018: 'Girne Cratos Hotel bünyesinde bulunan Golden Cage'). NOT Cage Club. SEPARATE ENTRY ON PURPOSE. Do not dedupe. Approved by Berke 2026-12-07." },
+    { "venue": "Lefkoşa Belediye Tiyatrosu Kızılbaş Sahnesi", "city": "Lefkoşa", "event_count": 0, "latitude": 35.197204, "longitude": 33.355498,
+      "note": "OSM way/539311380 'Lefkosa Belediye Tiyatrosu'; a 2025 press item confirms the Kızılbaş stage. Medium-high. Approved by Berke 2026-12-07." },
+    { "venue": "Ada Kent Üniversitesi Konferans Salonu", "city": "Gazimağusa", "event_count": 0, "latitude": 35.128502, "longitude": 33.92495,
+      "note": "Google-derived pin from the university site's map link (adakent.edu.tr); address Kurtuluş Sk 21/A matches OSM way/91642800. Medium. Listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-07." },
+    { "venue": "Big Chefs", "city": "Lefkoşa", "event_count": 0, "latitude": 35.189404, "longitude": 33.358276,
+      "note": "OSM node/14230060669. Medium. Approved by Berke 2026-12-07." },
+    { "venue": "Leo Club (eski Lions Garden)", "city": "Gazimağusa", "event_count": 0, "latitude": null, "longitude": null, "aliases": ["LEO Club"],
+      "note": "Feed spelling of the renamed LEO Club ('eski Lions Garden' = formerly Lions Garden). No pin of its own: inherits LEO Club's owner-given pin through `aliases` (single hop, same as Lions Garden). Approved by Berke 2026-12-07." }
   ]
 }
