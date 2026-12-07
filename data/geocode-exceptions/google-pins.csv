@@ -320,3 +320,4 @@ hotel;kitob-sky-roof-hotel-nicosia;Sky Roof Hotel;nicosia;;Google Places, corrob
 hotel;kitob-sunport-hotel-kyrenia;Sunport Hotel;kyrenia;Alsancak;Google Places, corroborated: region_audit+address_town+name_match
 hotel;kitob-the-pine-bay-club-hotel-kyrenia;The Pine Bay Club Hotel;kyrenia;Alsancak;Google Places, corroborated: region_audit+address_town+name_match
 hotel;kitob-velmer-hotel-lefke;Velmer Hotel;lefke;Gemikonağı;Google Places, corroborated: region_audit+address_town+phone_match+name_match
+event_venue;gisekibris-ada-kent-universitesi-konferans-salonu;Ada Kent Üniversitesi Konferans Salonu;gazimagusa;Kurtuluş Sk 21/A;Google Maps link from the university site (adakent.edu.tr), address matches OSM way/91642800; approved 2026-12-07
