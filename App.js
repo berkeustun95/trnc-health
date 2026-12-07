@@ -1226,12 +1226,13 @@ export default function App() {
     // The shell comes back already on the event detail (the sheet's row has EventsScreen's columns), so no map frame
     // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
     const gm = gateMapEventsRef.current
+    gateMapEventsRef.current = null
+    await signOutThisDevice()
+    // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
     if (gm?.range) {
       setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
       if (gm.event) { setOpenedEvent(withReadableTitle(gm.event)); setEventFromHome(true); setShowEvents(true) }
     }
-    gateMapEventsRef.current = null
-    await signOutThisDevice()
   }
 
   async function selectLang(langKey) {
@@ -2558,7 +2559,7 @@ export default function App() {
       />
     )
   } else if (!session) {
-    content = <AuthScreen lang={lang} initialMode={authMode} onBack={() => setShowWelcome(true)} onModeChange={authModeChanged} onLangChange={l => { setPendingLang(l); AsyncStorage.setItem('@trnc_lang', l).catch(() => {}) }} />
+    content = <AuthScreen lang={lang} initialMode={authMode} onBack={() => { setMapEventsMode(false); setOpenedEvent(null); setEventFromHome(false); setShowEvents(false); setShowWelcome(true) }} onModeChange={authModeChanged} onLangChange={l => { setPendingLang(l); AsyncStorage.setItem('@trnc_lang', l).catch(() => {}) }} />
   } else if (profileLoadFailedUid === session.user.id || loadStalledUid === session.user.id) {
     content = <ProfileLoadFailedScreen lang={lang} offline={profileLoadOffline && profileLoadFailedUid === session.user.id} onRetry={retryProfileLoad} />
   } else if ((loading || !profile) && (onbPending === PENDING_DUTY || onbPending === PENDING_SIGNIN)) {
@@ -4047,7 +4048,7 @@ export default function App() {
         ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
-        onClose={() => setGateKey(null)}
+        onClose={() => { gateMapEventsRef.current = null; setGateKey(null) }}
       />
 
       {/* In the FINAL return, next to PolicyUpdateNotice — never in the content selector.

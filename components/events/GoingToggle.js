@@ -39,7 +39,9 @@ export default function GoingToggle({ eventId, startDate, lang, session, onRequi
       } catch {}
       if (!gone) setCountReady(true)
       if (!signedIn) { if (!gone) setGoingReady(true); return }
-      await parkedGoingSettled()
+      let capTimer
+      await Promise.race([parkedGoingSettled(), new Promise(r => { capTimer = setTimeout(r, 5000) })])
+      clearTimeout(capTimer)
       try {
         const { data, error: e } = await supabase.from('event_going').select('event_id').eq('event_id', eventId)
         if (!gone && !e) setGoing((data?.length ?? 0) > 0)
