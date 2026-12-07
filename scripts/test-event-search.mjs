@@ -50,7 +50,7 @@ assert.equal(eventVenueKey({ source: 'manual', location: 'Hall, Annex, Lefkoşa'
 assert.equal(eventVenueKey({ location: 'Just a hall' }), 'Just a hall')
 
 // official text: tr / en / fallback
-const offRow = { source: 'official', title: 'Stored', description: 'D', description_i18n: { tr: 'tr-d', en: 'en-d' } }
+const off = { source: 'official', title: 'Stored', description: 'D', description_i18n: { tr: 'tr-d', en: 'en-d' } }
 const srcs = [{ title_i18n: { tr: 'tr-t', en: 'en-t' } }]
 assert.deepEqual(officialText(off, 'Turkish', srcs), { title: 'tr-t', description: 'tr-d' })
 assert.deepEqual(officialText(off, 'German', srcs), { title: 'en-t', description: 'en-d' })
