@@ -468,11 +468,7 @@ export default function OrganizerScreen({ session, lang }) {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('events')
-      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, status, rejection_reason')
-      .eq('organizer_id', session.user.id)
-      .order('created_at', { ascending: false })
+    const { data } = await supabase.rpc('my_organizer_events')
     setEvents(data ?? [])
     setLoading(false)
   }, [session.user.id])

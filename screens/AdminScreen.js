@@ -3982,13 +3982,29 @@ function PlacesTab() {
   }
 
   // Approve a photo change: publish each proposed photo (move place-submissions -> place-photos, same
-  // path; "not found" = a kept, already-public photo), then let the server swap the place's photos.
+  // path; "not found" is fine only for a photo the place already shows), then let the server swap the place's photos.
+  function confirmApprovePhotoChange(c) {
+    Alert.alert('Approve photo change?', `The proposed photos for "${c.places?.name ?? 'this place'}" go live.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Approve', onPress: () => approvePhotoChange(c) },
+    ])
+  }
+
+  function confirmRejectPhotoChange(c) {
+    Alert.alert('Reject photo change?', `The owner's uploaded files are deleted. "${c.places?.name ?? 'This place'}" keeps its current photos.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Reject', style: 'destructive', onPress: () => rejectPhotoChange(c) },
+    ])
+  }
+
   async function approvePhotoChange(c) {
     setChangeBusy(c.id)
+    const current = new Set((c.places?.photos ?? []).map(placePhotoPath).filter(Boolean))
     const paths = [...new Set((c.photos || []).map(placePhotoPath).filter(Boolean))].filter(path => path.startsWith(`${c.submitted_by}/`))
     for (const path of paths) {
       const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
-      if (mvErr && !/not.?found|does not exist/i.test(mvErr.message || '')) {
+      const notFound = /not.?found|does not exist/i.test(mvErr?.message || '')
+      if (mvErr && !(notFound && current.has(path))) {
         Alert.alert('Photo publish failed', `${mvErr.message}\n\nThe change was NOT approved.`)
         setChangeBusy(null)
         return
@@ -4050,7 +4066,7 @@ function PlacesTab() {
             keyExtractor={p => `${p._type}-${p.id}`}
             contentContainerStyle={s.listContent}
             showsVerticalScrollIndicator={false}
-            ListHeaderComponent={photoChanges.length > 0 ? (
+            ListHeaderComponent={photoChanges.length > 0 && (filter === 'pending' || filter === 'all') ? (
               <View>
                 <Text style={[s.cardTitle, { marginBottom: 8 }]}>Photo changes ({photoChanges.length})</Text>
                 {photoChanges.map(c => (
@@ -4067,10 +4083,10 @@ function PlacesTab() {
                       {(c.photos ?? []).map((u, i) => <Image key={`new-${i}`} source={{ uri: changeSigned[u] || u }} style={{ width: 64, height: 64, borderRadius: 8 }} />)}
                     </View>
                     <View style={[s.rowActions, { marginTop: 8, marginLeft: 0 }]}>
-                      <TouchableOpacity style={[s.ghostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => approvePhotoChange(c)}>
+                      <TouchableOpacity style={[s.ghostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => confirmApprovePhotoChange(c)}>
                         <Text style={s.ghostBtnText}>Approve</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={[s.dangerGhostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => rejectPhotoChange(c)}>
+                      <TouchableOpacity style={[s.dangerGhostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => confirmRejectPhotoChange(c)}>
                         <Text style={s.dangerGhostText}>Reject</Text>
                       </TouchableOpacity>
                     </View>

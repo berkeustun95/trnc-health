@@ -54,6 +54,7 @@ function mapSubmitError(err, lang) {
   const m = err?.message || ''
   if (m.includes('resubmit_place: limit reached')) return t('exploreResubmitLimit', lang)
   if (m.includes('request_place_photo_change: a photo change is already waiting for review')) return t('explorePhotosPending', lang)
+  if (m.includes('request_place_photo_change: at least one photo')) return t('explorePhotosNeedOne', lang)
   if (m.includes('request_place_photo_change: nothing changes')) return t('explorePhotosUnchanged', lang)
   if (m.includes('BLOCKED_TERM') || m.includes('BLOCKED_PAYMENT')) return t('exploreBlockedContent', lang)
   return t('exploreSubmitFailed', lang)
@@ -138,7 +139,10 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
   async function handleSubmit() {
     setError(null)
-    if (photosOnly) { await handlePhotoChange(); return }
+    if (photosOnly) {
+      if (photoCount === 0) { setError(t('explorePhotosNeedOne', lang)); return }
+      await handlePhotoChange(); return
+    }
     if (!name.trim())        { setError(t('blSubmitErrName',     lang)); return }
     if (!region)             { setError(t('blSubmitErrDistrict', lang)); return }
     if (lat == null || lng == null) { setError(t('blSubmitErrLocation', lang)); return }
@@ -341,11 +345,12 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
           {/* Photos */}
           <SectionLabel text={t('blSubmitPhotos', lang)} />
+          {photosOnly && <Text style={s.photosNote}>{t('explorePhotosDoneSub', lang)}</Text>}
           <View style={s.photosRow}>
             {existingPhotos.map((url, i) => (
               <View key={`ex-${i}`} style={s.thumbWrap}>
                 <Image source={{ uri: signed[url] || url }} style={s.thumb} resizeMode="cover" />
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} onPress={() => removeExisting(i)}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => removeExisting(i)}>
                   <Ionicons name="close-circle" size={22} color="#fff" />
                 </TouchableOpacity>
               </View>
@@ -353,7 +358,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
             {photos.map((ph, i) => (
               <View key={`new-${i}`} style={s.thumbWrap}>
                 <Image source={{ uri: ph.uri }} style={s.thumb} resizeMode="cover" />
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} onPress={() => removePhoto(i)}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => removePhoto(i)}>
                   <Ionicons name="close-circle" size={22} color="#fff" />
                 </TouchableOpacity>
               </View>
@@ -464,6 +469,7 @@ const s = StyleSheet.create({
   photosRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   thumbWrap: { position: 'relative' },
   thumb:     { width: 80, height: 80, borderRadius: radius.sm, backgroundColor: colors.soft },
+  photosNote: { fontSize: 13, color: colors.textSecondary, lineHeight: 18, marginBottom: 10 },
   thumbRemove: { position: 'absolute', top: -8, right: -8 },
   addPhotoBtn: { width: 80, height: 80, borderRadius: radius.sm,
                  backgroundColor: colors.cardBg, borderWidth: 1.5, borderColor: colors.border,

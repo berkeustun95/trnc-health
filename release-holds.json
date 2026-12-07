@@ -489,10 +489,10 @@
     {
       "pr": 713,
       "commit": "18e5b68f82cad28ed204f769d49bd2685b87331c",
-      "what": "Events + Keşfet photos security re-land (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos, owner photo changes on live places go through admin review: place_photo_changes). Migrations 20261264 + 20261265 apply together; 20261266 (place-photos admin insert) is phase 2, later. PR #713 (re-land of #710, reverted in #711)",
+      "what": "Events + Keşfet photos security re-land (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos, owner photo changes on live places go through admin review: place_photo_changes; OrganizerScreen now lists its events through the my_organizer_events RPC). Migrations 20261264 + 20261266 apply together; 20261265 (place-photos admin-only insert) is phase 2, applied after the app update is live. PR #713 (re-land of #710, reverted in #711)",
       "since": "2026-12-07",
       "cleared": false,
-      "clear": "Only after migrations 20261264 + 20261265 are applied together (Berke's go), the live check passes, and Berke has seen the Keşfet submit, photo-change request and admin approve/reject flow on Preview and says go in chat. Then set cleared to true in a PR. Anchor commit = the PR head before the hold commit (principal sets it). Merge with a merge commit, never squash."
+      "clear": "Only after migrations 20261264 + 20261266 are applied together (Berke's go), the live check passes, and 20261265 (place-photos admin-only insert) is applied after the app update is live, and Berke has seen the Keşfet submit, photo-change request and admin approve/reject flow on Preview and says go in chat. Then set cleared to true in a PR. Anchor commit = the PR head before the hold commit (principal sets it). Merge with a merge commit, never squash."
     }
   ]
 }
