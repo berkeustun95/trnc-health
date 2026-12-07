@@ -70,7 +70,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -106,6 +106,13 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
             </TouchableOpacity>
           )
         })}
+        {/* EVENTS_FIND: Ücretsiz toggle after the date chips; hidden when nothing in this view is free, kept while selected. */}
+        {!venueKey && onFree && (freeAvail || freeOn) && (
+          <TouchableOpacity style={[s.range, freeOn && s.rangeOn]} onPress={onFree} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+            accessibilityRole="button" accessibilityState={{ selected: freeOn }}>
+            <Text style={[s.rangeText, freeOn && s.rangeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
       {events.length === 0 ? (
         <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>

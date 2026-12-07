@@ -783,3 +783,9 @@ export const DUYURU_SHARE_LIVE = true
 // ada://etkinlik/<uuid> and ada://etkinlikler deep links and the 'event' / 'event_directions' push routes are gated on it too
 // (false = they fall through exactly as before the feature).
 export const EVENTS_SOCIAL_LIVE = false
+
+// Events round 2 (find it, free, venues, official sources): the list search box and quick chips, the Ücretsiz chip and price
+// row, the venue page, "Coming up here" on an Explore place, and the "Kaynak:" source lines. false = production renders exactly
+// what it did before. NOT a MODULE_FLAGS key (the EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview show it through
+// EVENTS_FIND in constants/redesign.js; Preview also merges the not-yet-public official rows (preview_official_events).
+export const EVENTS_FIND_LIVE = false

@@ -40,7 +40,7 @@ import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_FIND, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
@@ -916,6 +916,7 @@ export default function App() {
   const jobsBackRef = useRef(null)
   const transportBackRef = useRef(null)
   const duyurularBackRef = useRef(null)
+  const eventsBackRef = useRef(null)   // EVENTS_FIND: the venue page over an event detail closes first
   const marketplaceBackRef = useRef(null)
   const eateryPartnerBackRef = useRef(null)
   const eateryListBackRef = useRef(null)     // the "Ne yesem?" quiz page (a layer above the Yeme-İçme list)
@@ -1164,7 +1165,7 @@ export default function App() {
   async function openEventFromHome(id) {
     try {
       const { data } = await supabase.from('events')
-        .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text')
+        .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text, source')
         .eq('id', id).eq('status', 'approved').maybeSingle()
       if (data) { setOpenedEvent(withReadableTitle(data)); setEventFromHome(true) }
     } catch {}
@@ -1443,7 +1444,7 @@ export default function App() {
       // the profile is still incomplete and the gate is there again next launch. A back
       // button that does nothing at all reads as a frozen screen.
       if (gateHealthList) { setGateHealthList(false); return true }
-      if (openedEvent) { if (eventFromHome) closeEvents(); else setOpenedEvent(null); return true }
+      if (openedEvent) { if (eventsBackRef.current?.()) return true; if (eventFromHome) closeEvents(); else setOpenedEvent(null); return true }
       if (showEvents) { closeEvents(); return true }
       if (openedDovec) { if (dovecBackRef.current?.()) return true; setOpenedDovec(false); return true }
       if (openedDorm) { setOpenedDorm(null); return true }
@@ -2435,7 +2436,8 @@ export default function App() {
     />
   ) : null
   const explorePlaceEl = selectedExplorePlace ? (
-    <ExploreProfileScreen place={selectedExplorePlace} lang={lang} session={session} onBack={() => setSelectedExplorePlace(null)} onRequireAccount={requireAccount} isFavorite={placeFavorites.has(selectedExplorePlace.id)} onToggleFavorite={() => togglePlaceFavorite(selectedExplorePlace.id)} onAdNavigate={openAdRoute} backRef={placeBackRef} />
+    <ExploreProfileScreen place={selectedExplorePlace} lang={lang} session={session} onBack={() => setSelectedExplorePlace(null)} onRequireAccount={requireAccount} isFavorite={placeFavorites.has(selectedExplorePlace.id)} onToggleFavorite={() => togglePlaceFavorite(selectedExplorePlace.id)} onAdNavigate={openAdRoute} backRef={placeBackRef}
+      onOpenEvent={EVENTS_FIND && MODULE_FLAGS.events ? row => { setOpenedEvent(row); setEventFromHome(true); setShowEvents(true) } : null} />
   ) : null
   let content
   // True only when the tab shell (the final else of the chain below) renders.
@@ -2844,7 +2846,7 @@ export default function App() {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
           session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
-          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
+          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} backRef={eventsBackRef} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
   // caller was the "become an agent" CTA on AccommodationScreen, removed in Slice 3c
