@@ -403,15 +403,18 @@ before every production OTA, web deploy, flag flips, version bumps. One question
 **Branch ruleset `protect-release-lanes`** (2026-10-12): `main`, `feat/voice-input`, `release/**` need a pull
 request, no force-push, no deletion; only Berke's admin role bypasses (a Mac push prints "Bypassed rule
 violations" — expected). ⚠ Never add a write DEPLOY KEY: on this personal repo it counts as admin and bypasses.
-**Who merges** (Berke, 2026-10-23): Code on this Mac (`ada-claude-code[bot]`) merges its OWN PRs to `main`
-(`gh pr merge`, allowed in the Mac-only `.claude/settings.local.json`; no ruleset bypass, the
-0-approval PR rule already lets it). `ada-hermes-bot` PRs are merged by Berke only. A live migration still needs
-Berke's `production-db` approval.
-Sync PRs from `main` into a release branch (`release/**`) count as Mac Code's own PRs.
+**Who merges** (Berke, 2026-12-07; replaces the 2026-10-23 self-merge rule): **nothing merges without Berke's explicit
+go in chat, for that PR** — Code's own PRs, probe PRs and sync PRs into `release/**` included. With his go, Code on this
+Mac (`ada-claude-code[bot]`) runs `gh pr merge` (allowed in the Mac-only `.claude/settings.local.json`; no ruleset
+bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
+are merged by Berke only. A live migration still needs Berke's `production-db` approval.
+**"Report before …" means STOP** (Berke, 2026-12-07): build nothing past that point; hand back to Berke and wait. Brief
+every subagent the same way ("merge nothing; open the PR and hand back"), and split gated work into separate agent
+runs. (Why: #710 was built and merged before Berke saw the probe results it was gated on; reverted by #711.)
 **Never merge a PR whose title contains DRAFT or WIP** (any case, any brackets), even when GitHub does not mark it
 draft (Berke, 2026-11-14; #401 merged as "[DRAFT] …"). Retitle it first, and only once it is really ready.
 **Draft → ready is Code's job** (Berke, 2026-10-31): when a PR is ready (reviews/QA passed, checks green), Code
-runs `gh pr ready <n>` itself and tells Berke "ready to merge" with the PR link; he never has to undraft it.
+runs `gh pr ready <n>` itself and tells Berke "ready to merge" with the PR link; he never has to undraft it. Ready ≠ merged: the merge waits for his go.
 
 **Hermes server** (`ada-hermes-bot`, Telegram team): before any Hermes, `ops/hermes/` or `agent/*` work, read
 `.claude/reference/hermes-server.md`.
