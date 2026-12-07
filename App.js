@@ -27,7 +27,7 @@ import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
-import { PENDING_GOING_KEY, parsePendingGoing } from './utils/eventGoing'
+import { PENDING_GOING_KEY, parsePendingGoing, holdGoingReads } from './utils/eventGoing'
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
@@ -960,6 +960,8 @@ export default function App() {
   const loadProfileRef = useRef(null)
   const offlineShownRef = useRef(false)   // the offline screen was up for this load: reload Home's data when it recovers
   const toSignUpRef = useRef(false)
+  const gateMapEventsRef = useRef(null)   // { range, event }: the Keşfet events range and the sheet's event row a guest's "Gidiyorum" gate came from; sign-up unmounts the map
+  const openedEventRef = useRef(null)
   // The onboarding step as last rendered (the back chain reads it; it is derived below that hook), and the
   // DEVICE language for guest push saves: the device copy, not the server-first `lang`, so a failed
   // language re-save heals on the next registration instead of re-sending the old server value.
@@ -1184,8 +1186,9 @@ export default function App() {
   function closeExploreBeach() { setShowExploreBeach(false); setExploreBeachRegion(null) }
 
   // Returns true if the action was gated (caller should stop). Guests only.
-  function requireAccount(messageKey) {
+  function requireAccount(messageKey, mapEvents) {
     if (!isGuest(session)) return false
+    gateMapEventsRef.current = mapEvents ?? null
     setGateKey(messageKey)
     return true
   }
@@ -1218,6 +1221,16 @@ export default function App() {
     setAuthMode('signup')
     toSignUpRef.current = true
     setShowWelcome(false)
+    // The Auth screen replaces the whole tab shell, so Keşfet remounts after sign-in with its local layer state gone:
+    // hand the events layer back through the initial props the remount reads.
+    // The shell comes back already on the event detail (the sheet's row has EventsScreen's columns), so no map frame
+    // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
+    const gm = gateMapEventsRef.current
+    if (gm?.range) {
+      setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
+      if (gm.event) { setOpenedEvent(withReadableTitle(gm.event)); setEventFromHome(true); setShowEvents(true) }
+    }
+    gateMapEventsRef.current = null
     await signOutThisDevice()
   }
 
@@ -2364,11 +2377,13 @@ export default function App() {
     pendingDuyuruRef.current = null
     openDuyuruRef.current(id)
   }, [duyuruReady])
+  openedEventRef.current = openedEvent
   // A "Gidiyorum" tap parked by a guest (GoingToggle) lands here once a real account is in the app: the going row is
   // written first, then the event opens with the toggle on. Never on a guest session; older than 24 h is dropped.
   useEffect(() => {
     if (!EVENTS_SOCIAL || !duyuruReady || !session || isGuest(session)) return
-    ;(async () => {
+    // Registered synchronously, before the storage read: a GoingToggle mounted on this commit holds its read for it.
+    holdGoingReads((async () => {
       try {
         const raw = await AsyncStorage.getItem(PENDING_GOING_KEY)
         if (raw == null) return
@@ -2376,9 +2391,9 @@ export default function App() {
         const id = parsePendingGoing(raw)
         if (!id) return
         await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
-        openEventFromHome(id)
+        if (openedEventRef.current?.id !== id) openEventFromHome(id)
       } catch {}
-    })()
+    })())
   }, [duyuruReady, session?.user?.id])
   useEffect(() => {
     if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
