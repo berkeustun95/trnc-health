@@ -70,7 +70,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, ranges = MAP_EVENT_RANGES }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -102,15 +102,24 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
               } : undefined}
               accessibilityRole="button" accessibilityState={{ selected: on }}>
               <Text style={[s.rangeText, on && s.rangeTextOn]}>{t(r.labelKey, lang)}</Text>
-              {!loading && <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>}
+              {!loading && !error && <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>}
             </TouchableOpacity>
           )
         })}
       </ScrollView>
       {events.length === 0 ? (
-        <View style={[s.card, s.empty, loading && s.emptyLoading]}>
+        <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>
           {loading
             ? <ActivityIndicator size="small" color={EVENT_INK} />
+            : error
+            ? <>
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.textSecondary} />
+                <Text style={s.emptyText}>{t('mapEventsLoadError', lang)}</Text>
+                <TouchableOpacity style={s.retry} onPress={onRetry} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+                  accessibilityRole="button" accessibilityLabel={t('tryAgain', lang)}>
+                  <Text style={s.retryText}>{t('tryAgain', lang)}</Text>
+                </TouchableOpacity>
+              </>
             : <>
                 <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
                 <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
@@ -173,4 +182,6 @@ const s = StyleSheet.create({
   // 84 = thumb 64 + 2 x 10 padding (s.thumb / s.pick): the strip keeps its height when the cards arrive
   emptyLoading: { minHeight: 84, justifyContent: 'center' },
   emptyText:   { flex: 1, ...type.body, color: colors.textSecondary },
+  retry:       { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, backgroundColor: EVENT_BG, borderColor: EVENT_INK },
+  retryText:   { fontSize: 13, fontFamily: 'Inter_700Bold', color: EVENT_INK },
 })
