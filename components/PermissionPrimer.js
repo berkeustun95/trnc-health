@@ -24,6 +24,7 @@ const KIND = {
     focus: { x: 0.5, y: 0.64, zoom: 1.25 },
     scene: require('../assets/oli-scenes/emergency.png'),
     title: 'permNotifTitle', body: 'permNotifBody',
+    variants: { eventGoing: { title: 'permNotifGoingTitle', body: 'permNotifGoingBody' } },
   },
 }
 
@@ -44,12 +45,13 @@ export default function PermissionPrimer({ lang }) {
 
   if (!visible) return null
   const k = KIND[request.kind]
+  const copy = k.variants?.[request.variant] ?? k
   return (
     <View style={s.root} accessibilityViewIsModal>
       <PhotoFade photo={k.photo} focus={k.focus} mascot={k.scene}>
         <View style={[s.content, { paddingBottom: insets.bottom + 16 }]}>
-          <Text style={s.title} accessibilityRole="header">{t(k.title, lang)}</Text>
-          <Text style={s.body}>{t(k.body, lang)}</Text>
+          <Text style={s.title} accessibilityRole="header">{t(copy.title, lang)}</Text>
+          <Text style={s.body}>{t(copy.body, lang)}</Text>
           <Button size="lg" variant="inverse" fullWidth style={s.go}
             title={t('permPrimerContinue', lang)} onPress={() => answerPrimer('continue')} />
           <Button variant="onDarkText" fullWidth style={s.later}

@@ -588,6 +588,7 @@ export default function App() {
   const [locationCanAsk, setLocationCanAsk] = useState(true)
   // Bumped by the notifications inbox's "Bildirimleri aç" (a tap → the explanation shows again).
   const [pushRetry, setPushRetry] = useState(0)
+  const pushPrimerVariant = useRef(null)
   const enableLocation = useCallback(async () => {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
     const r = await requestWithPrimer('location')
@@ -1171,7 +1172,7 @@ export default function App() {
   async function askPushAfterGoing() {
     try {
       const { status } = await Notifications.getPermissionsAsync()
-      if (status !== 'granted') setPushRetry(n => n + 1)
+      if (status !== 'granted') { pushPrimerVariant.current = 'eventGoing'; setPushRetry(n => n + 1) }
     } catch {}
   }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
@@ -1882,10 +1883,12 @@ export default function App() {
     async function registerPushToken() {
       try {
         if (!Device.isDevice) return
+        const primerVariant = pushPrimerVariant.current ?? undefined
+        pushPrimerVariant.current = null
         const { status } = pushRetry === 0
           ? await Notifications.getPermissionsAsync()
           : REDESIGN
-            ? await requestWithPrimer('notifications')
+            ? await requestWithPrimer('notifications', { variant: primerVariant })
             : await Notifications.requestPermissionsAsync()
         if (status !== 'granted') return
         if (pushRetry > 0 && dutyOfferRef.current !== OFFER_GRANTED) {
