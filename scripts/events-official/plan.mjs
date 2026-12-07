@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { sourceByKey } from './sources.mjs'
 import { fold, findDates, resolveDate, findTime, ymdKey, trncInstant, trncDay, labelVenue, findKnownVenues, summaryOf } from './extract.mjs'
-import { dateAtTrnc } from '../duyurular/lib/text.mjs'
+import { endOfDay, isLocalMidnight } from './nicosia.mjs'
 
 // ─── skip bookkeeping ───────────────────────────────────────────────────────
 export class Tally {
@@ -138,8 +138,8 @@ const priceFromTribe = values => {
 }
 
 // Over when its end (else the end of its TRNC day) has passed.
-const isPast = (start, end, now) => (end ?? dateAtTrnc({ y: +trncDay(start).slice(0, 4), m: +trncDay(start).slice(5, 7) - 1, d: +trncDay(start).slice(8) }, 23, 59, 59)).getTime() < now.getTime()
-const atTrncMidnight = d => new Date(d.getTime() + 3 * 3600e3).toISOString().slice(11, 16) === '00:00'
+const isPast = (start, end, now) => (end ?? endOfDay({ y: +trncDay(start).slice(0, 4), m: +trncDay(start).slice(5, 7) - 1, d: +trncDay(start).slice(8) })).getTime() < now.getTime()
+const atTrncMidnight = isLocalMidnight
 
 function base(source, sourceId, o) {
   const s = sourceByKey[source]
@@ -219,7 +219,7 @@ export function girneCandidates(posts, idx, tally, now = new Date()) {
     const isRange = sorted.length === 2 && /[–—-]/.test(text.match(/\d{1,2}[^\n]{0,20}[–—-]\s*\d{1,2}\s+\p{L}+/u)?.[0] ?? '')
     if (sorted.length > 1 && !isRange) { tally.skip('ambiguous_date', p.title, p.url); continue }
     const first = sorted[0], last = sorted[sorted.length - 1]
-    if (dateAtTrnc(last, 23, 59, 59) < now) { tally.skip('past', p.title, p.url); continue }
+    if (endOfDay(last) < now) { tally.skip('past', p.title, p.url); continue }
     const labelled = labelVenue(`${p.title}\n${lead}`)
     const known = findKnownVenues(text, names)
     const distinct = [...new Map(known.map(k => [fold(k.name), k])).values()]
@@ -231,7 +231,7 @@ export function girneCandidates(posts, idx, tally, now = new Date()) {
     const time = findTime(text)
     out.push(base('girne', p.id, {
       url: p.url, title: p.title, description: summaryOf(lead),
-      start: trncInstant(first, time), end: isRange ? dateAtTrnc(last, 23, 59, 59) : null, dayOnly: !time,
+      start: trncInstant(first, time), end: isRange ? endOfDay(last) : null, dayOnly: !time,
       location: locationFor(venue, idx, town),
     }))
   }
@@ -255,7 +255,7 @@ export function eulCandidate(item, pageText, idx, tally, now = new Date()) {
   if (!days.size) { tally.skip('no_date', item.title, item.url); return null }
   if (days.size > 1) { tally.skip('ambiguous_date', item.title, item.url); return null }
   const day = [...days.values()][0]
-  if (dateAtTrnc(day, 23, 59, 59) < now) { tally.skip('past', item.title, item.url); return null }
+  if (endOfDay(day) < now) { tally.skip('past', item.title, item.url); return null }
   const venue = labelVenue(text) ?? (() => { const h = findKnownVenues(text, idx.venueList.map(v => ({ name: v.venue, town: v.city }))); return h.length === 1 ? h[0].name : null })()
   if (!venue) { tally.skip('no_venue', item.title, item.url); return null }
   const time = findTime(text)
@@ -270,6 +270,7 @@ export function ciuCandidates(events, idx, tally, now = new Date()) {
     if (isPast(e.start, null, now)) { tally.skip('past', e.title, e.url); continue }
     const cls = classifyPublic(e.title)
     if (cls !== 'public') { tally.skip(cls === 'internal' ? 'not_public' : 'unclear_public', e.title, e.url); continue }
+    if (e.utcAgrees === false) { tally.skip('time_conflict', e.title, e.url); continue }
     const td = e.dateText ? findDates(e.dateText).map(d => resolveDate(d, e.start)).filter(Boolean) : []
     if (td.length === 1 && ymdKey(td[0]) !== trncDay(e.start)) { tally.skip('date_conflict', e.title, e.url); continue }
     if (!e.venue) { tally.skip('no_venue', e.title, e.url); continue }
