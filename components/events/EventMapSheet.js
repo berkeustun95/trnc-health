@@ -29,7 +29,7 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
   }, [open, onClose])
 
   return (
-    <BottomSheet visible={open} onClose={onClose} lang={lang}>
+    <BottomSheet visible={open} onClose={onClose} lang={lang} primer>
       {!!e && (
         <ScrollView style={s.scroll} contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
           {e.images?.[0]

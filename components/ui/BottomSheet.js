@@ -6,6 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, type, radii, motion } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
+import PermissionPrimer from '../PermissionPrimer'
+import { dismissPrimer } from '../../utils/permissionPrimer'
+import { REDESIGN } from '../../constants/redesign'
 
 // White, radius 28, grabber, drag-to-close, bottom safe-area padding. ALWAYS slides.
 //
@@ -15,7 +18,10 @@ import IconButton from './IconButton'
 // (the 2026-09-24 policy-notice incident).
 //
 // The Modal stays mounted through the exit animation, then onClose fires.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88 }) {
+// `primer`: a sheet that can ask for a permission hosts the PermissionPrimer inside its Modal (a root
+// overlay draws under a Modal); Android back then answers the primer first. If the sheet unmounts
+// while a request is up, the host unregisters and the request moves to App's root host.
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, primer = false }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -62,7 +68,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
 
   if (!mounted) return null
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={requestClose}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => { if (primer && REDESIGN && dismissPrimer()) return; requestClose() }}>
       <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={requestClose}
           accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
@@ -83,6 +89,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
         </View>
         {children}
       </Animated.View>
+      {primer && REDESIGN && <PermissionPrimer lang={lang} />}
     </Modal>
   )
 }
