@@ -489,12 +489,12 @@
     {
       "pr": 706,
       "commit": "f50e1e5f553b822538603df75935be2cab79022c",
-      "what": "Events social fix round (fixes 1-5, 8, primer over event sheet, no map flash before Auth, loading/error states on the Keşfet events strip), all dark (EVENTS_SOCIAL_LIVE false), PR #706",
+      "what": "Events social fix round (fixes 1-5, 8, primer over event sheet, no map flash before Auth) behind EVENTS_SOCIAL; NOT dark: the Keşfet events strip loading spinner, hidden counts while loading and the load-error card + Tekrar Dene also show with EVENTS_SOCIAL_LIVE false, PR #706",
       "since": "2026-12-07",
-      "cleared": true,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = f50e1e5f, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
-      "clearedOn": "2026-12-07",
-      "clearedBy": "Berke 2026-12-07 (chat): watched duzeltme-3b/4b, approved merging #706 to main as riding DARK (EVENTS_SOCIAL_LIVE stays false). Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
+      "cleared": false,
+      "clear": "Only after Berke has seen a FLAG-OFF video (EVENTS_SOCIAL false) of Keşfet's current Etkinlikler mode: spinner while loading (no '0' counts), the 'Etkinlikler yüklenemedi' + Tekrar Dene card, normal load after retry, and says go in chat. Then set cleared to true in a PR. Anchor = f50e1e5f, the PR head before the hold commit; it contains every app change. Merge with a merge commit, never squash.",
+      "reopenedOn": "2026-12-08",
+      "reopenedBy": "Berke 2026-12-08 (chat): hold BACK ON, not 'rides dark': the loading/error strip changes show with EVENTS_SOCIAL_LIVE false (Keşfet's live Etkinlikler mode), so no OTA from main ships them until he has seen a flag-off video."
     }
   ]
 }
