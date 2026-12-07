@@ -1,0 +1,59 @@
+# ─── Quarantine orphan photos: MOVE unreferenced public-bucket objects into the private photo-quarantine bucket ───
+#
+# place-photos `<uuid>/…` and event-images `events/<uuid>/…` were writable by any signed-in person, so they hold photos no
+# events / places row references (any status), already public. This workflow MOVES (never deletes) each such object that is
+# older than 24 h to the private `photo-quarantine` bucket (created by migration 20261264; no storage policy, service role
+# only) as `<bucket>/<path>`. Move it back with the Storage API if one turns out to be wanted. Engine and rules:
+# scripts/quarantine-orphan-photos.mjs, scripts/lib/photo-quarantine.mjs.
+#
+#   gh workflow run photo-quarantine                  # dry: reads rows + lists the buckets, writes nothing
+#   gh workflow run photo-quarantine -f apply=true    # moves; ONLY after Berke's go and a dry that was opened and read
+#
+# Needs 20261264 applied first (the quarantine bucket). Runs from main only: it uses the `production` environment's secrets.
+# PUBLIC REPO: the log prints no object name, no uid and no count. The whole result (plan, moved, failed) is SEALED with
+# scripts/lib/readonly-results.pub; open it on Berke's Mac with `node scripts/readonly-results.mjs <run-id>`.
+
+name: photo-quarantine
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Move the orphans into photo-quarantine (otherwise a dry run that writes nothing)'
+        type: boolean
+        default: false
+
+concurrency: { group: prod-photo-quarantine, cancel-in-progress: false }
+
+jobs:
+  quarantine:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      IN_APPLY: ${{ inputs.apply }}
+    steps:
+      - name: Main only
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::photo-quarantine runs from main only"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Secrets
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+      - name: Offline proofs
+        run: node scripts/quarantine-orphan-photos.mjs --selftest
+      - name: Photo quarantine
+        run: |
+          args=()
+          [ "$IN_APPLY" != "true" ] || args+=(--apply)
+          node scripts/quarantine-orphan-photos.mjs "${args[@]}"
