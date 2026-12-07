@@ -297,6 +297,18 @@ export function eventRow(c, idx) {
   }
 }
 
+// A stored source URL must be https and on one of its source's own hosts; else the candidate is skipped (never stored).
+export function screenCandidates(cands, key, tally) {
+  const hosts = sourceByKey[key].hosts
+  return cands.filter(c => {
+    let u = null
+    try { u = new URL(c.url) } catch { /* unparseable */ }
+    if (!u || u.protocol !== 'https:') { tally.skip('non_https_url', c.title, c.url); return false }
+    if (!hosts.includes(u.hostname.toLowerCase())) { tally.skip('off_host_url', c.title, c.url); return false }
+    return true
+  })
+}
+
 export const sourceRow = c => ({ source: c.source, external_id: c.sourceId, url: c.url, title_i18n: c.titleI18n })
 
 // Venues of kept candidates that carry no coordinates: names only, sorted, distinct.
@@ -315,12 +327,19 @@ export const sameValue = (f, a, b) => {
 // gise      = approved Gişe rows [{ id, title, venueKey, start }]
 // existingSources = the event_sources rows [{ event_id, source, external_id, url, title_i18n }]
 export function planImport({ cands, existing, gise, existingSources = [], live, idx }) {
+  // `existing` = every events row whose external_id starts with 'off-', ANY source. Only source='official' with
+  // organizer_id NULL is ours; anything else sharing an off- id is foreign (a squatted id): never updated, promoted or withdrawn.
+  const isOurs = r => r.source === 'official' && r.organizer_id == null
+  const foreignRows = existing.filter(r => !isOurs(r))
+  const foreignExt = new Set(foreignRows.map(r => r.external_id))
+  existing = existing.filter(isOurs)
   const byExt = new Map(existing.map(r => [r.external_id, r]))
   const inserts = [], updates = [], withdraw = [], attach = [], sources = [], promote = []
-  let unchanged = 0, leftRejected = 0, duplicates = 0
+  let unchanged = 0, leftRejected = 0, duplicates = 0, foreign = 0
   const seen = new Set()
   for (const c of cands) {
     seen.add(c.externalId)
+    if (foreignExt.has(c.externalId)) { foreign++; continue }
     const dup = findGiseDuplicate(c, gise, idx)
     const prev = byExt.get(c.externalId)
     if (dup) {
@@ -334,7 +353,7 @@ export function planImport({ cands, existing, gise, existingSources = [], live, 
     sources.push({ source: sourceRow(c), externalId: c.externalId })
     if (!prev) { inserts.push({ ...row, status: live ? 'approved' : 'draft' }); continue }
     const diff = MUTABLE.filter(f => !sameValue(f, prev[f], row[f]))
-    if (diff.length) updates.push({ row, diff }); else unchanged++
+    if (diff.length) updates.push({ id: prev.id, row, diff }); else unchanged++
     if (live && prev.status === 'draft') promote.push(prev.id)
   }
   // An earlier row of ours the sources no longer list can still turn out to be a Gişe duplicate: withdraw it too.
@@ -350,5 +369,5 @@ export function planImport({ cands, existing, gise, existingSources = [], live, 
     }
   }
   const dedupe = new Map(attach.map(a => [`${a.source.source}|${a.source.external_id}`, a]))
-  return { inserts, updates, unchanged, leftRejected, duplicates, withdraw, attach: [...dedupe.values()], sources, promote }
+  return { inserts, updates, unchanged, leftRejected, duplicates, foreign, foreignRows: foreignRows.length, withdraw, attach: [...dedupe.values()], sources, promote }
 }

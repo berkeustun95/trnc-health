@@ -6,18 +6,19 @@
 // scripts/duyurular/lib/http.mjs on every request.
 
 export const SOURCES = [
-  { key: 'gazimagusa', tr: 'Gazimağusa Belediyesi', en: 'Famagusta Municipality', town: null,
+  { key: 'gazimagusa', hosts: ['www.gazimagusabelediyesi.org', 'gazimagusabelediyesi.org'], tr: 'Gazimağusa Belediyesi', en: 'Famagusta Municipality', town: null,
     url: 'https://www.gazimagusabelediyesi.org/events.ics' },
-  { key: 'girne', tr: 'Girne Belediyesi', en: 'Kyrenia Municipality', town: 'Girne',
+  { key: 'girne', hosts: ['www.girnebelediyesi.com', 'girnebelediyesi.com'], tr: 'Girne Belediyesi', en: 'Kyrenia Municipality', town: 'Girne',
     url: 'https://www.girnebelediyesi.com/wp-json/wp/v2/posts?per_page=40&_fields=id,date_gmt,link,title,content',
     feedUrl: 'https://www.girnebelediyesi.com/feed/' },
-  { key: 'arucad', tr: 'ARUCAD', en: 'ARUCAD', town: null,
+  { key: 'arucad', hosts: ['arucad.edu.tr', 'www.arucad.edu.tr'], tr: 'ARUCAD', en: 'ARUCAD', town: null,
     url: 'https://arucad.edu.tr/wp-json/tribe/events/v1/events?per_page=50' },
-  { key: 'eul', tr: 'Lefke Avrupa Üniversitesi', en: 'European University of Lefke', town: null,
+  { key: 'eul', hosts: ['www.eul.edu.tr', 'eul.edu.tr'], tr: 'Lefke Avrupa Üniversitesi', en: 'European University of Lefke', town: null,
     url: 'https://www.eul.edu.tr/tr/category/tum-etkinlikler/feed/' },
-  { key: 'ciu', tr: 'Uluslararası Kıbrıs Üniversitesi', en: 'Cyprus International University', town: null,
+  { key: 'ciu', hosts: ['ciu.edu.tr', 'www.ciu.edu.tr'], tr: 'Uluslararası Kıbrıs Üniversitesi', en: 'Cyprus International University', town: null,
     url: 'https://ciu.edu.tr/tr/etkinlikler' },
 ]
 
+// `hosts`: the only hostnames a stored event_sources.url may point at (https only); anything else is skipped.
 export const SOURCE_KEYS = SOURCES.map(s => s.key)
 export const sourceByKey = Object.fromEntries(SOURCES.map(s => [s.key, s]))
