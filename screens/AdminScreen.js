@@ -3955,7 +3955,7 @@ function PlacesTab() {
     // the default collator orders as their bare Latin equivalents.
     setPlaces(places.sort((a, b) => placeAdminName(a).localeCompare(placeAdminName(b), 'tr')))
     const { data: pc } = await supabase.from('place_photo_changes')
-      .select('id, place_id, submitted_by, photos, created_at, places(name, photos)')
+      .select('id, place_id, submitted_by, photos, new_paths, created_at, places(name, photos)')
       .order('created_at')
     setPhotoChanges(pc ?? [])
     setChangeSigned(await signedSubmissionUrls((pc ?? []).flatMap(c => c.photos || [])))
@@ -3981,8 +3981,8 @@ function PlacesTab() {
     load()
   }
 
-  // Approve a photo change: publish each proposed photo (move place-submissions -> place-photos, same
-  // path; "not found" is fine only for a photo the place already shows), then let the server swap the place's photos.
+  // Approve a photo change: publish each NEW photo (c.new_paths: move place-submissions -> place-photos, same
+  // path; "not found" is fine, the server's same-storage-id check is the gate; kept photos need no move), then let the server swap the place's photos.
   function confirmApprovePhotoChange(c) {
     Alert.alert('Approve photo change?', `The proposed photos for "${c.places?.name ?? 'this place'}" go live.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -3999,12 +3999,11 @@ function PlacesTab() {
 
   async function approvePhotoChange(c) {
     setChangeBusy(c.id)
-    const current = new Set((c.places?.photos ?? []).map(placePhotoPath).filter(Boolean))
-    const paths = [...new Set((c.photos || []).map(placePhotoPath).filter(Boolean))].filter(path => path.startsWith(`${c.submitted_by}/`))
+    const paths = [...new Set(c.new_paths || [])].filter(path => path.startsWith(`${c.submitted_by}/`))
     for (const path of paths) {
       const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
       const notFound = /not.?found|does not exist/i.test(mvErr?.message || '')
-      if (mvErr && !(notFound && current.has(path))) {
+      if (mvErr && !notFound) {
         Alert.alert('Photo publish failed', `${mvErr.message}\n\nThe change was NOT approved.`)
         setChangeBusy(null)
         return
@@ -4020,7 +4019,16 @@ function PlacesTab() {
     setChangeBusy(c.id)
     const { data: paths, error } = await supabase.rpc('reject_place_photo_change', { p_change_id: c.id })
     if (error) { Alert.alert('Reject failed', error.message); setChangeBusy(null); return }
-    if (paths?.length) await supabase.storage.from('place-submissions').remove(paths)
+    if (paths?.length) {
+      const { error: rmErr } = await supabase.storage.from('place-submissions').remove(paths)
+      if (rmErr) Alert.alert('Cleanup failed', `${rmErr.message}\n\nThe change was rejected.`)
+    }
+    const current = new Set((c.places?.photos ?? []).map(placePhotoPath).filter(Boolean))
+    const published = [...new Set(c.new_paths || [])].filter(path => path.startsWith(`${c.submitted_by}/`) && !current.has(path))
+    if (published.length) {
+      const { error: pubErr } = await supabase.storage.from('place-photos').remove(published)
+      if (pubErr) Alert.alert('Cleanup failed', `${pubErr.message}\n\nThe change was rejected.`)
+    }
     setChangeBusy(null)
     load()
   }
