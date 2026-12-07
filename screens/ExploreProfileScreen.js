@@ -24,7 +24,8 @@ import ContentReportMenu from '../components/ContentReportMenu'
 import BackButton from '../components/BackButton'
 import ComingSoonScreen from '../components/ComingSoonScreen'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
-import { REDESIGN, CHECKINS } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_FIND } from '../constants/redesign'
+import PlaceUpcomingEvents from '../components/events/PlaceUpcomingEvents'
 import CheckinAction from '../components/checkins/CheckinAction'
 import { PlaceCheckins } from '../components/checkins/CheckinFeed'
 import { DetailScaffold, IconButton, Button, RemoteImage } from '../components/ui'
@@ -154,7 +155,7 @@ function OfficialVisitCard({ data, lang }) {
   )
 }
 
-export default function ExploreProfileScreen({ place, lang, session, onBack, onRequireAccount, isFavorite, onToggleFavorite, onAdNavigate, backRef = null }) {
+export default function ExploreProfileScreen({ place, lang, session, onBack, onRequireAccount, isFavorite, onToggleFavorite, onAdNavigate, backRef = null, onOpenEvent = null }) {
   const insets = useSafeAreaInsets()
   const [imgIdx, setImgIdx] = useState(0)
 
@@ -377,6 +378,9 @@ export default function ExploreProfileScreen({ place, lang, session, onBack, onR
 
           {/* Free OSM listing (20261179): basic info from OpenStreetMap, ODbL credit on the page. */}
           {hasOsmPin(place) && <OsmAttribution lang={lang} style={r.osmCredit} />}
+
+          {/* Events round 2: this place's upcoming events (curated venue links). Nothing when none or the read fails. */}
+          {EVENTS_FIND && !!onOpenEvent && <PlaceUpcomingEvents placeId={place.id} lang={lang} onOpenEvent={onOpenEvent} />}
 
           {place.amenities?.length > 0 && (
             <View style={r.section}>
