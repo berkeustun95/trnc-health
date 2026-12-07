@@ -1,0 +1,123 @@
+# ─── Events round 2, Part 2: official event sources → public.events (source='official') + event_sources ─────
+#
+# Script: scripts/fetch-events-official.mjs (lib: scripts/events-official/). Five sources, each with Berke's
+# 2026-12-07 rule: gazimagusa (iCal), girne (news posts with a clear date AND venue), arucad (public events, one per TR/EN
+# pair), eul (public, date + venue read from the page), ciu (HTML listing, public only). Lefkoşa: nothing built.
+#
+# TWO JOBS
+#   check   NO secrets, NO environment, read-only token. Runs on pull_request (our files only), every day, and by hand.
+#           Fetches + parses every source and prints per-source counts (seen / kept / skipped by reason) and the
+#           venues with no map pin. It goes RED when a source is unreachable or its parser broke (the page answered 200 but
+#           the expected structure is missing): a red scheduled run emails Berke. That is the health alert.
+#   import  workflow_dispatch only. DRY unless `-f apply=true`:  gh workflow run events-official [-f apply=true] [-f only=ciu]
+#           environment: production (main only; service key + URL). A dry run READS production (the Gişe events to dedupe
+#           against, the rows already imported) and prints the plan; apply=true writes. New rows land as status 'draft'
+#           while EVENTS_FIND_LIVE is false in constants/flags.js (invisible; ADA Preview reads them through the
+#           preview_official_events() RPC) and 'approved' when it is true (earlier drafts are promoted). Rows are never
+#           deleted; rows with source <> 'official' are never touched except that an event_sources row may point at a Gişe row.
+#           Needs the round-2 migration (event_sources etc.) applied first: the script refuses, writing nothing, when it is not.
+#
+# THIS REPO IS PUBLIC, SO THESE LOGS ARE PUBLIC: stdout carries counts, source keys and venue names only. Titles, URLs and
+# error detail go to the report artifact (7-day retention).
+
+name: events-official
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/events-official/**'
+      - 'scripts/fetch-events-official.mjs'
+      - 'scripts/duyurular/lib/**'
+      - 'scripts/gisekibris-venues.json'
+      - 'utils/searchFold.js'
+      - '.github/workflows/events-official.yml'
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Write to the database (false = dry run: fetch, parse, read production, print the plan)'
+        type: boolean
+        default: false
+      only:
+        description: 'Comma-separated source keys (empty = all five)'
+        type: string
+        default: ''
+
+concurrency:
+  group: events-official
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+      - name: 'Self-test (offline fixtures: parsers, filters, pairing, dedupe, break detection)'
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/events-official/selftest.mjs
+          node scripts/check-prod-write-guard.mjs
+      - name: 'Fetch every source (read-only, no credentials; red on a parser break or an unreachable source)'
+        timeout-minutes: 10
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-events-official.mjs --report=events-official-report.json
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: events-official-report
+          path: events-official-report.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  import:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') && (github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Self-test
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/events-official/selftest.mjs
+          node scripts/check-prod-write-guard.mjs
+      - name: Import (dry unless apply=true)
+        timeout-minutes: 15
+        env:
+          APPLY: ${{ inputs.apply == true && 'true' || 'false' }}
+          ONLY: ${{ inputs.only || '' }}
+        run: |
+          echo "apply=$APPLY"
+          set -- --report=events-official-report.json
+          if [ "$APPLY" = "true" ]; then set -- "$@" --apply; else set -- "$@" --with-db; fi
+          [ -n "$ONLY" ] && set -- "$@" "--only=$ONLY"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-events-official.mjs "$@"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: events-official-report
+          path: events-official-report.json
+          retention-days: 7
+          if-no-files-found: ignore

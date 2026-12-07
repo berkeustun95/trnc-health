@@ -130,6 +130,8 @@
     "gisekibris:fetch": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-gisekibris-feed.mjs",
     "gisekibris:sweep": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sweep-gisekibris-cancellations.mjs",
     "gisekibris:health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-gisekibris-staleness.mjs",
+    "events-official:selftest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/events-official/selftest.mjs",
+    "events-official:fetch": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-events-official.mjs",
     "legal:live": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-legal-live.mjs",
     "duty:aliases": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-duty-aliases.mjs",
     "duty:health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-duty-staleness.mjs",
