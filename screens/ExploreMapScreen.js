@@ -517,6 +517,7 @@ export default function ExploreMapScreen({
   const eventsAsMode = !EVENTS_SOCIAL && eventsMode
   const eventsLayer  = EVENTS_SOCIAL && eventsMode
   const [eventRows, setEventRows]         = useState([])
+  const [eventsLoading, setEventsLoading] = useState(!!onSelectEvent)   // true until the first read returns, so the strip shows a spinner, not "no events"
   const [hotelsMode, setHotelsMode]       = useState(snap?.hotelsMode ?? false)
   const [hotelRows, setHotelRows]         = useState([])
   const [hotel, setHotel]                 = useState(null)
@@ -684,7 +685,11 @@ export default function ExploreMapScreen({
       .or(maybeListedFilter(new Date()))
       .not('latitude', 'is', null)
       .order('start_date', { ascending: true })
-      .then(({ data, error }) => { if (active && !error) setEventRows((data ?? []).map(withReadableTitle)) })
+      .then(({ data, error }) => {
+        if (!active) return
+        if (!error) setEventRows((data ?? []).map(withReadableTitle))
+        setEventsLoading(false)   // a failed read ends loading too: the strip then shows the empty text, as before
+      })
     return () => { active = false }
   }, [!!onSelectEvent])
   const eventCounts = useMemo(() => {
@@ -1222,6 +1227,7 @@ export default function ExploreMapScreen({
         <EventStrip
           bottom={panelBottom}
           events={stripEvents}
+          loading={eventsLoading}
           counts={eventCounts}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
@@ -1237,6 +1243,7 @@ export default function ExploreMapScreen({
         <EventStrip
           bottom={panelBottom}
           events={stripEvents}
+          loading={eventsLoading}
           counts={eventCounts}
           ranges={EVENT_RANGES}
           range={eventRange}

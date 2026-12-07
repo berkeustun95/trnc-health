@@ -2,7 +2,7 @@
 // Bugün / Bu hafta sonu / Bu hafta windows. Icon markers, not pinColor: Android keeps only a pin's
 // hue and the wheel is full (constants/theme.js placeColors), the walking-route marker pattern.
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator } from 'react-native'
 import { Marker } from 'react-native-maps'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, category as CAT, type, radii, elevation } from '../constants/theme'
@@ -70,7 +70,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, ranges = MAP_EVENT_RANGES }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, ranges = MAP_EVENT_RANGES }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -109,8 +109,12 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
       </ScrollView>
       {events.length === 0 ? (
         <View style={[s.card, s.empty]}>
-          <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
-          <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
+          {loading
+            ? <ActivityIndicator size="small" color={colors.primary} />
+            : <>
+                <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
+                <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
+              </>}
         </View>
       ) : (
         <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>

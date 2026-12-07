@@ -1217,7 +1217,8 @@ export default function App() {
   // We dropped upgrade-in-place, so the guest session is discarded and the user
   // goes through the normal signup. Favourites live in AsyncStorage and survive.
   async function gateSignUp() {
-    setGateKey(null)
+    // The gate sheet stays up until the sign-out lands: closing it first showed the guest shell (Keşfet) for the
+    // push-token clear + sign-out round trip before Auth replaced it.
     setAuthMode('signup')
     toSignUpRef.current = true
     setShowWelcome(false)
@@ -1227,7 +1228,7 @@ export default function App() {
     // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
     const gm = gateMapEventsRef.current
     gateMapEventsRef.current = null
-    await signOutThisDevice()
+    try { await signOutThisDevice() } finally { setGateKey(null) }
     // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
     if (gm?.range) {
       setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
