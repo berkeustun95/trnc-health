@@ -1287,7 +1287,7 @@ export default function ExploreMapScreen({
         />
       )}
       {EVENTS_SOCIAL && (
-        <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={key => onRequireAccount?.(key, eventRange)}
+        <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={key => onRequireAccount?.(key, { range: eventRange, event: eventSheet })}
           onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails} />
       )}
       {GOOGLE_LAYER && (

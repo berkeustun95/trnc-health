@@ -8,7 +8,7 @@ import { Button } from '../ui'
 import { haptic } from '../ui/haptics'
 import { colors, type } from '../../constants/theme'
 import { t } from '../../constants/i18n'
-import { PENDING_GOING_KEY, pendingGoingValue } from '../../utils/eventGoing'
+import { PENDING_GOING_KEY, pendingGoingValue, parkedGoingSettled } from '../../utils/eventGoing'
 
 // onRequireAccount: App's requireAccount (true = gated). onGoingAdded: App asks for push permission on a first going.
 export default function GoingToggle({ eventId, startDate, lang, session, onRequireAccount, onGoingAdded, style }) {
@@ -39,6 +39,7 @@ export default function GoingToggle({ eventId, startDate, lang, session, onRequi
       } catch {}
       if (!gone) setCountReady(true)
       if (!signedIn) { if (!gone) setGoingReady(true); return }
+      await parkedGoingSettled()
       try {
         const { data, error: e } = await supabase.from('event_going').select('event_id').eq('event_id', eventId)
         if (!gone && !e) setGoing((data?.length ?? 0) > 0)

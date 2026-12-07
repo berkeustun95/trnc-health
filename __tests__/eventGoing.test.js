@@ -29,3 +29,21 @@ describe('sortPlans', () => {
   })
   test('null input gives []', () => { expect(sortPlans(null)).toEqual([]) })
 })
+
+describe('holdGoingReads', () => {
+  const { holdGoingReads, parkedGoingSettled } = require('../utils/eventGoing')
+  test('a read waits for the parked write, and a rejected write still settles', async () => {
+    let done
+    const order = []
+    holdGoingReads(new Promise((_, rej) => { done = rej }))
+    const waiter = parkedGoingSettled().then(() => order.push('read'))
+    order.push('write')
+    done(new Error('x'))
+    await waiter
+    expect(order).toEqual(['write', 'read'])
+  })
+  test('nothing parked resolves at once', async () => {
+    await parkedGoingSettled()
+    await expect(parkedGoingSettled()).resolves.toBeUndefined()
+  })
+})
