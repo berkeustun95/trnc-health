@@ -20,7 +20,7 @@ const CUST = '00000000-0000-4000-8000-000000000001', OTHER = '00000000-0000-4000
       ADMIN = '00000000-0000-4000-8000-000000000004', PROV = '00000000-0000-4000-8000-000000000005'
 const E_APP = '11111111-1111-4111-8111-111111111111', E_CX = '22222222-2222-4222-8222-222222222222',
       E_PEND = '33333333-3333-4333-8333-333333333333', E_ADM = '44444444-4444-4444-8444-444444444444',
-      E_ARCHIVED = '55555555-5555-4555-8555-555555555555'
+      E_ARCHIVED = '55555555-5555-4555-8555-555555555555', E_REJ = '66666666-0000-4666-8666-000000000001'
 const PLACE = '66666666-6666-4666-8666-666666666666'
 const PATH = `${CUST}/1700000000000/0.jpg`
 const URL_OF = p => `https://x.invalid/storage/v1/object/public/place-photos/${p}`
@@ -145,6 +145,8 @@ console.log('RED FIRST: live shapes, migration NOT applied (each of these is the
   tm('owner can edit a cancelled event', await q(d, 'cust', `UPDATE public.events SET title='edited' WHERE id='${E_CX}'`), true)
   tm('owner can set source', await q(d, 'cust', `UPDATE public.events SET source='gisekibris' WHERE id='${E_PEND}'`), true)
   tm('authenticated can read organizer_id', await q(d, 'cust', `SELECT organizer_id FROM public.events`), true)
+  tm('RED the OrganizerScreen own-events read (.eq organizer_id) works today', await q(d, 'cust', `SELECT id FROM public.events WHERE organizer_id='${CUST}'`), true)
+  t('RED my_organizer_events does not exist yet', (await q(d, 'pg', `SELECT to_regprocedure('public.my_organizer_events()') IS NULL AS none`)).rows[0].none, true)
   tm('anon has the column privilege (table-level)', await q(d, 'pg', `SELECT has_column_privilege('anon','public.events','organizer_id','SELECT') AS x`), true)
   tm('customer can INSERT into event-images (own folder, no admin)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('event-images','events/${CUST}/a.jpg')`), true)
   tm('customer can INSERT into place-photos (any path)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${PATH}')`), true)
@@ -217,6 +219,28 @@ t('CONTROL admin_event_organizers answers the admin (both events, name, phone)',
   [[ADMIN, 'Admin', null], [CUST, 'Cust Person', '+90 500 000 0001']])
 t('catalog: function ACL has no anon / PUBLIC grantee', (await q(d1, 'pg', `SELECT count(*)::int n FROM pg_proc p, aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee
   WHERE p.proname='admin_event_organizers' AND (a.grantee=0 OR r.rolname='anon')`)).rows[0].n, 0)
+console.log(' Gap 4: my_organizer_events (the organiser\'s own list, replaces .eq organizer_id)')
+await d1.exec(`INSERT INTO public.events (id, organizer_id, organizer_name, title, start_date, status, rejection_reason, source) VALUES ('${E_REJ}','${CUST}','o','rejected one',now()+interval '2 days','rejected','no','manual');
+  UPDATE public.events SET created_at = now() - interval '3 days' WHERE id='${E_APP}';
+  UPDATE public.events SET created_at = now() - interval '2 days' WHERE id='${E_CX}';
+  UPDATE public.events SET created_at = now() - interval '1 day' WHERE id='${E_PEND}';
+  UPDATE public.events SET created_at = now() WHERE id='${E_REJ}'`)
+const mine = await q(d1, 'cust', `SELECT * FROM public.my_organizer_events()`)
+t('CONTROL owner sees own events, newest first, incl. pending / cancelled / rejected', mine.rows?.map(r => r.id), [E_REJ, E_PEND, E_CX, E_APP])
+t('  ... statuses include pending and rejected (the public policy hides those), and the column list has no organizer_id', [mine.rows?.map(r => r.status), Object.keys(mine.rows?.[0] || {})],
+  [['rejected', 'pending', 'cancelled', 'approved'], ['id', 'title', 'description', 'images', 'start_date', 'end_date', 'location', 'location_url', 'organizer_name', 'category', 'status', 'rejection_reason', 'created_at']])
+t('  ... the rejected row carries its reason', mine.rows?.[0]?.rejection_reason, 'no')
+t('another customer sees none of them (positive control: the owner saw 4 above)', (await q(d1, 'other', `SELECT count(*)::int c FROM public.my_organizer_events()`)).rows?.[0]?.c, 0)
+t('the admin sees only their own event, none of the customer\'s', (await q(d1, 'admin', `SELECT id FROM public.my_organizer_events()`)).rows?.map(r => r.id), [E_ADM])
+tm('anon: no EXECUTE', await q(d1, 'anon', `SELECT * FROM public.my_organizer_events()`), false, 'permission denied')
+tm('no session (the table owner, no claims) refused by the function itself', await q(d1, 'pg', `SELECT * FROM public.my_organizer_events()`), false, 'authentication required')
+tm('the old .eq(organizer_id) read is refused for the same customer (RED: it worked before the migration)', await q(d1, 'cust', `SELECT id FROM public.events WHERE organizer_id='${CUST}'`), false, 'permission denied')
+t('catalog: my_organizer_events ACL has no anon / PUBLIC grantee, authenticated can EXECUTE; search_path pinned', (await q(d1, 'pg', `SELECT
+  (SELECT count(*)::int FROM pg_proc p, aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.proname='my_organizer_events' AND (a.grantee=0 OR r.rolname='anon')) AS bad,
+  has_function_privilege('authenticated','public.my_organizer_events()','EXECUTE') AS auth,
+  (SELECT proconfig::text FROM pg_proc WHERE proname='my_organizer_events') AS cfg,
+  (SELECT proconfig::text FROM pg_proc WHERE proname='admin_event_organizers') AS cfg2`)).rows[0], { bad: 0, auth: true, cfg: '{"search_path=public, pg_temp"}', cfg2: '{"search_path=public, pg_temp"}' })
+await d1.exec(`DELETE FROM public.events WHERE id='${E_REJ}'`)
 await d1.exec(`UPDATE public.events SET status='approved' WHERE id='${E_APP}'`)
 t('CONTROL event_public_card (DEFINER, 20261261) still answers anon', (await q(d1, 'anon', `SELECT title FROM public.event_public_card('${E_APP}')`)).rows, [{ title: 'approved one' }])
 t('CONTROL event_going_count (DEFINER) still answers anon', (await q(d1, 'anon', `SELECT public.event_going_count('${E_APP}') c`)).ok, true)
@@ -283,13 +307,15 @@ t('buckets: event-images public with NO limits (unchanged), place-submissions pr
 const BASE = 'https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/place-photos/'
 const PL_A = 'a0000000-0000-4000-8000-0000000000a1', PL_C = 'a0000000-0000-4000-8000-0000000000c1', PL_P = 'a0000000-0000-4000-8000-0000000000b1',
       PL_E = 'a0000000-0000-4000-8000-0000000000e1', PL_X = 'a0000000-0000-4000-8000-0000000000f1', PL_R = 'a0000000-0000-4000-8000-0000000000d1',
-      PL_J = 'a0000000-0000-4000-8000-0000000000d2', PL_NONE = 'a0000000-0000-4000-8000-0000000000ff'
+      PL_J = 'a0000000-0000-4000-8000-0000000000d2', PL_NONE = 'a0000000-0000-4000-8000-0000000000ff',
+      PL_S = 'a0000000-0000-4000-8000-0000000000a2', PL_D = 'a0000000-0000-4000-8000-0000000000a3', PL_DUP = 'a0000000-0000-4000-8000-0000000000a4'
 const S = { s0: `${CUST}/1700000000001/0.jpg`, s1: `${CUST}/1700000000001/1.jpg`, s2: `${CUST}/1700000000001/2.jpg`, s3: `${CUST}/1700000000001/3.jpg`,
   s4: `${CUST}/1700000000001/4.jpg`, s5: `${CUST}/1700000000001/5.jpg`, gif: `${CUST}/1700000000001/9.gif`, nonnum: `${CUST}/abc/0.jpg`,
-  other: `${OTHER}/1700000000002/0.jpg`, prov: `${PROV}/1700000000003/0.jpg`, pubonly: `${CUST}/1700000000008/0.jpg` }
+  other: `${OTHER}/1700000000002/0.jpg`, prov: `${PROV}/1700000000003/0.jpg`, pubonly: `${CUST}/1700000000008/0.jpg`,
+  sw: `${CUST}/1700000000001/20.jpg`, dl: `${CUST}/1700000000001/21.jpg`, dup: `${CUST}/1700000000001/22.jpg` }
 const arr = a => a.length ? `ARRAY[${a.map(x => `'${x}'`).join(',')}]::text[]` : `'{}'::text[]`
 const pu = p => `${BASE}${p}`
-const SEEDP = { a: [pu('seed/a.jpg'), pu('seed/b.jpg')], c: [pu('claim/a.jpg')], e: [pu('seed/e.jpg')], r: [pu('seed/r.jpg')], j: [pu('seed/j1.jpg'), pu('seed/j2.jpg')], x: [pu('seed/x.jpg')] }
+const SEEDP = { a: [pu('seed/a.jpg'), pu('seed/b.jpg')], c: [pu('claim/a.jpg')], e: [pu('seed/e.jpg')], r: [pu('seed/r.jpg')], j: [pu('seed/j1.jpg'), pu('seed/j2.jpg')], x: [pu('seed/x.jpg')], s: [pu('seed/s.jpg')], d: [pu('seed/d.jpg')] }
 const seedPhotos = d => d.exec(`
   DELETE FROM public.places;
   DELETE FROM storage.objects WHERE bucket_id IN ('place-submissions','place-photos');
@@ -300,9 +326,12 @@ const seedPhotos = d => d.exec(`
    ('${PL_E}','active one photo','active','${CUST}',NULL,${arr(SEEDP.e)},'${SEEDP.e[0]}'),
    ('${PL_X}','active by other','active','${OTHER}',NULL,${arr(SEEDP.x)},'${SEEDP.x[0]}'),
    ('${PL_R}','active status flip','active','${CUST}',NULL,${arr(SEEDP.r)},'${SEEDP.r[0]}'),
-   ('${PL_J}','active reject','active','${CUST}',NULL,${arr(SEEDP.j)},'${SEEDP.j[0]}');
+   ('${PL_J}','active reject','active','${CUST}',NULL,${arr(SEEDP.j)},'${SEEDP.j[0]}'),
+   ('${PL_S}','active swap','active','${CUST}',NULL,${arr(SEEDP.s)},'${SEEDP.s[0]}'),
+   ('${PL_D}','active deleted file','active','${CUST}',NULL,${arr(SEEDP.d)},'${SEEDP.d[0]}'),
+   ('${PL_DUP}','active duplicate','active','${CUST}',NULL,${arr([pu(S.dup)])},'${pu(S.dup)}');
   INSERT INTO storage.objects (bucket_id, name) VALUES
-   ${['s0', 's1', 's2', 's3', 's4', 's5', 'gif', 'nonnum', 'other', 'prov'].map(k => `('place-submissions','${S[k]}')`).join(',\n   ')},
+   ${['s0', 's1', 's2', 's3', 's4', 's5', 'gif', 'nonnum', 'other', 'prov', 'sw', 'dl', 'dup'].map(k => `('place-submissions','${S[k]}')`).join(',\n   ')},
    ('place-photos','${S.pubonly}');`)
 const placeRow = async (d, id) => (await q(d, 'pg', `SELECT photos, cover_image_url, status FROM public.places WHERE id='${id}'`)).rows[0]
 const changeRow = async (d, id) => (await q(d, 'pg', `SELECT id, photos, submitted_by FROM public.place_photo_changes WHERE place_id='${id}'`)).rows
@@ -355,17 +384,24 @@ async function battery(d) {
   tm('duplicate new paths refused', await req(d, 'cust', PL_A, [], [S.s0, S.s0]), false, 'distinct')
   tm('more than 5 photos in total refused (2 kept + 4 new)', await req(d, 'cust', PL_A, SEEDP.a, [S.s0, S.s1, S.s2, S.s3]), false, 'at most 5')
   tm('no change refused (everything kept, nothing new)', await req(d, 'cust', PL_A, SEEDP.a, []), false, 'nothing changes')
+  tm('a new path equal to a kept photo\'s path refused (duplicate in the final list)', await req(d, 'cust', PL_DUP, [pu(S.dup)], [S.dup]), false, 'duplicate photo')
+  tm('an empty final list refused (remove every photo)', await req(d, 'cust', PL_E, [], []), false, 'at least one photo')
+  tm('CONTROL ... and with one photo left the same place can ask (positive control for the two refusals above)', await req(d, 'cust', PL_DUP, [pu(S.dup)], []).then(r => ({ ok: !r.ok && r.msg.includes('nothing changes') })), true)
   t('  ... none of those left a row behind', await chgCnt(d, 'admin'), 0)
   const ok1 = await req(d, 'cust', PL_A, [SEEDP.a[0]], [S.s0])
   tm('CONTROL the owner requests: keep one, add one', ok1, true)
   const rowA = (await changeRow(d, PL_A))[0]
   t('  ... the row carries the kept URL then the server-built URL of the new path, submitted_by = the owner', [rowA?.photos, rowA?.submitted_by, rowA?.id === ok1.rows?.[0]?.id], [[SEEDP.a[0], pu(S.s0)], CUST, true])
+  const s0id = (await q(d, 'pg', `SELECT id FROM storage.objects WHERE bucket_id='place-submissions' AND name='${S.s0}'`)).rows[0]?.id
+  t('  ... new_paths = the new path and new_object_ids = the storage id of that file at request time', (await q(d, 'pg', `SELECT new_paths, new_object_ids FROM public.place_photo_changes WHERE place_id='${PL_A}'`)).rows[0], { new_paths: [S.s0], new_object_ids: [s0id] })
   t('  ... the place keeps its OLD photos and cover until an admin approves', await placeRow(d, PL_A), { photos: SEEDP.a, cover_image_url: SEEDP.a[0], status: 'active' })
   tm('a second pending change for the same place refused', await req(d, 'cust', PL_A, [], [S.s1]), false, 'already waiting')
   tm('CONTROL a claimed place: the provider_id owner requests', await req(d, 'prov', PL_C, [], [S.prov]), true)
   tm('CONTROL the submitter of a place (no provider) requests', await req(d, 'other', PL_X, [], [S.other]), true)
   tm('a customer cannot request on someone else\'s place (PL_X)', await req(d, 'cust', PL_X, [], [S.s1]), false, 'not found or not yours')
-  tm('CONTROL removing every photo is a valid change (0 of 5)', await req(d, 'cust', PL_E, [], []), true)
+  // the RPC refuses an empty list now; a row of that shape can only be written by the table owner / a migration. It is seeded
+  // here so approve's empty-list branch (cover = NULL) and the row counts below stay covered.
+  tm('CONTROL (table owner) a row with an empty list and no new files', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_E}','${CUST}','{}','{}','{}')`), true)
 
   console.log(' place_photo_changes: who reads, who writes')
   t('owner reads its own row', await chgCnt(d, 'cust', `place_id='${PL_A}'`), 1)
@@ -378,14 +414,15 @@ async function battery(d) {
   tm('anon SELECT refused', await q(d, 'anon', `SELECT count(*) FROM public.place_photo_changes`), false, 'permission denied')
   t('CONTROL service role reads all 4', await chgCnt(d, 'svc'), 4)
   t('CONTROL postgres reads all 4', await chgCnt(d, 'pg'), 4)
-  tm('owner INSERT directly refused', await q(d, 'cust', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos) VALUES ('${PL_R}','${CUST}','{}')`), false, 'permission denied')
+  tm('owner INSERT directly refused', await q(d, 'cust', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_R}','${CUST}','{}','{}','{}')`), false, 'permission denied')
   tm('owner UPDATE its row directly refused', await q(d, 'cust', `UPDATE public.place_photo_changes SET photos='{}' WHERE place_id='${PL_A}'`), false, 'permission denied')
   tm('owner DELETE its row directly refused', await q(d, 'cust', `DELETE FROM public.place_photo_changes WHERE place_id='${PL_A}'`), false, 'permission denied')
-  tm('admin INSERT directly refused (only the RPCs write)', await q(d, 'admin', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos) VALUES ('${PL_R}','${CUST}','{}')`), false, 'permission denied')
-  tm('anon INSERT refused', await q(d, 'anon', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos) VALUES ('${PL_R}','${CUST}','{}')`), false, 'permission denied')
+  tm('admin INSERT directly refused (only the RPCs write)', await q(d, 'admin', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_R}','${CUST}','{}','{}','{}')`), false, 'permission denied')
+  tm('anon INSERT refused', await q(d, 'anon', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_R}','${CUST}','{}','{}','{}')`), false, 'permission denied')
   t('  ... the table is unchanged by all of those', await chgCnt(d, 'pg'), 4)
-  tm('table CHECK: more than 5 photos refused even for the table owner', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos) VALUES ('${PL_R}','${CUST}',${arr(['a', 'b', 'c', 'd', 'e', 'f'])})`), false, 'check')
-  tm('table UNIQUE: a second row for a place refused even for the table owner', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos) VALUES ('${PL_A}','${CUST}','{}')`), false, 'unique')
+  tm('table CHECK: more than 5 photos refused even for the table owner', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_R}','${CUST}',${arr(['a', 'b', 'c', 'd', 'e', 'f'])},'{}','{}')`), false, 'check')
+  tm('table CHECK: new_paths and new_object_ids of different length refused even for the table owner', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_R}','${CUST}','{}',ARRAY['x'],'{}')`), false, 'new_lengths_check')
+  tm('table UNIQUE: a second row for a place refused even for the table owner', await q(d, 'pg', `INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids) VALUES ('${PL_A}','${CUST}','{}','{}','{}')`), false, 'unique')
 
   console.log(' approve_place_photo_change')
   const idA = rowA?.id, idE = (await changeRow(d, PL_E))[0]?.id
@@ -398,7 +435,7 @@ async function battery(d) {
   tm('admin refused while the new photo is still in place-submissions', await appr(d, 'admin', idA), false, 'publish photos first')
   t('  ... the place is still unchanged and the change is still pending', [(await placeRow(d, PL_A)).photos, (await changeRow(d, PL_A)).length], [SEEDP.a, 1])
   tm('CONTROL admin moves the photo to place-photos (the app admin client does this first)', await move(d, S.s0), true)
-  tm('CONTROL admin approves', await appr(d, 'admin', idA), true)
+  tm('CONTROL admin approves (the moved file kept its storage id, so the id check passes)', await appr(d, 'admin', idA), true)
   t('  ... the place now has the proposed list, cover = first photo, still active', await placeRow(d, PL_A), { photos: [SEEDP.a[0], pu(S.s0)], cover_image_url: SEEDP.a[0], status: 'active' })
   t('  ... and the request row is gone', (await changeRow(d, PL_A)).length, 0)
   tm('CONTROL approving the empty list clears photos and cover', await appr(d, 'admin', idE), true)
@@ -412,6 +449,22 @@ async function battery(d) {
   tm('approve refused when the place is no longer active', await appr(d, 'admin', idR), false, 'not live any more')
   await q(d, 'pg', `UPDATE public.places SET status='active' WHERE id='${PL_R}'`)
   tm('CONTROL ... and goes through once it is active again', await appr(d, 'admin', idR), true)
+
+  console.log(' approve: the deleted-file and swap-after-review holes')
+  await req(d, 'cust', PL_D, [], [S.dl])
+  const idD = (await changeRow(d, PL_D))[0]?.id
+  tm('owner deletes the private file after asking (nothing was moved)', await q(d, 'cust', `DELETE FROM storage.objects WHERE bucket_id='place-submissions' AND name='${S.dl}' RETURNING id`).then(r => ({ ok: r.ok && r.rows.length === 1 })), true)
+  tm('approve refused: the new file is nowhere (a "not found" on the admin client is not a pass)', await appr(d, 'admin', idD), false, 'publish photos first')
+  tm('owner uploads a file at the same path straight into place-photos (open until 20261265)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${S.dl}')`), true)
+  tm('approve refused again: it is a different file (other storage id)', await appr(d, 'admin', idD), false, 'publish photos first')
+  t('  ... the place still has its old photos and the change is still pending', [(await placeRow(d, PL_D)).photos, (await changeRow(d, PL_D)).length], [SEEDP.d, 1])
+  await req(d, 'cust', PL_S, [], [S.sw])
+  const idS = (await changeRow(d, PL_S))[0]?.id
+  await q(d, 'cust', `DELETE FROM storage.objects WHERE bucket_id='place-submissions' AND name='${S.sw}'`)
+  tm('owner re-uploads a DIFFERENT file at the same private path after asking', await q(d, 'cust', SUB(S.sw)), true)
+  tm('the admin moves what is there at that path (a legitimate-looking move)', await move(d, S.sw), true)
+  tm('approve refused: the published file is not the one that was reviewed (swap after review)', await appr(d, 'admin', idS), false, 'publish photos first')
+  t('  ... the place still has its old photos', (await placeRow(d, PL_S)).photos, SEEDP.s)
 
   console.log(' reject_place_photo_change')
   const idP = (await changeRow(d, PL_C))[0]?.id
@@ -433,10 +486,17 @@ async function battery(d) {
   await move(d, S.s3)
   const idJ2 = (await changeRow(d, PL_J))[0]?.id
   t('a file already moved to place-photos is not returned for deletion', (await rejt(d, 'admin', idJ2)).rows?.[0]?.paths, [S.s4])
+  t('reject of the swap case returns nothing (the private path is empty after the move) and removes the row', [(await rejt(d, 'admin', idS)).rows?.[0]?.paths, (await changeRow(d, PL_S)).length], [[], 0])
   tm('CONTROL the owner can ask again after a rejection', await req(d, 'cust', PL_J, [SEEDP.j[0]], [S.s5]), true)
+  const idJ3 = (await changeRow(d, PL_J))[0]?.id
+  await move(d, S.s5)
+  tm('the owner puts another file at the same private path after the move', await q(d, 'cust', SUB(S.s5)), true)
+  tm('approve refused while a file is left in place-submissions at a new path, even though the moved one has the right id', await appr(d, 'admin', idJ3), false, 'publish photos first')
 
   console.log(' catalogs (as read from pg_*, not from the file)')
   t('policies of place_photo_changes: exactly one, SELECT, authenticated', (await q(d, 'pg', `SELECT policyname, cmd, roles::text r FROM pg_policies WHERE schemaname='public' AND tablename='place_photo_changes'`)).rows, [{ policyname: 'place_photo_changes_select', cmd: 'SELECT', r: '{authenticated}' }])
+  t('place_photo_changes columns, read from pg_attribute', (await q(d, 'pg', `SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) c FROM pg_attribute WHERE attrelid='public.place_photo_changes'::regclass AND attnum>0 AND NOT attisdropped`)).rows[0].c,
+    'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], new_paths:text[], new_object_ids:uuid[], created_at:timestamp with time zone')
   t('RLS enabled on place_photo_changes', (await q(d, 'pg', `SELECT relrowsecurity FROM pg_class WHERE oid='public.place_photo_changes'::regclass`)).rows[0].relrowsecurity, true)
   t('anon holds no privilege on the table or a column; authenticated only SELECT', (await q(d, 'pg', `SELECT has_table_privilege('anon','public.place_photo_changes','SELECT,INSERT,UPDATE,DELETE') AS a, has_any_column_privilege('anon','public.place_photo_changes','SELECT,INSERT,UPDATE') AS ac,
     has_table_privilege('authenticated','public.place_photo_changes','INSERT,UPDATE,DELETE') AS w, has_any_column_privilege('authenticated','public.place_photo_changes','INSERT,UPDATE') AS wc, has_table_privilege('authenticated','public.place_photo_changes','SELECT') AS r`)).rows[0],
@@ -517,6 +577,12 @@ await refused('4: table-level SELECT not revoked', P1, 'REVOKE SELECT ON public.
 await refused('4: PUBLIC keeps the table grant', P1, 'REVOKE SELECT ON public.events FROM anon, authenticated, PUBLIC;', 'REVOKE SELECT ON public.events FROM anon, authenticated;\nGRANT SELECT ON public.events TO PUBLIC;')
 await refused('4: admin_event_organizers open to anon', P1, 'REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM anon;', '')
 await refused('4: admin_event_organizers not gated', P1, '  IF NOT is_admin() THEN\n    RAISE EXCEPTION \'ADMIN_ONLY\';\n  END IF;\n  RETURN QUERY', '  RETURN QUERY')
+await refused('4: admin_event_organizers search_path not pinned to pg_temp', P1, " SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF NOT is_admin() THEN", " SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF NOT is_admin() THEN")
+await refused('4: my_organizer_events open to anon', P1, 'REVOKE ALL ON FUNCTION public.my_organizer_events() FROM anon;', '')
+await refused('4: my_organizer_events without the uid filter (shape intact, only the behaviour assertion can see it)', P1, 'WHERE e.organizer_id = auth.uid()\n   ORDER BY', 'WHERE e.organizer_id = auth.uid() OR true\n   ORDER BY')
+await refused('4: my_organizer_events without the uid filter at all', P1, 'WHERE e.organizer_id = auth.uid()\n   ORDER BY', 'WHERE true\n   ORDER BY')
+await refused('4: my_organizer_events returns organizer_id', P1, 'RETURNS TABLE(id uuid, title text, description text', 'RETURNS TABLE(organizer_id uuid, id uuid, title text, description text')
+await refused('4: my_organizer_events without the session gate', P1, "  IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'my_organizer_events: authentication required';", "  IF false THEN\n    RAISE EXCEPTION 'my_organizer_events: authentication required';")
 await refused('5: event-images gets a size/mime limit (would break the Gişe mirror)', P1, "-- 4b. place-submissions", "UPDATE storage.buckets SET file_size_limit = 5242880 WHERE id = 'event-images';\n-- 4b. place-submissions")
 await refused('5: event-images insert not admin-only', P1, "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session())\n              AND (select public.is_admin()));", "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session()));")
 await refused('5: old event-images upload policy survives', P1, 'DROP POLICY IF EXISTS "authenticated upload event images" ON storage.objects;', '')
@@ -577,7 +643,7 @@ await mut('the lock only watches photos, not the cover', "AND (NEW.photos IS DIS
 await mut('drop the owner check in the request RPC', 'IF NOT FOUND OR (v_place.submitted_by IS DISTINCT FROM v_uid AND v_place.provider_id IS DISTINCT FROM v_uid) THEN', 'IF NOT FOUND THEN')
 await mut('drop the guest check in the request RPC', 'IF v_uid IS NULL OR public.is_anonymous_session() THEN\n    RAISE EXCEPTION \'request_place_photo_change', 'IF v_uid IS NULL THEN\n    RAISE EXCEPTION \'request_place_photo_change')
 await mut('drop the "place is active" check in the request RPC', "IF v_place.status IS DISTINCT FROM 'active' THEN\n    RAISE EXCEPTION 'request_place_photo_change: only", "IF false THEN\n    RAISE EXCEPTION 'request_place_photo_change: only")
-await mut('drop the "exists in place-submissions" check', "IF NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = v_item) THEN", 'IF false THEN')
+await mut('drop the "exists in place-submissions" check', "IF NOT FOUND THEN\n      RAISE EXCEPTION 'request_place_photo_change: a new photo was not uploaded';", "IF false THEN\n      RAISE EXCEPTION 'request_place_photo_change: a new photo was not uploaded';")
 await mut('drop the own-folder / extension path check', "IF v_item !~ ('^' || v_uid::text || '/[0-9]+/[0-9]+\\.(jpg|jpeg|png|webp)$') THEN", 'IF false THEN')
 await mut('a kept URL need not be a current photo', 'IF NOT (v_item = ANY (v_cur)) THEN', 'IF false THEN')
 await mut('widen the SELECT policy to every authenticated', "USING (NOT (select public.is_anonymous_session())\n         AND (submitted_by = (select auth.uid()) OR (select public.is_admin())));", 'USING (true);')
@@ -586,10 +652,17 @@ await mut('authenticated can write the table (grant + policy)', 'GRANT SELECT ON
 await mut('anon keeps the table grant (default privileges not revoked)', 'REVOKE ALL ON public.place_photo_changes FROM PUBLIC, anon, authenticated;', 'REVOKE ALL ON public.place_photo_changes FROM PUBLIC, authenticated;')
 await mut('drop the admin check in approve', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'approve_place_photo_change: ADMIN_ONLY';", "IF false THEN\n    RAISE EXCEPTION 'approve_place_photo_change: ADMIN_ONLY';")
 await mut('drop the admin check in reject', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'reject_place_photo_change: ADMIN_ONLY';", "IF false THEN\n    RAISE EXCEPTION 'reject_place_photo_change: ADMIN_ONLY';")
-await mut('approve does not wait for the photos to be published', "RAISE EXCEPTION 'approve_place_photo_change: publish photos first (a new photo is still in place-submissions)';", 'NULL;')
+await mut('approve does not wait for the photos to be published', "RAISE EXCEPTION 'approve_place_photo_change: publish photos first (a new photo is not in place-photos, or is not the file that was uploaded)';", 'NULL;')
+await mut('approve without the storage id check (swap after review publishes)', 'AND o.name = n.p AND o.id = n.obj)', 'AND o.name = n.p)')
+await mut('approve accepts a new file that is nowhere (deleted by the owner)', "WHERE NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-photos' AND o.name = n.p AND o.id = n.obj)\n        OR EXISTS", "WHERE false\n        OR EXISTS")
+await mut('approve ignores a file left behind in place-submissions', "\n        OR EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = n.p)\n  ) THEN", "\n  ) THEN")
+await mut('request records a wrong storage id', 'v_oids := v_oids || v_oid;', 'v_oids := v_oids || gen_random_uuid();')
+await mut('request allows an empty final list', 'IF cardinality(v_final) < 1 THEN', 'IF false THEN')
+await mut('request allows a duplicate in the final list', "IF (SELECT count(DISTINCT f.u) FROM unnest(v_final) AS f(u)) IS DISTINCT FROM cardinality(v_final) THEN", 'IF false THEN')
+await mut('the same-length CHECK is gone', "CONSTRAINT place_photo_changes_new_lengths_check\n    CHECK (cardinality(new_paths) = cardinality(new_object_ids) AND cardinality(new_paths) <= 5)", "CONSTRAINT place_photo_changes_new_lengths_check\n    CHECK (true)")
 await mut('approve does not set the cover', 'SET photos = v_chg.photos, cover_image_url = v_chg.photos[1]', 'SET photos = v_chg.photos')
 await mut('approve ignores a place that is no longer active', "IF v_status IS DISTINCT FROM 'active' THEN\n    RAISE EXCEPTION 'approve_place_photo_change: the place", "IF false THEN\n    RAISE EXCEPTION 'approve_place_photo_change: the place")
-await mut('reject returns every proposed path, moved or not', "AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = x.p);\n  RETURN v_paths;", ";\n  RETURN v_paths;")
+await mut('reject returns every proposed path, moved or not', "WHERE EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = n.p);\n  RETURN v_paths;", "WHERE true;\n  RETURN v_paths;")
 console.log(`  mutants of 20261266 caught: ${mutCaught} of ${mutN}`)
 
 console.log(`\ncounts: ok ${nOk}, BAD ${bad}, mutants of 20261266 caught ${mutCaught} of ${mutN}`)

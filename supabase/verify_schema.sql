@@ -709,11 +709,13 @@ WITH report AS (
     ('20261261_event_going','event_going','user_id'),
     ('20261261_event_going','event_going','event_id'),
     ('20261261_event_going','event_going','created_at'),
-    -- 20261266: every column of place_photo_changes (the H token owns the exact set of five); red until applied.
+    -- 20261266: every column of place_photo_changes (the H token owns the exact set of seven); red until applied.
     ('20261266_place_photo_changes','place_photo_changes','id'),
     ('20261266_place_photo_changes','place_photo_changes','place_id'),
     ('20261266_place_photo_changes','place_photo_changes','submitted_by'),
     ('20261266_place_photo_changes','place_photo_changes','photos'),
+    ('20261266_place_photo_changes','place_photo_changes','new_paths'),
+    ('20261266_place_photo_changes','place_photo_changes','new_object_ids'),
     ('20261266_place_photo_changes','place_photo_changes','created_at'),
     ('20261261_event_going','event_reminder_sends','user_id'),
     ('20261261_event_going','event_reminder_sends','event_id'),
@@ -905,6 +907,7 @@ WITH report AS (
     ('20261261_event_going','event_listed_until'),
     -- 20261264: the admin's organiser-contact read (DEFINER, is_admin-gated) and the places guard that refuses a private photo going live; red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
+    ('20261264_events_photos_security','my_organizer_events'),
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: the photo-change RPCs (DEFINER; request = the owner, approve / reject = admin only) and the lock trigger function; red until applied.
     ('20261266_place_photo_changes','request_place_photo_change'),
@@ -1889,6 +1892,7 @@ WITH report AS (
     ('20261266_place_photo_changes','place_photo_changes_pkey'),
     ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
     ('20261266_place_photo_changes','place_photo_changes_photos_check'),
+    ('20261266_place_photo_changes','place_photo_changes_new_lengths_check'),
     ('20261266_place_photo_changes','place_photo_changes_place_id_fkey'),
     ('20261266_place_photo_changes','place_photo_changes_submitted_by_fkey'),
     ('20261261_event_going','event_reminder_runs_counts_check'),
@@ -2180,6 +2184,7 @@ WITH report AS (
     ('20261261_event_going','event_public_card'),
     -- 20261264: admin_event_organizers is EXECUTE for authenticated only, anon and PUBLIC revoked by name (H token); red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
+    ('20261264_events_photos_security','my_organizer_events'),
     -- 20261266: the three photo-change RPCs are EXECUTE for authenticated (anon and PUBLIC revoked by name; the H token asserts that); red until applied.
     ('20261266_place_photo_changes','request_place_photo_change'),
     ('20261266_place_photo_changes','approve_place_photo_change'),
@@ -8375,18 +8380,27 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.source IS DISTINCT FROM OLD.source%'
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at%', false)
   -- 20261264 (b): admin_event_organizers is DEFINER with a pinned path, gated on is_admin(), EXECUTE for authenticated only (anon and PUBLIC revoked BY NAME:
-  -- a new function is born with anon in its ACL). The only functions that mention organizer_id are it and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER, pinned, is_admin()-gated, authenticated only; no other function reads events.organizer_id',
-    COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public%'
+  -- a new function is born with anon in its ACL). my_organizer_events (the organiser's own list) is DEFINER, pinned, session-gated, filtered on the caller, returns no organizer_id, authenticated only.
+  -- The only functions that mention organizer_id are those two and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers + my_organizer_events: DEFINER, pinned, gated, authenticated only; no other function reads events.organizer_id',
+    COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
                      AND pg_get_functiondef(p.oid) LIKE '%IF NOT is_admin()%'
                      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
                      AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
                      AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_event_organizers(uuid[])')), false)
+    AND COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
+                     AND pg_get_functiondef(p.oid) LIKE '%IF auth.uid() IS NULL THEN%'
+                     AND pg_get_functiondef(p.oid) LIKE '%WHERE e.organizer_id = auth.uid()%'
+                     AND NOT EXISTS (SELECT 1 FROM unnest(p.proargnames) AS a(n) WHERE a.n = 'organizer_id')
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_organizer_events()')), false)
     AND COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname)
                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
-                  = 'public.admin_event_organizers, public.ev_guard_write', false)
+                  = 'public.admin_event_organizers, public.ev_guard_write, public.my_organizer_events', false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
   UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public, no size/mime limit, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
@@ -8416,16 +8430,17 @@ WITH report AS (
                      AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
                      AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.places_guard_private_photos()')), false)
-  -- 20261266 (a): place_photo_changes. RLS on, exactly the five columns, pk + UNIQUE(place_id) + two cascading FKs + the <= 5 CHECK, the FULL policy set = one SELECT policy
+  -- 20261266 (a): place_photo_changes. RLS on, exactly the seven columns, pk + UNIQUE(place_id) + two cascading FKs + the <= 5 CHECK + the new_paths / new_object_ids same-length CHECK, the FULL policy set = one SELECT policy
   -- (authenticated, guest-guarded, owner-or-admin), anon holds nothing, authenticated holds SELECT only (table and columns), PUBLIC nothing. RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261266_place_photo_changes','place_photo_changes: RLS on, 5 columns, pk + unique(place_id) + 2 cascading FKs + <=5 CHECK, one SELECT policy (guest-guarded owner-or-admin), anon none, authenticated SELECT only',
+  UNION ALL SELECT '20261266_place_photo_changes','place_photo_changes: RLS on, 7 columns, pk + unique(place_id) + 2 cascading FKs + <=5 CHECK + same-length CHECK, one SELECT policy (guest-guarded owner-or-admin), anon none, authenticated SELECT only',
     COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.place_photo_changes')), false)
-    AND COALESCE((SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) = 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], created_at:timestamp with time zone'
+    AND COALESCE((SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) = 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], new_paths:text[], new_object_ids:uuid[], created_at:timestamp with time zone'
                     FROM pg_attribute WHERE attrelid = to_regclass('public.place_photo_changes') AND attnum > 0 AND NOT attisdropped), false)
     AND COALESCE((SELECT count(*) FILTER (WHERE contype = 'p') = 1
                        AND count(*) FILTER (WHERE contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (place_id)') = 1
                        AND count(*) FILTER (WHERE contype = 'f' AND confdeltype = 'c') = 2 AND count(*) FILTER (WHERE contype = 'f') = 2
                        AND count(*) FILTER (WHERE contype = 'c' AND pg_get_constraintdef(oid) LIKE '%cardinality(photos)%<= 5%') = 1
+                       AND count(*) FILTER (WHERE contype = 'c' AND conname = 'place_photo_changes_new_lengths_check' AND pg_get_constraintdef(oid) LIKE '%cardinality(new_paths) = cardinality(new_object_ids)%') = 1
                     FROM pg_constraint WHERE conrelid = to_regclass('public.place_photo_changes')), false)
     AND COALESCE((SELECT count(*) = 1 AND bool_and(policyname = 'place_photo_changes_select' AND cmd = 'SELECT' AND roles::text = '{authenticated}' AND permissive = 'PERMISSIVE'
                                                    AND qual LIKE '%is_anonymous_session()%' AND qual LIKE '%submitted_by%' AND qual LIKE '%auth.uid()%' AND qual LIKE '%is_admin()%')
@@ -8437,8 +8452,8 @@ WITH report AS (
                  AND has_table_privilege('authenticated', to_regclass('public.place_photo_changes'), 'SELECT')
                  AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.place_photo_changes') AND a.grantee = 0), false)
   -- 20261266 (b): the three RPCs and the lock trigger function: DEFINER, pinned path, no PUBLIC / anon grantee, authenticated EXECUTE on the RPCs and NOT on the trigger function;
-  -- code shapes (anchored): the server-built base URL, the guest guard, the place-submissions existence check, the ownership and status checks, the admin checks, the
-  -- publish-first check, the lock's session / active / admin shape; the trigger fires BEFORE UPDATE only (the INSERT-trigger count of 20261207 is untouched). RED UNTIL IT RUNS.
+  -- code shapes (anchored): the server-built base URL, the guest guard, the place-submissions existence check that also reads the storage id, the duplicate and at-least-one refusals, the ownership and status checks, the admin checks, the
+  -- publish-first check with the same-storage-id requirement (approve), the new_paths read (reject), the lock's session / active / admin shape; the trigger fires BEFORE UPDATE only (the INSERT-trigger count of 20261207 is untouched). RED UNTIL IT RUNS.
   UNION ALL SELECT '20261266_place_photo_changes','photo-change RPCs + places_guard_photo_lock: DEFINER, pinned, ACL (no PUBLIC / anon), code shapes, trigger BEFORE UPDATE only',
     COALESCE((SELECT count(*) = 4 AND bool_and(p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%' AND pg_get_userbyid(p.proowner) = 'postgres'
                                                 AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.grantee = 0 OR r.rolname = 'anon')
@@ -8449,9 +8464,14 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%IF v_uid IS NULL OR public.is_anonymous_session() THEN%'
              AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = v_item%'
              AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%v_place.submitted_by IS DISTINCT FROM v_uid AND v_place.provider_id IS DISTINCT FROM v_uid%'
-             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%v_place.status IS DISTINCT FROM ''active''%', false)
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%v_place.status IS DISTINCT FROM ''active''%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = ''place-submissions'' AND o.name = v_item%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%request_place_photo_change: at least one photo%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%request_place_photo_change: duplicate photo%', false)
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%OR NOT public.is_admin() THEN%'
-             AND pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = x.p%'
+             AND pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%o.bucket_id = ''place-photos'' AND o.name = n.p AND o.id = n.obj%'
+             AND pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = n.p%'
+             AND pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) LIKE '%unnest(v_chg.new_paths)%'
              AND pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) LIKE '%OR NOT public.is_admin() THEN%'
              AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%IF auth.uid() IS NULL THEN%'
              AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%OLD.status IS NOT DISTINCT FROM ''active''%'

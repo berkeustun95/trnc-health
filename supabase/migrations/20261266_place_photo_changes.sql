@@ -19,7 +19,9 @@
 --
 --   1. TABLE public.place_photo_changes  (one pending change per place; RLS on)
 --        id, place_id (UNIQUE, cascades with the place), submitted_by (cascades with the account), photos (the
---        FULL proposed list, 0..5, first = cover), created_at.
+--        FULL proposed list, first = cover), new_paths (the private place-submissions paths of the NEW photos, in
+--        order) and new_object_ids (the storage.objects id of each of those files AT REQUEST TIME, same length,
+--        CHECKed), created_at.
 --        SELECT policy place_photo_changes_select (TO authenticated): the person who asked, or an admin; never a
 --          guest, never another customer. No INSERT / UPDATE / DELETE policy exists AND the table grants give
 --          authenticated SELECT only and anon nothing: a customer cannot write the table at all, the three RPCs
@@ -31,14 +33,23 @@
 --        duplicates, no nulls). Every new path must be `<my user id>/<digits>/<digits>.(jpg|jpeg|png|webp)` AND
 --        exist in the private place-submissions bucket (no duplicates): nobody can attach someone else's file, a
 --        file that was never uploaded, or an arbitrary URL. The SERVER builds the public URL of each new photo
---        from a constant base (the client never chooses a host). Final list 0..5 and different from the current.
+--        from a constant base (the client never chooses a host) and records each file's storage id. The final list
+--        has no duplicate (a new path equal to a kept photo is refused), 1..5 photos ('at least one photo': a live
+--        place is never blanked through the owner flow; an admin can still do it directly) and differs from the
+--        current list.
 --   3. approve_place_photo_change(change) -> void   (SECURITY DEFINER, admin only)
---        Refused unless is_admin(). The place must still be active, and every new photo must already have been
---        moved out of place-submissions into place-photos ("publish photos first"). Then the place gets the
---        proposed list, its cover = the first photo (NULL when the list is empty), and the request row is deleted.
+--        Refused unless is_admin(). The place must still be active, and for EVERY new path there must be an object
+--        in place-photos with that name AND the SAME storage id the file had when the owner asked, and none left in
+--        place-submissions ("publish photos first"). So a file the owner deleted, or deleted and re-uploaded under
+--        the same path (different bytes, different id) after the admin looked, is never published. Then the place
+--        gets the proposed list, its cover = the first photo (NULL when the list is empty), and the row is deleted.
+--        ASSUMPTION proven only LIVE: a Storage move (the admin client's move with destinationBucket) is an UPDATE of
+--        the storage.objects row, so the id carries over. If the real Storage API ever creates a new row with a new
+--        id instead, this check FAILS CLOSED (approve always says 'publish photos first'); nothing is published
+--        wrongly, but the first real approve after the OTA is the test, and it must be done before announcing.
 --   4. reject_place_photo_change(change) -> text[]   (SECURITY DEFINER, admin only)
---        Refused unless is_admin(). Deletes the request row, leaves the place untouched, and returns the storage
---        paths of the proposed photos still sitting in place-submissions so the admin client can delete them.
+--        Refused unless is_admin(). Deletes the request row, leaves the place untouched, and returns the new_paths
+--        (read from the column, no URL parsing) still sitting in place-submissions so the admin client can delete them.
 --   5. TRIGGER places_guard_photo_lock (BEFORE UPDATE, per row, on places, NO escape hatch, no GUC)
 --        A caller with a session who is not an admin cannot change photos or cover_image_url of a row whose
 --        status was 'active'. The service role / migrations (no session) and admins pass. Pending and rejected
@@ -49,6 +60,15 @@
 --   place_photo_changes: read = the requester or an admin; write = nobody directly, only the three functions above.
 --   places.photos / cover_image_url of an active place: written by an admin (or the service side) only.
 --   An owner who is a guest, another customer, or anon can do none of it.
+--
+-- ─── KNOWN GAP UNTIL 20261265 IS APPLIED (not a regression; closed by 20261265) ──────────────────────
+--   Until 20261265 is applied, an owner can still replace the BYTES of a photo that is ALREADY LIVE in place-photos,
+--   under their own folder, with no review: the policies place_photos_delete (own folder) + place_photos_upload (any
+--   signed-in non-guest) let them delete the object and upload another file at the same path, and the live place keeps
+--   showing that path. This file's lock covers the places row, not the files. It existed before this file. 20261265
+--   makes place-photos INSERT admin-only and closes it: APPLY 20261265 PROMPTLY AFTER THE OTA that uploads to
+--   place-submissions is live (the id check below also stops such a swap from being APPROVED as a NEW photo, but not
+--   from touching an already-published one).
 --
 -- ─── WHAT IS PROVEN WHERE ─────────────────────────────────────────────────────────────────────────────
 --   In this file (the VERIFICATION section; aborts the whole file): table shape, RLS, the full policy set, grants
@@ -99,10 +119,14 @@ CREATE TABLE IF NOT EXISTS public.place_photo_changes (
   place_id     uuid        NOT NULL UNIQUE REFERENCES public.places(id) ON DELETE CASCADE,
   submitted_by uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   photos       text[]      NOT NULL CHECK (cardinality(photos) <= 5),
-  created_at   timestamptz NOT NULL DEFAULT now()
+  new_paths      text[]    NOT NULL,
+  new_object_ids uuid[]    NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT place_photo_changes_new_lengths_check
+    CHECK (cardinality(new_paths) = cardinality(new_object_ids) AND cardinality(new_paths) <= 5)
 );
 COMMENT ON TABLE public.place_photo_changes IS
-  'A pending photo change of an ACTIVE place (one per place). photos = the FULL proposed list, first = cover. Written only by request/approve/reject_place_photo_change (DEFINER); read by the requester or an admin.';
+  'A pending photo change of an ACTIVE place (one per place). photos = the FULL proposed list, first = cover; new_paths / new_object_ids = the private files of the new photos and their storage ids at request time. Written only by request/approve/reject_place_photo_change (DEFINER); read by the requester or an admin.';
 
 ALTER TABLE public.place_photo_changes ENABLE ROW LEVEL SECURITY;
 
@@ -163,6 +187,8 @@ DECLARE
   v_new   text[] := coalesce(p_new_paths, '{}'::text[]);
   v_final text[];
   v_item  text;
+  v_oid   uuid;
+  v_oids  uuid[] := '{}'::uuid[];
   v_id    uuid;
 BEGIN
   IF v_uid IS NULL OR public.is_anonymous_session() THEN
@@ -203,12 +229,20 @@ BEGIN
     IF v_item !~ ('^' || v_uid::text || '/[0-9]+/[0-9]+\.(jpg|jpeg|png|webp)$') THEN
       RAISE EXCEPTION 'request_place_photo_change: a new photo path is not in your upload folder';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = v_item) THEN
+    SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = v_item;
+    IF NOT FOUND THEN
       RAISE EXCEPTION 'request_place_photo_change: a new photo was not uploaded';
     END IF;
+    v_oids := v_oids || v_oid;
   END LOOP;
 
   v_final := v_keep || coalesce((SELECT array_agg(c_base || n.u ORDER BY n.i) FROM unnest(v_new) WITH ORDINALITY AS n(u, i)), '{}'::text[]);
+  IF (SELECT count(DISTINCT f.u) FROM unnest(v_final) AS f(u)) IS DISTINCT FROM cardinality(v_final) THEN
+    RAISE EXCEPTION 'request_place_photo_change: duplicate photo';
+  END IF;
+  IF cardinality(v_final) < 1 THEN
+    RAISE EXCEPTION 'request_place_photo_change: at least one photo';
+  END IF;
   IF cardinality(v_final) > 5 THEN
     RAISE EXCEPTION 'request_place_photo_change: at most 5 photos';
   END IF;
@@ -216,8 +250,8 @@ BEGIN
     RAISE EXCEPTION 'request_place_photo_change: nothing changes';
   END IF;
 
-  INSERT INTO public.place_photo_changes (place_id, submitted_by, photos)
-  VALUES (p_place_id, v_uid, v_final)
+  INSERT INTO public.place_photo_changes (place_id, submitted_by, photos, new_paths, new_object_ids)
+  VALUES (p_place_id, v_uid, v_final, v_new, v_oids)
   RETURNING id INTO v_id;
   RETURN v_id;
 END
@@ -247,15 +281,16 @@ BEGIN
   IF v_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'approve_place_photo_change: the place is not live any more, reject the change instead';
   END IF;
-  -- the admin client moves each new photo to place-photos first; a file still in place-submissions is not public yet
+  -- the admin client moves each new photo to place-photos first. Every new path must be there as the SAME file the owner
+  -- uploaded (same storage id: a move is an UPDATE of the row; deleted, or deleted and re-uploaded = another id = refused),
+  -- and none may be left in place-submissions.
   IF EXISTS (
     SELECT 1
-      FROM unnest(v_chg.photos) AS u(url)
-      CROSS JOIN LATERAL (SELECT substring(u.url from '/storage/v1/object/public/place-photos/([^?#]+)') AS p) x
-     WHERE x.p LIKE v_chg.submitted_by::text || '/%'
-       AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = x.p)
+      FROM unnest(v_chg.new_paths, v_chg.new_object_ids) AS n(p, obj)
+     WHERE NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-photos' AND o.name = n.p AND o.id = n.obj)
+        OR EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = n.p)
   ) THEN
-    RAISE EXCEPTION 'approve_place_photo_change: publish photos first (a new photo is still in place-submissions)';
+    RAISE EXCEPTION 'approve_place_photo_change: publish photos first (a new photo is not in place-photos, or is not the file that was uploaded)';
   END IF;
   UPDATE public.places
      SET photos = v_chg.photos, cover_image_url = v_chg.photos[1]
@@ -285,11 +320,9 @@ BEGIN
     RAISE EXCEPTION 'reject_place_photo_change: no such change';
   END IF;
   -- the proposed photos that are still private files of the requester: the admin client deletes them
-  SELECT coalesce(array_agg(x.p ORDER BY u.i), '{}'::text[]) INTO v_paths
-    FROM unnest(v_chg.photos) WITH ORDINALITY AS u(url, i)
-   CROSS JOIN LATERAL (SELECT substring(u.url from '/storage/v1/object/public/place-photos/([^?#]+)') AS p) x
-   WHERE x.p LIKE v_chg.submitted_by::text || '/%'
-     AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = x.p);
+  SELECT coalesce(array_agg(n.p ORDER BY n.i), '{}'::text[]) INTO v_paths
+    FROM unnest(v_chg.new_paths) WITH ORDINALITY AS n(p, i)
+   WHERE EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'place-submissions' AND o.name = n.p);
   RETURN v_paths;
 END
 $function$;
@@ -309,8 +342,8 @@ BEGIN
   SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) INTO v_s
     FROM pg_attribute WHERE attrelid = 'public.place_photo_changes'::regclass AND attnum > 0 AND NOT attisdropped;
   RAISE NOTICE 'place_photo_changes columns: %', v_s;
-  IF v_s IS DISTINCT FROM 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], created_at:timestamp with time zone' THEN
-    RAISE EXCEPTION 'place_photo_changes columns are not the expected 5: %', v_s;
+  IF v_s IS DISTINCT FROM 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], new_paths:text[], new_object_ids:uuid[], created_at:timestamp with time zone' THEN
+    RAISE EXCEPTION 'place_photo_changes columns are not the expected 7: %', v_s;
   END IF;
   -- constraints: pk, unique(place_id), two cascading FKs, the 5-photo check; all listed
   SELECT string_agg(conname || ':' || contype::text || ':' || pg_get_constraintdef(oid), ' | ' ORDER BY conname COLLATE "C") INTO v_s
@@ -322,8 +355,11 @@ BEGIN
      OR (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.place_photo_changes'::regclass AND contype = 'f' AND confdeltype = 'c') IS DISTINCT FROM 2
      OR (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.place_photo_changes'::regclass AND contype = 'f') IS DISTINCT FROM 2
      OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.place_photo_changes'::regclass AND contype = 'c'
-                     AND pg_get_constraintdef(oid) LIKE '%cardinality(photos)%<= 5%') THEN
-    RAISE EXCEPTION 'place_photo_changes constraints are not pk + unique(place_id) + 2 cascading FKs + cardinality <= 5: %', v_s;
+                     AND pg_get_constraintdef(oid) LIKE '%cardinality(photos)%<= 5%')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.place_photo_changes'::regclass AND contype = 'c'
+                     AND conname = 'place_photo_changes_new_lengths_check'
+                     AND pg_get_constraintdef(oid) LIKE '%cardinality(new_paths) = cardinality(new_object_ids)%') THEN
+    RAISE EXCEPTION 'place_photo_changes constraints are not pk + unique(place_id) + 2 cascading FKs + cardinality <= 5 + new_paths/new_object_ids same length: %', v_s;
   END IF;
 
   -- the FULL policy set of the table: exactly one, SELECT, authenticated, permissive, guest-guarded, owner-or-admin
@@ -379,13 +415,17 @@ BEGIN
   IF v_t NOT LIKE '%https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/place-photos/%'
      OR v_t NOT LIKE '%is_anonymous_session()%' OR v_t NOT LIKE '%FROM storage.objects o WHERE o.bucket_id = ''place-submissions''%'
      OR v_t NOT LIKE '%v_place.submitted_by IS DISTINCT FROM v_uid AND v_place.provider_id IS DISTINCT FROM v_uid%'
-     OR v_t NOT LIKE '%v_place.status IS DISTINCT FROM ''active''%' OR v_t NOT LIKE '%FOR UPDATE%' THEN
-    RAISE EXCEPTION 'request_place_photo_change is missing a guard: base URL, guest, storage existence, ownership or status';
+     OR v_t NOT LIKE '%v_place.status IS DISTINCT FROM ''active''%' OR v_t NOT LIKE '%FOR UPDATE%'
+     OR v_t NOT LIKE '%SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = ''place-submissions'' AND o.name = v_item%'
+     OR v_t NOT LIKE '%request_place_photo_change: at least one photo%' OR v_t NOT LIKE '%request_place_photo_change: duplicate photo%' THEN
+    RAISE EXCEPTION 'request_place_photo_change is missing a guard: base URL, guest, storage existence + id, ownership, status, duplicate or at-least-one';
   END IF;
   IF pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) NOT LIKE '%NOT public.is_admin()%'
-     OR pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) NOT LIKE '%FROM storage.objects o WHERE o.bucket_id = ''place-submissions''%'
-     OR pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) NOT LIKE '%NOT public.is_admin()%' THEN
-    RAISE EXCEPTION 'approve / reject is missing the admin check or the publish-first check';
+     OR pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) NOT LIKE '%o.bucket_id = ''place-photos'' AND o.name = n.p AND o.id = n.obj%'
+     OR pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) NOT LIKE '%o.bucket_id = ''place-submissions'' AND o.name = n.p%'
+     OR pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) NOT LIKE '%NOT public.is_admin()%'
+     OR pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) NOT LIKE '%unnest(v_chg.new_paths)%' THEN
+    RAISE EXCEPTION 'approve / reject is missing the admin check, the publish-first + same-id check, or the new_paths read';
   END IF;
 
   -- the places trigger set: derived, printed; mine exactly once, BEFORE UPDATE only, no INSERT; the others untouched
@@ -426,7 +466,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261266_place_photo_changes.sql', '91aeca9342591d4acb1c593e1f26206fb99836c24151785b2ef0cff0ec9dc738')
+VALUES ('20261266_place_photo_changes.sql', '3f89326dfd1fb539f9d5ac834f032ceb1a1e15e07782ee428e75cf5a37c0fae3')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

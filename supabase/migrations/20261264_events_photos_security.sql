@@ -30,13 +30,18 @@
 --     • select('*') on events now fails (42501) for the app keys; no client call site uses it for rows. The
 --       AdminScreen pending COUNT (`select('*', {count:'exact', head:true})`) must be checked on device.
 --     • `.eq('organizer_id', …)` filters and the `profiles(...)` embed (which joins on organizer_id) now fail
---       for the app keys. OrganizerScreen's own-events list and AdminScreen's event detail (organizer contact)
---       must move: the admin one to admin_event_organizers() below.
+--       for the app keys. OrganizerScreen's own-events list moves to my_organizer_events() below and AdminScreen's
+--       event detail (organizer contact) to admin_event_organizers() below.
 --     • RLS policy quals are NOT column-privilege checked (measured here, as 20261033 did): the owner policy
 --       `organizer_id = auth.uid()` keeps working.
 --   Admins still need the organiser contact: SECURITY DEFINER `admin_event_organizers(p_ids uuid[])` returns
 --   (event_id, organizer_id, full_name, phone) for the given events, and raises ADMIN_ONLY unless is_admin().
 --   anon and PUBLIC are revoked by name (a function is born with anon in its ACL on Supabase; 20261033).
+--   The organiser's OWN list keeps working through SECURITY DEFINER `my_organizer_events()` (no arguments): the
+--   caller's events (organizer_id = auth.uid()), newest first, every status (pending and rejected included, which the
+--   public policy hides), WITHOUT the organizer_id column. It refuses a call with no session; a guest gets their own
+--   events, which is none. EXECUTE for authenticated only; anon and PUBLIC are revoked by name. (#710 documented that
+--   `.eq('organizer_id', uid)` would fail 42501 here but never gave the screen a replacement.)
 --   Surfaces swept for organizer_id: views (none depend on events), RPCs (only ev_guard_write, which reads the
 --   NEW/OLD record fields, and the new function mention it), search_content, event_public_card (returns none),
 --   realtime (events is in no publication).
@@ -222,7 +227,7 @@ CREATE OR REPLACE FUNCTION public.admin_event_organizers(p_ids uuid[])
  LANGUAGE plpgsql
  STABLE
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
   IF NOT is_admin() THEN
@@ -242,6 +247,33 @@ $function$;
 REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM anon;
 GRANT EXECUTE ON FUNCTION public.admin_event_organizers(uuid[]) TO authenticated;
+
+-- The organiser's own events (the OrganizerScreen list). Types are the live events column types (probe 47907971083).
+-- Every column is qualified with the alias e: the OUT parameter names would otherwise shadow them in plpgsql.
+CREATE OR REPLACE FUNCTION public.my_organizer_events()
+ RETURNS TABLE(id uuid, title text, description text, images text[], start_date timestamptz, end_date timestamptz,
+               location text, location_url text, organizer_name text, category text, status text,
+               rejection_reason text, created_at timestamptz)
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'my_organizer_events: authentication required';
+  END IF;
+  RETURN QUERY
+  SELECT e.id, e.title, e.description, e.images, e.start_date, e.end_date, e.location, e.location_url,
+         e.organizer_name, e.category, e.status, e.rejection_reason, e.created_at
+    FROM public.events e
+   WHERE e.organizer_id = auth.uid()
+   ORDER BY e.created_at DESC;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.my_organizer_events() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.my_organizer_events() FROM anon;
+GRANT EXECUTE ON FUNCTION public.my_organizer_events() TO authenticated;
 
 -- ─── 4. GAP 5 — storage ───────────────────────────────────────────────────────────────────────────
 -- 4a. event-images: admin-only writes (bucket limits deliberately untouched).
@@ -376,7 +408,7 @@ BEGIN
 
   -- admin_event_organizers: DEFINER, pinned search_path, is_admin-gated, never anon / PUBLIC.
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.admin_event_organizers(uuid[])')
-                  AND prosecdef AND proconfig::text ILIKE '%search_path=public%') THEN
+                  AND prosecdef AND proconfig::text ILIKE '%search_path=public, pg_temp%') THEN
     RAISE EXCEPTION 'admin_event_organizers is not DEFINER with a pinned search_path';
   END IF;
   IF pg_get_functiondef(to_regprocedure('public.admin_event_organizers(uuid[])')) NOT LIKE '%IF NOT is_admin()%' THEN
@@ -387,7 +419,7 @@ BEGIN
     FROM pg_proc p
     LEFT JOIN LATERAL aclexplode(p.proacl) a ON TRUE
     LEFT JOIN pg_roles r ON r.oid = a.grantee
-   WHERE p.oid IN (to_regprocedure('public.admin_event_organizers(uuid[])'), to_regprocedure('public.places_guard_private_photos()'))
+   WHERE p.oid IN (to_regprocedure('public.admin_event_organizers(uuid[])'), to_regprocedure('public.my_organizer_events()'), to_regprocedure('public.places_guard_private_photos()'))
      AND a.privilege_type = 'EXECUTE'
      AND (a.grantee = 0 OR r.rolname = 'anon'
           OR (p.proname = 'places_guard_private_photos' AND r.rolname = 'authenticated'));
@@ -397,13 +429,28 @@ BEGIN
   IF NOT has_function_privilege('authenticated', 'public.admin_event_organizers(uuid[])', 'EXECUTE') THEN
     RAISE EXCEPTION 'CONTROL FAILED: authenticated cannot EXECUTE admin_event_organizers';
   END IF;
+  -- my_organizer_events: DEFINER, pinned search_path, session-gated, filtered on the caller, never returns organizer_id, authenticated only.
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.my_organizer_events()')
+                  AND prosecdef AND proconfig::text ILIKE '%search_path=public, pg_temp%') THEN
+    RAISE EXCEPTION 'my_organizer_events is not DEFINER with a pinned search_path';
+  END IF;
+  IF pg_get_functiondef(to_regprocedure('public.my_organizer_events()')) NOT LIKE '%IF auth.uid() IS NULL THEN%'
+     OR pg_get_functiondef(to_regprocedure('public.my_organizer_events()')) NOT LIKE '%WHERE e.organizer_id = auth.uid()%' THEN
+    RAISE EXCEPTION 'my_organizer_events is missing the session gate or the caller filter';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proargnames) AS a(n) WHERE p.oid = to_regprocedure('public.my_organizer_events()') AND a.n = 'organizer_id') THEN
+    RAISE EXCEPTION 'my_organizer_events returns organizer_id';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.my_organizer_events()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'CONTROL FAILED: authenticated cannot EXECUTE my_organizer_events';
+  END IF;
 
   -- Every other function that mentions organizer_id is one this file knows about (printed, derived).
   SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname) INTO v_names
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%';
   RAISE NOTICE 'functions mentioning organizer_id: %', coalesce(v_names, '<none>');
-  IF v_names IS DISTINCT FROM 'public.admin_event_organizers, public.ev_guard_write' THEN
+  IF v_names IS DISTINCT FROM 'public.admin_event_organizers, public.ev_guard_write, public.my_organizer_events' THEN
     RAISE EXCEPTION 'unexpected function(s) mention organizer_id: %', v_names;
   END IF;
   -- No view depends on events (a view would read organizer_id as its owner and re-expose it).
@@ -554,6 +601,27 @@ BEGIN
     RESET ROLE;
     IF NOT v_ok THEN RAISE EXCEPTION 'anon called admin_event_organizers'; END IF;
 
+    -- my_organizer_events: the owner reads own events incl. pending / cancelled (control), another person reads none of them, anon refused.
+    SET LOCAL ROLE authenticated;
+    PERFORM set_config('request.jwt.claims', c_cust, true);
+    SELECT count(*) INTO v_n FROM public.my_organizer_events() WHERE id IN (e_app, e_cx, e_pend, e_card);
+    IF v_n IS DISTINCT FROM 4 THEN RESET ROLE; RAISE EXCEPTION 'CONTROL FAILED: my_organizer_events returned % of 4 own events', v_n; END IF;
+    SELECT count(*) INTO v_n FROM public.my_organizer_events() WHERE id = e_admin;
+    IF v_n IS DISTINCT FROM 0 THEN RESET ROLE; RAISE EXCEPTION 'my_organizer_events returned another person''s event'; END IF;
+    PERFORM set_config('request.jwt.claims', c_admin, true);
+    SELECT count(*) INTO v_n FROM public.my_organizer_events() WHERE id IN (e_app, e_cx, e_pend, e_card);
+    IF v_n IS DISTINCT FROM 0 THEN RESET ROLE; RAISE EXCEPTION 'my_organizer_events returned the customer''s events to someone else'; END IF;
+    SELECT count(*) INTO v_n FROM public.my_organizer_events() WHERE id = e_admin;
+    IF v_n IS DISTINCT FROM 1 THEN RESET ROLE; RAISE EXCEPTION 'CONTROL FAILED: my_organizer_events did not return the admin''s own event'; END IF;
+    RESET ROLE;
+    SET LOCAL ROLE anon;
+    PERFORM set_config('request.jwt.claims', '', true);
+    v_ok := false;
+    BEGIN PERFORM * FROM public.my_organizer_events();
+    EXCEPTION WHEN insufficient_privilege THEN v_ok := true; END;
+    RESET ROLE;
+    IF NOT v_ok THEN RAISE EXCEPTION 'anon called my_organizer_events'; END IF;
+
     RAISE EXCEPTION 'rollback the events fixtures' USING ERRCODE = 'ZZ001';
   EXCEPTION WHEN SQLSTATE 'ZZ001' THEN
     RESET ROLE;
@@ -691,7 +759,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261264_events_photos_security.sql', '502eba7119a61e3060d30aa4d752d691d9995af3a71bef6576144e66bf85eb0e')
+VALUES ('20261264_events_photos_security.sql', '8e9d90e98c92ce566f4ae718c53eca67171a707b279c8ea80aa47d8431f46892')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
@@ -703,7 +771,7 @@ NOTIFY pgrst, 'reload schema';
 
 -- ─── Rollback (reference, not run) ───────────────────────────────────────────────────────────────────
 --   events: DROP POLICY events_insert_admin_only; restore ev_guard_write from the probed body (md5 7174f9e4…);
---   GRANT SELECT ON public.events TO anon, authenticated; DROP FUNCTION admin_event_organizers(uuid[]).
+--   GRANT SELECT ON public.events TO anon, authenticated; DROP FUNCTION admin_event_organizers(uuid[]); DROP FUNCTION my_organizer_events().
 --   storage: DROP the new policies; recreate "authenticated upload event images" (INSERT, foldername[2] = uid, non-guest)
 --   and "organizer delete own event images" (DELETE, foldername[2] = uid); (event-images limits were never changed);
 --   empty place-submissions / photo-quarantine through the Storage API, then DELETE their storage.buckets rows;

@@ -1357,6 +1357,8 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('place_photo_changes', 'place_id', true, NULL, 'uuid'),
     ('place_photo_changes', 'submitted_by', true, NULL, 'uuid'),
     ('place_photo_changes', 'photos', true, NULL, 'text[]'),
+    ('place_photo_changes', 'new_paths', true, NULL, 'text[]'),
+    ('place_photo_changes', 'new_object_ids', true, NULL, 'uuid[]'),
     ('place_photo_changes', 'created_at', true, 'now()', 'timestamp with time zone'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
@@ -1931,6 +1933,7 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('place_claims_requester_id_fkey', '', 'id|requester_id'),
     ('place_claims_status_check', 'approved|pending|rejected', 'status'),
     ('place_claims_verified_by_fkey', '', 'id|verified_by'),
+    ('place_photo_changes_new_lengths_check', '5', 'new_object_ids|new_paths'),
     ('place_photo_changes_photos_check', '5', 'photos'),
     ('place_photo_changes_pkey', '', ''),
     ('place_photo_changes_place_id_fkey', '', ''),
