@@ -11,12 +11,14 @@ import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
 import { RemoteImage } from './ui'
 import { eventClusterSize } from '../utils/partnerClearance'
+import { isDateOnlyOfficial } from '../utils/eventVisibility'
+import { EVENTS_FIND } from '../constants/redesign'
 
 export const EVENT_INK = CAT.explore.ink
 const EVENT_BG = CAT.explore.bg
 
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return `${formatPetDate(s, lang)} · ${hhmm(s)}` }
+export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return EVENTS_FIND && isDateOnlyOfficial(e) ? formatPetDate(s, lang) : `${formatPetDate(s, lang)} · ${hhmm(s)}` }
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
@@ -70,7 +72,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -106,6 +108,13 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
             </TouchableOpacity>
           )
         })}
+        {/* EVENTS_FIND: Ücretsiz toggle after the date chips; hidden when nothing in this view is free, kept while selected. */}
+        {!venueKey && onFree && (freeAvail || freeOn) && (
+          <TouchableOpacity style={[s.range, freeOn && s.rangeOn]} onPress={onFree} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+            accessibilityRole="button" accessibilityState={{ selected: freeOn }}>
+            <Text style={[s.rangeText, freeOn && s.freeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
       {events.length === 0 ? (
         <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>
@@ -168,6 +177,7 @@ const s = StyleSheet.create({
   rangeOn:     { backgroundColor: EVENT_BG, borderColor: EVENT_INK },
   rangeText:   { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary, maxWidth: 220 },
   rangeTextOn: { color: EVENT_INK },
+  freeTextOn:  { color: colors.primaryDark },
   rangeCount:  { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
   row:         { paddingHorizontal: 16, gap: 10 },
   card:        { backgroundColor: colors.cardBg, borderRadius: radii.card, ...elevation.floating },

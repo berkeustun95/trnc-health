@@ -173,6 +173,9 @@ WITH report AS (
     ('20261261_event_going','event_going'),
     ('20261261_event_going','event_reminder_sends'),
     ('20261261_event_going','event_reminder_runs'),
+    -- Events find (20261267): the curated venue -> place map and the official-source mentions; registered ahead of the apply; red until it runs.
+    ('20261267_events_find_sources','event_venue_places'),
+    ('20261267_events_find_sources','event_sources'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -721,6 +724,18 @@ WITH report AS (
     ('20261261_event_going','event_reminder_runs','push_ok'),
     ('20261261_event_going','event_reminder_runs','push_errors'),
     ('20261261_event_going','event_reminder_runs','error_kinds'),
+    -- Events find (20261267): every column; the H token owns the exact column set; red until applied.
+    ('20261267_events_find_sources','event_venue_places','venue'),
+    ('20261267_events_find_sources','event_venue_places','place_id'),
+    ('20261267_events_find_sources','event_venue_places','created_at'),
+    ('20261267_events_find_sources','event_sources','id'),
+    ('20261267_events_find_sources','event_sources','event_id'),
+    ('20261267_events_find_sources','event_sources','source'),
+    ('20261267_events_find_sources','event_sources','external_id'),
+    ('20261267_events_find_sources','event_sources','url'),
+    ('20261267_events_find_sources','event_sources','title_i18n'),
+    ('20261267_events_find_sources','event_sources','first_seen_at'),
+    ('20261267_events_find_sources','event_sources','last_seen_at'),
     -- 20261228: every column the app (and the sync function) reads or writes.
     ('20261228_live_scores_ktff','ktff_leagues','league_id'),
     ('20261228_live_scores_ktff','ktff_leagues','name_tr'),
@@ -895,6 +910,8 @@ WITH report AS (
     ('20261261_event_going','my_event_plans'),
     ('20261261_event_going','event_public_card'),
     ('20261261_event_going','event_listed_until'),
+    -- Events find (20261267): the Preview-only official draft list; red until applied.
+    ('20261267_events_find_sources','preview_official_events'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1868,6 +1885,16 @@ WITH report AS (
     ('20261261_event_going','event_reminder_runs_counts_check'),
     ('20261261_event_going','event_reminder_runs_error_kinds_check'),
     ('20261261_event_going','event_reminder_runs_finished_check'),
+    -- Events find (20261267): keys, CHECKs, cascading foreign keys and the (source, external id) unique; red until applied.
+    ('20261267_events_find_sources','event_venue_places_pkey'),
+    ('20261267_events_find_sources','event_venue_places_place_id_fkey'),
+    ('20261267_events_find_sources','event_sources_pkey'),
+    ('20261267_events_find_sources','event_sources_event_id_fkey'),
+    ('20261267_events_find_sources','event_sources_source_check'),
+    ('20261267_events_find_sources','event_sources_external_id_check'),
+    ('20261267_events_find_sources','event_sources_url_check'),
+    ('20261267_events_find_sources','event_sources_title_i18n_check'),
+    ('20261267_events_find_sources','event_sources_source_external_id_key'),
     -- 20261228. The logo CHECKs are what keep a non-bucket URL out of a column the app renders; the endpoint CHECK bounds the sync-state keys.
     ('20261228_live_scores_ktff','ktff_leagues_pkey'),
     ('20261228_live_scores_ktff','ktff_leagues_id_check'),
@@ -1958,6 +1985,9 @@ WITH report AS (
     -- Events social (20261261): the per-event lookups behind the count and the cascade; red until applied.
     ('20261261_event_going','event_going_event_idx'),
     ('20261261_event_going','event_reminder_sends_event_idx'),
+    -- Events find (20261267): the place reverse lookup and the per-event sources; red until applied.
+    ('20261267_events_find_sources','event_venue_places_place_idx'),
+    ('20261267_events_find_sources','event_sources_event_idx'),
     -- Döveç projects (20261229): the list, a user's rate-limit window, the retention sweep and the retry gate.
     ('20261229_dovec_projects','dovec_projects_listed_idx'),
     ('20261229_dovec_projects','dovec_leads_user_created_idx'),
@@ -2149,6 +2179,8 @@ WITH report AS (
     ('20261261_event_going','event_going_counts'),
     ('20261261_event_going','my_event_plans'),
     ('20261261_event_going','event_public_card'),
+    -- Events find (20261267): EXECUTE for authenticated (anon too, H token); red until applied.
+    ('20261267_events_find_sources','preview_official_events'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -3510,6 +3542,68 @@ WITH report AS (
       AND COALESCE((SELECT strpos(d, 'cancelled') > 0 AND strpos(d, 'gisekibris') > 0 AND strpos(d, 'interval ''20 hours''') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('private.event_off_sale(public.events)')) d) f), false)
     -- 1261-END
+    -- 20261267 events find: venue map + official sources + the Preview-only draft list. Red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    UNION ALL SELECT '20261267_events_find_sources','event_venue_places: RLS on; exactly event_venue_places_select (SELECT, PERMISSIVE, anon+authenticated, true); SELECT only for anon + authenticated, no PUBLIC; exactly venue,place_id,created_at; place FK cascades; exactly the 4 approved venue -> place rows',
+      COALESCE((SELECT c.relrowsecurity
+                       AND has_table_privilege('anon', c.oid, 'SELECT') AND has_table_privilege('authenticated', c.oid, 'SELECT')
+                       AND NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                  FROM pg_class c WHERE c.oid = to_regclass('public.event_venue_places')), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_venue_places')
+                   = 'event_venue_places_select:SELECT:PERMISSIVE:{anon,authenticated}', false)
+      AND COALESCE((SELECT qual = 'true' AND with_check IS NULL FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_venue_places' AND policyname = 'event_venue_places_select'), false)
+      AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                     WHERE a.attrelid = to_regclass('public.event_venue_places') AND a.attnum > 0 AND NOT a.attisdropped) = 'created_at,place_id,venue', false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%ON DELETE CASCADE%' FROM pg_constraint c
+                     WHERE c.conrelid = to_regclass('public.event_venue_places') AND c.conname = 'event_venue_places_place_id_fkey'), false)
+      AND COALESCE((SELECT count(*) = 4 AND bool_and((v.venue, v.place_id::text) IN (
+                        ('Chamada Club', 'fc64a82e-d758-49df-91fb-f099734e1504'), ('Esentepe Public Beach', '87172510-afce-48f9-9be8-e311601f03bd'),
+                        ('Bellapais Manastırı', 'd1d9761c-a9e8-4f62-8b3b-4c0b6b8fdf7c'), ('Salamis Antik Tiyatro', '28f69a7c-48f1-4a51-b84e-37beda5e29b8')))
+                      FROM public.event_venue_places v WHERE to_regclass('public.event_venue_places') IS NOT NULL), false)
+    UNION ALL SELECT '20261267_events_find_sources','event_sources: RLS on; exactly event_sources_select_approved (SELECT, PERMISSIVE, authenticated, approved events only); authenticated SELECT only, anon nothing, no PUBLIC; exactly the 9 columns; event FK cascades; source CHECK holds the 5 sources; https-only url CHECK',
+      COALESCE((SELECT c.relrowsecurity
+                       AND has_table_privilege('authenticated', c.oid, 'SELECT')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                  FROM pg_class c WHERE c.oid = to_regclass('public.event_sources')), false)
+      AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY policyname)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_sources')
+                   = 'event_sources_select_approved:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT strpos(qual, 'approved') > 0 AND strpos(qual, 'events') > 0 AND with_check IS NULL
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_sources' AND policyname = 'event_sources_select_approved'), false)
+      AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
+                     WHERE a.attrelid = to_regclass('public.event_sources') AND a.attnum > 0 AND NOT a.attisdropped)
+                   = 'event_id,external_id,first_seen_at,id,last_seen_at,source,title_i18n,url', false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%ON DELETE CASCADE%' FROM pg_constraint c
+                     WHERE c.conrelid = to_regclass('public.event_sources') AND c.conname = 'event_sources_event_id_fkey'), false)
+      AND COALESCE((SELECT TRUE
+                           AND pg_get_constraintdef(c.oid) LIKE '%''gazimagusa''%' AND pg_get_constraintdef(c.oid) LIKE '%''girne''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''arucad''%' AND pg_get_constraintdef(c.oid) LIKE '%''eul''%'
+                           AND pg_get_constraintdef(c.oid) LIKE '%''ciu''%'
+                      FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_sources') AND c.conname = 'event_sources_source_check'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%https://%' FROM pg_constraint c
+                     WHERE c.conrelid = to_regclass('public.event_sources') AND c.conname = 'event_sources_url_check'), false)
+    UNION ALL SELECT '20261267_events_find_sources','preview_official_events(): DEFINER, STABLE, owner postgres, search_path empty; EXECUTE anon + authenticated, no PUBLIC; gated on is_previewer(), official drafts with a source row only, still-listed only, no organizer_id',
+      COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=""']
+                       AND p.proacl IS NOT NULL
+                       AND has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                       AND pg_get_function_result(p.oid) NOT LIKE '%organizer_id%' AND pg_get_function_result(p.oid) LIKE '%sources jsonb%'
+                       AND strpos(p.prosrc, 'public.is_previewer()') > 0
+                       AND strpos(p.prosrc, 'e.source = ''official'' AND e.status = ''draft''') > 0
+                       AND strpos(p.prosrc, 'FROM public.event_sources es WHERE es.event_id = e.id)') > 0
+                       AND strpos(p.prosrc, 'Asia/Famagusta') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.preview_official_events()')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'preview_official_events') = 1
+    -- 1267-END
     -- 1103: the Thursday closing time is SEASONAL. Winter 17:30 (push 17:00), summer 13:30.
     -- Changing it is a CREATE OR REPLACE that keeps the name: bump this token in the same commit.
     UNION ALL SELECT '1103_duty_push_famagusta','duty_thursday_closing_local() = 17:30 (winter); duty_push_due reads Asia/Famagusta',

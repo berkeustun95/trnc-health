@@ -112,6 +112,9 @@ const cases4=[
  // Force tier above the Onboarding v2 roots: the duty list (the escape screen) closes back to the modal, never an exit.
  ['Force tier + duty list -> closeDutyList, no exit (even with Screen 2 pending)', {...base, updateTier:'force', showDutyList:true, onbStepRef:{current:'duty'}}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
  ['Force tier + no session + duty list -> closeDutyList, not Start, no exit', {...base, updateTier:'force', showDutyList:true, sessionRef:{current:null}, showWelcome:false}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
+ ['Events venue page over a detail -> eventsBackRef closes the venue only, detail stays', {...base, showEvents:true, openedEvent:{id:1}}, {eventsBackRef:()=>true}, r=>r.r===true && r.calls===''],
+ ['Events detail, no venue page -> closes the detail only', {...base, showEvents:true, openedEvent:{id:1}}, {eventsBackRef:()=>false}, r=>r.r===true && r.calls==='setOpenedEvent(null)'],
+ ['Event from the map/Home/a place, venue page open -> venue closes, NOT Etkinlikler', {...base, showEvents:true, openedEvent:{id:1}, eventFromHome:true}, {eventsBackRef:()=>true}, r=>r.r===true && r.calls===''],
 ]
 const cases=[
  ['Pets vet overlay open -> closes facility only', {...base, showPets:true, petsSubScreen:'vetdirectory', selectedFacility:{id:1}}, null,null, r=>r.calls==='setSelectedFacility(null)'],

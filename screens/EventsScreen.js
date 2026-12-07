@@ -22,14 +22,20 @@ import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import EventFindBar from '../components/events/EventFindBar'
+import EventSourceLines from '../components/events/EventSourceLines'
+import EventVenueScreen from './EventVenueScreen'
+import { searchEvents, isFreeEvent } from '../utils/eventSearch'
+import { officialText, eventVenueKey } from '../utils/eventFind'
+import { fetchEventSources, fetchPreviewOfficial } from '../utils/eventFindData'
 import ShareSheet from '../components/duyurular/ShareSheet'
 import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
-import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
+import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay, isDateOnlyOfficial } from '../utils/eventVisibility'
 import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
@@ -140,10 +146,10 @@ function priceLabel(event, lang) {
 // locale). formatPetDate is the app's Gregorian-pinned, Intl-checked date formatter; times are
 // plain 24h HH:MM, which reads the same in all nine locales.
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-function formatEventDate(start, end, lang) {
+function formatEventDate(start, end, lang, dateOnly = false) {
   if (!start) return ''
   const s = new Date(start)
-  const startStr = `${formatPetDate(s, lang)} · ${hhmm(s)}`
+  const startStr = dateOnly ? formatPetDate(s, lang) : `${formatPetDate(s, lang)} · ${hhmm(s)}`
   if (!end) return startStr
   const e = new Date(end)
   if (s.toDateString() === e.toDateString()) return `${startStr} – ${hhmm(e)}`
@@ -196,6 +202,7 @@ function EventCard({ event, lang, onPress }) {
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
         </View>
+        {!(EVENTS_FIND && isDateOnlyOfficial(event)) && (
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>
@@ -204,6 +211,7 @@ function EventCard({ event, lang, onPress }) {
               : formatEventTime(event.start_date, event.end_date)}
           </Text>
         </View>
+        )}
       </View>
     </TouchableOpacity>
   )
@@ -307,7 +315,7 @@ function ImageViewer({ images, startIndex, onClose, lang }) {
 const HERO_MIN_RATIO = 3 / 4
 const HERO_MAX_RATIO = 16 / 9
 
-function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequireAccount, onGoingAdded }) {
+function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequireAccount, onGoingAdded, sources = null, onOpenVenue = null }) {
   const [imgIndex, setImgIndex] = useState(0)
   const [viewerIndex, setViewerIndex] = useState(null)
   const [heroRatio, setHeroRatio] = useState(1)
@@ -341,7 +349,12 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
   }, [event.id])
 
   const hasCoords = event.latitude != null && event.longitude != null
-  const price = priceLabel(event, lang)
+  // EVENTS_FIND: a recorded price of 0 reads "Ücretsiz"; official rows read in the app language (title from their source row).
+  const price = EVENTS_FIND && isFreeEvent(event) ? t('evFree', lang) : priceLabel(event, lang)
+  const dText = EVENTS_FIND ? officialText(event, lang, sources) : event
+  const dTitle = dText.title
+  const dDesc = dText.description
+  const openLocation = EVENTS_FIND && onOpenVenue ? () => onOpenVenue(event) : openMaps
 
   function openMaps() {
     if (hasCoords) {
@@ -384,7 +397,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                       activeOpacity={0.9}
                       onPress={() => setViewerIndex(index)}
                       accessibilityRole="imagebutton"
-                      accessibilityLabel={images.length > 1 ? `${event.title}, ${index + 1}/${images.length}` : event.title}
+                      accessibilityLabel={images.length > 1 ? `${dTitle}, ${index + 1}/${images.length}` : dTitle}
                     >
                       <RemoteImage
                         source={{ uri: item }}
@@ -422,7 +435,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
       <PageCanvas>
       <SafeAreaView style={rd.detailSafe} edges={['top']}>
         <KitHeader onBack={onBack} lang={lang}
-          actions={EVENTS_SOCIAL ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
+          actions={EVENTS_SOCIAL && !event._preview ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
         <FlatList
           data={[{ key: 'detail' }]}
           keyExtractor={i => i.key}
@@ -443,28 +456,29 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                     <Text style={rd.tagText} numberOfLines={1}>{categoryLabel(event.category, lang)}</Text>
                   </View>
                 )}
-                <Text style={rd.title} accessibilityRole="header">{event.title}</Text>
+                <Text style={rd.title} accessibilityRole="header">{dTitle}</Text>
                 <View style={rd.rows}>
                   <InfoRow icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
-                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
-                  <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
+                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang, EVENTS_FIND && isDateOnlyOfficial(event))} />
+                  <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openLocation} />
                   <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
-                {EVENTS_SOCIAL && (
+                {EVENTS_SOCIAL && !event._preview && (
                   <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
                     onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
                 )}
-                {event.description ? (
+                {dDesc ? (
                   <View style={rd.descBlock}>
                     <Text style={rd.descTitle}>{t('aboutThisEvent', lang)}</Text>
-                    <Text style={rd.descText}>{event.description}</Text>
+                    <Text style={rd.descText}>{dDesc}</Text>
                   </View>
                 ) : null}
                 {event.ticket_url ? (
                   <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(event)}
                     fullWidth style={rd.buyBtn} />
                 ) : null}
-                {EVENTS_SOCIAL && (
+                {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
+                {EVENTS_SOCIAL && !event._preview && (
                   <Button icon="share-outline" title={t('duyShare', lang)} variant="text" onPress={() => setSharing(true)}
                     fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
                 )}
@@ -499,7 +513,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
             )}
 
             <View style={s.detailBody}>
-              <Text style={s.detailTitle}>{event.title}</Text>
+              <Text style={s.detailTitle}>{dTitle}</Text>
 
               {event.organizer_name ? (
                 <View style={s.detailRow}>
@@ -519,12 +533,12 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.detailRowLabel}>{t('eventDate', lang)}</Text>
-                  <Text style={s.detailRowValue}>{formatEventDate(event.start_date, event.end_date, lang)}</Text>
+                  <Text style={s.detailRowValue}>{formatEventDate(event.start_date, event.end_date, lang, EVENTS_FIND && isDateOnlyOfficial(event))}</Text>
                 </View>
               </View>
 
               {event.location ? (
-                <TouchableOpacity style={s.detailRow} onPress={openMaps} activeOpacity={0.75}>
+                <TouchableOpacity style={s.detailRow} onPress={openLocation} activeOpacity={0.75}>
                   <View style={s.detailIconWrap}>
                     <Feather name="map-pin" size={18} color={colors.primary} />
                   </View>
@@ -548,13 +562,12 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 </View>
               ) : null}
 
-              {event.description ? (
+              {dDesc ? (
                 <View style={s.descBlock}>
                   <Text style={s.descTitle}>{t('aboutThisEvent', lang)}</Text>
-                  <Text style={s.descText}>{event.description}</Text>
+                  <Text style={s.descText}>{dDesc}</Text>
                 </View>
               ) : null}
-
               {event.ticket_url ? (
                 <TouchableOpacity style={s.buyBtn} onPress={() => openTicketUrl(event)} activeOpacity={0.85}>
                   <Ionicons name="ticket-outline" size={18} color="#fff" />
@@ -562,6 +575,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                   <Feather name="external-link" size={15} color="#fff" />
                 </TouchableOpacity>
               ) : null}
+              {EVENTS_FIND && <EventSourceLines sources={sources} lang={lang} />}
             </View>
           </View>
         )}
@@ -590,7 +604,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, backRef = null }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -600,6 +614,11 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [showDatePicker, setShowDatePicker] = useState(false)
   const [district, setDistrict] = useState(initialDistrict)
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
+  // EVENTS_FIND: search box, Ücretsiz chip, venue page, official source lines.
+  const [query, setQuery] = useState('')
+  const [freeOnly, setFreeOnly] = useState(false)
+  const [sourcesByEvent, setSourcesByEvent] = useState({})
+  const [venueEvent, setVenueEvent] = useState(null)   // the event whose venue page is open
   const insets = useSafeAreaInsets()
 
   const load = useCallback(async () => {
@@ -608,20 +627,37 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const now = new Date()
     const { data, error } = await supabase
       .from('events')
-      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text')
+      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text, description_i18n, source')
       .eq('status', 'approved')
       .or(maybeListedFilter(now))
       .order('start_date', { ascending: true })
     setLoadError(!!error)
-    setEvents(error ? [] : (data ?? []).filter(e => !isEventOver(e, now)).map(withReadableTitle))
+    let rows = error ? [] : (data ?? []).filter(e => !isEventOver(e, now))
+    if (EVENTS_FIND && !error) {
+      // Source lines for the loaded rows; on Preview/dev also the not-yet-public official rows. Both reads fail silently.
+      const [found, extra] = await Promise.all([fetchEventSources(rows.map(e => e.id)), fetchPreviewOfficial()])
+      const seen = new Set(rows.map(e => e.id))
+      const fresh = extra.filter(r => r?.id && !seen.has(r.id) && !isEventOver(r, now))
+      for (const r of fresh) if (Array.isArray(r.sources)) found[r.id] = r.sources
+      if (fresh.length) rows = [...rows, ...fresh].sort((a, b) => new Date(a.start_date) - new Date(b.start_date))
+      setSourcesByEvent(found)
+    }
+    setEvents(rows.map(withReadableTitle))
     setLoading(false)
   }, [])
   const retry = () => { setLoading(true); load() }
 
-  const filtered = events
+  // EVENTS_FIND: official rows read in the app language; the search narrows by every word; Ücretsiz narrows last.
+  const shown = EVENTS_FIND
+    ? events.map(e => (e.source === 'official' ? { ...e, ...officialText(e, lang, sourcesByEvent[e.id]) } : e))
+    : events
+  const searched = EVENTS_FIND ? searchEvents(shown, query, eventRegion) : shown
+  const unfree = searched
     .filter(e => matchesCategory(e, category))
     .filter(e => matchesDate(e, dateFilter, pickedDate))
     .filter(e => !district || eventRegion(e) === district)
+  const filtered = freeOnly ? unfree.filter(isFreeEvent) : unfree
+  const freeAvailable = unfree.some(isFreeEvent)
 
   useEffect(() => { load() }, [load])
 
@@ -629,8 +665,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   // no choice leads to an empty list. A selected district stays listed even at 0.
   // eventRegion: coordinates first, else the town at the end of the location text.
   const districtCounts = {}
-  for (const e of events) {
+  for (const e of searched) {
     if (!matchesCategory(e, category) || !matchesDate(e, dateFilter, pickedDate)) continue
+    if (freeOnly && !isFreeEvent(e)) continue
     const r = eventRegion(e)
     if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
   }
@@ -670,7 +707,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   style={itemStyle}
                   label={t('ddDate', lang)}
                   lang={lang}
-                  options={(EVENTS_SOCIAL ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
+                  options={(EVENTS_SOCIAL || EVENTS_FIND ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
                   value={dateFilter === 'all' || dateFilter === 'picked' ? null : dateFilter}
                   selectedLabel={dateFilter === 'picked' && pickedDate
                     ? formatPetDate(pickedDate, lang) : null}
@@ -686,6 +723,24 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   onChange={setDistrict}
                 />
   </>)
+
+  // EVENTS_FIND: the search box and quick chips. Two date chips mirror the Tarih dropdown (same keys).
+  const findBar = EVENTS_FIND ? (
+    <EventFindBar query={query} onQuery={setQuery} dateFilter={dateFilter}
+      onDate={k => { setDateFilter(dateFilter === k ? 'all' : k); setPickedDate(null) }}
+      freeOn={freeOnly} showFree={freeAvailable} onFree={() => setFreeOnly(f => !f)} lang={lang}
+      style={REDESIGN ? undefined : { paddingHorizontal: 0, marginBottom: 12 }} />
+  ) : null
+  const searchEmpty = EVENTS_FIND && query.trim() !== '' && !loadError
+
+  // The back chain asks this before it closes the detail: the venue page over it closes first. A new event opened
+  // (from the venue page, the map or a place) closes it too.
+  useEffect(() => {
+    if (!backRef) return
+    backRef.current = () => { if (venueEvent) { setVenueEvent(null); return true } return false }
+    return () => { backRef.current = null }
+  }, [backRef, venueEvent])
+  useEffect(() => { setVenueEvent(null) }, [selectedEvent?.id])
 
   // list_top / list_bottom / list_inline: ONE mount each (the guard counts exactly one per
   // wrapper in this file), shared by both layouts.
@@ -721,6 +776,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
       </>)}
       {/* Fixed above the list (FilterBar is flexShrink 0); same three filters, same meaning. */}
       {REDESIGN && !loading && !loadError && <FilterBar>{renderDropdowns()}</FilterBar>}
+      {REDESIGN && !loading && !loadError && findBar}
 
       {loading ? (
         REDESIGN
@@ -731,6 +787,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           data={filtered}
           keyExtractor={e => e.id}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps={EVENTS_FIND ? 'handled' : undefined}
+          keyboardDismissMode={EVENTS_FIND ? 'on-drag' : undefined}
           contentContainerStyle={[s.listContent, { paddingBottom: insets.bottom + 96 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
           ListHeaderComponent={REDESIGN ? (
@@ -751,6 +809,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
               <View style={s.ddRow}>
                 {renderDropdowns(s.ddItem)}
               </View>
+              {findBar}
               {/* list_top, INSIDE the existing header so it scrolls with the chips. */}
               {topSlot}
             </View>
@@ -758,6 +817,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           ListFooterComponent={bottomSlot}
           ListEmptyComponent={
             loadError ? <ErrorState lang={lang} onRetry={retry} />
+            : searchEmpty ? (
+              <EmptyState icon="search-outline" category="explore" title={t('evSearchEmpty', lang)}
+                action={{ label: t('evSearchEmptyTap', lang), onPress: () => {
+                  setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setDateFilter('week'); setPickedDate(null)
+                } }} />
+            )
             : REDESIGN ? <EmptyState icon="calendar-outline" category="explore" title={t('noUpcomingEvents', lang)} />
             : <View style={s.emptyWrap}>
               <View style={s.emptyCard}>
@@ -816,8 +881,17 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     {selectedEvent && (
       <View style={s.detailOverlay}>
         {REDESIGN && <SplashStatusBar style="dark" />}
-        <EventDetailScreen event={selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate}
-          session={session} onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
+        <EventDetailScreen event={EVENTS_FIND ? (shown.find(e => e.id === selectedEvent.id) ?? selectedEvent) : selectedEvent} lang={lang} onBack={() => onCloseEvent?.()} onAdNavigate={onAdNavigate}
+          session={session} onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded}
+          sources={EVENTS_FIND ? sourcesByEvent[selectedEvent.id] : null} onOpenVenue={EVENTS_FIND ? setVenueEvent : null} />
+      </View>
+    )}
+    {/* Events round 2: the venue page, over the detail. Back = backRef above (Android back, iOS edge swipe) or its own button. */}
+    {EVENTS_FIND && selectedEvent && venueEvent && (
+      <View style={s.venueOverlay}>
+        {REDESIGN && <SplashStatusBar style="dark" />}
+        <EventVenueScreen venue={eventVenueKey(venueEvent)} event={venueEvent} events={shown} lang={lang}
+          onBack={() => setVenueEvent(null)} onOpenEvent={e => { setVenueEvent(null); onOpenEvent?.(e) }} />
       </View>
     )}
     </View>
@@ -831,6 +905,8 @@ const legacy = StyleSheet.create({
   // the list underneath is full of elevation-3 cards that would punch through.
   detailOverlay:      { ...StyleSheet.absoluteFillObject, backgroundColor: colors.bg,
                         zIndex: 10, elevation: 10 },
+  venueOverlay:       { ...StyleSheet.absoluteFillObject, backgroundColor: colors.bg,
+                        zIndex: 11, elevation: 11 },
   center:             { flex: 1, justifyContent: 'center', alignItems: 'center' },
   // paddingBottom is applied inline from the safe-area inset — see the FlatList.
   listContent:        { paddingHorizontal: 16, gap: 16 },
@@ -947,6 +1023,7 @@ const rd = StyleSheet.create({
   root:          { flex: 1, backgroundColor: C.canvas },
   safe:          { flex: 1, backgroundColor: 'transparent' },
   detailOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: C.pageBase, zIndex: 10, elevation: 10 },
+  venueOverlay:  { ...StyleSheet.absoluteFillObject, backgroundColor: C.pageBase, zIndex: 11, elevation: 11 },
   card:          { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20,
                    overflow: 'hidden', minHeight: CARD_H, ...elevation.card },
   thumbFallback: { backgroundColor: CAT.explore.bg, justifyContent: 'center', alignItems: 'center' },
@@ -976,7 +1053,7 @@ const rd = StyleSheet.create({
 })
 
 const s = REDESIGN
-  ? { ...legacy, root: rd.root, safe: rd.safe, detailOverlay: rd.detailOverlay, card: rd.card,
+  ? { ...legacy, root: rd.root, safe: rd.safe, detailOverlay: rd.detailOverlay, venueOverlay: rd.venueOverlay, card: rd.card,
       thumbFallback: rd.thumbFallback, catLabel: rd.catLabel, divider: rd.divider, cardTitle: rd.cardTitle,
       infoText: rd.infoText, detailImage: rd.detailImage, dotActive: rd.dotActive }
   : legacy

@@ -293,7 +293,8 @@ export function inspectWorkflow(src, expect = EXPECT, file = '') {
 }
 
 // Scheduled workflows whose own red run is the alert and that read one table: no heartbeat record, no registry row.
-export const UNRECORDED = new Set(['dovec-health'])
+// events-official: its scheduled job is a read-only fetch of five public sites (no database, no secrets); writes are dispatch-only.
+export const UNRECORDED = new Set(['dovec-health', 'events-official'])
 
 export function check({ workflows, seedSql, allowlist, expect = EXPECT }) {
   const problems = [], found = []

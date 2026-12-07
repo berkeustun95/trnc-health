@@ -495,6 +495,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = f50e1e5f, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
       "clearedOn": "2026-12-07",
       "clearedBy": "Berke 2026-12-07 (chat): watched duzeltme-3b/4b, approved merging #706 to main as riding DARK (EVENTS_SOCIAL_LIVE stays false). Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
+    },
+    {
+      "pr": 715,
+      "commit": "7dcfef8fc219ad73296083df7cc85f52a1a2fb57",
+      "what": "Events round 2 Parts 1+2 (search, Ücretsiz, venue pages, Coming up here, official sources display), all dark (EVENTS_FIND_LIVE false), PR #715 branch feat/events-r2-find",
+      "since": "2026-12-07",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch (7dcfef8fc219ad73296083df7cc85f52a1a2fb57). Merge with a merge commit, never squash."
     }
   ]
 }

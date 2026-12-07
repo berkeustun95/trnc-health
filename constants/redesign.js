@@ -1,5 +1,5 @@
 import Constants from 'expo-constants'
-import { REDESIGN_LIVE, DUYURU_SHARE_LIVE, EVENTS_SOCIAL_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
+import { REDESIGN_LIVE, DUYURU_SHARE_LIVE, EVENTS_SOCIAL_LIVE, EVENTS_FIND_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
 
 // The one switch every redesigned surface reads. On when:
 //   • REDESIGN_LIVE is flipped (go-live, both files in one commit — the flag guard), or
@@ -106,3 +106,6 @@ export const DUYURU_SHARE = DUYURU_SHARE_LIVE || (typeof __DEV__ !== 'undefined'
 
 // Events social entry points (event detail share icon and button): production waits on EVENTS_SOCIAL_LIVE.
 export const EVENTS_SOCIAL = EVENTS_SOCIAL_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD
+
+// Events round 2: search, Ücretsiz, venue page, "Coming up here", official sources. Production waits on EVENTS_FIND_LIVE.
+export const EVENTS_FIND = EVENTS_FIND_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD

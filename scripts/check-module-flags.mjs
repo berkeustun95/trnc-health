@@ -311,6 +311,9 @@ const EXPECTED_SCALARS = {
   // Events social (share one event, then Gidiyorum + map layer). Merged dark: a flip adds share entry points to a LIVE module.
   // ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
   EVENTS_SOCIAL_LIVE:    false,
+  // Events round 2 (search, Ücretsiz, venue page, official sources). Merged dark: a flip changes a LIVE module for every user.
+  // ADA Preview and dev see it through EVENTS_FIND (constants/redesign.js) either way.
+  EVENTS_FIND_LIVE:      false,
 }
 
 const src = readFileSync(resolve(ROOT, FLAGS_FILE), 'utf8')
