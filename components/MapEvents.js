@@ -108,9 +108,9 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
         })}
       </ScrollView>
       {events.length === 0 ? (
-        <View style={[s.card, s.empty]}>
+        <View style={[s.card, s.empty, loading && s.emptyLoading]}>
           {loading
-            ? <ActivityIndicator size="small" color={colors.primary} />
+            ? <ActivityIndicator size="small" color={EVENT_INK} />
             : <>
                 <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
                 <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
@@ -170,5 +170,7 @@ const s = StyleSheet.create({
   when:        { ...type.small, color: EVENT_INK, fontFamily: 'Inter_600SemiBold' },
   where:       { ...type.small, color: colors.textSecondary },
   empty:       { marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 16 },
+  // 84 = thumb 64 + 2 x 10 padding (s.thumb / s.pick): the strip keeps its height when the cards arrive
+  emptyLoading: { minHeight: 84, justifyContent: 'center' },
   emptyText:   { flex: 1, ...type.body, color: colors.textSecondary },
 })

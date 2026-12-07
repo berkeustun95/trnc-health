@@ -960,6 +960,7 @@ export default function App() {
   const loadProfileRef = useRef(null)
   const offlineShownRef = useRef(false)   // the offline screen was up for this load: reload Home's data when it recovers
   const toSignUpRef = useRef(false)
+  const gateSigningUpRef = useRef(false)
   const gateMapEventsRef = useRef(null)   // { range, event }: the Keşfet events range and the sheet's event row a guest's "Gidiyorum" gate came from; sign-up unmounts the map
   const openedEventRef = useRef(null)
   // The onboarding step as last rendered (the back chain reads it; it is derived below that hook), and the
@@ -1217,6 +1218,8 @@ export default function App() {
   // We dropped upgrade-in-place, so the guest session is discarded and the user
   // goes through the normal signup. Favourites live in AsyncStorage and survive.
   async function gateSignUp() {
+    if (gateSigningUpRef.current) return
+    gateSigningUpRef.current = true
     // The gate sheet stays up until the sign-out lands: closing it first showed the guest shell (Keşfet) for the
     // push-token clear + sign-out round trip before Auth replaced it.
     setAuthMode('signup')
@@ -1228,7 +1231,7 @@ export default function App() {
     // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
     const gm = gateMapEventsRef.current
     gateMapEventsRef.current = null
-    try { await signOutThisDevice() } finally { setGateKey(null) }
+    try { await signOutThisDevice() } finally { gateSigningUpRef.current = false; setGateKey(null) }
     // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
     if (gm?.range) {
       setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
