@@ -362,7 +362,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261261_event_going.sql', '8c135a454f7d8eda231515ac44afcf0ae08ff8559ac7d31204a16fed259e0fe0'),
   ('20261262_event_reminders_cron.sql', '47a0f34e03807a68a4d951e6dde396d3941902582368fa71141885474bc41d2f'),
   ('20261263_app_versions_ios_latest_144.sql', '5b68adf92f415c5981c80b834d3e5ebafb6eaf4532ba00efb000749797626b80'),
-  ('20261267_events_find_sources.sql', '59a38b53d67c680b2c8b5c66e48c316513e2ea19f8dcfd7ff69ecdc52b446408')
+  ('20261267_events_find_sources.sql', '5df09a673fbce3aad63e49076e17350e212202f06135bd79ef8589b7a7beeab4')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

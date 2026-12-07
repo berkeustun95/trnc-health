@@ -74,11 +74,14 @@ INSERT INTO public.events (id, title, organizer_name, status, start_date, source
  ('11111111-1111-4111-8111-111111111111','official draft','o','draft',now()+interval '2 days','official','off-girne-1','99999999-9999-4999-8999-999999999999'),
  ('22222222-2222-4222-8222-222222222222','official approved','o','approved',now()+interval '2 days','official','off-girne-2',NULL),
  ('33333333-3333-4333-8333-333333333333','manual draft','o','draft',now()+interval '2 days','manual',NULL,NULL),
+ ('55555555-5555-4555-8555-555555555555','self-labelled official draft, no source row','o','draft',now()+interval '2 days','official','off-self-1','99999999-9999-4999-8999-999999999999'),
  ('44444444-4444-4444-8444-444444444444','official past draft','o','draft',now()-interval '5 days','official','off-girne-3',NULL);
 INSERT INTO public.event_sources (event_id, source, external_id, url, title_i18n) VALUES
  ('11111111-1111-4111-8111-111111111111','girne','1','https://example.invalid/1','{"tr":"a"}'),
  ('11111111-1111-4111-8111-111111111111','arucad','9','https://example.invalid/9',NULL),
- ('22222222-2222-4222-8222-222222222222','girne','2','https://example.invalid/2',NULL);`)
+ ('22222222-2222-4222-8222-222222222222','girne','2','https://example.invalid/2',NULL),
+ ('44444444-4444-4444-8444-444444444444','girne','3','https://example.invalid/3',NULL),
+ ('33333333-3333-4333-8333-333333333333','girne','4','https://example.invalid/4',NULL);`)
 const prev = sql => (who, hdr) => as(who, hdr, d, sql)
 const RPC = 'SELECT id, sources FROM public.preview_official_events()'
 for (const [name, who] of [['anon', ANON], ['guest', GUEST], ['user', USER]]) {
@@ -86,6 +89,7 @@ for (const [name, who] of [['anon', ANON], ['guest', GUEST], ['user', USER]]) {
   t(`${name} no header: nothing`, (await as(who, null, d, RPC)).rows, [])
   t(`${name} wrong key: nothing`, (await as(who, { 'x-ada-preview-key': 'nope' }, d, RPC)).rows, [])
 }
+t('self-labelled official draft with no source row is never listed (control: the real one is, above)', (await as(ANON, KEYH, d, RPC)).rows.some(r => r.id.startsWith('55')), false)
 t('result has no organizer_id', (await as(ANON, KEYH, d, 'SELECT * FROM public.preview_official_events()')).rows.every(r => !('organizer_id' in r)), true)
 t('sources ordered by source then external id', (await as(ANON, KEYH, d, RPC)).rows[0].sources.map(s => s.source), ['arucad', 'girne'])
 for (const [name, who] of [['guest', GUEST], ['user', USER]]) {
@@ -121,6 +125,7 @@ const refused = async (name, from, to) => {
   t(`${name}: refused`, r.ok, false); console.log(`       why: ${r.msg}`)
 }
 await refused('preview gate removed', 'WHERE (SELECT public.is_previewer())\n     AND e.source', 'WHERE true\n     AND e.source')
+await refused('source-row requirement removed', '     AND EXISTS (SELECT 1 FROM public.event_sources es WHERE es.event_id = e.id)\n', '')
 await refused('approved events included', "AND e.source = 'official' AND e.status = 'draft'", "AND e.source = 'official' AND e.status IN ('draft','approved')")
 await refused('sources policy drops the approved test', "AND e.status = 'approved'))", 'AND true))')
 await refused('anon granted event_sources', 'GRANT SELECT ON public.event_sources TO authenticated;', 'GRANT SELECT ON public.event_sources TO authenticated, anon;')
