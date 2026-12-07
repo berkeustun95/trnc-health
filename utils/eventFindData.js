@@ -31,7 +31,7 @@ export async function fetchPreviewOfficial() {
   try {
     const { data, error } = await supabase.rpc('preview_official_events')
     if (error || !Array.isArray(data)) return []
-    return data
+    return data.map(r => ({ ...r, _preview: true }))
   } catch { return [] }
 }
 

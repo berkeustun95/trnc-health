@@ -35,7 +35,7 @@ import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
-import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
+import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay, isDateOnlyOfficial } from '../utils/eventVisibility'
 import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
@@ -146,10 +146,10 @@ function priceLabel(event, lang) {
 // locale). formatPetDate is the app's Gregorian-pinned, Intl-checked date formatter; times are
 // plain 24h HH:MM, which reads the same in all nine locales.
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-function formatEventDate(start, end, lang) {
+function formatEventDate(start, end, lang, dateOnly = false) {
   if (!start) return ''
   const s = new Date(start)
-  const startStr = `${formatPetDate(s, lang)} · ${hhmm(s)}`
+  const startStr = dateOnly ? formatPetDate(s, lang) : `${formatPetDate(s, lang)} · ${hhmm(s)}`
   if (!end) return startStr
   const e = new Date(end)
   if (s.toDateString() === e.toDateString()) return `${startStr} – ${hhmm(e)}`
@@ -202,6 +202,7 @@ function EventCard({ event, lang, onPress }) {
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
         </View>
+        {!(EVENTS_FIND && isDateOnlyOfficial(event)) && (
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>
@@ -210,6 +211,7 @@ function EventCard({ event, lang, onPress }) {
               : formatEventTime(event.start_date, event.end_date)}
           </Text>
         </View>
+        )}
       </View>
     </TouchableOpacity>
   )
@@ -433,7 +435,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
       <PageCanvas>
       <SafeAreaView style={rd.detailSafe} edges={['top']}>
         <KitHeader onBack={onBack} lang={lang}
-          actions={EVENTS_SOCIAL ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
+          actions={EVENTS_SOCIAL && !event._preview ? [{ icon: 'share-outline', onPress: () => setSharing(true), accessibilityLabel: t('evShareA11y', lang) }] : []} />
         <FlatList
           data={[{ key: 'detail' }]}
           keyExtractor={i => i.key}
@@ -457,11 +459,11 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 <Text style={rd.title} accessibilityRole="header">{dTitle}</Text>
                 <View style={rd.rows}>
                   <InfoRow icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
-                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
+                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang, EVENTS_FIND && isDateOnlyOfficial(event))} />
                   <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openLocation} />
                   <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
-                {EVENTS_SOCIAL && (
+                {EVENTS_SOCIAL && !event._preview && (
                   <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
                     onRequireAccount={onRequireAccount} onGoingAdded={onGoingAdded} />
                 )}
@@ -476,7 +478,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                   <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(event)}
                     fullWidth style={rd.buyBtn} />
                 ) : null}
-                {EVENTS_SOCIAL && (
+                {EVENTS_SOCIAL && !event._preview && (
                   <Button icon="share-outline" title={t('duyShare', lang)} variant="text" onPress={() => setSharing(true)}
                     fullWidth style={rd.shareBtn} accessibilityLabel={t('evShareA11y', lang)} />
                 )}
@@ -531,7 +533,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.detailRowLabel}>{t('eventDate', lang)}</Text>
-                  <Text style={s.detailRowValue}>{formatEventDate(event.start_date, event.end_date, lang)}</Text>
+                  <Text style={s.detailRowValue}>{formatEventDate(event.start_date, event.end_date, lang, EVENTS_FIND && isDateOnlyOfficial(event))}</Text>
                 </View>
               </View>
 
