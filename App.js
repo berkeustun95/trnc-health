@@ -959,6 +959,7 @@ export default function App() {
   const loadProfileRef = useRef(null)
   const offlineShownRef = useRef(false)   // the offline screen was up for this load: reload Home's data when it recovers
   const toSignUpRef = useRef(false)
+  const gateMapEventsRef = useRef(null)   // the Keşfet events range a guest's "Gidiyorum" gate came from; sign-up unmounts the map
   // The onboarding step as last rendered (the back chain reads it; it is derived below that hook), and the
   // DEVICE language for guest push saves: the device copy, not the server-first `lang`, so a failed
   // language re-save heals on the next registration instead of re-sending the old server value.
@@ -1183,8 +1184,9 @@ export default function App() {
   function closeExploreBeach() { setShowExploreBeach(false); setExploreBeachRegion(null) }
 
   // Returns true if the action was gated (caller should stop). Guests only.
-  function requireAccount(messageKey) {
+  function requireAccount(messageKey, mapEventRange) {
     if (!isGuest(session)) return false
+    gateMapEventsRef.current = mapEventRange ?? null
     setGateKey(messageKey)
     return true
   }
@@ -1217,6 +1219,10 @@ export default function App() {
     setAuthMode('signup')
     toSignUpRef.current = true
     setShowWelcome(false)
+    // The Auth screen replaces the whole tab shell, so Keşfet remounts after sign-in with its local layer state gone:
+    // hand the events layer back through the initial props the remount reads.
+    if (gateMapEventsRef.current) { setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gateMapEventsRef.current); setActiveTab('map') }
+    gateMapEventsRef.current = null
     await signOutThisDevice()
   }
 
