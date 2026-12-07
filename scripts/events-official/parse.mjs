@@ -4,7 +4,8 @@
 
 import { decodeEntities, htmlToText, oneLine } from '../duyurular/lib/text.mjs'
 import { parseFeed, looksLikeFeed } from '../duyurular/lib/rss.mjs'
-import { dateAtTrnc, validDate } from '../duyurular/lib/text.mjs'
+import { validDate } from '../duyurular/lib/text.mjs'
+import { wallToInstant } from './nicosia.mjs'
 
 export class ParserBreak extends Error {
   constructor(source, why) { super(`${source}: ${why}`); this.name = 'ParserBreak'; this.source = source; this.why = why }
@@ -16,14 +17,15 @@ const unescIcs = s => String(s ?? '').replace(/\\n/gi, '\n').replace(/\\([,;\\])
 function icsDate(value, params) {
   const v = String(value).trim()
   let m = v.match(/^(\d{4})(\d{2})(\d{2})$/)
-  if (m) { const d = validDate(+m[1], +m[2] - 1, +m[3]); return d ? { date: dateAtTrnc(d), dayOnly: true } : null }
+  if (m) { const d = validDate(+m[1], +m[2] - 1, +m[3]); return d ? { date: wallToInstant(d), dayOnly: true } : null }
   m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/)
   if (!m) return null
   const d = validDate(+m[1], +m[2] - 1, +m[3])
   if (!d) return null
   if (m[7] === 'Z') return { date: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])), dayOnly: false }
-  // TZID Europe/Istanbul or none (floating): both are TRNC wall-clock.
-  return { date: dateAtTrnc(d, +m[4], +m[5], +m[6]), dayOnly: false }
+  // TZID Europe/Istanbul or none (floating): the wall clock is what the editor typed in Cyprus, so it is read as
+  // Europe/Nicosia (Istanbul's fixed +03:00 would put a winter 20:00 an hour early).
+  return { date: wallToInstant(d, +m[4], +m[5], +m[6]), dayOnly: false }
 }
 
 export function parseIcs(body) {
@@ -61,7 +63,7 @@ const wall = s => {
   const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/)
   if (!m) return null
   const d = validDate(+m[1], +m[2] - 1, +m[3])
-  return d ? dateAtTrnc(d, +m[4], +m[5], +m[6]) : null
+  return d ? wallToInstant(d, +m[4], +m[5], +m[6]) : null
 }
 
 export function parseTribe(json) {
@@ -90,8 +92,10 @@ export function parseTribe(json) {
 // ─── CIU: Drupal listing (views-row cards) ──────────────────────────────────
 // Per card: the title link, the Drupal event date (<time datetime> = UTC as the CMS stores it, plus the wall-clock the
 // editor typed, which is also in the atc_date_start var), and the "Tarih/Saat/Yer/Düzenleyen" block inside the
-// add-to-calendar description. The wall-clock is the truth: the site's timezone (Asia/Nicosia, EET) is one hour behind the
-// TRNC clock, so the stored UTC value is NOT the instant; "10:00" typed + TRNC UTC+3 is.
+// add-to-calendar description. The site's zone is Asia/Nicosia (EET +02:00 in winter, EEST +03:00 in summer), the same
+// Cyprus time as Europe/Nicosia, so the Drupal UTC value IS the real instant: "10:00" shown on 31 Dec = 08:00Z (checked
+// 2026-12-08). The wall clock is read as Europe/Nicosia and cross-checked against the datetime attribute (utcAgrees);
+// a card where the two disagree is skipped by the planner, never guessed.
 export function parseCiuList(html, base = 'https://ciu.edu.tr') {
   const page = String(html).replace(/<!--[\s\S]*?-->/g, '')
   const rows = page.split(/class="[^"]*\bviews-row\b[^"]*"/).slice(1)
@@ -103,6 +107,9 @@ export function parseCiuList(html, base = 'https://ciu.edu.tr') {
     const when = (r.match(/atc_date_start">(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})</) || [])[1]
     const desc = (r.match(/atc_description">([\s\S]*?)<\/var>/) || [])[1]
     if (!a || !when) { unreadable++; continue }
+    const stamp = (r.match(/<time[^>]*\bdatetime="([^"]+)"/) || [])[1]
+    const utc = stamp ? new Date(stamp) : null
+    const start0 = wall(when)
     const info = htmlToText(desc || '').replace(/[ \t]+/g, ' ')
     const flat = info.replace(/\s*\n\s*/g, ' ')
     const field = (labels, stops) => {
@@ -114,7 +121,7 @@ export function parseCiuList(html, base = 'https://ciu.edu.tr') {
     try { url = new URL(a[1], base).href } catch { unreadable++; continue }
     events.push({
       id: url.replace(/^https?:\/\/[^/]+\/(?:tr\/)?etkinlikler\//, '').replace(/[?#].*$/, ''),
-      title: oneLine(decodeEntities(a[2])), url, start: wall(when), dateText: field('Tarih|Date', STOPS),
+      title: oneLine(decodeEntities(a[2])), url, start: start0, utcAgrees: !utc || Number.isNaN(utc.getTime()) || !start0 ? true : utc.getTime() === start0.getTime(), dateText: field('Tarih|Date', STOPS),
       venue: field('Yer|Venue', STOPS), organizer: field('Düzenleyen|Organized By', STOPS), speakers: field('Konuşmacılar|Speakers?', STOPS),
     })
   }

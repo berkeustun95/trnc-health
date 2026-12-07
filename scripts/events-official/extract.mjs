@@ -1,10 +1,11 @@
 // Dates, times and venues out of free text (Girne posts, EUL pages, CIU info blocks). Pure functions, no I/O.
 // Everything works on searchFold()ed text (ASCII-ish, one space), so "12 ARALIK’TA" and "12 Aralık" read the same.
-// TRNC clock = UTC+3 all year, as everywhere else in the repo (duyurular text.mjs, Gişe feed). NOT the IANA zone
-// Asia/Famagusta: that follows Cyprus EET and sits at UTC+2 in winter, which would move a 00:00 event to the day before.
+// TRNC clock = Cyprus time: Europe/Nicosia, EET +02:00 in winter and EEST +03:00 in summer (nicosia.mjs), the same zone
+// the app compares days in. NOT a fixed UTC+3 (the older Duyurular comment is outdated and nothing here relies on it).
 
 import { searchFold } from '../../utils/searchFold.js'
-import { dateAtTrnc, trncToday, validDate, TRNC_OFFSET_H } from '../duyurular/lib/text.mjs'
+import { validDate } from '../duyurular/lib/text.mjs'
+import { wallToInstant, ymdOf, dayKey } from './nicosia.mjs'
 
 export const fold = searchFold
 
@@ -51,12 +52,12 @@ export function findDates(text) {
 // Returns {y,m,d} or null.
 export function resolveDate({ m, d, y }, published) {
   if (y) return validDate(y, m, d)
-  const ref = trncToday(published)
-  const refMs = dateAtTrnc(ref).getTime()
+  const ref = ymdOf(published)
+  const refMs = wallToInstant(ref).getTime()
   let v = validDate(ref.y, m, d)
-  if (v && dateAtTrnc(v).getTime() < refMs - 14 * 86400e3) v = validDate(ref.y + 1, m, d)
+  if (v && wallToInstant(v).getTime() < refMs - 14 * 86400e3) v = validDate(ref.y + 1, m, d)
   // A year-less date is trusted only inside [publish - 14 d, publish + 150 d]; further out it is a guess, so no date.
-  return v && dateAtTrnc(v).getTime() <= refMs + 150 * 86400e3 ? v : null
+  return v && wallToInstant(v).getTime() <= refMs + 150 * 86400e3 ? v : null
 }
 
 // One clock time, or null. Colon times anywhere; dot times only after "saat" (12.12.2026 is a date).
@@ -72,17 +73,15 @@ export function findTime(text) {
 
 export const ymdKey = ({ y, m, d }) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 
-// Instant for a TRNC wall-clock day + optional "HH:MM". Without a time: 00:00 TRNC, flagged dayOnly by the caller.
+// Instant for a Nicosia wall-clock day + optional "HH:MM". Without a time: local 00:00 Europe/Nicosia, flagged dayOnly by the
+// caller (the app hides the time of an official row at local 00:00, so a date-only item shows its day and no clock).
 export function trncInstant(ymd, hhmm) {
   const [h, mi] = hhmm ? hhmm.split(':').map(Number) : [0, 0]
-  return dateAtTrnc(ymd, h, mi)
+  return wallToInstant(ymd, h, mi)
 }
 
-// The TRNC calendar day of an instant, as 'YYYY-MM-DD'.
-export function trncDay(date) {
-  const t = new Date(new Date(date).getTime() + TRNC_OFFSET_H * 3600e3)
-  return t.toISOString().slice(0, 10)
-}
+// The Europe/Nicosia calendar day of an instant, as 'YYYY-MM-DD'.
+export const trncDay = dayKey
 
 // "Yer: …" / "Venue: …" label lines. Cut at the next label so a one-line block ("Saat: 12:00 Yer: X Düzenleyen: Y") works.
 const LABEL_STOP = /\s+(?:düzenleyen|duzenleyen|organized by|organised by|konuşmacılar|konusmacilar|speakers?|saat|time|tarih|date|bilgi|detaylı|detayli|son başvuru|son basvuru)\b\s*:?/i

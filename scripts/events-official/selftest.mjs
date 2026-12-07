@@ -5,7 +5,8 @@
 import { ParserBreak, parseIcs, parseTribe, parseCiuList, parseEulFeed, parseEulPage, parseGirneRest } from './parse.mjs'
 import { Tally, classifyPublic, makeVenueIndex, loadVenues, venueKeyOf, locationFor, similarTitles, findGiseDuplicate, TITLE_OVERLAP,
   arucadCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates, eventRow, planImport, unmatchedVenues, MUTABLE } from './plan.mjs'
-import { findDates, findTime, resolveDate } from './extract.mjs'
+import { findDates, findTime, resolveDate, trncInstant, trncDay } from './extract.mjs'
+import { wallToInstant, dayKey, isLocalMidnight } from './nicosia.mjs'
 import { fetchSources, Unreachable } from './fetch.mjs'
 import { SOURCES } from './sources.mjs'
 
@@ -59,9 +60,9 @@ const ICS = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//wp-events-plugin.com//7
 {
   const { events, malformed } = parseIcs(ICS)
   t('4 usable VEVENTs, 1 malformed', [events.length, malformed], [4, 1])
-  t('TZID Istanbul wall clock = TRNC UTC+3', events[0].start.toISOString(), '2026-12-12T15:00:00.000Z')
+  t('TZID Istanbul wall clock 18:00 read as Cyprus winter time (EET) = 16:00Z', events[0].start.toISOString(), '2026-12-12T16:00:00.000Z')
   t('folded DESCRIPTION line is unfolded and unescaped', events[0].description, 'Gece yürüyüşü, rehber eşliğinde.devam')
-  t('DATE value = TRNC midnight, flagged day-only', [events[1].start.toISOString(), events[1].dayOnly], ['2026-12-14T21:00:00.000Z', true])
+  t('DATE value = Nicosia local midnight (22:00Z in winter), flagged day-only', [events[1].start.toISOString(), events[1].dayOnly], ['2026-12-14T22:00:00.000Z', true])
   t('Z time is UTC', events[2].start.toISOString(), '2026-12-20T17:00:00.000Z')
   const tally = new Tally()
   const c = gazimagusaCandidates(events, idx, tally, NOW)
@@ -99,7 +100,7 @@ const TRIBE = { total: 8, total_pages: 1, events: [
   t('an unpaired EN-only event keeps its own language', [c[1].title, c[1].titleI18n], ['Concert in the Garden', { en: 'Concert in the Garden' }])
   t('structured cost 0 on the paired EN twin is NOT carried (price from the TR row)', c[0].priceFrom, null)
   t('"Venue, Town" is taken as typed', c[1].location, 'Rustem Bookstore, Nicosia')
-  t('wall clock 18:00 Europe/Istanbul = 15:00Z', eventRow(c[0], idx).start_date, '2026-12-11T15:00:00.000Z')
+  t('wall clock 18:00 in December = 16:00Z (EET)', eventRow(c[0], idx).start_date, '2026-12-11T16:00:00.000Z')
   t('category from a structured field only: generic slugs give other', c[0].category, 'other')
   t('a response with no events array is a parser break', throwsBreak(() => parseTribe({ message: 'rest_no_route' }), 'arucad'), true)
   t('zero upcoming events is fine', parseTribe({ events: [], total: 0, total_pages: 0 }).events, [])
@@ -132,11 +133,11 @@ const GIRNE = [
   t('skipped by reason', tally.skipped, { no_venue: 2, not_an_announcement: 2, ambiguous_date: 1, no_event_keyword: 1, ambiguous_venue: 1, past: 1 })
   t('no venue is skipped, never guessed (post 2, and post 10 names only the institution)', tally.details.filter(d => d.reason === 'no_venue').map(d => d.url.split('/').at(-2)), ['2', '10'])
   t('"Girne Belediyesi" alone is the host, not a venue', c.some(x => x.sourceId === '10'), false)
-  t('date + saat + known place → TRNC 10:00 = 07:00Z', [c[0].start.toISOString(), c[0].dayOnly, c[0].location], ['2026-12-12T07:00:00.000Z', false, 'Girne Kale Arkası'])
-  t('year-less January date after a late-December post = next year', c[1].start.toISOString(), '2027-01-02T21:00:00.000Z')
+  t('date + saat + known place → Nicosia 10:00 in December = 08:00Z', [c[0].start.toISOString(), c[0].dayOnly, c[0].location], ['2026-12-12T08:00:00.000Z', false, 'Girne Kale Arkası'])
+  t('year-less January date after a late-December post = next year', c[1].start.toISOString(), '2027-01-02T22:00:00.000Z')
   t('a report in the past tense is not an announcement; a school name is not a date', tally.details.filter(d => d.reason === 'not_an_announcement').map(d => d.url.split('/').at(-2)), ['3', '12'])
   t('an explicit past year is "past"', tally.details.filter(d => d.reason === 'past').map(d => d.url.split('/').at(-2)), ['11'])
-  t('a range keeps its end', [c[2].start.toISOString(), c[2].end.toISOString()], ['2026-12-13T21:00:00.000Z', '2026-12-20T20:59:59.000Z'])
+  t('a range keeps its end', [c[2].start.toISOString(), c[2].end.toISOString()], ['2026-12-13T22:00:00.000Z', '2026-12-20T21:59:59.000Z'])
   t('a "Yer:" line is a venue', c[3].location, 'Dome Hotel')
   t('Bellapais Manastırı gets its town from the venue map', c[1].location, 'Bellapais Manastırı, Girne')
   t('a day-only post is flagged', c[2].dayOnly, true)
@@ -157,7 +158,7 @@ const item = (title, slug, pub) => `<item><title>${title}</title><link>https://w
   t('poster-only → skipped no_text_in_page', eulCandidate(items[0], poster, idx, tally, NOW), null)
   const real = parseEulPage('<article><h1>Bahar Sergisi</h1><div><p>Tarih: 15 Aralık 2026</p><p>Saat: 14:00</p><p>Yer: Kültür Merkezi, Lefke</p><p>Sergi herkese açıktır.</p></div></article>')
   const c = eulCandidate(items[1], real, idx, tally, NOW)
-  t('text page → candidate with real date + venue', [c?.location, c?.start.toISOString()], ['Kültür Merkezi, Lefke', '2026-12-15T11:00:00.000Z'])
+  t('text page → candidate with real date + venue', [c?.location, c?.start.toISOString()], ['Kültür Merkezi, Lefke', '2026-12-15T12:00:00.000Z'])
   t('a page with a date but no venue is skipped', eulCandidate(items[1], parseEulPage('<article><p>Sergi 15 Aralık 2026 günü açılıyor, hepinizi bekleriz.</p></article>'), idx, tally, NOW), null)
   t('skip reasons tallied', tally.skipped, { no_text_in_page: 1, no_venue: 1 })
   t('a page with no <article> is a parser break', throwsBreak(() => parseEulPage('<html><body>x</body></html>'), 'eul'), true)
@@ -179,7 +180,7 @@ const CIU = `<html><body><!-- THEME DEBUG -->` +
   `</body></html>`
 {
   const { events } = parseCiuList(CIU)
-  t('7 cards read, wall-clock 11:00 + TRNC = 08:00Z', [events.length, events[0].start.toISOString()], [7, '2026-12-18T08:00:00.000Z'])
+  t('7 cards read, wall-clock 11:00 in December = 09:00Z', [events.length, events[0].start.toISOString()], [7, '2026-12-18T09:00:00.000Z'])
   t('venue and organiser read from the info block (TR and EN labels)', [events[0].venue, events[0].organizer, events[1].venue, events[1].organizer], ['Picobelle', 'Güzel Sanatlar Fakültesi', 'Çevik Uraz Hall', 'Student Clubs'])
   t('"Detaylı bilgi…" does not leak into the venue', events[3].venue, 'CIU Arena')
   const tally = new Tally()
@@ -225,7 +226,8 @@ t(`title similarity: >=2 shared tokens, >=${TITLE_OVERLAP * 100}% of the shorter
 const GISE = [{ id: 'gk-1', title: 'DANIIL BULAYEV & DAVINSPIRO CAMERATA', venueKey: 'Salamis Antik Tiyatro', start: day('2026-12-12T16:00:00Z') }]
 const sameDay = { title: 'Daniil Bulayev ve Davinspiro Camerata Konseri', location: 'Salamis Antik Tiyatro, Gazimağusa', start: day('2026-12-12T15:00:00Z') }
 t('same venue + same TRNC day + similar title → duplicate of the Gişe row', findGiseDuplicate(sameDay, GISE, idx)?.id, 'gk-1')
-t('the day is the TRNC day (21:30Z is already the next day there)', findGiseDuplicate({ ...sameDay, start: day('2026-12-12T21:30:00Z') }, GISE, idx), null)
+t('the day is the Nicosia day: 21:30Z is still 12 Dec there in winter (23:30)', findGiseDuplicate({ ...sameDay, start: day('2026-12-12T21:30:00Z') }, GISE, idx)?.id, 'gk-1')
+t('…and 22:30Z is already the next day (00:30 on 13 Dec)', findGiseDuplicate({ ...sameDay, start: day('2026-12-12T22:30:00Z') }, GISE, idx), null)
 t('different day → not a duplicate', findGiseDuplicate({ ...sameDay, start: day('2026-12-13T15:00:00Z') }, GISE, idx), null)
 t('unresolved venue = not provably a duplicate', findGiseDuplicate({ ...sameDay, location: 'Nowhere Hall' }, [{ ...GISE[0], venueKey: 'Nowhere Hall' }], idx), null)
 t('different title → not a duplicate', findGiseDuplicate({ ...sameDay, title: 'Tamamen Başka Bir Gösteri' }, GISE, idx), null)
@@ -255,6 +257,31 @@ console.log('Import plan (draft/approved, idempotence, withdrawal, rejected rows
   const p7 = planImport({ cands: [A], existing: [{ ...stored, status: 'rejected' }], gise: [], live: true, idx })
   t('a rejected row is never revived or re-written', [p7.inserts.length, p7.updates.length, p7.promote.length, p7.leftRejected], [0, 0, 0, 1])
   t('candidates in = own + duplicates + left_rejected', [p1.inserts.length + p1.updates.length + p1.unchanged + p1.duplicates + p1.leftRejected], [2])
+}
+
+console.log('Cyprus time: real Europe/Nicosia offset (EET +02:00 winter, EEST +03:00 summer), never a fixed +3')
+{
+  const iso = (ymd, h, mi = 0) => wallToInstant(ymd, h, mi).toISOString()
+  t('WINTER: 20:00 on 8 Dec 2026 = 18:00Z (+02:00)', iso({ y: 2026, m: 11, d: 8 }, 20), '2026-12-08T18:00:00.000Z')
+  t('SUMMER: 20:00 on 1 Jul 2026 = 17:00Z (+03:00)', iso({ y: 2026, m: 6, d: 1 }, 20), '2026-07-01T17:00:00.000Z')
+  t('WINTER local midnight = 22:00Z the evening before', iso({ y: 2026, m: 11, d: 14 }, 0), '2026-12-13T22:00:00.000Z')
+  t('spring forward (Sun 29 Mar 2026, 03:00 -> 04:00): 02:30 is EET, 04:30 is EEST', [iso({ y: 2026, m: 2, d: 29 }, 2, 30), iso({ y: 2026, m: 2, d: 29 }, 4, 30)], ['2026-03-29T00:30:00.000Z', '2026-03-29T01:30:00.000Z'])
+  t('the day of the switch is 23 h long: local midnight to next midnight', (wallToInstant({ y: 2026, m: 2, d: 30 }).getTime() - wallToInstant({ y: 2026, m: 2, d: 29 }).getTime()) / 3600e3, 23)
+  t('fall back (Sun 25 Oct 2026, 04:00 -> 03:00): 02:30 is EEST, 05:00 is EET', [iso({ y: 2026, m: 9, d: 25 }, 2, 30), iso({ y: 2026, m: 9, d: 25 }, 5)], ['2026-10-24T23:30:00.000Z', '2026-10-25T03:00:00.000Z'])
+  t('the day of the fall-back is 25 h long', (wallToInstant({ y: 2026, m: 9, d: 26 }).getTime() - wallToInstant({ y: 2026, m: 9, d: 25 }).getTime()) / 3600e3, 25)
+  t('Nicosia day keys across the boundaries (winter 22:00Z, summer 21:00Z start the next day)',
+    [dayKey(new Date('2026-12-12T21:59:59Z')), dayKey(new Date('2026-12-12T22:00:00Z')), dayKey(new Date('2026-07-01T20:59:59Z')), dayKey(new Date('2026-07-01T21:00:00Z'))],
+    ['2026-12-12', '2026-12-13', '2026-07-01', '2026-07-02'])
+  t('trncDay / trncInstant agree with the same zone', [trncDay(trncInstant({ y: 2026, m: 6, d: 1 }, '23:30')), trncInstant({ y: 2026, m: 11, d: 8 }, '20:00').toISOString()], ['2026-07-01', '2026-12-08T18:00:00.000Z'])
+  t('date-only = local midnight, recognised as such in both seasons', [isLocalMidnight(trncInstant({ y: 2026, m: 11, d: 14 })), isLocalMidnight(trncInstant({ y: 2026, m: 6, d: 14 })), isLocalMidnight(trncInstant({ y: 2026, m: 6, d: 14 }, '00:30'))], [true, true, false])
+  const ics = d => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x@y\r\nSUMMARY:T\r\nDTSTART;TZID=Europe/Istanbul:${d}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
+  t('iCal wall clock: December 20:00 = 18:00Z, July 20:00 = 17:00Z', [parseIcs(ics('20261208T200000')).events[0].start.toISOString(), parseIcs(ics('20260701T200000')).events[0].start.toISOString()], ['2026-12-08T18:00:00.000Z', '2026-07-01T17:00:00.000Z'])
+  const ciu = (utc, wallStr) => `<div class="views-row"><a href="/tr/etkinlikler/x-1" hreflang="tr">Konser</a><time datetime="${utc}">x</time><var class="atc_date_start">${wallStr}</var><var class="atc_description">Tarih: 8 Aralık 2026 Saat: 20:00 Yer: Salon</var></div>`
+  const okc = parseCiuList(ciu('2026-12-08T18:00:00Z', '2026-12-08 20:00:00') + ciu('2026-12-08T18:00:00Z', '2026-12-08 20:00:00').replace('x-1', 'x-2')).events
+  t('CIU: Drupal UTC value (+02:00 in December) agrees with the wall clock', [okc[0].start.toISOString(), okc[0].utcAgrees], ['2026-12-08T18:00:00.000Z', true])
+  const bad1 = parseCiuList(ciu('2026-12-08T17:00:00Z', '2026-12-08 20:00:00')).events
+  const tl = new Tally()
+  t('CIU: a UTC value that disagrees with the wall clock is skipped as time_conflict', [bad1[0].utcAgrees, ciuCandidates(bad1, idx, tl, NOW).length, tl.skipped], [false, 0, { time_conflict: 1 }])
 }
 
 console.log(bad ? `\n  ${bad} self-test failure(s).` : '\n  Self-test clean.')

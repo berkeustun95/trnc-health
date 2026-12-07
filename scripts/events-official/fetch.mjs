@@ -4,6 +4,7 @@
 // A failed or broken source returns no candidates; the caller decides the exit code. Nothing here writes anything.
 
 import { politeFetch } from '../duyurular/lib/http.mjs'
+import { dayKey } from './nicosia.mjs'
 import { SOURCES } from './sources.mjs'
 import { Tally, arucadCandidates, gazimagusaCandidates, girneCandidates, eulPrefilter, eulCandidate, ciuCandidates } from './plan.mjs'
 import { ParserBreak, parseIcs, parseTribe, parseCiuList, parseEulFeed, parseEulPage, parseGirneRest } from './parse.mjs'
@@ -48,7 +49,7 @@ const FETCHERS = {
     const events = []
     let page = 1, pages = 1
     // Upcoming only; the API pages at per_page=50 and says how many pages there are.
-    const today = new Date(now.getTime() + 3 * 3600e3).toISOString().slice(0, 10)
+    const today = dayKey(now)
     do {
       const data = json(await get(`${src.url}&start_date=${today}&page=${page}`), 'arucad')
       events.push(...parseTribe(data).events)
