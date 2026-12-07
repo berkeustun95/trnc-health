@@ -3960,7 +3960,7 @@ function PlacesTab() {
     const table = PLACE_TABLE[item._type]
     // Pending photos sit in the private place-submissions bucket; publish them (move, same path) first.
     // "Not found" = already published or legacy; any other error aborts the approve.
-    const paths = [...new Set([item.cover_image_url, ...(item.photo_urls || [])].map(placePhotoPath).filter(Boolean))]
+    const paths = [...new Set([item.cover_image_url, ...(item.photo_urls || [])].map(placePhotoPath).filter(Boolean))].filter(path => item.submitted_by && path.startsWith(`${item.submitted_by}/`))
     for (const path of paths) {
       const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
       if (mvErr && !/not.?found|does not exist/i.test(mvErr.message || '')) {

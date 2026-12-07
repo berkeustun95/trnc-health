@@ -56,7 +56,7 @@ function SubmissionCard({ item, lang, onResubmit, signed }) {
   const pc         = GROUP_META[group]?.colorToken || placeColors.landmark
   const ss         = statusStyle(item.status)
   const rawPhoto   = item.cover_image_url || item.photos?.[0]
-  const photo      = signed[rawPhoto] || rawPhoto
+  const photo      = item.status === 'active' ? rawPhoto : signed[rawPhoto]
   const isRejected = item.status === 'rejected'
   return (
     <View style={s.card}>

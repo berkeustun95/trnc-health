@@ -9,7 +9,8 @@ const MARK = '/storage/v1/object/public/place-photos/'
 export function placePhotoPath(url) {
   if (typeof url !== 'string') return null
   const i = url.indexOf(MARK)
-  return i === -1 ? null : decodeURIComponent(url.slice(i + MARK.length).split('?')[0])
+  if (i === -1) return null
+  try { return decodeURIComponent(url.slice(i + MARK.length).split('?')[0]) } catch { return null }
 }
 
 // { [originalUrl]: signedUrl } for the urls that exist in place-submissions; others are absent.

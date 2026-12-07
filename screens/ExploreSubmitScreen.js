@@ -419,7 +419,7 @@ const s = StyleSheet.create({
   // Photos
   photosRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   thumbWrap: { position: 'relative' },
-  thumb:     { width: 80, height: 80, borderRadius: radius.sm },
+  thumb:     { width: 80, height: 80, borderRadius: radius.sm, backgroundColor: colors.soft },
   thumbRemove: { position: 'absolute', top: -8, right: -8 },
   addPhotoBtn: { width: 80, height: 80, borderRadius: radius.sm,
                  backgroundColor: colors.cardBg, borderWidth: 1.5, borderColor: colors.border,
