@@ -86,7 +86,7 @@ export default function GoingToggle({ eventId, startDate, lang, session, onRequi
         selected={going}
         fullWidth
       />
-      <Text style={s.count}>{countReady ? (count != null ? t('evGoingCount', lang).replace('{n}', String(count)) : t('evGoingFirst', lang)) : ' '}</Text>
+      <Text style={s.count}>{countReady ? (count != null ? t('evGoingCount', lang).replace('{n}', String(count)) : going ? ' ' : t('evGoingFirst', lang)) : ' '}</Text>
       {!!error && <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text>}
     </View>
   )
