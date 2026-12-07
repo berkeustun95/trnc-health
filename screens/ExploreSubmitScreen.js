@@ -53,6 +53,7 @@ function categoryLabel(c, lang) {
 function mapSubmitError(err, lang) {
   const m = err?.message || ''
   if (m.includes('resubmit_place: limit reached')) return t('exploreResubmitLimit', lang)
+  if (/already|pending/i.test(m) && m.includes('photo')) return t('explorePhotosPending', lang)
   if (m.includes('BLOCKED_TERM') || m.includes('BLOCKED_PAYMENT')) return t('exploreBlockedContent', lang)
   return t('exploreSubmitFailed', lang)
 }
@@ -63,12 +64,12 @@ function SectionLabel({ text }) {
 
 // ─── Success state ────────────────────────────────────────────────────────────
 
-function SuccessState({ lang, onBack, note }) {
+function SuccessState({ lang, onBack, note, photosOnly }) {
   return (
     <View style={s.stateWrap}>
       <Text style={s.stateEmoji}>✅</Text>
-      <Text style={s.stateTitle}>{t('blSubmitSuccess', lang)}</Text>
-      <Text style={s.stateSub}>{t('blSubmitSuccessSub', lang)}</Text>
+      <Text style={s.stateTitle}>{t(photosOnly ? 'explorePhotosDone' : 'blSubmitSuccess', lang)}</Text>
+      <Text style={s.stateSub}>{t(photosOnly ? 'explorePhotosDoneSub' : 'blSubmitSuccessSub', lang)}</Text>
       {!!note && <Text style={s.stateSub}>{note}</Text>}
       <TouchableOpacity style={s.doneBtn} onPress={onBack} activeOpacity={0.85}>
         <Text style={s.doneBtnText}>{t('back', lang)}</Text>
@@ -81,7 +82,9 @@ function SuccessState({ lang, onBack, note }) {
 
 // initialFix: { latitude, longitude } from check-in's "Not here? Add this place" — the pin and
 // the region start where the phone is (both still editable).
-export default function ExploreSubmitScreen({ session, lang, place: editPlace, initialFix = null, onBack, onSubmitted }) {
+// photosOnly: a LIVE place's owner changes only the photos; the change goes to admin review
+// (request_place_photo_change) and the place keeps its current photos until then.
+export default function ExploreSubmitScreen({ session, lang, place: editPlace, initialFix = null, photosOnly = false, onBack, onSubmitted }) {
   const isEdit = !!editPlace   // edit mode = resubmit a rejected place (calls resubmit_place)
   const [category, setCategory] = useState(editPlace?.category || 'beach')
   const [name,     setName]     = useState(editPlace?.name || '')
@@ -134,6 +137,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
   async function handleSubmit() {
     setError(null)
+    if (photosOnly) { await handlePhotoChange(); return }
     if (!name.trim())        { setError(t('blSubmitErrName',     lang)); return }
     if (!region)             { setError(t('blSubmitErrDistrict', lang)); return }
     if (lat == null || lng == null) { setError(t('blSubmitErrLocation', lang)); return }
@@ -216,12 +220,48 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
     }
   }
 
+  // Photos-only: upload new ones to the private place-submissions bucket (same path rule as a
+  // submission), then ask the server for a review. The server rebuilds the URLs from the paths.
+  async function handlePhotoChange() {
+    const unchanged = photos.length === 0 && existingPhotos.length === (editPlace?.photos?.length || 0)
+    if (unchanged) { setError(t('explorePhotosUnchanged', lang)); return }
+    setSaving(true)
+    try {
+      const uid   = session.user.id
+      const stamp = Date.now()
+      const newPaths = []
+      for (let i = 0; i < photos.length; i++) {
+        const ph  = photos[i]
+        const ext = (ph.uri.split('.').pop() || 'jpg').toLowerCase().split('?')[0]
+        const path = `${uid}/${stamp}/${i}.${ext}`
+        const ct   = ext === 'jpeg' || ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+        const { error: upErr } = await supabase.storage
+          .from('place-submissions')
+          .upload(path, decode(ph.base64), { contentType: ct })
+        if (upErr) throw upErr
+        newPaths.push(path)
+      }
+      const { error: rpcErr } = await supabase.rpc('request_place_photo_change', {
+        p_place_id:   editPlace.id,
+        p_keep:       existingPhotos,
+        p_new_paths:  newPaths,
+      })
+      if (rpcErr) throw rpcErr
+      setDone(true)
+      onSubmitted?.()
+    } catch (err) {
+      setError(mapSubmitError(err, lang))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (done) {
     return (
       <PageCanvas>
       <SafeAreaView style={[s.safe, s.safeCenter]} edges={['top', 'bottom']}>
         <SplashStatusBar style="dark" />
-        <SuccessState lang={lang} onBack={onBack} note={initialFix ? t('checkinAddedNote', lang) : null} />
+        <SuccessState lang={lang} onBack={onBack} photosOnly={photosOnly} note={initialFix ? t('checkinAddedNote', lang) : null} />
       </SafeAreaView>
       </PageCanvas>
     )
@@ -232,13 +272,14 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
     <SafeAreaView style={s.safe} edges={['top']}>
       <KeyboardAwareForm>
 
-        <ScreenHeader title={t(isEdit ? 'exploreEditTitle' : 'blSubmitTitle', lang)} onBack={onBack} lang={lang} />
+        <ScreenHeader title={t(photosOnly ? 'explorePhotosChange' : isEdit ? 'exploreEditTitle' : 'blSubmitTitle', lang)} onBack={onBack} lang={lang} />
 
         <ScrollView
           contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {!photosOnly && (<>
           {/* Category */}
           <SectionLabel text={t('blSubmitType', lang)} />
           <FilterDropdown variant="field" allowAll={false} lang={lang}
@@ -295,6 +336,8 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
 
+          </>)}
+
           {/* Photos */}
           <SectionLabel text={t('blSubmitPhotos', lang)} />
           <View style={s.photosRow}>
@@ -323,7 +366,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
           </View>
 
           {/* Beach-only fields */}
-          {isBeach && (
+          {isBeach && !photosOnly && (
             <>
               <View style={s.switchRow}>
                 <Text style={s.switchLabel}>{t('blSubmitBlueFlag', lang)}</Text>
@@ -363,7 +406,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
           >
             {saving
               ? <ActivityIndicator color="#fff" />
-              : <Text style={s.submitBtnText}>{t(isEdit ? 'exploreResubmitBtn' : 'blSubmitBtn', lang)}</Text>
+              : <Text style={s.submitBtnText}>{t(photosOnly ? 'explorePhotosSendBtn' : isEdit ? 'exploreResubmitBtn' : 'blSubmitBtn', lang)}</Text>
             }
           </TouchableOpacity>
         </ScrollView>

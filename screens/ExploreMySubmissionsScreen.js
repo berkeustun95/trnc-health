@@ -51,7 +51,7 @@ function groupEmoji(group) {
   return '📍'
 }
 
-function SubmissionCard({ item, lang, onResubmit, signed }) {
+function SubmissionCard({ item, lang, onResubmit, onChangePhotos, photoPending, signed }) {
   const group      = categoryToGroup(item.category)
   const pc         = GROUP_META[group]?.colorToken || placeColors.landmark
   const ss         = statusStyle(item.status)
@@ -81,6 +81,14 @@ function SubmissionCard({ item, lang, onResubmit, signed }) {
           <Text style={s.resubmitBtnText}>{t('exploreEditResubmit', lang)}</Text>
         </TouchableOpacity>
       )}
+      {item.status === 'active' && (photoPending ? (
+        <Text style={s.photoNote}>{t('explorePhotosUnderReview', lang)}</Text>
+      ) : (
+        <TouchableOpacity style={s.resubmitBtn} onPress={() => onChangePhotos(item)} activeOpacity={0.85}>
+          <Ionicons name="images-outline" size={16} color={colors.primary} />
+          <Text style={s.resubmitBtnText}>{t('explorePhotosChange', lang)}</Text>
+        </TouchableOpacity>
+      ))}
     </View>
   )
 }
@@ -90,6 +98,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [signed, setSigned] = useState({})   // original photo url -> signed url for not-yet-published photos
+  const [pendingPhotoIds, setPendingPhotoIds] = useState(new Set())   // place ids with a photo change under review
   const [editPlace, setEditPlace] = useState(null)   // set → resubmit form (ExploreSubmitScreen edit mode)
   // App's hardware-back chain (via ExploreScreen) closes the resubmit form first, like its button.
   useEffect(() => {
@@ -107,6 +116,8 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
     setLoadError(!!error)
     setItems(error ? [] : (data || []))
     if (!error) {
+      const { data: pc } = await supabase.from('place_photo_changes').select('place_id').eq('submitted_by', session.user.id)
+      setPendingPhotoIds(new Set((pc || []).map(r => r.place_id)))
       const pend = (data || []).filter(r => r.status !== 'active')
       setSigned(await signedSubmissionUrls(pend.map(r => r.cover_image_url || r.photos?.[0])))
     }
@@ -121,8 +132,9 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
         session={session}
         lang={lang}
         place={editPlace}
+        photosOnly={!!editPlace._photosOnly}
         onBack={() => setEditPlace(null)}
-        onSubmitted={() => { setEditPlace(null); load() }}
+        onSubmitted={() => { if (!editPlace._photosOnly) setEditPlace(null); load() }}
       />
     )
   }
@@ -142,7 +154,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
             keyExtractor={it => it.id}
             contentContainerStyle={r.list}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} signed={signed} />}
+            renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} onChangePhotos={it => setEditPlace({ ...it, _photosOnly: true })} photoPending={pendingPhotoIds.has(item.id)} signed={signed} />}
             ListEmptyComponent={<EmptyState icon="document-text-outline" category="explore" title={t('blNoPlaces', lang)} />}
           />
         )}
@@ -165,7 +177,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
           keyExtractor={it => it.id}
           contentContainerStyle={s.list}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} signed={signed} />}
+          renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} onChangePhotos={it => setEditPlace({ ...it, _photosOnly: true })} photoPending={pendingPhotoIds.has(item.id)} signed={signed} />}
           ListEmptyComponent={
             <View style={s.empty}>
               <Ionicons name="document-text-outline" size={40} color={colors.border} style={{ marginBottom: 10 }} />
@@ -198,6 +210,7 @@ const legacy = StyleSheet.create({
   resubmitBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
                     marginTop: 12, backgroundColor: colors.primaryLight, borderRadius: radius.md, paddingVertical: 11 },
   resubmitBtnText:{ fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary },
+  photoNote:      { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 10 },
 
   empty:     { alignItems: 'center', paddingTop: 60, paddingHorizontal: 32 },
   emptyText: { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
@@ -216,6 +229,7 @@ const r = StyleSheet.create({
   resubmitBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44,
                     marginTop: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.fieldBorder, borderRadius: radii.md },
   resubmitBtnText:{ ...type.small, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
+  photoNote:      { ...type.small, color: C.textSecondary, marginTop: 10 },
 })
 
 const s = REDESIGN ? { ...legacy, ...r } : legacy
