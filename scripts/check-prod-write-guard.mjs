@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const KEY = /ada-supabase-service-role|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY|SUPABASE_ACCESS_TOKEN|serviceRoleKey\b/
-const WRITE = /\.(insert|upsert|update|delete|rpc|upload|remove|move)\(|functions\/v1\/|database\/query|rest\/v1\/rpc\//
+const WRITE = /\.(insert|upsert|update|delete|rpc|upload|remove)\(|functions\/v1\/|database\/query|rest\/v1\/rpc\//
 const NOT_A_WRITE = /createHash\([^)]*\)\.update\(|\.update\(Buffer/g
 // What the guard must precede: a key read, a client, a network call, or the loadEnv()
 // CALL. `function serviceRoleKey(` is a declaration, not a read. Reading .env itself is
@@ -61,7 +61,6 @@ if (process.argv.includes('--selftest')) {
   t('hash.update is not a write', classify("const k = process.env.SUPABASE_SERVICE_ROLE_KEY\ncreateHash('sha256').update(x)").kind, 'read-only (key, no write)')
   t('Management API SQL counts as a write', classify("const k = process.env.SUPABASE_ACCESS_TOKEN\nawait fetch(`${a}/database/query`)").ok, false)
   t('edge-function call counts as a write', classify("const k = process.env.SUPABASE_SECRET_KEY\nawait fetch(`${u}/functions/v1/x`)").ok, false)
-  t('a storage move counts as a write', classify("const k = process.env.SUPABASE_SERVICE_ROLE_KEY\nawait sb.storage.from('b').move(a, b)").ok, false)
   t('a PostgREST rpc call counts as a write', classify("const k = process.env.SUPABASE_SERVICE_ROLE_KEY\nawait fetch(`${u}/rest/v1/rpc/x`)").ok, false)
   t('  and passes when guarded first', classify(guard + "const k = process.env.SUPABASE_SERVICE_ROLE_KEY\nawait fetch(`${u}/rest/v1/rpc/x`)").ok, true)
   const gateShape = "const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()\nres = await fetch(base + '/rest/v1/rpc/data_job_gate', { method: 'POST' })\n"
@@ -84,7 +83,7 @@ const readOnly = rows.filter(r => r.kind.startsWith('read-only'))
 const failing = writers.filter(r => !r.ok)
 // The data-jobs RPC callers insert rows (skipped_paused / run records) or ride the same key: they must stay writers, so a
 // future edit of the call pattern cannot quietly drop them out of this check.
-const MUST_BE_WRITERS = ['scripts/data-job-gate.mjs', 'scripts/record-data-job-run.mjs', 'scripts/check-data-jobs-watchdog.mjs', 'scripts/quarantine-orphan-photos.mjs']
+const MUST_BE_WRITERS = ['scripts/data-job-gate.mjs', 'scripts/record-data-job-run.mjs', 'scripts/check-data-jobs-watchdog.mjs']
 for (const f of MUST_BE_WRITERS) if (!writers.some(r => r.file === f)) {
   console.error(`  ✗ ${f}  — is not classified as a production writer (expected: service key + rest/v1/rpc call)`)
   failing.push({ file: f })

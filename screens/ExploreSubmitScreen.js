@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView,
   ActivityIndicator, Image, Switch,
@@ -17,7 +17,6 @@ import MapPinPicker from '../components/MapPinPicker'
 import { ScreenHeader, PageCanvas } from '../components/ui'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { resolveRegion } from '../utils/resolveRegion'
-import { signedSubmissionUrls } from '../utils/submissionPhotos'
 
 function decode(base64) {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -106,12 +105,6 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
   const isBeach    = category === 'beach'
   const photoCount = existingPhotos.length + photos.length
-  const [signed, setSigned] = useState({})   // original url -> signed url (display only; the stored URL stays the original)
-  useEffect(() => {
-    let active = true
-    signedSubmissionUrls(editPlace?.photos).then(m => { if (active) setSigned(m) })
-    return () => { active = false }
-  }, [editPlace])
 
   async function addPhoto() {
     if (photoCount >= 5) return
@@ -152,8 +145,6 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
       // Two sources: (1) a later photo's upload throwing; (2) once Slice 3's content
       // filter lands, the INSERT being rejected (BLOCKED_TERM) after photos are up.
       // A backlog orphan-sweep reclaims them (see backlog.md).
-      // Bucket: private place-submissions (admin approval moves each object to place-photos at the same
-      // path); the row keeps the deterministic place-photos public URL.
       const uid   = session.user.id
       const stamp = Date.now()
       const newUrls = []
@@ -163,11 +154,11 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
         const path = `${uid}/${stamp}/${i}.${ext}`
         const ct   = ext === 'jpeg' || ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
         const { error: upErr } = await supabase.storage
-          .from('place-submissions')
+          .from('place-photos')
           .upload(path, decode(ph.base64), { contentType: ct })
         if (upErr) throw upErr
         const { data: { publicUrl } } = supabase.storage
-          .from('place-photos').getPublicUrl(path)   // 404s until approval moves the object
+          .from('place-photos').getPublicUrl(path)
         newUrls.push(publicUrl)
       }
       const finalPhotos = [...existingPhotos, ...newUrls]   // kept existing URLs + freshly uploaded
@@ -300,7 +291,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
           <View style={s.photosRow}>
             {existingPhotos.map((url, i) => (
               <View key={`ex-${i}`} style={s.thumbWrap}>
-                <Image source={{ uri: signed[url] || url }} style={s.thumb} resizeMode="cover" />
+                <Image source={{ uri: url }} style={s.thumb} resizeMode="cover" />
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} onPress={() => removeExisting(i)}>
                   <Ionicons name="close-circle" size={22} color="#fff" />
                 </TouchableOpacity>
@@ -419,7 +410,7 @@ const s = StyleSheet.create({
   // Photos
   photosRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   thumbWrap: { position: 'relative' },
-  thumb:     { width: 80, height: 80, borderRadius: radius.sm, backgroundColor: colors.soft },
+  thumb:     { width: 80, height: 80, borderRadius: radius.sm },
   thumbRemove: { position: 'absolute', top: -8, right: -8 },
   addPhotoBtn: { width: 80, height: 80, borderRadius: radius.sm,
                  backgroundColor: colors.cardBg, borderWidth: 1.5, borderColor: colors.border,

@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import ExploreSubmitScreen from './ExploreSubmitScreen'
-import { signedSubmissionUrls } from '../utils/submissionPhotos'
 import ScreenHeader from '../components/ScreenHeader'
 import PageBackground from '../components/PageBackground'
 import { colors, placeColors, shadow, radius } from '../constants/theme'
@@ -51,12 +50,11 @@ function groupEmoji(group) {
   return '📍'
 }
 
-function SubmissionCard({ item, lang, onResubmit, signed }) {
+function SubmissionCard({ item, lang, onResubmit }) {
   const group      = categoryToGroup(item.category)
   const pc         = GROUP_META[group]?.colorToken || placeColors.landmark
   const ss         = statusStyle(item.status)
-  const rawPhoto   = item.cover_image_url || item.photos?.[0]
-  const photo      = item.status === 'active' ? rawPhoto : signed[rawPhoto]
+  const photo      = item.cover_image_url || item.photos?.[0]
   const isRejected = item.status === 'rejected'
   return (
     <View style={s.card}>
@@ -89,7 +87,6 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
   const [items,   setItems]   = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
-  const [signed, setSigned] = useState({})   // original photo url -> signed url for not-yet-published photos
   const [editPlace, setEditPlace] = useState(null)   // set → resubmit form (ExploreSubmitScreen edit mode)
   // App's hardware-back chain (via ExploreScreen) closes the resubmit form first, like its button.
   useEffect(() => {
@@ -106,10 +103,6 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
       .order('created_at', { ascending: false })
     setLoadError(!!error)
     setItems(error ? [] : (data || []))
-    if (!error) {
-      const pend = (data || []).filter(r => r.status !== 'active')
-      setSigned(await signedSubmissionUrls(pend.map(r => r.cover_image_url || r.photos?.[0])))
-    }
     setLoading(false)
   }, [session.user.id])
 
@@ -142,7 +135,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
             keyExtractor={it => it.id}
             contentContainerStyle={r.list}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} signed={signed} />}
+            renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} />}
             ListEmptyComponent={<EmptyState icon="document-text-outline" category="explore" title={t('blNoPlaces', lang)} />}
           />
         )}
@@ -165,7 +158,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
           keyExtractor={it => it.id}
           contentContainerStyle={s.list}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} signed={signed} />}
+          renderItem={({ item }) => <SubmissionCard item={item} lang={lang} onResubmit={setEditPlace} />}
           ListEmptyComponent={
             <View style={s.empty}>
               <Ionicons name="document-text-outline" size={40} color={colors.border} style={{ marginBottom: 10 }} />

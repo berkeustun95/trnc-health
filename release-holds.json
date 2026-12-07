@@ -485,14 +485,6 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 0ad732f4, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
       "clearedOn": "2026-12-06",
       "clearedBy": "Berke 2026-12-06 (chat, gate 2): accepted riding along DARK (EVENTS_SOCIAL_LIVE stays false), as the Döveç holds (#643), so the rental OTA to 1.4.4 can ship with no visible change. Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
-    },
-    {
-      "pr": 710,
-      "commit": "18e5b68f82cad28ed204f769d49bd2685b87331c",
-      "what": "Events + Keşfet photos security (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos), PR #710",
-      "since": "2026-12-07",
-      "cleared": false,
-      "clear": "Only after migration 20261264 is applied (Berke's go), the live check passes, and Berke has seen the Keşfet submit + admin approve flow on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 18e5b68f, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash."
     }
   ]
 }
