@@ -70,7 +70,6 @@ async function login(emailVar, pwVar) {
   return { token: j.access_token, uid: j.user?.id }
 }
 
-const rpcPostEv = (fn, token, body) => rest(`rpc/${fn}`, token, { method: 'POST', body: JSON.stringify(body) })
 const created = []   // [bucket, path, ownerToken]
 const main = async () => {
   const A = await login(...CREDS[0]), B = await login(...CREDS[1])
@@ -91,10 +90,6 @@ const main = async () => {
   await denied('REFUSED a customer filters events on organizer_id', orgF, '403 / 42501 permission denied')
   const star = await rest('events?select=*&limit=1', A.token)
   await denied('REFUSED select=* on events (documented: it names organizer_id)', star, '403 / 42501')
-  const myEv = await rpcPostEv('my_organizer_events', A.token, {})
-  const myJ = myEv.ok ? await myEv.json() : null
-  row('CONTROL my_organizer_events answers a customer with their own list (200, an array, no organizer_id key; empty is fine for a QA account)', '200, array, no organizer_id key', `${await short(myEv)}, rows ${Array.isArray(myJ) ? myJ.length : '?'}, organizer_id key ${Array.isArray(myJ) && myJ.some(x => 'organizer_id' in x)}`, myEv.ok && Array.isArray(myJ) && !myJ.some(x => 'organizer_id' in x))
-  await denied('REFUSED anon calls my_organizer_events', await rpcPostEv('my_organizer_events', null, {}), '401/403 permission denied')
   const orgAnon = await rest('events?select=organizer_id&limit=1', null)
   await denied('REFUSED anon selects events.organizer_id', orgAnon, '403 / 42501')
   const anonTitle = await rest('events?select=title&limit=1', null)

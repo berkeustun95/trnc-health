@@ -20,7 +20,7 @@ const CUST = '00000000-0000-4000-8000-000000000001', OTHER = '00000000-0000-4000
       ADMIN = '00000000-0000-4000-8000-000000000004', PROV = '00000000-0000-4000-8000-000000000005'
 const E_APP = '11111111-1111-4111-8111-111111111111', E_CX = '22222222-2222-4222-8222-222222222222',
       E_PEND = '33333333-3333-4333-8333-333333333333', E_ADM = '44444444-4444-4444-8444-444444444444',
-      E_ARCHIVED = '55555555-5555-4555-8555-555555555555', E_REJ = '66666666-0000-4666-8666-000000000001'
+      E_ARCHIVED = '55555555-5555-4555-8555-555555555555'
 const PLACE = '66666666-6666-4666-8666-666666666666'
 const PATH = `${CUST}/1700000000000/0.jpg`
 const URL_OF = p => `https://x.invalid/storage/v1/object/public/place-photos/${p}`
@@ -146,7 +146,6 @@ console.log('RED FIRST: live shapes, migration NOT applied (each of these is the
   tm('owner can set source', await q(d, 'cust', `UPDATE public.events SET source='gisekibris' WHERE id='${E_PEND}'`), true)
   tm('authenticated can read organizer_id', await q(d, 'cust', `SELECT organizer_id FROM public.events`), true)
   tm('RED the OrganizerScreen own-events read (.eq organizer_id) works today', await q(d, 'cust', `SELECT id FROM public.events WHERE organizer_id='${CUST}'`), true)
-  t('RED my_organizer_events does not exist yet', (await q(d, 'pg', `SELECT to_regprocedure('public.my_organizer_events()') IS NULL AS none`)).rows[0].none, true)
   tm('anon has the column privilege (table-level)', await q(d, 'pg', `SELECT has_column_privilege('anon','public.events','organizer_id','SELECT') AS x`), true)
   tm('customer can INSERT into event-images (own folder, no admin)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('event-images','events/${CUST}/a.jpg')`), true)
   tm('customer can INSERT into place-photos (any path)', await q(d, 'cust', `INSERT INTO storage.objects (bucket_id,name) VALUES ('place-photos','${PATH}')`), true)
@@ -219,28 +218,9 @@ t('CONTROL admin_event_organizers answers the admin (both events, name, phone)',
   [[ADMIN, 'Admin', null], [CUST, 'Cust Person', '+90 500 000 0001']])
 t('catalog: function ACL has no anon / PUBLIC grantee', (await q(d1, 'pg', `SELECT count(*)::int n FROM pg_proc p, aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee
   WHERE p.proname='admin_event_organizers' AND (a.grantee=0 OR r.rolname='anon')`)).rows[0].n, 0)
-console.log(' Gap 4: my_organizer_events (the organiser\'s own list, replaces .eq organizer_id)')
-await d1.exec(`INSERT INTO public.events (id, organizer_id, organizer_name, title, start_date, status, rejection_reason, source) VALUES ('${E_REJ}','${CUST}','o','rejected one',now()+interval '2 days','rejected','no','manual');
-  UPDATE public.events SET created_at = now() - interval '3 days' WHERE id='${E_APP}';
-  UPDATE public.events SET created_at = now() - interval '2 days' WHERE id='${E_CX}';
-  UPDATE public.events SET created_at = now() - interval '1 day' WHERE id='${E_PEND}';
-  UPDATE public.events SET created_at = now() WHERE id='${E_REJ}'`)
-const mine = await q(d1, 'cust', `SELECT * FROM public.my_organizer_events()`)
-t('CONTROL owner sees own events, newest first, incl. pending / cancelled / rejected', mine.rows?.map(r => r.id), [E_REJ, E_PEND, E_CX, E_APP])
-t('  ... statuses include pending and rejected (the public policy hides those), and the column list has no organizer_id', [mine.rows?.map(r => r.status), Object.keys(mine.rows?.[0] || {})],
-  [['rejected', 'pending', 'cancelled', 'approved'], ['id', 'title', 'description', 'images', 'start_date', 'end_date', 'location', 'location_url', 'organizer_name', 'category', 'status', 'rejection_reason', 'created_at']])
-t('  ... the rejected row carries its reason', mine.rows?.[0]?.rejection_reason, 'no')
-t('another customer sees none of them (positive control: the owner saw 4 above)', (await q(d1, 'other', `SELECT count(*)::int c FROM public.my_organizer_events()`)).rows?.[0]?.c, 0)
-t('the admin sees only their own event, none of the customer\'s', (await q(d1, 'admin', `SELECT id FROM public.my_organizer_events()`)).rows?.map(r => r.id), [E_ADM])
-tm('anon: no EXECUTE', await q(d1, 'anon', `SELECT * FROM public.my_organizer_events()`), false, 'permission denied')
-tm('no session (the table owner, no claims) refused by the function itself', await q(d1, 'pg', `SELECT * FROM public.my_organizer_events()`), false, 'authentication required')
+console.log(' Gap 4: the old .eq(organizer_id) own-events read (OrganizerScreen) is refused after the migration; a new organiser page replaces it')
 tm('the old .eq(organizer_id) read is refused for the same customer (RED: it worked before the migration)', await q(d1, 'cust', `SELECT id FROM public.events WHERE organizer_id='${CUST}'`), false, 'permission denied')
-t('catalog: my_organizer_events ACL has no anon / PUBLIC grantee, authenticated can EXECUTE; search_path pinned', (await q(d1, 'pg', `SELECT
-  (SELECT count(*)::int FROM pg_proc p, aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.proname='my_organizer_events' AND (a.grantee=0 OR r.rolname='anon')) AS bad,
-  has_function_privilege('authenticated','public.my_organizer_events()','EXECUTE') AS auth,
-  (SELECT proconfig::text FROM pg_proc WHERE proname='my_organizer_events') AS cfg,
-  (SELECT proconfig::text FROM pg_proc WHERE proname='admin_event_organizers') AS cfg2`)).rows[0], { bad: 0, auth: true, cfg: '{"search_path=public, pg_temp"}', cfg2: '{"search_path=public, pg_temp"}' })
-await d1.exec(`DELETE FROM public.events WHERE id='${E_REJ}'`)
+t('catalog: admin_event_organizers search_path pinned to public, pg_temp', (await q(d1, 'pg', `SELECT proconfig::text AS cfg FROM pg_proc WHERE proname='admin_event_organizers'`)).rows[0].cfg, '{"search_path=public, pg_temp"}')
 await d1.exec(`UPDATE public.events SET status='approved' WHERE id='${E_APP}'`)
 t('CONTROL event_public_card (DEFINER, 20261261) still answers anon', (await q(d1, 'anon', `SELECT title FROM public.event_public_card('${E_APP}')`)).rows, [{ title: 'approved one' }])
 t('CONTROL event_going_count (DEFINER) still answers anon', (await q(d1, 'anon', `SELECT public.event_going_count('${E_APP}') c`)).ok, true)
@@ -578,11 +558,6 @@ await refused('4: PUBLIC keeps the table grant', P1, 'REVOKE SELECT ON public.ev
 await refused('4: admin_event_organizers open to anon', P1, 'REVOKE ALL ON FUNCTION public.admin_event_organizers(uuid[]) FROM anon;', '')
 await refused('4: admin_event_organizers not gated', P1, '  IF NOT is_admin() THEN\n    RAISE EXCEPTION \'ADMIN_ONLY\';\n  END IF;\n  RETURN QUERY', '  RETURN QUERY')
 await refused('4: admin_event_organizers search_path not pinned to pg_temp', P1, " SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\n  IF NOT is_admin() THEN", " SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF NOT is_admin() THEN")
-await refused('4: my_organizer_events open to anon', P1, 'REVOKE ALL ON FUNCTION public.my_organizer_events() FROM anon;', '')
-await refused('4: my_organizer_events without the uid filter (shape intact, only the behaviour assertion can see it)', P1, 'WHERE e.organizer_id = auth.uid()\n   ORDER BY', 'WHERE e.organizer_id = auth.uid() OR true\n   ORDER BY')
-await refused('4: my_organizer_events without the uid filter at all', P1, 'WHERE e.organizer_id = auth.uid()\n   ORDER BY', 'WHERE true\n   ORDER BY')
-await refused('4: my_organizer_events returns organizer_id', P1, 'RETURNS TABLE(id uuid, title text, description text', 'RETURNS TABLE(organizer_id uuid, id uuid, title text, description text')
-await refused('4: my_organizer_events without the session gate', P1, "  IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'my_organizer_events: authentication required';", "  IF false THEN\n    RAISE EXCEPTION 'my_organizer_events: authentication required';")
 await refused('5: event-images gets a size/mime limit (would break the Gişe mirror)', P1, "-- 4b. place-submissions", "UPDATE storage.buckets SET file_size_limit = 5242880 WHERE id = 'event-images';\n-- 4b. place-submissions")
 await refused('5: event-images insert not admin-only', P1, "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session())\n              AND (select public.is_admin()));", "WITH CHECK (bucket_id = 'event-images'\n              AND NOT (select public.is_anonymous_session()));")
 await refused('5: old event-images upload policy survives', P1, 'DROP POLICY IF EXISTS "authenticated upload event images" ON storage.objects;', '')

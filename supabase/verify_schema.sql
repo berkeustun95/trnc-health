@@ -907,7 +907,6 @@ WITH report AS (
     ('20261261_event_going','event_listed_until'),
     -- 20261264: the admin's organiser-contact read (DEFINER, is_admin-gated) and the places guard that refuses a private photo going live; red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
-    ('20261264_events_photos_security','my_organizer_events'),
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: the photo-change RPCs (DEFINER; request = the owner, approve / reject = admin only) and the lock trigger function; red until applied.
     ('20261266_place_photo_changes','request_place_photo_change'),
@@ -2184,7 +2183,6 @@ WITH report AS (
     ('20261261_event_going','event_public_card'),
     -- 20261264: admin_event_organizers is EXECUTE for authenticated only, anon and PUBLIC revoked by name (H token); red until applied.
     ('20261264_events_photos_security','admin_event_organizers'),
-    ('20261264_events_photos_security','my_organizer_events'),
     -- 20261266: the three photo-change RPCs are EXECUTE for authenticated (anon and PUBLIC revoked by name; the H token asserts that); red until applied.
     ('20261266_place_photo_changes','request_place_photo_change'),
     ('20261266_place_photo_changes','approve_place_photo_change'),
@@ -8380,27 +8378,19 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.source IS DISTINCT FROM OLD.source%'
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at%', false)
   -- 20261264 (b): admin_event_organizers is DEFINER with a pinned path, gated on is_admin(), EXECUTE for authenticated only (anon and PUBLIC revoked BY NAME:
-  -- a new function is born with anon in its ACL). my_organizer_events (the organiser's own list) is DEFINER, pinned, session-gated, filtered on the caller, returns no organizer_id, authenticated only.
-  -- The only functions that mention organizer_id are those two and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers + my_organizer_events: DEFINER, pinned, gated, authenticated only; no other function reads events.organizer_id',
+  -- a new function is born with anon in its ACL).
+  -- The only functions that mention organizer_id are that one and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER, pinned, gated, authenticated only; no other function reads events.organizer_id',
     COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
                      AND pg_get_functiondef(p.oid) LIKE '%IF NOT is_admin()%'
                      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
                      AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
                      AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_event_organizers(uuid[])')), false)
-    AND COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
-                     AND pg_get_functiondef(p.oid) LIKE '%IF auth.uid() IS NULL THEN%'
-                     AND pg_get_functiondef(p.oid) LIKE '%WHERE e.organizer_id = auth.uid()%'
-                     AND NOT EXISTS (SELECT 1 FROM unnest(p.proargnames) AS a(n) WHERE a.n = 'organizer_id')
-                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
-                     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
-                     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_organizer_events()')), false)
     AND COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname)
                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
-                  = 'public.admin_event_organizers, public.ev_guard_write, public.my_organizer_events', false)
+                  = 'public.admin_event_organizers, public.ev_guard_write', false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
   UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public, no size/mime limit, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
