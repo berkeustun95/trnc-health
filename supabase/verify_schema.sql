@@ -8363,6 +8363,8 @@ WITH report AS (
   -- events_insert_admin_only, table-level SELECT back for anon + authenticated (organizer_id readable), no admin_event_organizers, no places_guard_private_photos
   -- (function or trigger), none of the six storage policies, the old event-images pair present; 66 = no place_photo_changes, no photo-change RPC, no places_guard_photo_lock
   -- (function or trigger). The storage.objects count is owned by the 1042 token (43 while undone). The 20261264 / 20261266 rows below are filtered by report_f meanwhile.
+  -- The two buckets place-submissions + photo-quarantine STAY after the undo (a migration cannot delete Storage objects) and may hold user photos, so once the undo is
+  -- recorded each must exist and be PRIVATE, one check per bucket, UNCONDITIONALLY (also when 20261264 is applied again: its own row is filtered out by report_f then too).
   UNION ALL SELECT '20261268_undo_events_photos_security','undone state: pending until 20261268 is applied; then each of 20261264 / 20261266 not recorded = its objects gone, the 7 Dec ev_guard_write, events policies / grants back, the old event-images pair back',
     CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') THEN true
     ELSE (
@@ -8392,7 +8394,8 @@ WITH report AS (
         AND to_regprocedure('public.places_guard_photo_lock()') IS NULL
         AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass('public.places') AND tgname = 'places_guard_photo_lock')
       )
-    ) END
+    ) AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'place-submissions'), false)
+      AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'photo-quarantine'), false) END
   -- 20261264 (a): events. Only an admin inserts (a RESTRICTIVE policy), the 7-policy set, organizer_id readable by NOBODY with an app key
   -- (the table-level SELECT is gone, 24 of 25 columns granted, PUBLIC too), and the guard body carries the owner rules (anchored to the code shapes:
   -- the re-queue assignment, the cancelled refusal, the feed-column refusal). Derived counts, never a name list of columns. RED UNTIL IT RUNS.

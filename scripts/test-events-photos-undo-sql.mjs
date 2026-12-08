@@ -172,6 +172,13 @@ eq('admin_event_organizers recreated after the undo: token red', await tokenOf(A
 await A.exec(`DROP FUNCTION public.admin_event_organizers(uuid[])`)
 eq('  ... dropped again: green', await tokenOf(A, UNDO_TOKEN), [true])
 
+for (const b of ['place-submissions', 'photo-quarantine']) {
+  await A.exec(`UPDATE storage.buckets SET public = true WHERE id = '${b}'`)
+  eq(`${b} made public after the undo: token red`, await tokenOf(A, UNDO_TOKEN), [false])
+  await A.exec(`UPDATE storage.buckets SET public = false WHERE id = '${b}'`)
+  eq(`  ... private again: green`, await tokenOf(A, UNDO_TOKEN), [true])
+}
+
 console.log(' after the undo')
 const rP2 = await applyFile(A, dir(P2))
 ok('20261265 REFUSES (its pre-check reads the ledger row of 20261264, now gone)', !rP2.ok && rP2.msg.includes('20261264_events_photos_security.sql has not been applied'), rP2.msg)
@@ -218,6 +225,12 @@ console.log('\nC. the undo refuses')
   await d.exec(`CREATE OR REPLACE FUNCTION public.ev_guard_write() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END $f$;`)
   const r = await applyFile(d, UNDO_PATH)
   ok('an ev_guard_write body nobody has seen: refuses', !r.ok && r.msg.includes('neither the 7 Dec one nor 20261264'), r.msg)
+}
+{
+  const d = await fresh(); await apply(d, P1)
+  await d.exec(`CREATE OR REPLACE FUNCTION public.ev_guard_write() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN /* ev_guard_write v2 (20261264) */ RETURN NEW; END $f$;`)
+  const r = await applyFile(d, UNDO_PATH)
+  ok('a body that only carries the 20261264 marker text: refuses', !r.ok && r.msg.includes('neither the 7 Dec one nor 20261264'), r.msg)
 }
 
 console.log(`\ncounts: ok ${nOk}, BAD ${bad}`)

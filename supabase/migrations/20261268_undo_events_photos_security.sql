@@ -22,6 +22,8 @@
 --                 by count and by name). The table-level SELECT on events comes back for anon and authenticated, and the 24
 --                 column-level SELECT grants 20261264 added are revoked (a table grant does not clear them): organizer_id is readable
 --                 again by the app keys, exactly as before. admin_event_organizers(uuid[]) is dropped.
+--                 The pre-flight accepts only 20261264's exact ev_guard_write (md5 d6d3cb25c4c0cc4d62892d1260ba5641, computed in the PGlite harness)
+--                 or the 7 Dec body; any other body REFUSES.
 --   storage       event_images_admin_insert / event_images_admin_delete and the four place_submissions_* policies are dropped;
 --                 "authenticated upload event images" and "organizer delete own event images" are recreated as they were. The policy
 --                 count on storage.objects returns to what it was before 20261264 (derived and printed, not remembered).
@@ -93,10 +95,10 @@ BEGIN
      OR to_regprocedure('public.ev_guard_write()') IS NULL THEN
     RAISE EXCEPTION 'REFUSING: events / places / ev_guard_write() is missing. Nothing applied.';
   END IF;
-  -- ev_guard_write must be 20261264's body or already the probed 7 Dec body; anything else is a body this file has never seen.
+  -- ev_guard_write must be EXACTLY 20261264's body (md5 of pg_get_functiondef) or already the probed 7 Dec body; anything else is a body this file has never seen.
   v_def := pg_get_functiondef(to_regprocedure('public.ev_guard_write()'));
   v_md5 := md5(v_def);
-  IF v_md5 IS DISTINCT FROM '7174f9e43571794634ff3553f336d18b' AND v_def NOT LIKE '%ev_guard_write v2 (20261264)%' THEN
+  IF v_md5 IS DISTINCT FROM '7174f9e43571794634ff3553f336d18b' AND v_md5 IS DISTINCT FROM 'd6d3cb25c4c0cc4d62892d1260ba5641' THEN
     RAISE EXCEPTION 'REFUSING: live ev_guard_write body (md5 %) is neither the 7 Dec one nor 20261264''s. Nothing applied.', v_md5;
   END IF;
   -- the numbers the VERIFICATION section compares against (derived now, not remembered)
@@ -319,7 +321,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261268_undo_events_photos_security.sql', '163f8be16c52afbc04d769554fcaedc5c57f799fdbac2c56dde60cddca5b4f93')
+VALUES ('20261268_undo_events_photos_security.sql', '17e563a1fb822b87547218d3c7f46407258eeb57f742f716f10c4942c2e985df')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
