@@ -2,7 +2,7 @@
 // Bugün / Bu hafta sonu / Bu hafta windows. Icon markers, not pinColor: Android keeps only a pin's
 // hue and the wheel is full (constants/theme.js placeColors), the walking-route marker pattern.
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator } from 'react-native'
 import { Marker } from 'react-native-maps'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, category as CAT, type, radii, elevation } from '../constants/theme'
@@ -70,7 +70,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, ranges = MAP_EVENT_RANGES }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -102,15 +102,28 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
               } : undefined}
               accessibilityRole="button" accessibilityState={{ selected: on }}>
               <Text style={[s.rangeText, on && s.rangeTextOn]}>{t(r.labelKey, lang)}</Text>
-              <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>
+              {!loading && !error && <Text style={[s.rangeCount, on && s.rangeTextOn]}>{counts[r.key] ?? 0}</Text>}
             </TouchableOpacity>
           )
         })}
       </ScrollView>
       {events.length === 0 ? (
-        <View style={[s.card, s.empty]}>
-          <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
-          <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
+        <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>
+          {loading
+            ? <ActivityIndicator size="small" color={EVENT_INK} />
+            : error
+            ? <>
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.textSecondary} />
+                <Text style={s.emptyText}>{t('mapEventsLoadError', lang)}</Text>
+                <TouchableOpacity style={s.retry} onPress={onRetry} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+                  accessibilityRole="button" accessibilityLabel={t('tryAgain', lang)}>
+                  <Text style={s.retryText}>{t('tryAgain', lang)}</Text>
+                </TouchableOpacity>
+              </>
+            : <>
+                <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
+                <Text style={s.emptyText}>{t('mapEventsEmpty', lang)}</Text>
+              </>}
         </View>
       ) : (
         <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
@@ -166,5 +179,9 @@ const s = StyleSheet.create({
   when:        { ...type.small, color: EVENT_INK, fontFamily: 'Inter_600SemiBold' },
   where:       { ...type.small, color: colors.textSecondary },
   empty:       { marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 16 },
+  // 84 = thumb 64 + 2 x 10 padding (s.thumb / s.pick): the strip keeps its height when the cards arrive
+  emptyLoading: { minHeight: 84, justifyContent: 'center' },
   emptyText:   { flex: 1, ...type.body, color: colors.textSecondary },
+  retry:       { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, backgroundColor: EVENT_BG, borderColor: EVENT_INK },
+  retryText:   { fontSize: 13, fontFamily: 'Inter_700Bold', color: EVENT_INK },
 })

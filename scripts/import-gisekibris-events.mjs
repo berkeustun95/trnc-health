@@ -301,6 +301,27 @@ if (selftest) {
   t('venues needing coordinates', plan.missingCoords, ['Brand New Venue', 'Nowhere Bar'])
   t('venues missing from the lookup', plan.unknownVenues, ['Brand New Venue'])
 
+  console.log('\n  venue file consistency (the real gisekibris-venues.json)')
+  {
+    const realList = JSON.parse(readFileSync(VENUES_PATH, 'utf8')).venues
+    const byName = new Map(realList.map(v => [v.venue, v]))
+    const resolveReal = makeResolver(realList)
+    const bad2 = []
+    for (const v of realList) for (const al of v.aliases ?? []) {
+      const o = byName.get(al)
+      if (!o || o.latitude == null) bad2.push(`${v.venue}: alias "${al}" is not a pinned entry`)
+      if (v.latitude != null) bad2.push(`${v.venue}: has its own pin AND an alias (two owners)`)
+      if (o?.aliases?.length) bad2.push(`${v.venue}: alias "${al}" is itself an alias holder (chain)`)
+    }
+    t('every alias names a pinned entry; holders carry no pin', bad2, [])
+    t('Mısırlızade Açık Hava Sahnesi has no pin',
+      [byName.get('Mısırlızade Açık Hava Sahnesi')?.latitude, resolveReal('Mısırlızade Açık Hava Sahnesi')?.latitude], [null, null])
+    t('Mısırlızade Sahnesi resolves to its own pin',
+      resolveReal('Mısırlızade Sahnesi')?.venue, 'Mısırlızade Sahnesi')
+    t('Kültür Merkezi inherits the same pin',
+      resolveReal('Rauf Denktaş Üniversitesi Kültür Merkezi (eski Mısırlızade Sineması)')?.latitude, 35.178715)
+  }
+
   console.log('\n  buildPayloads')
   const { insertPayload, updatePayload } = buildPayloads(plan.inserts, plan.updates, '2026-10-01T00:00:00.000Z')
   t("inserts land as status='approved'", insertPayload.map(r => r.status), ['approved', 'approved', 'approved'])

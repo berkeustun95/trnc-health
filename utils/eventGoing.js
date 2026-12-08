@@ -22,6 +22,17 @@ export function parsePendingGoing(raw, now = Date.now()) {
   }
 }
 
+// App's parked-tap effect registers the work that writes the parked going row (and settles it in a finally), so
+// a GoingToggle that mounts on the same commit waits for the row before its first read instead of racing the insert.
+let parkedGoing = null
+export function holdGoingReads(promise) {
+  const p = Promise.resolve(promise).catch(() => {})
+  parkedGoing = p
+  p.then(() => { if (parkedGoing === p) parkedGoing = null })
+  return p
+}
+export function parkedGoingSettled() { return parkedGoing ?? Promise.resolve() }
+
 // Planlarım order: upcoming (ended=false) first by start ascending, then past (ended=true) by start descending.
 export function sortPlans(rows) {
   const t = r => new Date(r.start_date).getTime()

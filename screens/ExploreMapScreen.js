@@ -518,6 +518,9 @@ export default function ExploreMapScreen({
   const eventsAsMode = !EVENTS_SOCIAL && eventsMode
   const eventsLayer  = EVENTS_SOCIAL && eventsMode
   const [eventRows, setEventRows]         = useState([])
+  const [eventsLoading, setEventsLoading] = useState(!!onSelectEvent)   // true until the first read returns, so the strip shows a spinner, not "no events"
+  const [eventsError, setEventsError] = useState(false)   // the read failed: the strip shows "couldn't load" + retry, never "no events"
+  const [eventsReload, setEventsReload] = useState(0)
   const [hotelsMode, setHotelsMode]       = useState(snap?.hotelsMode ?? false)
   const [hotelRows, setHotelRows]         = useState([])
   const [hotel, setHotel]                 = useState(null)
@@ -687,9 +690,23 @@ export default function ExploreMapScreen({
       .or(maybeListedFilter(new Date()))
       .not('latitude', 'is', null)
       .order('start_date', { ascending: true })
-      .then(({ data, error }) => { if (active && !error) setEventRows((data ?? []).map(withReadableTitle)) })
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) setEventsError(true)
+        else { setEventRows((data ?? []).map(withReadableTitle)); setEventsError(false) }
+        setEventsLoading(false)
+      }, () => {
+        if (!active) return
+        setEventsError(true)
+        setEventsLoading(false)
+      })
     return () => { active = false }
-  }, [!!onSelectEvent])
+  }, [!!onSelectEvent, eventsReload])
+  const retryEvents = useCallback(() => {
+    setEventsError(false)
+    setEventsLoading(true)
+    setEventsReload(n => n + 1)
+  }, [])
   const eventCounts = useMemo(() => {
     const now = new Date()
     return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
@@ -1159,10 +1176,10 @@ export default function ExploreMapScreen({
         showRoutes={showRoutesChip}
         routesMode={routesMode}
         onRoutes={() => (routesMode ? leaveRoutes() : enterRoutes())}
-        showEvents={eventRows.length > 0}
+        showEvents={eventRows.length > 0 || (eventsMode && (eventsLoading || eventsError))}
         eventsMode={eventsAsMode}
         eventsOn={eventsMode}
-        eventsCount={eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
+        eventsCount={eventsLoading || eventsError ? undefined : eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
         onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
@@ -1225,6 +1242,9 @@ export default function ExploreMapScreen({
         <EventStrip
           bottom={panelBottom}
           events={stripEvents}
+          loading={eventsLoading}
+          error={eventsError}
+          onRetry={retryEvents}
           counts={eventCounts}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
@@ -1240,6 +1260,9 @@ export default function ExploreMapScreen({
         <EventStrip
           bottom={panelBottom}
           events={stripEvents}
+          loading={eventsLoading}
+          error={eventsError}
+          onRetry={retryEvents}
           counts={eventCounts}
           ranges={EVENT_RANGES}
           range={eventRange}
@@ -1290,7 +1313,7 @@ export default function ExploreMapScreen({
         />
       )}
       {EVENTS_SOCIAL && (
-        <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={onRequireAccount}
+        <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={key => onRequireAccount?.(key, { range: eventRange, event: eventSheet })}
           onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails} />
       )}
       {GOOGLE_LAYER && (

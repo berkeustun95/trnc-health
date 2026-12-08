@@ -4,6 +4,9 @@ import { useEffect, useRef } from 'react'
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button, RemoteImage } from '../ui'
+import PermissionPrimer from '../PermissionPrimer'
+import { dismissPrimer } from '../../utils/permissionPrimer'
+import { REDESIGN } from '../../constants/redesign'
 import GoingToggle from './GoingToggle'
 import { EVENT_INK, venueLabel } from '../MapEvents'
 import { eventIcon } from '../../constants/mapEvents'
@@ -29,7 +32,9 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
   }, [open, onClose])
 
   return (
-    <BottomSheet visible={open} onClose={onClose} lang={lang}>
+    <BottomSheet visible={open} onClose={onClose} lang={lang}
+      overlay={REDESIGN ? <PermissionPrimer lang={lang} /> : null}
+      onBackFirst={REDESIGN ? dismissPrimer : undefined}>
       {!!e && (
         <ScrollView style={s.scroll} contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
           {e.images?.[0]

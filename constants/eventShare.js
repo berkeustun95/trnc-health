@@ -4,7 +4,9 @@ import { t, dateLocale } from './i18n.js'
 import { SHARE_TEXT_MAX, cut, schemeShareUrl } from './duyuruShare.js'
 
 export const EVENT_SHARE_BASE = 'https://getadaapp.com/etkinlik/'
-export const eventLink = id => `${EVENT_SHARE_BASE}${id}`
+// The web page speaks only tr and en (ada-web pickLang reads ?lang=); WhatsApp's crawler sends no Accept-Language,
+// so the link carries the sharer's language: Turkish → tr, every other app language → en.
+export const eventLink = (id, lang) => `${EVENT_SHARE_BASE}${id}?lang=${lang === 'Turkish' ? 'tr' : 'en'}`
 
 const TZ = 'Europe/Nicosia'
 
@@ -29,7 +31,7 @@ const fill = (tpl, event, day, venue, link) =>
 
 export function eventShareText(event, lang) {
   const tpl = t('evShareText', lang)
-  const link = eventLink(event.id)
+  const link = eventLink(event.id, lang)
   const day = eventShareDay(event.start_date, lang)
   const venueRaw = String(event.location || '').split(',')[0].trim() || String(event.organizer_name || '').trim() || 'ADA'
   const avail = SHARE_TEXT_MAX - fill(tpl, '', day, '', link).length
@@ -39,7 +41,7 @@ export function eventShareText(event, lang) {
 }
 
 export function eventShareUrl(appKey, event, lang, platformOS) {
-  return schemeShareUrl(appKey, eventLink(event.id), eventShareText(event, lang), platformOS)
+  return schemeShareUrl(appKey, eventLink(event.id, lang), eventShareText(event, lang), platformOS)
 }
 
 // ada://etkinlik/<uuid> → the lower-case uuid, else null. Strict: hex only, 8-4-4-4-12, optional trailing slash.

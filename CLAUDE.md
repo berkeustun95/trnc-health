@@ -19,8 +19,11 @@ Incident backstories for the rules below: `~/ObsidianVault/10-ada/claude-md-less
 
 ## ⚠ Standing warnings
 - ⚠ **main = runtime 1.4.4 since 2026-12-05** (#689, Christmas store build; 1.4.3 gets no more OTAs, users update).
-  **No OTA from main to 1.4.4 until Berke says so** (Berke, 2026-12-05): the store builds are Christmas only; main's
-  rental work (#682–#688, #691, admin Rental tab included) must not reach users by OTA; its release holds refuse `npm run ota`.
+  **No OTA from main to 1.4.4 until Berke says so** (Berke, 2026-12-05): the store builds are Christmas only.
+  **Lifted for the Events release ONLY (Berke, 2026-12-08):** ONE production OTA from main at the exact commit his go
+  names (Events social live; rental rides DARK, `MODULE_FLAGS.cars` false, holds #682–#696 cleared as "rides dark, flag
+  off, not approved for launch"). After that OTA the block is back: no further OTA from main to 1.4.4 without his word.
+  Admins see the Rental tab + dashboard row after it; nobody presses Launch section / Go live / Issue QR before launch.
 - **Runtime lanes (Berke, 2026-11-19): main was 1.4.3** (the `feat/store-1.4.3` lane merged in once 1.4.3 was live in
   both stores; `npm run ota` from main reaches 1.4.3 only). **Runtime 1.4.2 is FROZEN (Berke, 2026-11-22):** no fixes,
   no OTAs (Preview or production); 1.4.2 users get fixes by updating to 1.4.3, as with 1.1.0. Live 1.4.2 stays 225186ed
@@ -405,8 +408,8 @@ request, no force-push, no deletion; only Berke's admin role bypasses (a Mac pus
 violations" — expected). ⚠ Never add a write DEPLOY KEY: on this personal repo it counts as admin and bypasses.
 **Who merges** (Berke, 2026-12-07; replaces the 2026-10-23 self-merge rule): **nothing merges without Berke's explicit
 go in chat, for that PR** — Code's own PRs, probe PRs and sync PRs into `release/**` included. With his go, Code on this
-Mac (`ada-claude-code[bot]`) runs `gh pr merge` (allowed in the Mac-only `.claude/settings.local.json`; no ruleset
-bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
+Mac (`ada-claude-code[bot]`) runs `gh pr merge`, which asks Berke's approval every time (`ask` rule in his
+`~/.claude/settings.json` since 2026-12-08; no allow rule, `allow-probe-merge.sh` disabled; no ruleset bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
 are merged by Berke only. A live migration still needs Berke's `production-db` approval.
 **"Report before …" means STOP** (Berke, 2026-12-07): build nothing past that point; hand back to Berke and wait. Brief
 every subagent the same way ("merge nothing; open the PR and hand back"), and split gated work into separate agent

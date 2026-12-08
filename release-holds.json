@@ -415,48 +415,60 @@
       "commit": "a3e9f23f8a9c5846026ed1acb855cb31ad56e286",
       "what": "Araç Kiralama Slice 1 app: rental list, firm page, request sheet, counting, admin Rental tab (branch feat/arac-kiralama-s1-app, PR #682). Tile stays dark: MODULE_FLAGS.cars is false.",
       "since": "2026-12-03",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 685,
       "commit": "5e9158805d47012e57010bfd8c6dd83026dd52f1",
       "what": "Araç Kiralama request sheet fix: dates in the reader's language, sheet scrolls to its last button (branch fix/rental-request-dates-sheet, PR #685). Tile stays dark: MODULE_FLAGS.cars is false.",
       "since": "2026-12-03",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261254 + 20261255 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 686,
       "commit": "ebe9598e2db2273fa4d01ef727fdc5d5b6942dc3",
       "what": "Araç Kiralama Showroom look (branch feat/rental-showroom, PR #686). Tile stays dark: MODULE_FLAGS.cars is false.",
       "since": "2026-12-04",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 687,
       "commit": "2caea7f4c4f9825421ea52205852a804626cf2dd",
       "what": "Araç Kiralama Slice 2 admin: monthly numbers, billing, launch stamp, QR code (branch feat/rental-s2, PR #687). Tile stays dark: MODULE_FLAGS.cars is false.",
       "since": "2026-12-04",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (its migrations 20261256 + 20261257 + 20261258 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (its migrations 20261256 + 20261257 + 20261258 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the first app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 688,
       "commit": "e668a03cbb0a3b1680022754114e8ab5f77255d4",
       "what": "Araç Kiralama admin: QR link + Download QR (PNG) + Share link (branch feat/rental-qr-link, PR #688). Tile stays dark: MODULE_FLAGS.cars is false.",
       "since": "2026-12-04",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (the Worker /r/ route deployed via web:deploy and 20261256-58 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (the Worker /r/ route deployed via web:deploy and 20261256-58 applied first) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 691,
       "commit": "fc707a9808a32b0c9dac9953630e70830e6b8b09",
       "what": "Araç Kiralama: small photo copies instead of Storage image transforms (list/cards/request sheet), PR #691",
       "since": "2026-12-04",
-      "cleared": false,
-      "clear": "Only after Berke has seen the rental list, request sheet and firm page on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen the rental list, request sheet and firm page on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 689,
@@ -473,8 +485,10 @@
       "commit": "f54913c1821b30c8c52613568c819da0dcb6cb72",
       "what": "Araç Kiralama list: drop removeClippedSubviews so car covers are never left undrawn, PR #696",
       "since": "2026-12-05",
-      "cleared": false,
-      "clear": "Only after Berke has seen the rental list fix on Preview (video or his own check) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen the rental list fix on Preview (video or his own check) and says go in chat. Then set cleared to true in a PR. Anchor = the app commit of this branch. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat), after watching kiralama-dark.mp4: rides dark, flag off, not approved for launch. MODULE_FLAGS.cars stays false; launch needs its own go and flag flip."
     },
     {
       "pr": 700,
@@ -485,6 +499,34 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 0ad732f4, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash (check-release-holds.mjs uses merge-base --is-ancestor).",
       "clearedOn": "2026-12-06",
       "clearedBy": "Berke 2026-12-06 (chat, gate 2): accepted riding along DARK (EVENTS_SOCIAL_LIVE stays false), as the Döveç holds (#643), so the rental OTA to 1.4.4 can ship with no visible change. Clearing does not launch events social: the flag flip, the privacy text (feat/events-social-legal) and the production OTA still need his go."
+    },
+    {
+      "pr": 706,
+      "commit": "f50e1e5f553b822538603df75935be2cab79022c",
+      "what": "Events social fix round (fixes 1-5, 8, primer over event sheet, no map flash before Auth) behind EVENTS_SOCIAL; NOT dark: the Keşfet events strip loading spinner, hidden counts while loading and the load-error card + Tekrar Dene also show with EVENTS_SOCIAL_LIVE false, PR #706",
+      "since": "2026-12-07",
+      "cleared": true,
+      "clear": "Only after Berke has seen a FLAG-OFF video (EVENTS_SOCIAL false) of Keşfet's current Etkinlikler mode: spinner while loading (no '0' counts), the 'Etkinlikler yüklenemedi' + Tekrar Dene card, normal load after retry, and says go in chat. Then set cleared to true in a PR. Anchor = f50e1e5f, the PR head before the hold commit; it contains every app change. Merge with a merge commit, never squash.",
+      "reopenedOn": "2026-12-08",
+      "reopenedBy": "Berke 2026-12-08 (chat): hold BACK ON, not 'rides dark': the loading/error strip changes show with EVENTS_SOCIAL_LIVE false (Keşfet's live Etkinlikler mode), so no OTA from main ships them until he has seen a flag-off video.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke 2026-12-08 (chat): watched duzeltme-9 (flag-off: spinner, no '0' counts, 'Etkinlikler yüklenemedi' + Tekrar Dene, load after retry) — OK; the flag-off loading/error change is accepted for all users."
+    },
+    {
+      "pr": 716,
+      "commit": "9507d6957e4e033b69d4777004e1f7161a4271b8",
+      "what": "Privacy policy for Events social (\"I'm going\": push-token use for reminders, legal basis, retention incl. reminder records sent or attempted; reminder also on cancel), LEGAL_VERSION 2026-12-06 + policy-updated notice in 9 languages, PR #716. In-app copy ships by OTA; docs/ publishes on merge; web/ by web:deploy.",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only with Berke's go on the Events go-live commit (Preview + golive-check.mp4). Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 719,
+      "commit": "73f2279293467069b768a2a29a28c9a397f6422b",
+      "what": "Events social go-live flag flip: EVENTS_SOCIAL_LIVE true (constants/flags.js + scripts/check-module-flags.mjs). Production users get Gidiyorum, Planlarım, reminders, share and the Keşfet events layer, PR #719.",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash."
     },
     {
       "pr": 713,
