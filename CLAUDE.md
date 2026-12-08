@@ -408,8 +408,8 @@ request, no force-push, no deletion; only Berke's admin role bypasses (a Mac pus
 violations" — expected). ⚠ Never add a write DEPLOY KEY: on this personal repo it counts as admin and bypasses.
 **Who merges** (Berke, 2026-12-07; replaces the 2026-10-23 self-merge rule): **nothing merges without Berke's explicit
 go in chat, for that PR** — Code's own PRs, probe PRs and sync PRs into `release/**` included. With his go, Code on this
-Mac (`ada-claude-code[bot]`) runs `gh pr merge` (allowed in the Mac-only `.claude/settings.local.json`; no ruleset
-bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
+Mac (`ada-claude-code[bot]`) runs `gh pr merge`, which asks Berke's approval every time (`ask` rule in his
+`~/.claude/settings.json` since 2026-12-08; no allow rule, `allow-probe-merge.sh` disabled; no ruleset bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
 are merged by Berke only. A live migration still needs Berke's `production-db` approval.
 **"Report before …" means STOP** (Berke, 2026-12-07): build nothing past that point; hand back to Berke and wait. Brief
 every subagent the same way ("merge nothing; open the PR and hand back"), and split gated work into separate agent
