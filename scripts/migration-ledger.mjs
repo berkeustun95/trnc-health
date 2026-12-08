@@ -29,6 +29,7 @@ import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { resolve, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { undoTargets } from './lib/undo-directive.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const MIGRATIONS = resolve(ROOT, 'supabase/migrations')
@@ -381,6 +382,9 @@ NOTIFY pgrst, 'reload schema';
 // time — there is no way to make one section conditional in plain SQL. Keeping them
 // apart means neither can break the other.
 
+// An undo file (header `-- ledger:undo-of <files>`, see scripts/lib/undo-directive.mjs) is applied only on Berke's go, so while it is
+// unapplied it is not a forgotten migration: it is skipped from L1 only. L2 (edited after applying) and L3 still see it.
+const undoFiles = tracked.filter(f => undoTargets(readMigration(f), f, files))
 const rows = tracked.map(f => `  (${q(f)}, ${q(sha256(f))})`)
 
 const check = `-- ─── Applied-migrations ledger check — READ ONLY, SINGLE RESULT SET ──────────
@@ -403,10 +407,13 @@ ${rows.join(',\n')}
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
+  -- Not for an UNDO file (header ledger:undo-of; ${undoFiles.length} on disk): it is applied only on Berke's go. After an undo is applied, the files it undid
+  -- have no ledger row and DO show here — true and wanted: they are not applied any more.
   SELECT 'L1-never-applied' AS section, d.filename AS c1,
          'no ledger row' AS c2, '' AS c3
   FROM ondisk d
-  WHERE NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied l
+  WHERE d.filename NOT IN (${undoFiles.length ? undoFiles.map(q).join(', ') : q('')})
+    AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied l
                     WHERE l.filename = d.filename)
 
   UNION ALL

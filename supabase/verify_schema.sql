@@ -173,6 +173,8 @@ WITH report AS (
     ('20261261_event_going','event_going'),
     ('20261261_event_going','event_reminder_sends'),
     ('20261261_event_going','event_reminder_runs'),
+    -- 20261266: pending photo changes of live Keşfet places (RLS, one SELECT policy, written only by the three RPCs; the H token owns the shape); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes'),
     -- KTFF football (20261228): registered ahead of the apply; red until it runs.
     ('20261228_live_scores_ktff','ktff_leagues'),
     ('20261228_live_scores_ktff','ktff_standings'),
@@ -707,6 +709,14 @@ WITH report AS (
     ('20261261_event_going','event_going','user_id'),
     ('20261261_event_going','event_going','event_id'),
     ('20261261_event_going','event_going','created_at'),
+    -- 20261266: every column of place_photo_changes (the H token owns the exact set of seven); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes','id'),
+    ('20261266_place_photo_changes','place_photo_changes','place_id'),
+    ('20261266_place_photo_changes','place_photo_changes','submitted_by'),
+    ('20261266_place_photo_changes','place_photo_changes','photos'),
+    ('20261266_place_photo_changes','place_photo_changes','new_paths'),
+    ('20261266_place_photo_changes','place_photo_changes','new_object_ids'),
+    ('20261266_place_photo_changes','place_photo_changes','created_at'),
     ('20261261_event_going','event_reminder_sends','user_id'),
     ('20261261_event_going','event_reminder_sends','event_id'),
     ('20261261_event_going','event_reminder_sends','kind'),
@@ -895,6 +905,14 @@ WITH report AS (
     ('20261261_event_going','my_event_plans'),
     ('20261261_event_going','event_public_card'),
     ('20261261_event_going','event_listed_until'),
+    -- 20261264: the admin's organiser-contact read (DEFINER, is_admin-gated) and the places guard that refuses a private photo going live; red until applied.
+    ('20261264_events_photos_security','admin_event_organizers'),
+    ('20261264_events_photos_security','places_guard_private_photos'),
+    -- 20261266: the photo-change RPCs (DEFINER; request = the owner, approve / reject = admin only) and the lock trigger function; red until applied.
+    ('20261266_place_photo_changes','request_place_photo_change'),
+    ('20261266_place_photo_changes','approve_place_photo_change'),
+    ('20261266_place_photo_changes','reject_place_photo_change'),
+    ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1170,6 +1188,10 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_trigger tg WHERE NOT tg.tgisinternal AND tg.tgname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
+    ('20261264_events_photos_security','places_guard_private_photos'),
+    -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
+    ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- Araç Kiralama (20261255): the write-once listing_start_date / partner_no guard on private.rental_firm_ops; red until it runs.
     ('20261255_rental_firms','rental_firm_ops_guard'),
     -- Araç Kiralama Slice 2 (20261257): the freeze on the monthly snapshots (row: UPDATE / DELETE, statement: TRUNCATE); red until it runs.
@@ -1865,6 +1887,13 @@ WITH report AS (
     ('20261261_event_going','event_reminder_sends_event_id_fkey'),
     ('20261261_event_going','event_reminder_runs_pkey'),
     ('20261261_event_going','event_reminder_runs_outcome_check'),
+    -- 20261266: place_photo_changes keys, the 5-photo CHECK and the two cascading foreign keys (the H token asserts the definitions); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes_pkey'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
+    ('20261266_place_photo_changes','place_photo_changes_photos_check'),
+    ('20261266_place_photo_changes','place_photo_changes_new_lengths_check'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_fkey'),
+    ('20261266_place_photo_changes','place_photo_changes_submitted_by_fkey'),
     ('20261261_event_going','event_reminder_runs_counts_check'),
     ('20261261_event_going','event_reminder_runs_error_kinds_check'),
     ('20261261_event_going','event_reminder_runs_finished_check'),
@@ -1955,6 +1984,9 @@ WITH report AS (
     -- KTFF fixtures (20261228): the week picker and the due-gate's match window.
     ('20261228_live_scores_ktff','ktff_fixtures_league_week_idx'),
     ('20261228_live_scores_ktff','ktff_fixtures_kickoff_idx'),
+    -- 20261266: the primary key and the one-pending-change-per-place UNIQUE index (correctness: a second pending change for a place must be impossible); red until applied.
+    ('20261266_place_photo_changes','place_photo_changes_pkey'),
+    ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
     -- Events social (20261261): the per-event lookups behind the count and the cascade; red until applied.
     ('20261261_event_going','event_going_event_idx'),
     ('20261261_event_going','event_reminder_sends_event_idx'),
@@ -2149,6 +2181,12 @@ WITH report AS (
     ('20261261_event_going','event_going_counts'),
     ('20261261_event_going','my_event_plans'),
     ('20261261_event_going','event_public_card'),
+    -- 20261264: admin_event_organizers is EXECUTE for authenticated only, anon and PUBLIC revoked by name (H token); red until applied.
+    ('20261264_events_photos_security','admin_event_organizers'),
+    -- 20261266: the three photo-change RPCs are EXECUTE for authenticated (anon and PUBLIC revoked by name; the H token asserts that); red until applied.
+    ('20261266_place_photo_changes','request_place_photo_change'),
+    ('20261266_place_photo_changes','approve_place_photo_change'),
+    ('20261266_place_photo_changes','reject_place_photo_change'),
     -- Check-ins at Google places (1093): registered ahead of the apply; red until it runs.
     ('1093_checkins_google_places','get_google_place_pins'),
     -- Araçlar renew + my listings (20261165): registered ahead of the apply; red until it runs.
@@ -4183,16 +4221,20 @@ WITH report AS (
     -- ► 39 → 38 BY 20261182 (vehicle_images_upload dropped: car photos go through the vehicle-photo function). Red until it applies.
     -- ► 38 → 41 BY 20261188 (the three admin-only dealer_intake_* policies on the private staging bucket). Red until it applies.
     -- ► 41 → 43 BY 20261183 (the two marketplace photos policies), same commit; red until it applies.
-    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 43 policies, all named, none unknown, none missing',
+    -- ► 43 → 47 BY 20261264 (event-images: 2 dropped + 2 admin ones; place-submissions: insert / select / delete / admin_move). 20261265 swaps place_photos_upload for
+    --   place_photos_admin_insert (47 stays 47), so the name list carries BOTH names and the 20261264 / 20261265 tokens own which one must exist. Red until it applies.
+    -- ► 47 → 43 WHILE 20261268 (the undo of 20261264) is recorded and 20261264 is not: the six policies of 20261264 are gone and the old event-images pair is back
+    --   (hence its two names below; 20261264 (c) owns their absence while it is applied). Derived from the ledger, so a second apply of 20261264 returns it to 47.
+    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (43 while 20261268 undoes 20261264), all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects') = 43
+        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
       AND (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = 43
+        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
       AND (SELECT count(*) FROM pg_policies
              WHERE schemaname='storage' AND tablename='objects'
                AND policyname NOT IN (
                  'ad_images_admin_delete','ad_images_admin_insert','ad_images_admin_update',
-                 'ad_images_public_read','authenticated upload event images','avatars_delete_own',
+                 'ad_images_public_read','event_images_admin_insert','event_images_admin_delete','place_submissions_insert','place_submissions_select','place_submissions_delete','place_submissions_admin_move','place_photos_admin_insert','avatars_delete_own',
                  'avatars_insert_own','avatars_read_authenticated','avatars_update_own',
                  'estate_agent_documents_owner_insert','place_photos_delete','place_photos_public',
                  'place_photos_upload','property_images_update_own','property_images_upload',
@@ -4206,9 +4248,10 @@ WITH report AS (
                  'marketplace photos upload own pending','marketplace photos read via row',
                  'dealer_intake_delete','dealer_intake_insert','dealer_intake_select',
                  'Providers manage own facility images','Public facility image read',
-                 'estate_agent_documents_admin_read','organizer delete own event images',
+                 'estate_agent_documents_admin_read',
                  'property_images_delete','property_images_public','provider_credentials_admin_read',
-                 'provider_documents_admin_read','public read event images')) = 0
+                 'provider_documents_admin_read','public read event images',
+                 'authenticated upload event images','organizer delete own event images')) = 0
     UNION ALL SELECT '1041_avatars_drop_dashboard_policies','exactly 4 policies reach avatars, none bucket-unscoped, the dashboard pair is gone',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE'
@@ -8315,6 +8358,168 @@ WITH report AS (
     COALESCE(pg_get_functiondef(to_regprocedure('public.notify_module_waitlist(text)')) LIKE '%''duyurular'',''cars'')%', false)
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.module_notif_text(text,text,text)')) LIKE '%(''cars'',''Turkish'',''Araçlar'')%'
              AND pg_get_functiondef(to_regprocedure('public.module_notif_text(text,text,text)')) LIKE '%(''cars'',''Cars'')%', false)
+  -- 20261268 (the undo of 20261264 + 20261266): PENDING BY DESIGN, like 20261249: green while its ledger row is absent. Once the undo is recorded, each half
+  -- asserts its END STATE unless that file was applied again (recorded): 64 = ev_guard_write is the 7 Dec body (md5), 6 events policies without
+  -- events_insert_admin_only, table-level SELECT back for anon + authenticated (organizer_id readable), no admin_event_organizers, no places_guard_private_photos
+  -- (function or trigger), none of the six storage policies, the old event-images pair present; 66 = no place_photo_changes, no photo-change RPC, no places_guard_photo_lock
+  -- (function or trigger). The storage.objects count is owned by the 1042 token (43 while undone). The 20261264 / 20261266 rows below are filtered by report_f meanwhile.
+  -- The two buckets place-submissions + photo-quarantine STAY after the undo (a migration cannot delete Storage objects) and may hold user photos, so once the undo is
+  -- recorded each must exist and be PRIVATE, one check per bucket, UNCONDITIONALLY (also when 20261264 is applied again: its own row is filtered out by report_f then too).
+  UNION ALL SELECT '20261268_undo_events_photos_security','undone state: pending until 20261268 is applied; then each of 20261264 / 20261266 not recorded = its objects gone, the 7 Dec ev_guard_write, events policies / grants back, the old event-images pair back',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') THEN true
+    ELSE (
+      EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql')
+      OR (
+        COALESCE(md5(pg_get_functiondef(to_regprocedure('public.ev_guard_write()'))) = '7174f9e43571794634ff3553f336d18b', false)
+        AND COALESCE((SELECT count(*) = 6 AND count(*) FILTER (WHERE policyname = 'events_insert_admin_only') = 0
+                        FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events'), false)
+        AND COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT') AND has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT')
+                     AND has_column_privilege('anon', to_regclass('public.events'), 'organizer_id', 'SELECT')
+                     AND has_column_privilege('authenticated', to_regclass('public.events'), 'organizer_id', 'SELECT'), false)
+        AND to_regprocedure('public.admin_event_organizers(uuid[])') IS NULL
+        AND to_regprocedure('public.places_guard_private_photos()') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass('public.places') AND tgname = 'places_guard_private_photos')
+        AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                         AND (policyname IN ('event_images_admin_insert', 'event_images_admin_delete') OR policyname LIKE 'place\_submissions\_%'))
+        AND COALESCE((SELECT count(*) = 2 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                         AND policyname IN ('authenticated upload event images', 'organizer delete own event images')), false)
+      )
+    ) AND (
+      EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')
+      OR (
+        to_regclass('public.place_photo_changes') IS NULL
+        AND to_regprocedure('public.request_place_photo_change(uuid,text[],text[])') IS NULL
+        AND to_regprocedure('public.approve_place_photo_change(uuid)') IS NULL
+        AND to_regprocedure('public.reject_place_photo_change(uuid)') IS NULL
+        AND to_regprocedure('public.places_guard_photo_lock()') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass('public.places') AND tgname = 'places_guard_photo_lock')
+      )
+    ) AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'place-submissions'), false)
+      AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'photo-quarantine'), false) END
+  -- 20261264 (a): events. Only an admin inserts (a RESTRICTIVE policy), the 7-policy set, organizer_id readable by NOBODY with an app key
+  -- (the table-level SELECT is gone, 24 of 25 columns granted, PUBLIC too), and the guard body carries the owner rules (anchored to the code shapes:
+  -- the re-queue assignment, the cancelled refusal, the feed-column refusal). Derived counts, never a name list of columns. RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261264_events_photos_security','events: admin-only INSERT (RESTRICTIVE), 7 policies, organizer_id unreadable for anon + authenticated (24 of 25 columns readable, no table-level SELECT), guard v2 rules',
+    COALESCE((SELECT count(*) = 7
+                AND count(*) FILTER (WHERE policyname = 'events_insert_admin_only' AND cmd = 'INSERT' AND permissive = 'RESTRICTIVE'
+                                       AND with_check LIKE '%is_admin()%') = 1
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events'), false)
+    AND NOT COALESCE(has_column_privilege('anon', to_regclass('public.events'), 'organizer_id', 'SELECT'), true)
+    AND NOT COALESCE(has_column_privilege('authenticated', to_regclass('public.events'), 'organizer_id', 'SELECT'), true)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT'), true)
+    AND NOT COALESCE(has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT'), true)
+    AND COALESCE((SELECT count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
+                                           AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')
+                                           AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT')) = 24
+                         AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped) = 25
+                    FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events')), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%ev_guard_write v2 (20261264)%'
+             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.status := ''pending'';%'
+             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%OLD.status = ''cancelled''%'
+             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.source IS DISTINCT FROM OLD.source%'
+             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at%', false)
+  -- 20261264 (b): admin_event_organizers is DEFINER with a pinned path, gated on is_admin(), EXECUTE for authenticated only (anon and PUBLIC revoked BY NAME:
+  -- a new function is born with anon in its ACL).
+  -- The only functions that mention organizer_id are that one and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER, pinned, gated, authenticated only; no other function reads events.organizer_id',
+    COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
+                     AND pg_get_functiondef(p.oid) LIKE '%IF NOT is_admin()%'
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_event_organizers(uuid[])')), false)
+    AND COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname)
+                    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                   WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
+                  = 'public.admin_event_organizers, public.ev_guard_write', false)
+  -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
+  -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
+  UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public, no size/mime limit, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
+    COALESCE((SELECT public AND file_size_limit IS NULL AND allowed_mime_types IS NULL FROM storage.buckets WHERE id = 'event-images'), false)
+    AND COALESCE((SELECT NOT public AND file_size_limit = 5242880 AND allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp'] FROM storage.buckets WHERE id = 'place-submissions'), false)
+    AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'photo-quarantine'), false)
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                     AND policyname IN ('authenticated upload event images', 'organizer delete own event images'))
+    AND COALESCE((SELECT count(*) = 2 AND bool_and(roles = ARRAY['authenticated']::name[] AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%is_admin()%' AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%is_anonymous_session()%')
+                    FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_images_admin_insert', 'event_images_admin_delete')), false)
+    AND COALESCE((SELECT string_agg(policyname || ':' || cmd, ',' ORDER BY policyname COLLATE "C")
+                    FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'place\_submissions\_%')
+                  = 'place_submissions_admin_move:UPDATE,place_submissions_delete:DELETE,place_submissions_insert:INSERT,place_submissions_select:SELECT', false)
+    AND COALESCE((SELECT bool_and(roles = ARRAY['authenticated']::name[] AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%is_anonymous_session()%')
+                    FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'place\_submissions\_%'), false)
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                     AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%photo-quarantine%')
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND permissive = 'PERMISSIVE'
+                     AND coalesce(qual, '') || coalesce(with_check, '') NOT LIKE '%bucket_id%')
+  -- 20261264 (d): the places trigger body (code shapes), DEFINER, pinned path, not callable by anon / authenticated / PUBLIC. RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261264_events_photos_security','places_guard_private_photos: DEFINER, pinned, reads storage.objects for place-submissions, refuses with check_violation, not EXECUTE-able by app roles',
+    COALESCE((SELECT p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%'
+                     AND pg_get_functiondef(p.oid) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = x.p%'
+                     AND pg_get_functiondef(p.oid) LIKE '%/storage/v1/object/public/place-photos/%'
+                     AND pg_get_functiondef(p.oid) LIKE '%ERRCODE = ''check_violation''%'
+                     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                     AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.places_guard_private_photos()')), false)
+  -- 20261266 (a): place_photo_changes. RLS on, exactly the seven columns, pk + UNIQUE(place_id) + two cascading FKs + the <= 5 CHECK + the new_paths / new_object_ids same-length CHECK, the FULL policy set = one SELECT policy
+  -- (authenticated, guest-guarded, owner-or-admin), anon holds nothing, authenticated holds SELECT only (table and columns), PUBLIC nothing. RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261266_place_photo_changes','place_photo_changes: RLS on, 7 columns, pk + unique(place_id) + 2 cascading FKs + <=5 CHECK + same-length CHECK, one SELECT policy (guest-guarded owner-or-admin), anon none, authenticated SELECT only',
+    COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.place_photo_changes')), false)
+    AND COALESCE((SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attnum) = 'id:uuid, place_id:uuid, submitted_by:uuid, photos:text[], new_paths:text[], new_object_ids:uuid[], created_at:timestamp with time zone'
+                    FROM pg_attribute WHERE attrelid = to_regclass('public.place_photo_changes') AND attnum > 0 AND NOT attisdropped), false)
+    AND COALESCE((SELECT count(*) FILTER (WHERE contype = 'p') = 1
+                       AND count(*) FILTER (WHERE contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (place_id)') = 1
+                       AND count(*) FILTER (WHERE contype = 'f' AND confdeltype = 'c') = 2 AND count(*) FILTER (WHERE contype = 'f') = 2
+                       AND count(*) FILTER (WHERE contype = 'c' AND pg_get_constraintdef(oid) LIKE '%cardinality(photos)%<= 5%') = 1
+                       AND count(*) FILTER (WHERE contype = 'c' AND conname = 'place_photo_changes_new_lengths_check' AND pg_get_constraintdef(oid) LIKE '%cardinality(new_paths) = cardinality(new_object_ids)%') = 1
+                    FROM pg_constraint WHERE conrelid = to_regclass('public.place_photo_changes')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(policyname = 'place_photo_changes_select' AND cmd = 'SELECT' AND roles::text = '{authenticated}' AND permissive = 'PERMISSIVE'
+                                                   AND qual LIKE '%is_anonymous_session()%' AND qual LIKE '%submitted_by%' AND qual LIKE '%auth.uid()%' AND qual LIKE '%is_admin()%')
+                    FROM pg_policies WHERE schemaname = 'public' AND tablename = 'place_photo_changes'), false)
+    AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.place_photo_changes'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                 AND NOT has_any_column_privilege('anon', to_regclass('public.place_photo_changes'), 'SELECT,INSERT,UPDATE,REFERENCES')
+                 AND NOT has_table_privilege('authenticated', to_regclass('public.place_photo_changes'), 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                 AND NOT has_any_column_privilege('authenticated', to_regclass('public.place_photo_changes'), 'INSERT,UPDATE,REFERENCES')
+                 AND has_table_privilege('authenticated', to_regclass('public.place_photo_changes'), 'SELECT')
+                 AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.place_photo_changes') AND a.grantee = 0), false)
+  -- 20261266 (b): the three RPCs and the lock trigger function: DEFINER, pinned path, no PUBLIC / anon grantee, authenticated EXECUTE on the RPCs and NOT on the trigger function;
+  -- code shapes (anchored): the server-built base URL, the guest guard, the place-submissions existence check that also reads the storage id, the duplicate and at-least-one refusals, the ownership and status checks, the admin checks, the
+  -- publish-first check with the same-storage-id requirement (approve), the new_paths read (reject), the lock's session / active / admin shape; the trigger fires BEFORE UPDATE only (the INSERT-trigger count of 20261207 is untouched). RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261266_place_photo_changes','photo-change RPCs + places_guard_photo_lock: DEFINER, pinned, ACL (no PUBLIC / anon), code shapes, trigger BEFORE UPDATE only',
+    COALESCE((SELECT count(*) = 4 AND bool_and(p.prosecdef AND p.proconfig::text ILIKE '%search_path=public, pg_temp%' AND pg_get_userbyid(p.proowner) = 'postgres'
+                                                AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.grantee = 0 OR r.rolname = 'anon')
+                                                AND has_function_privilege('authenticated', p.oid, 'EXECUTE') = (p.proname <> 'places_guard_photo_lock'))
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.request_place_photo_change(uuid,text[],text[])'), to_regprocedure('public.approve_place_photo_change(uuid)'),
+                                              to_regprocedure('public.reject_place_photo_change(uuid)'), to_regprocedure('public.places_guard_photo_lock()'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/place-photos/%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%IF v_uid IS NULL OR public.is_anonymous_session() THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = v_item%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%v_place.submitted_by IS DISTINCT FROM v_uid AND v_place.provider_id IS DISTINCT FROM v_uid%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%v_place.status IS DISTINCT FROM ''active''%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = ''place-submissions'' AND o.name = v_item%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%request_place_photo_change: at least one photo%'
+             AND pg_get_functiondef(to_regprocedure('public.request_place_photo_change(uuid,text[],text[])')) LIKE '%request_place_photo_change: duplicate photo%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%OR NOT public.is_admin() THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%o.bucket_id = ''place-photos'' AND o.name = n.p AND o.id = n.obj%'
+             AND pg_get_functiondef(to_regprocedure('public.approve_place_photo_change(uuid)')) LIKE '%o.bucket_id = ''place-submissions'' AND o.name = n.p%'
+             AND pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) LIKE '%unnest(v_chg.new_paths)%'
+             AND pg_get_functiondef(to_regprocedure('public.reject_place_photo_change(uuid)')) LIKE '%OR NOT public.is_admin() THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%IF auth.uid() IS NULL THEN%'
+             AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%OLD.status IS NOT DISTINCT FROM ''active''%'
+             AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%role = ''admin''%', false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0)
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.places') AND t.tgname = 'places_guard_photo_lock' AND NOT t.tgisinternal), false)
+  -- 20261265 (phase 2, applied only after the app OTA that uploads to place-submissions is live): TWO legal states. Not recorded in the ledger = place_photos_upload is
+  -- still there (old app builds upload straight to place-photos). Recorded = the only INSERT reaching place-photos is the admin one and the bucket is 5 MB jpeg/png/webp.
+  UNION ALL SELECT '20261265_place_photos_admin_insert','place-photos writes: phase 1 state (place_photos_upload present) until 20261265 is recorded, then admin-only INSERT + 5 MB jpeg/png/webp',
+    CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261265_place_photos_admin_insert.sql')
+      THEN COALESCE((SELECT count(*) = 1 AND bool_and(policyname = 'place_photos_admin_insert' AND with_check LIKE '%is_admin()%' AND with_check LIKE '%is_anonymous_session()%')
+                       FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'ALL') AND permissive = 'PERMISSIVE'
+                        AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%place-photos%'), false)
+           AND COALESCE((SELECT public AND file_size_limit = 5242880 AND allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp'] FROM storage.buckets WHERE id = 'place-photos'), false)
+      ELSE EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_upload')
+           AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_admin_insert')
+    END
   ) z
 
   UNION ALL
@@ -8365,6 +8570,18 @@ WITH report AS (
                        AND d.objid = c.oid
                        AND d.deptype = 'e')
 )
+-- ─── UNDO FILTER (20261268) ────────────────────────────────────────────────────────────────────────
+-- After 20261268 (the undo of 20261264 + 20261266) is applied, those two files are NOT recorded and their objects are gone ON PURPOSE:
+-- their rows are not required (they would all read MISSING and fail the apply of the undo itself). The condition is exactly "the ledger
+-- records the undo AND does not record that file", so with 20261264 / 20261266 recorded every row counts as before, and once either is
+-- applied again its rows are required again. The undone END STATE is asserted by the '20261268_undo_events_photos_security' H token.
+, report_f AS (
+  -- undo-filter:begin
+  SELECT r.* FROM report r
+   WHERE NOT (r.migration = '20261264_events_photos_security' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql')))
+     AND NOT (r.migration = '20261266_place_photo_changes' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')))
+  -- undo-filter:end
+)
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
 -- Added 2026-08-30. Scanning ~700 rows by eye for `status <> 'OK'` is not an assertion,
 -- and neither is "how many rows changed state since last time": a scoped query counting
@@ -8384,9 +8601,9 @@ SELECT section, migration, object, status FROM (
          CASE WHEN s.n_bad = 0 THEN 'OK' ELSE 'FAIL ← FIX' END AS status
     FROM (SELECT count(*) AS n_all,
                  count(*) FILTER (WHERE status NOT IN ('OK','ON')) AS n_bad
-            FROM report) s
+            FROM report_f) s
   UNION ALL
-  SELECT 1, section, migration, object, status FROM report
+  SELECT 1, section, migration, object, status FROM report_f
 ) t
 ORDER BY ord, (status IN ('OK','ON')) ASC, section, migration, object;  -- problems float to top
 
@@ -8791,8 +9008,11 @@ GROUP BY tablename ORDER BY tablename;
 --                • provider-documents / provider-credentials: *_owner_{insert,select,
 --                  update,delete} (writes carry NOT is_anonymous_session()) + the
 --                  pre-existing *_admin_read SELECT. No public/anon rows.
---                • estate-agent-documents INSERT + event-images INSERT pin the
---                  uploader UID by folder segment ([1] and [2] respectively).
+--                • estate-agent-documents INSERT pins the uploader UID by folder segment [1].
+--                  (event-images: since 20261264 INSERT and DELETE are admin-only, event_images_admin_insert /
+--                  event_images_admin_delete; place-submissions (private) has place_submissions_insert / _select /
+--                  _delete / _admin_move; photo-quarantine has no policy; 20261265 replaces place_photos_upload with
+--                  place_photos_admin_insert.)
 --                • public image buckets — SEE THE NEXT PARAGRAPH, THIS IS NOW PARTLY CLOSED.
 --                  facility-images / property-images / event-images keep their broad
 --                  `USING (bucket_id=…)` SELECT and remain enumerable; their content is
