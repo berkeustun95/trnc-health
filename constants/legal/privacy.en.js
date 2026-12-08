@@ -47,7 +47,7 @@ Profile data. Each field is listed with what it is for. Where a field is marked 
 
 Profile picture: optional. Either a preset avatar you choose, or an image you upload, which is stored in our file storage.
 
-Push notification token: stored to send you duty pharmacy alerts, replies to questions you have asked, new messages in your chats (including chats about Bandabuliya listings), and a notice when a photo you added to a listing is not published or when we hide your listing. Also used for an optional Friday note with the weekend's events and a place to visit; turn it off in Profile → Updates and offers. If you allow notifications for an order, we use your push token to tell you when the restaurant changes its status. If you are not signed in, the token and your app language are saved with that order only and removed when the order is finished, or 12 hours after it was created at the latest. You can disable this in your device settings at any time.
+Push notification token: stored to send you duty pharmacy alerts, replies to questions you have asked, new messages in your chats (including chats about Bandabuliya listings), a notice when a photo you added to a listing is not published or when we hide your listing, and reminders for events you said you are going to. Also used for an optional Friday note with the weekend's events and a place to visit; turn it off in Profile → Updates and offers. If you allow notifications for an order, we use your push token to tell you when the restaurant changes its status. If you are not signed in, the token and your app language are saved with that order only and removed when the order is finished, or 12 hours after it was created at the latest. You can disable this in your device settings at any time.
 
 Reviews, questions and answers you submit.
 
@@ -107,6 +107,7 @@ Usage data: we do not use analytics SDKs or third-party trackers. Section 5 desc
 • Count booking requests sent to partners (apartment, dates, guests) — To show partners how many requests they get through ADA. Legal basis: Our legitimate interest in running and funding the service
 • Save your Ask Oli chat history so you can see it again — To give you the feature you use. Legal basis: Performance of a contract with you
 • Record the walking routes you complete and show your route badges — To give you the feature you use. Legal basis: Performance of a contract with you
+• Save events you say you are going to, show them in My plans, send up to three reminders and show others a total from 3 up — To give you the feature you use. Legal basis: Performance of a contract with you
 • Report monthly totals of completed walking routes to the Ministry of Tourism — To support the walking-routes programme we run with it. Legal basis: Our legitimate interest in running the service
 • Check that you are at a place when you check in, and show your check-ins to other signed-in users — To give you the feature you use. Legal basis: Performance of a contract with you
 • Keep the check-ins of under-18s hidden unless they choose to show them — To protect minors. Legal basis: Our legitimate interest in a safe service
@@ -183,7 +184,7 @@ Different data is kept for different lengths of time.
 • Content we have removed: content removed for breaching our community standards is retained internally so that we can identify repeat breaches by the same account. It is no longer visible to other users.
 • Route badges: retained for as long as your account is active, and deleted with it. A guest's badge is kept only on the phone, for 7 days.
 • Check-ins: retained for as long as your account is active, and deleted with it. A check-in you delete is removed at once.
-• Events you plan to attend: deleted 30 days after the event, and immediately with your account. An entry you remove in My plans is removed at once.
+• Events you plan to attend: deleted 30 days after the event, and immediately with your account. An entry you remove in My plans is removed at once; a record of reminders already sent to you for that event is kept until 30 days after the event.
 • Order records — 30 days: deleted automatically 30 days after the order was created. The verification page stops confirming an order 2 hours after it was created. The restaurant can change an order's status for 12 hours after it was created.
 • Booking requests — 12 months: the record of a request (apartment, dates, number of guests, time sent) is deleted automatically after 12 months.
 • Bandabuliya listings and photos: a listing you delete is hidden at once and permanently deleted, with its photos, 30 days later, unless a report about it is still open. A listing that has been expired for more than 90 days is hidden in the same way and, unless a report about it is still open, permanently deleted about 30 days later. Photo files that no listing uses any more are removed within two days (a nightly job removes every such file once it is more than 24 hours old).
