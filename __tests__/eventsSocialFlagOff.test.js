@@ -1,5 +1,6 @@
-// Flag-off parity for Events social: with EVENTS_SOCIAL_LIVE=false production must render and route nothing new.
-// Source-level (no RN render): every social entry point must sit behind EVENTS_SOCIAL, and the flag must be false.
+// Events social gating: every social entry point sits behind EVENTS_SOCIAL, so EVENTS_SOCIAL_LIVE is the one switch.
+// Source-level (no RN render). The flag is ON since the 2026-12-08 go-live flip (Berke); turning it back off must again
+// render and route nothing new, which the gating checks below keep true.
 const fs = require('fs')
 const path = require('path')
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
@@ -23,8 +24,9 @@ const SITES = [
 ]
 
 describe('Events social flag-off parity', () => {
-  test('flag is false and the preview/dev switch derives from it', () => {
-    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_SOCIAL_LIVE = false\s*$/m)
+  test('flag is true (go-live 2026-12-08) and the preview/dev switch derives from it', () => {
+    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_SOCIAL_LIVE = true\s*$/m)
+    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*EVENTS_SOCIAL_LIVE:\s+true,/m)
     expect(read('constants/redesign.js')).toMatch(/export const EVENTS_SOCIAL = EVENTS_SOCIAL_LIVE \|\| .*__DEV__.* \|\| IS_PREVIEW_BUILD/)
     expect(read('scripts/check-module-flags.mjs')).toMatch(/EVENTS_SOCIAL_LIVE/)
   })

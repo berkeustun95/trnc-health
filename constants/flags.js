@@ -781,5 +781,6 @@ export const DUYURU_SHARE_LIVE = true
 // share entry point and renders exactly what it did before. NOT a MODULE_FLAGS key (the DUYURU_SHARE_LIVE reasoning: a feature
 // inside a live module, no waitlist). Dev bundles and ADA Preview show it through EVENTS_SOCIAL in constants/redesign.js; the
 // ada://etkinlik/<uuid> and ada://etkinlikler deep links and the 'event' / 'event_directions' push routes are gated on it too
-// (false = they fall through exactly as before the feature).
-export const EVENTS_SOCIAL_LIVE = false
+// (false = they fall through exactly as before the feature). true 2026-12-08 for the Events go-live (Berke); production ships
+// only with his OTA go naming the commit (release hold until then).
+export const EVENTS_SOCIAL_LIVE = true

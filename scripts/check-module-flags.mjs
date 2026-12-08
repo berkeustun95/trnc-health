@@ -308,9 +308,9 @@ const EXPECTED_SCALARS = {
   // Duyurular share entry points. A flip puts a share icon and button on a LIVE module for every user. ON 2026-12-02
   // (Berke's step-2 go); ADA Preview and dev see it through DUYURU_SHARE (constants/redesign.js) either way.
   DUYURU_SHARE_LIVE:     true,
-  // Events social (share one event, then Gidiyorum + map layer). Merged dark: a flip adds share entry points to a LIVE module.
-  // ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
-  EVENTS_SOCIAL_LIVE:    false,
+  // Events social (share one event, then Gidiyorum + map layer). ON 2026-12-08 (Berke's go-live prep; production ships with
+  // his OTA go on the exact commit). ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
+  EVENTS_SOCIAL_LIVE:    true,
 }
 
 const src = readFileSync(resolve(ROOT, FLAGS_FILE), 'utf8')
