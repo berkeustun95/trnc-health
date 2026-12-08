@@ -511,6 +511,14 @@
       "reopenedBy": "Berke 2026-12-08 (chat): hold BACK ON, not 'rides dark': the loading/error strip changes show with EVENTS_SOCIAL_LIVE false (Keşfet's live Etkinlikler mode), so no OTA from main ships them until he has seen a flag-off video.",
       "clearedOn": "2026-12-08",
       "clearedBy": "Berke 2026-12-08 (chat): watched duzeltme-9 (flag-off: spinner, no '0' counts, 'Etkinlikler yüklenemedi' + Tekrar Dene, load after retry) — OK; the flag-off loading/error change is accepted for all users."
+    },
+    {
+      "pr": 716,
+      "commit": "9507d6957e4e033b69d4777004e1f7161a4271b8",
+      "what": "Privacy policy for Events social (\"I'm going\": push-token use for reminders, legal basis, retention incl. reminder records sent or attempted; reminder also on cancel), LEGAL_VERSION 2026-12-06 + policy-updated notice in 9 languages, PR #716. In-app copy ships by OTA; docs/ publishes on merge; web/ by web:deploy.",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only with Berke's go on the Events go-live commit (Preview + golive-check.mp4). Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
