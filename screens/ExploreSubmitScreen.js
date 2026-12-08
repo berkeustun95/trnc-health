@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView,
   ActivityIndicator, Image, Switch,
@@ -17,7 +17,6 @@ import MapPinPicker from '../components/MapPinPicker'
 import { ScreenHeader, PageCanvas } from '../components/ui'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { resolveRegion } from '../utils/resolveRegion'
-import { signedSubmissionUrls } from '../utils/submissionPhotos'
 
 function decode(base64) {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -53,9 +52,6 @@ function categoryLabel(c, lang) {
 function mapSubmitError(err, lang) {
   const m = err?.message || ''
   if (m.includes('resubmit_place: limit reached')) return t('exploreResubmitLimit', lang)
-  if (m.includes('request_place_photo_change: a photo change is already waiting for review')) return t('explorePhotosPending', lang)
-  if (m.includes('request_place_photo_change: at least one photo')) return t('explorePhotosNeedOne', lang)
-  if (m.includes('request_place_photo_change: nothing changes')) return t('explorePhotosUnchanged', lang)
   if (m.includes('BLOCKED_TERM') || m.includes('BLOCKED_PAYMENT')) return t('exploreBlockedContent', lang)
   return t('exploreSubmitFailed', lang)
 }
@@ -66,12 +62,12 @@ function SectionLabel({ text }) {
 
 // ─── Success state ────────────────────────────────────────────────────────────
 
-function SuccessState({ lang, onBack, note, photosOnly }) {
+function SuccessState({ lang, onBack, note }) {
   return (
     <View style={s.stateWrap}>
       <Text style={s.stateEmoji}>✅</Text>
-      <Text style={s.stateTitle}>{t(photosOnly ? 'explorePhotosDone' : 'blSubmitSuccess', lang)}</Text>
-      <Text style={s.stateSub}>{t(photosOnly ? 'explorePhotosDoneSub' : 'blSubmitSuccessSub', lang)}</Text>
+      <Text style={s.stateTitle}>{t('blSubmitSuccess', lang)}</Text>
+      <Text style={s.stateSub}>{t('blSubmitSuccessSub', lang)}</Text>
       {!!note && <Text style={s.stateSub}>{note}</Text>}
       <TouchableOpacity style={s.doneBtn} onPress={onBack} activeOpacity={0.85}>
         <Text style={s.doneBtnText}>{t('back', lang)}</Text>
@@ -84,9 +80,7 @@ function SuccessState({ lang, onBack, note, photosOnly }) {
 
 // initialFix: { latitude, longitude } from check-in's "Not here? Add this place" — the pin and
 // the region start where the phone is (both still editable).
-// photosOnly: a LIVE place's owner changes only the photos; the change goes to admin review
-// (request_place_photo_change) and the place keeps its current photos until then.
-export default function ExploreSubmitScreen({ session, lang, place: editPlace, initialFix = null, photosOnly = false, onBack, onSubmitted }) {
+export default function ExploreSubmitScreen({ session, lang, place: editPlace, initialFix = null, onBack, onSubmitted }) {
   const isEdit = !!editPlace   // edit mode = resubmit a rejected place (calls resubmit_place)
   const [category, setCategory] = useState(editPlace?.category || 'beach')
   const [name,     setName]     = useState(editPlace?.name || '')
@@ -111,12 +105,6 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
   const isBeach    = category === 'beach'
   const photoCount = existingPhotos.length + photos.length
-  const [signed, setSigned] = useState({})   // original url -> signed url (display only; the stored URL stays the original)
-  useEffect(() => {
-    let active = true
-    signedSubmissionUrls(editPlace?.photos).then(m => { if (active) setSigned(m) })
-    return () => { active = false }
-  }, [editPlace])
 
   async function addPhoto() {
     if (photoCount >= 5) return
@@ -139,10 +127,6 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
 
   async function handleSubmit() {
     setError(null)
-    if (photosOnly) {
-      if (photoCount === 0) { setError(t('explorePhotosNeedOne', lang)); return }
-      await handlePhotoChange(); return
-    }
     if (!name.trim())        { setError(t('blSubmitErrName',     lang)); return }
     if (!region)             { setError(t('blSubmitErrDistrict', lang)); return }
     if (lat == null || lng == null) { setError(t('blSubmitErrLocation', lang)); return }
@@ -161,8 +145,6 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
       // Two sources: (1) a later photo's upload throwing; (2) once Slice 3's content
       // filter lands, the INSERT being rejected (BLOCKED_TERM) after photos are up.
       // A backlog orphan-sweep reclaims them (see backlog.md).
-      // Bucket: private place-submissions (admin approval moves each object to place-photos at the same
-      // path); the row keeps the deterministic place-photos public URL.
       const uid   = session.user.id
       const stamp = Date.now()
       const newUrls = []
@@ -172,11 +154,11 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
         const path = `${uid}/${stamp}/${i}.${ext}`
         const ct   = ext === 'jpeg' || ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
         const { error: upErr } = await supabase.storage
-          .from('place-submissions')
+          .from('place-photos')
           .upload(path, decode(ph.base64), { contentType: ct })
         if (upErr) throw upErr
         const { data: { publicUrl } } = supabase.storage
-          .from('place-photos').getPublicUrl(path)   // 404s until approval moves the object
+          .from('place-photos').getPublicUrl(path)
         newUrls.push(publicUrl)
       }
       const finalPhotos = [...existingPhotos, ...newUrls]   // kept existing URLs + freshly uploaded
@@ -225,48 +207,12 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
     }
   }
 
-  // Photos-only: upload new ones to the private place-submissions bucket (same path rule as a
-  // submission), then ask the server for a review. The server rebuilds the URLs from the paths.
-  async function handlePhotoChange() {
-    const unchanged = photos.length === 0 && existingPhotos.length === (editPlace?.photos?.length || 0)
-    if (unchanged) { setError(t('explorePhotosUnchanged', lang)); return }
-    setSaving(true)
-    try {
-      const uid   = session.user.id
-      const stamp = Date.now()
-      const newPaths = []
-      for (let i = 0; i < photos.length; i++) {
-        const ph  = photos[i]
-        const ext = (ph.uri.split('.').pop() || 'jpg').toLowerCase().split('?')[0]
-        const path = `${uid}/${stamp}/${i}.${ext}`
-        const ct   = ext === 'jpeg' || ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
-        const { error: upErr } = await supabase.storage
-          .from('place-submissions')
-          .upload(path, decode(ph.base64), { contentType: ct })
-        if (upErr) throw upErr
-        newPaths.push(path)
-      }
-      const { error: rpcErr } = await supabase.rpc('request_place_photo_change', {
-        p_place_id:   editPlace.id,
-        p_keep:       existingPhotos,
-        p_new_paths:  newPaths,
-      })
-      if (rpcErr) throw rpcErr
-      setDone(true)
-      onSubmitted?.()
-    } catch (err) {
-      setError(mapSubmitError(err, lang))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   if (done) {
     return (
       <PageCanvas>
       <SafeAreaView style={[s.safe, s.safeCenter]} edges={['top', 'bottom']}>
         <SplashStatusBar style="dark" />
-        <SuccessState lang={lang} onBack={onBack} photosOnly={photosOnly} note={initialFix ? t('checkinAddedNote', lang) : null} />
+        <SuccessState lang={lang} onBack={onBack} note={initialFix ? t('checkinAddedNote', lang) : null} />
       </SafeAreaView>
       </PageCanvas>
     )
@@ -277,14 +223,13 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
     <SafeAreaView style={s.safe} edges={['top']}>
       <KeyboardAwareForm>
 
-        <ScreenHeader title={t(photosOnly ? 'explorePhotosChange' : isEdit ? 'exploreEditTitle' : 'blSubmitTitle', lang)} onBack={onBack} lang={lang} />
+        <ScreenHeader title={t(isEdit ? 'exploreEditTitle' : 'blSubmitTitle', lang)} onBack={onBack} lang={lang} />
 
         <ScrollView
           contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {!photosOnly && (<>
           {/* Category */}
           <SectionLabel text={t('blSubmitType', lang)} />
           <FilterDropdown variant="field" allowAll={false} lang={lang}
@@ -341,16 +286,13 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
 
-          </>)}
-
           {/* Photos */}
           <SectionLabel text={t('blSubmitPhotos', lang)} />
-          {photosOnly && <Text style={s.photosNote}>{t('explorePhotosDoneSub', lang)}</Text>}
           <View style={s.photosRow}>
             {existingPhotos.map((url, i) => (
               <View key={`ex-${i}`} style={s.thumbWrap}>
-                <Image source={{ uri: signed[url] || url }} style={s.thumb} resizeMode="cover" />
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => removeExisting(i)}>
+                <Image source={{ uri: url }} style={s.thumb} resizeMode="cover" />
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} onPress={() => removeExisting(i)}>
                   <Ionicons name="close-circle" size={22} color="#fff" />
                 </TouchableOpacity>
               </View>
@@ -358,7 +300,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
             {photos.map((ph, i) => (
               <View key={`new-${i}`} style={s.thumbWrap}>
                 <Image source={{ uri: ph.uri }} style={s.thumb} resizeMode="cover" />
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => removePhoto(i)}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('uiRemove', lang)} style={s.thumbRemove} onPress={() => removePhoto(i)}>
                   <Ionicons name="close-circle" size={22} color="#fff" />
                 </TouchableOpacity>
               </View>
@@ -372,7 +314,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
           </View>
 
           {/* Beach-only fields */}
-          {isBeach && !photosOnly && (
+          {isBeach && (
             <>
               <View style={s.switchRow}>
                 <Text style={s.switchLabel}>{t('blSubmitBlueFlag', lang)}</Text>
@@ -412,7 +354,7 @@ export default function ExploreSubmitScreen({ session, lang, place: editPlace, i
           >
             {saving
               ? <ActivityIndicator color="#fff" />
-              : <Text style={s.submitBtnText}>{t(photosOnly ? 'explorePhotosSendBtn' : isEdit ? 'exploreResubmitBtn' : 'blSubmitBtn', lang)}</Text>
+              : <Text style={s.submitBtnText}>{t(isEdit ? 'exploreResubmitBtn' : 'blSubmitBtn', lang)}</Text>
             }
           </TouchableOpacity>
         </ScrollView>
@@ -468,8 +410,7 @@ const s = StyleSheet.create({
   // Photos
   photosRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   thumbWrap: { position: 'relative' },
-  thumb:     { width: 80, height: 80, borderRadius: radius.sm, backgroundColor: colors.soft },
-  photosNote: { fontSize: 13, color: colors.textSecondary, lineHeight: 18, marginBottom: 10 },
+  thumb:     { width: 80, height: 80, borderRadius: radius.sm },
   thumbRemove: { position: 'absolute', top: -8, right: -8 },
   addPhotoBtn: { width: 80, height: 80, borderRadius: radius.sm,
                  backgroundColor: colors.cardBg, borderWidth: 1.5, borderColor: colors.border,

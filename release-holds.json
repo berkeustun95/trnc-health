@@ -527,14 +527,6 @@
       "since": "2026-12-08",
       "cleared": false,
       "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash."
-    },
-    {
-      "pr": 713,
-      "commit": "0ce8102a08f432f86e8b7f0cdaebc804cb65cc2d",
-      "what": "Events + Keşfet photos security re-land (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos, owner photo changes on live places go through admin review: place_photo_changes). Migrations 20261264 + 20261266 apply together; 20261265 (place-photos admin-only insert) is phase 2, applied after the app update is live. PR #713 (re-land of #710, reverted in #711)",
-      "since": "2026-12-07",
-      "cleared": false,
-      "clear": "Only after migrations 20261264 + 20261266 are applied together (Berke's go), the live check passes, and 20261265 (place-photos admin-only insert) is applied after the app update is live, and Berke has seen the Keşfet submit, photo-change request and admin approve/reject flow on Preview and says go in chat. Then set cleared to true in a PR. Anchor = 0ce8102a, the PR head before this hold commit; it contains every app change. Merge with a merge commit, never squash."
     }
   ]
 }
