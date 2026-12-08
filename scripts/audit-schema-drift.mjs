@@ -66,6 +66,7 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { undoTargets } from './lib/undo-directive.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = resolve(ROOT, 'supabase/schema_drift_audit.sql')
@@ -87,6 +88,14 @@ const files = [
  // reintroduced one cannot silently rejoin the replay. verify_*.sql creates temp tables.
  // Same reasoning as the verify_schema exclusion above.
  .filter(f => !/\/(PASTE|verify|rollback)_/.test(f))
+ // An UNDO migration (header `-- ledger:undo-of <files>`, scripts/lib/undo-directive.mjs) reverses earlier migrations on Berke's go. The audit
+ // describes what the REPO CLAIMS the schema is: replayed, its DROP TABLE / DROP FUNCTION lines would erase the very objects the files it
+ // undoes declare, and report them as live-only drift — the same reason as rollback_ above. Excluded by the explicit directive, never by name.
+ .filter((f, _i, all) => {
+   if (!f.startsWith('supabase/migrations/')) return true
+   const names = all.filter(x => x.startsWith('supabase/migrations/')).map(x => x.slice('supabase/migrations/'.length))
+   return !undoTargets(readFileSync(resolve(ROOT, f), 'utf8'), f.slice('supabase/migrations/'.length), names)
+ })
 
 // ─── SQL text helpers ────────────────────────────────────────────────────────
 

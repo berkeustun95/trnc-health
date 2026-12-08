@@ -4223,11 +4223,13 @@ WITH report AS (
     -- ► 41 → 43 BY 20261183 (the two marketplace photos policies), same commit; red until it applies.
     -- ► 43 → 47 BY 20261264 (event-images: 2 dropped + 2 admin ones; place-submissions: insert / select / delete / admin_move). 20261265 swaps place_photos_upload for
     --   place_photos_admin_insert (47 stays 47), so the name list carries BOTH names and the 20261264 / 20261265 tokens own which one must exist. Red until it applies.
-    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies, all named, none unknown, none missing',
+    -- ► 47 → 43 WHILE 20261268 (the undo of 20261264) is recorded and 20261264 is not: the six policies of 20261264 are gone and the old event-images pair is back
+    --   (hence its two names below; 20261264 (c) owns their absence while it is applied). Derived from the ledger, so a second apply of 20261264 returns it to 47.
+    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (43 while 20261268 undoes 20261264), all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects') = 47
+        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
       AND (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = 47
+        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
       AND (SELECT count(*) FROM pg_policies
              WHERE schemaname='storage' AND tablename='objects'
                AND policyname NOT IN (
@@ -4248,7 +4250,8 @@ WITH report AS (
                  'Providers manage own facility images','Public facility image read',
                  'estate_agent_documents_admin_read',
                  'property_images_delete','property_images_public','provider_credentials_admin_read',
-                 'provider_documents_admin_read','public read event images')) = 0
+                 'provider_documents_admin_read','public read event images',
+                 'authenticated upload event images','organizer delete own event images')) = 0
     UNION ALL SELECT '1041_avatars_drop_dashboard_policies','exactly 4 policies reach avatars, none bucket-unscoped, the dashboard pair is gone',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE'
@@ -8355,6 +8358,41 @@ WITH report AS (
     COALESCE(pg_get_functiondef(to_regprocedure('public.notify_module_waitlist(text)')) LIKE '%''duyurular'',''cars'')%', false)
     AND COALESCE(pg_get_functiondef(to_regprocedure('public.module_notif_text(text,text,text)')) LIKE '%(''cars'',''Turkish'',''Araçlar'')%'
              AND pg_get_functiondef(to_regprocedure('public.module_notif_text(text,text,text)')) LIKE '%(''cars'',''Cars'')%', false)
+  -- 20261268 (the undo of 20261264 + 20261266): PENDING BY DESIGN, like 20261249: green while its ledger row is absent. Once the undo is recorded, each half
+  -- asserts its END STATE unless that file was applied again (recorded): 64 = ev_guard_write is the 7 Dec body (md5), 6 events policies without
+  -- events_insert_admin_only, table-level SELECT back for anon + authenticated (organizer_id readable), no admin_event_organizers, no places_guard_private_photos
+  -- (function or trigger), none of the six storage policies, the old event-images pair present; 66 = no place_photo_changes, no photo-change RPC, no places_guard_photo_lock
+  -- (function or trigger). The storage.objects count is owned by the 1042 token (43 while undone). The 20261264 / 20261266 rows below are filtered by report_f meanwhile.
+  UNION ALL SELECT '20261268_undo_events_photos_security','undone state: pending until 20261268 is applied; then each of 20261264 / 20261266 not recorded = its objects gone, the 7 Dec ev_guard_write, events policies / grants back, the old event-images pair back',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') THEN true
+    ELSE (
+      EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql')
+      OR (
+        COALESCE(md5(pg_get_functiondef(to_regprocedure('public.ev_guard_write()'))) = '7174f9e43571794634ff3553f336d18b', false)
+        AND COALESCE((SELECT count(*) = 6 AND count(*) FILTER (WHERE policyname = 'events_insert_admin_only') = 0
+                        FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events'), false)
+        AND COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT') AND has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT')
+                     AND has_column_privilege('anon', to_regclass('public.events'), 'organizer_id', 'SELECT')
+                     AND has_column_privilege('authenticated', to_regclass('public.events'), 'organizer_id', 'SELECT'), false)
+        AND to_regprocedure('public.admin_event_organizers(uuid[])') IS NULL
+        AND to_regprocedure('public.places_guard_private_photos()') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass('public.places') AND tgname = 'places_guard_private_photos')
+        AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                         AND (policyname IN ('event_images_admin_insert', 'event_images_admin_delete') OR policyname LIKE 'place\_submissions\_%'))
+        AND COALESCE((SELECT count(*) = 2 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+                         AND policyname IN ('authenticated upload event images', 'organizer delete own event images')), false)
+      )
+    ) AND (
+      EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')
+      OR (
+        to_regclass('public.place_photo_changes') IS NULL
+        AND to_regprocedure('public.request_place_photo_change(uuid,text[],text[])') IS NULL
+        AND to_regprocedure('public.approve_place_photo_change(uuid)') IS NULL
+        AND to_regprocedure('public.reject_place_photo_change(uuid)') IS NULL
+        AND to_regprocedure('public.places_guard_photo_lock()') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass('public.places') AND tgname = 'places_guard_photo_lock')
+      )
+    ) END
   -- 20261264 (a): events. Only an admin inserts (a RESTRICTIVE policy), the 7-policy set, organizer_id readable by NOBODY with an app key
   -- (the table-level SELECT is gone, 24 of 25 columns granted, PUBLIC too), and the guard body carries the owner rules (anchored to the code shapes:
   -- the re-queue assignment, the cancelled refusal, the feed-column refusal). Derived counts, never a name list of columns. RED UNTIL IT RUNS.
@@ -8529,6 +8567,18 @@ WITH report AS (
                        AND d.objid = c.oid
                        AND d.deptype = 'e')
 )
+-- ─── UNDO FILTER (20261268) ────────────────────────────────────────────────────────────────────────
+-- After 20261268 (the undo of 20261264 + 20261266) is applied, those two files are NOT recorded and their objects are gone ON PURPOSE:
+-- their rows are not required (they would all read MISSING and fail the apply of the undo itself). The condition is exactly "the ledger
+-- records the undo AND does not record that file", so with 20261264 / 20261266 recorded every row counts as before, and once either is
+-- applied again its rows are required again. The undone END STATE is asserted by the '20261268_undo_events_photos_security' H token.
+, report_f AS (
+  -- undo-filter:begin
+  SELECT r.* FROM report r
+   WHERE NOT (r.migration = '20261264_events_photos_security' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql')))
+     AND NOT (r.migration = '20261266_place_photo_changes' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')))
+  -- undo-filter:end
+)
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
 -- Added 2026-08-30. Scanning ~700 rows by eye for `status <> 'OK'` is not an assertion,
 -- and neither is "how many rows changed state since last time": a scoped query counting
@@ -8548,9 +8598,9 @@ SELECT section, migration, object, status FROM (
          CASE WHEN s.n_bad = 0 THEN 'OK' ELSE 'FAIL ← FIX' END AS status
     FROM (SELECT count(*) AS n_all,
                  count(*) FILTER (WHERE status NOT IN ('OK','ON')) AS n_bad
-            FROM report) s
+            FROM report_f) s
   UNION ALL
-  SELECT 1, section, migration, object, status FROM report
+  SELECT 1, section, migration, object, status FROM report_f
 ) t
 ORDER BY ord, (status IN ('OK','ON')) ASC, section, migration, object;  -- problems float to top
 
