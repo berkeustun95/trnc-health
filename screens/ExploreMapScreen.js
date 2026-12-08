@@ -12,6 +12,7 @@
 // Clustering is supercluster — pure JS, one pure-JS dependency (kdbush), no native module,
 // so it ships over OTA and needs no rebuild.
 
+import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL } from '../constants/redesign'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
@@ -624,7 +625,9 @@ export default function ExploreMapScreen({
       if (cats) q = q.in('category', cats)
       const { data } = await q
       if (!active) return
-      setPlaces(data || [])
+      const rows = review ? await withSignedPhotos(data || []) : (data || [])
+      if (!active) return
+      setPlaces(rows)
       setLoading(false)
     })()
     return () => { active = false }

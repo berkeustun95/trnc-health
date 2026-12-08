@@ -9,6 +9,7 @@ import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
+import { placePhotoPath, signedSubmissionUrls } from '../utils/submissionPhotos'
 import { signOutThisDevice } from '../utils/signOut'
 import { colors, placeColors, shadow, type as typeScale, radii, elevation, TAP } from '../constants/theme'
 import { t, LANGUAGES, dateLocale } from '../constants/i18n'
@@ -702,7 +703,7 @@ function DashboardTab({ onNavigate }) {
         supabase.from('facilities').select('*', { count: 'exact', head: true }).eq('status', 'pending').neq('type', 'grooming'),
         supabase.from('provider_credentials').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('provider_documents').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
-        supabase.from('events').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('events').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('properties').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('estate_agents').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('home_services').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
@@ -2718,11 +2719,18 @@ function EventsTab() {
     setLoading(true)
     let query = supabase
       .from('events')
-      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, organizer_id, created_at, profiles(full_name, phone)')
+      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at')
       .order('created_at', { ascending: false })
     if (filter !== 'all') query = query.eq('status', filter)
     const { data } = await query
-    setEvents(data ?? [])
+    const rows = data ?? []
+    // organizer_id is private; admins get contact through the admin-only RPC
+    let byEvent = {}
+    if (rows.length) {
+      const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
+      byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
+    }
+    setEvents(rows.map(e => ({ ...e, profiles: byEvent[e.id] ?? null })))
     setLoading(false)
   }, [filter])
 
@@ -3920,6 +3928,9 @@ function PlacesTab() {
   const [loading,      setLoading]      = useState(true)
   const [filter,       setFilter]       = useState('pending')
   const [rejectTarget, setRejectTarget] = useState(null)
+  const [photoChanges, setPhotoChanges] = useState([])   // owner photo changes on live places, awaiting review
+  const [changeSigned, setChangeSigned] = useState({})   // proposed url -> signed url (private bucket)
+  const [changeBusy,   setChangeBusy]   = useState(null)
 
   const CATEGORY_LABELS = {
     beach: 'Beach',
@@ -3935,7 +3946,7 @@ function PlacesTab() {
     // beaches/landmarks sources — they duplicated every backfilled row. The old tables still
     // exist (the DROP migration is separate/later); nothing writes to them anymore.
     let q = supabase.from('places')
-      .select('id, name, region, status, rejection_reason, submitted_by, photos, category, access_type, blue_flag, created_at')
+      .select('id, name, region, status, rejection_reason, submitted_by, photos, cover_image_url, category, access_type, blue_flag, created_at')
       .order('created_at', { ascending: false })
     if (filter !== 'all') q = q.eq('status', filter)
     const { data } = await q
@@ -3943,6 +3954,11 @@ function PlacesTab() {
     // 'tr' collator — TRNC place names carry ü, ö, ç, ş, ğ and dotless ı, all of which
     // the default collator orders as their bare Latin equivalents.
     setPlaces(places.sort((a, b) => placeAdminName(a).localeCompare(placeAdminName(b), 'tr')))
+    const { data: pc } = await supabase.from('place_photo_changes')
+      .select('id, place_id, submitted_by, photos, new_paths, created_at, places(name, photos)')
+      .order('created_at')
+    setPhotoChanges(pc ?? [])
+    setChangeSigned(await signedSubmissionUrls((pc ?? []).flatMap(c => c.photos || [])))
     setLoading(false)
   }, [filter])
 
@@ -3950,7 +3966,70 @@ function PlacesTab() {
 
   async function approve(item) {
     const table = PLACE_TABLE[item._type]
-    await supabase.from(table).update({ status: 'active', rejection_reason: null }).eq('id', item.id)
+    // Pending photos sit in the private place-submissions bucket; publish them (move, same path) first.
+    // "Not found" = already published or legacy; any other error aborts the approve.
+    const paths = [...new Set([item.cover_image_url, ...(item.photo_urls || [])].map(placePhotoPath).filter(Boolean))].filter(path => item.submitted_by && path.startsWith(`${item.submitted_by}/`))
+    for (const path of paths) {
+      const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
+      if (mvErr && !/not.?found|does not exist/i.test(mvErr.message || '')) {
+        Alert.alert('Photo publish failed', `${mvErr.message}\n\nThe place was NOT approved.`)
+        return
+      }
+    }
+    const { error } = await supabase.from(table).update({ status: 'active', rejection_reason: null }).eq('id', item.id)
+    if (error) Alert.alert('Approve failed', error.message)
+    load()
+  }
+
+  // Approve a photo change: publish each NEW photo (c.new_paths: move place-submissions -> place-photos, same
+  // path; "not found" is fine, the server's same-storage-id check is the gate; kept photos need no move), then let the server swap the place's photos.
+  function confirmApprovePhotoChange(c) {
+    Alert.alert('Approve photo change?', `The proposed photos for "${c.places?.name ?? 'this place'}" go live.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Approve', onPress: () => approvePhotoChange(c) },
+    ])
+  }
+
+  function confirmRejectPhotoChange(c) {
+    Alert.alert('Reject photo change?', `The owner's uploaded files are deleted. "${c.places?.name ?? 'This place'}" keeps its current photos.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Reject', style: 'destructive', onPress: () => rejectPhotoChange(c) },
+    ])
+  }
+
+  async function approvePhotoChange(c) {
+    setChangeBusy(c.id)
+    const paths = [...new Set(c.new_paths || [])].filter(path => path.startsWith(`${c.submitted_by}/`))
+    for (const path of paths) {
+      const { error: mvErr } = await supabase.storage.from('place-submissions').move(path, path, { destinationBucket: 'place-photos' })
+      const notFound = /not.?found|does not exist/i.test(mvErr?.message || '')
+      if (mvErr && !notFound) {
+        Alert.alert('Photo publish failed', `${mvErr.message}\n\nThe change was NOT approved.`)
+        setChangeBusy(null)
+        return
+      }
+    }
+    const { error } = await supabase.rpc('approve_place_photo_change', { p_change_id: c.id })
+    if (error) Alert.alert('Approve failed', error.message)
+    setChangeBusy(null)
+    load()
+  }
+
+  async function rejectPhotoChange(c) {
+    setChangeBusy(c.id)
+    const { data: paths, error } = await supabase.rpc('reject_place_photo_change', { p_change_id: c.id })
+    if (error) { Alert.alert('Reject failed', error.message); setChangeBusy(null); return }
+    if (paths?.length) {
+      const { error: rmErr } = await supabase.storage.from('place-submissions').remove(paths)
+      if (rmErr) Alert.alert('Cleanup failed', `${rmErr.message}\n\nThe change was rejected.`)
+    }
+    const current = new Set((c.places?.photos ?? []).map(placePhotoPath).filter(Boolean))
+    const published = [...new Set(c.new_paths || [])].filter(path => path.startsWith(`${c.submitted_by}/`) && !current.has(path))
+    if (published.length) {
+      const { error: pubErr } = await supabase.storage.from('place-photos').remove(published)
+      if (pubErr) Alert.alert('Cleanup failed', `${pubErr.message}\n\nThe change was rejected.`)
+    }
+    setChangeBusy(null)
     load()
   }
 
@@ -3995,6 +4074,34 @@ function PlacesTab() {
             keyExtractor={p => `${p._type}-${p.id}`}
             contentContainerStyle={s.listContent}
             showsVerticalScrollIndicator={false}
+            ListHeaderComponent={photoChanges.length > 0 && (filter === 'pending' || filter === 'all') ? (
+              <View>
+                <Text style={[s.cardTitle, { marginBottom: 8 }]}>Photo changes ({photoChanges.length})</Text>
+                {photoChanges.map(c => (
+                  <View key={c.id} style={[s.card, { marginBottom: 10 }]}>
+                    <Text style={s.cardTitle} numberOfLines={1}>{c.places?.name ?? 'Place'}</Text>
+                    <Text style={s.cardSub}>Current</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 4 }}>
+                      {(c.places?.photos ?? []).length === 0 && <Text style={s.cardSub}>No photos</Text>}
+                      {(c.places?.photos ?? []).map((u, i) => <Image key={`cur-${i}`} source={{ uri: changeSigned[u] || u }} style={{ width: 64, height: 64, borderRadius: 8 }} />)}
+                    </View>
+                    <Text style={s.cardSub}>Proposed</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 4 }}>
+                      {(c.photos ?? []).length === 0 && <Text style={s.cardSub}>All photos removed</Text>}
+                      {(c.photos ?? []).map((u, i) => <Image key={`new-${i}`} source={{ uri: changeSigned[u] || u }} style={{ width: 64, height: 64, borderRadius: 8 }} />)}
+                    </View>
+                    <View style={[s.rowActions, { marginTop: 8, marginLeft: 0 }]}>
+                      <TouchableOpacity style={[s.ghostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => confirmApprovePhotoChange(c)}>
+                        <Text style={s.ghostBtnText}>Approve</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={[s.dangerGhostBtn, changeBusy === c.id && { opacity: 0.5 }]} disabled={changeBusy === c.id} onPress={() => confirmRejectPhotoChange(c)}>
+                        <Text style={s.dangerGhostText}>Reject</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             ListEmptyComponent={<SectionEmpty text={`No ${filter} places.`} />}
             renderItem={({ item }) => {
               const isPlace = item._type === 'place'
