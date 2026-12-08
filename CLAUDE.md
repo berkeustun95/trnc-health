@@ -19,8 +19,11 @@ Incident backstories for the rules below: `~/ObsidianVault/10-ada/claude-md-less
 
 ## ⚠ Standing warnings
 - ⚠ **main = runtime 1.4.4 since 2026-12-05** (#689, Christmas store build; 1.4.3 gets no more OTAs, users update).
-  **No OTA from main to 1.4.4 until Berke says so** (Berke, 2026-12-05): the store builds are Christmas only; main's
-  rental work (#682–#688, #691, admin Rental tab included) must not reach users by OTA; its release holds refuse `npm run ota`.
+  **No OTA from main to 1.4.4 until Berke says so** (Berke, 2026-12-05): the store builds are Christmas only.
+  **Lifted for the Events release ONLY (Berke, 2026-12-08):** ONE production OTA from main at the exact commit his go
+  names (Events social live; rental rides DARK, `MODULE_FLAGS.cars` false, holds #682–#696 cleared as "rides dark, flag
+  off, not approved for launch"). After that OTA the block is back: no further OTA from main to 1.4.4 without his word.
+  Admins see the Rental tab + dashboard row after it; nobody presses Launch section / Go live / Issue QR before launch.
 - **Runtime lanes (Berke, 2026-11-19): main was 1.4.3** (the `feat/store-1.4.3` lane merged in once 1.4.3 was live in
   both stores; `npm run ota` from main reaches 1.4.3 only). **Runtime 1.4.2 is FROZEN (Berke, 2026-11-22):** no fixes,
   no OTAs (Preview or production); 1.4.2 users get fixes by updating to 1.4.3, as with 1.1.0. Live 1.4.2 stays 225186ed
