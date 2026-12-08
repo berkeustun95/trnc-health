@@ -519,6 +519,14 @@
       "since": "2026-12-08",
       "cleared": false,
       "clear": "Only with Berke's go on the Events go-live commit (Preview + golive-check.mp4). Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 719,
+      "commit": "73f2279293467069b768a2a29a28c9a397f6422b",
+      "what": "Events social go-live flag flip: EVENTS_SOCIAL_LIVE true (constants/flags.js + scripts/check-module-flags.mjs). Production users get Gidiyorum, Planlarım, reminders, share and the Keşfet events layer, PR #719.",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash."
     }
   ]
 }
