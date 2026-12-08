@@ -123,7 +123,7 @@ if (sErr) {
   try {
     const cutoff = new Date(Date.now() - 24*60*60*1000).toISOString()
     const { count: visible, error: vErr } = await guest.from('events')
-      .select('id', {count:'exact', head:true})
+      .select('*', {count:'exact', head:true})
       .eq('status','approved').gte('start_date', cutoff)
     if (vErr) {
       problems.push(`guest read failed: ${vErr.message}`)
