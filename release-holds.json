@@ -517,16 +517,20 @@
       "commit": "9507d6957e4e033b69d4777004e1f7161a4271b8",
       "what": "Privacy policy for Events social (\"I'm going\": push-token use for reminders, legal basis, retention incl. reminder records sent or attempted; reminder also on cancel), LEGAL_VERSION 2026-12-06 + policy-updated notice in 9 languages, PR #716. In-app copy ships by OTA; docs/ publishes on merge; web/ by web:deploy.",
       "since": "2026-12-08",
-      "cleared": false,
-      "clear": "Only with Berke's go on the Events go-live commit (Preview + golive-check.mp4). Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only with Berke's go on the Events go-live commit (Preview + golive-check.mp4). Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke (chat, 2026-12-08): \"Videos OK\" on golive-check.mp4, golive-check-kiralama.mp4 and golive-check-ios.mp4 (Preview 01a254fd and simulator of 36482ad5); his real-iPhone check replaced by the simulator check (his option B); 18:01 reminder arrived. Merging this PR needs his go; the production OTA needs his go naming the final commit."
     },
     {
       "pr": 719,
       "commit": "73f2279293467069b768a2a29a28c9a397f6422b",
       "what": "Events social go-live flag flip: EVENTS_SOCIAL_LIVE true (constants/flags.js + scripts/check-module-flags.mjs). Production users get Gidiyorum, Planlarım, reminders, share and the Keşfet events layer, PR #719.",
       "since": "2026-12-08",
-      "cleared": false,
-      "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-08",
+      "clearedBy": "Berke (chat, 2026-12-08): \"Videos OK\" on golive-check.mp4, golive-check-kiralama.mp4 and golive-check-ios.mp4 (Preview 01a254fd and simulator of 36482ad5); his real-iPhone check replaced by the simulator check (his option B); 18:01 reminder arrived. Merging this PR needs his go; the production OTA needs his go naming the final commit."
     }
   ]
 }
