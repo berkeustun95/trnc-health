@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, Platform } from 'react-native'
 import { Marker } from 'react-native-maps'
+import { markerFlowProps } from '../utils/mapChildOrder'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, category as CAT, type, radii, elevation } from '../constants/theme'
 import { t } from '../constants/i18n'
@@ -30,7 +31,7 @@ export function EventVenueMarker({ venue, active, onPress }) {
   const n = venue.events.length
   return (
     <Marker coordinate={{ latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
-      anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1}
+      anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(venue) }}>
       {/* Badge in the row, not absolute: Android snapshots the marker from the wrapper's box and
           cuts anything outside it. collapsable={false} keeps the background-less wrapper from being
@@ -59,7 +60,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
   const size = eventClusterSize(count)
   return (
     <Marker coordinate={drawAt ?? { latitude: lat, longitude: lng }} tracksViewChanges={tracks}
-      anchor={{ x: 0.5, y: 0.5 }} {...(Platform.OS === 'ios' ? { zIndex: 1 } : null)}
+      anchor={{ x: 0.5, y: 0.5 }} {...(Platform.OS === 'ios' ? { zIndex: 1 } : null)} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(cluster) }}>
       <View style={[m.bubble, { width: size, height: size, borderRadius: size / 2 }]} collapsable={false}>
         <Ionicons name="calendar" size={12} color="#fff" />

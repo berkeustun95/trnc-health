@@ -1,6 +1,13 @@
-// iOS map children order (2026-12-08). react-native-maps 1.20.1 Paper views under RN 0.81's legacy-interop
-// wrapper: a MIDDLE insert is queued until the map's own props change, and a remove goes by index, so a queued
-// insert + remove hits the wrong child and leaves a ghost marker. Appending at the END is the only safe insert.
+import { Platform } from 'react-native'
+
+// iOS map children order (2026-12-08). react-native-maps 1.20.1 Paper views sit under RN 0.81's legacy-interop
+// wrapper: only an insert at the END of the map's children mounts at once, any other is queued until the map's own
+// props change, and an unmount goes by INDEX (a queued wrapper is a no-op = ghost marker). Fabric reorders children
+// by zIndex unless they are position:static, so markers get markerFlowProps and are only ever appended.
+
+// static => Fabric orderIndex 0, so native order == JS order; zIndex still reaches the GMSMarker. flex-start keeps
+// the shrink-to-fit width position:absolute gave. Android gets nothing.
+export const markerFlowProps = (os = Platform.OS) => (os === 'ios' ? { style: { position: 'static', alignSelf: 'flex-start' } } : null)
 
 // Survivors keep their previous relative order, removed keys drop out, new keys go LAST in render order.
 export function orderAppendOnly(prevKeys, children) {

@@ -40,7 +40,7 @@ import { REGION_LABEL_KEY } from '../constants/regions'
 import { partnerAsset } from '../constants/partnerAssets'
 import { PlaceIconMarker, PartnerMarker } from '../components/MapIconPins'
 import { clearOfPartners } from '../utils/partnerClearance'
-import { markerSlots } from '../utils/mapChildOrder'
+import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
 import { t } from '../constants/i18n'
@@ -144,6 +144,7 @@ function ClusterMarker({ cluster, drawAt, onPress }) {
       tracksViewChanges={tracks}
       onPress={() => onPress(cluster)}
       anchor={{ x: 0.5, y: 0.5 }}
+      {...markerFlowProps()}
     >
       <View style={[cl.bubble, { width: size, height: size, borderRadius: size / 2 }]}>
         <Text style={cl.count}>{count}</Text>
@@ -1043,6 +1044,7 @@ export default function ExploreMapScreen({
       coordinate={{ latitude: g.latitude, longitude: g.longitude }}
       pinColor={GOOGLE_PIN_COLOR}
       tracksViewChanges={false}
+      {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); setSelected(null); setGooglePlace({ id: g.google_place_id }) }}
     />
   ))
@@ -1060,6 +1062,7 @@ export default function ExploreMapScreen({
         coordinate={{ latitude: pin.lat, longitude: pin.lng }}
         pinColor={pin.isDuty ? colors.accent : pin.color}
         tracksViewChanges={false}
+        {...markerFlowProps()}
         onPress={e => { e.stopPropagation(); setSelected(pin) }}
       />
     )
