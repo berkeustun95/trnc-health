@@ -13,7 +13,7 @@ describe('eventThumbPath', () => {
       'events/gisekibris/../x.jpg', 'events/gisekibris/x.txt', 'events/gisekibris/.jpg', 'places/x.jpg', '', null, undefined, 5,
     ]) expect(eventThumbPath(p)).toBeNull()
   })
-  test('width', () => expect(EVENT_THUMB_WIDTH).toBe(256))
+  test('width', () => expect(EVENT_THUMB_WIDTH).toBe(384))
 })
 
 describe('eventThumbUrl', () => {

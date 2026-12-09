@@ -1,6 +1,6 @@
 # ─── Gişe Kıbrıs events: add the ONE small thumbnail next to every mirrored poster that has none ─────────
 #
-# No Supabase Storage image transformations (free plan, spend cap on): each poster in event-images gets one 256 px JPEG at
+# No Supabase Storage image transformations (free plan, spend cap on): each poster in event-images gets one 384 px JPEG at
 # events/gisekibris/<name>.sm.jpg. The daily gisekibris-feed importer makes it for NEW posters; this backfills the posters
 # already stored. ADD-ONLY: an existing object is never overwritten, nothing is deleted, no database row is written.
 # An apply writes only new .sm.jpg objects in event-images/events/gisekibris/. The repo is public, so is every log: counts,

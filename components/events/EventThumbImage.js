@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { RemoteImage } from '../ui'
 import { eventThumbUrl } from '../../utils/eventThumb'
 
-// An event poster shown small (map pin card, Explore tile): serves the 256 px thumbnail made at
+// An event poster shown small (map pin card, Explore tile): serves the 384 px thumbnail made at
 // import time. Existing events may have none yet, so if it fails to load this switches ONCE to the
 // poster (never loops, never blank). No thumbnail for the URL (organiser upload, other host) → poster.
 export default function EventThumbImage({ poster, style, resizeMode = 'cover', ...rest }) {

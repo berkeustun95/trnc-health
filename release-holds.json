@@ -555,7 +555,7 @@
     {
       "pr": 731,
       "commit": "8d86ed9d024f5a241d800a9079f542e4e0b3ff8e",
-      "what": "Gişe Kıbrıs events: own 256 px thumbnail (.sm.jpg next to the mirrored poster) for the map pin card and the Explore event tile, poster fallback, PR #731. The importer change also writes thumbnails to production on the daily gisekibris-feed run once merged.",
+      "what": "Gişe Kıbrıs events: own 384 px thumbnail (.sm.jpg next to the mirrored poster) for the map pin card and the Explore event tile, poster fallback, PR #731. The importer change also writes thumbnails to production on the daily gisekibris-feed run once merged.",
       "since": "2026-12-09",
       "cleared": false,
       "clear": "Only after the thumbnail backfill has run and Berke has seen the map pin card and Explore tile on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."

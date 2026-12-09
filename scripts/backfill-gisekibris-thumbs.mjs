@@ -7,7 +7,7 @@
 //
 // Reads the approved-or-not gisekibris rows that carry a poster (images[0]), derives each thumbnail path with
 // utils/eventThumb.js (the same function the app and the importer use), lists events/gisekibris, and for each poster with
-// no thumbnail downloads OUR copy of the poster (never the partner URL) and makes the 256 px JPEG with
+// no thumbnail downloads OUR copy of the poster (never the partner URL) and makes the 384 px JPEG with
 // scripts/lib/event-thumb.mjs. ADD-ONLY: upsert false (an existing object is never overwritten), no delete, no database row.
 // The thumbnail is keyed only by the stored poster path, never by an event id (repeated shows borrow another event's banner).
 // Public log: counts, external_ids and byte sizes only.

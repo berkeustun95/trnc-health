@@ -1,6 +1,6 @@
 // Gişe Kıbrıs events: our own small JPEG next to the mirrored poster (scripts/lib/event-thumb.mjs makes it, in CI).
 // Pure and import-free so the app and node scripts load the same file. No DB column: the URL is derived from the poster's.
-export const EVENT_THUMB_WIDTH = 256
+export const EVENT_THUMB_WIDTH = 384
 
 const POSTER_PATH = /^events\/gisekibris\/([A-Za-z0-9_-]+)\.(jpg|jpeg|png|webp|gif|avif)$/i
 
