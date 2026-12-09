@@ -422,6 +422,48 @@ if (selftest) {
     rmSync(dir, { recursive: true, force: true })
   }
 
+  console.log('\n  feed id: a cross-check only, never the source (Berke, 2026-12-09)')
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'gk-prepare-'))
+    const rawFile = join(dir, 'raw.json'), outFile = join(dir, 'clean.json'), pagesFile = join(dir, 'pages.json')
+    const P = 'https://www.gisekibris.com/etkinlikler/'
+    const NEWIMG = 'https://img-cdn.gisekibris.com/event_images/banner-1-abc.jpg'
+    const row = (o) => ({ venue: 'Cage Club', city: 'Girne', category: 'Sahne', image: NEWIMG,
+      startdate: '2026-12-14T18:00:00.000Z', enddate: null, description: { tr: 'x' }, ...o })
+    writeFileSync(pagesFile, JSON.stringify({
+      [`${P}kabare-14aralik?code=AF1`]: '{"slug":"kabare-14aralik","id":"cmwndai9k00a6cxtv3ea09hj3"}',
+      [`${P}kabare-21aralik?code=AF1`]: '{"slug":"kabare-21aralik","id":"cmwPage2100000000000000a"}',
+    }))
+    writeFileSync(rawFile, JSON.stringify([
+      row({ name: 'AGREE PAGE', url: `${P}kabare-14aralik?code=AF1`, id: 'cmwndai9k00a6cxtv3ea09hj3', eventId: 'cmwndai9k00a6cxtv3ea09hj3' }),
+      row({ name: 'DISAGREE PAGE', url: `${P}kabare-21aralik?code=AF1`, id: 'cmwFeed2100000000000000b', eventId: 'cmwFeed2100000000000000b' }),
+      row({ name: 'AGREE URL', url: `${P}a--UrlAgree1234567890`, id: 'UrlAgree1234567890' }),
+      row({ name: 'DISAGREE URL', url: `${P}b--UrlSays1234567890`, id: 'FeedSays1234567890' }),
+      row({ name: 'NO FEED ID', url: `${P}c--NoFeed12345678901` }),
+      row({ name: 'ID VS EVENTID', url: `${P}d--Split123456789012`, id: 'Split123456789012', eventId: 'Other123456789012' }),
+      row({ name: 'JUNK FEED ID', url: `${P}e--JunkHold123456789`, id: 'not/an id' }),
+    ]))
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), rawFile, '--out', outFile],
+      { encoding: 'utf8', env: { ...process.env, GK_PREPARE_OFFLINE: '1', GK_PREPARE_SELFTEST_PAGES: pagesFile } })
+    const out = existsSync(outFile) ? JSON.parse(readFileSync(outFile, 'utf8')) : null
+    const ev = name => out?.events?.find(e => e.title === name)
+    const sk = name => out?.meta?.skipped?.find(s => s.title === name)
+    t('exit 0',                                     r.status, 0)
+    t('page id + agreeing feed id: kept',           ev('AGREE PAGE')?.external_id, 'gk-cmwndai9k00a6cxtv3ea09hj3')
+    t('url id + agreeing feed id: kept',            ev('AGREE URL')?.external_id, 'gk-UrlAgree1234567890')
+    t('no feed id: kept on the page/url id',        ev('NO FEED ID')?.external_id, 'gk-NoFeed12345678901')
+    t('page vs feed disagree: skipped',             !!sk('DISAGREE PAGE') && !ev('DISAGREE PAGE'), true)
+    t('…holds both ids, page id as external_id',    `${sk('DISAGREE PAGE')?.external_id}|${sk('DISAGREE PAGE')?.also_external_id}`, 'gk-cmwPage2100000000000000a|gk-cmwFeed2100000000000000b')
+    t('url vs feed disagree: skipped, both held',   `${sk('DISAGREE URL')?.external_id}|${sk('DISAGREE URL')?.also_external_id}`, 'gk-UrlSays1234567890|gk-FeedSays1234567890')
+    t('no row is keyed on a feed id that disagrees', out?.events?.some(e => ['gk-cmwFeed2100000000000000b', 'gk-FeedSays1234567890'].includes(e.external_id)), false)
+    t('id vs eventId disagree: skipped',            !!sk('ID VS EVENTID') && !ev('ID VS EVENTID'), true)
+    t('junk feed id: skipped, no hold minted',      `${!!sk('JUNK FEED ID')}|${sk('JUNK FEED ID')?.also_external_id ?? null}`, 'true|null')
+    t('a ::warning:: per disagreement',             (r.stdout.match(/::warning title=Gise Kibris skipped row::/g) || []).length, 4)
+    t('cross-check counts printed',                 /feed id cross-check: 2 agree, 1 without/.test(r.stdout) ? 'yes' : r.stdout.match(/feed id cross-check:.*/)?.[0], 'yes')
+    if (r.status !== 0) console.log(r.stderr)
+    rmSync(dir, { recursive: true, force: true })
+  }
+
   console.log('\n  ticket url: as sent')
   {
     const dir = mkdtempSync(join(tmpdir(), 'gk-prepare-'))
@@ -472,6 +514,7 @@ const events = []
 const unmapped = new Map()
 const idSources = []
 const seenId = new Map()
+const feedIdCheck = { agree: 0, absent: 0 }
 
 // Two passes: rows whose url carries the id first, then rows identified by their page.
 // A page id that collides with a url-identified row loses (skipped), never the url row.
@@ -531,6 +574,21 @@ order.forEach(i => {
   if (!/^[A-Za-z0-9]+$/.test(rawId)) {
     return skip(`id is not alphanumeric: ${JSON.stringify(rawId)}`)
   }
+
+  // 2026-12-09 (Berke, option B): the feed now sends id / eventId. The id above (url →
+  // event page → image) stays the source of truth; the feed id is ONLY a cross-check.
+  // A disagreement skips the row (into the "rows need a decision" issue) and holds both
+  // ids, like the url/image disagreement above. No feed id = no check, row kept.
+  const feedIds = [...new Set([ev.id, ev.eventId].filter(v => v != null && v !== '').map(String))]
+  const show = v => JSON.stringify(v.slice(0, 40))
+  if (feedIds.length > 1) {
+    return skip(`feed id and eventId disagree (${show(feedIds[0])} vs ${show(feedIds[1])}); ${idSource} says "${rawId}"`, `gk-${rawId}`)
+  }
+  if (feedIds.length && feedIds[0] !== rawId) {
+    const hold = /^[A-Za-z0-9]+$/.test(feedIds[0]) ? { also_external_id: `gk-${feedIds[0]}` } : {}
+    return skip(`id disagreement — ${idSource} says "${rawId}", feed id says ${show(feedIds[0])}`, `gk-${rawId}`, hold)
+  }
+  feedIdCheck[feedIds.length ? 'agree' : 'absent']++
 
   const externalId = `gk-${rawId}`
   if (seenId.has(externalId)) {
@@ -679,6 +737,8 @@ console.log(`  external_id source: ${bySource('url+image').length} url+image (cr
   `${bySource('page').length + bySource('page, banner borrowed').length} from event page ` +
   `(${bySource('page, banner borrowed').length} with another session's banner)`)
 for (const r of [...bySource('image-only'), ...bySource('page'), ...bySource('page, banner borrowed')]) console.log(`      ${r.source}: ${r.external_id}  ${r.title}`)
+console.log(`  feed id cross-check: ${feedIdCheck.agree} agree, ${feedIdCheck.absent} without a feed id ` +
+  `(disagreements are in skipped)`)
 console.log(`  ${String(skipped.length).padStart(4)}  skipped (see ::warning:: lines above)`)
 console.log('')
 console.log('  Next: node scripts/check-gisekibris-urls.mjs --apply')
