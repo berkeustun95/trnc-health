@@ -70,6 +70,23 @@ GRANT EXECUTE ON FUNCTION storage.foldername(text) TO anon, authenticated, servi
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 INSERT INTO storage.buckets (id, name, public) VALUES ('event-images','event-images',true),('place-photos','place-photos',true);
 ${LIVE.s_policies.map(p => pol('storage.objects', p)).join('\n')}
+-- production's marketplace-photos bucket and its two policies, as 20261183 creates them (stubs: the table and i_am_adult only exist so the policy bodies resolve).
+-- Its id CONTAINS 'place-photos': a substring match on the bucket id counts these two policies (the 2026-12-09 apply failure).
+CREATE TABLE public.marketplace_photos (storage_path text);
+CREATE FUNCTION public.i_am_adult() RETURNS boolean LANGUAGE sql AS $f$ select true $f$;
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('marketplace-photos', 'marketplace-photos', false, 10485760, ARRAY['image/jpeg', 'image/png', 'image/webp']);
+CREATE POLICY "marketplace photos upload own pending" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'marketplace-photos'
+              AND NOT public.is_anonymous_session()
+              AND (storage.foldername(name))[1] = 'pending'
+              AND (storage.foldername(name))[2] = (auth.uid())::text
+              AND public.i_am_adult());
+CREATE POLICY "marketplace photos read via row" ON storage.objects
+  FOR SELECT TO authenticated
+  USING (bucket_id = 'marketplace-photos'
+         AND EXISTS (SELECT 1 FROM public.marketplace_photos p WHERE p.storage_path = objects.name));
 -- one more policy on another bucket, so "every permissive policy is bucket-scoped" is a real scan
 CREATE POLICY "other bucket read" ON storage.objects FOR SELECT TO public USING (bucket_id = 'ad-images');
 INSERT INTO public.places (id, name, status, submitted_by) VALUES ('${PLACE}', 'fixture place', 'active', '${CUST}');

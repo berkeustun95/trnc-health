@@ -65,9 +65,10 @@ BEGIN
     RAISE EXCEPTION 'place-photos is not public / 5 MB / jpeg-png-webp';
   END IF;
   -- Every policy that names place-photos, in full: read, delete, admin insert, and the admin move (names it as target).
+  -- Whole bucket id only (a boundary, not a substring): 'place-photos' is a substring of the marketplace-photos bucket, whose policies do not count.
   SELECT count(*), string_agg(policyname || ':' || cmd || ':' || roles::text, ', ' ORDER BY policyname COLLATE "C")
     INTO v_n, v_names FROM pg_policies
-   WHERE schemaname = 'storage' AND tablename = 'objects' AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%place-photos%';
+   WHERE schemaname = 'storage' AND tablename = 'objects' AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(^|[^a-z0-9_-])place-photos($|[^a-z0-9_-])';
   RAISE NOTICE 'storage policies naming place-photos (%): %', v_n, v_names;
   IF v_names IS DISTINCT FROM
      'place_photos_admin_insert:INSERT:{authenticated}, place_photos_delete:DELETE:{authenticated}, place_photos_public:SELECT:{public}, place_submissions_admin_move:UPDATE:{authenticated}' THEN
@@ -75,7 +76,7 @@ BEGIN
   END IF;
   -- The only INSERT reaching place-photos is the admin one: no customer path in.
   IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'ALL')
-        AND permissive = 'PERMISSIVE' AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%place-photos%') IS DISTINCT FROM 1 THEN
+        AND permissive = 'PERMISSIVE' AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(^|[^a-z0-9_-])place-photos($|[^a-z0-9_-])') IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'more than one permissive INSERT/ALL policy reaches place-photos';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
@@ -104,7 +105,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261265_place_photos_admin_insert.sql', '479285488a35c0ca13c3ef58dfacbb623bba3886746d39f0b6878d5596a64718')
+VALUES ('20261265_place_photos_admin_insert.sql', 'bc3e13a54bf7ef159d61a12665c648b1ed924a895340d5688d7b9b9f5011ce61')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
