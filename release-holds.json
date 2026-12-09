@@ -533,6 +533,14 @@
       "clearedBy": "Berke (chat, 2026-12-08): \"Videos OK\" on golive-check.mp4, golive-check-kiralama.mp4 and golive-check-ios.mp4 (Preview 01a254fd and simulator of 36482ad5); his real-iPhone check replaced by the simulator check (his option B); 18:01 reminder arrived. Merging this PR needs his go; the production OTA needs his go naming the final commit."
     },
     {
+      "pr": 713,
+      "commit": "0ce8102a08f432f86e8b7f0cdaebc804cb65cc2d",
+      "what": "Events + Keşfet photos security re-land (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos, owner photo changes on live places go through admin review: place_photo_changes). Migrations 20261264 + 20261266 apply together; 20261265 (place-photos admin-only insert) is phase 2, applied after the app update is live. PR #713 (re-land of #710, reverted in #711), merged as e506eee7, reverted by #723 so the Events release shipped first, re-landed by the revert of #723",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only after migrations 20261264 + 20261266 are applied together (Berke's production-db approval) and the live check passes, and Berke has seen the #713 app on Preview (admin Events tab, Keşfet submit, photo-change request, admin approve/reject) and says go in chat. Then set cleared to true in a PR. 20261265 (place-photos admin-only insert) stays a separate later step after the app update is live; it is not a condition of this hold. Anchor = 0ce8102a, the #713 head before its hold commit; it contains every app change. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 727,
       "commit": "920976ab927660e7e7496e0adebaa98e05263568",
       "what": "Explore map (iOS): MapView markers only ever added at the end, layered by zIndex (ghost event discs / duplicate partner logo / event-pin flash on iOS), PR #727. Android output unchanged.",

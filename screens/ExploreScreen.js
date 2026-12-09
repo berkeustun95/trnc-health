@@ -28,6 +28,7 @@ import { TRNC_CENTER } from '../constants/mapSources'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
 import FilterDropdown from '../components/FilterDropdown'
 import { EXPLORE_REVIEW, reviewStatuses } from '../utils/exploreReview'
+import { withSignedPhotos } from '../utils/submissionPhotos'
 import { REDESIGN } from '../constants/redesign'
 import HeroCreditSheet from '../components/home/HeroCreditSheet'
 import { EXPLORE_PHOTO_CREDIT } from '../constants/exploreCover'
@@ -410,7 +411,8 @@ export default function ExploreScreen({ lang, onBack, onSelectPlace, onSelectEve
       // The COLLATOR is 'tr' because those English-field names are still Turkish proper
       // nouns (Çatalköy, Gönyeli) and the default collator misorders ü/ö and ı/İ. Stable
       // key, correct collation — the two are separate decisions.
-      const sorted = (placesRes.data || []).sort((a, b) =>
+      const rows = review ? await withSignedPhotos(placesRes.data || []) : (placesRes.data || [])
+      const sorted = rows.sort((a, b) =>
         placeName(a, 'en').localeCompare(placeName(b, 'en'), 'tr')
       )
       // Pin actively-featured places to the top (fair per-load shuffle among themselves),
