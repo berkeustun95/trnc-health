@@ -40,6 +40,7 @@ import { REGION_LABEL_KEY } from '../constants/regions'
 import { partnerAsset } from '../constants/partnerAssets'
 import { PlaceIconMarker, PartnerMarker } from '../components/MapIconPins'
 import { clearOfPartners } from '../utils/partnerClearance'
+import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
 import { t } from '../constants/i18n'
@@ -143,6 +144,7 @@ function ClusterMarker({ cluster, drawAt, onPress }) {
       tracksViewChanges={tracks}
       onPress={() => onPress(cluster)}
       anchor={{ x: 0.5, y: 0.5 }}
+      {...markerFlowProps()}
     >
       <View style={[cl.bubble, { width: size, height: size, borderRadius: size / 2 }]}>
         <Text style={cl.count}>{count}</Text>
@@ -915,6 +917,7 @@ export default function ExploreMapScreen({
 
   // Partner eateries never cluster: they are drawn after the cluster layer, on top (Berke 2026-11-08).
   const partnerPins = useMemo(() => pins.filter(p => p.kind === 'eatery'), [pins])
+  const iosMarkerKeys = useRef([])
   const index = useMemo(() => {
     const idx = new Supercluster(CLUSTER_OPTS)
     idx.load(pins.filter(p => p.kind !== 'eatery').map(p => ({
@@ -1023,6 +1026,57 @@ export default function ExploreMapScreen({
     setSelectedKeys(next)
   }
 
+  // Marker groups. On iOS they render as ONE append-only list (utils/mapChildOrder.js); Android keeps one slot per group.
+  const hotelMarkers = hotelsMode && hotelClusters.map(c => (c.properties.cluster
+    ? <HotelMarker key={`hc:${c.properties.cluster_id}`} count={c.properties.point_count}
+        coordinate={{ latitude: c.geometry.coordinates[1], longitude: c.geometry.coordinates[0] }}
+        onPress={() => expandHotelCluster(c)} />
+    : <HotelMarker key={`h:${c.properties.hotel.id}`} hotel={c.properties.hotel}
+        coordinate={{ latitude: c.properties.hotel.lat, longitude: c.properties.hotel.lng }}
+        onPress={() => setHotel(c.properties.hotel)} />
+  ))
+  const eventVenueMarkers = eventsAsMode && eventVenues.map(v => (
+    <EventVenueMarker key={`ev:${v.key}`} venue={v} active={v.key === eventVenue} onPress={vv => setEventVenue(vv.key)} />
+  ))
+  const googleMarkers = !routesMode && !eventsAsMode && !hotelsMode && GOOGLE_LAYER && !(officialOnly && canOfficial) && googlePins.map(g => (
+    <Marker
+      key={`g:${g.google_place_id}`}
+      coordinate={{ latitude: g.latitude, longitude: g.longitude }}
+      pinColor={GOOGLE_PIN_COLOR}
+      tracksViewChanges={false}
+      {...markerFlowProps()}
+      onPress={e => { e.stopPropagation(); setSelected(null); setGooglePlace({ id: g.google_place_id }) }}
+    />
+  ))
+  const placeMarkers = !routesMode && !eventsAsMode && !hotelsMode && clusters.map(c => {
+    if (c.properties.cluster) {
+      return <ClusterMarker key={`c:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandCluster} />
+    }
+    const pin = c.properties.pin
+    if (pin.kind === 'place' && pin.iconPin) {
+      return <PlaceIconMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
+    }
+    return (
+      <Marker
+        key={pin.id}
+        coordinate={{ latitude: pin.lat, longitude: pin.lng }}
+        pinColor={pin.isDuty ? colors.accent : pin.color}
+        tracksViewChanges={false}
+        {...markerFlowProps()}
+        onPress={e => { e.stopPropagation(); setSelected(pin) }}
+      />
+    )
+  })
+  const eventLayerMarkers = eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
+    ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandEventCluster} />
+    : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickEventVenue} />
+  ))
+  const partnerMarkers = !routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
+    <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
+  ))
+  const markerSlot = markerSlots(Platform.OS, [hotelMarkers, eventVenueMarkers, googleMarkers, placeMarkers, eventLayerMarkers, partnerMarkers], iosMarkerKeys.current)
+  if (Platform.OS === 'ios') iosMarkerKeys.current = markerSlot[0].map(c => c.key)
+
   return (
     <View style={s.container}>
       {REDESIGN && <SplashStatusBar style="dark" />}
@@ -1097,52 +1151,13 @@ export default function ExploreMapScreen({
           />
         )}
         {/* Not EEMD sites: hidden while "Müze & Ören Yeri" is on (Open now leaves them, a modifier). */}
-        {hotelsMode && hotelClusters.map(c => (c.properties.cluster
-          ? <HotelMarker key={`hc:${c.properties.cluster_id}`} count={c.properties.point_count}
-              coordinate={{ latitude: c.geometry.coordinates[1], longitude: c.geometry.coordinates[0] }}
-              onPress={() => expandHotelCluster(c)} />
-          : <HotelMarker key={`h:${c.properties.hotel.id}`} hotel={c.properties.hotel}
-              coordinate={{ latitude: c.properties.hotel.lat, longitude: c.properties.hotel.lng }}
-              onPress={() => setHotel(c.properties.hotel)} />
-        ))}
-        {eventsAsMode && eventVenues.map(v => (
-          <EventVenueMarker key={`ev:${v.key}`} venue={v} active={v.key === eventVenue} onPress={vv => setEventVenue(vv.key)} />
-        ))}
-        {!routesMode && !eventsAsMode && !hotelsMode && GOOGLE_LAYER && !(officialOnly && canOfficial) && googlePins.map(g => (
-          <Marker
-            key={`g:${g.google_place_id}`}
-            coordinate={{ latitude: g.latitude, longitude: g.longitude }}
-            pinColor={GOOGLE_PIN_COLOR}
-            tracksViewChanges={false}
-            onPress={e => { e.stopPropagation(); setSelected(null); setGooglePlace({ id: g.google_place_id }) }}
-          />
-        ))}
-        {!routesMode && !eventsAsMode && !hotelsMode && clusters.map(c => {
-          if (c.properties.cluster) {
-            return <ClusterMarker key={`c:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandCluster} />
-          }
-          const pin = c.properties.pin
-          if (pin.kind === 'place' && pin.iconPin) {
-            return <PlaceIconMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
-          }
-          return (
-            <Marker
-              key={pin.id}
-              coordinate={{ latitude: pin.lat, longitude: pin.lng }}
-              pinColor={pin.isDuty ? colors.accent : pin.color}
-              tracksViewChanges={false}
-              onPress={e => { e.stopPropagation(); setSelected(pin) }}
-            />
-          )
-        })}
-        {/* Events overlay: above the place layer, below the partner logos (draw order; clearOfPartners keeps them apart). */}
-        {eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
-          ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandEventCluster} />
-          : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickEventVenue} />
-        ))}
-        {!routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
-          <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
-        ))}
+        {markerSlot[0]}
+        {markerSlot[1]}
+        {markerSlot[2]}
+        {markerSlot[3]}
+        {/* Events overlay: above the place layer, below the partner logos (Android draw order; iOS zIndex; clearOfPartners keeps them apart). */}
+        {markerSlot[4]}
+        {markerSlot[5]}
       </MapView>
       {/* Facility pins are partly OSM-sourced (geocoding policy): ODbL credit. */}
       <OsmAttribution lang={lang} overlay style={underTabBar ? { bottom: (Platform.OS === 'ios' ? 26 : 6) + mapBottom } : undefined} />

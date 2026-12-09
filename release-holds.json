@@ -531,6 +531,14 @@
       "clear": "Only with Berke's go naming the go-live commit, after the Preview of this commit and golive-check.mp4. Then set cleared to true in a PR (together with #716). Anchor = the flip commit. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-08",
       "clearedBy": "Berke (chat, 2026-12-08): \"Videos OK\" on golive-check.mp4, golive-check-kiralama.mp4 and golive-check-ios.mp4 (Preview 01a254fd and simulator of 36482ad5); his real-iPhone check replaced by the simulator check (his option B); 18:01 reminder arrived. Merging this PR needs his go; the production OTA needs his go naming the final commit."
+    },
+    {
+      "pr": 727,
+      "commit": "920976ab927660e7e7496e0adebaa98e05263568",
+      "what": "Explore map (iOS): MapView markers only ever added at the end, layered by zIndex (ghost event discs / duplicate partner logo / event-pin flash on iOS), PR #727. Android output unchanged.",
+      "since": "2026-12-08",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on the iOS simulator/device and the Android test phone and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
