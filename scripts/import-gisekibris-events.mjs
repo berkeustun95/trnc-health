@@ -43,6 +43,8 @@ import { createClient } from '@supabase/supabase-js'
 import { readAllResult } from './lib/read-all-rows.mjs'
 import sharp from 'sharp'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
+import { makeEventThumb, EVENT_THUMB_CACHE } from './lib/event-thumb.mjs'
+import { eventThumbPath } from '../utils/eventThumb.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SEED_PATH   = resolve(ROOT, 'supabase/seed/gisekibris-events-clean.json')
@@ -675,7 +677,20 @@ async function mirrorOne(row) {
     await supabase.storage.from(BUCKET).remove([oldPath])
   }
 
-  return { publicUrl, before: body.length, after: opt.buffer.length, skipped: opt.skipped }
+  // The small thumbnail, keyed only by the poster path just stored (never by an event id: repeated shows share banners).
+  // A thumb failure never fails the poster: the app falls back to the poster and the backfill heals the thumb.
+  let thumbError = null
+  try {
+    const thumbPath = eventThumbPath(path)
+    if (!thumbPath) throw new Error('no thumbnail path for this poster')
+    const thumb = await makeEventThumb(opt.buffer)
+    const { error: thErr } = await supabase.storage.from(BUCKET).upload(thumbPath, thumb.bytes, {
+      contentType: 'image/jpeg', upsert: true, cacheControl: EVENT_THUMB_CACHE,
+    })
+    if (thErr) throw new Error(`thumbnail upload: ${thErr.message}`)
+  } catch (e) { thumbError = e.message }
+
+  return { publicUrl, before: body.length, after: opt.buffer.length, skipped: opt.skipped, thumbError }
 }
 
 // Fixed-size worker pool. One failure is captured per item and never rejects the
@@ -697,6 +712,8 @@ async function runPool(items, worker, size) {
 let mirrored = 0
 let alreadyMirrored = 0
 const imageFailures = []
+let thumbsMade = 0
+const thumbFailures = []   // { external_id, error }: never feeds imageFailures, never turns the job red
 const imageSizes = []   // { title, before, after } for the weight report
 
 if (!writeError) {
@@ -720,6 +737,8 @@ if (!writeError) {
         if (r.ok) {
           mirrored++
           imageSizes.push({ title: pending[i].title, ...r.value })
+          if (r.value.thumbError) thumbFailures.push({ external_id: pending[i].external_id, error: r.value.thumbError })
+          else thumbsMade++
         } else {
           imageFailures.push({ title: pending[i].title, external_id: pending[i].external_id, error: r.error })
         }
@@ -745,6 +764,8 @@ console.log(`  ${n(stamped)}  last_seen_at stamped`)
 console.log(`  ${n(mirrored)}  images mirrored`)
 console.log(`  ${n(alreadyMirrored)}  images skipped (already mirrored)`)
 console.log(`  ${n(imageFailures.length)}  image failures`)
+console.log(`  ${n(thumbsMade)}  thumbnails made`)
+console.log(`  ${n(thumbFailures.length)}  thumbnail failures`)
 
 if (imageSizes.length) {
   const mb = b => (b / 1048576)
@@ -759,6 +780,11 @@ if (imageSizes.length) {
   console.log(`    largest : ${mb(Math.max(...imageSizes.map(x => x.before))).toFixed(2)} MB  →  ${mb(biggest[0].after).toFixed(2)} MB`)
   for (const b of biggest) console.log(`                ${mb(b.after).toFixed(2)} MB  ${b.title}`)
   if (passed) console.log(`    ${passed} left untouched (already under ${Math.round(OPTIMISE_FLOOR / 1024)} KB, or re-encode was larger)`)
+}
+
+if (thumbFailures.length) {
+  console.log('\n  Thumbnail failures — the poster is stored and shown; the thumbnail backfill heals these:')
+  for (const f of thumbFailures) console.log(`      ${f.external_id} ${f.error}`)
 }
 
 if (imageFailures.length) {

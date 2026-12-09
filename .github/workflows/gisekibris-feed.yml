@@ -240,6 +240,7 @@ jobs:
           node scripts/import-gisekibris-events.mjs --selftest
           node scripts/check-gisekibris-urls.mjs --selftest
           node scripts/sweep-gisekibris-cancellations.mjs --selftest
+          node scripts/backfill-gisekibris-thumbs.mjs --selftest
           node scripts/check-prod-write-guard.mjs --selftest
           node scripts/check-prod-write-guard.mjs
 

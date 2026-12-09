@@ -551,6 +551,14 @@
       "clear": "Only after Berke has seen it on the iOS simulator/device and the Android test phone and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-09",
       "clearedBy": "Berke, in chat 2026-12-09: \"Go at 92852846\" for the production update to runtime 1.4.4 carrying #713 (events + Keşfet photos security; DB 20261264 + 20261266 applied in run 48266856408) and #727 (iOS pin fix). Preview bd6d3195 (Android 01a25a7e) @ 92852846."
+    },
+    {
+      "pr": 731,
+      "commit": "8d86ed9d024f5a241d800a9079f542e4e0b3ff8e",
+      "what": "Gişe Kıbrıs events: own 384 px thumbnail (.sm.jpg next to the mirrored poster) for the map pin card and the Explore event tile, poster fallback, PR #731. The importer change also writes thumbnails to production on the daily gisekibris-feed run once merged.",
+      "since": "2026-12-09",
+      "cleared": false,
+      "clear": "Only after the thumbnail backfill has run and Berke has seen the map pin card and Explore tile on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

@@ -1,0 +1,51 @@
+# ─── Gişe Kıbrıs events: add the ONE small thumbnail next to every mirrored poster that has none ─────────
+#
+# No Supabase Storage image transformations (free plan, spend cap on): each poster in event-images gets one 384 px JPEG at
+# events/gisekibris/<name>.sm.jpg. The daily gisekibris-feed importer makes it for NEW posters; this backfills the posters
+# already stored. ADD-ONLY: an existing object is never overwritten, nothing is deleted, no database row is written.
+# An apply writes only new .sm.jpg objects in event-images/events/gisekibris/. The repo is public, so is every log: counts,
+# external_ids and byte sizes only.
+#
+#   gh workflow run gisekibris-thumbs                 # dry: counts and a few size samples, nothing written
+#   gh workflow run gisekibris-thumbs -f apply=true   # add the missing thumbnails
+
+name: gisekibris-thumbs
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Write to production (otherwise dry run)'
+        type: boolean
+        default: false
+
+concurrency: { group: gisekibris-feed, cancel-in-progress: false }
+
+jobs:
+  run:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      IN_APPLY: ${{ inputs.apply }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Secrets
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+      - name: Self-test
+        run: node scripts/backfill-gisekibris-thumbs.mjs --selftest
+      - name: Backfill
+        run: |
+          if [ "$IN_APPLY" = "true" ]; then node scripts/backfill-gisekibris-thumbs.mjs --apply
+          else node scripts/backfill-gisekibris-thumbs.mjs; fi

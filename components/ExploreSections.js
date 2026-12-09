@@ -15,6 +15,7 @@ import { officialVisitView } from '../utils/officialVisit'
 import { formatPetDate } from '../constants/petsContent'
 import { EXPLORE_ROUTES_LIVE } from '../constants/flags'
 import { SectionHeader, RemoteImage } from './ui'
+import EventThumbImage from './events/EventThumbImage'
 import { useScrollMemory } from '../utils/scrollMemory'
 import { EVENT_INK } from './MapEvents'
 import { routeName } from './WalkingRoutes'
@@ -26,11 +27,13 @@ const NEAR_KM = 25
 const hhmm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 const km = (d, lang) => (d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(d < 10 ? 1 : 0).replace('.', lang === 'en' ? '.' : ',')} km`)
 
-function Tile({ photo, icon, iconInk, title, meta, metaInk, onPress }) {
+function Tile({ photo, thumb, icon, iconInk, title, meta, metaInk, onPress }) {
   return (
     <TouchableOpacity style={s.tile} onPress={onPress} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={title}>
       {photo
-        ? <RemoteImage source={{ uri: photo }} style={s.photo} resizeMode="cover" accessibilityIgnoresInvertColors />
+        ? (thumb
+          ? <EventThumbImage poster={photo} style={s.photo} resizeMode="cover" accessibilityIgnoresInvertColors />
+          : <RemoteImage source={{ uri: photo }} style={s.photo} resizeMode="cover" accessibilityIgnoresInvertColors />)
         : <View style={[s.photo, s.photoIcon]}><Ionicons name={icon} size={28} color={iconInk || colors.textSecondary} /></View>}
       <View style={s.body}>
         <Text style={s.title} numberOfLines={2}>{title}</Text>
@@ -101,7 +104,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
           {week.map(e => {
             const st = new Date(e.start_date)
             return (
-              <Tile key={e.id} photo={e.images?.[0]} icon={eventIcon(e.category)} iconInk={EVENT_INK} title={e.title}
+              <Tile key={e.id} photo={e.images?.[0]} thumb icon={eventIcon(e.category)} iconInk={EVENT_INK} title={e.title}
                 meta={`${formatPetDate(st, lang)} · ${hhmm(st)}`} metaInk={EVENT_INK} onPress={() => onSelectEvent(e)} />
             )
           })}

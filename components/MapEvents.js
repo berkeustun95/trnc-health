@@ -10,7 +10,7 @@ import { colors, category as CAT, type, radii, elevation } from '../constants/th
 import { t } from '../constants/i18n'
 import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
-import { RemoteImage } from './ui'
+import EventThumbImage from './events/EventThumbImage'
 import { eventClusterSize } from '../utils/partnerClearance'
 
 export const EVENT_INK = CAT.explore.ink
@@ -133,7 +133,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
             <TouchableOpacity key={e.id} style={[s.card, s.pick]} onPress={() => onOpen(e)} activeOpacity={0.85}
               accessibilityRole="button" accessibilityLabel={e.title}>
               {e.images?.[0]
-                ? <RemoteImage source={{ uri: e.images[0] }} style={s.thumb} resizeMode="cover" accessibilityIgnoresInvertColors />
+                ? <EventThumbImage poster={e.images[0]} style={s.thumb} resizeMode="cover" accessibilityIgnoresInvertColors />
                 : <View style={[s.thumb, s.thumbIcon]}><Ionicons name={eventIcon(e.category)} size={22} color={EVENT_INK} /></View>}
               <View style={s.body}>
                 <Text style={s.title} numberOfLines={2}>{e.title}</Text>
