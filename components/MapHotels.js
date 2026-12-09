@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native'
 import { Marker } from 'react-native-maps'
+import { markerFlowProps } from '../utils/mapChildOrder'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, category as CAT, type, radii, elevation, press } from '../constants/theme'
 import { t } from '../constants/i18n'
@@ -24,7 +25,7 @@ export function HotelMarker({ hotel, count, coordinate, onPress }) {
     return () => clearTimeout(id)
   }, [count])
   return (
-    <Marker coordinate={coordinate} tracksViewChanges={tracks} anchor={{ x: 0.5, y: 0.5 }}
+    <Marker coordinate={coordinate} tracksViewChanges={tracks} anchor={{ x: 0.5, y: 0.5 }} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress() }}>
       <View collapsable={false} style={count ? [m.cluster, { width: count < 10 ? 34 : 40, height: count < 10 ? 34 : 40 }] : m.pin}>
         {count ? <Text style={m.count}>{count}</Text> : <Ionicons name="bed" size={15} color="#fff" />}
