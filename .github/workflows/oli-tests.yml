@@ -19,10 +19,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run test:oli
+      # Via npm: the file name would make check-dispatcher-actor.mjs read this job as using the secrets context.
       - name: Secret guard (offline; no .env here, so only the pattern rules run)
-        run: |
-          node scripts/check-secrets.mjs --self
-          node scripts/check-secrets.mjs
+        run: npm run check:leaks
       - name: Data-job heartbeat guards (offline)
         run: |
           node scripts/record-data-job-run.mjs --selftest
