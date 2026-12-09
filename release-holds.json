@@ -537,16 +537,20 @@
       "commit": "0ce8102a08f432f86e8b7f0cdaebc804cb65cc2d",
       "what": "Events + Keşfet photos security re-land (admin-only event creation, re-review on edit, private organiser id, private pending place photos via place-submissions, admin approve publishes photos, owner photo changes on live places go through admin review: place_photo_changes). Migrations 20261264 + 20261266 apply together; 20261265 (place-photos admin-only insert) is phase 2, applied after the app update is live. PR #713 (re-land of #710, reverted in #711), merged as e506eee7, reverted by #723 so the Events release shipped first, re-landed by the revert of #723",
       "since": "2026-12-08",
-      "cleared": false,
-      "clear": "Only after migrations 20261264 + 20261266 are applied together (Berke's production-db approval) and the live check passes, and Berke has seen the #713 app on Preview (admin Events tab, Keşfet submit, photo-change request, admin approve/reject) and says go in chat. Then set cleared to true in a PR. 20261265 (place-photos admin-only insert) stays a separate later step after the app update is live; it is not a condition of this hold. Anchor = 0ce8102a, the #713 head before its hold commit; it contains every app change. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after migrations 20261264 + 20261266 are applied together (Berke's production-db approval) and the live check passes, and Berke has seen the #713 app on Preview (admin Events tab, Keşfet submit, photo-change request, admin approve/reject) and says go in chat. Then set cleared to true in a PR. 20261265 (place-photos admin-only insert) stays a separate later step after the app update is live; it is not a condition of this hold. Anchor = 0ce8102a, the #713 head before its hold commit; it contains every app change. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-09",
+      "clearedBy": "Berke, in chat 2026-12-09: \"Go at 92852846\" for the production update to runtime 1.4.4 carrying #713 (events + Keşfet photos security; DB 20261264 + 20261266 applied in run 48266856408) and #727 (iOS pin fix). Preview bd6d3195 (Android 01a25a7e) @ 92852846."
     },
     {
       "pr": 727,
       "commit": "920976ab927660e7e7496e0adebaa98e05263568",
       "what": "Explore map (iOS): MapView markers only ever added at the end, layered by zIndex (ghost event discs / duplicate partner logo / event-pin flash on iOS), PR #727. Android output unchanged.",
       "since": "2026-12-08",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on the iOS simulator/device and the Android test phone and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on the iOS simulator/device and the Android test phone and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-09",
+      "clearedBy": "Berke, in chat 2026-12-09: \"Go at 92852846\" for the production update to runtime 1.4.4 carrying #713 (events + Keşfet photos security; DB 20261264 + 20261266 applied in run 48266856408) and #727 (iOS pin fix). Preview bd6d3195 (Android 01a25a7e) @ 92852846."
     }
   ]
 }
