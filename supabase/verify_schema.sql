@@ -8448,7 +8448,7 @@ WITH report AS (
     AND COALESCE((SELECT bool_and(roles = ARRAY['authenticated']::name[] AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%is_anonymous_session()%')
                     FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'place\_submissions\_%'), false)
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-                     AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%photo-quarantine%')
+                     AND coalesce(qual, '') || coalesce(with_check, '') ~ '(^|[^a-z0-9_-])photo-quarantine($|[^a-z0-9_-])')
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND permissive = 'PERMISSIVE'
                      AND coalesce(qual, '') || coalesce(with_check, '') NOT LIKE '%bucket_id%')
   -- 20261264 (d): the places trigger body (code shapes), DEFINER, pinned path, not callable by anon / authenticated / PUBLIC. RED UNTIL IT RUNS.
@@ -8509,13 +8509,14 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.places_guard_photo_lock()')) LIKE '%role = ''admin''%', false)
     AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0)
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.places') AND t.tgname = 'places_guard_photo_lock' AND NOT t.tgisinternal), false)
+  -- (Bucket ids are matched on a boundary, not as a substring: 'place-photos' is inside the marketplace-photos bucket, whose two policies must not count.)
   -- 20261265 (phase 2, applied only after the app OTA that uploads to place-submissions is live): TWO legal states. Not recorded in the ledger = place_photos_upload is
   -- still there (old app builds upload straight to place-photos). Recorded = the only INSERT reaching place-photos is the admin one and the bucket is 5 MB jpeg/png/webp.
   UNION ALL SELECT '20261265_place_photos_admin_insert','place-photos writes: phase 1 state (place_photos_upload present) until 20261265 is recorded, then admin-only INSERT + 5 MB jpeg/png/webp',
     CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261265_place_photos_admin_insert.sql')
       THEN COALESCE((SELECT count(*) = 1 AND bool_and(policyname = 'place_photos_admin_insert' AND with_check LIKE '%is_admin()%' AND with_check LIKE '%is_anonymous_session()%')
                        FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'ALL') AND permissive = 'PERMISSIVE'
-                        AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%place-photos%'), false)
+                        AND coalesce(qual, '') || coalesce(with_check, '') ~ '(^|[^a-z0-9_-])place-photos($|[^a-z0-9_-])'), false)
            AND COALESCE((SELECT public AND file_size_limit = 5242880 AND allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp'] FROM storage.buckets WHERE id = 'place-photos'), false)
       ELSE EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_upload')
            AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_admin_insert')

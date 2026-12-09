@@ -467,7 +467,7 @@ tm('CONTROL the admin MOVE still works after phase 2', await (async () => {
 tm('CONTROL owner still deletes an own-folder place-photos object (place_photos_delete)', await q(d1, 'cust', `DELETE FROM storage.objects WHERE bucket_id='place-photos' AND name LIKE '${CUST}/%' RETURNING id`).then(r => ({ ok: r.ok && r.rows.length >= 1 })), true)
 t('CONTROL place-photos still public-readable', (await q(d1, 'anon', `SELECT count(*)::int c FROM storage.objects WHERE bucket_id='place-photos'`)).rows[0].c > 0, true)
 t('place-photos limits', (await q(d1, 'pg', `SELECT file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='place-photos'`)).rows[0], { file_size_limit: 5242880, allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp'] })
-t('storage.objects policy count: 6 live photo policies + 1 other + 4 net new in phase 1 = 11 (+0 in phase 2)', (await q(d1, 'pg', `SELECT count(*)::int c FROM pg_policies WHERE schemaname='storage'`)).rows[0].c, 11)
+t('storage.objects policy count: 6 live photo policies + 1 other + 2 marketplace-photos + 4 net new in phase 1 = 13 (+0 in phase 2)', (await q(d1, 'pg', `SELECT count(*)::int c FROM pg_policies WHERE schemaname='storage'`)).rows[0].c, 13)
 
 // ── Red-first mutants: each break must be refused by the migration's own assertions ──────────────────────
 console.log('\nRED-FIRST MUTANTS (each must be refused by the file itself)')
@@ -510,6 +510,36 @@ await refused('2: pin ignores a drifted ev_guard_write', P1, "'7174f9e4357179463
 await refused('P2: place_photos_upload kept', P2, 'DROP POLICY IF EXISTS "place_photos_upload" ON storage.objects;', '', [P1])
 await refused('P2: admin insert lacks is_admin', P2, "AND NOT (select public.is_anonymous_session())\n              AND (select public.is_admin()));", "AND NOT (select public.is_anonymous_session()));", [P1])
 await refused('P2: place-photos limits not set', P2, "SET file_size_limit = 5242880, allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']\n WHERE id = 'place-photos';", "SET file_size_limit = 5242880\n WHERE id = 'place-photos';", [P1])
+
+// Storage self-checks match whole bucket ids. An extra policy already in the database (so the head-of-file count capture sees it too) must be
+// refused by the NAME-LIST check when it reaches one of the buckets in any quoted form, and must NOT be counted when it only reaches a lookalike
+// (marketplace-photos is the real one; the fixture carries it, so every run above is already its positive control).
+console.log('\nBUCKET-MATCH BOUNDARY (an extra policy placed in the database before the migration runs)')
+const withExtra = async (name, file, pre, extraSql, want, msgPart) => {
+  const d = await fresh()
+  for (const f of [SOC1, SOC2, ...pre]) await applyFile(d, dir(f))
+  await d.exec(extraSql)
+  const r = await applyFile(d, dir(file))
+  if (want === 'refuse') { tm(`${name}: refused by the name-list check`, r, false, msgPart); console.log(`       why: ${r.msg}`.slice(0, 260)) }
+  else tm(`${name}: not counted, file applies`, r, true)
+}
+const X = (n, body) => `CREATE POLICY "${n}" ON storage.objects FOR SELECT TO authenticated USING (${body});`
+const M4 = 'reaching the four buckets are not the expected 10'
+await withExtra('20261264 + extra policy USING (bucket_id = place-photos)', P1, [], X('x_plain', "bucket_id = 'place-photos'"), 'refuse', M4)
+await withExtra('20261264 + extra policy, IN-list form (ANY ARRAY with event-images)', P1, [], X('x_any', "bucket_id = ANY (ARRAY['event-images', 'x'])"), 'refuse', M4)
+await withExtra('20261264 + extra policy, IN (...) form', P1, [], X('x_in', "bucket_id IN ('photo-quarantine', 'x')"), 'refuse', M4)
+await withExtra('20261264 + lookalike xplace-photos', P1, [], X('x_look1', "bucket_id = 'xplace-photos'"), 'accept')
+await withExtra('20261264 + lookalike place-photos-old', P1, [], X('x_look2', "bucket_id = 'place-photos-old'"), 'accept')
+await withExtra('20261264 + lookalike place_photos', P1, [], X('x_look3', "bucket_id = 'place_photos'"), 'accept')
+await withExtra('20261264 + lookalike event-images2', P1, [], X('x_look4', "bucket_id = 'event-images2'"), 'accept')
+await withExtra('20261264 + lookalike photo-quarantine-old', P1, [], X('x_look5', "bucket_id = 'photo-quarantine-old'"), 'accept')
+await withExtra('20261264 + extra policy reaching photo-quarantine (named, quoted ::text)', P1, [], X('x_q', "bucket_id = 'photo-quarantine'::text"), 'refuse')
+const P2PRE = [P1, PC]
+await withExtra('20261265 + extra policy USING (bucket_id = place-photos)', P2, P2PRE, X('x_plain', "bucket_id = 'place-photos'"), 'refuse', 'place-photos policies are not the expected 4')
+await withExtra('20261265 + extra policy, IN-list form', P2, P2PRE, X('x_any', "bucket_id = ANY (ARRAY['place-photos', 'x'])"), 'refuse', 'place-photos policies are not the expected 4')
+await withExtra('20261265 + extra permissive INSERT on place-photos', P2, P2PRE, `CREATE POLICY "x_ins" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'place-photos');`, 'refuse', 'place-photos policies are not the expected 4')
+await withExtra('20261265 + lookalike xplace-photos (INSERT)', P2, P2PRE, `CREATE POLICY "x_look1" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'xplace-photos');`, 'accept')
+await withExtra('20261265 + lookalike place-photos-old', P2, P2PRE, X('x_look2', "bucket_id = 'place-photos-old'"), 'accept')
 
 // ── Mutants of 20261266: each break must turn the run red ─────────────────────────────────────────────────
 // Two layers per mutant. (a) the file as mutated: do its OWN in-migration assertions refuse it? (b) the file as mutated with the

@@ -362,8 +362,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261261_event_going.sql', '8c135a454f7d8eda231515ac44afcf0ae08ff8559ac7d31204a16fed259e0fe0'),
   ('20261262_event_reminders_cron.sql', '47a0f34e03807a68a4d951e6dde396d3941902582368fa71141885474bc41d2f'),
   ('20261263_app_versions_ios_latest_144.sql', '5b68adf92f415c5981c80b834d3e5ebafb6eaf4532ba00efb000749797626b80'),
-  ('20261264_events_photos_security.sql', '83f2126f2d81c074eec3d298426115af63d2e5f6bd6d5d8857245911238158b8'),
-  ('20261265_place_photos_admin_insert.sql', '479285488a35c0ca13c3ef58dfacbb623bba3886746d39f0b6878d5596a64718'),
+  ('20261264_events_photos_security.sql', 'd40ac956915bd04389c4b22b03d10cf3c455a3d5ddc912b4a8544c7e52d27ff2'),
+  ('20261265_place_photos_admin_insert.sql', 'bc3e13a54bf7ef159d61a12665c648b1ed924a895340d5688d7b9b9f5011ce61'),
   ('20261266_place_photo_changes.sql', '3f89326dfd1fb539f9d5ac834f032ceb1a1e15e07782ee428e75cf5a37c0fae3'),
   ('20261268_undo_events_photos_security.sql', '17e563a1fb822b87547218d3c7f46407258eeb57f742f716f10c4942c2e985df')
 )

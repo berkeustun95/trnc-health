@@ -618,11 +618,12 @@ BEGIN
     RAISE EXCEPTION 'photo-quarantine is not PRIVATE';
   END IF;
 
-  -- every policy that reaches one of the four buckets, with its name, command, role
+  -- every policy that reaches one of the four buckets, with its name, command, role. The match is on whole bucket ids (a boundary, not a substring):
+  -- 'place-photos' is a substring of the marketplace-photos bucket, whose two policies must not be counted.
   SELECT count(*), string_agg(policyname || ':' || cmd || ':' || roles::text, ', ' ORDER BY policyname COLLATE "C")
     INTO v_n, v_names FROM pg_policies
    WHERE schemaname = 'storage' AND tablename = 'objects'
-     AND (coalesce(qual, '') || coalesce(with_check, '')) ~ 'event-images|place-photos|place-submissions|photo-quarantine';
+     AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(^|[^a-z0-9_-])(event-images|place-photos|place-submissions|photo-quarantine)($|[^a-z0-9_-])';
   RAISE NOTICE 'storage policies reaching the four buckets (%): %', v_n, v_names;
   IF v_names IS DISTINCT FROM
      'event_images_admin_delete:DELETE:{authenticated}, event_images_admin_insert:INSERT:{authenticated}, place_photos_delete:DELETE:{authenticated}, place_photos_public:SELECT:{public}, place_photos_upload:INSERT:{authenticated}, place_submissions_admin_move:UPDATE:{authenticated}, place_submissions_delete:DELETE:{authenticated}, place_submissions_insert:INSERT:{authenticated}, place_submissions_select:SELECT:{authenticated}, public read event images:SELECT:{public}' THEN
@@ -630,7 +631,7 @@ BEGIN
   END IF;
   -- nothing at all reaches photo-quarantine
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-              AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%photo-quarantine%') THEN
+              AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(^|[^a-z0-9_-])photo-quarantine($|[^a-z0-9_-])') THEN
     RAISE EXCEPTION 'a storage policy reaches photo-quarantine';
   END IF;
   -- the dropped pair is gone
@@ -692,7 +693,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261264_events_photos_security.sql', '83f2126f2d81c074eec3d298426115af63d2e5f6bd6d5d8857245911238158b8')
+VALUES ('20261264_events_photos_security.sql', 'd40ac956915bd04389c4b22b03d10cf3c455a3d5ddc912b4a8544c7e52d27ff2')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
