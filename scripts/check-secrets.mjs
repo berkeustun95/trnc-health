@@ -32,7 +32,21 @@ const RULES = [
   { name: 'Supabase secret key (sb_secret_)', test: t => /\bsb_secret_[A-Za-z0-9_-]{8,}/.test(t) },
   { name: 'postgres connection string with password',
     test: t => /postgres(?:ql)?:\/\/[^\s:@]+:[^\s@]{6,}@/.test(t) },
+  // The Gişe Kıbrıs partner key is the last path segment of GISEKIBRIS_FEED_URL. A sample
+  // URL in a self-test once carried the live one. Placeholders must SAY they are fake.
+  { name: 'partner feed URL with a real-looking key',
+    test: t => [...t.matchAll(/partners\/feed\/([A-Za-z0-9_-]{12,})/g)]
+      .some(m => !/FAKE|EXAMPLE|PLACEHOLDER/.test(m[1])) },
 ]
+
+// Local only: the live feed key from .env, as a bare string anywhere. CI has no .env, so
+// there only the URL rule above runs; a bare key with no URL around it is caught here.
+function liveFeedKey() {
+  let env
+  try { env = readFileSync('.env', 'utf8') } catch { return null }
+  const m = env.match(/^GISEKIBRIS_FEED_URL=["']?\S*\/feed\/([A-Za-z0-9_-]{8,})/m)
+  return m ? m[1] : null
+}
 
 // ONLY this file, which necessarily contains the patterns it searches for.
 //
@@ -55,6 +69,10 @@ if (process.argv.includes('--self')) {
     ['postgres URL with password',  'postgresql://postgres:hunter2xyz@db.x.supabase.co:5432/postgres', true],
     ['ordinary SQL',                "select * from properties where source = 'novest';", false],
     ['the word service_role alone', '-- service_role bypasses RLS', false],
+    ['feed URL, real-looking key',  'https://core.example.com/partners/feed/0123456789abcdef0123', true],
+    ['feed URL, FAKE placeholder',  'https://core.example.com/partners/feed/FAKE-NOT-A-REAL-KEY', false],
+    ['feed URL, <TOKEN> template',  'GISEKIBRIS_FEED_URL=https://core.example.com/partners/feed/<TOKEN>', false],
+    ['feed URL, short fixture',     'https://core.example.com/partners/feed/abc123', false],
   ]
   let bad = 0
   console.log('\n── secret guard self-test ──')
@@ -73,6 +91,10 @@ try {
     .split('\n').map(s => s.trim()).filter(Boolean)
 } catch { console.error('not a git repository'); process.exit(2) }
 
+const feedKey = liveFeedKey()
+if (feedKey) RULES.push({ name: 'live partner feed key (from .env)', test: t => t.includes(feedKey) })
+else console.log('secret guard: live feed-key rule skipped (no GISEKIBRIS_FEED_URL in .env)')
+
 const SKIP_EXT = /\.(png|jpg|jpeg|gif|webp|avif|ico|pdf|zip|jks|keystore|aab|apk|ttf|otf)$/i
 const findings = []
 for (const f of files) {
@@ -85,6 +107,10 @@ for (const f of files) {
 if (findings.length) {
   console.error('\nsecret guard: BLOCKED\n')
   for (const f of findings) console.error(`  ${f}`)
+  if (findings.some(f => f.includes('partner feed'))) {
+    console.error('\nPartner feed key: replace it with a placeholder that says FAKE. If it was ever')
+    console.error('pushed, the key is public: ask Gişe Kıbrıs for a new one and update the secret.')
+  }
   console.error('\nThe service_role key belongs in the macOS Keychain (ada-supabase-service-role)')
   console.error('and in Supabase Vault for cron jobs — never in a file. Remove it from the file.')
   console.error('')

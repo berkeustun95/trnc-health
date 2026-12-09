@@ -115,9 +115,10 @@ if (selftest) {
     console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(32)} ${passed ? 'accepted' : 'rejected'}${ok ? '' : `  (wanted ${shouldPass ? 'accepted' : 'rejected'})`}`)
   }
   console.log('\n  token masking')
-  const sample = 'https://core.gisekibris.com/partners/feed/73d290a16358b536bdd2'
+  const FAKE_TOKEN = 'FAKE-NOT-A-REAL-KEY'
+  const sample = `https://core.gisekibris.com/partners/feed/${FAKE_TOKEN}`
   const masked = mask(sample)
-  const leaks = masked.includes('73d290a16358b536bdd2')
+  const leaks = masked.includes(FAKE_TOKEN)
   if (leaks) bad++
   console.log(`    ${leaks ? '✗ LEAKS' : '✓'} ${masked}`)
   console.log(bad ? `\n  ${bad} self-test failure(s).\n` : '\n  Self-test clean.\n')
