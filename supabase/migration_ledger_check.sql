@@ -373,7 +373,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261273_ktff_freshness.sql', '12148271d47cc41df70c46c5b0134a3ba8fd57669f6082d1f5779763ea1200f6'),
   ('20261274_daily_health_ktff_scores.sql', '189745a2e66e7940704c0eba04a2447a2c4aeb83be05c6ad13459785256f812b'),
   ('20261275_ktff_follow.sql', '8824728b7005d024893e1fa1a274a78a93b303c3f81549ee437de91a4c69df57'),
-  ('20261276_event_jobs_data_jobs.sql', '40af97f89ed5eb0892799adea5b9c5a44e070390efab69a2c55bfed77e1cec76')
+  ('20261276_event_jobs_data_jobs.sql', '0a6cffd81d998a00ea0077e7537b6287fc500aa423038b6648678772e70d8611')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

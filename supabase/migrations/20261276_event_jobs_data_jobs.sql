@@ -15,7 +15,9 @@
 --      switchable = false on purpose: the event-reminders cron is NOT gated by data_job_paused (it is called ungated, every
 --      15 minutes), so a Pause switch on it would claim to stop something it cannot stop.
 --      records_expected_from = now() (the 20261210 grace): neither job can read stale before one full expected_every after this
---      file, so the apply itself can never raise an alert.
+--      file, so the grace prevents a false `stale` and nothing else. If the newest event_reminder_runs row, or the newest
+--      purge-event-going cron run, is already a failure, the watchdog reports `failed` at its next tick: a true alarm on real
+--      data, not an effect of this file. The migration only NOTICEs the live states.
 --   2. data_jobs_overview(): the 20261273 body, every existing arm byte for byte, plus ONE new arm in the `runs` CTE. It reads
 --      public.event_reminder_runs (one row per send-event-reminders run, counts only) as event-reminders' own record, shaped
 --      like the duty-push and weekend-digest arms:
@@ -301,7 +303,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261276_event_jobs_data_jobs.sql', '40af97f89ed5eb0892799adea5b9c5a44e070390efab69a2c55bfed77e1cec76')
+VALUES ('20261276_event_jobs_data_jobs.sql', '0a6cffd81d998a00ea0077e7537b6287fc500aa423038b6648678772e70d8611')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
