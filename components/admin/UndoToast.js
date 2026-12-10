@@ -14,9 +14,9 @@ export default function UndoToast({ message, onUndo }) {
 }
 
 const s = StyleSheet.create({
-  bar:     { position: 'absolute', left: 16, right: 16, bottom: 12, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 8,
+  bar:     { position: 'absolute', left: 0, right: 0, bottom: 12, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 8,
              backgroundColor: colors.primaryDark, borderRadius: radii.tile, paddingLeft: 16, paddingRight: 6, ...elevation.floating },
-  msg:     { flex: 1, fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: '#FFFFFF' },
+  msg:     { flex: 1, fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.card },
   btn:     { minWidth: 64, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
-  btnText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_700Bold', color: '#FFFFFF', textDecorationLine: 'underline' },
+  btnText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_700Bold', color: colors.card, textDecorationLine: 'underline' },
 })

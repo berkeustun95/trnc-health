@@ -10,6 +10,8 @@ import ReportCard from './ReportCard'
 import ReportDetail from './ReportDetail'
 import UndoToast from './UndoToast'
 
+// A decision slides the next card under the thumb: card taps for this long afterwards are dropped, not decided.
+const SETTLE_MS = 400
 const byOldest = (a, b) => String(a.reports[0].created_at).localeCompare(String(b.reports[0].created_at))
 
 function ProgressLine({ decided, waiting }) {
@@ -46,6 +48,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const [notice, setNotice] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const mounted = useRef(true)
+  const lastDecidedAt = useRef(0)
   const countRef = useRef(onReportsCount)
   countRef.current = onReportsCount
 
@@ -89,6 +92,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   }, [])
 
   function decide(item, action, banDuration, message) {
+    lastDecidedAt.current = Date.now()
     setItems(prev => (prev ? prev.filter(i => i.key !== item.key) : prev))
     setOpenKey(null)
     setNotice(null)
@@ -107,9 +111,10 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   function undo() {
     const d = undoDecision()
     setToast(null)
-    if (d) putBack(d.item)
+    if (d) putBack(d.item); else setNotice('Too late to undo. It is being saved.')
   }
 
+  const settling = () => Date.now() - lastDecidedAt.current < SETTLE_MS
   const keep = item => decide(item, keepAction(item), null, keepAction(item) === 'restore' ? 'Kept and shown again' : 'Kept')
   const remove = item => decide(item, 'hide', null, 'Removed')
   const block = (item, dur) => decide(item, 'remove_ban', dur, `Removed and blocked (${BAN_DURATIONS.find(d => d.key === dur)?.label.toLowerCase()})`)
@@ -121,7 +126,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
       ? (
         <View style={s.center}>
           <Text style={s.errTitle}>Reports could not be loaded</Text>
-          <Text style={s.errSub}>Nothing is shown rather than a wrong list.</Text>
+          <Text style={s.errSub}>Check your connection and try again.</Text>
           <TouchableOpacity style={s.retry} onPress={() => { setFailed(false); load() }} accessibilityRole="button" accessibilityLabel="Try again">
             <Text style={s.retryText}>Try again</Text>
           </TouchableOpacity>
@@ -159,12 +164,12 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
         {shown.length === 0 && (
           <View style={s.empty}>
             <Ionicons name="checkmark-circle-outline" size={28} color={colors.primary} />
-            <Text style={s.emptyTitle}>Nothing to review</Text>
+            <Text style={s.emptyTitle}>{items.length > 0 ? 'Nothing in this filter' : 'Nothing to review'}</Text>
             {items.length > 0 && <Text style={s.errSub}>Other filters still have reports waiting.</Text>}
           </View>
         )}
         {shown.map(it => (
-          <ReportCard key={it.key} item={it} onKeep={() => keep(it)} onRemove={() => remove(it)} onOpen={() => setOpenKey(it.key)} />
+          <ReportCard key={it.key} item={it} onKeep={() => { if (!settling()) keep(it) }} onRemove={() => { if (!settling()) remove(it) }} onOpen={() => { if (!settling()) setOpenKey(it.key) }} />
         ))}
       </ScrollView>
       {toast && <UndoToast message={toast.message} onUndo={undo} />}
@@ -177,13 +182,13 @@ const s = StyleSheet.create({
   center:    { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   progress:  { flexShrink: 0, marginBottom: 12 },
   progressText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
-  track:     { height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: 8, overflow: 'hidden' },
+  track:     { height: 6, borderRadius: 3, backgroundColor: colors.primaryLight, marginTop: 8, overflow: 'hidden' },
   fill:      { height: 6, borderRadius: 3, backgroundColor: colors.primary },
-  pillRow:   { flexShrink: 0, flexDirection: 'row', gap: 8, marginBottom: 12 },
-  pill:      { minHeight: 44, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' },
+  pillRow:   { flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 8, rowGap: 8, marginBottom: 12 },
+  pill:      { minHeight: 44, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.fieldBorder, justifyContent: 'center' },
   pillOn:    { backgroundColor: colors.primary, borderColor: colors.primary },
   pillText:  { fontSize: 14, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
-  pillTextOn:{ color: '#FFFFFF' },
+  pillTextOn:{ color: colors.card },
   notice:    { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, backgroundColor: colors.dangerLight, borderRadius: radii.md, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 12 },
   noticeText:{ flex: 1, fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textPrimary },
   list:      { paddingBottom: 96 },
@@ -192,5 +197,5 @@ const s = StyleSheet.create({
   errTitle:  { fontSize: 16, lineHeight: 22, fontFamily: 'Inter_700Bold', color: colors.textPrimary, textAlign: 'center' },
   errSub:    { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textSecondaryOnPage, textAlign: 'center', marginTop: 4 },
   retry:     { minHeight: 44, paddingHorizontal: 20, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
-  retryText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  retryText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.card },
 })

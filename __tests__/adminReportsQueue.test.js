@@ -103,11 +103,25 @@ describe('the queue', () => {
     await mount()
     expect(screen.getByText('Nothing to review')).toBeTruthy()
   })
+  test('a filter with no items says so; the whole queue empty says Nothing to review', async () => {
+    mockTables.content_reports = { data: [rep('a1', 'review', 'c1', 't')] }
+    await mount()
+    await pressIn('Message, 0')
+    expect(screen.getByText('Nothing in this filter')).toBeTruthy()
+    expect(screen.queryByText('Nothing to review')).toBeNull()
+  })
   test('a failed read is an error state with Try again, not an empty list', async () => {
     mockTables.content_reports = { error: { message: 'boom' } }
     await mount()
     expect(screen.getByText('Reports could not be loaded')).toBeTruthy()
+    expect(screen.getByText('Check your connection and try again.')).toBeTruthy()
     expect(screen.queryByText('Nothing to review')).toBeNull()
+  })
+  test('a failed content read is the error state, never "no longer exists"', async () => {
+    mockTables.reviews = { error: { message: 'boom' } }
+    await mount()
+    expect(screen.getByText('Reports could not be loaded')).toBeTruthy()
+    expect(screen.queryByText(/no longer exists/)).toBeNull()
   })
   test('a truncated read is the error state too', async () => {
     mockTables.content_reports = { data: [rep('a1', 'review', 'c1', 't')], count: 1500 }
@@ -128,6 +142,27 @@ describe('the 5 s hold', () => {
     expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'hide', p_ban_duration: null }])
     expect(screen.queryByText('Removed')).toBeNull()
   })
+  test('Undo after the commit started says it is too late, not nothing', async () => {
+    await mount()
+    await pressIn('Remove')
+    const R = require('../utils/adminReports')
+    jest.spyOn(R, 'undoDecision').mockReturnValueOnce(null)
+    await pressIn('Undo')
+    expect(screen.getByText('Too late to undo. It is being saved.')).toBeTruthy()
+  })
+  test('card actions are ignored for 400 ms after a decision', async () => {
+    await mount()
+    await pressIn('Remove', 0)
+    await pressIn('Keep', 0)
+    await pressIn('Open', 0)
+    expect(screen.getByText('Removed')).toBeTruthy()
+    expect(screen.queryByText('Kept and shown again')).toBeNull()
+    expect(screen.queryByLabelText('Back to the list')).toBeNull()
+    expect(mockRpcCalls).toHaveLength(0)
+    await tick(400)
+    await pressIn('Keep', 0)
+    expect(screen.getByText('Kept and shown again')).toBeTruthy()
+  })
   test('Undo within 5 s: the card is back and nothing is sent', async () => {
     await mount()
     await pressIn('Remove')
@@ -139,6 +174,7 @@ describe('the 5 s hold', () => {
   test('a new decision commits the pending one at once; one toast at a time', async () => {
     await mount()
     await pressIn('Remove', 0)
+    await tick(400)
     await pressIn('Keep', 0)
     expect(calls().map(c => c.p_action)).toEqual(['hide'])
     expect(screen.queryByText('Removed')).toBeNull()

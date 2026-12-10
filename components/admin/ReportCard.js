@@ -75,7 +75,7 @@ const s = StyleSheet.create({
   meta:     { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 8 },
   actions:  { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   keep:     { flex: 1, minHeight: 44, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  keepText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  keepText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.card },
   remove:   { flex: 1, minHeight: 44, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.dangerInkOnPage, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.dangerInkOnPage },
   open:     { minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },

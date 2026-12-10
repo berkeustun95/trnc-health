@@ -282,7 +282,8 @@ export async function loadReportItems() {
       ...(viaRpc ? [] : [authorCol]),
       ...(type === 'profile' ? [] : ['hidden_at', 'hidden_reason', ...(EXTRA_COLS[type] ?? [])]),
     ])].join(', ')
-    const { data } = await supabase.from(CONTENT_TABLE[type]).select(cols).in('id', ids)
+    const { data, error: contentError } = await supabase.from(CONTENT_TABLE[type]).select(cols).in('id', ids)
+    if (contentError) throw contentError
     for (const row of data ?? []) contentByKey.set(`${type}:${row.id}`, row)
     if (viaRpc) {
       const got = await Promise.all(ids.map(id => supabase.rpc('admin_content_author', { p_content_type: type, p_content_id: id })))

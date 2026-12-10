@@ -55,7 +55,7 @@ export default function ReportDetail({ item, onBack, onKeep, onRemove, onBlock }
             </TouchableOpacity>
           )}
           {canBlock(item) && (
-            <TouchableOpacity style={s.remove} onPress={() => setBlockOpen(o => !o)} activeOpacity={press.small} accessibilityRole="button"
+            <TouchableOpacity style={[s.remove, s.blockBtn]} onPress={() => setBlockOpen(o => !o)} activeOpacity={press.small} accessibilityRole="button"
               accessibilityLabel="Remove and block author" accessibilityState={{ expanded: blockOpen }}>
               <Text style={s.removeText}>Remove and block author</Text>
             </TouchableOpacity>
@@ -65,9 +65,9 @@ export default function ReportDetail({ item, onBack, onKeep, onRemove, onBlock }
               <Text style={s.blockHint}>Removes this content and stops the author posting or sending messages. For how long?</Text>
               <View style={s.durRow}>
                 {BAN_DURATIONS.map(d => (
-                  <TouchableOpacity key={d.key} style={s.dur} onPress={() => onBlock(d.key)} activeOpacity={press.small} accessibilityRole="button"
+                  <TouchableOpacity key={d.key} style={[s.dur, d.key === 'permanent' && s.durSolid]} onPress={() => onBlock(d.key)} activeOpacity={press.small} accessibilityRole="button"
                     accessibilityLabel={`Remove and block author for ${d.label}`}>
-                    <Text style={s.durText}>{d.label}</Text>
+                    <Text style={[s.durText, d.key === 'permanent' && s.durTextSolid]}>{d.label}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -94,12 +94,15 @@ const s = StyleSheet.create({
   who:      { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6 },
   actions:  { marginTop: 16, gap: 10 },
   keep:     { minHeight: 48, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  keepText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  keepText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.card },
   remove:   { minHeight: 48, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.dangerInkOnPage, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   removeText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.dangerInkOnPage },
   blockBox: { backgroundColor: colors.dangerLight, borderRadius: radii.md, padding: 12 },
   blockHint:{ fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textPrimary, marginBottom: 10 },
-  durRow:   { flexDirection: 'row', gap: 8 },
-  dur:      { flex: 1, minHeight: 48, borderRadius: radii.md, backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },
-  durText:  { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  blockBtn: { marginTop: 14 },
+  durRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dur:      { flex: 1, minWidth: 96, minHeight: 48, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.dangerInkOnPage, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  durSolid: { backgroundColor: colors.dangerInkOnPage },
+  durText:  { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.dangerInkOnPage },
+  durTextSolid: { color: colors.card },
 })
