@@ -369,7 +369,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261269_hs_guard_owner_is_partner.sql', '265b51332eeb20d24be9da469d553a8c47a171d7011a1633ea7ace86de00af64'),
   ('20261270_admin_users_audit_lock.sql', '8fdb08d9899517e2e5dc31e555450bf240bc8a0adc062df5cfce5e2ee112bb5d'),
   ('20261271_admin_partner_switch.sql', '4ea50823a110f47d8f569c33b941175d95ba649903942a76c94b9d2698caf583'),
-  ('20261272_admin_search_moderation.sql', '9f192ec5d461d1bafac5f646b35815be5e8bacf9f0c02bd45570c918928f5ea0')
+  ('20261272_admin_search_moderation.sql', '1e6acb2566f015c14a1daf4a26cec8d27c00ca50534e066f9396c77d8114f920')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

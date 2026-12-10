@@ -155,11 +155,14 @@ END
 $fn$;
 
 -- ─── 2. Atomic report moderation ────────────────────────────────────────────
+-- search_path is public, pg_temp here (not empty like every other admin function): its UPDATEs fire the legacy content-table triggers, and
+-- some of those (facilities_guard_update) are neither SECURITY DEFINER nor carry their own SET and read an unqualified profiles, so they
+-- inherit THIS function's path (an empty one failed 42P01 on the first production apply). Every reference written in this body stays schema-qualified.
 CREATE FUNCTION public.admin_moderate_report(p_report_id uuid, p_action text, p_ban_duration text DEFAULT NULL)
   RETURNS jsonb
   LANGUAGE plpgsql
   SECURITY DEFINER
-  SET search_path = ''
+  SET search_path = public, pg_temp
 AS $fn$
 DECLARE
   v_type   text;
@@ -641,8 +644,8 @@ DECLARE
 BEGIN
   FOREACH f IN ARRAY ARRAY['public.admin_global_search(text)', 'public.admin_moderate_report(uuid,text,text)'] LOOP
     IF to_regprocedure(f) IS NULL THEN RAISE EXCEPTION '% is missing', f; END IF;
-    IF NOT COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure(f)), false) THEN
-      RAISE EXCEPTION '% is not SECURITY DEFINER / owner postgres / search_path empty', f;
+    IF NOT COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig = CASE WHEN f = 'public.admin_moderate_report(uuid,text,text)' THEN ARRAY['search_path=public, pg_temp'] ELSE ARRAY['search_path=""'] END FROM pg_proc p WHERE p.oid = to_regprocedure(f)), false) THEN
+      RAISE EXCEPTION '% is not SECURITY DEFINER / owner postgres / its exact search_path (moderation: public, pg_temp; search: empty)', f;
     END IF;
     IF has_function_privilege('anon', to_regprocedure(f), 'EXECUTE') OR NOT has_function_privilege('authenticated', to_regprocedure(f), 'EXECUTE')
        OR has_function_privilege('service_role', to_regprocedure(f), 'EXECUTE')
@@ -695,7 +698,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261272_admin_search_moderation.sql', '9f192ec5d461d1bafac5f646b35815be5e8bacf9f0c02bd45570c918928f5ea0')
+VALUES ('20261272_admin_search_moderation.sql', '1e6acb2566f015c14a1daf4a26cec8d27c00ca50534e066f9396c77d8114f920')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
