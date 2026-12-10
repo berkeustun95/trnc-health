@@ -13,7 +13,7 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
 import { writeVerdict } from './lib/health-verdict.mjs'
-import { findUnscored, describe, effectiveKickoffMs, OVERDUE_H } from './lib/ktff-scores.mjs'
+import { findUnscored, describe, fixturesReadUsable, effectiveKickoffMs, OVERDUE_H } from './lib/ktff-scores.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = 1000
@@ -89,6 +89,12 @@ async function self() {
   eq('effective kickoff of a placeholder is the next local midnight (UTC+2)', new Date(effectiveKickoffMs(row({ match_local: '2026-12-20 00:00', kickoff_at: '2026-12-19T22:00:00.000Z' }))).toISOString(), '2026-12-20T22:00:00.000Z')
   eq('describe prints league, week, id, local time and names', describe(row({ match_id: 77, home_team_tr: 'Yenicami', away_team_tr: 'Çetinkaya' }), { 1: 'Super Lig' }), 'Super Lig, week 15, match 77, 2026-12-13 15:00: Yenicami - Çetinkaya')
 
+  eq('empty read is not usable', fixturesReadUsable([]), false)
+  eq('non-array read is not usable', fixturesReadUsable(undefined), false)
+  eq('one row is usable (positive control)', fixturesReadUsable([row()]), true)
+  const usableOf = mod => [[], undefined, [row()]].map(r => mod.fixturesReadUsable(r))
+  const realUsable = usableOf({ fixturesReadUsable })
+
   // Red-first: each mutant breaks the rule in one way; at least one case must change its answer, or the cases prove nothing.
   const MUTANTS = [
     ['threshold 6 h -> 0 h', 'export const OVERDUE_H = 6', 'export const OVERDUE_H = 0'],
@@ -98,6 +104,7 @@ async function self() {
     ['either score missing -> both missing', 'if (!missing(r.home_score) && !missing(r.away_score)) continue', 'if (!missing(r.home_score) || !missing(r.away_score)) continue'],
     ['no-kickoff row flagged instead of skipped', 'if (at === null) { noKickoff++; continue }', 'if (at === null) { flagged.push(r); continue }'],
     ['a 0 score counted as missing', "v === null || v === undefined || String(v).trim() === ''", "v === null || v === undefined || Number(v) === 0 || String(v).trim() === ''"],
+    ['empty fixtures read accepted', 'Array.isArray(rows) && rows.length > 0', 'Array.isArray(rows)'],
   ]
   const origUrl = pathToFileURL(resolve(HERE, '../supabase/functions/_shared/ktff.mjs')).href
   try {
@@ -108,6 +115,7 @@ async function self() {
       const mod = await import(pathToFileURL(f).href)
       const got = verdictOf(mod)
       const changed = CASES.map(([n], j) => got[j] !== real[j] ? n : null).filter(Boolean)
+      if (usableOf(mod).some((u, j) => u !== realUsable[j])) changed.push('empty fixtures read is not usable')
       controls++
       console.log(`  mutant "${name}": ${changed.length ? `RED via "${changed[0]}"` : 'NOT NOTICED'}`)
       if (!changed.length) problems.push(`mutant not noticed: ${name}`)
@@ -128,6 +136,7 @@ if (!base || !key) { console.error('EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPAB
 const fx = await readAll(base, key, 'ktff_fixtures',
   'match_id,league_id,week,home_team_tr,home_team_en,away_team_tr,away_team_en,home_score,away_score,match_local,kickoff_at', 'match_id')
 if (fx.error) { console.error('read failed:', fx.error); process.exit(2) }
+if (!fixturesReadUsable(fx.rows)) { console.error('::error::ktff_fixtures read returned 0 rows (RLS policy dropped or table emptied); the check cannot judge scores. No verdict written.'); process.exit(2) }
 const lg = await readAll(base, key, 'ktff_leagues', 'league_id,name_tr', 'league_id')
 const leagueNames = lg.error ? {} : Object.fromEntries(lg.rows.map(l => [l.league_id, l.name_tr]))
 if (lg.error) console.log(`::warning title=KTFF scores::league names unreadable (${lg.error}); ids shown`)

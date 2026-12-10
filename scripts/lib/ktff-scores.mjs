@@ -51,3 +51,6 @@ export function describe(r, leagueNames = {}) {
   const league = leagueNames[r.league_id] || `league ${r.league_id}`
   return `${league}, week ${r.week}, match ${r.match_id}, ${localOf(r)}: ${team(r.home_team_tr, r.home_team_en)} - ${team(r.away_team_tr, r.away_team_en)}`
 }
+
+// ktff_fixtures cannot legitimately be empty once Canlı Skor is live: an empty read (dropped anon policy, emptied table) is an error, not a pass.
+export const fixturesReadUsable = rows => Array.isArray(rows) && rows.length > 0
