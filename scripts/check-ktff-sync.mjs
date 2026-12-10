@@ -7,7 +7,7 @@
 // (read 2026-11-23). NOT evidence of: the live API (403 until KTFF approves our Origin), real Postgres, Deno's fetch.
 import {
   cleanText, cleanInt, cleanColor, ktffLogoSource, localToUtcIso, mergeLegend, parseStandingsItem, parseStandings, parseFixtures,
-  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, runKtff, handle,
+  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, runKtff, handle, ktffRunRecord, KTFF_JOB,
   REQUEST_BUDGET, KTFF_ORIGIN, KTFF_BASE, LOGO_MAX_BYTES,
 } from '../supabase/functions/_shared/ktff.mjs'
 
@@ -358,9 +358,88 @@ eq((await handle(mkReq('POST', 'Bearer ' + jwt('anon')), noClient, env)).status,
 eq((await handle(mkReq('POST', null), noClient, env)).status, 403, 'no token refused')
 eq((await handle(mkReq('POST', 'Bearer ' + jwt('authenticated')), noClient, env)).status, 403, 'user token refused')
 
+// run records (Data jobs): one ok/failed row per run that ran; nothing for a refused caller, wrong method or back-off skip
+const svcReq = (method = 'POST') => mkReq(method, 'Bearer ' + env())
+const envFull = k => (k.endsWith('_URL') ? 'https://proj.supabase.co' : 'sb_secret_test') // handle() asks for the URL and the service key by name
+const withRpc = (ktff, rpc = async () => ({ ok: true, status: 200, json: async () => null })) => {
+  const rpcCalls = []
+  const fx = async (url, init) => {
+    if (String(url).includes('/rest/v1/rpc/')) { rpcCalls.push({ url: String(url), body: JSON.parse(init.body), auth: init.headers.Authorization }); return rpc(url, init) }
+    return ktff(url, init)
+  }
+  fx.rpcCalls = rpcCalls
+  return fx
+}
+const recOf = fx => fx.rpcCalls.map(c => [c.url.split('/rpc/')[1], c.body.p_job, c.body.p_outcome, c.body.p_error_class, c.body.p_source])
+const runHandle = (st, ktffFx, rpc) => { const fx = withRpc(ktffFx, rpc); return handle(svcReq(), stubClient, envFull, fx, st ? { store: st } : {}).then(r => ({ r, fx })) }
+const RPC = 'record_data_job_run'
+const stubClient = () => ({ from() { throw new Error('db down') }, storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: p => ({ data: { publicUrl: 'https://proj.supabase.co/' + p } }) }) } })
+{
+  eq(KTFF_JOB, 'live-scores-ktff', 'job key')
+  nowT = Date.now()
+  const st = memStore()
+  let { r, fx } = await runHandle(st, scriptedFetch(okScript))
+  eq([r.status, (await r.json()).ok], [200, true], 'handler still answers 200 ok')
+  eq(recOf(fx), [[RPC, 'live-scores-ktff', 'ok', null, 'edge']], 'a 200 run records exactly one ok row')
+  check(Math.abs(Date.parse(fx.rpcCalls[0].body.p_started_at) - Date.now()) < 60000, 'p_started_at is the run start')
+  ;({ r, fx } = await runHandle(st, scriptedFetch((k, init) => (init.headers['If-None-Match'] ? res(304, '') : okScript(k)))))
+  eq(recOf(fx), [[RPC, 'live-scores-ktff', 'ok', null, 'edge']], 'an all-304 run records ok')
+  for (const [name, script, cls] of [
+    ['403 on standings', () => res(403, { message: 'x' }), 'ktff_forbidden'],
+    ['429', () => res(429, '', { 'retry-after': '60' }), 'ktff_rate_limited'],
+    ['500', () => res(500, ''), 'ktff_server_error'],
+    ['404', () => res(404, ''), 'ktff_http_error'],
+    ['non-JSON 200', () => res(200, '<html>x</html>'), 'ktff_bad_body'],
+    ['network error', () => { throw new Error('boom') }, 'ktff_network'],
+    ['one fixtures endpoint failing, standings ok', k => (k === 'fixtures:2:now' ? res(500, '') : okScript(k)), 'ktff_server_error'],
+    ['429 on a fixtures endpoint while standings ok', k => (k === 'fixtures:1:now' ? res(429, '', { 'retry-after': '60' }) : okScript(k)), 'ktff_rate_limited'],
+    ['a back-week fixtures endpoint failing', k => (k === 'fixtures:1:4' ? res(404, '') : okScript(k)), 'ktff_http_error'],
+  ]) {
+    ;({ r, fx } = await runHandle(memStore(), scriptedFetch(script)))
+    eq([r.status, recOf(fx)], [200, [[RPC, 'live-scores-ktff', 'failed', cls, 'edge']]], `${name}: failed ${cls}, response unchanged`)
+  }
+  const sf = memStore(); sf.s.failOn = 'standings'
+  ;({ fx } = await runHandle(sf, scriptedFetch(okScript)))
+  eq(recOf(fx), [[RPC, 'live-scores-ktff', 'failed', 'store_failed', 'edge']], 'a store write failing records store_failed')
+  // precedence: 500 first in run order, then 429 on a later endpoint: rate_limited wins; 403 beats both
+  eq(ktffRunRecord({ skipped: null, endpoints: [{ endpoint: 'standings', status: 500, outcome: 'http' }, { endpoint: 'f', status: 429, outcome: 'http' }] }), { outcome: 'failed', errorClass: 'ktff_rate_limited' }, 'rate_limited beats server_error')
+  eq(ktffRunRecord({ skipped: null, endpoints: [{ endpoint: 'a', status: 429, outcome: 'http' }, { endpoint: 'b', status: 403, outcome: 'http' }, { endpoint: 'c', status: 0, outcome: 'network' }] }).errorClass, 'ktff_forbidden', 'forbidden beats all')
+  eq(ktffRunRecord({ skipped: null, endpoints: [{ endpoint: 'a', status: 0, outcome: 'network' }, { endpoint: 'b', status: 500, outcome: 'http' }] }).errorClass, 'ktff_network', 'otherwise first in run order')
+  eq([ktffRunRecord({ skipped: 'backoff', endpoints: [] }), ktffRunRecord(null)], [null, null], 'a skipped run has no record')
+  eq(ktffRunRecord({ skipped: null, endpoints: [] }), { outcome: 'failed', errorClass: 'run_error' }, 'a run that attempted nothing is not a success')
+  // back-off skip: zero RPC calls
+  nowT = Date.now()
+  const sb = memStore(); sb.s.states.set('standings', { endpoint: 'standings', next_allowed_at: new Date(Date.now() + HOUR).toISOString(), fail_count: 1 })
+  ;({ r, fx } = await runHandle(sb, scriptedFetch(okScript)))
+  eq([(await r.json()).skipped, fx.rpcCalls.length], ['backoff', 0], 'back-off skip writes nothing')
+  // refused caller / wrong method: nothing
+  const fx403 = withRpc(scriptedFetch(okScript))
+  eq((await handle(mkReq('POST', 'Bearer ' + jwt('anon')), noClient, envFull, fx403)).status, 403, 'refused caller still 403')
+  eq((await handle(svcReq('GET'), noClient, envFull, fx403, { store: memStore() })).status, 405, 'GET still 405')
+  eq(fx403.rpcCalls.length, 0, '403 / 405 write nothing')
+  // a thrown error in the run: failed run_error, response still 500
+  ;({ r, fx } = await runHandle(null, scriptedFetch(okScript)))
+  eq([r.status, recOf(fx)], [500, [[RPC, 'live-scores-ktff', 'failed', 'run_error', 'edge']]], 'a thrown run records run_error and answers 500 as before')
+  // fail-open: the record failing, throwing or hanging changes nothing in the response
+  const base = await (await runHandle(memStore(), scriptedFetch(okScript))).r.json()
+  const strip = o => JSON.stringify({ ...o, ms: 0, log: 0 })
+  for (const [name, rpc] of [['500', async () => ({ ok: false, status: 500, json: async () => null })], ['throws', async () => { throw new Error('down') }]]) {
+    ;({ r, fx } = await runHandle(memStore(), scriptedFetch(okScript), rpc))
+    const body = await r.json()
+    eq([r.status, strip(body), body.log], [200, strip(base), base.log], `record RPC ${name}: same status, body and log lines`)
+    eq(fx.rpcCalls.length, 1, `record RPC ${name}: one attempt, no retry`)
+  }
+  const t0 = Date.now()
+  const keepAlive = setTimeout(() => {}, 9000) // AbortSignal.timeout is unref'd in Node
+  ;({ r, fx } = await runHandle(memStore(), scriptedFetch(okScript), (u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))))))
+  eq([r.status, strip(await r.json())], [200, strip(base)], 'record RPC hanging: same response')
+  clearTimeout(keepAlive)
+  check(Date.now() - t0 < 9000, 'a hanging record is cut off by the 5 s timeout')
+}
+
 if (problems.length) {
   console.error('ktff sync check FAILED:')
   for (const p of problems) console.error('  - ' + p)
   process.exit(1)
 }
-console.log('ktff sync check: OK (parsing, Famagusta time, back-off, 200/304/403/429, runs, logo guard, caller gate)')
+console.log('ktff sync check: OK (parsing, Famagusta time, back-off, 200/304/403/429, runs, logo guard, caller gate, run records)')

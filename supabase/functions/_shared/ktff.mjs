@@ -13,6 +13,7 @@
 //   * KTFF's logo URLs come from API data: only https on ktff.org or a subdomain is ever fetched (SSRF guard), only
 //     png / jpeg / webp (no SVG), and only OUR copy in the public team-logos bucket is stored in *_logo_url.
 import { serviceCaller } from './caller-auth.mjs'
+import { recordDataJobRun } from './data-jobs.mjs'
 
 export const KTFF_BASE = 'https://ktff.org/api/sitene-ekle'
 export const KTFF_ORIGIN = 'https://getadaapp.com'
@@ -391,7 +392,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
   let gateUntil = null
   let deadlineHit = false
   let succeeded = 0
-  const note = (endpoint, status, extra) => endpoints.push({ endpoint, status, ...(extra ? { note: extra } : {}) })
+  const note = (endpoint, status, outcome, extra) => endpoints.push({ endpoint, status, outcome, ...(extra ? { note: extra } : {}) })
 
   const fail = async (endpoint, r) => {
     const prev = states.get(endpoint)
@@ -401,7 +402,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     try {
       await store.saveState(endpoint, { last_status: r.status, last_attempt_at: nowIso(), fail_count: plan.failCount, next_allowed_at: plan.nextAllowedAt })
     } catch (e) { say(`${endpoint}: state not saved ${String(e?.message || e).slice(0, 120)}`) }
-    note(endpoint, r.status, r.outcome === 'http' ? `back off to ${plan.nextAllowedAt}` : r.outcome)
+    note(endpoint, r.status, r.outcome, r.outcome === 'http' ? `back off to ${plan.nextAllowedAt}` : r.outcome)
     say(`${endpoint}: ${r.outcome} ${r.status}, next ${plan.nextAllowedAt}`)
   }
   const succeed = async (endpoint, r) => {
@@ -414,7 +415,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
       })
     } catch (e) { say(`${endpoint}: state not saved ${String(e?.message || e).slice(0, 120)}`) }
     states.set(endpoint, { ...(prev ?? {}), last_success_at: nowIso() })
-    note(endpoint, r.status)
+    note(endpoint, r.status, r.outcome)
   }
   // Request + persist + record. persist(r) runs only for a 200; a store error counts as a failure and leaves the ETag alone.
   const step = async (endpoint, path, params, persist) => {
@@ -628,24 +629,66 @@ export function supabaseStore(sb) {
   }
 }
 
+// ─── The run record (Data jobs) ─────────────────────────────────────────────
+export const KTFF_JOB = 'live-scores-ktff'
+// One endpoint's failure as a fixed vocabulary word; never text from KTFF.
+function endpointClass(e) {
+  if (e.outcome === 'http') {
+    if (e.status === 403) return 'ktff_forbidden'
+    if (e.status === 429) return 'ktff_rate_limited'
+    if (e.status >= 500) return 'ktff_server_error'
+    return 'ktff_http_error'
+  }
+  if (e.outcome === 'network') return 'ktff_network'
+  if (e.outcome === 'non_json') return 'ktff_bad_body'
+  if (e.outcome === 'store') return 'store_failed'
+  return 'run_error'
+}
+const CLASS_RANK = { ktff_forbidden: 0, ktff_rate_limited: 1 }
+// runKtff result -> null (nothing to record: back-off skip) | { outcome: 'ok' } | { outcome: 'failed', errorClass }.
+// ok only when every endpoint attempted returned 200 or 304; first of forbidden > rate_limited > the rest, then run order.
+export function ktffRunRecord(result) {
+  if (!result || result.skipped) return null
+  const eps = Array.isArray(result.endpoints) ? result.endpoints : []
+  if (eps.length === 0) return { outcome: 'failed', errorClass: 'run_error' }
+  const bad = eps.filter(e => e.outcome !== 'ok' && e.outcome !== 'not_modified')
+  if (bad.length === 0) return { outcome: 'ok', errorClass: null }
+  let best = null
+  for (const e of bad) {
+    const c = endpointClass(e)
+    if (best === null || (CLASS_RANK[c] ?? 2) < (CLASS_RANK[best] ?? 2)) best = c
+  }
+  return { outcome: 'failed', errorClass: best }
+}
+
 // ─── The handler ────────────────────────────────────────────────────────────
 // service_role callers only: verify_jwt proves the token is this project's, and the anon key is such a token too.
-export async function handle(req, createClient, env, fetchImpl = fetch) {
+export async function handle(req, createClient, env, fetchImpl = fetch, deps = {}) {
   if (!(await serviceCaller(req.headers.get('authorization'), env('SUPABASE_SERVICE_ROLE_KEY')))) return new Response('forbidden', { status: 403 })
   if (req.method !== 'POST') return new Response('method not allowed', { status: 405 })
   const log = []
   const say = s => { log.push(s); console.log(s) }
+  const startedAt = Date.now()
+  // One data_job_runs row per run that ran (never for a refused caller or a back-off skip). Fail-open: cannot change the response.
+  const record = async rec => {
+    if (!rec) return
+    try {
+      await recordDataJobRun({ url: env('SUPABASE_URL'), key: env('SUPABASE_SERVICE_ROLE_KEY'), fetchImpl, log: m => console.log(m) }, KTFF_JOB, rec.outcome, rec.errorClass, startedAt)
+    } catch { console.log('data_jobs_record_failed') }
+  }
   const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } })
   const storage = {
     upload: (path, bytes, contentType) => sb.storage.from('team-logos').upload(path, bytes, { contentType, upsert: true }),
     publicUrl: path => sb.storage.from('team-logos').getPublicUrl(path).data.publicUrl,
   }
   try {
-    const result = await runKtff(supabaseStore(sb), { fetchImpl, copyLogo: makeLogoCopier({ fetchImpl, storage }), say })
+    const result = await runKtff(deps.store ?? supabaseStore(sb), { fetchImpl, copyLogo: makeLogoCopier({ fetchImpl, storage }), say })
+    await record(ktffRunRecord(result))
     return Response.json({ ...result, log })
   } catch (e) {
     const msg = String(e?.message || e)
     say(`ERROR: ${msg}`)
+    await record({ outcome: 'failed', errorClass: 'run_error' })
     return Response.json({ ok: false, error: msg, log }, { status: 500 })
   }
 }

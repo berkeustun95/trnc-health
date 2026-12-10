@@ -68,7 +68,10 @@ for (const code of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
   const sql = readFileSync(join(ROOT, 'supabase/migrations/20261250_daily_health_checks.sql'), 'utf8')
   const grab = name => { const i = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}`); const j = sql.indexOf('$function$;', sql.indexOf('AS $function$', i)); return sql.slice(i, j + '$function$;'.length) }
   const db = new PGlite()
-  await db.exec(`${grab('data_job_check_spec(')}\n${grab('data_job_checks_valid(')}`)
+  // the CURRENT vocabulary (20261274 added the KTFF codes) judged by the 20261250 validator: "every code" must name today's list
+  const sqlSpec = readFileSync(join(ROOT, 'supabase/migrations/20261274_daily_health_ktff_scores.sql'), 'utf8')
+  const i = sqlSpec.indexOf('CREATE OR REPLACE FUNCTION public.data_job_check_spec'), j = sqlSpec.indexOf('$function$;', sqlSpec.indexOf('AS $function$', i))
+  await db.exec(`${sqlSpec.slice(i, j + '$function$;'.length)}\n${grab('data_job_checks_valid(')}`)
   const valid = async v => (await db.query('SELECT public.data_job_checks_valid($1::jsonb) ok', [JSON.stringify(v)])).rows[0].ok
   const every = Object.entries((await import('./lib/health-verdict.mjs')).CODES).map(([code, s]) => ({ check: 'setup', code, kind: s.kinds[0], ...(s.allowsN ? { n: 3 } : {}), ...(s.kinds[0] === 'outside' ? { since: '2026-11-29' } : {}) }))
   const res = []
