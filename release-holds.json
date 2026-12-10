@@ -559,6 +559,14 @@
       "since": "2026-12-09",
       "cleared": false,
       "clear": "Only after the thumbnail backfill has run and Berke has seen the map pin card and Explore tile on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 738,
+      "commit": "17f44ea418638d73e273bd7b63b2732a7fe00844",
+      "what": "Canlı Skor (KTFF) app screens RE-LANDED (revert of #593's KTFF revert 324aef91): Süper Lig + 1. Lig standings, fixtures/results by week, team logos, 'Kaynak: KTFF'; admin score editor removed; 00:00 kick-offs show 'Saat belli değil' (9 languages). LIVE_SCORES_LIVE stays false: only score editors see the tile. PR #738.",
+      "since": "2026-12-10",
+      "cleared": false,
+      "clear": "Only after Berke has seen Canlı Skor on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
