@@ -1,0 +1,257 @@
+// The Reports tab (components/admin/ReportsQueue.js), rendered with a table-driven supabase mock and fake timers: the 5 s Undo hold,
+// what Keep/Remove/Remove-and-block send, when the push goes, refusals, pills, the Open view and its Back.
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
+const mockTables = {}
+const mockRpcCalls = []
+let mockModerate = { data: { notify: null, author_id: null, ban_duration: null }, error: null }
+jest.mock('../lib/supabase', () => {
+  const chain = (table, calls) => new Proxy({}, {
+    get: (_, k) => {
+      if (k === 'then') {
+        return res => {
+          const key = table === 'content_reports' && calls.includes('neq') ? 'decided' : table
+          const r = mockTables[key] ?? {}
+          return res({ data: r.data ?? [], count: r.count ?? (r.data ?? []).length, error: r.error ?? null })
+        }
+      }
+      return () => chain(table, [...calls, k])
+    },
+  })
+  return {
+    supabase: {
+      from: jest.fn(table => chain(table, [])),
+      rpc: jest.fn(async (name, args) => {
+        if (name === 'admin_content_author') return { data: 'author-1', error: null }
+        mockRpcCalls.push([name, args])
+        return mockModerate
+      }),
+    },
+  }
+})
+const mockNotify = jest.fn(async () => {})
+jest.mock('../utils/adminNotify', () => ({ notifyUser: (...a) => mockNotify(...a) }))
+
+import { AppState } from 'react-native'
+import { render, screen, fireEvent, act } from '@testing-library/react-native'
+const ReportsQueue = require('../components/admin/ReportsQueue').default
+const { flushDecision } = require('../utils/adminReports')
+
+const flush = () => act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve() })
+const tick = ms => act(async () => { jest.advanceTimersByTime(ms); for (let i = 0; i < 12; i++) await Promise.resolve() })
+const rep = (id, type, cid, at) => ({ id, content_type: type, content_id: cid, reason: 'spam', details: null, created_at: at, reporter_id: 'rep1' })
+const labels = l => screen.queryAllByLabelText(l)
+const calls = () => mockRpcCalls.map(c => c[1])
+
+let onCount, backRef, appStateHandler
+const mount = async () => {
+  const r = await render(<ReportsQueue onReportsCount={onCount} backRef={backRef} />)
+  await flush()
+  return r
+}
+
+beforeEach(() => {
+  jest.useFakeTimers()
+  for (const k of Object.keys(mockTables)) delete mockTables[k]
+  mockRpcCalls.length = 0
+  mockNotify.mockClear()
+  mockModerate = { data: { notify: null, author_id: null, ban_duration: null }, error: null }
+  onCount = jest.fn()
+  backRef = { current: null }
+  appStateHandler = null
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, h) => { appStateHandler = h; return { remove: () => {} } })
+  mockTables.content_reports = { data: [
+    rep('a1', 'review', 'c1', '2026-12-10T01:00:00Z'),
+    rep('a2', 'review', 'c1', '2026-12-10T01:30:00Z'),
+    rep('b1', 'listing', 'L1', '2026-12-10T02:00:00Z'),
+    rep('c1', 'message', 'm1', '2026-12-10T03:00:00Z'),
+    rep('d1', 'facility', 'f1', '2026-12-10T04:00:00Z'),
+  ] }
+  mockTables.decided = { data: [rep('x', 'review', 'z1', 'x'), rep('y', 'review', 'z1', 'y'), rep('w', 'message', 'z2', 'w')] }
+  mockTables.profiles = { data: [{ id: 'rep1', full_name: 'Reporter One' }] }
+  mockTables.reviews = { data: [{ id: 'c1', comment: 'Rude review', customer_id: null, hidden_at: null, hidden_reason: null }] }
+  mockTables.marketplace_listings = { data: [{ id: 'L1', title: 'Old sofa', description: 'Nice', owner_id: 'seller-1', hidden_at: 't', hidden_reason: 'auto_reports', deleted_at: null, status: 'active' }] }
+  mockTables.messages = { data: [{ id: 'm1', body: 'the one message', sender_id: 'u9', hidden_at: null, hidden_reason: null, deleted_at: null }] }
+  mockTables.facilities = { data: [{ id: 'f1', name: 'Some Clinic', provider_id: 'p1', hidden_at: null, hidden_reason: null }] }
+})
+afterEach(async () => { await act(async () => { await flushDecision() }); jest.useRealTimers(); jest.restoreAllMocks() })
+
+const pressIn = async (label, i = 0) => { await fireEvent.press(labels(label)[i]); await flush() }
+
+describe('the queue', () => {
+  test('one card per item, oldest first, progress counts decided items today and waiting items', async () => {
+    await mount()
+    expect(screen.getByText('2 decided today · 4 waiting')).toBeTruthy()
+    expect(screen.getByText('2 reports · Spam ×2')).toBeTruthy()
+    expect(screen.getByText('Rude review')).toBeTruthy()
+    expect(labels('Keep')).toHaveLength(4)
+  })
+  test('pills filter: Review, Ad, Message; facility only under All', async () => {
+    await mount()
+    await pressIn('Review, 1')
+    expect(screen.getByText('Rude review')).toBeTruthy()
+    expect(screen.queryByText('the one message')).toBeNull()
+    await pressIn('Ad, 1')
+    expect(screen.getByText('Old sofa — Nice')).toBeTruthy()
+    await pressIn('Message, 1')
+    expect(screen.getByText('the one message')).toBeTruthy()
+    expect(screen.queryByText('Some Clinic')).toBeNull()
+    await pressIn('All, 4')
+    expect(screen.getByText('Some Clinic')).toBeTruthy()
+  })
+  test('an empty queue says "Nothing to review"', async () => {
+    mockTables.content_reports = { data: [] }
+    await mount()
+    expect(screen.getByText('Nothing to review')).toBeTruthy()
+  })
+  test('a failed read is an error state with Try again, not an empty list', async () => {
+    mockTables.content_reports = { error: { message: 'boom' } }
+    await mount()
+    expect(screen.getByText('Reports could not be loaded')).toBeTruthy()
+    expect(screen.queryByText('Nothing to review')).toBeNull()
+  })
+  test('a truncated read is the error state too', async () => {
+    mockTables.content_reports = { data: [rep('a1', 'review', 'c1', 't')], count: 1500 }
+    await mount()
+    expect(screen.getByText('Reports could not be loaded')).toBeTruthy()
+  })
+})
+
+describe('the 5 s hold', () => {
+  test('Remove: the card goes at once, no call before 5 s, the call at 5 s', async () => {
+    await mount()
+    await pressIn('Remove')
+    expect(screen.queryByText('Rude review')).toBeNull()
+    expect(screen.getByText('Removed')).toBeTruthy()
+    await tick(4999)
+    expect(mockRpcCalls).toHaveLength(0)
+    await tick(1)
+    expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'hide', p_ban_duration: null }])
+    expect(screen.queryByText('Removed')).toBeNull()
+  })
+  test('Undo within 5 s: the card is back and nothing is sent', async () => {
+    await mount()
+    await pressIn('Remove')
+    await pressIn('Undo')
+    expect(screen.getByText('Rude review')).toBeTruthy()
+    await tick(10000)
+    expect(mockRpcCalls).toHaveLength(0)
+  })
+  test('a new decision commits the pending one at once; one toast at a time', async () => {
+    await mount()
+    await pressIn('Remove', 0)
+    await pressIn('Keep', 0)
+    expect(calls().map(c => c.p_action)).toEqual(['hide'])
+    expect(screen.queryByText('Removed')).toBeNull()
+    expect(screen.getByText('Kept and shown again')).toBeTruthy()
+  })
+  test('leaving the tab commits at once, and the push still goes', async () => {
+    mockModerate = { data: { notify: 'removed', author_id: 'author-7', ban_duration: null }, error: null }
+    const r = await mount()
+    await pressIn('Remove')
+    await act(async () => { r.unmount(); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    expect(calls()).toHaveLength(1)
+    expect(mockNotify).toHaveBeenCalledWith('author-7', 'notifContentRemovedTitle', 'notifContentRemovedBody')
+  })
+  test('the app going to background commits at once', async () => {
+    await mount()
+    await pressIn('Remove')
+    await act(async () => { appStateHandler('background'); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    expect(calls()).toHaveLength(1)
+  })
+  test('the app coming back to active commits nothing', async () => {
+    await mount()
+    await pressIn('Remove')
+    await act(async () => { appStateHandler('active') })
+    expect(mockRpcCalls).toHaveLength(0)
+  })
+})
+
+describe('what is sent', () => {
+  test('Keep on an auto-hidden listing = restore; the seller gets the "visible again" push', async () => {
+    mockModerate = { data: { notify: 'restored', author_id: 'seller-1', ban_duration: null }, error: null }
+    await mount()
+    await pressIn('Ad, 1')
+    await pressIn('Keep')
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'b1', p_action: 'restore', p_ban_duration: null }])
+    expect(mockNotify).toHaveBeenCalledWith('seller-1', 'notifListingVisibleTitle', 'notifListingVisibleBody')
+  })
+  test('Keep otherwise = dismiss, and no push', async () => {
+    await mount()
+    await pressIn('Review, 1')
+    await pressIn('Keep')
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'dismiss', p_ban_duration: null }])
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+  test('a hidden listing offers no Remove', async () => {
+    await mount()
+    await pressIn('Ad, 1')
+    expect(labels('Remove')).toHaveLength(0)
+  })
+  test('a refusal sends no push and brings the card back with its plain message (PROVIDER_LOCKED)', async () => {
+    mockModerate = { data: null, error: { message: 'PROVIDER_LOCKED' } }
+    await mount()
+    await pressIn('Review, 1')
+    await pressIn('Open')
+    await pressIn('Remove and block author')
+    await pressIn('Remove and block author for 7 days')
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'remove_ban', p_ban_duration: '7d' }])
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(screen.getByText('Rude review')).toBeTruthy()
+    expect(screen.getByText('This author is a business account (provider or organiser). Blocking is locked for these accounts. Nothing was changed.')).toBeTruthy()
+  })
+  test('an unknown/network error: could not be confirmed, card back', async () => {
+    mockModerate = { data: null, error: { message: 'Network request failed' } }
+    await mount()
+    await pressIn('Remove', 0)
+    await tick(5000)
+    expect(screen.getByText('Rude review')).toBeTruthy()
+    expect(screen.getByText(/Could not confirm this was saved/)).toBeTruthy()
+  })
+  test('ALREADY_RESOLVED: the other admin message, list reloaded', async () => {
+    mockModerate = { data: null, error: { message: 'ALREADY_RESOLVED' } }
+    await mount()
+    await pressIn('Remove', 0)
+    mockTables.content_reports = { data: [rep('b1', 'listing', 'L1', '2026-12-10T02:00:00Z')] }
+    await tick(5000)
+    expect(screen.getByText(/Another admin already decided this one/)).toBeTruthy()
+    expect(screen.queryByText('Rude review')).toBeNull()
+  })
+  test('the badge is refreshed with the ITEM count after a commit', async () => {
+    await mount()
+    mockTables.content_reports = { data: [rep('b1', 'listing', 'L1', '2026-12-10T02:00:00Z'), rep('b2', 'listing', 'L1', '2026-12-10T02:10:00Z')] }
+    await pressIn('Keep', 0)
+    await tick(5000)
+    expect(onCount).toHaveBeenLastCalledWith(1)
+  })
+})
+
+describe('the Open view', () => {
+  test('a message report shows only that message, every reason, the reporter, and the status chips', async () => {
+    await mount()
+    await pressIn('Message, 1')
+    await pressIn('Open')
+    expect(screen.getByText('the one message')).toBeTruthy()
+    expect(screen.getByText(/Reporter One/)).toBeTruthy()
+    expect(screen.getByText('Spam')).toBeTruthy()
+  })
+  test('Back: closes the Open view and says so; with nothing open it says false', async () => {
+    await mount()
+    await pressIn('Open', 0)
+    expect(screen.getByLabelText('Back to the list')).toBeTruthy()
+    let r
+    await act(async () => { r = backRef.current() })
+    expect(r).toBe(true)
+    expect(screen.queryByLabelText('Back to the list')).toBeNull()
+    expect(backRef.current()).toBe(false)
+  })
+  test('block is not offered for a facility', async () => {
+    await mount()
+    await pressIn('All, 4')
+    await pressIn('Open', 3)
+    expect(labels('Remove and block author')).toHaveLength(0)
+    expect(labels('Keep')).toHaveLength(1)
+  })
+})
