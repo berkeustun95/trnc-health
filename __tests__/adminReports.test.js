@@ -104,6 +104,9 @@ describe('Keep, Remove, block availability', () => {
     expect(R.canRemove(mk('profile', { display_name: 'x' }))).toBe(false)
     expect(R.canRemove(mk('review', null))).toBe(false)
     expect(R.canRemove(mk('review', { hidden_at: 't' }))).toBe(false)
+    expect(R.canRemove(mk('review', { hidden_at: 't', hidden_reason: 'admin_removed' }))).toBe(false)
+    expect(R.canRemove(mk('review', { hidden_at: 't', hidden_reason: 'auto_reports' }))).toBe(true)
+    expect(R.canRemove(mk('message', { hidden_at: 't', hidden_reason: 'auto_reports', deleted_at: 't' }))).toBe(false)
     expect(R.canRemove(mk('message', { deleted_at: 't' }))).toBe(false)
   })
   test('block not offered for facility, place, profile, missing, no owner, unresolved seller', () => {

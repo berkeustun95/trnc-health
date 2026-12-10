@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, AppState, StyleSheet } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, AppState, Alert, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, press } from '../../constants/theme'
 import {
@@ -95,7 +95,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
     holdDecision({ key: item.key, item, action, banDuration }, {
       onStart: () => { if (mounted.current) setToast(null) },
       onFail: res => {
-        if (!mounted.current) return
+        if (!mounted.current) { Alert.alert('Not saved', res.message); return }
         setNotice(res.message)
         if (res.code === 'ALREADY_RESOLVED') load(); else putBack(item)
       },

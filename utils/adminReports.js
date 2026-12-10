@@ -2,10 +2,12 @@
 // error texts, the push texts, and the Undo hold that sits between a tap and the admin_moderate_report call. English only.
 import { supabase } from '../lib/supabase'
 import { notifyUser } from './adminNotify'
+import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS } from './reportContent'
+
+export { REASON_LABELS }
 
 export const HOLD_MS = 5000
 
-export const REASON_LABELS = { offensive: 'Offensive', harassment: 'Harassment', spam: 'Spam', false_info: 'False info', other: 'Other', prohibited_item: 'Prohibited item' }
 export const TYPE_LABELS = { review: 'Review', question: 'Question', answer: 'Answer', facility: 'Facility', place: 'Place', profile: 'Profile', message: 'Message', vehicle: 'Vehicle', listing: 'Listing' }
 
 // Filter pills (Berke, 2026-12-10). null = every type; facility, place and profile are only under All.
@@ -99,7 +101,6 @@ export async function loadDecidedToday(now = new Date()) {
 // ─── What the card shows ────────────────────────────────────────────────────
 
 // A car reads "Toyota Corolla 2018 — <description>"; a Bandabuliya listing "<title> — <description>".
-const TEXT_COL = { review: 'comment', question: 'body', answer: 'body', facility: 'name', place: 'name', profile: 'display_name', message: 'body', vehicle: 'description', listing: 'description' }
 export function itemText(item) {
   const c = item.content
   if (!c) return ''
@@ -129,11 +130,11 @@ export const authorIdOf = item => {
   return c[col] ?? null
 }
 
-const AUTHOR_COL = { review: 'customer_id', question: 'customer_id', answer: 'provider_id', facility: 'provider_id', place: 'submitted_by', message: 'sender_id', vehicle: 'owner_id', listing: 'owner_id' }
-export const AUTHOR_VIA_RPC = new Set(['review', 'vehicle'])
 
-// Remove: the content exists, is not a profile (no hidden state) and is not already invisible.
-export const canRemove = item => !!item.content && item.contentType !== 'profile' && !item.content.hidden_at && !item.content.deleted_at
+// Remove: the content exists, is not a profile (no hidden state), is not withdrawn, and is not already hidden by an admin.
+// Auto-hidden content stays removable: that is how an admin agrees with the reporters and closes the report.
+export const canRemove = item => !!item.content && item.contentType !== 'profile' && !item.content.deleted_at
+  && (!item.content.hidden_at || isAutoHidden(item))
 // Remove and block author: not where the old tab hid Ban (facility, place, profile, no owner, missing content, unresolved seller).
 export const canBlock = item => !!item.content && !['facility', 'place', 'profile'].includes(item.contentType)
   && !item.content.authorUnresolved && !!authorIdOf(item)
@@ -251,13 +252,10 @@ export function flushDecision() {
 
 // ─── The queue read ─────────────────────────────────────────────────────────
 
-const CONTENT_TABLE = { review: 'reviews', question: 'questions', answer: 'answers', facility: 'facilities', place: 'places', profile: 'profiles', message: 'messages', vehicle: 'vehicles', listing: 'marketplace_listings' }
-const EXTRA_COLS = { message: ['deleted_at'], vehicle: ['make', 'model', 'year', 'status'], listing: ['title', 'status', 'deleted_at'] }
-const AUTHOR_SELF = { profile: 'id' }
 
 // Every pending item with its content, reporter names and author. Throws on a failed or truncated read: the tab shows an error
-// state, never a short list. Deliberately a copy of the old tab's read (that tab stays in More, unchanged).
-// ► The type list, the column maps and the review/vehicle author-by-RPC rule are the old tab's, and for the same reasons:
+// state, never a short list. The old tab's read, on the same maps (utils/reportContent.js).
+// ► The type list, the column maps and the review/vehicle author-by-RPC rule come from utils/reportContent.js, for the reasons given there:
 //   profiles has no hidden_* columns; reviews.customer_id is unreadable (20261033) so the author comes from admin_content_author,
 //   as does vehicles.owner_id (20261165, 20261181). One unreadable named column fails the whole select.
 export async function loadReportItems() {
@@ -277,7 +275,7 @@ export async function loadReportItems() {
   for (const type of Object.keys(CONTENT_TABLE)) {
     const ids = [...new Set(items.filter(it => it.contentType === type).map(it => it.contentId))]
     if (!ids.length) continue
-    const authorCol = AUTHOR_COL[type] ?? AUTHOR_SELF[type]
+    const authorCol = AUTHOR_COL[type]
     const viaRpc = AUTHOR_VIA_RPC.has(type)
     const cols = [...new Set([
       'id', TEXT_COL[type],

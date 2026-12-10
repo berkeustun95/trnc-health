@@ -31,7 +31,7 @@ jest.mock('../lib/supabase', () => {
 const mockNotify = jest.fn(async () => {})
 jest.mock('../utils/adminNotify', () => ({ notifyUser: (...a) => mockNotify(...a) }))
 
-import { AppState } from 'react-native'
+import { AppState, Alert } from 'react-native'
 import { render, screen, fireEvent, act } from '@testing-library/react-native'
 const ReportsQueue = require('../components/admin/ReportsQueue').default
 const { flushDecision } = require('../utils/adminReports')
@@ -184,10 +184,39 @@ describe('what is sent', () => {
     expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'dismiss', p_ban_duration: null }])
     expect(mockNotify).not.toHaveBeenCalled()
   })
-  test('a hidden listing offers no Remove', async () => {
+  test('an auto-hidden listing offers Remove, which sends hide and the removed push', async () => {
+    mockModerate = { data: { notify: 'removed', author_id: 'seller-1', ban_duration: null }, error: null }
+    await mount()
+    await pressIn('Ad, 1')
+    expect(labels('Remove')).toHaveLength(1)
+    await pressIn('Remove')
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'b1', p_action: 'hide', p_ban_duration: null }])
+    expect(mockNotify).toHaveBeenCalledWith('seller-1', 'notifContentRemovedTitle', 'notifContentRemovedBody')
+  })
+  test('a listing hidden by an admin offers no Remove', async () => {
+    mockTables.marketplace_listings = { data: [{ id: 'L1', title: 'Old sofa', description: 'Nice', owner_id: 'seller-1', hidden_at: 't', hidden_reason: 'admin_removed', deleted_at: null, status: 'active' }] }
     await mount()
     await pressIn('Ad, 1')
     expect(labels('Remove')).toHaveLength(0)
+  })
+  test('a refusal after leaving the tab is told in an Alert, with no push', async () => {
+    mockModerate = { data: null, error: { message: 'PROVIDER_LOCKED' } }
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    const r = await mount()
+    await pressIn('Remove')
+    await act(async () => { r.unmount(); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    expect(calls()).toHaveLength(1)
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(alertSpy).toHaveBeenCalledWith('Not saved', 'This author is a business account (provider or organiser). Blocking is locked for these accounts. Nothing was changed.')
+  })
+  test('a refusal while the tab is open uses the notice, not an Alert', async () => {
+    mockModerate = { data: null, error: { message: 'PROVIDER_LOCKED' } }
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await mount()
+    await pressIn('Remove', 0)
+    await tick(5000)
+    expect(alertSpy).not.toHaveBeenCalled()
   })
   test('a refusal sends no push and brings the card back with its plain message (PROVIDER_LOCKED)', async () => {
     mockModerate = { data: null, error: { message: 'PROVIDER_LOCKED' } }
