@@ -27,6 +27,10 @@ import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
+import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
+import { sendPushNotification, recordNotification } from '../utils/adminNotify'
+import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminReports'
+import ReportsQueue from '../components/admin/ReportsQueue'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
@@ -113,15 +117,6 @@ const TABS = ['Dashboard', 'Reports', 'Changes', 'Claims', 'Providers', 'Credent
   'HomeServices',
   'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'DataJobs', 'Moderation']
 
-async function sendPushNotification(token, title, body, data = {}) {
-  try {
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ to: token, title, body, sound: 'default', data }),
-    })
-  } catch {}
-}
-
 function newUuid() {
   try {
     const Crypto = require('expo-crypto')
@@ -191,18 +186,6 @@ function TestSendSwitch({ value, onChange, lang, disabled }) {
       />
     </View>
   )
-}
-
-// Writes via the insert_notification RPC (SECURITY DEFINER) — a direct insert is
-// always rejected, because the only INSERT policy on notifications is
-// WITH CHECK (false). The error is surfaced rather than swallowed: this helper
-// failed silently for every call site until now, and supabase-js returns
-// { error } instead of throwing, so a try/catch would not have caught it either.
-async function recordNotification(userId, title, body) {
-  const { error } = await supabase.rpc('insert_notification', {
-    p_user_id: userId, p_title: title, p_body: body,
-  })
-  if (error) console.warn('recordNotification failed:', error.message)
 }
 
 // ─── Shared ────────────────────────────────────────────────────────────────
@@ -817,46 +800,6 @@ function DashboardTab({ onNavigate }) {
 // Reports are grouped by the content they point at, so N reports on one review
 // are one triage decision, not N. Oldest first: the queue is SLA-bound (we
 // publish a 24h removal commitment in the Terms).
-
-const REASON_LABELS  = { offensive: 'Offensive', harassment: 'Harassment', spam: 'Spam', false_info: 'False info', other: 'Other', prohibited_item: 'Prohibited item' }
-// 'profile' (20261026) is READ here but never WRITTEN: profiles has no hidden_at, and
-// what "hidden" should mean for a person is a decision that has not been made. Its row
-// is fetched so the report renders as itself; every write action is suppressed below.
-// Without the fetch branch a profile report falls to `missing` and renders "Content no
-// longer exists — the author likely deleted their account", which is a lie that an admin
-// would act on by dismissing a real report.
-// 'message' (20261029) is a NORMAL type here: messages has hidden_at and hidden_reason,
-// so Remove/Restore/Ban all work and it must NOT join READ_ONLY_REPORT_TYPES.
-//
-// ► ADMIN ACCESS TO A MESSAGE IS SCOPED TO THE REPORT, not granted by is_admin(). The RLS
-//   policy requires a content_reports row of type 'message' pointing at that exact id — an
-//   admin can read the reported message and NOTHING ELSE in anybody's inbox, not the
-//   thread around it and not the conversation metadata. Every action below runs off a
-//   pending report, so the policy is satisfied; if a report row were deleted mid-action,
-//   updateOrAlert's "0 rows changed — most likely an RLS policy" branch is what fires.
-const CONTENT_TABLE  = { review: 'reviews', question: 'questions', answer: 'answers', facility: 'facilities', place: 'places', profile: 'profiles', message: 'messages', vehicle: 'vehicles', listing: 'marketplace_listings' }
-// messages.sender_id is ON DELETE SET NULL, so a reported message whose author deleted
-// their account has NO author to ban. confirmBan already refuses on a null authorId.
-// vehicles.owner_id is NULL for dealer and imported listings: there is no author to ban, and the button is not shown.
-const AUTHOR_COL     = { review: 'customer_id', question: 'customer_id', answer: 'provider_id', facility: 'provider_id', place: 'submitted_by', profile: 'id', message: 'sender_id', vehicle: 'owner_id', listing: 'owner_id' }
-// Types whose author column the client may NOT read, so it comes from admin_content_author()
-// instead. reviews.customer_id is revoked by 20261033: it is the only person-uuid on a
-// truly public table, and once the Student Hub is live get_student_list() turns it into a
-// name — attributing an anonymous review of a clinic or a psychiatric hospital to somebody.
-// The column is still in AUTHOR_COL above because that is the key the resolved uuid is
-// written back under, and confirmBan reads it there.
-// vehicles.owner_id is not client-readable at all (20261165); admin_content_author answers for it since 20261181.
-const AUTHOR_VIA_RPC = new Set(['review', 'vehicle'])
-const TEXT_COL       = { review: 'comment', question: 'body', answer: 'body', facility: 'name', place: 'name', profile: 'display_name', message: 'body', vehicle: 'description', listing: 'description' }
-// Columns only SOME tables have. messages carries deleted_at — the sender withdrew it —
-// and an admin who could not see that would judge a message the participants can no longer
-// see, without knowing it. Selecting it unconditionally would 42703 every other type and
-// empty the whole queue, which is the trap the profile branch below already documents.
-// A Bandabuliya listing (20261183): owner_id is client-readable (admins read every row), so its seller resolves by
-// column, not through admin_content_author; hiding goes through admin_set_listing_hidden (setHiddenOrAlert).
-const EXTRA_COLS     = { message: ['deleted_at'], vehicle: ['make', 'model', 'year', 'status'], listing: ['title', 'status', 'deleted_at'] }
-// Types whose remedy is not built. Read-only in triage: Dismiss is the only action.
-const READ_ONLY_REPORT_TYPES = ['profile']
 
 // PlacesTab reviews THREE sources (beaches/landmarks frozen + the new places table). The
 // WRITE path (approve/reject/delete) MUST switch on _type to the right table — a `place`
@@ -5585,10 +5528,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const [homeCache, setHomeCache] = useState(null)
   // Tab-bar badge: number, null = could not be read, undefined = not read yet.
   const [reportsCount, setReportsCount] = useState(undefined)
+  const applyReportsCount = useRef(null)
+  if (!applyReportsCount.current) applyReportsCount.current = countApplier(setReportsCount)
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
+  // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
+  const reportsBackRef = useRef(null)
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5614,14 +5561,15 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
 
   useEffect(() => {
     let alive = true
-    supabase.from('content_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending')
-      .then(({ count, error }) => { if (alive) setReportsCount(error ? null : count) }, () => { if (alive) setReportsCount(null) })
+    const seq = nextReadSeq()
+    loadPendingItems().then(r => { if (alive) applyReportsCount.current(r ? r.count : null, seq) })
     return () => { alive = false }
   }, [shell])
 
   useEffect(() => {
     const sub = addBackListener(() => {
       if (pinBusy) return true
+      if (shell === 'reports' && reportsBackRef.current?.()) return true
       if (statsOpen) { setStatsOpen(false); return true }
       if (shell !== 'home') { setShell('home'); return true }
       return false
@@ -5666,12 +5614,13 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenMore={openMore}
             onOpenPartners={() => goShell('partners')}
             onOpenUsers={() => goShell('users')}
-            onReportsCount={setReportsCount}
+            onReportsCount={applyReportsCount.current}
+            reportsCount={reportsCount}
             cached={homeCache}
             onLoaded={setHomeCache}
           />
         ))}
-        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsTab session={session} /></View>}
+        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={applyReportsCount.current} backRef={reportsBackRef} /></View>}
         {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
         {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
         {shell === 'more' && (
