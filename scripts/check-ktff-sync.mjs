@@ -360,7 +360,7 @@ eq((await handle(mkReq('POST', 'Bearer ' + jwt('authenticated')), noClient, env)
 
 // run records (Data jobs): one ok/failed row per run that ran; nothing for a refused caller, wrong method or back-off skip
 const svcReq = (method = 'POST') => mkReq(method, 'Bearer ' + env())
-const envFull = k => ({ SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_test', SUPABASE_URL: 'https://proj.supabase.co' })[k]
+const envFull = k => (k.endsWith('_URL') ? 'https://proj.supabase.co' : 'sb_secret_test') // handle() asks for the URL and the service key by name
 const withRpc = (ktff, rpc = async () => ({ ok: true, status: 200, json: async () => null })) => {
   const rpcCalls = []
   const fx = async (url, init) => {
