@@ -7,7 +7,7 @@ import { MARKETPLACE } from '../../constants/redesign'
 import { adminPendingPhotoSummary, photoWait } from '../../utils/marketplaceApi'
 import { loadDataJobs } from '../AdminDataJobs'
 import { ageParts } from '../../utils/dataJobs'
-import { loadPendingItems } from '../../utils/adminReports'
+import { loadPendingItems, openDecisionCount } from '../../utils/adminReports'
 import { homeHeadline, homeSummary, jumpTiles, quietFooter, isMissingRpc, githubWorkflowUrl, errorClassWords, nextRunText } from '../../utils/adminHome'
 
 const MAX_JOB_ROWS = 5
@@ -107,8 +107,9 @@ function SummaryCard({ title, sub, onPress, tone }) {
 }
 
 // Admin Home. Every read keeps null = could not be read: a silent zero would hide a queue.
-// onOpenMore(tab) opens the More tab on a tool; onReportsCount(n|null) feeds the tab-bar badge.
-export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, cached, onLoaded }) {
+// onOpenMore(tab) opens the More tab on a tool; onReportsCount(n|null) feeds the tab-bar badge. reportsCount = the shell's live
+// badge count (undefined = not read yet): Home's Reports figures follow it, so a decision made on the tab shows here at once.
+export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, reportsCount, cached, onLoaded }) {
   // cached = the last read, kept by the shell: coming back shows it at once and refreshes quietly underneath.
   const [data, setData] = useState(cached ?? null)
   const [refreshing, setRefreshing] = useState(false)
@@ -125,7 +126,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
       safe(() => loadDataJobs()),
       safe(() => supabase.rpc('admin_partner_directory')),
     ])
-    const reports = pendingRes ? pendingRes.count : null
+    const reports = pendingRes ? Math.max(0, pendingRes.count - openDecisionCount()) : null
     const cars = !carsRes || carsRes.error ? null : carsRes.count
     let partners
     if (!partnersRes) partners = { failed: true }
@@ -163,19 +164,20 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
     )
   }
 
+  const reports = reportsCount !== undefined ? reportsCount : data.reports
   const jobsAttention = data.jobs ? data.jobs.filter(j => j.attention === true) : null
   const inputs = {
-    reports: data.reports, cars: data.cars, mkPhotos: data.mkPhotos,
+    reports, cars: data.cars, mkPhotos: data.mkPhotos,
     jobsAttention: jobsAttention ? jobsAttention.length : null, partnersFailed: !!data.partners.failed,
   }
   const headline = homeHeadline(inputs)
   const headText = headline.kind === 'error' ? 'Some checks could not be read'
     : headline.kind === 'needs' ? `${headline.count} ${headline.count === 1 ? 'thing needs' : 'things need'} you`
     : 'All clear'
-  const wait = waitingText(data.oldestAt)
+  const wait = reports > 0 ? waitingText(data.oldestAt) : null
   const shownJobs = jobsAttention ? jobsAttention.slice(0, MAX_JOB_ROWS) : []
   const moreJobs = jobsAttention ? jobsAttention.length - shownJobs.length : 0
-  const tiles = jumpTiles({ reports: data.reports, partners: data.partners, jobs: data.jobs })
+  const tiles = jumpTiles({ reports, partners: data.partners, jobs: data.jobs })
   const go = { reports: onOpenReports, partners: onOpenPartners, users: onOpenUsers, jobs: () => onOpenMore('DataJobs') }
 
   return (
@@ -195,9 +197,9 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
             <Text style={s.calmText}>Nothing needs you right now</Text>
           </View>
         )}
-        {data.reports === null && <NeedRow title="Reports queue could not be checked" danger onPress={onOpenReports} />}
-        {data.reports > 0 && (
-          <NeedRow title="Reported content" count={data.reports} danger onPress={onOpenReports}
+        {reports === null && <NeedRow title="Reports queue could not be checked" danger onPress={onOpenReports} />}
+        {reports > 0 && (
+          <NeedRow title="Reported content" count={reports} danger onPress={onOpenReports}
             sub={`${wait ? `Oldest waiting ${wait} · ` : ''}24h SLA`} />
         )}
         {data.partners.failed && <NeedRow title="Partner list could not be checked" danger onPress={onOpenPartners} />}
@@ -218,7 +220,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
           <View style={s.gridRow}>{tiles.slice(2).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
         </View>
 
-        {quietFooter({ ...data, headlineKind: headline.kind }) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
+        {quietFooter({ ...data, reports, headlineKind: headline.kind }) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
       </ScrollView>
     </View>
   )

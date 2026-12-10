@@ -299,7 +299,7 @@ describe('Home layout and coming back to it', () => {
     expect(headline()).toBe('All clear')
     await fireEvent.press(tab('Users'))
     await waitFor(() => expect(selectedTab()).toEqual(['Users']))
-    mockTables.content_reports = pending(2)
+    mockTables.vehicles = { count: 2 }
     let resolveJobs
     const { supabase } = require('../lib/supabase')
     const orig = supabase.rpc.getMockImplementation()
@@ -312,5 +312,85 @@ describe('Home layout and coming back to it', () => {
     resolveJobs()
     await waitFor(() => expect(headline()).toBe('1 thing needs you'))
     supabase.rpc.mockImplementation(orig)
+  })
+})
+
+// Home's Reports figures follow the shell's live badge count, not the cached read, so a decision made on the Reports tab shows
+// on Home at once. The held decision is subtracted from Home's own read too (the server still counts it until the 5 s commit).
+describe('Home follows the live Reports count', () => {
+  const { flushDecision } = require('../utils/adminReports')
+  const { act } = require('@testing-library/react-native')
+  const toReports = async () => {
+    await fireEvent.press(tab('Reports'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Reports']))
+    await waitFor(() => expect(screen.queryAllByLabelText('Keep').length).toBeGreaterThan(0))
+  }
+  const toHome = async () => { await fireEvent.press(tab('Home')); await waitFor(() => expect(selectedTab()).toEqual(['Home'])) }
+  afterEach(async () => { await act(async () => { await flushDecision() }) })
+  // Home's quiet refresh stays pending, so only the cached read and the live count are on screen
+  const slowHomeRead = () => {
+    const { supabase } = require('../lib/supabase')
+    const orig = supabase.rpc.getMockImplementation()
+    let release
+    supabase.rpc.mockImplementation(name => name === 'admin_data_jobs'
+      ? new Promise(r => { release = () => r({ data: [okJob('job_ok')], error: null }) })
+      : orig(name))
+    return async () => { supabase.rpc.mockImplementation(orig); release?.(); await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }) }
+  }
+  // a decision the server accepts: it takes one item off the queue when the call lands
+  const serverTakes = n => {
+    mockRpc.admin_moderate_report = { get data() { mockTables.content_reports = pending(n - 1); return { notify: null, author_id: null, ban_duration: null } }, error: null }
+  }
+
+  test('after Keep: Home shows All clear at once, with no stale count, row, tile or oldest time', async () => {
+    mockTables.content_reports = pending(1)
+    serverTakes(1)
+    await mount()
+    expect(headline()).toBe('1 thing needs you')
+    expect(text()).toContain('Oldest waiting')
+    await toReports()
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    const done = slowHomeRead()
+    await toHome()
+    expect(headline()).toBe('All clear')
+    expect(text()).not.toContain('Reported content')
+    expect(text()).not.toContain('Oldest waiting')
+    expect(text()).toContain('Nothing waiting')
+    // the quiet refresh then reads 1 from the server while the decision may still be held: it must not bring the 1 back
+    await done()
+    expect(headline()).toBe('All clear')
+    expect(text()).not.toContain('Oldest waiting')
+  })
+  test('after Undo the live count is back on Home', async () => {
+    mockTables.content_reports = pending(1)
+    serverTakes(1)
+    await mount()
+    await toReports()
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    await fireEvent.press(screen.getByLabelText('Undo'))
+    const done = slowHomeRead()
+    await toHome()
+    expect(headline()).toBe('1 thing needs you')
+    expect(text()).toContain('Reported content')
+    await done()
+  })
+  test('with 2 waiting, deciding one leaves 1 on Home', async () => {
+    mockTables.content_reports = pending(2)
+    serverTakes(2)
+    await mount()
+    await toReports()
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    const done = slowHomeRead()
+    await toHome()
+    expect(text()).toContain('1 waiting')
+    expect(text()).toContain('Reported content')
+    await done()
+  })
+  test('a failed read stays an error on Home, never all clear', async () => {
+    mockTables.content_reports = { error: { message: 'boom' } }
+    await mount()
+    expect(headline()).toBe('Some checks could not be read')
+    expect(text()).toContain('Reports queue could not be checked')
+    expect(text()).toContain('Could not be checked')
   })
 })

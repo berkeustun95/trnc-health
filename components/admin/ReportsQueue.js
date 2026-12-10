@@ -9,6 +9,7 @@ import {
 import ReportCard from './ReportCard'
 import ReportDetail from './ReportDetail'
 import UndoToast from './UndoToast'
+import ConfirmDialog from '../ui/ConfirmDialog'
 
 // A decision slides the next card under the thumb: card taps for this long afterwards are dropped, not decided.
 const SETTLE_MS = 400
@@ -50,6 +51,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const [decided, setDecided] = useState(null)
   const [pill, setPill] = useState('all')
   const [openKey, setOpenKey] = useState(null)
+  const [banConfirm, setBanConfirm] = useState(false)   // the Permanent block waits for a confirm
   const [toast, setToast] = useState(null)
   const [notice, setNotice] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -87,9 +89,13 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
 
   useEffect(() => {
     if (!backRef) return undefined
-    backRef.current = () => { if (openKey) { setOpenKey(null); return true } return false }
+    backRef.current = () => {
+      if (banConfirm) { setBanConfirm(false); return true }
+      if (openKey) { setOpenKey(null); return true }
+      return false
+    }
     return () => { backRef.current = null }
-  }, [backRef, openKey])
+  }, [backRef, openKey, banConfirm])
 
   const putBack = useCallback(item => {
     setItems(prev => (prev && !prev.some(i => i.key === item.key) ? [...prev, item].sort(byOldest) : prev))
@@ -108,6 +114,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
     lastDecidedAt.current = Date.now()
     setItems(prev => (prev ? prev.filter(i => i.key !== item.key) : prev))
     setOpenKey(null)
+    setBanConfirm(false)
     setNotice(null)
     holdDecision({ key: item.key, item, action, banDuration }, {
       onStart: () => { if (mounted.current) setToast(null) },
@@ -152,7 +159,10 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   if (openItem) {
     return (
       <View style={s.root}>
-        <ReportDetail item={openItem} onBack={() => setOpenKey(null)} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => block(openItem, d)} />
+        <ReportDetail item={openItem} onBack={() => setOpenKey(null)} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => (d === 'permanent' ? setBanConfirm(true) : block(openItem, d))} />
+        <ConfirmDialog visible={banConfirm === true} title={`Block ${openItem.authorFallback || !openItem.authorName ? 'this author' : openItem.authorName} permanently?`}
+          message="They won't be able to post or send messages until an admin unblocks them." confirmLabel="Block" cancelLabel="Cancel" destructive
+          onConfirm={() => block(openItem, 'permanent')} onCancel={() => setBanConfirm(false)} lang="English" />
         {toast && <UndoToast message={toast.message} onUndo={undo} />}
       </View>
     )

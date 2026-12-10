@@ -29,7 +29,7 @@ import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
-import { loadPendingItems } from '../utils/adminReports'
+import { loadPendingItems, openDecisionCount } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
@@ -5559,7 +5559,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
 
   useEffect(() => {
     let alive = true
-    loadPendingItems().then(r => { if (alive) setReportsCount(r ? r.count : null) })
+    loadPendingItems().then(r => { if (alive) setReportsCount(r ? Math.max(0, r.count - openDecisionCount()) : null) })
     return () => { alive = false }
   }, [shell])
 
@@ -5612,6 +5612,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenPartners={() => goShell('partners')}
             onOpenUsers={() => goShell('users')}
             onReportsCount={setReportsCount}
+            reportsCount={reportsCount}
             cached={homeCache}
             onLoaded={setHomeCache}
           />
