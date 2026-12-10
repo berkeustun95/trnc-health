@@ -6,7 +6,7 @@ jest.mock('../lib/supabase', () => {
   const chain = (table, calls) => new Proxy({}, {
     get: (_, k) => {
       if (k === 'then') return res => { const r = mockTables[table] ?? {}; return res({ data: r.data ?? [], count: r.count ?? 0, error: r.error ?? null }) }
-      return (...args) => { if (k === 'neq' || k === 'gte') mockTables.__calls.push([table, k, ...args]); return chain(table, [...calls, k]) }
+      return (...args) => { if (k === 'neq' || k === 'gte' || k === 'select') mockTables.__calls.push([table, k, ...args]); return chain(table, [...calls, k]) }
     },
   })
   return {
@@ -67,12 +67,66 @@ describe('item counts', () => {
     mockTables.content_reports = { count: 1500, data: [row('review', 'a', '2026-12-10T01:00:00Z')] }
     expect(await R.loadPendingItems()).toBeNull()
   })
-  test('decided today: distinct items, resolved since midnight, not pending; truncation is null', async () => {
-    mockTables.content_reports = { count: 3, data: [row('review', 'a', 'x'), row('review', 'a', 'y'), row('message', 'm', 'z')] }
-    expect(await R.loadDecidedToday(new Date('2026-12-10T10:00:00Z'))).toBe(2)
-    expect(mockTables.__calls).toEqual([['content_reports', 'neq', 'status', 'pending'], ['content_reports', 'gte', 'resolved_at', '2026-12-09T22:00:00.000Z']])
-    mockTables.content_reports = { count: 5, data: [row('review', 'a', 'x')] }
+  const dec = (type, id, status, at) => ({ ...row(type, id, 'x'), status, resolved_at: at })
+  test('decided today: kept / removed by item, the latest resolution wins; reads status + resolved_at; truncation is null', async () => {
+    mockTables.content_reports = { count: 5, data: [
+      dec('review', 'a', 'dismissed', '2026-12-10T05:00:00Z'), dec('review', 'a', 'actioned', '2026-12-10T07:00:00Z'),
+      dec('message', 'm', 'dismissed', '2026-12-10T06:00:00Z'), dec('message', 'm', 'dismissed', '2026-12-10T06:00:00Z'),
+      dec('listing', 'l', 'actioned', '2026-12-10T08:00:00Z')] }
+    expect(await R.loadDecidedToday(new Date('2026-12-10T10:00:00Z'))).toEqual({ kept: 1, removed: 2 })
+    const sel = mockTables.__calls.find(c => c[1] === 'select')
+    expect(sel[2]).toMatch(/status/); expect(sel[2]).toMatch(/resolved_at/)
+    expect(mockTables.__calls.filter(c => c[1] !== 'select')).toEqual([['content_reports', 'neq', 'status', 'pending'], ['content_reports', 'gte', 'resolved_at', '2026-12-09T22:00:00.000Z']])
+    mockTables.content_reports = { count: 5, data: [dec('review', 'a', 'dismissed', 'x')] }
     expect(await R.loadDecidedToday()).toBeNull()
+    mockTables.content_reports = { error: { message: 'boom' } }
+    expect(await R.loadDecidedToday()).toBeNull()
+  })
+  test('decided today: an empty day is {0, 0}, not null', async () => {
+    mockTables.content_reports = { count: 0, data: [] }
+    expect(await R.loadDecidedToday()).toEqual({ kept: 0, removed: 0 })
+  })
+})
+
+describe('author label and reason pill', () => {
+  const it = (contentType, content, extra = {}) => ({ contentType, contentId: 'id1', content, reports: [], ...extra })
+  const names = new Map([['u1', { full_name: 'Full Name', display_name: 'nick' }], ['u2', { full_name: null, display_name: 'nick2' }], ['u3', { full_name: null, display_name: null }]])
+  test.each([
+    ['full_name first', it('message', { sender_id: 'u1' }), names, 'Full Name'],
+    ['display_name when no full_name', it('message', { sender_id: 'u2' }), names, 'nick2'],
+    ['a named read that found nothing', it('message', { sender_id: 'gone' }), names, 'Deleted account'],
+    ['a row with no name at all', it('message', { sender_id: 'u3' }), names, 'No name set'],
+    ['a failed name read', it('message', { sender_id: 'u1' }), null, 'Name unavailable'],
+    ['vehicle with no owner', it('vehicle', { owner_id: null }), names, 'Dealer listing'],
+    ['unresolved seller', it('vehicle', { owner_id: null, authorUnresolved: true }), names, 'Seller unknown'],
+    ['facility with no provider', it('facility', { provider_id: null }), names, 'No owner on record'],
+    ['place with no submitter', it('place', { submitted_by: null }), names, 'No owner on record'],
+    ['deleted account (SET NULL)', it('message', { sender_id: null }), names, 'Deleted account'],
+    ['content gone', it('review', null), names, 'Deleted account'],
+    ['a profile report: its own name', it('profile', { id: 'u1', display_name: 'nick' }, { contentId: 'u1' }), names, 'Full Name'],
+    ['a profile report, name read failed: the display name it carries', it('profile', { id: 'u1', display_name: 'nick' }, { contentId: 'u1' }), null, 'nick'],
+  ])('%s', (_, item, map, want) => { expect(R.authorLabel(item, map)).toBe(want) })
+
+  const rs = reasons => ({ reports: reasons.map(reason => ({ reason })) })
+  test('reasonPill: most reported, ties by first seen, +N for the other reasons', () => {
+    expect(R.reasonPill(rs(['spam']))).toBe('Spam')
+    expect(R.reasonPill(rs(['spam', 'offensive', 'offensive', 'other']))).toBe('Offensive +2')
+    expect(R.reasonPill(rs(['spam', 'other']))).toBe('Spam +1')
+    expect(R.reasonPill(rs(['spam', 'spam']))).toBe('Spam')
+  })
+  test('TYPE_ICONS: one Ionicons name per type', () => {
+    expect(R.TYPE_ICONS).toEqual({ review: 'star-outline', question: 'help-circle-outline', answer: 'chatbubble-ellipses-outline', message: 'mail-outline', listing: 'pricetag-outline', vehicle: 'car-outline', facility: 'business-outline', place: 'location-outline', profile: 'person-outline' })
+  })
+})
+
+describe('the queue read names authors', () => {
+  test('one profiles read for the authors; a failed one is soft', async () => {
+    mockTables.content_reports = { count: 1, data: [{ id: 'r1', content_type: 'message', content_id: 'm1', reason: 'spam', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'rep' }] }
+    mockTables.messages = { data: [{ id: 'm1', body: 'hi', sender_id: 'u1', hidden_at: null, hidden_reason: null, deleted_at: null }] }
+    mockTables.profiles = { data: [{ id: 'u1', full_name: 'Full Name', display_name: 'nick' }] }
+    expect((await R.loadReportItems())[0].authorName).toBe('Full Name')
+    mockTables.profiles = { error: { message: 'boom' } }
+    expect((await R.loadReportItems())[0].authorName).toBe('Name unavailable')
   })
 })
 

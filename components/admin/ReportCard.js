@@ -1,26 +1,26 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, elevation, press } from '../../constants/theme'
-import { TYPE_LABELS, REASON_LABELS, itemText, itemChips, isAutoHidden, canRemove } from '../../utils/adminReports'
+import { TYPE_LABELS, TYPE_ICONS, ageText, reasonPill, itemText, itemChips, isAutoHidden, canRemove } from '../../utils/adminReports'
 
-function ageText(iso) {
-  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
-  if (mins < 60) return `${mins}m ago`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h ago`
-  return `${Math.floor(hrs / 24)}d ago`
+// The type icon (its name as the label) and the author, shared by the card and the Open view.
+export function TypeAuthor({ item, big }) {
+  const label = TYPE_LABELS[item.contentType] ?? item.contentType
+  return (
+    <View style={s.who}>
+      <Ionicons name={TYPE_ICONS[item.contentType] ?? 'document-outline'} size={big ? 22 : 20} color={colors.primaryDark} accessibilityLabel={label} />
+      <Text style={[s.author, big && s.authorBig]} numberOfLines={1}>{item.authorName ?? ''}</Text>
+    </View>
+  )
 }
 
-export function reasonSummary(item) {
-  const count = item.reports.reduce((acc, r) => ({ ...acc, [r.reason]: (acc[r.reason] ?? 0) + 1 }), {})
-  const n = item.reports.length
-  return `${n} report${n !== 1 ? 's' : ''} · ${Object.entries(count).map(([k, c]) => `${REASON_LABELS[k] ?? k}${c > 1 ? ` ×${c}` : ''}`).join(', ')}`
-}
-
+// Status pills only (Auto-hidden / Hidden / Withdrawn / Content gone): small and secondary.
 export function Chips({ item }) {
+  const chips = itemChips(item)
+  if (!chips.length) return null
   return (
     <View style={s.chipRow}>
-      <View style={s.chip}><Text style={s.chipText}>{(TYPE_LABELS[item.contentType] ?? item.contentType).toUpperCase()}</Text></View>
-      {itemChips(item).map(c => (
+      {chips.map(c => (
         <View key={c.label} style={[s.chip, c.tone === 'danger' && s.chipDanger]}>
           <Text style={[s.chipText, c.tone === 'danger' && s.chipTextDanger]}>{c.label.toUpperCase()}</Text>
         </View>
@@ -36,13 +36,16 @@ export default function ReportCard({ item, onKeep, onRemove, onOpen }) {
   return (
     <View style={s.card}>
       <View style={s.head}>
-        <Chips item={item} />
+        <TypeAuthor item={item} />
         <Text style={s.age}>{ageText(item.reports[0].created_at)}</Text>
+      </View>
+      <View style={s.pillRow}>
+        <View style={s.reason}><Text style={s.reasonText}>{reasonPill(item)}</Text></View>
+        <Chips item={item} />
       </View>
       {!item.content
         ? <Text style={s.muted}>This content no longer exists, probably because its author deleted their account. Keep clears the report.</Text>
-        : <Text style={text ? s.body : s.muted} numberOfLines={3}>{text || '(no text)'}</Text>}
-      <Text style={s.meta}>{reasonSummary(item)}</Text>
+        : <Text style={text ? s.body : s.muted} numberOfLines={1}>{text ? `“${text}”` : '(no text)'}</Text>}
       {auto && <Text style={s.meta}>Hidden automatically after reports. Keep shows it again.</Text>}
       <View style={s.actions}>
         <TouchableOpacity style={s.keep} onPress={onKeep} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel="Keep">
@@ -63,9 +66,15 @@ export default function ReportCard({ item, onKeep, onRemove, onOpen }) {
 
 const s = StyleSheet.create({
   card:     { backgroundColor: colors.card, borderRadius: radii.tile, padding: 16, marginBottom: 12, ...elevation.card },
-  head:     { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  chipRow:  { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip:     { backgroundColor: colors.primaryLight, borderRadius: radii.xs, paddingHorizontal: 8, paddingVertical: 3 },
+  head:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  who:      { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  author:   { flex: 1, fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  authorBig:{ fontSize: 16, lineHeight: 22 },
+  pillRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 },
+  reason:   { backgroundColor: colors.primaryLight, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 3 },
+  reasonText:{ fontSize: 12, lineHeight: 16, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
+  chipRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip:     { backgroundColor: colors.border, borderRadius: radii.xs, paddingHorizontal: 8, paddingVertical: 3 },
   chipDanger:     { backgroundColor: colors.dangerLight },
   chipText:       { fontSize: 11, lineHeight: 15, fontFamily: 'Inter_700Bold', color: colors.primaryDark, letterSpacing: 0.4 },
   chipTextDanger: { color: colors.dangerInkOnPage },

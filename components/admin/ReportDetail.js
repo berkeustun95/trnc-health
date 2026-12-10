@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, elevation, press } from '../../constants/theme'
 import { REASON_LABELS, BAN_DURATIONS, itemText, isAutoHidden, canRemove, canBlock } from '../../utils/adminReports'
-import { Chips } from './ReportCard'
+import { Chips, TypeAuthor } from './ReportCard'
 
 const stamp = iso => {
   const d = new Date(iso)
@@ -23,7 +23,8 @@ export default function ReportDetail({ item, onBack, onKeep, onRemove, onBlock }
       </TouchableOpacity>
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.card}>
-          <Chips item={item} />
+          <TypeAuthor item={item} big />
+          <View style={{ marginTop: 10 }}><Chips item={item} /></View>
           {!item.content
             ? <Text style={s.muted}>This content no longer exists, probably because its author deleted their account. Keep clears the reports.</Text>
             : <Text style={[text ? s.body : s.muted, { marginTop: 12 }]} selectable>{text || '(no text)'}</Text>}

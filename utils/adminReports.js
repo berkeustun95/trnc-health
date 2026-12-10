@@ -18,6 +18,8 @@ export const PILLS = [
   { key: 'message', label: 'Message', types: ['message'] },
 ]
 
+export const TYPE_ICONS = { review: 'star-outline', question: 'help-circle-outline', answer: 'chatbubble-ellipses-outline', message: 'mail-outline', listing: 'pricetag-outline', vehicle: 'car-outline', facility: 'business-outline', place: 'location-outline', profile: 'person-outline' }
+
 export const itemKey = r => `${r.content_type}:${r.content_id}`
 
 // One item per reported content, oldest first. Rows may carry extra fields (reporterName ...); they are kept on item.reports.
@@ -88,14 +90,42 @@ export function cyprusMidnight(now = new Date()) {
   return new Date(at)
 }
 
-// Items decided today (all admins), or null. Distinct content_type:content_id of the non-pending reports resolved since midnight.
+// { kept, removed } of the items decided today (all admins), or null. One item = distinct content_type:content_id of the non-pending
+// reports resolved since midnight, counted by its latest resolved_at: 'dismissed' = kept (Keep, restore), 'actioned' = removed.
 export async function loadDecidedToday(now = new Date()) {
   try {
-    const res = await supabase.from('content_reports').select('content_type, content_id, created_at', { count: 'exact' })
+    const res = await supabase.from('content_reports').select('content_type, content_id, status, resolved_at', { count: 'exact' })
       .neq('status', 'pending').gte('resolved_at', cyprusMidnight(now).toISOString())
-    const items = distinctItems(res)
-    return items ? items.length : null
+    if (!res || res.error || !Array.isArray(res.data)) return null
+    if (typeof res.count === 'number' && res.data.length < res.count) return null
+    const latest = new Map()
+    for (const r of res.data) {
+      const key = itemKey(r)
+      const prev = latest.get(key)
+      if (!prev || String(r.resolved_at) > String(prev.resolved_at)) latest.set(key, r)
+    }
+    let kept = 0, removed = 0
+    for (const r of latest.values()) { if (r.status === 'dismissed') kept++; else if (r.status === 'actioned') removed++ }
+    return { kept, removed }
   } catch { return null }
+}
+
+// The age wording of the card and of "Oldest waiting".
+export function ageText(iso) {
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
+// The most-reported reason, plus " +N" for the N other reasons (ties: the one reported first).
+export function reasonPill(item) {
+  const count = new Map()
+  for (const r of item.reports) count.set(r.reason, (count.get(r.reason) ?? 0) + 1)
+  const [top] = [...count.entries()].reduce((best, e) => (e[1] > best[1] ? e : best))
+  const more = count.size - 1
+  return `${REASON_LABELS[top] ?? top}${more > 0 ? ` +${more}` : ''}`
 }
 
 // ─── What the card shows ────────────────────────────────────────────────────
@@ -130,6 +160,22 @@ export const authorIdOf = item => {
   return c[col] ?? null
 }
 
+// Who wrote it, for the card. names: Map id -> { full_name, display_name }, or null when the name read failed.
+export function authorLabel(item, names) {
+  const c = item.content
+  if (!c) return 'Deleted account'
+  if (c.authorUnresolved) return 'Seller unknown'
+  const id = item.contentType === 'profile' ? item.contentId : authorIdOf(item)
+  if (!id) {
+    if (item.contentType === 'vehicle') return 'Dealer listing'
+    if (item.contentType === 'facility' || item.contentType === 'place') return 'No owner on record'
+    return 'Deleted account'
+  }
+  const p = names?.get(id)
+  if (names === null) return (item.contentType === 'profile' && c.display_name) || 'Name unavailable'
+  if (!p) return 'Deleted account'
+  return p.full_name || p.display_name || 'No name set'
+}
 
 // Remove: the content exists, is not a profile (no hidden state), is not withdrawn, and is not already hidden by an admin.
 // Auto-hidden content stays removable: that is how an admin agrees with the reporters and closes the report.
@@ -209,6 +255,7 @@ let held = null
 const inFlight = new Set()
 
 export const isDecisionOpen = key => held?.decision.key === key || inFlight.has(key)
+export const openDecisionCount = () => (held ? 1 : 0) + inFlight.size
 
 async function commit(decision, hooks) {
   inFlight.add(decision.key)
@@ -298,5 +345,16 @@ export async function loadReportItems() {
     }
   }
   for (const it of items) it.content = contentByKey.get(it.key) ?? null
+
+  // The author's name: one read for every author (and every reported profile). A failed read is soft: "Name unavailable".
+  const authorIds = [...new Set(items.map(it => (it.contentType === 'profile' ? it.contentId : authorIdOf(it))).filter(Boolean))]
+  let names = new Map()
+  if (authorIds.length) {
+    try {
+      const { data: people, error: namesError } = await supabase.from('profiles').select('id, full_name, display_name').in('id', authorIds)
+      names = namesError || !Array.isArray(people) ? null : new Map(people.map(p => [p.id, p]))
+    } catch { names = null }
+  }
+  for (const it of items) it.authorName = authorLabel(it, names)
   return items
 }

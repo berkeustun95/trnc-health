@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, press } from '../../constants/theme'
 import {
   PILLS, filterItems, pillCounts, keepAction, isDecisionOpen, holdDecision, undoDecision, flushDecision,
-  loadReportItems, loadDecidedToday, loadPendingItems, BAN_DURATIONS,
+  loadReportItems, loadDecidedToday, loadPendingItems, openDecisionCount, ageText, BAN_DURATIONS,
 } from '../../utils/adminReports'
 import ReportCard from './ReportCard'
 import ReportDetail from './ReportDetail'
@@ -12,17 +12,23 @@ import UndoToast from './UndoToast'
 
 // A decision slides the next card under the thumb: card taps for this long afterwards are dropped, not decided.
 const SETTLE_MS = 400
+const DAY_MS = 24 * 3600 * 1000
 const byOldest = (a, b) => String(a.reports[0].created_at).localeCompare(String(b.reports[0].created_at))
 
-function ProgressLine({ decided, waiting }) {
-  const total = (decided ?? 0) + waiting
-  const text = decided == null ? `${waiting} waiting` : `${decided} decided today · ${waiting} waiting`
+// "2 kept · 1 removed · 3 left" with a bar of what is done, and the age of the oldest item still waiting. decided null = the
+// read failed: "3 left" alone, never a fake 0.
+function ProgressLine({ decided, left, oldestAt }) {
+  const done = decided ? decided.kept + decided.removed : 0
+  const text = decided ? `${decided.kept} kept · ${decided.removed} removed · ${left} left` : `${left} left`
+  const oldest = left > 0 && oldestAt ? `Oldest waiting ${ageText(oldestAt)}` : null
+  const late = oldest && Date.now() - new Date(oldestAt).getTime() > DAY_MS
   return (
-    <View style={s.progress} accessible accessibilityLabel={text}>
+    <View style={s.progress} accessible accessibilityLabel={oldest ? `${text}. ${oldest}` : text}>
       <Text style={s.progressText}>{text}</Text>
-      {decided != null && total > 0 && (
-        <View style={s.track}><View style={[s.fill, { width: `${Math.round((decided / total) * 100)}%` }]} /></View>
+      {!!decided && done + left > 0 && (
+        <View style={s.track}><View style={[s.fill, { width: `${Math.round((done / (done + left)) * 100)}%` }]} /></View>
       )}
+      {!!oldest && <Text style={[s.oldest, late && s.oldestLate]}>{oldest}</Text>}
     </View>
   )
 }
@@ -66,6 +72,9 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
     if (mounted.current) setDecided(d)
   }, [])
 
+  // The tab-bar badge follows the visible list at once (a decision, an Undo, a put-back); settled() re-reads the server after a commit.
+  useEffect(() => { if (items) countRef.current?.(items.length) }, [items])
+
   useEffect(() => { mounted.current = true; load(); return () => { mounted.current = false; flushDecision() } }, [load])
 
   useEffect(() => {
@@ -85,7 +94,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
 
   const settled = useCallback(async () => {
     const r = await loadPendingItems()
-    countRef.current?.(r ? r.count : null)
+    countRef.current?.(r ? Math.max(0, r.count - openDecisionCount()) : null)
     if (!mounted.current) return
     const d = await loadDecidedToday()
     if (mounted.current) setDecided(d)
@@ -149,7 +158,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const counts = pillCounts(items)
   return (
     <View style={s.root}>
-      <ProgressLine decided={decided} waiting={items.length} />
+      <ProgressLine decided={decided} left={items.length} oldestAt={items[0]?.reports[0].created_at ?? null} />
       <View style={s.pillRow}>
         {PILLS.map(p => <Pill key={p.key} pill={p} count={counts[p.key]} on={pill === p.key} onPress={() => setPill(p.key)} />)}
       </View>
@@ -164,7 +173,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
         {shown.length === 0 && (
           <View style={s.empty}>
             <Ionicons name="checkmark-circle-outline" size={28} color={colors.primary} />
-            <Text style={s.emptyTitle}>{items.length > 0 ? 'Nothing in this filter' : 'Nothing to review'}</Text>
+            <Text style={s.emptyTitle}>{items.length > 0 ? 'Nothing in this filter' : 'All clear'}</Text>
             {items.length > 0 && <Text style={s.errSub}>Other filters still have reports waiting.</Text>}
           </View>
         )}
@@ -182,6 +191,8 @@ const s = StyleSheet.create({
   center:    { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   progress:  { flexShrink: 0, marginBottom: 12 },
   progressText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  oldest:    { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondaryOnPage, marginTop: 6 },
+  oldestLate:{ color: colors.dangerInkOnPage },
   track:     { height: 6, borderRadius: 3, backgroundColor: colors.primaryLight, marginTop: 8, overflow: 'hidden' },
   fill:      { height: 6, borderRadius: 3, backgroundColor: colors.primary },
   pillRow:   { flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 8, rowGap: 8, marginBottom: 12 },
