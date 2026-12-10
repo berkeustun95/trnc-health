@@ -393,4 +393,68 @@ describe('Home follows the live Reports count', () => {
     expect(text()).toContain('Reports queue could not be checked')
     expect(text()).toContain('Could not be checked')
   })
+  // QA rerun 3: gaps the senior named (held-decision subtraction in each read) and the null-override case, all red-first.
+  // a decision the server has NOT answered yet: it is in flight, the server still counts the item, so only the subtraction hides it
+  const serverSlow = () => {
+    let gate = null
+    mockRpc.admin_moderate_report = { then: r => { gate = () => r({ data: { notify: null, author_id: null, ban_duration: null }, error: null }) } }
+    return async () => { gate?.(); await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }) }
+  }
+  const settle = async () => { await act(async () => { await new Promise(r => setTimeout(r, 60)) }) }
+  test('QA: the shell badge read subtracts the held decision (Home unmounted, so only the shell read decides)', async () => {
+    mockTables.content_reports = pending(1)
+    const release = serverSlow()
+    await mount()
+    await toReports()
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    await fireEvent.press(tab('Users'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Users']))
+    await settle()
+    expect(String(tab('Reports').props.accessibilityLabel)).toBe('Reports')
+    await release()
+  })
+  test("QA: Home's own read subtracts the held decision, also after its slow read lands", async () => {
+    mockTables.content_reports = pending(1)
+    const release = serverSlow()
+    await mount()
+    await toReports()
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    const done = slowHomeRead()
+    await toHome()
+    await done()
+    await settle()
+    expect(headline()).toBe('All clear')
+    expect(text()).not.toContain('Reported content')
+    expect(String(tab('Reports').props.accessibilityLabel)).toBe('Reports')
+    await release()
+  })
+  test('QA: after Remove, Home follows the live count too (2 waiting -> 1)', async () => {
+    mockTables.content_reports = pending(2)
+    serverTakes(2)
+    mockTables.reviews = { data: [0, 1].map(i => ({ id: `c${i}`, comment: `Rude ${i}`, customer_id: null, hidden_at: null, hidden_reason: null })) }
+    await mount()
+    await toReports()
+    await waitFor(() => expect(screen.queryAllByLabelText('Remove').length).toBeGreaterThan(0))
+    await fireEvent.press(screen.getAllByLabelText('Remove')[0])
+    const done = slowHomeRead()
+    await toHome()
+    expect(text()).toContain('1 waiting')
+    await done()
+    await settle()
+    expect(text()).toContain('1 waiting')
+  })
+  test('QA: a live null (shell read failed) wins over Home\'s older cached number', async () => {
+    mockTables.content_reports = pending(1)
+    await mount()
+    expect(headline()).toBe('1 thing needs you')
+    mockTables.content_reports = { error: { message: 'boom' } }
+    await fireEvent.press(tab('Reports'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Reports']))
+    await settle()
+    const done = slowHomeRead()
+    await toHome()
+    expect(text()).toContain('Reports queue could not be checked')
+    expect(headline()).toBe('Some checks could not be read')
+    await done()
+  })
 })
