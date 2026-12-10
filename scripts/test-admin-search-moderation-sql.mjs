@@ -3,7 +3,7 @@
 // Evidence of: the file applies cleanly on a Supabase-shaped fixture (its own in-file self-test included), the admin gate on both
 // functions, every content type's hide / restore / dismiss / remove_ban, the all-or-nothing rollback when the author is a provider,
 // resolved_by = the caller, one decision per content item, no notification written, LIKE wildcards literal in the search.
-// NOT evidence of: the live catalog (reviews / facilities / ... , the real triggers, RLS and file a's directory are stand-ins here).
+// NOT evidence of: the live catalog (reviews / facilities / ... , the real triggers (except facilities_guard_update, whose live shape is copied in), RLS and file a's directory are stand-ins here).
 import { fileURLToPath } from 'node:url'
 import { freshDb, applyFile, asRole } from './migration-harness.mjs'
 
@@ -67,6 +67,18 @@ BEGIN
 END $$;
 CREATE TRIGGER guard_hidden BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.guard_hidden_cols();
 CREATE TRIGGER guard_hidden BEFORE UPDATE ON public.vehicles FOR EACH ROW EXECUTE FUNCTION public.guard_hidden_cols();
+-- the live facilities guard's shape (20260911): invoker, NO SET search_path, an UNQUALIFIED profiles lookup. Called from a DEFINER function
+-- whose own search_path is empty, it inherits '' and fails 42P01 (the 2026-12-10 production apply failure).
+CREATE FUNCTION public.facilities_guard_update() RETURNS trigger LANGUAGE plpgsql AS $$
+declare is_admin_user boolean;
+begin
+  if auth.uid() is null then return new; end if;
+  select exists(select 1 from profiles where id = auth.uid() and role = 'admin') into is_admin_user;
+  if is_admin_user then return new; end if;
+  if new.provider_id is distinct from old.provider_id then raise exception 'facilities: provider_id is immutable'; end if;
+  return new;
+end $$;
+CREATE TRIGGER facilities_guard_update BEFORE UPDATE ON public.facilities FOR EACH ROW EXECUTE FUNCTION public.facilities_guard_update();
 CREATE FUNCTION public.admin_set_listing_hidden(p_listing_id uuid, p_hidden boolean) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
 BEGIN
   IF NOT is_admin() THEN RAISE EXCEPTION 'ADMIN_ONLY'; END IF;
