@@ -8554,6 +8554,17 @@ WITH report AS (
       ELSE EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_upload')
            AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_admin_insert')
     END
+  -- 20261269: hs_guard_owner_update() refuses a non-admin owner changing is_partner (behaviour-only CREATE OR REPLACE, so the code shape is the token). Positive tokens: the status refusal and the no-JWT
+  -- refusal are still there, it is still SECURITY INVOKER, and the trigger is enabled BEFORE UPDATE with no column list. RED UNTIL IT RUNS.
+  UNION ALL SELECT '20261269_hs_guard_owner_is_partner','hs_guard_owner_update refuses a non-admin is_partner change; status + no-JWT refusals kept; INVOKER; trigger BEFORE UPDATE, no column list',
+    COALESCE(pg_get_functiondef(to_regprocedure('public.hs_guard_owner_update()')) LIKE '%NEW.is_partner IS DISTINCT FROM OLD.is_partner%'
+             AND pg_get_functiondef(to_regprocedure('public.hs_guard_owner_update()')) LIKE '%home_services: is_partner is admin-only%'
+             AND pg_get_functiondef(to_regprocedure('public.hs_guard_owner_update()')) LIKE '%NEW.status IS DISTINCT FROM OLD.status%'
+             AND pg_get_functiondef(to_regprocedure('public.hs_guard_owner_update()')) LIKE '%no system-context updates allowed%'
+             AND pg_get_functiondef(to_regprocedure('public.hs_guard_owner_update()')) NOT LIKE '%SECURITY DEFINER%', false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND t.tgattr::text = ''
+                                                   AND t.tgfoid = to_regprocedure('public.hs_guard_owner_update()'))
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.home_services') AND t.tgname = 'hs_guard_owner_update' AND NOT t.tgisinternal), false)
 
   -- 20261270: Admin redesign slice 0 file b (users, audit log, provider lock). Registered ahead of the apply; RED UNTIL IT RUNS.
   -- One count, one owner: this file changes no count another token asserts (no token counts profiles triggers, public functions or data_jobs rows; the 1210 token
