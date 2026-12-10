@@ -6,6 +6,7 @@
     "dovec-lead":             { "verify_jwt": true },
     "duty-push-receipts":     { "verify_jwt": true },
     "google-places":          { "verify_jwt": true },
+    "ktff-follow-push":       { "verify_jwt": true },
     "live-scores-basketball": { "verify_jwt": true },
     "live-scores-f1":         { "verify_jwt": true },
     "live-scores-football":   { "verify_jwt": true },

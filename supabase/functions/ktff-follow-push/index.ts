@@ -1,0 +1,313 @@
+// ktff-follow-push — Canlı Skor follow pushes: a reminder about 1 hour before kick-off and the KTFF result, from OUR stored KTFF data only
+// (20261275; the app UI for following ships separately behind its own flag). PUSH ONLY: no notifications row, no utils/notificationRoute.js.
+//
+// Called every 15 minutes by pg_cron (ktff-follow-push, 11,26,41,56), ONLY when public.ktff_follow_due() says so. Every rule (windows, the
+// moved-kick-off reminder, result freshness, quiet hours 22:30-08:00, combining 3+) is in plan.ts; what it says (9 languages) in messages.ts.
+// Each push is CLAIMED first: INSERT ... ON CONFLICT DO NOTHING into ktff_follow_sends (PK person, match, kind), and only the rows that
+// came back are sent, so a retry, an overlapping run or a person who follows both teams AND the match can never get it twice. A failed
+// send is not retried. A moved kick-off is claimed by a compare-and-swap UPDATE (re_reminded false -> true, announced time unchanged).
+// A corrected score is NEVER pushed again; the run only counts it (ktff_follow_runs.corrections, once per ledger row).
+// CALLER: only the cron's service key (Vault novest_sync_key). 'role' is sound only while verify_jwt stays true (deploy-config.json).
+// The gate comes before the body is read and before the run row: a refused call leaves nothing. Then the Data jobs switch
+// ('ktff-follow-push'): a paused job returns before anything is read. POST {"testers_only": true} sends a sample reminder and result
+// for the next real fixture to the accounts in order_testers ONLY (uid_sha256, as send-weekend-digest), writes no ledger row and logs no id.
+import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
+import { serviceCaller } from '../_shared/caller-auth.mjs'
+import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
+import { hhmm } from '../send-event-reminders/window.ts'
+import {
+  combinedReminderMessage, combinedResultMessage, reminderMessage, resultMessage, type Message,
+} from './messages.ts'
+import { afterFilter } from './keyset.ts'
+import {
+  bundle, isQuiet, plan, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS,
+  type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
+} from './plan.ts'
+
+const JOB = 'ktff-follow-push'
+const MAX_ERROR_KINDS = 20
+const PAGE = 1000
+const FIXTURE_COLS = 'match_id, league_id, week, home_team_id, away_team_id, home_team_tr, home_team_en, away_team_tr, away_team_en, home_score, away_score, match_local, kickoff_at, scored_at'
+
+interface Profile { id: string; push_token: string | null; preferred_language: string | null }
+type Failed = 'partial' | 'fixtures_query_failed' | 'follows_query_failed' | 'profiles_query_failed' | 'claim_failed' | 'push_failed'
+
+function reply(ok: boolean, caller: string, outcome: string, status: number) {
+  return new Response(JSON.stringify({ ok, caller, outcome }), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+const chunks = <T,>(a: T[], n: number): T[][] => {
+  const out: T[][] = []
+  for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n))
+  return out
+}
+
+// Keyset-paged read (PostgREST max-rows would cut a long list at 1000). Ends on the first empty page.
+async function readKeyset<T extends Record<string, unknown>>(
+  build: (after: string | null) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, keys: string[],
+): Promise<{ rows: T[]; error: string | null }> {
+  const rows: T[] = []
+  let after: string | null = null
+  for (let page = 0; page < 200; page++) {
+    const { data, error } = await build(after)
+    if (error) return { rows: [], error: error.message }
+    if (!data || data.length === 0) return { rows, error: null }
+    rows.push(...data)
+    after = afterFilter(data[data.length - 1], keys)
+  }
+  return { rows: [], error: 'gave up after 200 pages' }
+}
+
+serve(async (req) => {
+  const caller = await serviceCaller(req.headers.get('Authorization'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
+  if (!caller) {
+    console.error('ktff-follow-push: caller refused')
+    return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+  }
+  const runStartMs = Date.now()
+  const url = Deno.env.get('SUPABASE_URL')!
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const supabase = createClient(url, key)
+  const jobCfg = { url, key, log: (code: string) => console.error(code) }
+  let testersOnly = false
+  try { testersOnly = (await req.json())?.testers_only === true } catch { /* empty body = the cron run */ }
+
+  if (!testersOnly && (await dataJobGate(jobCfg, JOB)) === 'paused') return reply(true, caller, 'paused', 200)
+
+  let runId: number | null = null
+  try {
+    const { data } = await supabase.from('ktff_follow_runs').insert({}).select('id').maybeSingle()
+    runId = data?.id ?? null
+  } catch (_e) { console.error('ktff_follow_runs start threw') }
+
+  const errorKinds: Record<string, number> = Object.create(null)
+  const note = (kind: string, n = 1) => {
+    const k = kind in errorKinds || Object.keys(errorKinds).length < MAX_ERROR_KINDS ? kind : 'other'
+    errorKinds[k] = (errorKinds[k] ?? 0) + n
+  }
+  const counts = { reminders: 0, re_reminders: 0, results: 0, combined_pushes: 0, corrections: 0, push_attempted: 0, push_ok: 0, push_errors: 0 }
+  // One exit: the run row, then the Data jobs record. A failed query or claim is a failed run; "nothing due" is a good one.
+  const finish = async (outcome: string, failedClass: Failed | null = null) => {
+    if (runId != null) {
+      try {
+        const { error } = await supabase.from('ktff_follow_runs').update({ ...counts, outcome, error_kinds: errorKinds, finished_at: new Date().toISOString() }).eq('id', runId)
+        if (error) console.error('ktff_follow_runs finish failed', error.code)
+      } catch (_e) { console.error('ktff_follow_runs finish threw') }
+    }
+    await recordDataJobRun(jobCfg, JOB, failedClass ? 'failed' : 'ok', failedClass, runStartMs)
+  }
+
+  const now = new Date()
+  const nowMs = now.getTime()
+
+  // ── fixtures that can matter now: kick-off from 3 days ago to 75 minutes ahead ─────────────────────────────
+  const fixtureRange = (a: Date, b: Date) => supabase.from('ktff_fixtures').select(FIXTURE_COLS, { count: 'exact' })
+    .gte('kickoff_at', a.toISOString()).lte('kickoff_at', b.toISOString()).order('kickoff_at').order('match_id').limit(PAGE)
+
+  // ── testers_only: a sample reminder and result for the next real fixture, to the testers only ──────────────
+  if (testersOnly) {
+    const { data: upcoming, error: upErr } = await supabase.from('ktff_fixtures').select(FIXTURE_COLS)
+      .gt('kickoff_at', now.toISOString()).order('kickoff_at').limit(50)
+    const next = ((upcoming ?? []) as FixtureRow[]).find(f => realKickoff(f) !== null)
+    if (upErr || !next) {
+      await finish('fixtures_query_failed', 'fixtures_query_failed')
+      return reply(false, caller, 'fixtures_query_failed', 500)
+    }
+    const { data: testers } = await supabase.from('order_testers').select('uid_sha256')
+    const set = new Set((testers ?? []).map((t: { uid_sha256: string }) => t.uid_sha256))
+    const read = await readKeyset<Profile & Record<string, unknown>>((after) => {
+      let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(PAGE)
+      if (after) q = q.or(after)
+      return q
+    }, ['id'])
+    if (read.error) {
+      await finish('profiles_query_failed', 'profiles_query_failed')
+      return reply(false, caller, 'profiles_query_failed', 500)
+    }
+    const people: Profile[] = []
+    for (const p of read.rows) if (set.has(await sha256Hex(p.id))) people.push(p)
+    const time = hhmm(new Date(next.kickoff_at!))
+    const data = { screen: 'live_scores', league_id: next.league_id, week: next.week, match_id: next.match_id }
+    const sample = { ...next, home_score: '2', away_score: '1' }
+    const messages: unknown[] = []
+    for (const p of onePerToken(people)) {
+      for (const m of [reminderMessage(p.preferred_language, next, time), resultMessage(p.preferred_language, sample)] as Message[]) {
+        messages.push({ to: p.push_token, title: `[test] ${m.title}`, body: m.body, data, sound: 'default', channelId: 'default' })
+      }
+    }
+    const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } })
+    counts.push_attempted = messages.length
+    counts.push_ok = sent.ok
+    for (const [kind, n] of Object.entries(sent.kinds)) { counts.push_errors += n; note(kind, n) }
+    const outcome = messages.length === 0 ? 'nothing_due' : pushOutcome(messages.length, sent.groupsAccepted, sent.groupsFailed) === 'push_failed' ? 'push_failed' : 'testers_sent'
+    await finish(outcome, outcome === 'push_failed' ? 'push_failed' : null)
+    return reply(outcome !== 'push_failed', caller, outcome, outcome === 'push_failed' ? 502 : 200)
+  }
+
+  if (isQuiet(now)) {
+    await finish('quiet_hours')
+    return reply(true, caller, 'quiet_hours', 200)
+  }
+
+  const fx = await fixtureRange(new Date(nowMs - RESULT_KICKOFF_MAX_DAYS * 86400_000), new Date(nowMs + REMINDER_TO_MIN * 60_000))
+  if (fx.error) {
+    await finish('fixtures_query_failed', 'fixtures_query_failed')
+    return reply(false, caller, 'fixtures_query_failed', 500)
+  }
+  const fixtures = (fx.data ?? []) as FixtureRow[]
+  if (fx.count != null && fx.count > fixtures.length) note('fixtures_truncated')
+  if (!fixtures.length) {
+    await finish('nothing_due')
+    return reply(true, caller, 'nothing_due', 200)
+  }
+
+  // ── who follows them ──────────────────────────────────────────────────────────────────────────────────────
+  const teamIds = [...new Set(fixtures.flatMap(f => [f.home_team_id, f.away_team_id]).filter((x): x is number => x != null))]
+  const matchIds = fixtures.map(f => f.match_id)
+  const teamRead = teamIds.length
+    ? await readKeyset<TeamFollow & Record<string, unknown>>((after) => {
+        let q = supabase.from('ktff_team_follows').select('user_id, team_id, created_at').in('team_id', teamIds).order('user_id').order('team_id').limit(PAGE)
+        if (after) q = q.or(after)
+        return q
+      }, ['user_id', 'team_id'])
+    : { rows: [] as (TeamFollow & Record<string, unknown>)[], error: null }
+  const matchRead = await readKeyset<MatchFollow & Record<string, unknown>>((after) => {
+    let q = supabase.from('ktff_match_follows').select('user_id, match_id, created_at').in('match_id', matchIds).order('user_id').order('match_id').limit(PAGE)
+    if (after) q = q.or(after)
+    return q
+  }, ['user_id', 'match_id'])
+  if (teamRead.error || matchRead.error) {
+    await finish('follows_query_failed', 'follows_query_failed')
+    return reply(false, caller, 'follows_query_failed', 500)
+  }
+  if (!teamRead.rows.length && !matchRead.rows.length) {
+    await finish('nothing_due')
+    return reply(true, caller, 'nothing_due', 200)
+  }
+  const followers = [...new Set([...teamRead.rows.map(r => r.user_id), ...matchRead.rows.map(r => r.user_id)])]
+
+  const pushOff = new Set<string>()
+  for (const ids of chunks(followers, 100)) {
+    const { data, error } = await supabase.from('ktff_follow_settings').select('user_id').eq('push_on', false).in('user_id', ids).limit(100)
+    if (error) {
+      await finish('follows_query_failed', 'follows_query_failed')
+      return reply(false, caller, 'follows_query_failed', 500)
+    }
+    for (const r of (data ?? []) as { user_id: string }[]) pushOff.add(r.user_id)
+  }
+  const ledgerRead = await readKeyset<LedgerRow & Record<string, unknown>>((after) => {
+    let q = supabase.from('ktff_follow_sends')
+      .select('user_id, match_id, kind, announced_kickoff_at, re_reminded, sent_home_score, sent_away_score, correction_noted')
+      .in('match_id', matchIds).order('user_id').order('match_id').order('kind').limit(PAGE)
+    if (after) q = q.or(after)
+    return q
+  }, ['user_id', 'match_id', 'kind'])
+  if (ledgerRead.error) {
+    await finish('follows_query_failed', 'follows_query_failed')
+    return reply(false, caller, 'follows_query_failed', 500)
+  }
+
+  const planned = plan({ now, fixtures, teamFollows: teamRead.rows, matchFollows: matchRead.rows, pushOff, ledger: ledgerRead.rows })
+
+  // ── corrections: counted once per ledger row, never pushed ────────────────────────────────────────────────
+  for (const c of planned.corrections) {
+    const { data, error } = await supabase.from('ktff_follow_sends').update({ correction_noted: true })
+      .eq('user_id', c.userId).eq('match_id', c.matchId).eq('kind', 'result').eq('correction_noted', false).select('match_id')
+    if (error) { note('correction_note_failed'); continue }
+    counts.corrections += (data ?? []).length
+  }
+
+  if (!planned.candidates.length) {
+    await finish('nothing_due')
+    return reply(true, caller, 'nothing_due', 200)
+  }
+
+  // ── profiles first (a failed read must not burn a claim); people with no push token are left unclaimed ─────
+  const profiles = new Map<string, Profile>()
+  for (const ids of chunks([...new Set(planned.candidates.map(c => c.userId))], 100)) {
+    const { data, error } = await supabase.from('profiles').select('id, push_token, preferred_language').in('id', ids).limit(100)
+    if (error) {
+      await finish('profiles_query_failed', 'profiles_query_failed')
+      return reply(false, caller, 'profiles_query_failed', 500)
+    }
+    for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
+  }
+  const reachable = planned.candidates.filter(c => profiles.get(c.userId)?.push_token)
+  const byId = new Map(fixtures.map(f => [f.match_id, f]))
+
+  // ── claim, then send only what was claimed ────────────────────────────────────────────────────────────────
+  const claimed: Candidate[] = []
+  let claimFailed = 0
+  const claimInserts = async (rows: Record<string, unknown>[], type: Candidate['type']) => {
+    for (const chunk of chunks(rows, 500)) {
+      const { data, error } = await supabase.from('ktff_follow_sends')
+        .upsert(chunk, { onConflict: 'user_id,match_id,kind', ignoreDuplicates: true }).select('user_id, match_id')
+      if (error) { claimFailed++; note('claim_failed'); console.error('ktff_follow_sends claim failed', error.code); continue }
+      for (const r of (data ?? []) as { user_id: string; match_id: number }[]) claimed.push({ userId: r.user_id, matchId: r.match_id, type, fromKickoff: null })
+    }
+  }
+  await claimInserts(reachable.filter(c => c.type === 'first').map(c => ({
+    user_id: c.userId, match_id: c.matchId, kind: 'reminder', announced_kickoff_at: byId.get(c.matchId)!.kickoff_at,
+  })), 'first')
+  await claimInserts(reachable.filter(c => c.type === 'result').map(c => ({
+    user_id: c.userId, match_id: c.matchId, kind: 'result', sent_home_score: byId.get(c.matchId)!.home_score, sent_away_score: byId.get(c.matchId)!.away_score,
+  })), 'result')
+  for (const c of reachable.filter(c => c.type === 'moved')) {
+    const { data, error } = await supabase.from('ktff_follow_sends')
+      .update({ re_reminded: true, announced_kickoff_at: byId.get(c.matchId)!.kickoff_at })
+      .eq('user_id', c.userId).eq('match_id', c.matchId).eq('kind', 'reminder').eq('re_reminded', false).eq('announced_kickoff_at', c.fromKickoff!)
+      .select('match_id')
+    if (error) { claimFailed++; note('claim_failed'); console.error('ktff_follow_sends moved claim failed', error.code); continue }
+    if ((data ?? []).length) claimed.push(c)
+  }
+  counts.reminders = claimed.filter(c => c.type === 'first').length
+  counts.re_reminders = claimed.filter(c => c.type === 'moved').length
+  counts.results = claimed.filter(c => c.type === 'result').length
+  if (!claimed.length) {
+    const outcome = claimFailed > 0 ? 'claim_failed' : 'nothing_due'
+    await finish(outcome, claimFailed > 0 ? 'claim_failed' : null)
+    return reply(outcome !== 'claim_failed', caller, outcome, outcome === 'claim_failed' ? 500 : 200)
+  }
+
+  // ── messages: ONE push per phone per message (two accounts on one token get one) ───────────────────────────
+  const bundles = bundle(claimed, byId)
+  counts.combined_pushes = bundles.filter(b => b.combined).length
+  const claimedProfiles = [...new Set(bundles.map(b => b.userId))].map(id => profiles.get(id)!)
+  const signIns = await lastSignIns(sharedTokenIds(claimedProfiles),
+    async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
+  const groups = new Map<string, { b: Bundle; people: Profile[] }>()
+  for (const b of bundles) {
+    const k = `${b.kind}|${b.combined}|${b.moved}|${b.matchIds.join(',')}`
+    const g = groups.get(k) ?? { b, people: [] }
+    g.people.push(profiles.get(b.userId)!)
+    groups.set(k, g)
+  }
+  const messages: unknown[] = []
+  for (const g of groups.values()) {
+    const first = byId.get(g.b.matchIds[0])
+    if (!first) continue
+    const time = first.kickoff_at ? hhmm(new Date(first.kickoff_at)) : ''
+    const data = { screen: 'live_scores', league_id: first.league_id, week: first.week, match_id: first.match_id }
+    for (const p of onePerToken(g.people, signIns)) {
+      const m: Message = g.b.kind === 'result'
+        ? (g.b.combined ? combinedResultMessage(p.preferred_language, g.b.matchIds.length, first) : resultMessage(p.preferred_language, first))
+        : (g.b.combined ? combinedReminderMessage(p.preferred_language, g.b.matchIds.length, first, time) : reminderMessage(p.preferred_language, first, time, g.b.moved))
+      messages.push({ to: p.push_token, title: m.title, body: m.body, data, sound: 'default', channelId: 'default' })
+    }
+  }
+
+  const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } })
+  for (const [kind, n] of Object.entries(sent.kinds)) { counts.push_errors += n; note(kind, n) }
+  counts.push_attempted = messages.length
+  counts.push_ok = sent.ok
+  const outcome = pushOutcome(messages.length, sent.groupsAccepted, sent.groupsFailed)
+  await finish(outcome, outcome === 'push_failed' ? 'push_failed' : outcome === 'partial' ? 'partial' : null)
+  return new Response(JSON.stringify({ ok: outcome !== 'push_failed', caller, outcome }), { status: outcome === 'push_failed' ? 502 : 200, headers: { 'Content-Type': 'application/json' } })
+})
