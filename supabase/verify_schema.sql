@@ -915,6 +915,8 @@ WITH report AS (
     ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
+    -- 20261273: the window half of ktff_sync_due for the Data jobs rule; owner only, so deliberately NO G row - the H token owns the grants. Red until applied.
+    ('20261273_ktff_freshness','ktff_window_open'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
     ('20261229_dovec_projects','dovec_feed_is_fresh'),
     ('20261229_dovec_projects','dovec_leads_forget_user'),
@@ -2709,6 +2711,35 @@ WITH report AS (
                        AND strpos(d, 'FROM public.ktff_fixtures f') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_sync_due()')) d) f), false)
     -- 1228-END
+    -- 1273-BEGIN
+    -- 20261273 KTFF freshness in Data jobs: red until applied, never an error (to_regprocedure / COALESCE).
+    UNION ALL SELECT '20261273_ktff_freshness','ktff_window_open(timestamptz): one overload, INVOKER, STABLE, boolean, search_path pinned; EXECUTE held by the owner only (no PUBLIC, anon, authenticated, service_role); body carries the -150 / +30 minute kickoff predicate of ktff_sync_due',
+      COALESCE((SELECT NOT p.prosecdef AND p.provolatile = 's' AND p.prorettype = 'boolean'::regtype
+                       AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee IS DISTINCT FROM p.proowner)
+                       AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                       AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.ktff_window_open(timestamptz)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'ktff_window_open') = 1
+      AND COALESCE((SELECT strpos(d, 'f.kickoff_at >= p_at - interval ''150 minutes''') > 0
+                       AND strpos(d, 'f.kickoff_at <= p_at + interval ''30 minutes''') > 0
+                       AND strpos(d, 'FROM public.ktff_fixtures f') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_window_open(timestamptz)')) d) f), false)
+    UNION ALL SELECT '20261273_ktff_freshness','data_jobs_overview (1273 body): the live-scores-ktff arm sits after the second stale arm and before ELSE ok, calls ktff_window_open exactly twice (now and now - 45 min) and keeps the 45-minute last-ok test; the 20261210 token above still reads its own arms',
+      COALESCE((SELECT strpos(d, 'WHEN j.expected_every IS NOT NULL AND j.grace_over AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN ''stale''') > 0
+                       AND strpos(d, 'WHEN j.key = ''live-scores-ktff''') > 0
+                       AND strpos(d, 'WHEN j.expected_every IS NOT NULL AND j.grace_over AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN ''stale''')
+                           < strpos(d, 'WHEN j.key = ''live-scores-ktff''')
+                       AND strpos(d, 'WHEN j.key = ''live-scores-ktff''') < strpos(d, 'ELSE ''ok'' END AS state')
+                       AND (length(d) - length(replace(d, 'public.ktff_window_open(', ''))) / length('public.ktff_window_open(') = 2
+                       AND strpos(d, 'public.ktff_window_open(p_now)') > 0
+                       AND strpos(d, 'public.ktff_window_open(p_now - interval ''45 minutes'')') > 0
+                       AND strpos(d, 'j.last_ok_at < p_now - interval ''45 minutes''') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) d) f), false)
+    UNION ALL SELECT '20261273_ktff_freshness','data_jobs live-scores-ktff: runner cron_http, expected_every = 7 hours (NULL before 20261273)',
+      COALESCE((SELECT count(*) = 1 AND bool_and(d.runner = 'cron_http' AND d.expected_every = interval '7 hours')
+                  FROM public.data_jobs d WHERE d.key = 'live-scores-ktff'), false)
+    -- 1273-END
     -- 1229-BEGIN
     -- 20261229 Döveç projects: red until applied, never an error (to_regclass / catalogs / COALESCE).
     UNION ALL SELECT '20261229_dovec_projects','dovec_settings: RLS on; exactly one policy dovec_settings_read (SELECT, PERMISSIVE, anon + authenticated, USING true); exactly one row (id = 1) with published DEFAULT false; anon/authenticated read id, published, suspended, whatsapp_e164, last_good_sync_at and no run column, no table-level SELECT (the EXACT readable set moved to the 20261235 token, which owns it since it adds two public URL columns) and write nothing; service_role UPDATEs only suspended, last_good_sync_at and the three run columns (never published or whatsapp_e164) and cannot INSERT or DELETE; no PUBLIC',
