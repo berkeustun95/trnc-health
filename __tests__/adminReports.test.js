@@ -86,6 +86,17 @@ describe('Cyprus midnight', () => {
   test('21:30 UTC in winter is already tomorrow in Cyprus', () => {
     expect(R.cyprusMidnight(new Date('2026-12-10T22:30:00Z')).toISOString()).toBe('2026-12-10T22:00:00.000Z')
   })
+  test('the day summer time ends (2026-10-25, 04:00 local -> 03:00): midnight was still UTC+3, before and after the change', () => {
+    expect(R.cyprusMidnight(new Date('2026-10-25T12:00:00Z')).toISOString()).toBe('2026-10-24T21:00:00.000Z')
+    expect(R.cyprusMidnight(new Date('2026-10-25T00:30:00Z')).toISOString()).toBe('2026-10-24T21:00:00.000Z')
+    expect(R.cyprusMidnight(new Date('2026-10-25T21:30:00Z')).toISOString()).toBe('2026-10-24T21:00:00.000Z')
+    expect(R.cyprusMidnight(new Date('2026-10-25T22:30:00Z')).toISOString()).toBe('2026-10-25T22:00:00.000Z')
+  })
+  test('the day summer time starts: just before and just after the 03:00 jump', () => {
+    expect(R.cyprusMidnight(new Date('2026-03-29T00:30:00Z')).toISOString()).toBe('2026-03-28T22:00:00.000Z')
+    expect(R.cyprusMidnight(new Date('2026-03-29T01:30:00Z')).toISOString()).toBe('2026-03-28T22:00:00.000Z')
+    expect(R.cyprusMidnight(new Date('2026-03-29T21:30:00Z')).toISOString()).toBe('2026-03-29T21:00:00.000Z')
+  })
   test('the day summer time starts (2026-03-29): midnight is still UTC+2', () => {
     expect(R.cyprusMidnight(new Date('2026-03-29T12:00:00Z')).toISOString()).toBe('2026-03-28T22:00:00.000Z')
   })

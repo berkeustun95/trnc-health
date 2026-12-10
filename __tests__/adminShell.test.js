@@ -282,6 +282,24 @@ describe('3f. back listener', () => {
     await waitFor(() => expect(screen.queryByLabelText('Back to Home')).toBeNull())
     expect(lastBack()()).toBe(false)
   })
+  test('Reports: with the Open view open, back closes it (true); the next back goes Home (true); then false', async () => {
+    mockTables.content_reports = { count: 1, data: [{ id: 'r1', content_type: 'review', content_id: 'c0', reason: 'spam', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'u2' }] }
+    mockTables.reviews = { data: [{ id: 'c0', comment: 'Open view marker', hidden_at: null, hidden_reason: null }] }
+    await mount()
+    await fireEvent.press(screen.getAllByLabelText(/^Reports/)[0])
+    await screen.findByText('Open view marker')
+    await fireEvent.press(screen.getAllByLabelText('Open')[0])
+    await waitFor(() => expect(screen.queryAllByLabelText('Open').length).toBe(0))
+    let r
+    await act(async () => { r = lastBack()() })
+    expect(r).toBe(true)
+    await screen.findByText('Open view marker')
+    expect(screen.queryByRole('header')).toBeNull()
+    await act(async () => { r = lastBack()() })
+    expect(r).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('header')).not.toBeNull())
+    expect(lastBack()()).toBe(false)
+  })
   test('pinBusy swallows back and stays put', async () => {
     await mount()
     await fireEvent.press(screen.getByLabelText('Partners'))

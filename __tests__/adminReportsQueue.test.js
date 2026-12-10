@@ -320,3 +320,56 @@ describe('the Open view', () => {
     expect(labels('Keep')).toHaveLength(1)
   })
 })
+
+describe('QA additions: hold edges', () => {
+  test('the app going to inactive commits at once, and the 5 s timer does not commit it a second time', async () => {
+    await mount()
+    await pressIn('Remove')
+    await act(async () => { appStateHandler('inactive'); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    expect(calls()).toHaveLength(1)
+    await tick(10000)
+    expect(calls()).toHaveLength(1)
+  })
+  test('background then unmount is still one call', async () => {
+    const r = await mount()
+    await pressIn('Remove')
+    await act(async () => { appStateHandler('background'); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    await act(async () => { r.unmount(); for (let i = 0; i < 12; i++) await Promise.resolve() })
+    await tick(10000)
+    expect(calls()).toHaveLength(1)
+  })
+  test('Undo, then a new decision: the first (cancelled) timer must not commit the second one early', async () => {
+    await mount()
+    await pressIn('Remove', 0)
+    await pressIn('Undo')
+    await tick(2000)
+    await pressIn('Keep', 0)
+    await tick(3500)
+    expect(mockRpcCalls).toHaveLength(0)
+    await tick(1500)
+    expect(mockRpcCalls).toHaveLength(1)
+  })
+})
+
+describe('QA additions: block durations and pill members through the UI', () => {
+  test.each([['7 days', '7d'], ['30 days', '30d'], ['Permanent', 'permanent']])('Remove and block for %s sends remove_ban with %s', async (label, key) => {
+    await mount()
+    await pressIn('Review, 1')
+    await pressIn('Open')
+    await pressIn('Remove and block author')
+    await pressIn(`Remove and block author for ${label}`)
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'remove_ban', p_ban_duration: key }])
+  })
+  test('the Review pill also holds a question and an answer; Ad holds a vehicle', async () => {
+    mockTables.content_reports = { data: [
+      rep('q1', 'question', 'q', '2026-12-10T01:00:00Z'), rep('n1', 'answer', 'a', '2026-12-10T02:00:00Z'),
+      rep('v1', 'vehicle', 'v', '2026-12-10T03:00:00Z'), rep('p1', 'profile', 'pr', '2026-12-10T04:00:00Z'),
+    ] }
+    await mount()
+    expect(screen.getByLabelText('All, 4')).toBeTruthy()
+    expect(screen.getByLabelText('Review, 2')).toBeTruthy()
+    expect(screen.getByLabelText('Ad, 1')).toBeTruthy()
+    expect(screen.getByLabelText('Message, 0')).toBeTruthy()
+  })
+})
