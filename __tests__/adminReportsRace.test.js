@@ -271,3 +271,33 @@ describe('read tickets', () => {
     expect(set).toHaveBeenLastCalledWith(2)
   })
 })
+
+describe('the confirmed-key memory is bounded to 2 minutes', () => {
+  const mk = id => ({ key: `review:${id}`, contentType: 'review', contentId: id, content: {}, reports: [{ id: `r-${id}` }] })
+  const rows = ['p0', 'p1'].map(id => ({ id: `r-${id}`, content_type: 'review', content_id: id, reason: 'spam', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'p1' }))
+  const confirm = async id => {
+    R.holdDecision({ key: `review:${id}`, item: mk(id), action: 'dismiss', banDuration: null }, {})
+    const flushing = R.flushDecision()
+    await settle()
+    await act(async () => { mockModerate.settle(MODERATE_OK) })
+    await flushing
+  }
+  // read R starts while both are pending (gated); p0 is confirmed, `gapMs` passes, p1 is confirmed, then R lands
+  const run = async gapMs => {
+    mockTables.content_reports = { count: 2, data: rows }
+    mockGate.on = true
+    const read = R.loadPendingItems()
+    await settle()
+    await confirm('p0')
+    await tick(gapMs)
+    await confirm('p1')
+    await releaseReads()
+    return (await read).count
+  }
+  test('within 2 minutes a confirmed key still excludes a read that started before it', async () => {
+    expect(await run(60000)).toBe(0)
+  })
+  test('after 2 minutes the next commit prunes it (memory stays bounded)', async () => {
+    expect(await run(180000)).toBe(1)
+  })
+})
