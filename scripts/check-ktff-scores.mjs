@@ -13,7 +13,7 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
 import { writeVerdict } from './lib/health-verdict.mjs'
-import { findUnscored, describe, fixturesReadUsable, effectiveKickoffMs, OVERDUE_H } from './lib/ktff-scores.mjs'
+import { findUnscored, describe, fixturesReadUsable, effectiveKickoffMs, OVERDUE_H, AGE_OUT_DAYS } from './lib/ktff-scores.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = 1000
@@ -64,13 +64,37 @@ async function self() {
   let controls = 0
   const eq = (name, got, want) => { controls++; if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) }
   const row = (o = {}) => ({ match_id: 1, league_id: 1, week: 15, home_team_tr: 'A', away_team_tr: 'B', home_score: null, away_score: null, match_local: '2026-12-13 15:00', kickoff_at: '2026-12-13T13:00:00.000Z', ...o })
-  // Asia/Famagusta is UTC+2 in December: 15:00 local = 13:00Z. 6 h later = 19:00Z.
   const T = s => Date.parse(s)
+  // Age-out: daily-health runs 07:07 Famagusta (UTC+2 in winter: 05:07Z; UTC+3 in summer: 04:07Z). Evening match 2026-12-13 20:00 local.
+  const eve = row({ match_local: '2026-12-13 20:00', kickoff_at: '2026-12-13T18:00:00.000Z' })
+  const ph = row({ match_local: '2026-12-20 00:00', kickoff_at: '2026-12-19T22:00:00.000Z' })
+  const AGE_CASES = [
+    ['evening match, no score, D+1 07:07: flagged', eve, T('2026-12-14T05:07:00Z'), 1],
+    ['evening match, no score, D+2 07:07: flagged', eve, T('2026-12-15T05:07:00Z'), 1],
+    ['evening match, no score, D+3 07:07: flagged', eve, T('2026-12-16T05:07:00Z'), 1],
+    ['evening match, no score, D+3 23:59 local: still flagged', eve, T('2026-12-16T21:59:00Z'), 1],
+    ['evening match, no score, D+4 00:00 local: aged out', eve, T('2026-12-16T22:00:00Z'), 0],
+    ['evening match, no score, D+4 07:07: NOT flagged', eve, T('2026-12-17T05:07:00Z'), 0],
+    ['evening match, no score, D+10: NOT flagged', eve, T('2026-12-23T05:07:00Z'), 0],
+    ['normal missing score, kicked off 6 h ago today: flagged', row({ match_local: '2026-12-13 09:00', kickoff_at: '2026-12-13T07:00:00.000Z' }), T('2026-12-13T13:00:00Z'), 1],
+    ['placeholder on match day 06:00: NOT flagged', ph, T('2026-12-20T04:00:00Z'), 0],
+    ['placeholder on match day 07:07: NOT flagged', ph, T('2026-12-20T05:07:00Z'), 0],
+    ['placeholder D+1 07:07: flagged', ph, T('2026-12-21T05:07:00Z'), 1],
+    ['placeholder D+3 07:07: flagged', ph, T('2026-12-23T05:07:00Z'), 1],
+    ['placeholder D+4 07:07: NOT flagged', ph, T('2026-12-24T05:07:00Z'), 0],
+    // 25 Oct 2026: Famagusta falls back (UTC+3 -> UTC+2 at 04:00 local). The day boundaries must stay on local calendar dates.
+    ['DST: placeholder 25 Oct, D+1 07:07 (UTC+2): flagged', row({ match_local: '2026-10-25 00:00', kickoff_at: '2026-10-24T21:00:00.000Z' }), T('2026-10-26T05:07:00Z'), 1],
+    ['DST: placeholder 25 Oct, D+3 23:59 local: flagged', row({ match_local: '2026-10-25 00:00', kickoff_at: '2026-10-24T21:00:00.000Z' }), T('2026-10-28T21:59:00Z'), 1],
+    ['DST: placeholder 25 Oct, D+4 00:01 local: NOT flagged', row({ match_local: '2026-10-25 00:00', kickoff_at: '2026-10-24T21:00:00.000Z' }), T('2026-10-28T22:01:00Z'), 0],
+    ['DST: 24 Oct 23:30 local match (UTC+3), D+3 23:59 local (UTC+2): flagged', row({ match_local: '2026-10-24 23:30', kickoff_at: '2026-10-24T20:30:00.000Z' }), T('2026-10-27T21:59:00Z'), 1],
+    ['DST: 24 Oct 23:30 local match, D+4 00:01 local: NOT flagged', row({ match_local: '2026-10-24 23:30', kickoff_at: '2026-10-24T20:30:00.000Z' }), T('2026-10-27T22:01:00Z'), 0],
+  ]
+  // Asia/Famagusta is UTC+2 in December: 15:00 local = 13:00Z. 6 h later = 19:00Z.
   const CASES = [
     ['kicked off 5 h 59 min ago, no score: not yet', row(), T('2026-12-13T18:59:00Z'), 0],
     ['kicked off exactly 6 h ago, no score: flagged', row(), T('2026-12-13T19:00:00Z'), 1],
     ['both scores present, long ago: fine', row({ home_score: '2', away_score: '1' }), T('2026-12-20T19:00:00Z'), 0],
-    ['0-0 is a score (not missing)', row({ home_score: '0', away_score: '0' }), T('2026-12-20T19:00:00Z'), 0],
+    ['0-0 is a score (not missing)', row({ home_score: '0', away_score: '0' }), T('2026-12-13T19:00:00Z'), 0],
     ['only home score present: flagged', row({ home_score: '2' }), T('2026-12-13T19:00:00Z'), 1],
     ['only away score present: flagged', row({ away_score: '2' }), T('2026-12-13T19:00:00Z'), 1],
     ['no kickoff_at: skipped, not flagged', row({ kickoff_at: null, match_local: null }), T('2027-01-01T00:00:00Z'), 0],
@@ -81,11 +105,12 @@ async function self() {
     ['placeholder 00:00 at 06:00 local the day after: flagged', row({ match_local: '2026-12-20 00:00', kickoff_at: '2026-12-19T22:00:00.000Z' }), T('2026-12-21T04:00:00Z'), 1],
     ['placeholder across a month end (31 Dec 00:00): flagged from 06:00 local 1 Jan', row({ match_local: '2026-12-31 00:00', kickoff_at: '2026-12-30T22:00:00.000Z' }), T('2027-01-01T04:00:00Z'), 1],
     ['a 00:30 kick-off is a real time, not a placeholder', row({ match_local: '2026-12-20 00:30', kickoff_at: '2026-12-19T22:30:00.000Z' }), T('2026-12-20T04:30:00Z'), 1],
+    ...AGE_CASES,
   ]
   const verdictOf = mod => CASES.map(([, r, now]) => mod.findUnscored([r], now).flagged.length)
   const real = verdictOf({ findUnscored })
   CASES.forEach(([name, , , want], i) => eq(name, real[i], want))
-  eq('no-kickoff rows are counted', findUnscored([row({ kickoff_at: null, match_local: null }), row()], T('2026-12-13T19:00:00Z')), { flagged: [row()], noKickoff: 1 })
+  eq('no-kickoff rows are counted', findUnscored([row({ kickoff_at: null, match_local: null }), row()], T('2026-12-13T19:00:00Z')), { flagged: [row()], noKickoff: 1, agedOut: 0 })
   eq('effective kickoff of a placeholder is the next local midnight (UTC+2)', new Date(effectiveKickoffMs(row({ match_local: '2026-12-20 00:00', kickoff_at: '2026-12-19T22:00:00.000Z' }))).toISOString(), '2026-12-20T22:00:00.000Z')
   eq('describe prints league, week, id, local time and names', describe(row({ match_id: 77, home_team_tr: 'Yenicami', away_team_tr: 'Çetinkaya' }), { 1: 'Super Lig' }), 'Super Lig, week 15, match 77, 2026-12-13 15:00: Yenicami - Çetinkaya')
 
@@ -98,7 +123,9 @@ async function self() {
   // Red-first: each mutant breaks the rule in one way; at least one case must change its answer, or the cases prove nothing.
   const MUTANTS = [
     ['threshold 6 h -> 0 h', 'export const OVERDUE_H = 6', 'export const OVERDUE_H = 0'],
-    ['<= becomes <', 'if (at <= now - OVERDUE_H * 36e5)', 'if (at < now - OVERDUE_H * 36e5)'],
+    ['no age-out (cut-off removed)', 'export const AGE_OUT_DAYS = 3', 'export const AGE_OUT_DAYS = 99999'],
+    ['age-out off by one (+4 instead of +3)', 'export const AGE_OUT_DAYS = 3', 'export const AGE_OUT_DAYS = 4'],
+    ['boundary: exactly 6 h no longer counts', 'if (at > now - OVERDUE_H * 36e5) continue', 'if (at >= now - OVERDUE_H * 36e5) continue'],
     ['placeholder handling off', "row.match_local.endsWith(' 00:00')", "row.match_local.endsWith(' 00:00x')"],
     ['placeholder = start of day, not end', "`${d.toISOString().slice(0, 10)} 00:00`", "`${new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10)} 00:00`"],
     ['either score missing -> both missing', 'if (!missing(r.home_score) && !missing(r.away_score)) continue', 'if (!missing(r.home_score) || !missing(r.away_score)) continue'],
@@ -141,8 +168,8 @@ const lg = await readAll(base, key, 'ktff_leagues', 'league_id,name_tr', 'league
 const leagueNames = lg.error ? {} : Object.fromEntries(lg.rows.map(l => [l.league_id, l.name_tr]))
 if (lg.error) console.log(`::warning title=KTFF scores::league names unreadable (${lg.error}); ids shown`)
 
-const { flagged, noKickoff } = findUnscored(fx.rows)
-console.log(`\n── KTFF scores ──\n  fixtures read        : ${fx.rows.length}\n  without kick-off time: ${noKickoff} (skipped)\n  flagged              : ${flagged.length} (kicked off ${OVERDUE_H}+ h ago, no score)`)
+const { flagged, noKickoff, agedOut } = findUnscored(fx.rows)
+console.log(`\n── KTFF scores ──\n  fixtures read        : ${fx.rows.length}\n  without kick-off time: ${noKickoff} (skipped)\n  flagged              : ${flagged.length} (kicked off ${OVERDUE_H}+ h ago, no score, within ${AGE_OUT_DAYS} days of the kick-off date)\n  aged out             : ${agedOut} (no score, past the ${AGE_OUT_DAYS}-day window, no longer flagged)`)
 for (const r of flagged) console.log(`  - ${describe(r, leagueNames)}`)
 writeVerdict('ktff_scores', flagged.length ? [{ code: 'ktff_score_missing', kind: 'ada' }] : [])
 if (flagged.length) {

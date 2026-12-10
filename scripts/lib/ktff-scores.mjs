@@ -30,18 +30,47 @@ export function effectiveKickoffMs(row) {
   return ko
 }
 
-// Open question for Berke: a postponed match left on its old date has no score and WILL flag every day. No lookback limit and
-// no postponed special case on purpose, until he decides.
+// Age-out (Berke, 2026-12-10: "A match with no score is flagged for 3 days after its kick-off date, then that match is no longer
+// flagged. '00:00' placeholder matches still count from the end of their day."). All dates are Asia/Famagusta calendar dates.
+//   D_ko  = the Famagusta date of the kick-off; for a 00:00 placeholder, the match_local date itself.
+//   D_run = the Famagusta date of `now`.
+// A match is flagged only when BOTH hold:
+//   (1) no score, and the effective kick-off is OVERDUE_H (6 h) or more before now (a placeholder: the end of its day);
+//   (2) D_run <= D_ko + AGE_OUT_DAYS (3).
+// From D_ko + 4 it is no longer flagged (counted as agedOut). With daily-health at 07:07 Famagusta, an evening match is flagged on
+// the runs of D+1, D+2 and D+3, and a placeholder on the same three. A postponed match left on its old date therefore stops
+// flagging by itself after three runs. Calendar dates, never 24 h blocks, so the DST change (25 Oct 2026) cannot shift a boundary.
+export const AGE_OUT_DAYS = 3
+
+const FAMAGUSTA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Famagusta', year: 'numeric', month: '2-digit', day: '2-digit' })
+const dayNumber = ymd => { const [y, m, d] = ymd.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5 }
+const famDay = ms => dayNumber(FAMAGUSTA_DAY.format(ms))
+
+// D_ko as a day number, or null when it cannot be read.
+function kickoffDay(row) {
+  if (typeof row.match_local === 'string' && row.match_local.endsWith(' 00:00')) {
+    const m = /^(\d{4}-\d{2}-\d{2}) /.exec(row.match_local)
+    return m ? dayNumber(m[1]) : null
+  }
+  return famDay(Date.parse(row.kickoff_at))
+}
+
 export function findUnscored(rows, now = Date.now()) {
   const flagged = []
   let noKickoff = 0
+  let agedOut = 0
+  const runDay = famDay(now)
   for (const r of rows) {
     if (!missing(r.home_score) && !missing(r.away_score)) continue
     const at = effectiveKickoffMs(r)
     if (at === null) { noKickoff++; continue }
-    if (at <= now - OVERDUE_H * 36e5) flagged.push(r)
+    if (at > now - OVERDUE_H * 36e5) continue
+    const ko = kickoffDay(r)
+    if (ko === null) { noKickoff++; continue }
+    if (runDay > ko + AGE_OUT_DAYS) { agedOut++; continue }
+    flagged.push(r)
   }
-  return { flagged, noKickoff }
+  return { flagged, noKickoff, agedOut }
 }
 
 const localOf = r => r.match_local || r.kickoff_at
