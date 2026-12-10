@@ -31,6 +31,7 @@ import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXT
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
+import PartnersTab from '../components/admin/PartnersTab'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
@@ -5495,28 +5496,6 @@ function ModerationTab() {
   )
 }
 
-// Partners tab: shortcuts into the existing partner tools in More. Module level so it never remounts with the shell.
-function PartnersShortcuts({ lang, onOpenMore }) {
-  const rows = [
-    ['Rental', 'Rental', 'car-outline'],
-    ['Cars', 'Cars', 'speedometer-outline'],
-    ['RestaurantPins', t('adminPinsTab', lang), 'key-outline'],
-    ['RestaurantHours', t('adminHoursTitle', lang), 'time-outline'],
-    ...(MARKETPLACE ? [['Bandabuliya', 'Bandabuliya', 'storefront-outline']] : []),
-  ]
-  return (
-    <ScrollView contentContainerStyle={s.partnerList} showsVerticalScrollIndicator={false}>
-      {rows.map(([key, label, icon]) => (
-        <TouchableOpacity key={key} style={s.partnerRow} onPress={() => onOpenMore(key)} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={label}>
-          <Ionicons name={icon} size={20} color={colors.primary} />
-          <Text style={s.partnerLabel}>{label}</Text>
-          <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
-  )
-}
-
 const SHELL_TITLES = { home: 'Admin', reports: 'Reports', partners: 'Partners', users: 'Users', more: 'More' }
 
 export default function AdminScreen({ session, lang, onShowExplore, onShowStudentHub, onShowExploreReview, onShowDovec, dovecPreviewLang, onDovecPreviewLang, openRequest, onOpenRequestHandled }) {
@@ -5530,6 +5509,10 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const [reportsCount, setReportsCount] = useState(undefined)
   const applyReportsCount = useRef(null)
   if (!applyReportsCount.current) applyReportsCount.current = countApplier(setReportsCount)
+  // Partners switched off: number, null = could not be read, undefined = not read yet. Same ticket rule as the reports count.
+  const [partnersOff, setPartnersOff] = useState(undefined)
+  const applyPartnersOff = useRef(null)
+  if (!applyPartnersOff.current) applyPartnersOff.current = countApplier(setPartnersOff)
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
@@ -5616,12 +5599,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenUsers={() => goShell('users')}
             onReportsCount={applyReportsCount.current}
             reportsCount={reportsCount}
+            onPartnersOff={applyPartnersOff.current}
+            partnersOff={partnersOff}
             cached={homeCache}
             onLoaded={setHomeCache}
           />
         ))}
         {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={applyReportsCount.current} backRef={reportsBackRef} /></View>}
-        {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
+        {shell === 'partners' && <View style={[s.container, s.shellTabPad]}><PartnersTab onOpenMore={openMore} onPartnersOff={applyPartnersOff.current} /></View>}
         {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
         {shell === 'more' && (
       <View style={s.container}>
@@ -5772,9 +5757,6 @@ const s = StyleSheet.create({
   shellBody:          { flex: 1, backgroundColor: colors.pageBase },
   moreTop:            { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingTop: 8, paddingBottom: 8 },
   signOutTall:        { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
-  partnerList:        { paddingTop: 16, paddingBottom: 24, gap: 8 },
-  partnerRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, backgroundColor: colors.card, borderRadius: radii.tile, paddingHorizontal: 16, ...elevation.card },
-  partnerLabel:       { flex: 1, fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
 
   totalCard:          { backgroundColor: colors.cardBg, borderRadius: 16, padding: 16, marginBottom: 10, ...shadow },
   totalValue:         { fontSize: 40, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 4 },
