@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// send-duty-notification, send-weekend-digest, send-event-reminders and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
 import { readFileSync } from 'node:fs'
@@ -22,6 +22,7 @@ const FNS = [
   { name: 'duty-push-receipts', finalBody: /JSON\.stringify\(\{ ok: !failed, caller \}\)/, allow: new Set(['true', 'false', 'ok', 'caller', 'error', 'failed']) },
   { name: 'send-weekend-digest', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller,/, allow: DIGEST_BODY },
   { name: 'send-event-reminders', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller, outcome \}\)/, allow: EVENT_REMINDERS_BODY },
+  { name: 'ktff-follow-push', finalBody: /JSON\.stringify\(\{ ok: outcome !== 'push_failed', caller, outcome \}\)/, allow: EVENT_REMINDERS_BODY },
 ]
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

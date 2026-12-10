@@ -7,7 +7,7 @@
 // (read 2026-11-23). NOT evidence of: the live API (403 until KTFF approves our Origin), real Postgres, Deno's fetch.
 import {
   cleanText, cleanInt, cleanColor, ktffLogoSource, localToUtcIso, mergeLegend, parseStandingsItem, parseStandings, parseFixtures,
-  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, runKtff, handle, ktffRunRecord, KTFF_JOB,
+  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, resolveTeamId, runKtff, handle, ktffRunRecord, KTFF_JOB,
   REQUEST_BUDGET, KTFF_ORIGIN, KTFF_BASE, LOGO_MAX_BYTES,
 } from '../supabase/functions/_shared/ktff.mjs'
 
@@ -157,7 +157,7 @@ eq(await makeLogoCopier({ fetchImpl: async () => imgRes(PNG, 'image/png'), stora
 
 // whole runs: in-memory store, scripted KTFF
 function memStore() {
-  const s = { states: new Map(), leagues: new Map(), standings: new Map(), fixtures: new Map(), deletes: 0, failOn: null, logoFail: new Map(), saveFailOnce: false }
+  const s = { states: new Map(), leagues: new Map(), standings: new Map(), fixtures: new Map(), deletes: 0, failOn: null, logoFail: new Map(), saveFailOnce: false, noTeamCols: null, upserts: [], unresolvedCalls: 0 }
   const key = (l, t) => `${l}:${t}`
   return {
     s,
@@ -172,7 +172,14 @@ function memStore() {
     async loadLogoFailures() { return new Map(s.logoFail) },
     async recordLogoFailure(src, at, n) { s.logoFail.set(src, { source_url: src, failed_at: at, fail_count: n }) },
     async clearLogoFailure(src) { s.logoFail.delete(src) },
-    async upsertFixtures(rows) { for (const x of rows) s.fixtures.set(x.match_id, { ...(s.fixtures.get(x.match_id) ?? {}), ...x }) },
+    async upsertFixtures(rows) {
+      s.upserts.push(rows.length)
+      if (s.noTeamCols && rows.some(x => 'home_team_id' in x || 'away_team_id' in x)) throw Object.assign(new Error('ktff_fixtures upsert: Could not find the home_team_id column'), { code: s.noTeamCols })
+      for (const x of rows) s.fixtures.set(x.match_id, { ...(s.fixtures.get(x.match_id) ?? {}), ...x })
+    },
+    async loadStandingsTeams() { return [...s.standings.values()] },
+    async unresolvedFixtures(l, w) { s.unresolvedCalls++; if (s.noTeamCols) throw Object.assign(new Error('column does not exist'), { code: '42703' }); return [...s.fixtures.values()].filter(x => x.league_id === l && x.week === w && (x.home_team_id == null || x.away_team_id == null)) },
+    async setFixtureTeams(id, ids) { Object.assign(s.fixtures.get(id), ids) },
     async fixtureWeeks(l) { return new Set([...s.fixtures.values()].filter(x => x.league_id === l).map(x => x.week)) },
     async pendingLogoSources() {
       const o = new Set()
@@ -349,6 +356,89 @@ eq(parseFixtures({ league_id: 1, selected_week: 1000, data_tr: [m(1, 'A', 'B', '
   eq(st.s.states.get('standings').last_status, 200, 'state of what ran is saved')
 }
 
+// team identity: a fixture side is tied to a standings team_id inside its own league, or stays NULL and is counted
+let teamScriptShared = null   // the same scenario, reused by the run-record checks below (it leaves 3 sides unresolved)
+{
+  const SHARED = 'https://ktff.org/logos/shared.png', UNK = 'https://ktff.org/logos/unknown.png'
+  const teamStandings = {
+    data: [
+      { league_id: 1, name_tr: 'L1', name_en: 'L1', logo: '',
+        data_tr: [row(1, 11, 'Çetinkaya'), row(2, 12, 'MTG', { team_logo: SHARED }), row(3, 13, 'Yenicami', { team_logo: SHARED }), row(4, 14, 'Dup'), row(5, 15, 'Dup')],
+        data_en: [row(1, 11, 'Cetinkaya'), row(2, 12, 'MTG', { team_logo: SHARED }), row(3, 13, 'Yenicami', { team_logo: SHARED }), row(4, 14, 'Dup'), row(5, 15, 'Dup')] },
+      { league_id: 2, name_tr: 'L2', name_en: 'L2', logo: '', data_tr: [row(1, 21, 'Zed')], data_en: [row(1, 21, 'Zed')] },
+    ],
+  }
+  const mt = (id, ht, hl, at, al) => m(id, ht, at, '', '', '2026-11-29 15:00', { home_logo: hl, away_logo: al })
+  const fixturesFor = L => ({ league_id: L, selected_week: 5, available_weeks: [5], data_tr: L === 1
+    ? [mt(1, 'Wrong', 'https://ktff.org/logos/11.png', 'MTG', SHARED), mt(2, 'Yenicami', SHARED, 'Dup', UNK), mt(3, 'Zed', UNK, 'Cetinkaya2', UNK)]
+    : [mt(4, 'Zed', UNK, 'Çetinkaya', UNK)],
+  data_en: L === 1
+    ? [mt(1, 'Wrong', 'https://ktff.org/logos/11.png', 'MTG', SHARED), mt(2, 'Yenicami', SHARED, 'Dup', UNK), mt(3, 'Zed', UNK, 'Cetinkaya', UNK)]
+    : [mt(4, 'Zed', UNK, 'Çetinkaya', UNK)] })
+  const teamScript = (inm304) => k => {
+    if (inm304) return res(304, '')
+    if (k === 'standings') return res(200, teamStandings, { etag: '"t1"' })
+    return res(200, fixturesFor(+k.split(':')[1]), { etag: `"tf-${k}"` })
+  }
+  teamScriptShared = teamScript
+  const ids = st => [1, 2, 3, 4].map(i => [st.s.fixtures.get(i)?.home_team_id ?? null, st.s.fixtures.get(i)?.away_team_id ?? null])
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); const fx = scriptedFetch(teamScript(false))
+  const out = await runWith(st, fx)
+  const got = ids(st)
+  eq(got[0][0], 11, 'team id: unique logo resolves (name is wrong on purpose)')
+  eq(got[0][1], 12, 'team id: logo shared by two teams falls to the exact name')
+  eq(got[1][0], 13, 'team id: shared logo + unique name resolves to that team, not the first logo owner')
+  eq(got[2][1], 11, 'team id: tr name missing, unique en name resolves')
+  eq(got[1][1], null, 'team id: duplicated name stays NULL (not guessed)')
+  eq(got[2][0], null, 'team id: a name that exists only in the OTHER league stays NULL (league 1 side "Zed")')
+  eq(got[3], [21, null], 'team id: league 2 resolves within league 2 and does not take a league 1 name')
+  eq(out.teams.unresolved_sides, 3, 'unresolved sides are counted per run')
+  eq(out.ok, true, 'unresolved sides never turn the run red')
+  eq(fx.calls.map(c => c.k), ['standings', 'fixtures:1:now', 'fixtures:2:now'], 'request list for the team scenario')
+  eq(resolveTeamId({ logo: null, tr: null, en: null }, [{ team_id: 1, team_tr: null, team_en: null, source_logo_url: null }]), null, 'a side with nothing never matches a team with nothing')
+  // a 304 day: ids lost on stored rows are re-resolved from the STORED standings, with no extra request
+  for (const x of st.s.fixtures.values()) { x.home_team_id = null; x.away_team_id = null }
+  nowT += 10 * MIN
+  const fx304 = scriptedFetch(teamScript(true))
+  const out304 = await runWith(st, fx304)
+  eq(ids(st), got, 'team id: a 304 day re-resolves the NULL sides from the stored standings (same result as the 200 day)')
+  eq([out304.teams.unresolved_sides, fx304.calls.length], [3, 3], '304 day: same unresolved count, still only the 3 requests')
+}
+// request count: team resolution adds no KTFF request (counts measured on the code before this change: 10 / 10)
+{
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); const fx = scriptedFetch(okScript)
+  await runWith(st, fx)
+  eq(fx.calls.length, 10, 'request count unchanged: first full run spends 10')
+  nowT += 10 * MIN
+  const fx2 = scriptedFetch((k, init) => (init.headers['If-None-Match'] ? res(304, '') : okScript(k)))
+  await runWith(st, fx2)
+  eq(fx2.calls.length, 10, 'request count unchanged: a full 304 run spends 10')
+}
+
+// the function deployed BEFORE migration 20261275: the team id columns are not there yet (PGRST204 from PostgREST, or 42703)
+for (const code of ['PGRST204', '42703']) {
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); st.s.noTeamCols = code; const fx = scriptedFetch(teamScriptShared(false))
+  const out = await runWith(st, fx)
+  eq([out.ok, st.s.fixtures.size], [true, 4], `old schema (${code}): the run is ok and every fixture is stored`)
+  eq([...st.s.fixtures.values()].some(x => 'home_team_id' in x || 'away_team_id' in x), false, `old schema (${code}): stored without team ids`)
+  eq(st.s.upserts, [3, 3, 1], `old schema (${code}): league 1 refused once then retried once without ids; league 2 goes straight without`)
+  eq(st.s.unresolvedCalls, 0, `old schema (${code}): step 4b skipped`)
+  eq(out.teams.unresolved_sides, null, `old schema (${code}): no unresolved count claimed`)
+  eq(fx.calls.length, 3, `old schema (${code}): request count unchanged`)
+  eq(out.endpoints.every(e => e.status === 200), true, `old schema (${code}): no endpoint recorded as failed`)
+}
+{
+  // not a missing-column error: still a store failure, never retried without ids
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); st.s.noTeamCols = 'XX000'; const fx = scriptedFetch(teamScriptShared(false))
+  const out = await runWith(st, fx)
+  eq(out.ok, false, 'another upsert error is still a failed run (no silent retry)')
+  eq(st.s.fixtures.size, 0, 'another upsert error: nothing stored')
+}
+
 // the handler gate
 const mkReq = (method, auth) => new Request('https://x.test/', { method, headers: auth ? { authorization: auth } : {} })
 const jwt = role => 'h.' + Buffer.from(JSON.stringify({ role })).toString('base64url') + '.s'
@@ -428,6 +518,34 @@ const stubClient = () => ({ from() { throw new Error('db down') }, storage: { fr
     const body = await r.json()
     eq([r.status, strip(body), body.log], [200, strip(base), base.log], `record RPC ${name}: same status, body and log lines`)
     eq(fx.rpcCalls.length, 1, `record RPC ${name}: one attempt, no retry`)
+  }
+  // run detail: the unresolved-side count reaches data_job_run_set_detail with the id the record call returned
+  const withId = id => async (url) => ({ ok: true, status: 200, json: async () => (String(url).endsWith('/record_data_job_run') ? id : true) })
+  const detailCalls = fx => fx.rpcCalls.filter(c => c.url.endsWith('/data_job_run_set_detail')).map(c => c.body)
+  {
+    // unresolved sides present: a league-1 fixture whose two sides match no standings team
+    const unresolvedScript = teamScriptShared(false)
+    const baseRun = await runHandle(memStore(), scriptedFetch(unresolvedScript), withId(77))
+    const bd = await baseRun.r.json()
+    eq(bd.teams.unresolved_sides, 3, 'the response carries the unresolved count (3 sides in the team scenario)')
+    eq(detailCalls(baseRun.fx), [{ p_run_id: 77, p_detail: { unresolved_sides: bd.teams.unresolved_sides } }], 'the count reaches the detail call with the run id the record returned')
+    eq(recOf(baseRun.fx).filter(x => x[0] === RPC), [[RPC, 'live-scores-ktff', 'ok', null, 'edge']], 'a run with unresolved sides is still recorded ok')
+    eq(baseRun.fx.rpcCalls.map(c => c.url.split('/rpc/')[1]), [RPC, 'data_job_run_set_detail'], 'record first, then the detail')
+    // a failing / throwing / hanging detail call changes nothing in the response
+    const strip2 = o => JSON.stringify({ ...o, ms: 0, log: 0 })
+    for (const [name, rpc] of [['500', async (u) => (String(u).endsWith('/record_data_job_run') ? { ok: true, status: 200, json: async () => 77 } : { ok: false, status: 500, json: async () => null })],
+                               ['throws', async (u) => { if (String(u).endsWith('/record_data_job_run')) return { ok: true, status: 200, json: async () => 77 }; throw new Error('down') }]]) {
+      const x = await runHandle(memStore(), scriptedFetch(unresolvedScript), rpc)
+      const body = await x.r.json()
+      eq([x.r.status, strip2(body)], [200, strip2(bd)], `detail RPC ${name}: same status and body`)
+      eq(detailCalls(x.fx).length, 1, `detail RPC ${name}: one attempt, no retry`)
+    }
+    // no run id (record failed, or answered nothing): no detail call
+    const noId = await runHandle(memStore(), scriptedFetch(unresolvedScript))
+    eq(detailCalls(noId.fx).length, 0, 'no run id from the record: no detail call')
+    // a failed run still records failed and sets no detail from a missing count
+    const failed = await runHandle(memStore(), scriptedFetch(() => res(500, '')), withId(78))
+    eq(recOf(failed.fx).filter(x => x[0] === RPC)[0].slice(2, 4), ['failed', 'ktff_server_error'], 'a failed run records failed')
   }
   const t0 = Date.now()
   const keepAlive = setTimeout(() => {}, 9000) // AbortSignal.timeout is unref'd in Node

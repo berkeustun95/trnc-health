@@ -30,6 +30,7 @@ export async function dataJobGate(cfg, job) {
 }
 
 // outcome 'ok' | 'failed'; errorClass is a fixed vocabulary word (anything else is dropped to 'unknown').
+// Returns the run id record_data_job_run answered, or null on any failure (callers that ignore it behave as before).
 export async function recordDataJobRun(cfg, job, outcome, errorClass, startedAtMs) {
   const failed = outcome === 'failed'
   const args = {
@@ -40,5 +41,14 @@ export async function recordDataJobRun(cfg, job, outcome, errorClass, startedAtM
     p_source: 'edge',
     p_started_at: Number.isFinite(startedAtMs) ? new Date(startedAtMs).toISOString() : null,
   }
-  await rpcOf(cfg)('record_data_job_run', args)
+  const r = await rpcOf(cfg)('record_data_job_run', args)
+  return r.ok && Number.isSafeInteger(r.body) && r.body > 0 ? r.body : null
+}
+
+// Counts on a run just recorded (20261275: data_job_runs.detail, key list closed by the database). `runId` is what recordDataJobRun
+// returned; null (the record failed or the RPC is not applied yet) skips the call. Fail-open like the rest: nothing here can throw.
+export async function recordDataJobDetail(cfg, runId, detail) {
+  if (!Number.isSafeInteger(runId) || runId <= 0 || detail === null || typeof detail !== 'object' || Array.isArray(detail)) return false
+  const r = await rpcOf(cfg)('data_job_run_set_detail', { p_run_id: runId, p_detail: detail })
+  return r.ok && r.body === true
 }
