@@ -105,8 +105,19 @@ describe('author label and reason pill', () => {
     ['content gone', it('review', null), names, 'Deleted account'],
     ['a profile report: its own name', it('profile', { id: 'u1', display_name: 'nick' }, { contentId: 'u1' }), names, 'Full Name'],
     ['a profile report, name read failed: the display name it carries', it('profile', { id: 'u1', display_name: 'nick' }, { contentId: 'u1' }), null, 'nick'],
-  ])('%s', (_, item, map, want) => { expect(R.authorLabel(item, map)).toBe(want) })
+  ])('%s', (_, item, map, want) => { expect(R.authorLabel(item, map).text).toBe(want) })
 
+  test('authorLabel flags a stand-in, not a real name', () => {
+    expect(R.authorLabel(it('message', { sender_id: 'u1' }), names).fallback).toBe(false)
+    expect(R.authorLabel(it('message', { sender_id: 'gone' }), names).fallback).toBe(true)
+    expect(R.authorLabel(it('message', { sender_id: 'u1' }), null).fallback).toBe(true)
+  })
+  test('waitText: minutes under an hour, hours up to 47, then days', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    const ago = m => new Date(Date.now() - m * 60000).toISOString()
+    expect([ago(40), ago(60), ago(26 * 60), ago(47 * 60 + 59), ago(48 * 60), ago(3 * 24 * 60 + 100)].map(R.waitText)).toEqual(['40 min', '1 h', '26 h', '47 h', '2 d', '3 d'])
+    jest.useRealTimers()
+  })
   const rs = reasons => ({ reports: reasons.map(reason => ({ reason })) })
   test('reasonPill: most reported, ties by first seen, +N for the other reasons', () => {
     expect(R.reasonPill(rs(['spam']))).toBe('Spam')

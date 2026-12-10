@@ -40,7 +40,7 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
         return (
           <TouchableOpacity
             key={tab.key}
-            style={[s.tab, on && s.tabOn, on && showBadge && s.tabOnBadge]}
+            style={[s.tab, on && s.tabOn, on && tab.key === 'reports' && s.tabOnReports, on && badge === '99+' && s.tabOnWide]}
             onPress={() => onTabPress(tab.key)}
             disabled={disabled}
             activeOpacity={press.small}
@@ -77,7 +77,9 @@ const s = StyleSheet.create({
   // 8 not 12: at 360 dp the inner row is 296 and four icon tabs take 192, so "Partners" must fit in 104.
   tabOn:     { backgroundColor: colors.primary, paddingHorizontal: 8, gap: 4, flexShrink: 1 },
   // The active badge sits over the pill's top-right: widen that side so it clears the label ('Reports' is the only tab with one).
-  tabOnBadge:{ paddingRight: 20 },
+  // Fixed whether or not a badge shows, so the pill does not jitter when the count appears or goes; '99+' needs more room.
+  tabOnReports:{ paddingRight: 20 },
+  tabOnWide: { paddingRight: 30 },
   label:     { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: '#FFFFFF', flexShrink: 1 },
   badge:     { position: 'absolute', top: -6, right: -12, minWidth: 18, minHeight: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },

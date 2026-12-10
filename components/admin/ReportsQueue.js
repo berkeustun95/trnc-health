@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, press } from '../../constants/theme'
 import {
   PILLS, filterItems, pillCounts, keepAction, isDecisionOpen, holdDecision, undoDecision, flushDecision,
-  loadReportItems, loadDecidedToday, loadPendingItems, openDecisionCount, ageText, BAN_DURATIONS,
+  loadReportItems, loadDecidedToday, loadPendingItems, openDecisionCount, waitText, BAN_DURATIONS,
 } from '../../utils/adminReports'
 import ReportCard from './ReportCard'
 import ReportDetail from './ReportDetail'
@@ -20,7 +20,7 @@ const byOldest = (a, b) => String(a.reports[0].created_at).localeCompare(String(
 function ProgressLine({ decided, left, oldestAt }) {
   const done = decided ? decided.kept + decided.removed : 0
   const text = decided ? `${decided.kept} kept · ${decided.removed} removed · ${left} left` : `${left} left`
-  const oldest = left > 0 && oldestAt ? `Oldest waiting ${ageText(oldestAt)}` : null
+  const oldest = left > 0 && oldestAt ? `Oldest waiting ${waitText(oldestAt)}` : null
   const late = oldest && Date.now() - new Date(oldestAt).getTime() > DAY_MS
   return (
     <View style={s.progress} accessible accessibilityLabel={oldest ? `${text}. ${oldest}` : text}>
@@ -55,6 +55,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const [refreshing, setRefreshing] = useState(false)
   const mounted = useRef(true)
   const lastDecidedAt = useRef(0)
+  const badgeFailed = useRef(false)
   const countRef = useRef(onReportsCount)
   countRef.current = onReportsCount
 
@@ -62,6 +63,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
     try {
       const rows = await loadReportItems()
       if (!mounted.current) return
+      badgeFailed.current = false
       setItems(rows.filter(it => !isDecisionOpen(it.key)))
       setFailed(false)
     } catch {
@@ -73,7 +75,8 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   }, [])
 
   // The tab-bar badge follows the visible list at once (a decision, an Undo, a put-back); settled() re-reads the server after a commit.
-  useEffect(() => { if (items) countRef.current?.(items.length) }, [items])
+  // A failed count read keeps its "!" until a later server read succeeds.
+  useEffect(() => { if (items && !badgeFailed.current) countRef.current?.(items.length) }, [items])
 
   useEffect(() => { mounted.current = true; load(); return () => { mounted.current = false; flushDecision() } }, [load])
 
@@ -94,6 +97,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
 
   const settled = useCallback(async () => {
     const r = await loadPendingItems()
+    badgeFailed.current = !r
     countRef.current?.(r ? Math.max(0, r.count - openDecisionCount()) : null)
     if (!mounted.current) return
     const d = await loadDecidedToday()

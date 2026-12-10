@@ -119,13 +119,29 @@ export function ageText(iso) {
   return `${Math.floor(hrs / 24)}d ago`
 }
 
+// How long the oldest item has waited, against the 24 h SLA: '40 min', '26 h', '3 d' (hours kept up to 47 h).
+export function waitText(iso) {
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 48) return `${hrs} h`
+  return `${Math.floor(hrs / 24)} d`
+}
+
 // The most-reported reason, plus " +N" for the N other reasons (ties: the one reported first).
-export function reasonPill(item) {
+function reasonParts(item) {
   const count = new Map()
   for (const r of item.reports) count.set(r.reason, (count.get(r.reason) ?? 0) + 1)
   const [top] = [...count.entries()].reduce((best, e) => (e[1] > best[1] ? e : best))
-  const more = count.size - 1
-  return `${REASON_LABELS[top] ?? top}${more > 0 ? ` +${more}` : ''}`
+  return { label: REASON_LABELS[top] ?? top, more: count.size - 1 }
+}
+export function reasonPill(item) {
+  const { label, more } = reasonParts(item)
+  return `${label}${more > 0 ? ` +${more}` : ''}`
+}
+export function reasonSpoken(item) {
+  const { label, more } = reasonParts(item)
+  return more > 0 ? `${label} and ${more} other reason${more > 1 ? 's' : ''}` : label
 }
 
 // ─── What the card shows ────────────────────────────────────────────────────
@@ -160,21 +176,23 @@ export const authorIdOf = item => {
   return c[col] ?? null
 }
 
-// Who wrote it, for the card. names: Map id -> { full_name, display_name }, or null when the name read failed.
+// Who wrote it, for the card: { text, fallback } (fallback = a stand-in, not a real name). names: Map id -> { full_name, display_name }, or null when the name read failed.
 export function authorLabel(item, names) {
   const c = item.content
-  if (!c) return 'Deleted account'
-  if (c.authorUnresolved) return 'Seller unknown'
+  const fb = text => ({ text, fallback: true })
+  if (!c) return fb('Deleted account')
+  if (c.authorUnresolved) return fb('Seller unknown')
   const id = item.contentType === 'profile' ? item.contentId : authorIdOf(item)
   if (!id) {
-    if (item.contentType === 'vehicle') return 'Dealer listing'
-    if (item.contentType === 'facility' || item.contentType === 'place') return 'No owner on record'
-    return 'Deleted account'
+    if (item.contentType === 'vehicle') return fb('Dealer listing')
+    if (item.contentType === 'facility' || item.contentType === 'place') return fb('No owner on record')
+    return fb('Deleted account')
   }
   const p = names?.get(id)
-  if (names === null) return (item.contentType === 'profile' && c.display_name) || 'Name unavailable'
-  if (!p) return 'Deleted account'
-  return p.full_name || p.display_name || 'No name set'
+  if (names === null) return item.contentType === 'profile' && c.display_name ? { text: c.display_name, fallback: false } : fb('Name unavailable')
+  if (!p) return fb('Deleted account')
+  const name = p.full_name || p.display_name
+  return name ? { text: name, fallback: false } : fb('No name set')
 }
 
 // Remove: the content exists, is not a profile (no hidden state), is not withdrawn, and is not already hidden by an admin.
@@ -355,6 +373,6 @@ export async function loadReportItems() {
       names = namesError || !Array.isArray(people) ? null : new Map(people.map(p => [p.id, p]))
     } catch { names = null }
   }
-  for (const it of items) it.authorName = authorLabel(it, names)
+  for (const it of items) { const a = authorLabel(it, names); it.authorName = a.text; it.authorFallback = a.fallback }
   return items
 }

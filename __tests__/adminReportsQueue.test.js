@@ -310,14 +310,15 @@ describe('progress line', () => {
     expect(screen.getByText('4 left')).toBeTruthy()
     expect(screen.queryByText(/kept/)).toBeNull()
   })
-  test('Oldest waiting uses the card age wording; red past 24 h, secondary before', async () => {
+  test('Oldest waiting reads in hours against the 24 h SLA; red past 24 h, secondary before', async () => {
     jest.setSystemTime(new Date('2026-12-10T12:00:00Z'))
     await mount()
-    const old = screen.getByText('Oldest waiting 11h ago')
+    const old = screen.getByText('Oldest waiting 11 h')
+    expect(screen.getByLabelText(/Oldest waiting 11 h/)).toBeTruthy()
     expect(StyleSheet.flatten(old.props.style).color).toBe(colors.textSecondaryOnPage)
     jest.setSystemTime(new Date('2026-12-11T03:00:00Z'))
     const r = await mount()
-    expect(StyleSheet.flatten(screen.getAllByText('Oldest waiting 1d ago')[0].props.style).color).toBe(colors.dangerInkOnPage)
+    expect(StyleSheet.flatten(screen.getAllByText('Oldest waiting 26 h')[0].props.style).color).toBe(colors.dangerInkOnPage)
   })
   test('nothing left: no Oldest waiting line', async () => {
     mockTables.content_reports = { data: [] }
@@ -330,7 +331,8 @@ describe('progress line', () => {
 describe('the card', () => {
   test('type icon with the type name, author name, reason pill and a one-line quote', async () => {
     await mount()
-    expect(screen.getByLabelText('Review').props.accessibilityLabel).toBe('Review')
+    expect(screen.getByLabelText('Message by Ayse Demir')).toBeTruthy()
+    expect(screen.getAllByLabelText('Spam').length).toBeGreaterThan(0)
     expect(screen.getByText('icon:star-outline')).toBeTruthy()
     expect(screen.getByText('icon:pricetag-outline')).toBeTruthy()
     expect(screen.getByText('icon:mail-outline')).toBeTruthy()
@@ -356,7 +358,7 @@ describe('the card', () => {
     await mount()
     expect(screen.getByText('(no text)')).toBeTruthy()
     expect(screen.getByText(/This content no longer exists/)).toBeTruthy()
-    expect(screen.getAllByText('AUTO-HIDDEN').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Auto-hidden').length).toBeGreaterThan(0)
   })
   test('no author: Deleted account (SET NULL), No owner on record (facility)', async () => {
     mockTables.messages = { data: [{ id: 'm1', body: 'x', sender_id: null, hidden_at: null, hidden_reason: null, deleted_at: null }] }
@@ -364,6 +366,29 @@ describe('the card', () => {
     await mount()
     expect(screen.getAllByText('Deleted account').length).toBeGreaterThan(1)
     expect(screen.getByText('No owner on record')).toBeTruthy()
+  })
+  test('a stand-in author name is quieter than a real one', async () => {
+    mockTables.messages = { data: [{ id: 'm1', body: 'x', sender_id: null, hidden_at: null, hidden_reason: null, deleted_at: null }] }
+    await mount()
+    const real = StyleSheet.flatten(screen.getByText('sofa_seller').props.style)
+    const stand = StyleSheet.flatten(screen.getAllByText('Deleted account')[0].props.style)
+    expect(real.fontFamily).toBe('Inter_600SemiBold')
+    expect(stand.fontFamily).toBe('Inter_400Regular')
+    expect(stand.color).toBe(colors.textSecondary)
+  })
+  test('the reason pill is spoken in words; the card has no Profile chip, Open keeps it', async () => {
+    mockTables.content_reports = { data: [
+      { ...rep('a1', 'review', 'c1', '2026-12-10T01:00:00Z'), reason: 'spam' },
+      { ...rep('a2', 'review', 'c1', '2026-12-10T01:10:00Z'), reason: 'offensive' },
+      { ...rep('a3', 'review', 'c1', '2026-12-10T01:20:00Z'), reason: 'other' },
+      rep('p1', 'profile', 'u9', '2026-12-10T02:00:00Z'),
+    ] }
+    mockTables.profiles = { data: [{ id: 'rep1', full_name: 'Reporter One', display_name: null }, { id: 'u9', full_name: 'Ayse Demir', display_name: 'ay' }] }
+    await mount()
+    expect(screen.getByLabelText('Spam and 2 other reasons')).toBeTruthy()
+    expect(screen.queryByText('Profile')).toBeNull()
+    await pressIn('Open', 1)
+    expect(screen.getByText('Profile')).toBeTruthy()
   })
   test('a failed name read is soft: Name unavailable, the list still loads', async () => {
     mockTables.profiles = { error: { message: 'boom' } }
@@ -398,6 +423,26 @@ describe('the tab-bar badge counts live', () => {
     expect(onCount).toHaveBeenLastCalledWith(2)
     await tick(0)
     expect(onCount).toHaveBeenLastCalledWith(2)
+  })
+})
+
+describe('the "!" badge sticks', () => {
+  test('after a failed settle read, a later local change keeps "!" until a server read succeeds', async () => {
+    await mount()
+    const real = mockTables.content_reports
+    mockTables.content_reports = { error: { message: 'down' } }
+    await pressIn('Remove', 0)
+    await tick(5000)
+    expect(onCount).toHaveBeenLastCalledWith(null)
+    await pressIn('Keep', 0)
+    expect(onCount).toHaveBeenLastCalledWith(null)
+    await pressIn('Undo')
+    expect(onCount).toHaveBeenLastCalledWith(null)
+    mockTables.content_reports = real
+    await tick(400)
+    await pressIn('Keep', 0)
+    await tick(5000)
+    expect(onCount).not.toHaveBeenLastCalledWith(null)
   })
 })
 
