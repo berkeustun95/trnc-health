@@ -516,6 +516,7 @@ DECLARE
   v_ts1 timestamptz; v_ts2 timestamptz; v_ts3 timestamptz;
   v_fp0 text; v_fp1 text;
   v_rolled  boolean := false;
+  v_step    text := 'start';
 BEGIN
   -- ── RLS on all five, and the FULL policy set reaching them ────────────────
   SELECT count(*), string_agg(c.relname, ', ' ORDER BY c.relname) INTO v_n, v_names
@@ -689,6 +690,7 @@ BEGIN
     SELECT league_id INTO v_lg FROM public.ktff_leagues ORDER BY league_id LIMIT 1;
     IF v_lg IS NULL THEN INSERT INTO public.ktff_leagues (league_id) VALUES (1); v_lg := 1; END IF;
 
+    v_step := 'fixtures';
     -- fixtures of the test: 12 teams, and matches for every rule
     FOR i IN 0..11 LOOP
       INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (v_lg, v_team0 + i, 'zz-probe-20261275-' || i, 'zz-probe-20261275-' || i);
@@ -704,8 +706,13 @@ BEGIN
       INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at) VALUES (v_mbase + i, v_lg, 99, '2099-01-01 15:00', now() + interval '2 days');
     END LOOP;
 
+    v_step := 'scored_at rules';
     -- ── scored_at: the rules, with the clock moving between steps ──
     IF (SELECT scored_at FROM public.ktff_fixtures WHERE match_id = v_m_scored) IS NOT NULL THEN RAISE EXCEPTION 'a fixture INSERTED already scored got a scored_at'; END IF;
+    INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at, scored_at) VALUES (v_m_scored + 100, v_lg, 99, '2099-01-01 15:00', now() + interval '2 days', now() - interval '5 days');
+    IF (SELECT scored_at FROM public.ktff_fixtures WHERE match_id = v_m_scored + 100) IS NOT NULL THEN RAISE EXCEPTION 'an unscored fixture INSERTED with a writer-supplied scored_at kept it'; END IF;
+    INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at, home_score, away_score, scored_at) VALUES (v_m_scored + 101, v_lg, 99, '2099-01-01 15:00', now() + interval '2 days', '1', '1', now() - interval '5 days');
+    IF (SELECT scored_at FROM public.ktff_fixtures WHERE match_id = v_m_scored + 101) IS NOT NULL THEN RAISE EXCEPTION 'a scored fixture INSERTED with a writer-supplied scored_at kept it'; END IF;
     UPDATE public.ktff_fixtures SET updated_at = now() WHERE match_id = v_m_scored;
     IF (SELECT scored_at FROM public.ktff_fixtures WHERE match_id = v_m_scored) IS NOT NULL THEN RAISE EXCEPTION 're-writing an old scored row gave it a scored_at'; END IF;
     UPDATE public.ktff_fixtures SET home_score = '1', away_score = '0', scored_at = now() - interval '9 days' WHERE match_id = v_m_ok;
@@ -725,6 +732,7 @@ BEGIN
     UPDATE public.ktff_fixtures SET home_score = '', away_score = '' WHERE match_id = v_m_ok;
     IF (SELECT scored_at FROM public.ktff_fixtures WHERE match_id = v_m_ok) IS NOT NULL THEN RAISE EXCEPTION 'empty-string scores count as a score'; END IF;
 
+    v_step := 'owner reads and writes';
     -- ── the owner: own team follow works, is readable by the owner and NOT by another person (control first) ──
     SET LOCAL ROLE authenticated;
     PERFORM set_config('request.jwt.claims', v_c1, true);
@@ -760,6 +768,7 @@ BEGIN
     IF NOT v_denied THEN RESET ROLE; RAISE EXCEPTION 'a person inserted a match follow for someone else'; END IF;
     RESET ROLE;
 
+    v_step := 'signed-out anon';
     -- ── signed-out anon: no grant at all (control: the owner path above worked) ──
     SET LOCAL ROLE anon;
     PERFORM set_config('request.jwt.claims', '', true);
@@ -774,6 +783,7 @@ BEGIN
     IF NOT v_denied THEN RESET ROLE; RAISE EXCEPTION 'signed-out anon inserted a team follow'; END IF;
     RESET ROLE;
 
+    v_step := 'insert checks';
     -- ── the insert checks, each beside a control that the same person can still insert a valid row ──
     SET LOCAL ROLE authenticated;
     PERFORM set_config('request.jwt.claims', v_c1, true);
@@ -800,6 +810,7 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     IF v_n IS DISTINCT FROM 0 THEN RESET ROLE; RAISE EXCEPTION 're-adding an existing match follow inserted % rows', v_n; END IF;
 
+    v_step := 'caps';
     -- ── the caps: 10 teams, 30 matches; an existing row is never refused or counted ──
     DELETE FROM public.ktff_team_follows WHERE user_id = v_u1;
     DELETE FROM public.ktff_match_follows WHERE user_id = v_u1;
@@ -827,6 +838,7 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     IF v_n IS DISTINCT FROM 0 THEN RESET ROLE; RAISE EXCEPTION 're-adding an existing match follow at the cap inserted % rows', v_n; END IF;
 
+    v_step := 'settings';
     -- ── settings: own row only, guest claim as the owner ──
     PERFORM set_config('request.jwt.claims', v_cg, true);
     INSERT INTO public.ktff_follow_settings (user_id, push_on) VALUES (v_u1, false);
@@ -844,6 +856,7 @@ BEGIN
     IF NOT v_denied THEN RESET ROLE; RAISE EXCEPTION 'a person inserted a switch row for someone else'; END IF;
     RESET ROLE;
 
+    v_step := 'ledger and runs';
     -- ── ledger and runs: service_role works (control), the app roles do not ──
     SET LOCAL ROLE service_role;
     INSERT INTO public.ktff_follow_sends (user_id, match_id, kind, announced_kickoff_at) VALUES (v_u1, v_m_ok, 'reminder', now() + interval '1 hour');
@@ -873,6 +886,7 @@ BEGIN
       END LOOP;
     END LOOP;
 
+    v_step := 'gate';
     -- ── the gate is callable by the owner and not by a client ──
     PERFORM public.ktff_follow_due();
     SET LOCAL ROLE authenticated;
@@ -884,6 +898,7 @@ BEGIN
     RESET ROLE;
     IF NOT v_denied THEN RAISE EXCEPTION 'authenticated could execute ktff_follow_due_at'; END IF;
 
+    v_step := 'team follows by league';
     -- ── team follows match by team AND league, unless the id sits in one league only (positive controls first) ──
     v_lg2 := CASE WHEN v_lg = 1 THEN 2 ELSE 1 END;
     INSERT INTO public.ktff_leagues (league_id) VALUES (v_lg2) ON CONFLICT DO NOTHING;
@@ -895,6 +910,7 @@ BEGIN
     IF public.ktff_team_follow_matches(v_team0 + 1, 99, v_lg2) IS DISTINCT FROM false THEN RAISE EXCEPTION 'a team id that sits in two leagues matched a fixture outside its followed league'; END IF;
     IF public.ktff_team_follow_matches(NULL, v_lg, v_lg) IS DISTINCT FROM false THEN RAISE EXCEPTION 'an unresolved side matched a follow'; END IF;
 
+    v_step := 'run detail';
     -- ── run detail: counts only; the setter is service_role only (control), once, one run ──
     INSERT INTO public.data_job_runs (job_key, outcome, source) VALUES ('ktff-follow-push', 'ok', 'edge') RETURNING id INTO v_run;
     FOREACH v_state IN ARRAY ARRAY['{"unresolved_sides": 3}', '{"unresolved_sides": 0}', '{}'] LOOP
@@ -929,6 +945,7 @@ BEGIN
     IF (SELECT detail FROM public.data_job_runs WHERE id = v_run) IS DISTINCT FROM '{"unresolved_sides": 4}'::jsonb THEN RAISE EXCEPTION 'the run detail is not the one the setter wrote'; END IF;
     IF (SELECT outcome FROM public.data_job_runs WHERE id = v_run) IS DISTINCT FROM 'ok' THEN RAISE EXCEPTION 'setting a detail changed the outcome'; END IF;
 
+    v_step := 'account deletion';
     -- ── account deletion: a real delete_own_account with follow rows present, inside this rollback ──
     IF to_regprocedure('public.delete_own_account()') IS NULL THEN RAISE EXCEPTION 'delete_own_account does not exist'; END IF;
     PERFORM set_config('request.jwt.claims', v_c1, true);
@@ -942,8 +959,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.ktff_team_follows WHERE user_id = v_u2) THEN RAISE EXCEPTION 'CONTROL FAILED: the deletion removed another person''s follow'; END IF;
 
     RAISE EXCEPTION 'rollback checks' USING ERRCODE = 'AD001';
-  EXCEPTION WHEN SQLSTATE 'AD001' THEN
-    v_rolled := true;
+  EXCEPTION
+    WHEN SQLSTATE 'AD001' THEN
+      v_rolled := true;
+    WHEN OTHERS THEN
+      -- only the step, the message and the code: a PostgreSQL DETAIL can quote a real row (a uuid), and this text reaches the public Actions log
+      RAISE EXCEPTION '20261275 test failed at [%]: % (SQLSTATE %)', v_step, SQLERRM, SQLSTATE;
   END;
 
   RESET ROLE;
@@ -977,7 +998,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261275_ktff_follow.sql', '60d5f2ccf184513574e923c13687f7580dd272a8257c3fb7a44546f91602013d')
+VALUES ('20261275_ktff_follow.sql', '8824728b7005d024893e1fa1a274a78a93b303c3f81549ee437de91a4c69df57')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

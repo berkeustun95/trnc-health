@@ -115,9 +115,14 @@ serve(async (req) => {
     const { data: upcoming, error: upErr } = await supabase.from('ktff_fixtures').select(FIXTURE_COLS)
       .gt('kickoff_at', now.toISOString()).order('kickoff_at').limit(50)
     const next = ((upcoming ?? []) as FixtureRow[]).find(f => realKickoff(f) !== null)
-    if (upErr || !next) {
+    if (upErr) {
       await finish('fixtures_query_failed', 'fixtures_query_failed')
       return reply(false, caller, 'fixtures_query_failed', 500)
+    }
+    if (!next) {
+      // nothing to sample is not a broken query: a good run that had nothing due (outcome vocabulary of ktff_follow_runs)
+      await finish('nothing_due')
+      return reply(false, caller, 'no_fixture', 404)
     }
     const { data: testers } = await supabase.from('order_testers').select('uid_sha256')
     const set = new Set((testers ?? []).map((t: { uid_sha256: string }) => t.uid_sha256))

@@ -26,7 +26,7 @@ export function teamName(lang: Lang, tr: string | null, en: string | null): stri
 }
 const sides = (L: Lang, f: MsgFixture) => ({ h: teamName(L, f.home_team_tr, f.home_team_en), a: teamName(L, f.away_team_tr, f.away_team_en) })
 // Arabic and Persian: keep the digits of a score in left-to-right order inside right-to-left text.
-const LRM = '‎'
+const LRM = '\u200E'
 const scoreOf = (L: Lang, f: MsgFixture) => {
   const s = `${clean(f.home_score)}–${clean(f.away_score)}`
   return L === 'Arabic' || L === 'Persian' ? `${LRM}${s}${LRM}` : s
@@ -35,7 +35,7 @@ const scoreOf = (L: Lang, f: MsgFixture) => {
 type Pair = (h: string, a: string, t: string) => string
 const REMINDER_TITLE: Record<Lang, string> = {
   English: 'Kick-off in about 1 hour', Turkish: 'Maça yaklaşık 1 saat var', Arabic: 'تبدأ المباراة بعد نحو ساعة',
-  Russian: 'Матч начнётся примерно через час', Greek: 'Ο αγώνας ξεκινά σε περίπου 1 ώρα', French: "Coup d'envoi dans environ 1 heure",
+  Russian: 'Матч начнётся примерно через час', Greek: 'Ο αγώνας ξεκινά σε περίπου μία ώρα', French: "Coup d'envoi dans environ 1 heure",
   Spanish: 'El partido empieza en aproximadamente 1 hora', German: 'Anpfiff in etwa 1 Stunde', Persian: 'شروع بازی حدود یک ساعت دیگر',
 }
 const REMINDER_BODY: Record<Lang, Pair> = {
@@ -71,16 +71,16 @@ const RESULT_TITLE: Record<Lang, string> = {
   German: 'Spielergebnis (KTFF)', Persian: 'نتیجه بازی (KTFF)',
 }
 const COMBINED_REMINDER_TITLE: Record<Lang, (n: number) => string> = {
-  English: n => `${n} matches coming up`, Turkish: n => `${n} maç yaklaşıyor`, Arabic: n => `${n} مباريات تقترب`,
+  English: n => `${n} matches coming up`, Turkish: n => `${n} maç yaklaşıyor`, Arabic: n => `${n} ${n <= 10 ? 'مباريات' : 'مباراة'} تقترب`,
   Russian: n => `Скоро матчи: ${n}`, Greek: n => `${n} αγώνες πλησιάζουν`, French: n => `${n} matchs approchent`,
   Spanish: n => `${n} partidos se acercan`, German: n => `${n} Spiele stehen an`, Persian: n => `${n} بازی در راه است`,
 }
 const FIRST: Record<Lang, string> = {
-  English: 'First:', Turkish: 'İlki:', Arabic: 'الأولى:', Russian: 'Первый:', Greek: 'Πρώτος:', French: 'Premier :',
+  English: 'First:', Turkish: 'İlki:', Arabic: 'الأولى:', Russian: 'Первый:', Greek: 'Πρώτος:', French: 'Premier\u00A0:',
   Spanish: 'Primero:', German: 'Zuerst:', Persian: 'اولین:',
 }
 const COMBINED_RESULT_TITLE: Record<Lang, (n: number) => string> = {
-  English: n => `${n} match results (KTFF)`, Turkish: n => `${n} maçın sonucu (KTFF)`, Arabic: n => `نتائج ${n} مباريات (KTFF)`,
+  English: n => `${n} match results (KTFF)`, Turkish: n => `${n} maçın sonucu (KTFF)`, Arabic: n => `نتائج ${n} ${n <= 10 ? 'مباريات' : 'مباراة'} (KTFF)`,
   Russian: n => `Результаты матчей: ${n} (KTFF)`, Greek: n => `Αποτελέσματα ${n} αγώνων (KTFF)`, French: n => `Résultats de ${n} matchs (KTFF)`,
   Spanish: n => `Resultados de ${n} partidos (KTFF)`, German: n => `Ergebnisse von ${n} Spielen (KTFF)`, Persian: n => `نتایج ${n} بازی (KTFF)`,
 }

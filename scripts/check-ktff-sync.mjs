@@ -157,7 +157,7 @@ eq(await makeLogoCopier({ fetchImpl: async () => imgRes(PNG, 'image/png'), stora
 
 // whole runs: in-memory store, scripted KTFF
 function memStore() {
-  const s = { states: new Map(), leagues: new Map(), standings: new Map(), fixtures: new Map(), deletes: 0, failOn: null, logoFail: new Map(), saveFailOnce: false }
+  const s = { states: new Map(), leagues: new Map(), standings: new Map(), fixtures: new Map(), deletes: 0, failOn: null, logoFail: new Map(), saveFailOnce: false, noTeamCols: null, upserts: [], unresolvedCalls: 0 }
   const key = (l, t) => `${l}:${t}`
   return {
     s,
@@ -172,9 +172,13 @@ function memStore() {
     async loadLogoFailures() { return new Map(s.logoFail) },
     async recordLogoFailure(src, at, n) { s.logoFail.set(src, { source_url: src, failed_at: at, fail_count: n }) },
     async clearLogoFailure(src) { s.logoFail.delete(src) },
-    async upsertFixtures(rows) { for (const x of rows) s.fixtures.set(x.match_id, { ...(s.fixtures.get(x.match_id) ?? {}), ...x }) },
+    async upsertFixtures(rows) {
+      s.upserts.push(rows.length)
+      if (s.noTeamCols && rows.some(x => 'home_team_id' in x || 'away_team_id' in x)) throw Object.assign(new Error('ktff_fixtures upsert: Could not find the home_team_id column'), { code: s.noTeamCols })
+      for (const x of rows) s.fixtures.set(x.match_id, { ...(s.fixtures.get(x.match_id) ?? {}), ...x })
+    },
     async loadStandingsTeams() { return [...s.standings.values()] },
-    async unresolvedFixtures(l, w) { return [...s.fixtures.values()].filter(x => x.league_id === l && x.week === w && (x.home_team_id == null || x.away_team_id == null)) },
+    async unresolvedFixtures(l, w) { s.unresolvedCalls++; if (s.noTeamCols) throw Object.assign(new Error('column does not exist'), { code: '42703' }); return [...s.fixtures.values()].filter(x => x.league_id === l && x.week === w && (x.home_team_id == null || x.away_team_id == null)) },
     async setFixtureTeams(id, ids) { Object.assign(s.fixtures.get(id), ids) },
     async fixtureWeeks(l) { return new Set([...s.fixtures.values()].filter(x => x.league_id === l).map(x => x.week)) },
     async pendingLogoSources() {
@@ -411,6 +415,28 @@ let teamScriptShared = null   // the same scenario, reused by the run-record che
   const fx2 = scriptedFetch((k, init) => (init.headers['If-None-Match'] ? res(304, '') : okScript(k)))
   await runWith(st, fx2)
   eq(fx2.calls.length, 10, 'request count unchanged: a full 304 run spends 10')
+}
+
+// the function deployed BEFORE migration 20261275: the team id columns are not there yet (PGRST204 from PostgREST, or 42703)
+for (const code of ['PGRST204', '42703']) {
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); st.s.noTeamCols = code; const fx = scriptedFetch(teamScriptShared(false))
+  const out = await runWith(st, fx)
+  eq([out.ok, st.s.fixtures.size], [true, 4], `old schema (${code}): the run is ok and every fixture is stored`)
+  eq([...st.s.fixtures.values()].some(x => 'home_team_id' in x || 'away_team_id' in x), false, `old schema (${code}): stored without team ids`)
+  eq(st.s.upserts, [3, 3, 1], `old schema (${code}): league 1 refused once then retried once without ids; league 2 goes straight without`)
+  eq(st.s.unresolvedCalls, 0, `old schema (${code}): step 4b skipped`)
+  eq(out.teams.unresolved_sides, null, `old schema (${code}): no unresolved count claimed`)
+  eq(fx.calls.length, 3, `old schema (${code}): request count unchanged`)
+  eq(out.endpoints.every(e => e.status === 200), true, `old schema (${code}): no endpoint recorded as failed`)
+}
+{
+  // not a missing-column error: still a store failure, never retried without ids
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); st.s.noTeamCols = 'XX000'; const fx = scriptedFetch(teamScriptShared(false))
+  const out = await runWith(st, fx)
+  eq(out.ok, false, 'another upsert error is still a failed run (no silent retry)')
+  eq(st.s.fixtures.size, 0, 'another upsert error: nothing stored')
 }
 
 // the handler gate

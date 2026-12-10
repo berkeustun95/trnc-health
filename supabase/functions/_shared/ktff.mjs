@@ -456,6 +456,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     return r
   }
 
+  let teamIdsMissing = false
   const summary = { standings: { leagues: 0, rows: 0 }, fixtures: { requests: 0, rows: 0 }, logos: { copied: 0, failed: 0, held: 0, pending: 0 }, teams: { unresolved_sides: 0 } }
   // This run's standings per league when fetched; otherwise read once from the stored table (a DB read, never a KTFF call).
   const freshTeams = new Map()
@@ -507,10 +508,21 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     }
     if (p.rows.length) {
       const teams = await teamsOf(L)
-      await store.upsertFixtures(p.rows.map(r => ({
+      const withIds = p.rows.map(r => ({
         ...r, home_team_id: resolveTeamId(homeSide(r), teams), away_team_id: resolveTeamId(awaySide(r), teams),
         home_logo_url: logoFor(r.home_source_logo_url), away_logo_url: logoFor(r.away_source_logo_url), updated_at: nowIso(),
-      })))
+      }))
+      const withoutIds = () => withIds.map(({ home_team_id, away_team_id, ...rest }) => rest)
+      // The function can be deployed before migration 20261275 adds the two team id columns: then the scores still land, without ids.
+      if (teamIdsMissing) await store.upsertFixtures(withoutIds())
+      else {
+        try { await store.upsertFixtures(withIds) } catch (e) {
+          if (!isMissingColumn(e)) throw e
+          teamIdsMissing = true
+          say('fixtures: team id columns not there yet, saved without them')
+          await store.upsertFixtures(withoutIds())
+        }
+      }
     }
     // A 200 with matches replaces that league+week's match list: a rescheduled / re-id'd match must not linger. Never on an
     // empty response, and not when some row was unreadable (it might be one we already hold).
@@ -548,7 +560,8 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
 
   // 4b. a 304 day (or standings not fetched) leaves NULL sides on the stored current week: resolve them from the stored
   // standings. The count of sides still unresolved is a fact for the report, never a failure. DB only, no KTFF request.
-  try {
+  if (teamIdsMissing) summary.teams.unresolved_sides = null
+  else try {
     for (const L of LEAGUES) {
       const w = sel.get(L)
       if (w === null || w === undefined) continue
@@ -605,8 +618,11 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
 // ─── The Supabase side ──────────────────────────────────────────────────────
 const PAGE = 500 // below the project's max-rows (1000), so a short page really is the last page
 
+// PostgREST says PGRST204 for a column its schema cache does not know, PostgreSQL 42703 for one the table does not have.
+const isMissingColumn = e => e?.code === 'PGRST204' || e?.code === '42703'
+
 export function supabaseStore(sb) {
-  const must = (res, what) => { if (res.error) throw new Error(`${what}: ${res.error.message}`); return res.data ?? [] }
+  const must = (res, what) => { if (res.error) throw Object.assign(new Error(`${what}: ${res.error.message}`), { code: res.error.code }); return res.data ?? [] }
   const all = async (table, cols, filter) => {
     const out = []
     for (let from = 0; ; from += PAGE) {

@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertNotEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import {
   combinedReminderMessage, combinedResultMessage, LANGS, langOf, reminderMessage, resultMessage, teamName,
-  type MsgFixture,
+  type Lang, type MsgFixture,
 } from './messages.ts'
 
 const f: MsgFixture = {
@@ -35,7 +35,20 @@ Deno.test('unknown or empty language is English; the nine are the app languages 
   assertEquals(resultMessage('tr', f), resultMessage('English', f))
 })
 
-const BANNED = ['canlı', 'canli', 'live', 'goal', 'half-time', 'halftime', 'devre', 'gol ', ' gol', 'гол', 'тайм', 'γκολ', 'ημίχρονο', 'but ', ' buts', 'tor ', 'halbzeit', 'نیمه', 'هدف', 'شوط', 'مباشر']
+// Per language: what never appears (live / goal / half-time), each with a sample the pattern must catch. Short words match as a whole word
+// ((?<!\p{L}) / (?!\p{L}) because \b does not know non-Latin letters), so "tor" does not hit "history" and "گل" does not hit a longer Persian word.
+const W = (src: string) => new RegExp(`(?<!\\p{L})(?:${src})(?!\\p{L})`, 'iu')
+const BANNED: Record<Lang, Array<[RegExp, string]>> = {
+  English: [[W('live'), 'Live score'], [W('goals?'), 'Goal for AAA'], [/half[- ]?time/i, 'Half-time 1-0']],
+  Turkish: [[/(?<!\p{L})canl[ıi]/iu, 'Canlı skor'], [/(?<!\p{L})gol/iu, 'gol! / golü'], [/(?<!\p{L})devre/iu, 'devre arası']],
+  Arabic: [[/مباشر/, 'بث مباشر'], [/هدف/, 'هدف'], [/شوط/, 'الشوط الأول']],
+  Russian: [[/прям(?:ой|ом)/i, 'в прямом эфире'], [W('гол(?:ы|ов|а)?'), 'гол!'], [/тайм/i, 'первый тайм']],
+  Greek: [[/ζωντανά/, 'ζωντανά'], [/τέρμα/, 'τέρμα'], [/γκολ/, 'γκολ'], [/ημίχρονο/, 'ημίχρονο']],
+  French: [[W('direct'), 'en direct'], [/mi-temps/i, 'à la mi-temps'], [W('buts?'), 'un but']],
+  Spanish: [[/en vivo/i, 'en vivo'], [W('directo'), 'en directo'], [W('descanso'), 'el descanso'], [/medio tiempo/i, 'medio tiempo'], [/primer tiempo/i, 'primer tiempo'], [W('gol(?:es)?'), 'gol de AAA']],
+  German: [[W('tore?'), 'ein Tor'], [W('live'), 'live dabei'], [/halbzeit/i, 'Halbzeit']],
+  Persian: [[/زنده/, 'پخش زنده'], [W('گل'), 'گل زد'], [/نیمه/, 'نیمه اول']],
+}
 
 Deno.test('all nine languages: every message has a title and a body, carries both teams, names KTFF on results, and never says live / goal / half-time', () => {
   const plain: MsgFixture = { home_team_tr: 'AAA', home_team_en: 'AAA', away_team_tr: 'BBB', away_team_en: 'BBB', home_score: '3', away_score: '0' }
@@ -47,8 +60,8 @@ Deno.test('all nine languages: every message has a title and a body, carries bot
     for (const m of all) {
       assert(m.title.trim().length > 3 && m.body.trim().length > 3, `${L}: empty text`)
       assert(m.body.includes('AAA') && m.body.includes('BBB'), `${L}: teams missing in "${m.body}"`)
-      const low = `${m.title} ${m.body}`.toLowerCase()
-      for (const w of BANNED) assert(!low.includes(w), `${L}: banned word "${w}" in "${m.title} / ${m.body}"`)
+      const low = `${m.title} ${m.body}`
+      for (const [re] of BANNED[L]) assert(!re.test(low), `${L}: banned pattern ${re} in "${m.title} / ${m.body}"`)
     }
     for (const m of [resultMessage(L, plain), combinedResultMessage(L, 3, plain)]) assert(m.title.includes('KTFF'), `${L}: result title lacks KTFF`)
     assert(resultMessage(L, plain).body.includes('3') && resultMessage(L, plain).body.includes('0'), `${L}: score missing`)
@@ -59,12 +72,29 @@ Deno.test('all nine languages: every message has a title and a body, carries bot
 })
 
 Deno.test('Arabic and Persian scores are wrapped so the digits stay left-to-right', () => {
-  assert(resultMessage('Arabic', f).body.includes('‎2–1‎'))
-  assert(resultMessage('Persian', f).body.includes('‎2–1‎'))
-  assert(!resultMessage('English', f).body.includes('‎'))
+  assert(resultMessage('Arabic', f).body.includes('\u200E2–1\u200E'))
+  assert(resultMessage('Persian', f).body.includes('\u200E2–1\u200E'))
+  assert(!resultMessage('English', f).body.includes('\u200E'))
 })
 
-Deno.test('red check of the checker: the banned-word list does fire on a bad text', () => {
-  const bad = 'Canlı skor: gol!'.toLowerCase()
-  assert(BANNED.some(w => bad.includes(w)))
+Deno.test('red check of the checker: in every language each banned pattern fires on its sample', () => {
+  for (const L of LANGS) {
+    assert(BANNED[L].length > 0, `${L}: no banned patterns`)
+    for (const [re, sample] of BANNED[L]) assert(re.test(sample), `${L}: ${re} did not fire on "${sample}"`)
+  }
+  assert(!W('tore?').test('Storen Autorennen'), 'a whole-word pattern must not hit inside a word')
+  assert(!W('گل').test('گلدان'), 'the Persian word گل must not hit a longer word')
+})
+
+Deno.test('Arabic combined titles: 3-10 take the plural, 11 and more the singular noun', () => {
+  const plain: MsgFixture = { home_team_tr: 'AAA', home_team_en: 'AAA', away_team_tr: 'BBB', away_team_en: 'BBB', home_score: '3', away_score: '0' }
+  assertEquals(combinedReminderMessage('Arabic', 3, plain, '15:00').title, '3 مباريات تقترب')
+  assertEquals(combinedReminderMessage('Arabic', 11, plain, '15:00').title, '11 مباراة تقترب')
+  assertEquals(combinedResultMessage('Arabic', 10, plain).title, 'نتائج 10 مباريات (KTFF)')
+  assertEquals(combinedResultMessage('Arabic', 12, plain).title, 'نتائج 12 مباراة (KTFF)')
+})
+
+Deno.test('Greek reminder title and the French non-breaking space', () => {
+  assertEquals(reminderMessage('Greek', f, '15:00').title, 'Ο αγώνας ξεκινά σε περίπου μία ώρα')
+  assert(combinedReminderMessage('French', 3, f, '15:00').body.startsWith('Premier\u00A0: '))
 })

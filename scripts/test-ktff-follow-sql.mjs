@@ -360,6 +360,23 @@ await mutant('the detail CHECK allows a negative count', "~ '^[0-9]{1,9}$'", "~ 
 await mutant('the detail CHECK allows a string value', "jsonb_typeof(detail -> 'unresolved_sides') = 'number' AND ", "", /data_job_runs.detail accepted/)
 await mutant('the setter is executable by authenticated', "GRANT EXECUTE ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) TO service_role;", "GRANT EXECUTE ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) TO service_role, authenticated;", /executable by anon, authenticated|authenticated could execute data_job_run_set_detail/)
 await mutant('the setter overwrites an existing detail', "WHERE id = p_run_id AND detail IS NULL;", "WHERE id = p_run_id;", /overwrote a detail/)
+await mutant('a writer-supplied scored_at survives an INSERT (unscored row)', "    NEW.scored_at := NULL;\n    RETURN NEW;", "    RETURN NEW;", /unscored fixture INSERTED with a writer-supplied scored_at kept it/)
+{
+  // B1: any non-AD001 failure of the in-file test must reach the public log as step + message + SQLSTATE only, never a DETAIL (a row's uuid)
+  const FAKE = 'deadbeef-0000-0000-0000-00000000dead'
+  const boom = "RAISE EXCEPTION 'rollback checks' USING ERRCODE = 'AD001';"
+  const withBoom = src => { assert.ok(src.includes(boom), 'RED-FIRST ANCHOR NOT FOUND (boom)'); return src.replace(boom, () => `RAISE EXCEPTION 'boom' USING ERRCODE = 'XX777', DETAIL = 'Key (user_id)=(${FAKE}) is not present';`) }
+  const full = async src => { const d = await base(); try { await d.exec(src); return 'APPLIED' } catch (e) { return JSON.stringify({ message: e.message, detail: e.detail, hint: e.hint }) } }
+  const handler = "    WHEN OTHERS THEN\n"
+  assert.ok(orig.includes(handler), 'RED-FIRST ANCHOR NOT FOUND (WHEN OTHERS handler)')
+  const stripped = orig.replace(/    WHEN OTHERS THEN\n[\s\S]*?v_step, SQLERRM, SQLSTATE;\n/, () => '')
+  assert.ok(stripped !== orig && !stripped.includes('test failed at'), 'RED-FIRST: the handler was not removed')
+  const noHandler = await full(withBoom(stripped))
+  t('RED: without the WHEN OTHERS handler the fake uuid leaks (in the DETAIL)', noHandler.includes(FAKE), true)
+  const withHandler = await full(withBoom(orig))
+  t('GREEN: with the handler the error carries step + message + SQLSTATE', /20261275 test failed at \[account deletion\]: boom \(SQLSTATE XX777\)/.test(withHandler), true)
+  t('GREEN: and not the uuid anywhere (message, detail, hint)', withHandler.includes(FAKE), false)
+}
 {
   const name = 'the gate ignores the league (matcher call removed from both halves)'
   const from = "\n                          AND public.ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)"
