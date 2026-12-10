@@ -89,7 +89,7 @@ const mount = async () => {
   await screen.findByText('job_failed')
 }
 const openTab = async label => {
-  await fireEvent.press(screen.getByText('More'))
+  await fireEvent.press(screen.getByLabelText('More'))
   await fireEvent.press(screen.getByText(label))
 }
 
@@ -154,7 +154,7 @@ check('Data jobs tab: load error state', async () => {
   mockRpc.admin_data_jobs = { data: null, error: { message: 'boom' } }
   await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang={APP_LANG} />)
   await screen.findByText('Data jobs could not be read')
-  await fireEvent.press(screen.getByText('More'))
+  await fireEvent.press(screen.getByLabelText('More'))
   await fireEvent.press(screen.getByText(E('adminJobsTab')))
   await screen.findByText(E('adminJobsLoadError'))
   expect(seen()).toContain(E('adminJobsRetry'))

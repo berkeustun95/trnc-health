@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, Keyboard } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radii, press } from '../../constants/theme'
+import { colors, radii, elevation, press } from '../../constants/theme'
+import { TAB_BAR_H, TAB_BAR_SIDE } from '../ui/FloatingTabBar'
 import { badgeText } from '../../utils/adminHome'
 
 // Admin is English-only (constants/adminLang.js), so the labels are plain strings.
@@ -14,20 +14,23 @@ const TABS = [
   { key: 'more',     label: 'More',     on: 'ellipsis-horizontal', off: 'ellipsis-horizontal-outline' },
 ]
 
-// Fixed bottom bar for the admin shell. reportsCount: number, null = could not be read, undefined = still loading (no badge).
-// disabled (the Restaurant PIN lock): every tab dims and ignores taps. Hidden while the keyboard is open.
-export default function AdminTabBar({ active, onTabPress, reportsCount, disabled = false }) {
+const GAP_BELOW = 12   // same as FloatingTabBar's (not exported there)
+
+// The space the floating bar takes above the screen's bottom edge; the shell pads its body by this (+ a little air).
+export function useAdminTabBarFootprint() {
   const insets = useSafeAreaInsets()
-  const [kb, setKb] = useState(false)
-  useEffect(() => {
-    const a = Keyboard.addListener('keyboardDidShow', () => setKb(true))
-    const b = Keyboard.addListener('keyboardDidHide', () => setKb(false))
-    return () => { a.remove(); b.remove() }
-  }, [])
-  if (kb) return null
+  return TAB_BAR_H + GAP_BELOW + Math.max(insets.bottom, 8)
+}
+
+// Floating white pill (FloatingTabBar geometry). The active tab is a solid primary pill, white icon + label; inactive tabs are
+// icon-only and carry their label as accessibilityLabel. reportsCount: number, null = could not be read, undefined = still
+// loading (no badge). disabled (the Restaurant PIN lock): every tab dims and ignores taps. hidden: the keyboard is open.
+export default function AdminTabBar({ active, onTabPress, reportsCount, disabled = false, hidden = false }) {
+  const insets = useSafeAreaInsets()
+  if (hidden) return null
   const badge = reportsCount === undefined ? null : badgeText(reportsCount)
   return (
-    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 8) }, disabled && { opacity: 0.45 }]} accessibilityRole="tablist">
+    <View style={[s.bar, { bottom: GAP_BELOW + Math.max(insets.bottom, 8) }, disabled && { opacity: 0.45 }]} accessibilityRole="tablist">
       {TABS.map(tab => {
         const on = tab.key === active
         const showBadge = tab.key === 'reports' && badge !== null
@@ -37,7 +40,7 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
         return (
           <TouchableOpacity
             key={tab.key}
-            style={s.slot}
+            style={[s.tab, on && s.tabOn]}
             onPress={() => onTabPress(tab.key)}
             disabled={disabled}
             activeOpacity={press.small}
@@ -45,17 +48,15 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
             accessibilityLabel={label}
             accessibilityState={{ selected: on, disabled }}
           >
-            <View style={[s.pill, on && s.pillOn]}>
-              <View>
-                <Ionicons name={on ? tab.on : tab.off} size={22} color={on ? colors.primary : colors.textSecondary} />
-                {showBadge && (
-                  <View style={s.badge}>
-                    <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[s.label, on && s.labelOn]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>
+            <View>
+              <Ionicons name={on ? tab.on : tab.off} size={22} color={on ? '#FFFFFF' : colors.textSecondary} />
+              {showBadge && (
+                <View style={[s.badge, on && s.badgeOn]}>
+                  <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
+                </View>
+              )}
             </View>
+            {on && <Text style={s.label} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>}
           </TouchableOpacity>
         )
       })}
@@ -64,14 +65,15 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
 }
 
 const s = StyleSheet.create({
-  bar:       { flexDirection: 'row', backgroundColor: colors.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
-               paddingTop: 6, paddingHorizontal: 4, minHeight: 56 },
-  slot:      { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  pill:      { minWidth: 64, minHeight: 48, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, gap: 2 },
-  pillOn:    { backgroundColor: colors.primaryLight },
-  label:     { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
-  labelOn:   { color: colors.primaryDark },
+  bar:       { position: 'absolute', left: TAB_BAR_SIDE, right: TAB_BAR_SIDE, height: TAB_BAR_H, borderRadius: radii.pill,
+               backgroundColor: colors.card, ...elevation.tabBar, flexDirection: 'row', alignItems: 'center',
+               justifyContent: 'space-around', paddingHorizontal: 8 },
+  tab:       { minWidth: 48, height: 48, borderRadius: radii.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  // 10 not 12: at 360 dp the inner row is 296 and four icon tabs take 192, so "Partners" must fit in 104.
+  tabOn:     { backgroundColor: colors.primary, paddingHorizontal: 10, flexShrink: 1 },
+  label:     { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: '#FFFFFF', flexShrink: 1 },
   badge:     { position: 'absolute', top: -6, right: -12, minWidth: 18, minHeight: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },
+  badgeOn:   { borderWidth: 1.5, borderColor: '#FFFFFF', backgroundColor: colors.dangerInkOnPage },
   badgeText: { fontSize: 11, lineHeight: 14, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
 })

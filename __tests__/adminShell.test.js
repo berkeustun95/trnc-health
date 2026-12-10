@@ -141,25 +141,25 @@ describe('3b2. the badge follows the shell, not only Home', () => {
     mockTables.content_reports = { error: { message: 'boom' } }
     await mount()
     expect(reportsBadge()).toBe('Reports, Reports count could not be checked')
-    await fireEvent.press(screen.getByLabelText(/^Users/))
+    await fireEvent.press(screen.getAllByRole('tab').find(n => n.props.accessibilityLabel === 'Users'))
     await waitFor(() => expect(screen.queryByRole('header')).toBeNull())
     await act(async () => {})
     expect(reportsBadge()).toBe('Reports, Reports count could not be checked')
   })
 })
 
-describe('3c. missing-RPC fallback on the Partners card', () => {
+describe('3c. missing-RPC fallback on the Partners tile', () => {
   test('PGRST202: "not available yet", headline NOT an error', async () => {
     mockRpc.admin_partner_directory = { data: null, error: { code: 'PGRST202', message: 'missing' } }
     await mount()
-    expect(text()).toContain('Partner switches not available yet')
+    expect(text()).toContain('Not available yet')
     expect(headline()).toBe('All clear')
   })
   test('42501: "could not be read" and the headline IS an error', async () => {
     mockRpc.admin_partner_directory = { data: null, error: { code: '42501', message: 'NOT_ADMIN' } }
     await mount()
-    expect(text()).toContain('Partner list could not be read')
-    expect(text()).not.toContain('Partner switches not available yet')
+    expect(text()).toContain('Could not be read')
+    expect(text()).not.toContain('Not available yet')
     expect(headline()).toBe('Some checks could not be read')
   })
 })

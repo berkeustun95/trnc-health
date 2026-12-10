@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
-  Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl,
+  Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import SplashStatusBar from '../components/SplashStatusBar'
@@ -27,7 +27,7 @@ import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
-import AdminTabBar from '../components/admin/AdminTabBar'
+import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
 
@@ -5574,6 +5574,8 @@ function PartnersShortcuts({ lang, onOpenMore }) {
   )
 }
 
+const SHELL_TITLES = { home: 'Admin', reports: 'Reports', partners: 'Partners', users: 'Users', more: 'More' }
+
 export default function AdminScreen({ session, lang, onShowExplore, onShowStudentHub, onShowExploreReview, onShowDovec, dovecPreviewLang, onDovecPreviewLang, openRequest, onOpenRequestHandled }) {
   const adminLang = ADMIN_LANG
   const [tab, setTab] = useState('Dashboard')
@@ -5586,6 +5588,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
+  // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
+  const [kb, setKb] = useState(false)
+  const barFootprint = useAdminTabBarFootprint()
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', () => setKb(true))
+    const b = Keyboard.addListener('keyboardDidHide', () => setKb(false))
+    return () => { a.remove(); b.remove() }
+  }, [])
   const navigateTo = t => setTab(t)
   const openMore = k => { setTab(k); setShell('more'); setStatsOpen(false) }
   const goShell = k => { setShell(k); setStatsOpen(false) }
@@ -5621,6 +5631,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   return (
     <SafeAreaView style={s.shellSafe} edges={['top']}>
       <SplashStatusBar style="light" />
+      {(shell !== 'home' || statsOpen) && (
       <View style={s.shellHeader}>
         {statsOpen ? (
           <TouchableOpacity style={[s.headerLeft, { minHeight: 44 }]} onPress={() => setStatsOpen(false)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Back to Home">
@@ -5630,11 +5641,12 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         ) : (
           <View style={s.headerLeft}>
             <View style={s.headerEmblemTile}><Image source={require('../assets/brand/v2/ada-emblem.webp')} style={s.headerIcon} resizeMode="contain" /></View>
-            <Text style={s.shellHeaderText}>Admin</Text>
+            <Text style={s.shellHeaderText}>{SHELL_TITLES[shell]}</Text>
           </View>
         )}
       </View>
-      <View style={s.shellBody}>
+      )}
+      <View style={[s.shellBody, !kb && { paddingBottom: barFootprint + 8 }]}>
         {shell === 'home' && (statsOpen ? (
           <View style={s.container}>
             <UserCounts
@@ -5647,15 +5659,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             />
           </View>
         ) : (
-          <View style={s.container}>
-            <AdminHome
-              onOpenStats={() => setStatsOpen(true)}
-              onOpenReports={() => goShell('reports')}
-              onOpenMore={openMore}
-              onOpenPartners={() => goShell('partners')}
-              onReportsCount={setReportsCount}
-            />
-          </View>
+          <AdminHome
+            onOpenStats={() => setStatsOpen(true)}
+            onOpenReports={() => goShell('reports')}
+            onOpenMore={openMore}
+            onOpenPartners={() => goShell('partners')}
+            onOpenUsers={() => goShell('users')}
+            onReportsCount={setReportsCount}
+          />
         ))}
         {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsTab session={session} /></View>}
         {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
@@ -5663,7 +5674,6 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
-          <Text style={s.moreTitle}>More</Text>
           <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => signOutThisDevice()} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={s.signOutText}>Sign out</Text>
           </TouchableOpacity>
@@ -5766,7 +5776,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
       </View>
         )}
       </View>
-      <AdminTabBar active={shell} onTabPress={goShell} reportsCount={reportsCount} disabled={pinBusy} />
+      <AdminTabBar active={shell} onTabPress={goShell} reportsCount={reportsCount} disabled={pinBusy} hidden={kb} />
     </SafeAreaView>
   )
 }
@@ -5808,8 +5818,7 @@ const s = StyleSheet.create({
   shellHeader:        { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, backgroundColor: colors.primaryDark },
   shellHeaderText:    { fontSize: 17, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
   shellBody:          { flex: 1, backgroundColor: colors.pageBase },
-  moreTop:            { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, paddingBottom: 8 },
-  moreTitle:          { fontSize: 20, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
+  moreTop:            { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingTop: 8, paddingBottom: 8 },
   signOutTall:        { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   partnerList:        { paddingTop: 16, paddingBottom: 24, gap: 8 },
   partnerRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, backgroundColor: colors.card, borderRadius: radii.tile, paddingHorizontal: 16, ...elevation.card },

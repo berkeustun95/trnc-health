@@ -1,6 +1,6 @@
 // Pure helpers behind the admin Home and the admin tab bar (utils/adminHome.js). Each "never" case is written so a
 // regression flips it: a failed read must never read as clear, an unlisted job key must never reach a URL.
-import { homeHeadline, badgeText, isMissingRpc, githubWorkflowUrl, errorClassWords, nextCronRun, nextRunText } from '../utils/adminHome'
+import { homeHeadline, homeSummary, jumpTiles, quietFooter, badgeText, isMissingRpc, githubWorkflowUrl, errorClassWords, nextCronRun, nextRunText } from '../utils/adminHome'
 
 const ok = { reports: 0, cars: 0, mkPhotos: 0, jobsAttention: 0, partnersFailed: false }
 
@@ -82,5 +82,68 @@ describe('nextCronRun (UTC)', () => {
   test('nextRunText formats in Cyprus time', () => {
     expect(nextRunText('15 4 * * *', now)).toMatch(/11 Dec.*06:15/)
     expect(nextRunText('nope', now)).toBeNull()
+  })
+})
+
+describe('homeSummary', () => {
+  const NOW = Date.UTC(2026, 11, 10, 11, 59)   // 13:59 in Famagusta (UTC+2 in December)
+  test('error: pull down to try again, never a count', () => {
+    expect(homeSummary({ ...ok, reports: null, nowMs: NOW })).toBe('Pull down to try again')
+    expect(homeSummary({ ...ok, reports: 3, partnersFailed: true, nowMs: NOW })).toBe('Pull down to try again')
+  })
+  test('needs: non-zero queues joined, singular and plural, zeros dropped', () => {
+    expect(homeSummary({ ...ok, reports: 3, cars: 1, mkPhotos: 2, jobsAttention: 1, nowMs: NOW }))
+      .toBe('3 reports \u00B7 1 car listing \u00B7 2 Bandabuliya photos \u00B7 1 data job')
+    expect(homeSummary({ ...ok, reports: 1, jobsAttention: 2, nowMs: NOW })).toBe('1 report \u00B7 2 data jobs')
+    expect(homeSummary({ ...ok, cars: 4, mkPhotos: undefined, nowMs: NOW })).toBe('4 car listings')
+  })
+  test('clear: nothing waiting with the Famagusta time', () => {
+    expect(homeSummary({ ...ok, nowMs: NOW })).toBe('Nothing waiting \u00B7 checked 13:59')
+    expect(homeSummary({ ...ok, nowMs: Date.UTC(2026, 6, 1, 21, 5) })).toBe('Nothing waiting \u00B7 checked 00:05')   // summer UTC+3, midnight is 00 not 24
+  })
+})
+
+describe('jumpTiles', () => {
+  const base = { reports: 0, partners: { off: 0 }, jobs: [{ attention: false }] }
+  const by = (d, k) => jumpTiles(d).find(t => t.key === k)
+  test('four tiles in order, each with an icon', () => {
+    expect(jumpTiles(base).map(t => t.key)).toEqual(['reports', 'partners', 'users', 'jobs'])
+    expect(jumpTiles(base).every(t => typeof t.icon === 'string')).toBe(true)
+  })
+  test('reports: waiting is danger, none is calm, unreadable is danger', () => {
+    expect(by({ ...base, reports: 5 }, 'reports')).toMatchObject({ status: '5 waiting', danger: true })
+    expect(by(base, 'reports')).toMatchObject({ status: 'Nothing waiting', danger: false })
+    expect(by({ ...base, reports: null }, 'reports')).toMatchObject({ status: 'Could not be checked', danger: true })
+  })
+  test('partners: hidden count, all shown, missing RPC is grey, failed is danger', () => {
+    expect(by({ ...base, partners: { off: 2 } }, 'partners')).toMatchObject({ status: '2 hidden', danger: false })
+    expect(by(base, 'partners')).toMatchObject({ status: 'All shown', danger: false })
+    expect(by({ ...base, partners: { missing: true } }, 'partners')).toMatchObject({ status: 'Not available yet', danger: false })
+    expect(by({ ...base, partners: { failed: true } }, 'partners')).toMatchObject({ status: 'Could not be read', danger: true })
+  })
+  test('users: a fixed line, never danger', () => {
+    expect(by(base, 'users')).toMatchObject({ status: 'Roles and accounts', danger: false })
+  })
+  test('data jobs: failed count (attention === true only), all running, unreadable is danger', () => {
+    expect(by({ ...base, jobs: [{ attention: true }, { attention: true }, { attention: false }, {}] }, 'jobs')).toMatchObject({ status: '2 failed', danger: true })
+    expect(by(base, 'jobs')).toMatchObject({ status: 'All running', danger: false })
+    expect(by({ ...base, jobs: [] }, 'jobs')).toMatchObject({ status: 'All running', danger: false })
+    expect(by({ ...base, jobs: null }, 'jobs')).toMatchObject({ status: 'Could not be read', danger: true })
+  })
+})
+
+describe('quietFooter', () => {
+  const calm = { cars: 0, mkPhotos: 0, partners: { off: 0 } }
+  test('shown only when every read is known and empty', () => {
+    expect(quietFooter(calm)).toBe(true)
+    expect(quietFooter({ ...calm, mkPhotos: undefined })).toBe(true)
+    expect(quietFooter({ ...calm, partners: { missing: true } })).toBe(true)
+  })
+  test('hidden when anything waits or any read is null or failed', () => {
+    expect(quietFooter({ ...calm, cars: 1 })).toBe(false)
+    expect(quietFooter({ ...calm, mkPhotos: 2 })).toBe(false)
+    expect(quietFooter({ ...calm, cars: null })).toBe(false)
+    expect(quietFooter({ ...calm, mkPhotos: null })).toBe(false)
+    expect(quietFooter({ ...calm, partners: { failed: true } })).toBe(false)
   })
 })

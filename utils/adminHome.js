@@ -10,6 +10,55 @@ export function homeHeadline({ reports, cars, mkPhotos, jobsAttention, partnersF
   return count > 0 ? { kind: 'needs', count } : { kind: 'clear', count: 0 }
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+// "HH:MM" in Cyprus time, or null.
+function timeFamagusta(ms) {
+  if (!Number.isFinite(ms)) return null
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Famagusta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms))
+  } catch {
+    return null
+  }
+}
+
+// The one line under the Home headline. Same inputs as homeHeadline, plus nowMs for the "checked" time.
+// error: nothing to count; needs: the non-zero queues (items, not things); clear: when it was checked.
+export function homeSummary({ reports, cars, mkPhotos, jobsAttention, partnersFailed, nowMs = Date.now() }) {
+  const h = homeHeadline({ reports, cars, mkPhotos, jobsAttention, partnersFailed })
+  if (h.kind === 'error') return 'Pull down to try again'
+  if (h.kind === 'clear') {
+    const at = timeFamagusta(nowMs)
+    return at ? `Nothing waiting \u00B7 checked ${at}` : 'Nothing waiting'
+  }
+  const parts = []
+  if (reports > 0) parts.push(plural(reports, 'report', 'reports'))
+  if (cars > 0) parts.push(plural(cars, 'car listing', 'car listings'))
+  if ((mkPhotos ?? 0) > 0) parts.push(plural(mkPhotos, 'Bandabuliya photo', 'Bandabuliya photos'))
+  if (jobsAttention > 0) parts.push(plural(jobsAttention, 'data job', 'data jobs'))
+  return parts.join(' \u00B7 ')
+}
+
+// The 2x2 "Jump to" tiles. data: { reports: number|null, partners: { off } | { missing } | { failed }, jobs: array|null }.
+// danger = the status reports a problem (danger ink); a missing RPC is plain grey, a failed read is danger.
+export function jumpTiles({ reports, partners, jobs }) {
+  const failedJobs = Array.isArray(jobs) ? jobs.filter(j => j?.attention === true).length : null
+  return [
+    { key: 'reports', title: 'Reports', icon: 'flag-outline', danger: reports === null || reports > 0,
+      status: reports === null ? 'Could not be checked' : reports > 0 ? `${reports} waiting` : 'Nothing waiting' },
+    { key: 'partners', title: 'Partners', icon: 'storefront-outline', danger: !!partners?.failed,
+      status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} hidden` : 'All shown' },
+    { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Roles and accounts' },
+    { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', danger: failedJobs === null || failedJobs > 0,
+      status: failedJobs === null ? 'Could not be read' : failedJobs > 0 ? `${failedJobs} failed` : 'All running' },
+  ]
+}
+
+// Footer "Partners and users: nothing waiting". Hidden when any read is null or anything waits. Slice 1 has no users queue.
+export function quietFooter({ cars, mkPhotos, partners }) {
+  return cars === 0 && (mkPhotos === 0 || mkPhotos === undefined) && !partners?.failed
+}
+
 // Tab-bar badge: null (hidden) at 0, '!' when the count could not be read, '99+' above 99.
 export function badgeText(count) {
   if (count == null || !Number.isFinite(count)) return '!'
