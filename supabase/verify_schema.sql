@@ -8680,6 +8680,33 @@ WITH report AS (
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND policyname = 'pbr_partner_off'), false)
     AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND policyname IN ('pbr_insert_authenticated', 'pbr_no_delete', 'pbr_no_update', 'pbr_select_admin')) = 4
     AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND permissive = 'PERMISSIVE') = 2
+  -- The FULL policy set of the eight tables whose count tokens 20261271 retired. It OWNS the totals and the RESTRICTIVE name sets that the eatery_partners / dealers / vehicles /
+  -- driving_schools / hotels / properties / dovec_projects / partner_booking_requests tokens retired (one count, one owner). Each total is the retired value + 1
+  -- (eatery_partners 2, dealers 3, vehicles 9, driving_schools 1, hotels 1, properties 8, dovec_projects 1, partner_booking_requests 4); dealers / vehicles
+  -- also carry the 20261254 additions (+1 / +2) once that file is applied. A mismatch prints the table, its count and its RESTRICTIVE names in this row's description.
+  UNION ALL SELECT '20261271_admin_partner_switch',
+    'full policy sets on the 8 tables with a retired set: total = the retired count + 1, RESTRICTIVE name set exact (eatery_partners 3, dealers 4 (+1 with 20261254), vehicles 10 (+2), driving_schools 2, hotels 2, properties 9, dovec_projects 2, partner_booking_requests 5)'
+      || COALESCE(string_agg(' | MISMATCH ' || m.t || ': ' || m.got_n || ' policies (want ' || m.want_n || '), RESTRICTIVE [' || array_to_string(m.got_r, ',') || '] (want [' || array_to_string(m.want_r, ',') || '])', '' ORDER BY m.t) FILTER (WHERE NOT m.ok), ''),
+    COALESCE(bool_and(m.ok), false) AND count(*) = 8
+    FROM (
+      SELECT w.t, w.want_n, w.want_r, g.got_n, g.got_r, g.got_n = w.want_n AND g.got_r IS NOT DISTINCT FROM w.want_r AS ok
+        FROM (SELECT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') AS rental) k,
+        LATERAL (VALUES
+          ('eatery_partners', 3, ARRAY['partner_off_hide']::text[]),
+          ('dealers', 4 + k.rental::int, CASE WHEN k.rental THEN ARRAY['dealers_rental_only', 'partner_off_hide'] ELSE ARRAY['partner_off_hide'] END),
+          ('vehicles', 10 + 2 * k.rental::int, CASE WHEN k.rental THEN ARRAY['partner_off_hide', 'vehicles_hide_photoless', 'vehicles_hide_reported', 'vehicles_private_posting_paused', 'vehicles_rental_only']
+                                                    ELSE ARRAY['partner_off_hide', 'vehicles_hide_photoless', 'vehicles_hide_reported'] END),
+          ('driving_schools', 2, ARRAY['partner_off_hide']),
+          ('hotels', 2, ARRAY['partner_off_hide']),
+          ('properties', 9, ARRAY['no_anon_delete_properties', 'no_anon_insert_properties', 'no_anon_update_properties', 'partner_off_hide', 'props_hide_photoless_novest']),
+          ('dovec_projects', 2, ARRAY['partner_off_hide']),
+          ('partner_booking_requests', 5, ARRAY['pbr_no_delete', 'pbr_no_update', 'pbr_partner_off'])
+        ) w(t, want_n, want_r)
+        CROSS JOIN LATERAL (
+          SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = w.t)::int AS got_n,
+                 COALESCE((SELECT array_agg(policyname::text ORDER BY policyname COLLATE "C") FROM pg_policies WHERE schemaname = 'public' AND tablename = w.t AND permissive = 'RESTRICTIVE'), ARRAY[]::text[]) AS got_r
+        ) g
+    ) m
   UNION ALL SELECT '20261271_admin_partner_switch','search_content stays SECURITY INVOKER (an OFF partner drops out of search through RLS); the eatery order guard: BEFORE INSERT FOR EACH ROW on eatery_orders, DEFINER, search_path empty, raises PARTNER_OFF from the eatery off list',
     COALESCE((SELECT NOT p.prosecdef FROM pg_proc p WHERE p.oid = to_regprocedure('public.search_content(text,double precision,double precision)')), false)
     AND COALESCE((SELECT count(*) = 1 AND bool_and(tgenabled <> 'D' AND pg_get_triggerdef(oid) LIKE '%BEFORE INSERT ON public.eatery_orders FOR EACH ROW EXECUTE FUNCTION private.eatery_order_partner_off_guard()%')

@@ -710,7 +710,8 @@ BEGIN
         ELSE NOT v_ok AND v_msg = ANY (string_to_array(r.want, '|'))
       END;
       IF NOT v_pass THEN
-        RAISE EXCEPTION 'S0B_SELFTEST step g% % (%): got [%] [%], wanted [%]', r.g, r.o1, r.label, COALESCE(v_msg, 'OK'), COALESCE(v_state, '-'), r.want;
+        RAISE EXCEPTION 'S0B_SELFTEST step g% % (%): got [%] [%], wanted [%]', r.g, r.o1, r.label,
+          CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END, COALESCE(v_state, '-'), r.want;
       END IF;
     END LOOP;
 
@@ -879,7 +880,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261270_admin_users_audit_lock.sql', 'c6c9b933148b0c7361c14d5ba7c0e7352890ee4e5a6fc5f0ca369f2c186bc2c3')
+VALUES ('20261270_admin_users_audit_lock.sql', '2ecc69ac667a9c8855e1477ca08f9bf8f021fff3c7b9552c5e213685af2377b4')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

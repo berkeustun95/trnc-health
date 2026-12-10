@@ -21,7 +21,7 @@ const EP = '10000000-0000-4000-8000-000000000001', EP2 = '10000000-0000-4000-800
 const DL = '20000000-0000-4000-8000-000000000001', DL2 = '20000000-0000-4000-8000-000000000002'
 const TW = '30000000-0000-4000-8000-000000000001', TW2 = '30000000-0000-4000-8000-000000000002'
 const DS = '40000000-0000-4000-8000-000000000001', DS2 = '40000000-0000-4000-8000-000000000002'
-const AG = '50000000-0000-4000-8000-000000000001', AG2 = '50000000-0000-4000-8000-000000000002'
+const AG = '50000000-0000-4000-8000-000000000001', AG2 = '50000000-0000-4000-8000-000000000002', AG3 = '50000000-0000-4000-8000-000000000003', DLD = '20000000-0000-4000-8000-0000000000d1'
 const HT = '60000000-0000-4000-8000-000000000001', HT2 = '60000000-0000-4000-8000-000000000002'
 const V1 = '70000000-0000-4000-8000-000000000001', V2 = '70000000-0000-4000-8000-000000000002', VP = '70000000-0000-4000-8000-0000000000f0'
 const PR1 = '80000000-0000-4000-8000-000000000001', PR2 = '80000000-0000-4000-8000-000000000002', PRN = '80000000-0000-4000-8000-0000000000f0'
@@ -127,8 +127,9 @@ INSERT INTO public.vehicle_images (vehicle_id) VALUES ('${V1}'), ('${V2}'), ('${
 INSERT INTO public.towing_companies (id, name) VALUES ('${TW}', 'Tow One'), ('${TW2}', 'Tow Two');
 INSERT INTO public.driving_schools (id, name, is_active) VALUES ('${DS}', 'School One', true), ('${DS2}', 'School Two', true);
 INSERT INTO public.driving_school_branches (school_id) VALUES ('${DS}'), ('${DS2}');
-INSERT INTO public.estate_agencies (id, name) VALUES ('${AG}', 'Agency One'), ('${AG2}', 'Agency Two');
-INSERT INTO public.properties (id, agency_id, title, source) VALUES ('${PR1}', '${AG}', 'p1', 'feed'), ('${PR2}', '${AG2}', 'p2', 'feed'), ('${PRN}', NULL, 'p-no-agency', NULL);
+INSERT INTO public.estate_agencies (id, name) VALUES ('${AG}', 'Agency One'), ('${AG2}', 'Agency Two'), ('${AG3}', 'Private Agent');
+INSERT INTO public.dealers (id, name, is_active, is_demo) VALUES ('${DLD}', 'Demo Dealer', true, true);
+INSERT INTO public.properties (id, agency_id, title, source) VALUES ('${PR1}', '${AG}', 'p1', 'feed'), ('${PR2}', '${AG2}', 'p2', 'feed'), ('${PRN}', NULL, 'p-no-agency', NULL), ('80000000-0000-4000-8000-0000000000f1', '${AG3}', 'p-private-agent', NULL);
 INSERT INTO public.property_images (property_id) VALUES ('${PR1}'), ('${PR2}'), ('${PRN}');
 INSERT INTO public.dovec_projects (id, name) VALUES ('d1', 'Project One'), ('d2', 'Project Two');
 INSERT INTO public.hotels (id, name, is_active) VALUES ('${HT}', 'Hotel One', true), ('${HT2}', 'Hotel Two', true);
@@ -264,10 +265,12 @@ t('undo after six minutes: UNDO_EXPIRED', (await undo('eatery', EP)).msg, 'UNDO_
 t('... and it stays hidden', await n('anon', `SELECT count(*)::int n FROM public.eatery_partners WHERE id = '${EP}'`), 0)
 t('a customer cannot undo (and nothing changed)', [(await undo('eatery', EP, 'cust')).msg, await n('anon', `SELECT count(*)::int n FROM public.eatery_partners WHERE id = '${EP}'`)], ['NOT_ADMIN', 0])
 t('hotel by ref: hide + undo', [(await hide('hotel', HT)).ok, await n('anon', `SELECT count(*)::int n FROM public.hotels WHERE id = '${HT}'`), (await undo('hotel', HT)).ok, await n('anon', `SELECT count(*)::int n FROM public.hotels WHERE id = '${HT}'`)], [true, 0, true, 1])
+t('a private agent agency (no feed listings) and a demo dealer are NOT_FOUND, and nothing was written', [(await hide('estate_agency', AG3)).msg, (await hide('dealer', DLD)).msg, (await hide('estate_agency', AG)).ok, (await q(`SELECT count(*)::int n FROM private.partner_off WHERE ref IN ('${AG3}', '${DLD}')`))[0].n], ['NOT_FOUND', 'NOT_FOUND', true, 0])
+await sys(`DELETE FROM private.partner_off WHERE kind = 'estate_agency'`)
 t('locked kinds refuse', [(await hide('pets', 'x')).msg, (await hide('home_services', 'x')).msg], ['LOCKED_KIND', 'LOCKED_KIND'])
 t('the table itself refuses a locked kind (defence in depth)', (await asRole(db, 'postgres', null, `INSERT INTO private.partner_off (kind, ref, off, off_since) VALUES ('pets', 'x', true, now())`)).ok, false)
 const audit = (await q(`SELECT action, target_kind FROM private.admin_audit ORDER BY at, action`)).map(x => `${x.action}/${x.target_kind}`).sort()
-t('audit: every real change is logged as a partner action', audit.every(x => x.endsWith('/partner')) && audit.length === 5, true)
+t('audit: every real change is logged as a partner action', audit.every(x => x.endsWith('/partner')) && audit.length === 6, true)
 
 // ── a profile delete nulls the admin out of the switch table; a failing scrub cannot block it
 await sys(`DELETE FROM private.partner_off; INSERT INTO private.partner_off (kind, ref, off, off_since, off_by) VALUES ('towing', '${TW}', true, now(), '${G}')`)

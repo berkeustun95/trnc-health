@@ -184,10 +184,11 @@ BEGIN
   IF p_ref IS NULL THEN RETURN false; END IF;
   RETURN CASE p_kind
     WHEN 'eatery'         THEN EXISTS (SELECT 1 FROM public.eatery_partners x WHERE x.id::text = p_ref)
-    WHEN 'dealer'         THEN EXISTS (SELECT 1 FROM public.dealers x WHERE x.id::text = p_ref)
+    WHEN 'dealer'         THEN EXISTS (SELECT 1 FROM public.dealers x WHERE x.id::text = p_ref AND NOT x.is_demo)
     WHEN 'towing'         THEN EXISTS (SELECT 1 FROM public.towing_companies x WHERE x.id::text = p_ref)
     WHEN 'driving_school' THEN EXISTS (SELECT 1 FROM public.driving_schools x WHERE x.id::text = p_ref)
-    WHEN 'estate_agency'  THEN EXISTS (SELECT 1 FROM public.estate_agencies x WHERE x.id::text = p_ref)
+    WHEN 'estate_agency'  THEN EXISTS (SELECT 1 FROM public.estate_agencies x WHERE x.id::text = p_ref
+                                       AND EXISTS (SELECT 1 FROM public.properties pr WHERE pr.agency_id = x.id AND pr.source IS NOT NULL))
     WHEN 'hotel'          THEN EXISTS (SELECT 1 FROM public.hotels x WHERE x.id::text = p_ref)
     WHEN 'dovec'          THEN p_ref = 'dovec'
     WHEN 'north_houses'   THEN p_ref = 'north_houses'
@@ -694,7 +695,8 @@ BEGIN
         ELSE NOT v_ok AND v_msg = ANY (string_to_array(r.want, '|'))
       END;
       IF NOT v_pass THEN
-        RAISE EXCEPTION 'S0A_SELFTEST step g% % (%): got [%] [%], wanted [%]', r.g, r.o1, r.label, COALESCE(v_msg, 'OK'), COALESCE(v_state, '-'), r.want;
+        RAISE EXCEPTION 'S0A_SELFTEST step g% % (%): got [%] [%], wanted [%]', r.g, r.o1, r.label,
+          CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END, COALESCE(v_state, '-'), r.want;
       END IF;
     END LOOP;
 
@@ -716,7 +718,7 @@ BEGIN
           RAISE EXCEPTION 'S0A_SELFTEST order trigger: refused while the eatery is ON';
         END IF;
         IF v_phase = 2 AND v_msg IS DISTINCT FROM 'PARTNER_OFF' THEN
-          RAISE EXCEPTION 'S0A_SELFTEST order trigger: an order for an OFF eatery was not refused with PARTNER_OFF (got [%])', COALESCE(v_msg, 'accepted');
+          RAISE EXCEPTION 'S0A_SELFTEST order trigger: an order for an OFF eatery was not refused with PARTNER_OFF (got [%])', CASE WHEN v_msg IS NULL THEN 'accepted' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
         END IF;
       END LOOP;
     ELSE
@@ -942,7 +944,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261271_admin_partner_switch.sql', 'f285c80d3420d78163c50a0718cca0361afc90e094b960869e259b4637fca065')
+VALUES ('20261271_admin_partner_switch.sql', '03146b4d4a865c464d36fe2aee9fc6357a79a243307559037c6a41b05a4cb950')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
