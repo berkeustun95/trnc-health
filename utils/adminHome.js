@@ -42,21 +42,23 @@ export function homeSummary({ reports, cars, mkPhotos, jobsAttention, partnersFa
 // The 2x2 "Jump to" tiles. data: { reports: number|null, partners: { off } | { missing } | { failed }, jobs: array|null }.
 // danger = the status reports a problem (danger ink); a missing RPC is plain grey, a failed read is danger.
 export function jumpTiles({ reports, partners, jobs }) {
-  const failedJobs = Array.isArray(jobs) ? jobs.filter(j => j?.attention === true).length : null
+  const attn = Array.isArray(jobs) ? jobs.filter(j => j?.attention === true) : null
+  const failedJobs = attn ? attn.filter(j => j.state === 'failed').length : null
   return [
     { key: 'reports', title: 'Reports', icon: 'flag-outline', danger: reports === null || reports > 0,
       status: reports === null ? 'Could not be checked' : reports > 0 ? `${reports} waiting` : 'Nothing waiting' },
     { key: 'partners', title: 'Partners', icon: 'storefront-outline', danger: !!partners?.failed,
       status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} hidden` : 'All shown' },
     { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Roles and accounts' },
-    { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', danger: failedJobs === null || failedJobs > 0,
-      status: failedJobs === null ? 'Could not be read' : failedJobs > 0 ? `${failedJobs} failed` : 'All running' },
+    { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', danger: attn === null || attn.length > 0,
+      status: attn === null ? 'Could not be read' : failedJobs > 0 ? `${failedJobs} failed` : attn.length > 0 ? `${attn.length} need attention` : 'All running' },
   ]
 }
 
-// Footer "Partners and users: nothing waiting". Hidden when any read is null or anything waits. Slice 1 has no users queue.
-export function quietFooter({ cars, mkPhotos, partners }) {
-  return cars === 0 && (mkPhotos === 0 || mkPhotos === undefined) && !partners?.failed
+// Footer "Partners and users: nothing waiting". About partners and users only (cars and photos have their own Needs-you rows).
+// True only when the partner read succeeded (not failed, not missing) and nothing is hidden. Slice 1 has no users queue.
+export function quietFooter({ partners }) {
+  return !!partners && !partners.failed && !partners.missing && partners.off === 0
 }
 
 // Tab-bar badge: null (hidden) at 0, '!' when the count could not be read, '99+' above 99.

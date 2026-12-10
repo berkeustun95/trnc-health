@@ -193,6 +193,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
           <NeedRow title="Reported content" count={data.reports} danger onPress={onOpenReports}
             sub={`${wait ? `Oldest waiting ${wait} · ` : ''}24h SLA`} />
         )}
+        {data.partners.failed && <NeedRow title="Partner list could not be checked" danger onPress={onOpenPartners} />}
         {data.cars === null && <NeedRow title="Car listings queue could not be checked" danger onPress={() => onOpenMore('Cars')} />}
         {data.cars > 0 && <NeedRow title="Car listings to approve" count={data.cars} danger onPress={() => onOpenMore('Cars')} />}
         {data.mkPhotos === null && <NeedRow title="Bandabuliya photo queue could not be checked" danger onPress={() => onOpenMore('Bandabuliya')} />}
@@ -231,13 +232,13 @@ const s = StyleSheet.create({
   hdrSum:    { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: '#FFFFFF', marginTop: 4 },
   section:   { fontSize: 16, lineHeight: 22, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 10 },
   calm:      { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 8 },
-  calmText:  { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  calmText:  { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textSecondaryOnPage },
   grid:      { gap: 12 },
   gridRow:   { flexDirection: 'row', gap: 12 },
   tile:      { flex: 1, minHeight: 96, padding: 14, justifyContent: 'space-between', backgroundColor: colors.card, borderRadius: radii.tile, ...elevation.card },
   tileTitle: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   tileStatus:{ fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
-  footer:    { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center', marginTop: 20 },
+  footer:    { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondaryOnPage, textAlign: 'center', marginTop: 20 },
   row:       { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, backgroundColor: colors.card, borderRadius: radii.tile, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 8, ...elevation.card },
   dot:       { width: 8, height: 8, borderRadius: 4 },
   rowTitle:  { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },

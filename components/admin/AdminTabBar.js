@@ -50,13 +50,18 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
           >
             <View>
               <Ionicons name={on ? tab.on : tab.off} size={22} color={on ? '#FFFFFF' : colors.textSecondary} />
-              {showBadge && (
-                <View style={[s.badge, on && s.badgeOn]}>
+              {showBadge && !on && (
+                <View style={s.badge}>
                   <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
                 </View>
               )}
             </View>
             {on && <Text style={s.label} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>}
+            {showBadge && on && (
+              <View style={[s.badge, s.badgeOn]}>
+                <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
+              </View>
+            )}
           </TouchableOpacity>
         )
       })}
@@ -69,11 +74,11 @@ const s = StyleSheet.create({
                backgroundColor: colors.card, ...elevation.tabBar, flexDirection: 'row', alignItems: 'center',
                justifyContent: 'space-around', paddingHorizontal: 8 },
   tab:       { minWidth: 48, height: 48, borderRadius: radii.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  // 10 not 12: at 360 dp the inner row is 296 and four icon tabs take 192, so "Partners" must fit in 104.
-  tabOn:     { backgroundColor: colors.primary, paddingHorizontal: 10, flexShrink: 1 },
+  // 8 not 12: at 360 dp the inner row is 296 and four icon tabs take 192, so "Partners" must fit in 104.
+  tabOn:     { backgroundColor: colors.primary, paddingHorizontal: 8, gap: 4, flexShrink: 1 },
   label:     { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: '#FFFFFF', flexShrink: 1 },
   badge:     { position: 'absolute', top: -6, right: -12, minWidth: 18, minHeight: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },
-  badgeOn:   { borderWidth: 1.5, borderColor: '#FFFFFF', backgroundColor: colors.dangerInkOnPage },
+  badgeOn:   { top: 2, right: 2, borderWidth: 1.5, borderColor: '#FFFFFF', backgroundColor: colors.dangerInkOnPage },
   badgeText: { fontSize: 11, lineHeight: 14, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
 })

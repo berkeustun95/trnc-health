@@ -125,7 +125,9 @@ describe('jumpTiles', () => {
     expect(by(base, 'users')).toMatchObject({ status: 'Roles and accounts', danger: false })
   })
   test('data jobs: failed count (attention === true only), all running, unreadable is danger', () => {
-    expect(by({ ...base, jobs: [{ attention: true }, { attention: true }, { attention: false }, {}] }, 'jobs')).toMatchObject({ status: '2 failed', danger: true })
+    expect(by({ ...base, jobs: [{ attention: true }, { attention: true }, { attention: false }, {}] }, 'jobs')).toMatchObject({ status: '2 need attention', danger: true })
+    expect(by({ ...base, jobs: [{ attention: true, state: 'failed' }, { attention: true, state: 'stale' }] }, 'jobs')).toMatchObject({ status: '1 failed', danger: true })
+    expect(by({ ...base, jobs: [{ attention: true, state: 'stale' }, { attention: true, state: 'stale' }] }, 'jobs')).toMatchObject({ status: '2 need attention', danger: true })
     expect(by(base, 'jobs')).toMatchObject({ status: 'All running', danger: false })
     expect(by({ ...base, jobs: [] }, 'jobs')).toMatchObject({ status: 'All running', danger: false })
     expect(by({ ...base, jobs: null }, 'jobs')).toMatchObject({ status: 'Could not be read', danger: true })
@@ -133,17 +135,14 @@ describe('jumpTiles', () => {
 })
 
 describe('quietFooter', () => {
-  const calm = { cars: 0, mkPhotos: 0, partners: { off: 0 } }
-  test('shown only when every read is known and empty', () => {
-    expect(quietFooter(calm)).toBe(true)
-    expect(quietFooter({ ...calm, mkPhotos: undefined })).toBe(true)
-    expect(quietFooter({ ...calm, partners: { missing: true } })).toBe(true)
+  test('shown only when the partner read succeeded and nothing is hidden', () => {
+    expect(quietFooter({ partners: { off: 0 } })).toBe(true)
+    expect(quietFooter({ cars: 3, mkPhotos: 2, partners: { off: 0 } })).toBe(true)   // those have their own rows
   })
-  test('hidden when anything waits or any read is null or failed', () => {
-    expect(quietFooter({ ...calm, cars: 1 })).toBe(false)
-    expect(quietFooter({ ...calm, mkPhotos: 2 })).toBe(false)
-    expect(quietFooter({ ...calm, cars: null })).toBe(false)
-    expect(quietFooter({ ...calm, mkPhotos: null })).toBe(false)
-    expect(quietFooter({ ...calm, partners: { failed: true } })).toBe(false)
+  test('hidden when the read failed or is missing, or partners are hidden', () => {
+    expect(quietFooter({ partners: { failed: true } })).toBe(false)
+    expect(quietFooter({ partners: { missing: true } })).toBe(false)
+    expect(quietFooter({ partners: { off: 2 } })).toBe(false)
+    expect(quietFooter({})).toBe(false)
   })
 })
