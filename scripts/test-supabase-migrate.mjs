@@ -84,5 +84,15 @@ expect(run('--apply smuggled into the dry job\'s list refused, nothing sent', ['
 expect(run('--apply twice refused', [A, '--apply', '--apply']), 1, [], 'more than once')
 expect(run('explicit --dry sends no SQL', ['--dry', A, B]), 0, [`ledger:${A}`, `ledger:${B}`], `${A} → ${B}`)
 
+// Every refusal must stop the engine: fail() only schedules the exit after a flush, so an un-awaited call would
+// let the next line run (and an `await sql(...)` send SQL). Static, because no mock can reach every fail() path.
+{
+  const src = readFileSync(resolve(HERE, 'supabase-migrate.mjs'), 'utf8')
+  const loose = src.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => !/^\s*\/\//.test(l) && /(?<![\w.])fail\(/.test(l) && !/await fail\(|const fail = /.test(l))
+  const exits = src.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => !/^\s*\/\//.test(l) && /process\.exit\(/.test(l) && !/process\.exit\(code\)/.test(l))
+  if (loose.length || exits.length) { bad++; console.log(`✗ engine: un-awaited fail() or bare process.exit() at ${[...loose, ...exits].map(([n]) => n).join(', ')}`) }
+  else console.log('✓ engine: every fail() is awaited, no bare process.exit()')
+}
+
 console.log(bad ? `\n${bad} FAILED` : '\nall passed')
 process.exit(bad ? 1 : 0)
