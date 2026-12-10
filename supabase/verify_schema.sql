@@ -181,6 +181,12 @@ WITH report AS (
     ('20261228_live_scores_ktff','ktff_fixtures'),
     ('20261228_live_scores_ktff','ktff_sync_state'),
     ('20261228_live_scores_ktff','ktff_logo_failures'),
+    -- Canlı Skor follow (20261275): the private follow tables, the switch, the send-once ledger and the run log; registered ahead of the apply; red until it runs.
+    ('20261275_ktff_follow','ktff_team_follows'),
+    ('20261275_ktff_follow','ktff_match_follows'),
+    ('20261275_ktff_follow','ktff_follow_settings'),
+    ('20261275_ktff_follow','ktff_follow_sends'),
+    ('20261275_ktff_follow','ktff_follow_runs'),
     -- Döveç projects (20261229): registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_settings'),
     ('20261229_dovec_projects','dovec_projects'),
@@ -786,6 +792,45 @@ WITH report AS (
     ('20261228_live_scores_ktff','ktff_logo_failures','source_url'),
     ('20261228_live_scores_ktff','ktff_logo_failures','failed_at'),
     ('20261228_live_scores_ktff','ktff_logo_failures','fail_count'),
+    -- Canlı Skor follow (20261275): every column; the H token owns the three new ktff_fixtures column types; red until applied.
+    ('20261275_ktff_follow','ktff_fixtures','home_team_id'),
+    ('20261275_ktff_follow','ktff_fixtures','away_team_id'),
+    ('20261275_ktff_follow','ktff_fixtures','scored_at'),
+    -- 20261275: the counts-only run detail (nullable jsonb; the H token owns its CHECK, setter and grants).
+    ('20261275_ktff_follow','data_job_runs','detail'),
+    ('20261275_ktff_follow','ktff_team_follows','user_id'),
+    ('20261275_ktff_follow','ktff_team_follows','team_id'),
+    ('20261275_ktff_follow','ktff_team_follows','league_id'),
+    ('20261275_ktff_follow','ktff_team_follows','team_name'),
+    ('20261275_ktff_follow','ktff_team_follows','created_at'),
+    ('20261275_ktff_follow','ktff_match_follows','user_id'),
+    ('20261275_ktff_follow','ktff_match_follows','match_id'),
+    ('20261275_ktff_follow','ktff_match_follows','created_at'),
+    ('20261275_ktff_follow','ktff_follow_settings','user_id'),
+    ('20261275_ktff_follow','ktff_follow_settings','push_on'),
+    ('20261275_ktff_follow','ktff_follow_settings','updated_at'),
+    ('20261275_ktff_follow','ktff_follow_sends','user_id'),
+    ('20261275_ktff_follow','ktff_follow_sends','match_id'),
+    ('20261275_ktff_follow','ktff_follow_sends','kind'),
+    ('20261275_ktff_follow','ktff_follow_sends','announced_kickoff_at'),
+    ('20261275_ktff_follow','ktff_follow_sends','re_reminded'),
+    ('20261275_ktff_follow','ktff_follow_sends','sent_home_score'),
+    ('20261275_ktff_follow','ktff_follow_sends','sent_away_score'),
+    ('20261275_ktff_follow','ktff_follow_sends','correction_noted'),
+    ('20261275_ktff_follow','ktff_follow_sends','sent_at'),
+    ('20261275_ktff_follow','ktff_follow_runs','id'),
+    ('20261275_ktff_follow','ktff_follow_runs','started_at'),
+    ('20261275_ktff_follow','ktff_follow_runs','finished_at'),
+    ('20261275_ktff_follow','ktff_follow_runs','outcome'),
+    ('20261275_ktff_follow','ktff_follow_runs','reminders'),
+    ('20261275_ktff_follow','ktff_follow_runs','re_reminders'),
+    ('20261275_ktff_follow','ktff_follow_runs','results'),
+    ('20261275_ktff_follow','ktff_follow_runs','combined_pushes'),
+    ('20261275_ktff_follow','ktff_follow_runs','corrections'),
+    ('20261275_ktff_follow','ktff_follow_runs','push_attempted'),
+    ('20261275_ktff_follow','ktff_follow_runs','push_ok'),
+    ('20261275_ktff_follow','ktff_follow_runs','push_errors'),
+    ('20261275_ktff_follow','ktff_follow_runs','error_kinds'),
     -- Döveç projects (20261229): every column the sync and lead functions read or write; registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_settings','id'),
     ('20261229_dovec_projects','dovec_settings','published'),
@@ -915,6 +960,15 @@ WITH report AS (
     ('20261266_place_photo_changes','places_guard_photo_lock'),
     -- 20261228: the cron's due-gate; service_role only, so there is deliberately NO G row (G lists authenticated EXECUTE) - the H token owns the grants.
     ('20261228_live_scores_ktff','ktff_sync_due'),
+    -- 20261275: the two insert guards (trigger functions), the scored_at trigger function and the push gate (+ its testable twin); all owner / service_role only, so deliberately NO G row - the H token owns the grants. Red until applied.
+    ('20261275_ktff_follow','ktff_team_follow_guard'),
+    ('20261275_ktff_follow','ktff_match_follow_guard'),
+    ('20261275_ktff_follow','set_ktff_scored_at'),
+    ('20261275_ktff_follow','ktff_follow_due'),
+    ('20261275_ktff_follow','ktff_follow_due_at'),
+    -- 20261275: the team/league matcher and the run-detail setter; both owner / service_role only (H token owns the grants).
+    ('20261275_ktff_follow','ktff_team_follow_matches'),
+    ('20261275_ktff_follow','data_job_run_set_detail'),
     -- 20261273: the window half of ktff_sync_due for the Data jobs rule; owner only, so deliberately NO G row - the H token owns the grants. Red until applied.
     ('20261273_ktff_freshness','ktff_window_open'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -1291,7 +1345,11 @@ WITH report AS (
     ('20261270_admin_users_audit_lock','admin_audit_forget_user'),
     -- 20261271: the order guard on eatery_orders (BEFORE INSERT) and the admin scrub on profiles (AFTER DELETE); registered ahead of the apply; red until it runs.
     ('20261271_admin_partner_switch','eatery_orders_partner_off'),
-    ('20261271_admin_partner_switch','partner_off_forget_user')
+    ('20261271_admin_partner_switch','partner_off_forget_user'),
+    -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
+    ('20261275_ktff_follow','set_ktff_scored_at'),
+    ('20261275_ktff_follow','ktff_team_follow_guard'),
+    ('20261275_ktff_follow','ktff_match_follow_guard')
   ) e(m,o)
 
   UNION ALL
@@ -1945,6 +2003,24 @@ WITH report AS (
     ('20261228_live_scores_ktff','ktff_logo_failures_pkey'),
     ('20261228_live_scores_ktff','ktff_logo_failures_source_check'),
     ('20261228_live_scores_ktff','ktff_logo_failures_count_check'),
+    -- Canlı Skor follow (20261275): keys, CHECKs and the four cascading foreign keys to auth.users (the H token asserts they all cascade); red until applied.
+    ('20261275_ktff_follow','ktff_team_follows_pkey'),
+    ('20261275_ktff_follow','ktff_team_follows_user_id_fkey'),
+    ('20261275_ktff_follow','ktff_team_follows_team_name_check'),
+    ('20261275_ktff_follow','ktff_match_follows_pkey'),
+    ('20261275_ktff_follow','ktff_match_follows_user_id_fkey'),
+    ('20261275_ktff_follow','ktff_follow_settings_pkey'),
+    ('20261275_ktff_follow','ktff_follow_settings_user_id_fkey'),
+    ('20261275_ktff_follow','ktff_follow_sends_pkey'),
+    ('20261275_ktff_follow','ktff_follow_sends_user_id_fkey'),
+    ('20261275_ktff_follow','ktff_follow_sends_kind_check'),
+    ('20261275_ktff_follow','ktff_follow_sends_shape_check'),
+    ('20261275_ktff_follow','ktff_follow_runs_pkey'),
+    ('20261275_ktff_follow','ktff_follow_runs_outcome_check'),
+    ('20261275_ktff_follow','ktff_follow_runs_counts_check'),
+    ('20261275_ktff_follow','ktff_follow_runs_error_kinds_check'),
+    ('20261275_ktff_follow','ktff_follow_runs_finished_check'),
+    ('20261275_ktff_follow','data_job_runs_detail_check'),
     -- Döveç projects (20261229): registered ahead of the apply; red until it runs. dovec_leads has exactly ONE foreign key (to dovec_projects), none on user_id: the H token owns that.
     ('20261229_dovec_projects','dovec_settings_pkey'),
     ('20261229_dovec_projects','dovec_settings_single_row'),
@@ -2008,6 +2084,14 @@ WITH report AS (
     -- KTFF fixtures (20261228): the week picker and the due-gate's match window.
     ('20261228_live_scores_ktff','ktff_fixtures_league_week_idx'),
     ('20261228_live_scores_ktff','ktff_fixtures_kickoff_idx'),
+    -- Canlı Skor follow (20261275): the team lookups of the gate / sender, the scored_at window and the purge clocks; red until applied.
+    ('20261275_ktff_follow','ktff_fixtures_home_team_idx'),
+    ('20261275_ktff_follow','ktff_fixtures_away_team_idx'),
+    ('20261275_ktff_follow','ktff_fixtures_scored_at_idx'),
+    ('20261275_ktff_follow','ktff_team_follows_team_idx'),
+    ('20261275_ktff_follow','ktff_match_follows_match_idx'),
+    ('20261275_ktff_follow','ktff_follow_sends_sent_idx'),
+    ('20261275_ktff_follow','ktff_follow_runs_started_idx'),
     -- 20261266: the primary key and the one-pending-change-per-place UNIQUE index (correctness: a second pending change for a place must be impossible); red until applied.
     ('20261266_place_photo_changes','place_photo_changes_pkey'),
     ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
@@ -2674,7 +2758,8 @@ WITH report AS (
     UNION ALL SELECT '20261228_live_scores_ktff','ktff_*: RLS on all five; exactly three policies (ktff_{leagues,standings,fixtures}_select_public: one permissive SELECT, anon + authenticated, USING true) and none on ktff_sync_state or ktff_logo_failures; anon/authenticated SELECT the three and nothing else; no write-class grant on any; ktff_sync_state and ktff_logo_failures unreadable to clients (table and column level); service_role writes all five; no PUBLIC',
       COALESCE((SELECT count(*) = 5 AND bool_and(c.relrowsecurity)
                   FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_leagues'), to_regclass('public.ktff_standings'), to_regclass('public.ktff_fixtures'), to_regclass('public.ktff_sync_state'), to_regclass('public.ktff_logo_failures'))), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename LIKE 'ktff\_%') = 3
+      -- total on ktff_% RETIRED by 20261275 (the follow tables add nine own-row policies; the 20261275 token owns them): these three tables still carry exactly their one public SELECT policy
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_leagues','ktff_standings','ktff_fixtures')) = 3
       AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_sync_state') = 0
       AND (SELECT count(*) FROM pg_policies p
             WHERE p.schemaname = 'public' AND p.tablename IN ('ktff_leagues','ktff_standings','ktff_fixtures')
@@ -2740,6 +2825,89 @@ WITH report AS (
       COALESCE((SELECT count(*) = 1 AND bool_and(d.runner = 'cron_http' AND d.expected_every = interval '7 hours')
                   FROM public.data_jobs d WHERE d.key = 'live-scores-ktff'), false)
     -- 1273-END
+    -- 1275-BEGIN
+    -- 20261275 Canlı Skor follow: red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). No notifications writer (push only): the 1066_notification_type writer count is NOT changed.
+    -- Guests ARE allowed (Berke 2026-12-10): the three follow tables' nine policies are own-row, TO authenticated, and carry NO is_anonymous_session clause; sends + runs have zero policies and no app grant.
+    UNION ALL SELECT '20261275_ktff_follow','ktff_{team_follows,match_follows,follow_settings,follow_sends,follow_runs}: RLS on all five; exactly nine own-row policies TO authenticated (settings: select/insert/update; follows: select/insert/delete), none naming is_anonymous_session, anon or public; sends + runs 0 policies and no anon / authenticated privilege (table or column); no PUBLIC; authenticated has no UPDATE on the follow tables and no DELETE on settings; service_role reads the follow tables and uses the ledger and runs',
+      COALESCE((SELECT count(*) = 5 AND bool_and(c.relrowsecurity)
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'), to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
+      AND COALESCE((SELECT string_agg(tablename || '.' || policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY tablename COLLATE "C", policyname COLLATE "C")
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings', 'ktff_follow_sends', 'ktff_follow_runs'))
+                   = 'ktff_follow_settings.ktff_follow_settings_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_follow_settings.ktff_follow_settings_select_own:SELECT:PERMISSIVE:{authenticated},ktff_follow_settings.ktff_follow_settings_update_own:UPDATE:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_delete_own:DELETE:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_select_own:SELECT:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_delete_own:DELETE:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_select_own:SELECT:PERMISSIVE:{authenticated}', false)
+      AND COALESCE((SELECT bool_and(position('auth.uid()' IN coalesce(qual, with_check)) > 0 AND position('is_anonymous_session' IN coalesce(qual, with_check)) = 0)
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')), false)
+      AND COALESCE((SELECT bool_and(has_table_privilege('authenticated', c.oid, 'SELECT,INSERT')
+                       AND NOT has_table_privilege('authenticated', c.oid, 'TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND has_table_privilege('service_role', c.oid, 'SELECT')
+                       AND CASE WHEN c.relname = 'ktff_follow_settings' THEN has_table_privilege('authenticated', c.oid, 'UPDATE') AND NOT has_table_privilege('authenticated', c.oid, 'DELETE')
+                                ELSE has_table_privilege('authenticated', c.oid, 'DELETE') AND NOT has_table_privilege('authenticated', c.oid, 'UPDATE') AND NOT has_any_column_privilege('authenticated', c.oid, 'UPDATE') END)
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'))), false)
+      AND COALESCE((SELECT bool_and(NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE'))
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
+      AND COALESCE((SELECT bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'), to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
+    UNION ALL SELECT '20261275_ktff_follow','ktff follow foreign keys: exactly four (team follows, match follows, settings, ledger), each to auth.users ON DELETE CASCADE (never SET NULL); ktff_match_follows has NO foreign key to ktff_fixtures; ktff_follow_runs has none; caps and shape CHECKs present',
+      COALESCE((SELECT count(*) = 4 AND bool_and(c.confdeltype = 'c' AND c.confrelid = 'auth.users'::regclass)
+                  FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'), to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%kind = ''reminder''%' AND pg_get_constraintdef(c.oid) LIKE '%kind = ''result''%' AND pg_get_constraintdef(c.oid) LIKE '%announced_kickoff_at IS NOT NULL%'
+                      FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_sends') AND c.conname = 'ktff_follow_sends_shape_check'), false)
+    UNION ALL SELECT '20261275_ktff_follow','functions: ktff_team_follow_guard / ktff_match_follow_guard / set_ktff_scored_at / ktff_follow_due / ktff_follow_due_at / ktff_team_follow_matches / data_job_run_set_detail: one overload each, INVOKER, search_path pinned, no EXECUTE for anon, authenticated or PUBLIC; the two gates also EXECUTE for service_role; the three triggers are the BEFORE row triggers named for them; bodies carry the advisory lock, KF001-KF006, 10 / 30 caps, the empty -> present scored_at rule and the 22:30-08:00 quiet hours',
+      COALESCE((SELECT count(*) = 7 AND bool_and(NOT p.prosecdef AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                       AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.ktff_team_follow_guard()'), to_regprocedure('public.ktff_match_follow_guard()'), to_regprocedure('public.set_ktff_scored_at()'),
+                                                  to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'),
+                                                  to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)'), to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)'))), false)
+      AND COALESCE((SELECT bool_and(has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'),
+                                                  to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)'), to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)'))), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('ktff_team_follow_guard', 'ktff_match_follow_guard', 'set_ktff_scored_at', 'ktff_follow_due', 'ktff_follow_due_at', 'ktff_team_follow_matches', 'data_job_run_set_detail')) = 7
+      AND (SELECT count(*) FROM pg_trigger tg WHERE NOT tg.tgisinternal AND (tg.tgtype & 3) = 3 AND (tg.tgtype & 4) = 4
+              AND ((tg.tgrelid = to_regclass('public.ktff_team_follows') AND tg.tgname = 'ktff_team_follow_guard')
+                OR (tg.tgrelid = to_regclass('public.ktff_match_follows') AND tg.tgname = 'ktff_match_follow_guard')
+                OR (tg.tgrelid = to_regclass('public.ktff_fixtures') AND tg.tgname = 'set_ktff_scored_at' AND (tg.tgtype & 16) = 16))) = 3
+      AND COALESCE((SELECT strpos(d, 'pg_advisory_xact_lock') > 0 AND strpos(d, '''KF001''') > 0 AND strpos(d, '''KF005''') > 0 AND strpos(d, '>= 10') > 0 AND strpos(d, '''42501''') > 0
+                       AND strpos(d, 'RETURN NEW') < strpos(d, '''KF001''') AND strpos(d, 'NEW.created_at := now()') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_team_follow_guard()')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'pg_advisory_xact_lock') > 0 AND strpos(d, '''KF002''') > 0 AND strpos(d, '''KF003''') > 0 AND strpos(d, '''KF004''') > 0 AND strpos(d, '''KF006''') > 0 AND strpos(d, '>= 30') > 0
+                       AND strpos(d, '00:00') > 0 AND strpos(d, 'RETURN NEW') < strpos(d, '''KF002''')
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_match_follow_guard()')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'TG_OP = ''INSERT''') > 0 AND strpos(d, 'clock_timestamp()') > 0 AND strpos(d, 'NEW.scored_at := OLD.scored_at') > 0
+                       AND strpos(d, 'NEW.scored_at := NULL') > 0 AND strpos(d, 'NEW.scored_at := NULL') < strpos(d, 'NEW.scored_at := OLD.scored_at')
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.set_ktff_scored_at()')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'time ''08:00''') > 0 AND strpos(d, 'time ''22:30''') > 0 AND strpos(d, 'Asia/Famagusta') > 0 AND strpos(d, 'interval ''15 minutes''') > 0 AND strpos(d, 'interval ''75 minutes''') > 0
+                       AND strpos(d, 'interval ''24 hours''') > 0 AND strpos(d, 'interval ''3 days''') > 0 AND strpos(d, 'FROM public.ktff_follow_sends s') > 0 AND strpos(d, 'f.scored_at') > 0 AND strpos(d, '!~') > 0
+                       AND (length(d) - length(replace(d, 'ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)', ''))) / length('ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)') = 2
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_follow_due_at(timestamptz)')) d) f), false)
+    UNION ALL SELECT '20261275_ktff_follow','team follows match by team AND league: ktff_team_follow_matches is same-league OR the id sits in exactly one standings league; data_job_runs.detail is NULL or a counts-only object (key unresolved_sides, non-negative integer); data_job_run_set_detail sets it once, service_role only',
+      COALESCE((SELECT strpos(d, 'p_follow_league = p_fixture_league') > 0 AND strpos(d, 'count(DISTINCT s.league_id)') > 0 AND strpos(d, ') = 1') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)')) d) f), false)
+      AND COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'jsonb' AND NOT a.attnotnull
+                  FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_job_runs') AND a.attname = 'detail' AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%unresolved_sides%' AND pg_get_constraintdef(c.oid) LIKE '%[0-9]{1,9}%' AND pg_get_constraintdef(c.oid) LIKE '%jsonb_typeof%'
+                  FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_detail_check'), false)
+      AND COALESCE((SELECT strpos(d, 'detail IS NULL') > 0 AND strpos(d, 'jsonb_typeof(p_detail)') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)')) d) f), false)
+    UNION ALL SELECT '20261275_ktff_follow','ktff_fixtures: home_team_id / away_team_id integer and scored_at timestamptz (all nullable); the readable-by-everyone SELECT policy is unchanged (anon + authenticated see the new columns: public sport data)',
+      COALESCE((SELECT count(*) = 3 AND bool_and(NOT a.attnotnull) AND bool_and(format_type(a.atttypid, a.atttypmod) = CASE a.attname WHEN 'scored_at' THEN 'timestamp with time zone' ELSE 'integer' END)
+                  FROM pg_attribute a WHERE a.attrelid = to_regclass('public.ktff_fixtures') AND a.attname IN ('home_team_id', 'away_team_id', 'scored_at') AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT bool_and(has_column_privilege('anon', to_regclass('public.ktff_fixtures'), c.col, 'SELECT') AND has_column_privilege('authenticated', to_regclass('public.ktff_fixtures'), c.col, 'SELECT')
+                                    AND NOT has_column_privilege('anon', to_regclass('public.ktff_fixtures'), c.col, 'INSERT,UPDATE') AND NOT has_column_privilege('authenticated', to_regclass('public.ktff_fixtures'), c.col, 'INSERT,UPDATE'))
+                  FROM (VALUES ('home_team_id'), ('away_team_id'), ('scored_at')) c(col)), false)
+    UNION ALL SELECT '20261275_ktff_follow','data_jobs: ktff-follow-push (cron_http, push, switchable, not paused, expected_every NULL, sort 64, one cron job) and purge-ktff-follows (cron_sql, retention, not switchable, 36 h, sort 65); exactly one row covers each cron job',
+      COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['ktff-follow-push']), false)
+      AND COALESCE((SELECT runner = 'cron_http' AND kind = 'push' AND switchable AND NOT paused AND cron_jobnames = ARRAY['ktff-follow-push'] AND schedule_note IS NULL AND expected_every IS NULL AND sort = 64
+                      FROM public.data_jobs WHERE key = 'ktff-follow-push'), false)
+      AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['purge-ktff-follows']), false)
+      AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['purge-ktff-follows'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND sort = 65
+                      FROM public.data_jobs WHERE key = 'purge-ktff-follows'), false)
+    -- 1275-END
     -- 1229-BEGIN
     -- 20261229 Döveç projects: red until applied, never an error (to_regclass / catalogs / COALESCE).
     UNION ALL SELECT '20261229_dovec_projects','dovec_settings: RLS on; exactly one policy dovec_settings_read (SELECT, PERMISSIVE, anon + authenticated, USING true); exactly one row (id = 1) with published DEFAULT false; anon/authenticated read id, published, suspended, whatsapp_e164, last_good_sync_at and no run column, no table-level SELECT (the EXACT readable set moved to the 20261235 token, which owns it since it adds two public URL columns) and write nothing; service_role UPDATEs only suspended, last_good_sync_at and the three run columns (never published or whatsapp_e164) and cannot INSERT or DELETE; no PUBLIC',
@@ -3115,8 +3283,9 @@ WITH report AS (
     --     (e) the watchdog speaks to admins only, with the admin_alert type and the Data jobs tab in the push data;
     --     (f) data_jobs_overview's 20261210 body: INVOKER, search_path pinned, grace_over, the grace-gated stale arms in their order after paused,
     --     cron.job_run_details read only in the cron_sql arm, never return_message / command / net._http_response.
-    UNION ALL SELECT '20261210_data_jobs_switches','exactly seven switchable jobs: duty-push, duyurular-fetch, gisekibris-feed, google-places-refresh, novest-images, sync-novest, weekend-digest',
-      COALESCE((SELECT (xpath('/row/n/text()', query_to_xml('SELECT string_agg(key, '','' ORDER BY key) AS n FROM public.data_jobs WHERE switchable', false, true, '')))[1]::text
+    -- 'exactly seven switchable jobs' RETIRED by 20261275 (ktff-follow-push is the eighth, owned by the 20261275 token): the seven below must still be switchable.
+    UNION ALL SELECT '20261210_data_jobs_switches','the seven 1210 jobs stay switchable: duty-push, duyurular-fetch, gisekibris-feed, google-places-refresh, novest-images, sync-novest, weekend-digest',
+      COALESCE((SELECT (xpath('/row/n/text()', query_to_xml('SELECT string_agg(key, '','' ORDER BY key) AS n FROM public.data_jobs WHERE switchable AND key IN (''duty-push'', ''duyurular-fetch'', ''gisekibris-feed'', ''google-places-refresh'', ''novest-images'', ''sync-novest'', ''weekend-digest'')', false, true, '')))[1]::text
                          = 'duty-push,duyurular-fetch,gisekibris-feed,google-places-refresh,novest-images,sync-novest,weekend-digest'
                  WHERE to_regclass('public.data_jobs') IS NOT NULL), false)
     UNION ALL SELECT '20261210_data_jobs_switches','data_jobs_overview (1210 body): INVOKER, search_path=public, grace_over; stale arms grace-gated, order inactive < paused < stale < no_record < second stale; cron.job_run_details only in the cron_sql arm, never return_message / command / net._http_response',
@@ -9300,6 +9469,29 @@ SELECT '20261262_event_reminders_cron', 'purge-event-going: exactly one job, act
                     AND command LIKE '%DELETE FROM public.event_reminder_runs WHERE started_at < now() - interval ''90 days''%') = 1
               THEN 'OK'
             ELSE 'purge-event-going IS NOT THE ACTIVE JOB AT 49 3 * * * WITH THE 30-DAY AND 90-DAY PURGES ← FIX (20261262)' END
+UNION ALL
+-- ─── 20261275: ktff-follow-push (4 min after the sync, gated) and purge-ktff-follows (daily 30-day purge) ───
+SELECT '20261275_ktff_follow', 'ktff-follow-push: exactly one job, active, schedule 11,26,41,56 * * * *, ktff-follow-push URL + Vault lookup + timeout_milliseconds := 120000, gated by public.ktff_follow_due(), no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'ktff-follow-push') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'ktff-follow-push' AND active
+                    AND schedule = '11,26,41,56 * * * *'
+                    AND command LIKE '%/functions/v1/ktff-follow-push%'
+                    AND command LIKE '%timeout_milliseconds := 120000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command LIKE '%WHERE public.ktff_follow_due()%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'ktff-follow-push IS NOT THE ACTIVE GATED JOB AT 11,26,41,56 * * * * WITH THE FUNCTION URL, THE VAULT LOOKUP AND THE 120 s TIMEOUT ← FIX (20261275)' END
+UNION ALL
+SELECT '20261275_ktff_follow', 'purge-ktff-follows: exactly one job, active, schedule 19 3 * * *, deletes ktff_match_follows by kick-off 30 days, ktff_follow_sends older than 30 days and ktff_follow_runs older than 90 days',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-ktff-follows') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'purge-ktff-follows' AND active
+                    AND schedule = '19 3 * * *'
+                    AND command LIKE '%DELETE FROM public.ktff_match_follows m%'
+                    AND command LIKE '%DELETE FROM public.ktff_follow_sends WHERE sent_at < now() - interval ''30 days''%'
+                    AND command LIKE '%DELETE FROM public.ktff_follow_runs WHERE started_at < now() - interval ''90 days''%') = 1
+              THEN 'OK'
+            ELSE 'purge-ktff-follows IS NOT THE ACTIVE JOB AT 19 3 * * * WITH THE FOLLOW, LEDGER AND RUN PURGES ← FIX (20261275)' END
 ORDER BY status ASC, migration;
 
 
