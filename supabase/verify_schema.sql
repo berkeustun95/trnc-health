@@ -1179,7 +1179,14 @@ WITH report AS (
     -- 20261247 eatery hours: existence of all three; the grants (eatery_open_at has NO client EXECUTE) are the 1247 H tokens'; red until applied.
     ('20261247_eatery_hours','eatery_open_at'),
     ('20261247_eatery_hours','admin_set_eatery_hours'),
-    ('20261247_eatery_hours','admin_set_eatery_closed_on')
+    ('20261247_eatery_hours','admin_set_eatery_closed_on'),
+    -- Admin redesign slice 0 file b (20261270): the user / audit admin functions (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
+    ('20261270_admin_users_audit_lock','admin_audit_recent'),
+    ('20261270_admin_users_audit_lock','admin_find_users'),
+    ('20261270_admin_users_audit_lock','admin_recent_signups'),
+    ('20261270_admin_users_audit_lock','admin_user_card'),
+    ('20261270_admin_users_audit_lock','admin_set_user_role'),
+    ('20261270_admin_users_audit_lock','admin_set_user_blocked')
   ) e(m,o)
 
   UNION ALL
@@ -1267,7 +1274,10 @@ WITH report AS (
     ('1155_places_official_visit','places_guard_official_visit'),
     ('1059_hotels','hotels_touch_updated_at'),
     ('1070_live_scores','matches_touch_updated_at')
-
+,
+    -- 20261270: the provider lock (BEFORE UPDATE OF role, ugc_banned_until on profiles) and the audit scrub (AFTER DELETE on profiles); registered ahead of the apply; red until it runs.
+    ('20261270_admin_users_audit_lock','guard_provider_profile'),
+    ('20261270_admin_users_audit_lock','admin_audit_forget_user')
   ) e(m,o)
 
   UNION ALL
@@ -2293,7 +2303,14 @@ WITH report AS (
     ('20261210_data_jobs_switches','admin_set_data_job_paused'),
     -- 1247. Missing = the admin "hours" / "closed today" buttons answer a permission error. eatery_open_at is DELIBERATELY ABSENT (no client EXECUTE; the 1247 H token asserts that).
     ('20261247_eatery_hours','admin_set_eatery_hours'),
-    ('20261247_eatery_hours','admin_set_eatery_closed_on')
+    ('20261247_eatery_hours','admin_set_eatery_closed_on'),
+    -- 20261270: EXECUTE for authenticated only (the H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261270_admin_users_audit_lock','admin_audit_recent'),
+    ('20261270_admin_users_audit_lock','admin_find_users'),
+    ('20261270_admin_users_audit_lock','admin_recent_signups'),
+    ('20261270_admin_users_audit_lock','admin_user_card'),
+    ('20261270_admin_users_audit_lock','admin_set_user_role'),
+    ('20261270_admin_users_audit_lock','admin_set_user_blocked')
   ) e(m,o)
 
   UNION ALL
@@ -8521,6 +8538,72 @@ WITH report AS (
       ELSE EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_upload')
            AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'place_photos_admin_insert')
     END
+
+  -- 20261270: Admin redesign slice 0 file b (users, audit log, provider lock). Registered ahead of the apply; RED UNTIL IT RUNS.
+  -- One count, one owner: this file changes no count another token asserts (no token counts profiles triggers, public functions or data_jobs rows; the 1210 token
+  -- owns the switchable set, the 1205 Q2 row derives coverage), so nothing is retired. Each token below owns its own facts.
+  UNION ALL SELECT '20261270_admin_users_audit_lock','private.admin_audit: RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns), no foreign key either way; the 8 columns; the two CHECK names; one row-level AFTER DELETE scrub trigger on profiles whose function swallows its own errors',
+    to_regclass('private.admin_audit') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.admin_audit')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'admin_audit') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.admin_audit')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.admin_audit') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE')
+                  OR has_table_privilege('service_role', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE contype = 'f' AND (conrelid = to_regclass('private.admin_audit') OR confrelid = to_regclass('private.admin_audit')))
+    AND COALESCE((SELECT string_agg(attname, ',' ORDER BY attnum) = 'id,at,actor_id,action,target_kind,target_ref,detail' FROM pg_attribute WHERE attrelid = to_regclass('private.admin_audit') AND attnum > 0 AND NOT attisdropped), false)
+    AND COALESCE((SELECT count(*) = 2 FROM pg_constraint WHERE conrelid = to_regclass('private.admin_audit') AND conname IN ('admin_audit_action_check', 'admin_audit_target_kind_check')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%AFTER DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.admin_audit_forget_user()%' AND tgenabled <> 'D')
+                    FROM pg_trigger WHERE tgrelid = to_regclass('public.profiles') AND tgname = 'admin_audit_forget_user' AND NOT tgisinternal), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.admin_audit_forget_user()')) LIKE '%EXCEPTION WHEN OTHERS%'
+             AND pg_get_functiondef(to_regprocedure('private.admin_audit_scrub_user(uuid)')) LIKE '%SET actor_id = NULL WHERE actor_id = p_id%'
+             AND pg_get_functiondef(to_regprocedure('private.admin_audit_scrub_user(uuid)')) LIKE '%target_kind = ''user'' AND target_ref = p_id::text%', false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['purge-admin-audit']), false)
+    AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND cron_jobnames = ARRAY['purge-admin-audit'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND NOT switchable AND NOT paused
+                    FROM public.data_jobs WHERE key = 'purge-admin-audit'), false)
+  UNION ALL SELECT '20261270_admin_users_audit_lock','provider lock: guard_provider_profile is DEFINER, search_path empty, BEFORE UPDATE OF role, ugc_banned_until, enabled; refuses PROVIDER_LOCKED only with a user JWT (auth.uid() IS NOT NULL) on a role outside customer/admin when the role or the ban changes; no EXECUTE for any client role',
+    COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role, ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_provider_profile()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
+    AND COALESCE((SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_provider_profile()')), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%IF auth.uid() IS NOT NULL%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%OLD.role NOT IN (''customer'', ''admin'')%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%NEW.role IS DISTINCT FROM OLD.role OR NEW.ugc_banned_until IS DISTINCT FROM OLD.ugc_banned_until%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%RAISE EXCEPTION ''PROVIDER_LOCKED''%', false)
+    AND NOT COALESCE((SELECT bool_or(has_function_privilege(r.n, p.oid, 'EXECUTE')) FROM pg_proc p, (VALUES ('anon'), ('authenticated'), ('service_role')) r(n) WHERE p.oid IN (to_regprocedure('private.guard_provider_profile()'), to_regprocedure('private.admin_audit_forget_user()'), to_regprocedure('private.admin_audit_scrub_user(uuid)'), to_regprocedure('private.admin_ua_platform(text)'), to_regprocedure('private.admin_would_leave_no_admin(uuid)'))), true)
+    AND NOT COALESCE((SELECT bool_or(a.grantee <> p.proowner) FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid IN (to_regprocedure('private.guard_provider_profile()'), to_regprocedure('private.admin_audit_forget_user()'), to_regprocedure('private.admin_audit_scrub_user(uuid)'), to_regprocedure('private.admin_ua_platform(text)'), to_regprocedure('private.admin_would_leave_no_admin(uuid)'))), true)
+  -- No function in public / private sets the request.jwt settings: the lock's "no user JWT = system context" test relies on it (s7 of the slice-0 catalog probe: none).
+  UNION ALL SELECT '20261270_admin_users_audit_lock','no function in public / private sets request.jwt settings (the provider lock treats auth.uid() IS NULL as system context)',
+    NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname IN ('public', 'private') AND ((p.prosrc ILIKE '%set_config%' AND p.prosrc ILIKE '%request.jwt%') OR p.prosrc ~* 'set\s+(local\s+)?request\.jwt'))
+  UNION ALL SELECT '20261270_admin_users_audit_lock','six admin functions: DEFINER, owner postgres, search_path empty, EXECUTE for authenticated ONLY (no anon, no PUBLIC, no service_role), admin gate first; the refusal codes are in the bodies; the writers audit; the card carries both report counters; find_users escapes LIKE and returns the full e-mail',
+    COALESCE((SELECT count(*) = 6 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' || E'\n' || '    RAISE EXCEPTION ''NOT_ADMIN''' IN pg_get_functiondef(p.oid)) > 0)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_audit_recent(integer)'), to_regprocedure('public.admin_find_users(text)'), to_regprocedure('public.admin_recent_signups(integer)'), to_regprocedure('public.admin_user_card(uuid)'), to_regprocedure('public.admin_set_user_role(uuid,text)'), to_regprocedure('public.admin_set_user_blocked(uuid,text)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''BAD_ROLE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''PROVIDER_LOCKED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''SELF_DEMOTE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%private.admin_would_leave_no_admin(p_user_id)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%LAST_ADMIN%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.admin_would_leave_no_admin(uuid)')) LIKE '%FOR UPDATE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''SELF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''ADMIN''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''PROVIDER''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%BAD_DURATION%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%TIMESTAMPTZ ''2999-01-01 00:00:00+00''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) LIKE '%''reports_against''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) LIKE '%''reports_filed''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) NOT LIKE '%''user_agent''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%ESCAPE ''\\''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%''email'', u.email%', false)
   ) z
 
   UNION ALL
@@ -8664,7 +8747,9 @@ FROM (VALUES
   -- Data jobs watchdog (20261211), minutes 14 and 44; exact schedule + command are the 20261211 row below.
   ('20261211_data_jobs_watchdog','data-jobs-watchdog'),
   -- Araç Kiralama Slice 2 (20261257): closes the finished months daily at 00:20 UTC; exact schedule + command are the 20261257 row below.
-  ('20261257_rental_monthly','rental-monthly-close')
+  ('20261257_rental_monthly','rental-monthly-close'),
+  -- Admin redesign slice 0 (20261270): 12-month retention on private.admin_audit, 03:47 UTC daily; exact schedule + command are the 20261270 row below.
+  ('20261270_admin_users_audit_lock','purge-admin-audit')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
@@ -8904,6 +8989,14 @@ SELECT '20261257_rental_monthly', 'rental-monthly-close: schedule 20 0 * * * and
             WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'rental-monthly-close' AND active
                     AND schedule = '20 0 * * *'
                     AND btrim(command) = 'SELECT public.rental_close_months();') = 1
+              THEN 'OK'
+            ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
+UNION ALL
+SELECT '20261270_admin_users_audit_lock', 'purge-admin-audit: schedule 47 3 * * * and the exact 12-month delete',
+       CASE WHEN NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'purge-admin-audit') THEN 'MISSING'
+            WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-admin-audit' AND active
+                    AND schedule = '47 3 * * *'
+                    AND btrim(command) = 'DELETE FROM private.admin_audit WHERE at < now() - interval ''12 months''') = 1
               THEN 'OK'
             ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
 -- 1205-Q2-END
