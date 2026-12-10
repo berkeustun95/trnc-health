@@ -1179,7 +1179,23 @@ WITH report AS (
     -- 20261247 eatery hours: existence of all three; the grants (eatery_open_at has NO client EXECUTE) are the 1247 H tokens'; red until applied.
     ('20261247_eatery_hours','eatery_open_at'),
     ('20261247_eatery_hours','admin_set_eatery_hours'),
-    ('20261247_eatery_hours','admin_set_eatery_closed_on')
+    ('20261247_eatery_hours','admin_set_eatery_closed_on'),
+    -- Admin redesign slice 0 file b (20261270): the user / audit admin functions (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
+    ('20261270_admin_users_audit_lock','admin_audit_recent'),
+    ('20261270_admin_users_audit_lock','admin_find_users'),
+    ('20261270_admin_users_audit_lock','admin_recent_signups'),
+    ('20261270_admin_users_audit_lock','admin_user_card'),
+    ('20261270_admin_users_audit_lock','admin_set_user_role'),
+    ('20261270_admin_users_audit_lock','admin_set_user_blocked'),
+    -- Admin redesign slice 0 file a (20261271): the partner kill switch functions (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
+    ('20261271_admin_partner_switch','partner_switches'),
+    ('20261271_admin_partner_switch','admin_partner_directory'),
+    ('20261271_admin_partner_switch','admin_partner_listings'),
+    ('20261271_admin_partner_switch','admin_set_partner_off'),
+    ('20261271_admin_partner_switch','admin_undo_partner_off'),
+    -- Admin redesign slice 0 file c (20261272): global search and atomic report moderation (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
+    ('20261272_admin_search_moderation','admin_global_search'),
+    ('20261272_admin_search_moderation','admin_moderate_report')
   ) e(m,o)
 
   UNION ALL
@@ -1267,7 +1283,13 @@ WITH report AS (
     ('1155_places_official_visit','places_guard_official_visit'),
     ('1059_hotels','hotels_touch_updated_at'),
     ('1070_live_scores','matches_touch_updated_at')
-
+,
+    -- 20261270: the provider lock (BEFORE UPDATE OF role, ugc_banned_until on profiles) and the audit scrub (AFTER DELETE on profiles); registered ahead of the apply; red until it runs.
+    ('20261270_admin_users_audit_lock','guard_provider_profile'),
+    ('20261270_admin_users_audit_lock','admin_audit_forget_user'),
+    -- 20261271: the order guard on eatery_orders (BEFORE INSERT) and the admin scrub on profiles (AFTER DELETE); registered ahead of the apply; red until it runs.
+    ('20261271_admin_partner_switch','eatery_orders_partner_off'),
+    ('20261271_admin_partner_switch','partner_off_forget_user')
   ) e(m,o)
 
   UNION ALL
@@ -2293,7 +2315,23 @@ WITH report AS (
     ('20261210_data_jobs_switches','admin_set_data_job_paused'),
     -- 1247. Missing = the admin "hours" / "closed today" buttons answer a permission error. eatery_open_at is DELIBERATELY ABSENT (no client EXECUTE; the 1247 H token asserts that).
     ('20261247_eatery_hours','admin_set_eatery_hours'),
-    ('20261247_eatery_hours','admin_set_eatery_closed_on')
+    ('20261247_eatery_hours','admin_set_eatery_closed_on'),
+    -- 20261270: EXECUTE for authenticated only (the H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261270_admin_users_audit_lock','admin_audit_recent'),
+    ('20261270_admin_users_audit_lock','admin_find_users'),
+    ('20261270_admin_users_audit_lock','admin_recent_signups'),
+    ('20261270_admin_users_audit_lock','admin_user_card'),
+    ('20261270_admin_users_audit_lock','admin_set_user_role'),
+    ('20261270_admin_users_audit_lock','admin_set_user_blocked'),
+    -- 20261271: EXECUTE for authenticated on the four admin functions (the H token asserts anon / PUBLIC / service_role have none) and on partner_switches (anon + service_role too); red until it runs.
+    ('20261271_admin_partner_switch','partner_switches'),
+    ('20261271_admin_partner_switch','admin_partner_directory'),
+    ('20261271_admin_partner_switch','admin_partner_listings'),
+    ('20261271_admin_partner_switch','admin_set_partner_off'),
+    ('20261271_admin_partner_switch','admin_undo_partner_off'),
+    -- 20261272: EXECUTE for authenticated only on both admin functions (the H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261272_admin_search_moderation','admin_global_search'),
+    ('20261272_admin_search_moderation','admin_moderate_report')
   ) e(m,o)
 
   UNION ALL
@@ -2311,11 +2349,11 @@ WITH report AS (
     --    suffix halves of the 1144 / 1134 tokens moved here (they end `20261193.` now), and the 1132 retention row is rewritten
     --    in the cron section for the new command. The function signatures in the older tokens were rewritten to the 4-arg / 2-arg ones.
     -- 1193-BEGIN
-    UNION ALL SELECT '20261193_eatery_order_status','eatery_partners.order_status_enabled: boolean NOT NULL DEFAULT false (H token for the DEFAULT); no column ACL; still exactly the 2 policies',
+    UNION ALL SELECT '20261193_eatery_order_status','eatery_partners.order_status_enabled: boolean NOT NULL DEFAULT false (H token for the DEFAULT); no column ACL; (the eatery_partners policy set is owned by the 20261271 token)',
       COALESCE((SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND a.attacl IS NULL FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'order_status_enabled' AND NOT a.attisdropped), false)
       AND COALESCE((SELECT pg_get_expr(d.adbin, d.adrelid) = 'false' FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
                      WHERE d.adrelid = to_regclass('public.eatery_partners') AND a.attname = 'order_status_enabled'), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners') = 2
+      -- policy count RETIRED by 20261271 (partner_off_hide is the third policy; one count, one owner)
     UNION ALL SELECT '20261193_eatery_order_status','eatery_orders status columns: status text NOT NULL DEFAULT sent; the six statuses, six reasons, nine full-name languages (never tr / en); cancel pair; token + language both or neither; still 0 policies, still ONE FK',
       COALESCE((SELECT a.atttypid = 'text'::regtype AND a.attnotnull FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_orders') AND a.attname = 'status' AND NOT a.attisdropped), false)
       AND COALESCE((SELECT pg_get_expr(d.adbin, d.adrelid) LIKE '''sent''%' FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
@@ -2699,9 +2737,9 @@ WITH report AS (
                    AND (SELECT bool_and(NOT has_column_privilege('service_role', to_regclass('public.dovec_settings'), c.col, 'UPDATE'))
                           FROM (VALUES ('id'), ('published'), ('whatsapp_e164')) c(col)), false)
       AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.dovec_settings') AND a.grantee = 0)
-    UNION ALL SELECT '20261229_dovec_projects','dovec_projects: RLS on; exactly one policy dovec_projects_read (SELECT, PERMISSIVE, anon + authenticated); anon/authenticated SELECT and nothing else; service_role SELECT, INSERT, UPDATE and NO DELETE; no PUBLIC. What its USING says is owned by the 20261231 token (the 20261229 dovec_feed_is_fresh() expression was replaced)',
+    UNION ALL SELECT '20261229_dovec_projects','dovec_projects: RLS on; the policy dovec_projects_read (SELECT, PERMISSIVE, anon + authenticated); anon/authenticated SELECT and nothing else; service_role SELECT, INSERT, UPDATE and NO DELETE; no PUBLIC. What its USING says is owned by the 20261231 token (the 20261229 dovec_feed_is_fresh() expression was replaced)',
       COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.dovec_projects')), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dovec_projects') = 1
+      -- total policy count RETIRED by 20261271 (partner_off_hide is the second policy on this table; the named policy below stays asserted)
       AND (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'dovec_projects'
               AND p.policyname = 'dovec_projects_read' AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE'
               AND p.roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(p.roles) = 2
@@ -2899,9 +2937,9 @@ WITH report AS (
     -- 1235-END
     -- 1231-BEGIN
     -- 20261231 Dovec read gate: red until applied, never an error (to_regclass / catalogs / COALESCE).
-    UNION ALL SELECT '20261231_dovec_read_gate','dovec_projects read gate: exactly one policy dovec_projects_read whose USING reads listed AND dovec_projects_visible() (not the 20261229 dovec_feed_is_fresh() expression); dovec_projects_visible(): one overload, DEFINER, STABLE, boolean, search_path pinned, EXECUTE anon + authenticated + service_role, no PUBLIC, body = is_admin() OR (published AND dovec_feed_is_fresh()); dovec_settings.published is false and its DEFAULT is false',
-      (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dovec_projects') = 1
-      AND (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'dovec_projects'
+    UNION ALL SELECT '20261231_dovec_read_gate','dovec_projects read gate: the policy dovec_projects_read, whose USING reads listed AND dovec_projects_visible() (not the 20261229 dovec_feed_is_fresh() expression); dovec_projects_visible(): one overload, DEFINER, STABLE, boolean, search_path pinned, EXECUTE anon + authenticated + service_role, no PUBLIC, body = is_admin() OR (published AND dovec_feed_is_fresh()); dovec_settings.published is false and its DEFAULT is false',
+      -- total policy count RETIRED by 20261271 (partner_off_hide is the second policy on this table; the named policy below stays asserted)
+      (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'dovec_projects'
               AND p.policyname = 'dovec_projects_read' AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE'
               AND p.roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(p.roles) = 2
               AND strpos(p.qual, 'listed') > 0 AND strpos(p.qual, 'dovec_projects_visible') > 0 AND strpos(p.qual, 'dovec_feed_is_fresh') = 0) = 1
@@ -3222,7 +3260,7 @@ WITH report AS (
       AND COALESCE((SELECT NOT has_column_privilege('anon', c.oid, 'closed_on', 'UPDATE') AND NOT has_column_privilege('authenticated', c.oid, 'closed_on', 'UPDATE')
                            AND NOT has_column_privilege('authenticated', c.oid, 'opening_hours', 'UPDATE') AND has_column_privilege('anon', c.oid, 'closed_on', 'SELECT')
                       FROM pg_class c WHERE c.oid = to_regclass('public.eatery_partners')), false)
-      AND (SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners') IS NOT DISTINCT FROM ARRAY['eatery_partners_select_active','eatery_partners_select_preview']
+      -- eatery_partners policy-name set RETIRED by 20261271 (partner_off_hide is the third policy; one count, one owner)
     UNION ALL SELECT '20261247_eatery_hours','eatery_open_at(jsonb,date,timestamptz): one overload, INVOKER, STABLE, owner postgres, search_path public, pg_temp; EXECUTE held by no client role (no PUBLIC / anon / authenticated); Europe/Nicosia clock, close <= open crosses midnight, read-only',
       COALESCE((SELECT p.prosecdef = false AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
                        AND p.proconfig @> ARRAY['search_path=public, pg_temp']
@@ -6073,9 +6111,9 @@ WITH report AS (
                      WHERE c.conrelid = to_regclass('public.driving_school_branches') AND c.conname = 'driving_school_branches_provenance_check'), false)
     -- (2) driving_schools: exactly one permissive SELECT policy for anon + authenticated on
     --     is_active; clients hold SELECT only (write privileges none); service_role writes (control).
-    UNION ALL SELECT '1108_driving_schools','driving_schools: 1 SELECT policy (is_active), RLS on, clients SELECT-only, service_role writes',
+    UNION ALL SELECT '1108_driving_schools','driving_schools: the is_active SELECT policy, RLS on, clients SELECT-only, service_role writes',
       COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.driving_schools')), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='driving_schools') = 1
+      -- total policy count RETIRED by 20261271 (partner_off_hide is the second policy; the is_active policy below stays asserted)
       AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='driving_schools'
         AND cmd = 'SELECT' AND permissive = 'PERMISSIVE' AND roles::text[] = ARRAY['anon','authenticated']::text[] AND qual = 'is_active')
       AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.driving_schools'), 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
@@ -6823,9 +6861,8 @@ WITH report AS (
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='places'
         AND policyname <> 'places_select_preview_staged' AND coalesce(qual, '') || coalesce(with_check, '') LIKE '%staged%')
       AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='places' AND policyname='places_select' AND qual LIKE '%''active''%')
-    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: exactly 2 SELECT policies; eatery_partners_select_preview is authenticated-only, is_previewer() AND inactive',
-      (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners') = 2
-      AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners' AND policyname='eatery_partners_select_preview'
+    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: eatery_partners_select_preview is authenticated-only, is_previewer() AND inactive (total policy count RETIRED by 20261271)',
+      EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners' AND policyname='eatery_partners_select_preview'
         AND cmd = 'SELECT' AND permissive = 'PERMISSIVE' AND (roles::text[] = ARRAY['authenticated']::text[] OR EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261120_eatery_preview_key.sql')) -- EATERY-PREVIEW-KEY:supersede (1120 owns the roles)
         AND qual LIKE '%is_previewer()%' AND qual LIKE '%is_active%' AND with_check IS NULL)
     UNION ALL SELECT '1119_eatery_preview_read','eatery_menu_items: exactly 2 SELECT policies; eatery_menu_items_select_preview is authenticated-only, is_previewer() AND inactive',
@@ -7118,9 +7155,9 @@ WITH report AS (
     --     BOTH switches (admin's is_active, the importer's delisted_at), no client write privilege
     --     (inherited grants resolved), and the positive control — anon and authenticated can
     --     still SELECT, or go-live shows an empty tab.
-    UNION ALL SELECT '1059_hotels','hotels: RLS on, 1 SELECT policy on is_active + delisted_at, no client writes, clients can read',
+    UNION ALL SELECT '1059_hotels','hotels: RLS on, the permissive SELECT policy on is_active + delisted_at, no client writes, clients can read',
       COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('public.hotels')), false)
-      AND (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='hotels') = 1
+      -- total policy count RETIRED by 20261271 (partner_off_hide is the second policy; the permissive SELECT policy below stays asserted)
       AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='hotels'
                   AND cmd='SELECT' AND permissive='PERMISSIVE'
                   AND qual LIKE '%is_active%' AND qual LIKE '%delisted_at IS NULL%')
@@ -7306,10 +7343,7 @@ WITH report AS (
       EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='properties'
         AND policyname='props_hide_photoless_novest' AND permissive='RESTRICTIVE' AND cmd='SELECT'
         AND qual LIKE '%novest%' AND qual LIKE '%is_admin()%' AND qual LIKE '%property_has_photo(id)%')
-    -- (2) The FULL policy set on properties, derived: 7 before 1068 + this one. Q3 never
-    --     counted properties, so this token owns the count.
-    UNION ALL SELECT '1068_novest_hide_photoless','properties has exactly 8 policies',
-      (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='properties') = 8
+    -- (2) The count of properties policies is RETIRED by 20261271 (partner_off_hide is the ninth; that token owns the hide policy; the apply prints and checks the full set).
     -- (3) The helper: DEFINER (so property_images' policy, which reads properties, is never
     --     entered — no 42P17 cycle), search_path pinned, STABLE, and EXECUTE-able by anon —
     --     the positive control: a helper nobody can run makes every guest read error.
@@ -7729,10 +7763,9 @@ WITH report AS (
   --     Reached via to_regclass so a not-yet-applied table yields MISSING rows, not an aborted report. Four tokens, one question each.
   --     (1) POSTURE: RLS on; exactly 4 policies, 2 of them permissive; exactly 7 columns and NO identifier column (an absence no
   --         existence section can express).
-  SELECT '20261143_partner_booking_requests','partner_booking_requests: RLS on, exactly the 4 pbr_* policies (2 permissive), 7 columns, no identifier column',
+  SELECT '20261143_partner_booking_requests','partner_booking_requests: RLS on, 2 permissive pbr_* policies, 7 columns, no identifier column',
     COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.partner_booking_requests')), false)
-    AND COALESCE((SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests')
-        IS NOT DISTINCT FROM ARRAY['pbr_insert_authenticated','pbr_no_delete','pbr_no_update','pbr_select_admin'], false)
+    -- the policy-name set is RETIRED by 20261271 (pbr_partner_off is the fifth policy, RESTRICTIVE; that token owns it)
     AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND permissive = 'PERMISSIVE') = 2
     AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.partner_booking_requests') AND a.attnum > 0 AND NOT a.attisdropped) = 7, false)
     AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'partner_booking_requests'
@@ -7832,16 +7865,10 @@ WITH report AS (
   -- 20261165: Araçlar listings. Registered ahead of the apply; RED UNTIL IT RUNS.
   --   Public read = active, unexpired, dealer/source live; photoless and reported rows hidden by RESTRICTIVE policies;
   --   preview reads only unpublished dealers/sources (20261120 contract); private posting through the guard.
-  UNION ALL SELECT '20261165_vehicles','Araçlar policy sets: vehicle_sources 3, dealers 3, vehicles 9 (2 RESTRICTIVE), vehicle_images 5 (dealers 4, vehicles 11 with 4 RESTRICTIVE once 20261254 is applied; vehicles 36 columns once 20261255 is applied); directory tables SELECT-only; preview policies paired with NOT is_active; vehicles has 34 columns',
+  UNION ALL SELECT '20261165_vehicles','Araçlar policy sets: vehicle_sources 3, vehicle_images 5 (the dealers and vehicles counts and the vehicles RESTRICTIVE name set are RETIRED by 20261271, which owns them; vehicles 36 columns once 20261255 is applied); directory tables SELECT-only; preview policies paired with NOT is_active; vehicles has 34 columns',
     COALESCE((SELECT count(*) = 3 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicle_sources' AND cmd = 'SELECT'), false)
-    AND COALESCE((SELECT count(*) = 3 + (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') THEN 1 ELSE 0 END) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND cmd = 'SELECT'), false)
     AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('vehicle_sources','dealers') AND cmd <> 'SELECT'), false)
-    AND COALESCE((SELECT count(*) = 9 + (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') THEN 2 ELSE 0 END) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles'), false)
-    AND COALESCE((SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies
-                   WHERE schemaname = 'public' AND tablename = 'vehicles' AND permissive = 'RESTRICTIVE')
-                 IS NOT DISTINCT FROM (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql')
-                                         THEN ARRAY['vehicles_hide_photoless','vehicles_hide_reported','vehicles_private_posting_paused','vehicles_rental_only']
-                                         ELSE ARRAY['vehicles_hide_photoless','vehicles_hide_reported'] END), false)
+    -- dealers / vehicles policy counts and the vehicles RESTRICTIVE name set RETIRED by 20261271 (partner_off_hide is one more of each; that token owns the hide policies; the apply prints and checks the full sets)
     AND COALESCE((SELECT count(*) = 5 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicle_images'), false)
     AND COALESCE((SELECT bool_and(cmd = 'SELECT' AND qual LIKE '%NOT %is_active%') FROM pg_policies
                    WHERE schemaname = 'public' AND tablename IN ('vehicle_sources','dealers','vehicles','vehicle_images')
@@ -7929,15 +7956,13 @@ WITH report AS (
                          AND (length(pg_get_constraintdef(oid)) - length(replace(pg_get_constraintdef(oid), 'private', ''))) / 7 = 2
                     FROM pg_constraint WHERE conrelid = to_regclass('public.vehicles') AND conname = 'vehicles_price_check'), false)
   -- 20261254: Araç Kiralama rental-only RLS. Registered ahead of the apply; RED UNTIL IT RUNS.
-  UNION ALL SELECT '20261254_rental_only','vehicles_rental_only (SELECT RESTRICTIVE: rent and not private, or owner, or admin), dealers_rental_only (SELECT RESTRICTIVE: rental company or admin), vehicles_private_posting_paused (INSERT RESTRICTIVE anon + authenticated, WITH CHECK false); vehicles 11 policies, dealers 4',
+  UNION ALL SELECT '20261254_rental_only','vehicles_rental_only (SELECT RESTRICTIVE: rent and not private, or owner, or admin), dealers_rental_only (SELECT RESTRICTIVE: rental company or admin), vehicles_private_posting_paused (INSERT RESTRICTIVE anon + authenticated, WITH CHECK false); (the vehicles 11 / dealers 4 counts are RETIRED by 20261271)',
     COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] = ARRAY['public']::text[] AND qual LIKE '%''rent''%' AND qual LIKE '%private%' AND qual LIKE '%owner_id%' AND qual LIKE '%is_admin()%' AND with_check IS NULL
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'vehicles_rental_only'), false)
     AND COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] = ARRAY['public']::text[] AND qual LIKE '%is_rental_company%' AND qual LIKE '%is_admin()%' AND with_check IS NULL
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND policyname = 'dealers_rental_only'), false)
     AND COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'INSERT' AND roles::text[] = ARRAY['anon','authenticated']::text[] AND with_check = 'false' AND qual IS NULL
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'vehicles_private_posting_paused'), false)
-    AND COALESCE((SELECT count(*) = 11 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles'), false)
-    AND COALESCE((SELECT count(*) = 4 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers'), false)
   -- 20261255: Araç Kiralama rental firms. Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261255_rental_firms','dealers: the 14 firm columns, profile_i18n NOT NULL DEFAULT {}, sort_rank DEFAULT 100, is_founding / is_demo DEFAULT false, is_active still DEFAULT false, dealers_demo_never_active, clients read every column but the two consent ones and write none; vehicles.seats / season_rates readable, not writable',
     COALESCE((SELECT count(*) = 14 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'dealers'
@@ -8042,16 +8067,24 @@ WITH report AS (
   -- Every SECURITY DEFINER function that writes or reads vehicles skips the client rules in vehicles_guard (it runs as
   -- postgres). The set is pinned so a new one is a reviewed decision, not an accident (security review 2026-11-07, N1).
   -- 20261181 made admin_content_author the sixth (it reads owner_id behind is_admin()). RED UNTIL 20261181 RUNS.
-  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones (eleven once 20261255 adds the rental admin functions and rental_firm_countable)',
-    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname, p.proname)
+  -- 20261270 / 20261271 / 20261272 (admin redesign slice 0) add three reviewed members: admin_user_card (reads vehicles.owner_id behind the
+  -- admin gate, for the reports-against count), admin_partner_listings (lists a dealer's cars behind the admin gate) and admin_moderate_report
+  -- (hides / restores a reported car and names its owner behind the admin gate). Each is registered by its own H token; they join this pin
+  -- once 20261272 is applied (the slice applies in one run). Compared as sorted sets, so the order of the array literal does not matter.
+  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones (eleven once 20261255 adds the rental admin functions and rental_firm_countable; fourteen once 20261272 adds the three admin slice-0 readers / movers)',
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE p.prosecdef AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mvehicles\M')
-      IS NOT DISTINCT FROM (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
-        THEN ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','private.rental_firm_countable','public.admin_content_author',
-                   'public.admin_rental_firms','public.admin_rental_remove_car','public.admin_rental_set_live','public.admin_rental_upsert_car',
-                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
-        ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
-                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END), false)
+      IS NOT DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(
+        (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
+          THEN ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','private.rental_firm_countable','public.admin_content_author',
+                     'public.admin_rental_firms','public.admin_rental_remove_car','public.admin_rental_set_live','public.admin_rental_upsert_car',
+                     'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
+          ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
+                     'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END)
+        || (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261272_admin_search_moderation.sql')
+          THEN ARRAY['public.admin_moderate_report','public.admin_partner_listings','public.admin_user_card']
+          ELSE ARRAY[]::text[] END)) AS x), false)
   -- 20261256: Araç Kiralama Slice 2 (1/3): section launch date, listing start stamp, billing view, promoted. Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261256_rental_billing','private.rental_settings: exactly one row, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns); rental_firm_ops gained promoted (NOT NULL DEFAULT false), promoted_since, free_reminder_sent_at and still has no client privilege; promoted_check ties them; private.rental_today reads Asia/Famagusta (never Europe/Istanbul), no client EXECUTE',
     to_regclass('private.rental_settings') IS NOT NULL
@@ -8532,6 +8565,220 @@ WITH report AS (
     AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND t.tgattr::text = ''
                                                    AND t.tgfoid = to_regprocedure('public.hs_guard_owner_update()'))
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.home_services') AND t.tgname = 'hs_guard_owner_update' AND NOT t.tgisinternal), false)
+
+  -- 20261270: Admin redesign slice 0 file b (users, audit log, provider lock). Registered ahead of the apply; RED UNTIL IT RUNS.
+  -- One count, one owner: this file changes no count another token asserts (no token counts profiles triggers, public functions or data_jobs rows; the 1210 token
+  -- owns the switchable set, the 1205 Q2 row derives coverage), so nothing is retired. Each token below owns its own facts.
+  UNION ALL SELECT '20261270_admin_users_audit_lock','private.admin_audit: RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns), no foreign key either way; the 8 columns; the two CHECK names; one row-level AFTER DELETE scrub trigger on profiles whose function swallows its own errors',
+    to_regclass('private.admin_audit') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.admin_audit')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'admin_audit') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.admin_audit')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.admin_audit') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE')
+                  OR has_table_privilege('service_role', to_regclass('private.admin_audit'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE contype = 'f' AND (conrelid = to_regclass('private.admin_audit') OR confrelid = to_regclass('private.admin_audit')))
+    AND COALESCE((SELECT string_agg(attname, ',' ORDER BY attnum) = 'id,at,actor_id,action,target_kind,target_ref,detail' FROM pg_attribute WHERE attrelid = to_regclass('private.admin_audit') AND attnum > 0 AND NOT attisdropped), false)
+    AND COALESCE((SELECT count(*) = 2 FROM pg_constraint WHERE conrelid = to_regclass('private.admin_audit') AND conname IN ('admin_audit_action_check', 'admin_audit_target_kind_check')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%AFTER DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.admin_audit_forget_user()%' AND tgenabled <> 'D')
+                    FROM pg_trigger WHERE tgrelid = to_regclass('public.profiles') AND tgname = 'admin_audit_forget_user' AND NOT tgisinternal), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.admin_audit_forget_user()')) LIKE '%EXCEPTION WHEN OTHERS%'
+             AND pg_get_functiondef(to_regprocedure('private.admin_audit_scrub_user(uuid)')) LIKE '%SET actor_id = NULL WHERE actor_id = p_id%'
+             AND pg_get_functiondef(to_regprocedure('private.admin_audit_scrub_user(uuid)')) LIKE '%target_kind = ''user'' AND target_ref = p_id::text%', false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['purge-admin-audit']), false)
+    AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND cron_jobnames = ARRAY['purge-admin-audit'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND NOT switchable AND NOT paused
+                    FROM public.data_jobs WHERE key = 'purge-admin-audit'), false)
+  UNION ALL SELECT '20261270_admin_users_audit_lock','provider lock: guard_provider_profile is DEFINER, search_path empty, BEFORE UPDATE OF role, ugc_banned_until, enabled; refuses PROVIDER_LOCKED only with a user JWT (auth.uid() IS NOT NULL) on a role outside customer/admin when the role or the ban changes; no EXECUTE for any client role',
+    COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role, ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_provider_profile()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
+    AND COALESCE((SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=""'] FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_provider_profile()')), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%IF auth.uid() IS NOT NULL%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%OLD.role NOT IN (''customer'', ''admin'')%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%NEW.role IS DISTINCT FROM OLD.role OR NEW.ugc_banned_until IS DISTINCT FROM OLD.ugc_banned_until%'
+             AND pg_get_functiondef(to_regprocedure('private.guard_provider_profile()')) LIKE '%RAISE EXCEPTION ''PROVIDER_LOCKED''%', false)
+    AND NOT COALESCE((SELECT bool_or(has_function_privilege(r.n, p.oid, 'EXECUTE')) FROM pg_proc p, (VALUES ('anon'), ('authenticated'), ('service_role')) r(n) WHERE p.oid IN (to_regprocedure('private.guard_provider_profile()'), to_regprocedure('private.admin_audit_forget_user()'), to_regprocedure('private.admin_audit_scrub_user(uuid)'), to_regprocedure('private.admin_ua_platform(text)'), to_regprocedure('private.admin_would_leave_no_admin(uuid)'))), true)
+    AND NOT COALESCE((SELECT bool_or(a.grantee <> p.proowner) FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid IN (to_regprocedure('private.guard_provider_profile()'), to_regprocedure('private.admin_audit_forget_user()'), to_regprocedure('private.admin_audit_scrub_user(uuid)'), to_regprocedure('private.admin_ua_platform(text)'), to_regprocedure('private.admin_would_leave_no_admin(uuid)'))), true)
+  -- No function in public / private sets the request.jwt settings: the lock's "no user JWT = system context" test relies on it (s7 of the slice-0 catalog probe: none).
+  UNION ALL SELECT '20261270_admin_users_audit_lock','no function in public / private sets request.jwt settings (the provider lock treats auth.uid() IS NULL as system context)',
+    NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname IN ('public', 'private') AND ((p.prosrc ILIKE '%set_config%' AND p.prosrc ILIKE '%request.jwt%') OR p.prosrc ~* 'set\s+(local\s+)?request\.jwt'))
+  UNION ALL SELECT '20261270_admin_users_audit_lock','six admin functions: DEFINER, owner postgres, search_path empty, EXECUTE for authenticated ONLY (no anon, no PUBLIC, no service_role), admin gate first; the refusal codes are in the bodies; the writers audit; the card carries both report counters; find_users escapes LIKE and returns the full e-mail',
+    COALESCE((SELECT count(*) = 6 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' || E'\n' || '    RAISE EXCEPTION ''NOT_ADMIN''' IN pg_get_functiondef(p.oid)) > 0)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_audit_recent(integer)'), to_regprocedure('public.admin_find_users(text)'), to_regprocedure('public.admin_recent_signups(integer)'), to_regprocedure('public.admin_user_card(uuid)'), to_regprocedure('public.admin_set_user_role(uuid,text)'), to_regprocedure('public.admin_set_user_blocked(uuid,text)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''BAD_ROLE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''PROVIDER_LOCKED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%''SELF_DEMOTE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%private.admin_would_leave_no_admin(p_user_id)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_role(uuid,text)')) LIKE '%LAST_ADMIN%', false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.admin_would_leave_no_admin(uuid)')) LIKE '%FOR UPDATE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''SELF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''ADMIN''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''PROVIDER''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%BAD_DURATION%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%TIMESTAMPTZ ''2999-01-01 00:00:00+00''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_user_blocked(uuid,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) LIKE '%''reports_against''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) LIKE '%''reports_filed''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)')) NOT LIKE '%''user_agent''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%ESCAPE ''\\''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%''email'', u.email%', false)
+
+  -- 20261271: Admin redesign slice 0 file a (the partner kill switch). Registered ahead of the apply; RED UNTIL IT RUNS.
+  -- One count, one owner: this file adds one policy to each of nine tables, so every verify token that counted policies on eatery_partners,
+  -- dealers, vehicles, towing_companies, driving_schools, properties, dovec_projects, hotels or partner_booking_requests was RETIRED in the same
+  -- commit (their named-policy checks stay). The tokens below own the new policies; the apply's own assertion block prints each table's full
+  -- policy set and proves it grew by exactly one.
+  UNION ALL SELECT '20261271_admin_partner_switch','private.partner_off: RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns), no foreign key, the 8 columns, the five CHECK names, kind CHECK names the 10 kinds and neither home_services nor pets; partner_off_forget_user swallows its own errors',
+    to_regclass('private.partner_off') IS NOT NULL
+    AND COALESCE((SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('private.partner_off')), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'private' AND tablename = 'partner_off') = 0
+    AND NOT COALESCE((SELECT bool_or(a.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r'::"char", c.relowner))) a WHERE c.oid = to_regclass('private.partner_off')), false)
+    AND NOT COALESCE((SELECT bool_or(x.grantee = ANY (ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'anon'), (SELECT oid FROM pg_roles WHERE rolname = 'authenticated'), (SELECT oid FROM pg_roles WHERE rolname = 'service_role'), 0::oid]))
+                        FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = to_regclass('private.partner_off') AND a.attacl IS NOT NULL), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('private.partner_off'), 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', to_regclass('private.partner_off'), 'SELECT,INSERT,UPDATE,DELETE')
+                  OR has_table_privilege('service_role', to_regclass('private.partner_off'), 'SELECT,INSERT,UPDATE,DELETE'), true)
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE contype = 'f' AND (conrelid = to_regclass('private.partner_off') OR confrelid = to_regclass('private.partner_off')))
+    AND COALESCE((SELECT string_agg(attname, ',' ORDER BY attnum) = 'kind,ref,off,off_since,off_by,on_at,on_by,on_via' FROM pg_attribute WHERE attrelid = to_regclass('private.partner_off') AND attnum > 0 AND NOT attisdropped), false)
+    AND COALESCE((SELECT count(*) = 5 FROM pg_constraint WHERE conrelid = to_regclass('private.partner_off') AND conname IN ('partner_off_pkey', 'partner_off_kind_check', 'partner_off_ref_check', 'partner_off_on_via_check', 'partner_off_state_check')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%eatery%' AND pg_get_constraintdef(oid) LIKE '%dealer%' AND pg_get_constraintdef(oid) LIKE '%towing%' AND pg_get_constraintdef(oid) LIKE '%driving_school%'
+                         AND pg_get_constraintdef(oid) LIKE '%estate_agency%' AND pg_get_constraintdef(oid) LIKE '%hotel%' AND pg_get_constraintdef(oid) LIKE '%dovec%' AND pg_get_constraintdef(oid) LIKE '%north_houses%'
+                         AND pg_get_constraintdef(oid) LIKE '%alasia_dorm%' AND pg_get_constraintdef(oid) LIKE '%velesbit%'
+                         AND pg_get_constraintdef(oid) NOT LIKE '%home_services%' AND pg_get_constraintdef(oid) NOT LIKE '%pets%'
+                    FROM pg_constraint WHERE conrelid = to_regclass('private.partner_off') AND conname = 'partner_off_kind_check'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(oid) LIKE '%AFTER DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.partner_off_forget_user()%' AND tgenabled <> 'D')
+                    FROM pg_trigger WHERE tgrelid = to_regclass('public.profiles') AND tgname = 'partner_off_forget_user' AND NOT tgisinternal), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('private.partner_off_forget_user()')) LIKE '%EXCEPTION WHEN OTHERS%' AND pg_get_functiondef(to_regprocedure('private.partner_off_forget_user()')) LIKE '%RAISE LOG%', false)
+  UNION ALL SELECT '20261271_admin_partner_switch','private.partner_off_refs(text): DEFINER, STABLE, owner postgres, search_path empty, reads off rows only; EXECUTE for anon + authenticated and NO ONE else (no PUBLIC, no service_role: the policies run as anon / authenticated); both have USAGE on schema private; helpers partner_ref_exists / order guard / scrub: no client EXECUTE',
+    COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'text[]'::regtype
+                     AND pg_get_functiondef(p.oid) LIKE '%FROM private.partner_off po%' AND pg_get_functiondef(p.oid) LIKE '%po.kind = p_kind AND po.off%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.partner_off_refs(text)')), false)
+    AND COALESCE(has_function_privilege('anon', to_regprocedure('private.partner_off_refs(text)'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('private.partner_off_refs(text)'), 'EXECUTE')
+             AND NOT has_function_privilege('service_role', to_regprocedure('private.partner_off_refs(text)'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('private.partner_off_refs(text)') AND a.grantee = 0), false)
+    AND COALESCE(has_schema_privilege('anon', 'private', 'USAGE') AND has_schema_privilege('authenticated', 'private', 'USAGE'), false)
+    AND NOT COALESCE((SELECT bool_or(has_function_privilege(r.n, p.oid, 'EXECUTE')) FROM pg_proc p, (VALUES ('anon'), ('authenticated'), ('service_role')) r(n)
+                       WHERE p.oid IN (to_regprocedure('private.partner_ref_exists(text,text)'), to_regprocedure('private.partner_off_forget_user()'), to_regprocedure('private.eatery_order_partner_off_guard()'))), true)
+    AND COALESCE((SELECT count(*) = 3 FROM pg_proc p WHERE p.oid IN (to_regprocedure('private.partner_ref_exists(text,text)'), to_regprocedure('private.partner_off_forget_user()'), to_regprocedure('private.eatery_order_partner_off_guard()'))), false)
+  -- The hide: one RESTRICTIVE SELECT policy partner_off_hide per parent table, anon + authenticated, reading the off list of that table's kind and bypassed by admins only
+  -- (no is_previewer anywhere: the reuse contract of 20261255 counts those). No policy of this file on a child table; none permissive.
+  UNION ALL SELECT '20261271_admin_partner_switch','partner_off_hide: one RESTRICTIVE SELECT policy (anon + authenticated, USING only) on each of the 8 parent tables, each reading private.partner_off_refs of its own kind (eatery, dealer, dealer, towing, driving_school, estate_agency, dovec, hotel) and is_admin(), none mentioning is_previewer; RLS on; none on a child table; no policy of this file is permissive',
+    COALESCE((SELECT bool_and(relrowsecurity) FROM pg_class WHERE oid IN (to_regclass('public.eatery_partners'), to_regclass('public.dealers'), to_regclass('public.vehicles'), to_regclass('public.towing_companies'),
+                                                                          to_regclass('public.driving_schools'), to_regclass('public.properties'), to_regclass('public.dovec_projects'), to_regclass('public.hotels'))), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''eatery''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dealers' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''dealer''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'vehicles' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''dealer''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'towing_companies' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''towing''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'driving_schools' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''driving_school''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'properties' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''estate_agency''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'dovec_projects' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''dovec''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'hotels' AND policyname = 'partner_off_hide' AND permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND with_check IS NULL AND qual LIKE '%partner_off_refs(''hotel''%' AND qual LIKE '%is_admin()%' AND qual NOT LIKE '%is_previewer%') = 1
+    AND (SELECT count(*) FROM pg_policies WHERE policyname = 'partner_off_hide') = 8
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname IN ('partner_off_hide', 'pbr_partner_off') AND permissive <> 'RESTRICTIVE')
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE qual LIKE '%partner_off_refs%' AND policyname <> 'partner_off_hide')
+  UNION ALL SELECT '20261271_admin_partner_switch','pbr_partner_off: RESTRICTIVE INSERT for anon + authenticated on partner_booking_requests, WITH CHECK refuses north_houses while its off list names it; the four earlier pbr_* policies are untouched (insert authenticated, select admin, update / delete restrictive false)',
+    COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'INSERT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2 AND qual IS NULL
+                     AND with_check LIKE '%partner_off_refs(''north_houses''%' AND with_check LIKE '%north_houses%' AND with_check LIKE '%IS DISTINCT FROM%'
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND policyname = 'pbr_partner_off'), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND policyname IN ('pbr_insert_authenticated', 'pbr_no_delete', 'pbr_no_update', 'pbr_select_admin')) = 4
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'partner_booking_requests' AND permissive = 'PERMISSIVE') = 2
+  -- The FULL policy set of the eight tables whose count tokens 20261271 retired. It OWNS the totals and the RESTRICTIVE name sets that the eatery_partners / dealers / vehicles /
+  -- driving_schools / hotels / properties / dovec_projects / partner_booking_requests tokens retired (one count, one owner). Each total is the retired value + 1
+  -- (eatery_partners 2, dealers 3, vehicles 9, driving_schools 1, hotels 1, properties 8, dovec_projects 1, partner_booking_requests 4); dealers / vehicles
+  -- also carry the 20261254 additions (+1 / +2) once that file is applied. A mismatch prints the table, its count and its RESTRICTIVE names in this row's description.
+  UNION ALL SELECT '20261271_admin_partner_switch',
+    'full policy sets on the 8 tables with a retired set: total = the retired count + 1, RESTRICTIVE name set exact (eatery_partners 3, dealers 4 (+1 with 20261254), vehicles 10 (+2), driving_schools 2, hotels 2, properties 9, dovec_projects 2, partner_booking_requests 5)'
+      || COALESCE(string_agg(' | MISMATCH ' || m.t || ': ' || m.got_n || ' policies (want ' || m.want_n || '), RESTRICTIVE [' || array_to_string(m.got_r, ',') || '] (want [' || array_to_string(m.want_r, ',') || '])', '' ORDER BY m.t) FILTER (WHERE NOT m.ok), ''),
+    COALESCE(bool_and(m.ok), false) AND count(*) = 8
+    FROM (
+      SELECT w.t, w.want_n, w.want_r, g.got_n, g.got_r, g.got_n = w.want_n AND g.got_r IS NOT DISTINCT FROM w.want_r AS ok
+        FROM (SELECT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261254_rental_only.sql') AS rental) k,
+        LATERAL (VALUES
+          ('eatery_partners', 3, ARRAY['partner_off_hide']::text[]),
+          ('dealers', 4 + k.rental::int, CASE WHEN k.rental THEN ARRAY['dealers_rental_only', 'partner_off_hide'] ELSE ARRAY['partner_off_hide'] END),
+          ('vehicles', 10 + 2 * k.rental::int, CASE WHEN k.rental THEN ARRAY['partner_off_hide', 'vehicles_hide_photoless', 'vehicles_hide_reported', 'vehicles_private_posting_paused', 'vehicles_rental_only']
+                                                    ELSE ARRAY['partner_off_hide', 'vehicles_hide_photoless', 'vehicles_hide_reported'] END),
+          ('driving_schools', 2, ARRAY['partner_off_hide']),
+          ('hotels', 2, ARRAY['partner_off_hide']),
+          ('properties', 9, ARRAY['no_anon_delete_properties', 'no_anon_insert_properties', 'no_anon_update_properties', 'partner_off_hide', 'props_hide_photoless_novest']),
+          ('dovec_projects', 2, ARRAY['partner_off_hide']),
+          ('partner_booking_requests', 5, ARRAY['pbr_no_delete', 'pbr_no_update', 'pbr_partner_off'])
+        ) w(t, want_n, want_r)
+        CROSS JOIN LATERAL (
+          SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = w.t)::int AS got_n,
+                 COALESCE((SELECT array_agg(policyname::text ORDER BY policyname COLLATE "C") FROM pg_policies WHERE schemaname = 'public' AND tablename = w.t AND permissive = 'RESTRICTIVE'), ARRAY[]::text[]) AS got_r
+        ) g
+    ) m
+  UNION ALL SELECT '20261271_admin_partner_switch','search_content stays SECURITY INVOKER (an OFF partner drops out of search through RLS); the eatery order guard: BEFORE INSERT FOR EACH ROW on eatery_orders, DEFINER, search_path empty, raises PARTNER_OFF from the eatery off list',
+    COALESCE((SELECT NOT p.prosecdef FROM pg_proc p WHERE p.oid = to_regprocedure('public.search_content(text,double precision,double precision)')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(tgenabled <> 'D' AND pg_get_triggerdef(oid) LIKE '%BEFORE INSERT ON public.eatery_orders FOR EACH ROW EXECUTE FUNCTION private.eatery_order_partner_off_guard()%')
+                    FROM pg_trigger WHERE tgrelid = to_regclass('public.eatery_orders') AND tgname = 'eatery_orders_partner_off' AND NOT tgisinternal), false)
+    AND COALESCE((SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=""'] AND pg_get_functiondef(p.oid) LIKE '%private.partner_off_refs(''eatery'') @> ARRAY[NEW.partner_id::text]%' AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''PARTNER_OFF''%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.eatery_order_partner_off_guard()')), false)
+  UNION ALL SELECT '20261271_admin_partner_switch','partner_switches(): DEFINER, STABLE, search_path empty, returns exactly the four code-partner keys; EXECUTE for anon + authenticated + service_role, no PUBLIC. Four admin functions: DEFINER, owner postgres, search_path empty, EXECUTE for authenticated ONLY, admin gate first; refusal codes, the atomic OFF upsert, the row-locked 5-minute undo and the audit are in the bodies',
+    COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""']
+                     AND pg_get_functiondef(p.oid) LIKE '%''north_houses''%' AND pg_get_functiondef(p.oid) LIKE '%''alasia_dorm''%' AND pg_get_functiondef(p.oid) LIKE '%''velesbit''%' AND pg_get_functiondef(p.oid) LIKE '%''dovec''%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.partner_switches()')), false)
+    AND COALESCE(has_function_privilege('anon', to_regprocedure('public.partner_switches()'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('public.partner_switches()'), 'EXECUTE')
+             AND has_function_privilege('service_role', to_regprocedure('public.partner_switches()'), 'EXECUTE')
+             AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.partner_switches()') AND a.grantee = 0), false)
+    AND COALESCE((SELECT count(*) = 4 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' || E'\n' || '    RAISE EXCEPTION ''NOT_ADMIN''' IN pg_get_functiondef(p.oid)) > 0)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_partner_directory()'), to_regprocedure('public.admin_partner_listings(text,text)'), to_regprocedure('public.admin_set_partner_off(text,text)'), to_regprocedure('public.admin_undo_partner_off(text,text)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%''LOCKED_KIND''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%''BAD_KIND''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%''NOT_FOUND''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%''ALREADY_OFF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%WHERE NOT po.off%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_set_partner_off(text,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%FOR UPDATE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%''UNDO_EXPIRED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%''NOT_OFF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%interval ''5 minutes''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%on_via = ''undo''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_partner_directory()')) LIKE '%''home_services''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_partner_directory()')) LIKE '%''pets''%', false)
+  -- Admin redesign slice 0 file c (20261272). Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed (the client sends the author message after commit).
+  UNION ALL SELECT '20261272_admin_search_moderation','admin_global_search + admin_moderate_report: DEFINER, owner postgres, search_path empty, EXECUTE for authenticated ONLY (no anon, no PUBLIC, no service_role), admin gate first, no dynamic SQL; search reuses admin_find_users / admin_partner_directory, escapes LIKE and is read-only',
+    COALESCE((SELECT count(*) = 2 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' || E'\n' || '    RAISE EXCEPTION ''NOT_ADMIN''' IN pg_get_functiondef(p.oid)) > 0
+                    AND pg_get_functiondef(p.oid) !~* '\mexecute\M')
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_global_search(text)'), to_regprocedure('public.admin_moderate_report(uuid,text,text)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) LIKE '%public.admin_find_users(v_q)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) LIKE '%public.admin_partner_directory()%'
+             AND position('ESCAPE ''\''' IN pg_get_functiondef(to_regprocedure('public.admin_global_search(text)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) !~* '(insert|update|delete) ', false)
+  UNION ALL SELECT '20261272_admin_search_moderation','admin_moderate_report: one transaction (content, ban, every pending report on the item, audit); resolved_by = auth.uid() and no argument names who resolved; a report that is no longer pending is refused for every action; the ban refusals (SELF, ADMIN, GUEST_TARGET, PROVIDER_LOCKED) come after the hide so they roll it back; listings through admin_set_listing_hidden; profile reports dismiss-only; writes no notification',
+    COALESCE(pg_get_function_arguments(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) = 'p_report_id uuid, p_action text, p_ban_duration text DEFAULT NULL::text'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%resolved_by = auth.uid()%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%PERFORM public.admin_set_listing_hidden(v_cid, v_hide)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%FOR UPDATE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''ALREADY_RESOLVED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''UNSUPPORTED_TYPE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''CONTENT_GONE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''NO_AUTHOR''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''BAD_ACTION''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''BAD_DURATION''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''SELF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''ADMIN''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''PROVIDER_LOCKED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) !~* '(insert_notification|notifications)', false)
   ) z
 
   UNION ALL
@@ -8675,7 +8922,9 @@ FROM (VALUES
   -- Data jobs watchdog (20261211), minutes 14 and 44; exact schedule + command are the 20261211 row below.
   ('20261211_data_jobs_watchdog','data-jobs-watchdog'),
   -- Araç Kiralama Slice 2 (20261257): closes the finished months daily at 00:20 UTC; exact schedule + command are the 20261257 row below.
-  ('20261257_rental_monthly','rental-monthly-close')
+  ('20261257_rental_monthly','rental-monthly-close'),
+  -- Admin redesign slice 0 (20261270): 12-month retention on private.admin_audit, 03:47 UTC daily; exact schedule + command are the 20261270 row below.
+  ('20261270_admin_users_audit_lock','purge-admin-audit')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
@@ -8915,6 +9164,14 @@ SELECT '20261257_rental_monthly', 'rental-monthly-close: schedule 20 0 * * * and
             WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'rental-monthly-close' AND active
                     AND schedule = '20 0 * * *'
                     AND btrim(command) = 'SELECT public.rental_close_months();') = 1
+              THEN 'OK'
+            ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
+UNION ALL
+SELECT '20261270_admin_users_audit_lock', 'purge-admin-audit: schedule 47 3 * * * and the exact 12-month delete',
+       CASE WHEN NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'purge-admin-audit') THEN 'MISSING'
+            WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-admin-audit' AND active
+                    AND schedule = '47 3 * * *'
+                    AND btrim(command) = 'DELETE FROM private.admin_audit WHERE at < now() - interval ''12 months''') = 1
               THEN 'OK'
             ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
 -- 1205-Q2-END

@@ -28,10 +28,11 @@ const t = (name, got, want) => {
 
 const TP0 = '+441234567899'
 const DPOINT = { id: 'dp-fixture-1', name: 'D-Point' }
-const makeStore = ({ visible = true, preload = [], dob = null, dbLimits = false, published = true, admin = false, testProject = DPOINT } = {}) => {
+const makeStore = ({ visible = true, preload = [], dob = null, dbLimits = false, published = true, admin = false, testProject = DPOINT, switchOn = true } = {}) => {
   const s = { leads: [...preload], seq: preload.length, updates: [], calls: { isPublished: 0, isAdmin: 0, getListedProject: 0, insertLead: 0 } }
   s.isPublished = async () => { s.calls.isPublished++; return published }
   s.isAdmin = async () => { s.calls.isAdmin++; return admin }
+  s.isDovecOn = async () => switchOn
   s.getDateOfBirth = async () => dob
   s.findByRequest = async (u, c) => s.leads.find(l => l.user_id === u && l.client_request_id === c) ?? null
   s.isFeedFresh = async () => visible
@@ -539,6 +540,28 @@ console.log('B1: no enquiry while the module is unpublished (admins excepted)')
   t('customer + published: proceeds (positive control), one insert', [r.status, r.body.status, store.calls.insertLead], [200, 'mock', 1])
 }
 
+console.log('admin kill switch (partner_switches().dovec): fail-closed, same 404 as the dark gate')
+{
+  const off = makeStore({ switchOn: false })
+  const r = await post(BODY, off)
+  t('switch off: 404 project_unavailable, nothing written', [r.status, r.body, off.calls.insertLead, off.leads.length], [404, { error: 'project_unavailable' }, 0, 0])
+  const adminOff = makeStore({ switchOn: false, published: false, admin: true })
+  t('switch off refuses an admin too (no bypass)', [(await post(BODY, adminOff)).status, adminOff.calls.insertLead], [404, 0])
+  const g = makeStore({ switchOn: false }); const f = stub()
+  await post(BODY, g, deps(g, { mode: 'live', live: true, fetchImpl: f }))
+  t('switch off with both lead locks open: nothing sent, nothing saved', [f.calls.length, g.leads.length], [0, 0])
+  const replay = makeStore({ switchOn: false, preload: [{ id: 1, external_id: 'ADA-1', user_id: 'user-a', client_request_id: BODY.client_request_id.toLowerCase(), payload_hash: 'x', status: 'mock', created_at: T0.toISOString() }] })
+  t('switch off also refuses a replay (the gate runs before the replay lookup)', (await post(BODY, replay)).status, 404)
+  const on = makeStore({ switchOn: true })
+  t('switch on: proceeds (positive control), one insert', [(await post(BODY, on)).status, on.calls.insertLead], [200, 1])
+  const broken = makeStore(); broken.isDovecOn = async () => { throw new Error('rpc failed') }
+  t('switch read FAILS: refused (thrown, 500 upstream), nothing written', [await post(BODY, broken).then(() => 'answered', () => 'threw'), broken.calls.insertLead, broken.leads.length], ['threw', 0, 0])
+  const nothing = makeStore(); nothing.isDovecOn = async () => undefined
+  t('switch read returns nothing: refused 404', [(await post(BODY, nothing)).status, nothing.calls.insertLead], [404, 0])
+  const darkAndBroken = makeStore({ published: false }); darkAndBroken.isDovecOn = async () => { throw new Error('x') }
+  t('dark gate first: a failing switch read never turns the dark 404 into a 500', (await post(BODY, darkAndBroken)).status, 404)
+}
+
 console.log('slice 3: one wave of reads, answers picked in the fixed precedence')
 {
   const rid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -596,12 +619,12 @@ console.log('slice 3: one wave of reads, answers picked in the fixed precedence'
   // the reads really are one wave: all started before any resolves
   {
     const order = []; const { store, body } = await mk({})
-    for (const k of ['isPublished', 'isAdmin', 'getDateOfBirth', 'findByRequest', 'isFeedFresh', 'getListedProject', 'countLeads']) {
+    for (const k of ['isPublished', 'isAdmin', 'isDovecOn', 'getDateOfBirth', 'findByRequest', 'isFeedFresh', 'getListedProject', 'countLeads']) {
       const f = store[k]; store[k] = async (...a) => { order.push(`start:${k}`); await new Promise(r => setTimeout(r, 5)); const v = await f(...a); order.push(`end:${k}`); return v }
     }
     await post(body, store)
     const firstEnd = order.findIndex(x => x.startsWith('end:'))
-    t('the nine reads all start before the first one ends', [order.slice(0, firstEnd).length, firstEnd], [9, 9])
+    t('the ten reads all start before the first one ends', [order.slice(0, firstEnd).length, firstEnd], [10, 10])
   }
 }
 

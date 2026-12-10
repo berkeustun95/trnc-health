@@ -3,7 +3,7 @@
 //   POST { client_request_id, project_id, unit_type?, name, phone, email?, message?, consent: true,
 //          consent_text_version, language }                      (a signed-in, non-guest user)
 //     -> 200 { ok: true, external_id, status }  | 200 { ok: false, error: 'rejected', external_id }
-//     -> 400 invalid_request{field} / consent_required · 403 sign_in_required / under_18 · 404 project_unavailable
+//     -> 400 invalid_request{field} / consent_required · 403 sign_in_required / under_18 · 404 project_unavailable (also while the admin switch hides Döveç)
 //        409 request_changed · 429 rate_limited
 //   Every user enquiry logs ONE timing line (`dovec-lead timing <ADA-n or -> auth=<ms> body=<ms> reads=<ms> insert=<ms> deliver=<ms>
 //   total=<ms>`) and answers with a Server-Timing header of the same step names: milliseconds only, never a name, phone, e-mail,
@@ -73,6 +73,11 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.from('dovec_settings').select('published').eq('id', 1).maybeSingle()
       if (error) throw error
       return data?.published === true
+    },
+    async isDovecOn() {
+      const { data, error } = await admin.rpc('partner_switches')
+      if (error) throw error
+      return data?.dovec === true
     },
     async isAdmin(userId: string) {
       const { data, error } = await admin.from('profiles').select('role').eq('id', userId).maybeSingle()
