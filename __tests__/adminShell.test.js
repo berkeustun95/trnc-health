@@ -287,13 +287,13 @@ describe('3f. back listener', () => {
     mockTables.reviews = { data: [{ id: 'c0', comment: 'Open view marker', hidden_at: null, hidden_reason: null }] }
     await mount()
     await fireEvent.press(screen.getAllByLabelText(/^Reports/)[0])
-    await screen.findByText('Open view marker')
+    await screen.findByText(/Open view marker/)
     await fireEvent.press(screen.getAllByLabelText('Open')[0])
     await waitFor(() => expect(screen.queryAllByLabelText('Open').length).toBe(0))
     let r
     await act(async () => { r = lastBack()() })
     expect(r).toBe(true)
-    await screen.findByText('Open view marker')
+    await screen.findByText(/Open view marker/)
     expect(screen.queryByRole('header')).toBeNull()
     await act(async () => { r = lastBack()() })
     expect(r).toBe(true)

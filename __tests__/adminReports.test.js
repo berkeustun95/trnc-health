@@ -141,6 +141,29 @@ describe('the queue read names authors', () => {
   })
 })
 
+describe('the review and vehicle author comes only through admin_content_author', () => {
+  test('the content select never names customer_id / owner_id (unreadable: one such column fails the whole select); the RPC answer is the author', async () => {
+    mockTables.content_reports = { count: 2, data: [
+      { id: 'r1', content_type: 'review', content_id: 'rv1', reason: 'spam', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'rep' },
+      { id: 'r2', content_type: 'vehicle', content_id: 'vh1', reason: 'spam', details: null, created_at: '2026-12-10T02:00:00Z', reporter_id: 'rep' },
+    ] }
+    mockTables.reviews = { data: [{ id: 'rv1', comment: 'c', hidden_at: null, hidden_reason: null }] }
+    mockTables.vehicles = { data: [{ id: 'vh1', description: 'd', make: 'A', model: 'B', year: 2018, status: 'active', hidden_at: null, hidden_reason: null }] }
+    mockTables.profiles = { data: [{ id: 'u-auth', full_name: 'Rpc Author', display_name: null }] }
+    mockRpcAnswer = { data: 'u-auth', error: null }
+    const items = await R.loadReportItems()
+    const selects = mockTables.__calls.filter(c => c[1] === 'select')
+    const rev = selects.find(c => c[0] === 'reviews')
+    const veh = selects.find(c => c[0] === 'vehicles')
+    expect({ reviews: rev?.[2], vehicles: veh?.[2] }).toEqual({ reviews: expect.not.stringContaining('customer_id'), vehicles: expect.not.stringContaining('owner_id') })
+    expect(mockRpcCalls).toEqual(expect.arrayContaining([
+      ['admin_content_author', { p_content_type: 'review', p_content_id: 'rv1' }],
+      ['admin_content_author', { p_content_type: 'vehicle', p_content_id: 'vh1' }],
+    ]))
+    expect(items.map(i => [i.contentType, i.authorName])).toEqual([['review', 'Rpc Author'], ['vehicle', 'Rpc Author']])
+  })
+})
+
 describe('Cyprus midnight', () => {
   test('winter (UTC+2): 00:00 local is 22:00 UTC the day before', () => {
     expect(R.cyprusMidnight(new Date('2026-12-10T10:00:00Z')).toISOString()).toBe('2026-12-09T22:00:00.000Z')

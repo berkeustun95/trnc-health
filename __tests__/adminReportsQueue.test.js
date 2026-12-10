@@ -446,6 +446,39 @@ describe('the "!" badge sticks', () => {
   })
 })
 
+const findProp = (n, k) => {
+  if (!n || typeof n !== 'object') return null
+  if (Array.isArray(n)) { for (const c of n) { const r = findProp(c, k); if (r) return r } return null }
+  if (n.props?.[k]) return n.props[k]
+  return findProp(n.children, k)
+}
+describe('QA additions: badge edges', () => {
+  test('the badge never goes negative: the server read says 0 while another decision is still held', async () => {
+    await mount()
+    mockTables.content_reports = { data: [] }
+    await pressIn('Remove', 0)
+    await tick(400)
+    await pressIn('Keep', 0)
+    await tick(0)
+    const sent = onCount.mock.calls.map(c => c[0])
+    expect(sent.filter(n => typeof n === 'number' && n < 0)).toEqual([])
+    expect(sent.filter(n => typeof n === 'number').length).toBeGreaterThan(0)
+  })
+  test('a successful pull-to-refresh clears a stuck "!" with the real count', async () => {
+    await mount()
+    const real = mockTables.content_reports
+    mockTables.content_reports = { error: { message: 'down' } }
+    await pressIn('Remove', 0)
+    await tick(5000)
+    expect(onCount).toHaveBeenLastCalledWith(null)
+    mockTables.content_reports = real
+    await act(async () => { await findProp(screen.toJSON(), 'refreshControl').props.onRefresh() })
+    await flush()
+    const last = onCount.mock.calls[onCount.mock.calls.length - 1][0]
+    expect(typeof last).toBe('number')
+  })
+})
+
 describe('the Open view', () => {
   test('a message report shows only that message, every reason, the reporter, and the status chips', async () => {
     await mount()
