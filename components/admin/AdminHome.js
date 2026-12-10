@@ -213,7 +213,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
 
         <SummaryCard title="Statistics" sub="Users, sign-ups and platforms" onPress={onOpenStats} />
 
-        {quietFooter(data) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
+        {quietFooter({ ...data, headlineKind: headline.kind }) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
       </ScrollView>
     </View>
   )

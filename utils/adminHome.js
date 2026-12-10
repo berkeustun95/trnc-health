@@ -56,8 +56,9 @@ export function jumpTiles({ reports, partners, jobs }) {
 }
 
 // Footer "Partners and users: nothing waiting". About partners and users only (cars and photos have their own Needs-you rows).
-// True only when the partner read succeeded (not failed, not missing) and nothing is hidden. Slice 1 has no users queue.
-export function quietFooter({ partners }) {
+// Never while the Home headline is an error (some read failed). True only when the partner read succeeded (not failed, not missing) and nothing is hidden. Slice 1 has no users queue.
+export function quietFooter({ partners, headlineKind }) {
+  if (headlineKind === 'error') return false
   return !!partners && !partners.failed && !partners.missing && partners.off === 0
 }
 

@@ -145,4 +145,11 @@ describe('quietFooter', () => {
     expect(quietFooter({ partners: { off: 2 } })).toBe(false)
     expect(quietFooter({})).toBe(false)
   })
+  test('hidden when the headline is an error, even with healthy partners', () => {
+    expect(quietFooter({ partners: { off: 0 }, headlineKind: 'error' })).toBe(false)
+  })
+  test('shown for needs and clear headlines with healthy partners', () => {
+    expect(quietFooter({ partners: { off: 0 }, headlineKind: 'needs' })).toBe(true)
+    expect(quietFooter({ partners: { off: 0 }, headlineKind: 'clear' })).toBe(true)
+  })
 })
