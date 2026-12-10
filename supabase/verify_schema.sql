@@ -1192,7 +1192,10 @@ WITH report AS (
     ('20261271_admin_partner_switch','admin_partner_directory'),
     ('20261271_admin_partner_switch','admin_partner_listings'),
     ('20261271_admin_partner_switch','admin_set_partner_off'),
-    ('20261271_admin_partner_switch','admin_undo_partner_off')
+    ('20261271_admin_partner_switch','admin_undo_partner_off'),
+    -- Admin redesign slice 0 file c (20261272): global search and atomic report moderation (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
+    ('20261272_admin_search_moderation','admin_global_search'),
+    ('20261272_admin_search_moderation','admin_moderate_report')
   ) e(m,o)
 
   UNION ALL
@@ -2325,7 +2328,10 @@ WITH report AS (
     ('20261271_admin_partner_switch','admin_partner_directory'),
     ('20261271_admin_partner_switch','admin_partner_listings'),
     ('20261271_admin_partner_switch','admin_set_partner_off'),
-    ('20261271_admin_partner_switch','admin_undo_partner_off')
+    ('20261271_admin_partner_switch','admin_undo_partner_off'),
+    -- 20261272: EXECUTE for authenticated only on both admin functions (the H token asserts anon / PUBLIC / service_role have none); red until it runs.
+    ('20261272_admin_search_moderation','admin_global_search'),
+    ('20261272_admin_search_moderation','admin_moderate_report')
   ) e(m,o)
 
   UNION ALL
@@ -8061,16 +8067,24 @@ WITH report AS (
   -- Every SECURITY DEFINER function that writes or reads vehicles skips the client rules in vehicles_guard (it runs as
   -- postgres). The set is pinned so a new one is a reviewed decision, not an accident (security review 2026-11-07, N1).
   -- 20261181 made admin_content_author the sixth (it reads owner_id behind is_admin()). RED UNTIL 20261181 RUNS.
-  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones (eleven once 20261255 adds the rental admin functions and rental_firm_countable)',
-    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname, p.proname)
+  -- 20261270 / 20261271 / 20261272 (admin redesign slice 0) add three reviewed members: admin_user_card (reads vehicles.owner_id behind the
+  -- admin gate, for the reports-against count), admin_partner_listings (lists a dealer's cars behind the admin gate) and admin_moderate_report
+  -- (hides / restores a reported car and names its owner behind the admin gate). Each is registered by its own H token; they join this pin
+  -- once 20261272 is applied (the slice applies in one run). Compared as sorted sets, so the order of the array literal does not matter.
+  UNION ALL SELECT '20261165_vehicles','the SECURITY DEFINER functions that touch vehicles are exactly the six reviewed ones (eleven once 20261255 adds the rental admin functions and rental_firm_countable; fourteen once 20261272 adds the three admin slice-0 readers / movers)',
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE p.prosecdef AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mvehicles\M')
-      IS NOT DISTINCT FROM (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
-        THEN ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','private.rental_firm_countable','public.admin_content_author',
-                   'public.admin_rental_firms','public.admin_rental_remove_car','public.admin_rental_set_live','public.admin_rental_upsert_car',
-                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
-        ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
-                   'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END), false)
+      IS NOT DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(
+        (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261255_rental_firms.sql')
+          THEN ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','private.rental_firm_countable','public.admin_content_author',
+                     'public.admin_rental_firms','public.admin_rental_remove_car','public.admin_rental_set_live','public.admin_rental_upsert_car',
+                     'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle']
+          ELSE ARRAY['private.my_open_vehicle_count','private.my_vehicle_status','public.admin_content_author',
+                     'public.auto_hide_reported_content','public.my_vehicles','public.renew_vehicle'] END)
+        || (CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261272_admin_search_moderation.sql')
+          THEN ARRAY['public.admin_moderate_report','public.admin_partner_listings','public.admin_user_card']
+          ELSE ARRAY[]::text[] END)) AS x), false)
   -- 20261256: Araç Kiralama Slice 2 (1/3): section launch date, listing start stamp, billing view, promoted. Registered ahead of the apply; RED UNTIL IT RUNS.
   UNION ALL SELECT '20261256_rental_billing','private.rental_settings: exactly one row, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table + columns); rental_firm_ops gained promoted (NOT NULL DEFAULT false), promoted_since, free_reminder_sent_at and still has no client privilege; promoted_check ties them; private.rental_today reads Asia/Famagusta (never Europe/Istanbul), no client EXECUTE',
     to_regclass('private.rental_settings') IS NOT NULL
@@ -8698,6 +8712,35 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.admin_undo_partner_off(text,text)')) LIKE '%INSERT INTO private.admin_audit%'
              AND pg_get_functiondef(to_regprocedure('public.admin_partner_directory()')) LIKE '%''home_services''%'
              AND pg_get_functiondef(to_regprocedure('public.admin_partner_directory()')) LIKE '%''pets''%', false)
+  -- Admin redesign slice 0 file c (20261272). Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed (the client sends the author message after commit).
+  UNION ALL SELECT '20261272_admin_search_moderation','admin_global_search + admin_moderate_report: DEFINER, owner postgres, search_path empty, EXECUTE for authenticated ONLY (no anon, no PUBLIC, no service_role), admin gate first, no dynamic SQL; search reuses admin_find_users / admin_partner_directory, escapes LIKE and is read-only',
+    COALESCE((SELECT count(*) = 2 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND position('  IF NOT public.is_admin() OR public.is_anonymous_session() THEN' || E'\n' || '    RAISE EXCEPTION ''NOT_ADMIN''' IN pg_get_functiondef(p.oid)) > 0
+                    AND pg_get_functiondef(p.oid) !~* '\mexecute\M')
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_global_search(text)'), to_regprocedure('public.admin_moderate_report(uuid,text,text)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) LIKE '%public.admin_find_users(v_q)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) LIKE '%public.admin_partner_directory()%'
+             AND position('ESCAPE ''\''' IN pg_get_functiondef(to_regprocedure('public.admin_global_search(text)'))) > 0
+             AND pg_get_functiondef(to_regprocedure('public.admin_global_search(text)')) !~* '(insert|update|delete) ', false)
+  UNION ALL SELECT '20261272_admin_search_moderation','admin_moderate_report: one transaction (content, ban, every pending report on the item, audit); resolved_by = auth.uid() and no argument names who resolved; a report that is no longer pending is refused for every action; the ban refusals (SELF, ADMIN, GUEST_TARGET, PROVIDER_LOCKED) come after the hide so they roll it back; listings through admin_set_listing_hidden; profile reports dismiss-only; writes no notification',
+    COALESCE(pg_get_function_arguments(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) = 'p_report_id uuid, p_action text, p_ban_duration text DEFAULT NULL::text'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%resolved_by = auth.uid()%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%INSERT INTO private.admin_audit%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%PERFORM public.admin_set_listing_hidden(v_cid, v_hide)%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%FOR UPDATE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''ALREADY_RESOLVED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''UNSUPPORTED_TYPE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''CONTENT_GONE''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''NO_AUTHOR''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''BAD_ACTION''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''BAD_DURATION''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''SELF''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''ADMIN''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''GUEST_TARGET''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''PROVIDER_LOCKED''%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) !~* '(insert_notification|notifications)', false)
   ) z
 
   UNION ALL
