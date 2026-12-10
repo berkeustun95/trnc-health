@@ -49,8 +49,8 @@ const noteFor = kind => (!PARTNER_SWITCHES_IN_APP && CODE_PARTNERS.includes(kind
 // 'golive' (off past the window: a label only) | 'none-notlaunched' | 'locked' | 'onhold'. visible = shown in the app to everyone.
 // A locked row (home_services, pets) has no switch; it counts as visible only when the server reports it live.
 export function partnerStatus(row, flags = MODULE_LIVE, nowMs = Date.now()) {
-  if (row.locked === true) return { status: 'Locked', visible: row.live === true, control: 'locked' }
-  if (row.kind === DOVEC_KIND) return { status: 'On hold', visible: false, control: 'onhold' }
+  if (row.locked === true) return { status: row.live === true ? 'Locked · live' : 'Locked · hidden', visible: row.live === true, control: 'locked' }
+  if (isDovecKind(row.kind)) return { status: 'On hold', visible: false, control: 'onhold' }
   if (row.off === true) {
     const until = Date.parse(row.undo_until)
     if (row.can_undo !== false && Number.isFinite(until) && nowMs < until - UNDO_MARGIN_MS) {
@@ -58,7 +58,7 @@ export function partnerStatus(row, flags = MODULE_LIVE, nowMs = Date.now()) {
       return { status: at ? `Hidden · can switch back on until ${at}` : 'Hidden · can switch back on for a few minutes', visible: false, control: 'switch-undo', note: noteFor(row.kind) }
     }
     const since = dayMon(row.off_since)
-    return { status: since ? `Hidden since ${since}` : 'Hidden', visible: false, control: 'golive' }
+    return { status: since ? `Hidden since ${since} · switching on is a go-live step` : 'Hidden · switching on is a go-live step', visible: false, control: 'golive' }
   }
   if (row.live === false || flags?.[row.kind] === false) {
     return { status: PREVIEW_KINDS.includes(row.kind) ? 'Hidden — Preview only' : 'Hidden', visible: false, control: 'none-notlaunched' }
@@ -141,9 +141,15 @@ export function confirmBody(row) {
 }
 
 // A listing's title and its own state in plain words, from the object admin_partner_listings returns for that kind.
+// Known status values only (vehicles / properties status checks); anything else is hidden, never shown raw.
+const LISTING_STATUS = {
+  active: 'Live', pending: 'Waiting for review', rejected: 'Rejected', archived: 'Archived',
+  delisted: 'Removed from feed', expired: 'Expired', removed: 'Removed',
+}
+const listingStatus = v => (Object.prototype.hasOwnProperty.call(LISTING_STATUS, v) ? LISTING_STATUS[v] : null)
 export function listingLine(kind, item) {
-  if (kind === 'dealer') return { title: [item.make, item.model, item.year].filter(Boolean).join(' ') || 'Car', state: item.status ? String(item.status) : null }
-  if (kind === 'estate_agency') return { title: item.title || 'Property', state: item.status ? String(item.status) : null }
+  if (kind === 'dealer') return { title: [item.make, item.model, item.year].filter(Boolean).join(' ') || 'Car', state: listingStatus(item.status) }
+  if (kind === 'estate_agency') return { title: item.title || 'Property', state: listingStatus(item.status) }
   if (kind === 'driving_school') return { title: item.region ? `Branch · ${item.region}` : 'Branch', state: null }
   return { title: item.name || item.title || 'Entry', state: null }
 }

@@ -13,7 +13,6 @@ import {
 const TAP_GUARD_MS = 400
 const MAX_READS = 4
 const PILLS = [{ key: 'all', label: 'All' }, { key: 'visible', label: 'Visible' }, { key: 'hidden', label: 'Hidden' }]
-const GOLIVE_HELP = 'Switching a hidden partner back on is a go-live step: Preview, a video, Berke’s go, then a migration.'
 // The server owns the undo window; the device clock only decides when the switch is swapped for the label.
 const UNDO_MARGIN_MS = 10000
 
@@ -38,21 +37,21 @@ function SwitchControl({ on, label, onPress }) {
   )
 }
 
-function GoLiveLabel({ onPress }) {
+// A label, not a control: nothing to press, no outline.
+function GoLiveLabel() {
   return (
-    <TouchableOpacity style={s.goLive} onPress={onPress} activeOpacity={press.small} accessibilityRole="button"
-      accessibilityLabel="Go-live only. Tap to see why.">
+    <View style={s.goLive} accessible accessibilityLabel="Go-live only">
       <Ionicons name="lock-closed-outline" size={14} color={colors.textSecondary} />
       <Text style={s.goLiveText}>Go-live only</Text>
-    </TouchableOpacity>
+    </View>
   )
 }
 
-function Control({ row, st, busy, onHide, onUndo, onGoLive }) {
+function Control({ row, st, busy, onHide, onUndo }) {
   if (busy) return <View style={s.switchHit}><ActivityIndicator color={colors.primary} /></View>
   if (st.control === 'switch-on') return <SwitchControl on label={`Hide ${row.name}`} onPress={onHide} />
   if (st.control === 'switch-undo') return <SwitchControl on={false} label={`Switch ${row.name} back on`} onPress={onUndo} />
-  if (st.control === 'golive') return <GoLiveLabel onPress={onGoLive} />
+  if (st.control === 'golive') return <GoLiveLabel />
   return null
 }
 
@@ -85,7 +84,7 @@ function Expanded({ row, off, listing }) {
   )
 }
 
-function PartnerRow({ row, st, busy, expanded, listing, onToggle, onHide, onUndo, onGoLive }) {
+function PartnerRow({ row, st, busy, expanded, listing, onToggle, onHide, onUndo }) {
   const canExpand = st.control !== 'locked' && st.control !== 'onhold' && !isDovecKind(row.kind)
   const initial = String(row.name ?? '?').trim().charAt(0).toUpperCase() || '?'
   const text = (
@@ -105,11 +104,12 @@ function PartnerRow({ row, st, busy, expanded, listing, onToggle, onHide, onUndo
           <TouchableOpacity style={s.rowMain} onPress={onToggle} activeOpacity={press.card} accessibilityRole="button"
             accessibilityLabel={`${row.name}, ${st.status}`} accessibilityState={{ expanded }}>
             {text}
+            <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         ) : (
           <View style={s.rowMain} accessible accessibilityLabel={`${row.name}, ${st.status}`}>{text}</View>
         )}
-        <Control row={row} st={st} busy={busy} onHide={onHide} onUndo={onUndo} onGoLive={onGoLive} />
+        <Control row={row} st={st} busy={busy} onHide={onHide} onUndo={onUndo} />
       </View>
       {expanded && <Expanded row={row} off={row.off === true} listing={listing} />}
     </View>
@@ -216,22 +216,23 @@ export default function PartnersTab({ onOpenMore, onPartnersOff }) {
     let reply = null
     let err = null
     try {
-      const res = await (op === 'off' ? setPartnerOff : undoPartnerOff)(row.kind, row.ref)
-      const ok = res && !res.error && res.data && (op === 'off' ? res.data.off === true : res.data.off === false)
-      if (ok) reply = res.data
-      else err = res?.error ?? { message: 'NO_REPLY' }
-    } catch (e) {
-      err = e
-    }
-    if (reply) {
-      const next = (rowsRef.current ?? []).map(r => (rowKey(r) === key ? confirmedRow(r, reply) : r))
-      applyRows(next)
-      feedRef.current?.(homeSwitchedOff(next), nextReadSeq())
+      try {
+        const res = await (op === 'off' ? setPartnerOff : undoPartnerOff)(row.kind, row.ref)
+        const ok = res && !res.error && res.data && (op === 'off' ? res.data.off === true : res.data.off === false)
+        if (ok) reply = res.data
+        else err = res?.error ?? { message: 'NO_REPLY' }
+      } catch (e) {
+        err = e
+      }
+      if (reply) {
+        const next = (rowsRef.current ?? []).map(r => (rowKey(r) === key ? confirmedRow(r, reply) : r))
+        applyRows(next)
+        feedRef.current?.(homeSwitchedOff(next), nextReadSeq())
+      }
+    } finally {
       endMutation()
-    } else {
-      endMutation()
+      if (mounted.current) setBusy(b => { const n = { ...b }; delete n[key]; return n })
     }
-    if (mounted.current) setBusy(b => { const n = { ...b }; delete n[key]; return n })
     if (!reply) {
       if (mounted.current) setNotice(refusalMessage(refusalCode(err)))
       await load()
@@ -285,7 +286,8 @@ export default function PartnersTab({ onOpenMore, onPartnersOff }) {
         {PILLS.map(p => <Pill key={p.key} pill={p} count={counts[p.key]} on={pill === p.key} onPress={() => setPill(p.key)} />)}
       </View>
       {!!notice && (
-        <TouchableOpacity style={s.notice} onPress={() => setNotice(null)} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={`${notice} Tap to dismiss.`}>
+        <TouchableOpacity style={s.notice} onPress={() => setNotice(null)} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={`${notice} Tap to dismiss.`}
+          accessibilityLiveRegion="polite">
           <Text style={s.noticeText}>{notice}</Text>
           <Ionicons name="close" size={18} color={colors.dangerInkOnPage} />
         </TouchableOpacity>
@@ -302,8 +304,7 @@ export default function PartnersTab({ onOpenMore, onPartnersOff }) {
           const key = rowKey(item)
           return (
             <PartnerRow row={item} st={partnerStatus(item, MODULE_LIVE, now)} busy={!!busy[key]} expanded={!!open[key]} listing={listings[key]}
-              onToggle={() => toggle(item)} onHide={() => setConfirmRow(item)} onUndo={() => run(item, 'undo')}
-              onGoLive={() => setNotice(GOLIVE_HELP)} />
+              onToggle={() => toggle(item)} onHide={() => setConfirmRow(item)} onUndo={() => run(item, 'undo')} />
           )
         }}
         ListEmptyComponent={<View style={s.empty}><Text style={s.emptyTitle}>{query !== '' ? 'No partner matches' : 'Nothing here'}</Text></View>}
@@ -331,7 +332,7 @@ const s = StyleSheet.create({
   list:      { paddingBottom: 96 },
   sectionHead:{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', minHeight: 44, marginTop: 8 },
   sectionTitle:{ flexShrink: 1, fontSize: 15, lineHeight: 20, fontFamily: 'Inter_700Bold', color: colors.textPrimary, paddingVertical: 8 },
-  tools:     { flexDirection: 'row', gap: 4 },
+  tools:     { flexDirection: 'row', gap: 8 },
   tool:      { minHeight: 44, minWidth: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   toolText:  { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   rowCard:   { backgroundColor: colors.card, borderRadius: radii.tile, marginBottom: 8, ...elevation.card },
@@ -347,10 +348,10 @@ const s = StyleSheet.create({
   track:     { width: 52, height: 30, borderRadius: 15, justifyContent: 'center', paddingHorizontal: 3 },
   trackOn:   { backgroundColor: colors.primary },
   trackOff:  { backgroundColor: colors.fieldBorder },
-  knob:      { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFFFFF' },
+  knob:      { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.card },
   knobOn:    { alignSelf: 'flex-end' },
   knobOff:   { alignSelf: 'flex-start' },
-  goLive:    { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent', alignSelf: 'center' },
+  goLive:    { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, alignSelf: 'center' },
   goLiveText:{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   expanded:  { borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 10, paddingHorizontal: 14, gap: 8 },
   expandedText:{ fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textSecondary },

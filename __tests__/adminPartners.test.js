@@ -28,7 +28,9 @@ describe('partnerStatus matrix', () => {
     expect(st(row('towing'))).toMatchObject({ status: 'Visible in app', visible: true, control: 'switch-on' })
   })
   test('locked: no switch', () => {
-    expect(st(row('home_services', { locked: true, ref: null }))).toMatchObject({ status: 'Locked', control: 'locked' })
+    expect(st(row('home_services', { locked: true, ref: null }))).toMatchObject({ status: 'Locked · live', control: 'locked' })
+    expect(st(row('pets', { locked: true, ref: null, live: false }))).toMatchObject({ status: 'Locked · hidden', visible: false })
+    expect(st(row(' Dovec '))).toMatchObject({ control: 'onhold' })
   })
   test('dovec: on hold, no switch, whatever else the row says', () => {
     expect(st(row('dovec'))).toMatchObject({ status: 'On hold', control: 'onhold', visible: false })
@@ -75,7 +77,7 @@ describe('undo window', () => {
     expect(st(off(), ON, undoUntil - 10000).control).toBe('golive')
   })
   test('past the window: Hidden since D Mon, go-live label', () => {
-    expect(st(off(), ON, undoUntil + 1000)).toMatchObject({ status: 'Hidden since 10 Dec', control: 'golive' })
+    expect(st(off(), ON, undoUntil + 1000)).toMatchObject({ status: 'Hidden since 10 Dec · switching on is a go-live step', control: 'golive' })
   })
   test('the server saying can_undo false ends it at once', () => {
     expect(st(off({ can_undo: false }), ON, NOW).control).toBe('golive')
@@ -183,5 +185,16 @@ describe('loadDirectory', () => {
     expect(await P.loadDirectory()).toEqual({ failed: true })
     mockRpc.mockResolvedValueOnce({ data: {}, error: null })
     expect(await P.loadDirectory()).toEqual({ failed: true })
+  })
+})
+
+describe('listingLine status words', () => {
+  test('known vehicle and property statuses read in plain words; unknown ones are hidden', () => {
+    const w = { active: 'Live', pending: 'Waiting for review', rejected: 'Rejected', archived: 'Archived', delisted: 'Removed from feed', expired: 'Expired', removed: 'Removed' }
+    for (const [k, v] of Object.entries(w)) {
+      expect(P.listingLine('dealer', { make: 'Kia', status: k }).state).toBe(v)
+      expect(P.listingLine('estate_agency', { title: 'Flat', status: k }).state).toBe(v)
+    }
+    for (const bad of ['weird', '', null, undefined, 'constructor', '__proto__']) expect(P.listingLine('dealer', { make: 'Kia', status: bad }).state).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 // The admin Partners tab, rendered: confirm / hide / undo, refusals, the read-vs-save races (the tab's list and Home's count), the
 // listing lines, and the shell wiring. rpc is a small server simulation; reads and the hide can be held and released by hand.
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, Feather: () => null }))
+jest.mock('@expo/vector-icons', () => ({ Ionicons: ({ name }) => require('react').createElement(require('react-native').View, { testID: `icon-${name}` }), Feather: () => null }))
 jest.mock('../utils/useKeyboardTop', () => ({ __esModule: true, default: () => null }))
 jest.mock('../screens/GaragesScreen', () => ({ __esModule: true, default: () => null }))
 jest.mock('../utils/signOut', () => ({ signOutThisDevice: jest.fn() }))
@@ -110,7 +110,7 @@ describe('what a row shows', () => {
     expect(screen.getByLabelText('Crunchy, Hidden — Preview only')).toBeTruthy()
     expect(screen.getByLabelText('Cars Co, Hidden — Preview only')).toBeTruthy()
     expect(screen.getByLabelText('Dovec Projects, On hold')).toBeTruthy()
-    expect(screen.getByLabelText('Home services, Locked')).toBeTruthy()
+    expect(screen.getByLabelText('Home services, Locked · live')).toBeTruthy()
     expect(screen.getByLabelText('Hide Test Diner')).toBeTruthy()
     expect(screen.getByLabelText('Hide Tow A')).toBeTruthy()
     for (const n of ['Crunchy', 'Cars Co', 'Dovec Projects', 'Home services']) expect(screen.queryByLabelText(`Hide ${n}`)).toBeNull()
@@ -217,10 +217,24 @@ describe('hide and undo', () => {
     await waitFor(() => expect(hiddenRows()).toBe(1))
     await tick(5 * 60000)
     expect(screen.queryByLabelText('Switch Test Diner back on')).toBeNull()
-    expect(screen.getByLabelText('Go-live only. Tap to see why.')).toBeTruthy()
-    expect(screen.getByText(/^Hidden since /)).toBeTruthy()
-    await fireEvent.press(screen.getByLabelText('Go-live only. Tap to see why.'))
-    expect(screen.getByText(/go-live step/)).toBeTruthy()
+    const label = screen.getByLabelText('Go-live only')
+    expect(label.props.onPress).toBeUndefined()
+    expect(label.props.accessibilityRole).not.toBe('button')
+    expect(screen.getByText(/^Hidden since \d+ \w+ · switching on is a go-live step$/)).toBeTruthy()
+    expect(screen.queryByText(/Preview, a video/)).toBeNull()
+  })
+  test('a throwing Home feed still ends the mutation, so a later read completes and the row is not stuck busy', async () => {
+    const { feed } = await mountTab()
+    feed.mockImplementationOnce(() => { throw new Error('feed boom') })
+    const errs = jest.spyOn(console, 'error').mockImplementation(() => {})
+    await fireEvent.press(screen.getByLabelText('Hide Tow A'))
+    await settle()
+    await fireEvent.press(screen.getByText('Hide'))
+    await settle()
+    errs.mockRestore()
+    await act(async () => { await require('../utils/adminPartners').whenIdle() })
+    expect(require('../utils/adminPartners').mutationBusy()).toBe(false)
+    expect(screen.queryByLabelText('Hide Tow A')).toBeNull()
   })
 })
 
@@ -286,6 +300,22 @@ describe('races', () => {
   })
 })
 
+describe('expand affordance', () => {
+  test('a chevron only on expandable rows; it flips when open', async () => {
+    await mountTab()
+    expect(screen.getAllByTestId('icon-chevron-down').length).toBeGreaterThan(0)
+    expect(screen.queryAllByTestId('icon-chevron-up')).toHaveLength(0)
+    await fireEvent.press(screen.getByLabelText('Test Diner, Visible in app'))
+    await settle()
+    expect(screen.getAllByTestId('icon-chevron-up')).toHaveLength(1)
+  })
+  test('locked, on-hold and Doveç rows have no chevron', async () => {
+    await mountTab()
+    // 7 rows: Dovec + locked have none; the rest (5) do
+    expect(screen.getAllByTestId('icon-chevron-down')).toHaveLength(5)
+  })
+})
+
 describe('expanding a row', () => {
   const item = i => ({ id: `i${i}`, name: `Dish ${i}`, section: 's', available: true })
   test('an eatery shows one line: the count, following the partner', async () => {
@@ -307,7 +337,7 @@ describe('expanding a row', () => {
     await mountTab()
     await fireEvent.press(screen.getByLabelText('Cars Co, Hidden — Preview only'))
     await waitFor(() => expect(screen.queryByText('First 300 shown')).not.toBeNull())
-    expect(screen.getAllByText('active').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Live').length).toBeGreaterThan(0)
   })
   test('under 300 rows: no cap footer; an empty list says one entry', async () => {
     mockServer.listings.d1 = [{ id: 'c1', make: 'Kia', model: 'Rio', year: 2020, status: 'active' }]
@@ -322,15 +352,15 @@ describe('expanding a row', () => {
     Object.assign(mockServer.rows.find(r => r.ref === 'd1'), { off: true, off_since: '2026-11-01T10:00:00Z', can_undo: false, undo_until: '2026-11-01T10:05:00Z' })
     mockServer.listings.d1 = [{ id: 'c1', make: 'Kia', model: 'Rio', year: 2020, status: 'active' }]
     await mountTab()
-    await fireEvent.press(screen.getByLabelText('Cars Co, Hidden since 1 Nov'))
+    await fireEvent.press(screen.getByLabelText('Cars Co, Hidden since 1 Nov · switching on is a go-live step'))
     await waitFor(() => expect(screen.queryByText('Kia Rio 2020')).not.toBeNull())
     expect(screen.getByText('Hidden with partner')).toBeTruthy()
-    expect(screen.queryByText('active')).toBeNull()
+    expect(screen.queryByText('Live')).toBeNull()
   })
   test('Doveç and locked rows do not expand and never call listings', async () => {
     await mountTab()
     expect(screen.getByLabelText('Dovec Projects, On hold').props.accessibilityRole).not.toBe('button')
-    expect(screen.getByLabelText('Home services, Locked').props.accessibilityRole).not.toBe('button')
+    expect(screen.getByLabelText('Home services, Locked · live').props.accessibilityRole).not.toBe('button')
     expect(calls('admin_partner_listings')).toHaveLength(0)
   })
 })
