@@ -142,7 +142,7 @@ serve(async (req) => {
     const sample = { ...next, home_score: '2', away_score: '1' }
     const messages: unknown[] = []
     for (const p of onePerToken(people)) {
-      for (const m of [reminderMessage(p.preferred_language, next, time), resultMessage(p.preferred_language, sample)] as Message[]) {
+      for (const m of [reminderMessage(p.preferred_language, next, time), resultMessage(p.preferred_language, sample, now)] as Message[]) {
         messages.push({ to: p.push_token, title: `[test] ${m.title}`, body: m.body, data, sound: 'default', channelId: 'default' })
       }
     }
@@ -312,7 +312,7 @@ serve(async (req) => {
     const data = { screen: 'live_scores', league_id: first.league_id, week: first.week, match_id: first.match_id }
     for (const p of onePerToken(g.people, signIns)) {
       const m: Message = g.b.kind === 'result'
-        ? (g.b.combined ? combinedResultMessage(p.preferred_language, g.b.matchIds.length, first) : resultMessage(p.preferred_language, first))
+        ? (g.b.combined ? combinedResultMessage(p.preferred_language, g.b.matchIds.length, first, now) : resultMessage(p.preferred_language, first, now))
         : (g.b.combined ? combinedReminderMessage(p.preferred_language, g.b.matchIds.length, first, time) : reminderMessage(p.preferred_language, first, time, g.b.moved))
       messages.push({ to: p.push_token, title: m.title, body: m.body, data, sound: 'default', channelId: 'default' })
     }

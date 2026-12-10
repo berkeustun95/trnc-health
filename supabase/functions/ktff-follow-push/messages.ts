@@ -4,6 +4,7 @@
 // results say "Maç sonucu" and name the source KTFF; Turkish is informal ("sen"). Team names: Turkish -> *_tr, every other
 // language -> *_en, falling back to the other one. TRNC football only.
 import { trTimeAt } from '../_shared/tr-time-suffix.mjs'
+import { localParts, ymd } from '../send-event-reminders/window.ts'
 
 export const LANGS = ['English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian'] as const
 export type Lang = typeof LANGS[number]
@@ -16,6 +17,9 @@ export interface MsgFixture {
   away_team_en: string | null
   home_score?: string | null
   away_score?: string | null
+  // for the match day on a later-day result (Berke, 2026-12-10); both optional so a fixture without them just shows no day
+  kickoff_at?: string | null
+  match_local?: string | null
 }
 export interface Message { title: string; body: string }
 
@@ -31,6 +35,37 @@ const scoreOf = (L: Lang, f: MsgFixture) => {
   const s = `${clean(f.home_score)}–${clean(f.away_score)}`
   return L === 'Arabic' || L === 'Persian' ? `${LRM}${s}${LRM}` : s
 }
+
+// ── Match day on a result that arrives on a LATER day (Berke, 2026-12-10, option A) ────────────────────────────────────
+// Match day = the Famagusta date of kickoff_at; for KTFF's 00:00 placeholder (match_local ends " 00:00") the match_local date.
+// "Later" = the Famagusta date at SEND time (`sentAt`, passed in: no hidden clock here) is after the match day.
+// Single result: the day goes on the TITLE ("Cumartesi · Maç sonucu (KTFF)"), so title + ": " + body reads as Berke wrote it.
+// Combined results (3+): the combined title is unchanged; the day is prefixed to the BODY's first-match line only, and only
+// when that first match is a later-day one ("Cumartesi · Çetinkaya 2–1 X ve 2 maç daha"). Reminders never get a day.
+const DAY_LOCALE: Record<Lang, string> = {
+  English: 'en', Turkish: 'tr', Arabic: 'ar', Russian: 'ru', Greek: 'el', French: 'fr', Spanish: 'es', German: 'de', Persian: 'fa',
+}
+const PLACEHOLDER = /^(\d{4})-(\d{2})-(\d{2}) 00:00/
+const matchDay = (f: MsgFixture): string | null => {
+  const m = PLACEHOLDER.exec(f.match_local ?? '')
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  const t = Date.parse(f.kickoff_at ?? '')
+  if (Number.isFinite(t)) { const l = localParts(new Date(t)); return ymd(l.y, l.m, l.d) }
+  const d = /^(\d{4}-\d{2}-\d{2}) /.exec(f.match_local ?? '')
+  return d ? d[1] : null
+}
+// '' when the result is not on a later day (or the day cannot be known).
+export function laterDayName(lang: string | null | undefined, f: MsgFixture, sentAt: Date | null | undefined): string {
+  const day = matchDay(f)
+  if (!day || !sentAt || !Number.isFinite(sentAt.getTime())) return ''
+  const n = localParts(sentAt)
+  if (ymd(n.y, n.m, n.d) <= day) return ''
+  const loc = DAY_LOCALE[langOf(lang)]
+  const [y, mo, d] = day.split('-').map(Number)
+  const name = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', weekday: 'long' }).format(new Date(Date.UTC(y, mo - 1, d, 12)))
+  return name.charAt(0).toLocaleUpperCase(loc) + name.slice(1)
+}
+const withDay = (day: string, text: string) => (day ? `${day} · ${text}` : text)
 
 type Pair = (h: string, a: string, t: string) => string
 const REMINDER_TITLE: Record<Lang, string> = {
@@ -95,16 +130,16 @@ export function reminderMessage(lang: string | null | undefined, f: MsgFixture, 
   const L = langOf(lang), { h, a } = sides(L, f)
   return moved ? { title: MOVED_TITLE[L], body: MOVED_BODY[L](h, a, time) } : { title: REMINDER_TITLE[L], body: REMINDER_BODY[L](h, a, time) }
 }
-export function resultMessage(lang: string | null | undefined, f: MsgFixture): Message {
+export function resultMessage(lang: string | null | undefined, f: MsgFixture, sentAt?: Date | null): Message {
   const L = langOf(lang), { h, a } = sides(L, f)
-  return { title: RESULT_TITLE[L], body: `${h} ${scoreOf(L, f)} ${a}` }
+  return { title: withDay(laterDayName(L, f, sentAt), RESULT_TITLE[L]), body: `${h} ${scoreOf(L, f)} ${a}` }
 }
 // n >= 3 matches; `first` is the one the tap opens.
 export function combinedReminderMessage(lang: string | null | undefined, n: number, first: MsgFixture, time: string): Message {
   const L = langOf(lang), { h, a } = sides(L, first)
   return { title: COMBINED_REMINDER_TITLE[L](n), body: `${FIRST[L]} ${REMINDER_BODY[L](h, a, time)}` }
 }
-export function combinedResultMessage(lang: string | null | undefined, n: number, first: MsgFixture): Message {
+export function combinedResultMessage(lang: string | null | undefined, n: number, first: MsgFixture, sentAt?: Date | null): Message {
   const L = langOf(lang), { h, a } = sides(L, first)
-  return { title: COMBINED_RESULT_TITLE[L](n), body: `${h} ${scoreOf(L, first)} ${a} ${AND_MORE[L](n - 1)}` }
+  return { title: COMBINED_RESULT_TITLE[L](n), body: withDay(laterDayName(L, first, sentAt), `${h} ${scoreOf(L, first)} ${a} ${AND_MORE[L](n - 1)}`) }
 }

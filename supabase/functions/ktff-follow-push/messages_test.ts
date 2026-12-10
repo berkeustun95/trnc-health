@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertNotEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import {
-  combinedReminderMessage, combinedResultMessage, LANGS, langOf, reminderMessage, resultMessage, teamName,
+  combinedReminderMessage, combinedResultMessage, LANGS, langOf, laterDayName, reminderMessage, resultMessage, teamName,
   type Lang, type MsgFixture,
 } from './messages.ts'
 
@@ -97,4 +97,99 @@ Deno.test('Arabic combined titles: 3-10 take the plural, 11 and more the singula
 Deno.test('Greek reminder title and the French non-breaking space', () => {
   assertEquals(reminderMessage('Greek', f, '15:00').title, 'Ο αγώνας ξεκινά σε περίπου μία ώρα')
   assert(combinedReminderMessage('French', 3, f, '15:00').body.startsWith('Premier\u00A0: '))
+})
+
+// ── match day on a later-day result (Berke, 2026-12-10) ───────────────────────────────────────────────────────────────
+// Famagusta is UTC+2 in winter, UTC+3 in summer (DST: last Sunday of March / October). Sat 2026-12-12 21:00 Famagusta = 19:00Z.
+const sat: MsgFixture = { ...f, kickoff_at: '2026-12-12T19:00:00Z', match_local: '2026-12-12 21:00' }
+const at = (iso: string) => new Date(iso)
+
+Deno.test('day: later Famagusta day shows the weekday on the title, in Berke\'s exact shape', () => {
+  const m = resultMessage('Turkish', sat, at('2026-12-13T06:00:00Z')) // Sunday 08:00 Famagusta, held overnight
+  assertEquals(m.title, 'Cumartesi · Maç sonucu (KTFF)')
+  assertEquals(`${m.title}: ${m.body}`, 'Cumartesi · Maç sonucu (KTFF): Çetinkaya 2–1 Yenicami Ağdelen')
+  assertEquals(resultMessage('Turkish', sat, at('2026-12-19T12:00:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)') // a week later: still the match's weekday
+})
+
+Deno.test('day: same Famagusta day, or no send time, keeps today\'s text', () => {
+  assertEquals(resultMessage('Turkish', sat, at('2026-12-12T20:30:00Z')), resultMessage('Turkish', sat)) // 22:30 same day
+  assertEquals(resultMessage('Turkish', sat, at('2026-12-12T20:30:00Z')).title, 'Maç sonucu (KTFF)')
+  assertEquals(resultMessage('Turkish', sat).title, 'Maç sonucu (KTFF)')
+  assertEquals(resultMessage('Turkish', f, at('2026-12-20T00:00:00Z')).title, 'Maç sonucu (KTFF)') // no kickoff info at all: no day, never a guess
+})
+
+Deno.test('day: Famagusta midnight edge, not UTC (kick-off 21:00, send 23:59 vs 00:01 Famagusta)', () => {
+  assertEquals(resultMessage('Turkish', sat, at('2026-12-12T21:59:00Z')).title, 'Maç sonucu (KTFF)')        // 23:59 Famagusta
+  assertEquals(resultMessage('Turkish', sat, at('2026-12-12T22:01:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)') // 00:01 Sunday; UTC is still Saturday
+  // a 00:30 Famagusta kick-off is the previous UTC day; its match day is still the Famagusta one
+  const late: MsgFixture = { ...f, kickoff_at: '2026-12-12T22:30:00Z', match_local: '2026-12-13 00:30' } // Sunday 00:30 Famagusta
+  assertEquals(resultMessage('Turkish', late, at('2026-12-13T10:00:00Z')).title, 'Maç sonucu (KTFF)')
+  assertEquals(resultMessage('Turkish', late, at('2026-12-14T10:00:00Z')).title, 'Pazar · Maç sonucu (KTFF)')
+})
+
+Deno.test('day: across a DST change (clocks go forward Sun 2027-03-28 03:00 -> 04:00 Famagusta)', () => {
+  const k: MsgFixture = { ...f, kickoff_at: '2027-03-27T19:00:00Z', match_local: '2027-03-27 21:00' } // Sat, still UTC+2
+  assertEquals(resultMessage('Turkish', k, at('2027-03-27T20:59:00Z')).title, 'Maç sonucu (KTFF)')           // 22:59 Sat
+  assertEquals(resultMessage('Turkish', k, at('2027-03-27T22:00:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)') // 00:00 Sun (UTC+2)
+  // the night of the change itself: Sun 01:00 Famagusta is 23:00Z on Saturday
+  assertEquals(resultMessage('Turkish', k, at('2027-03-27T23:00:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)')
+  // summer: Sat 2027-07-10 22:30 Famagusta (UTC+3) = 19:30Z; send Sun 00:10 Famagusta = 21:10Z
+  const s: MsgFixture = { ...f, kickoff_at: '2027-07-10T19:30:00Z', match_local: '2027-07-10 22:30' }
+  assertEquals(resultMessage('Turkish', s, at('2027-07-10T20:59:00Z')).title, 'Maç sonucu (KTFF)')          // 23:59 Sat
+  assertEquals(resultMessage('Turkish', s, at('2027-07-10T21:10:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)')
+})
+
+Deno.test('day: a 00:00 placeholder uses the match_local date, not kickoff_at', () => {
+  // a placeholder's kickoff_at is not a real time and may sit on another Famagusta date (here Fri 11th); match_local (Sat 12th) wins
+  const tbd: MsgFixture = { ...f, kickoff_at: '2026-12-11T12:00:00Z', match_local: '2026-12-12 00:00' }
+  assertEquals(resultMessage('Turkish', tbd, at('2026-12-12T15:00:00Z')).title, 'Maç sonucu (KTFF)')           // Sat itself: no day
+  assertEquals(resultMessage('Turkish', tbd, at('2026-12-13T08:00:00Z')).title, 'Cumartesi · Maç sonucu (KTFF)') // Sun
+})
+
+Deno.test('day: all nine languages name the weekday in their own language (Saturday 2026-12-12), capitalised', () => {
+  const want: Record<Lang, string> = {
+    English: 'Saturday', Turkish: 'Cumartesi', Arabic: 'السبت', Russian: 'Суббота', Greek: 'Σάββατο', French: 'Samedi',
+    Spanish: 'Sábado', German: 'Samstag', Persian: 'شنبه',
+  }
+  const tr = laterDayName('Turkish', sat, at('2026-12-13T06:00:00Z'))
+  for (const L of LANGS) {
+    const m = resultMessage(L, sat, at('2026-12-13T06:00:00Z'))
+    assert(m.title.startsWith(`${want[L]} · `), `${L}: "${m.title}" should start with "${want[L]} · "`)
+    assert(laterDayName(L, sat, at('2026-12-13T06:00:00Z')).length > 2, `${L}: empty weekday`)
+    if (L !== 'Turkish') assertNotEquals(laterDayName(L, sat, at('2026-12-13T06:00:00Z')), tr, `${L}: same weekday as Turkish`)
+    console.log(`${L.padEnd(8)} ${m.title}: ${m.body}`)
+  }
+})
+
+Deno.test('day: combined results prefix the first-match line only, and only when that match is a later day; the title is untouched', () => {
+  const later = combinedResultMessage('Turkish', 3, sat, at('2026-12-13T06:00:00Z'))
+  assertEquals(later, { title: '3 maçın sonucu (KTFF)', body: 'Cumartesi · Çetinkaya 2–1 Yenicami Ağdelen ve 2 maç daha' })
+  assertEquals(combinedResultMessage('Turkish', 3, sat, at('2026-12-12T20:00:00Z')), combinedResultMessage('Turkish', 3, sat))
+  assertEquals(combinedResultMessage('Turkish', 3, sat).body, 'Çetinkaya 2–1 Yenicami Ağdelen ve 2 maç daha')
+  for (const L of LANGS) assertEquals(combinedResultMessage(L, 3, sat, at('2026-12-13T06:00:00Z')).title, combinedResultMessage(L, 3, sat).title)
+})
+
+Deno.test('day: reminders never carry a day, Arabic and Persian keep the LRM-wrapped score after the day', () => {
+  assertEquals(reminderMessage('Turkish', sat, '21:00'), reminderMessage('Turkish', { ...sat, kickoff_at: null, match_local: null }, '21:00'))
+  for (const L of ['Arabic', 'Persian'] as const) {
+    const m = resultMessage(L, sat, at('2026-12-13T06:00:00Z'))
+    assert(m.body.includes('‎2–1‎'), `${L}: score lost its LRM`)
+    assert(!m.body.includes('·') && m.title.includes(' · '), `${L}: the day is on the title only`)
+  }
+})
+
+Deno.test('day: no weekday name trips a banned pattern, for every day of the week in every language', () => {
+  const plain: MsgFixture = { home_team_tr: 'AAA', home_team_en: 'AAA', away_team_tr: 'BBB', away_team_en: 'BBB', home_score: '3', away_score: '0' }
+  const sent = at('2027-01-20T10:00:00Z')
+  for (let d = 0; d < 7; d++) {
+    const dated = { ...plain, kickoff_at: new Date(Date.UTC(2026, 11, 7 + d, 10)).toISOString(), match_local: `2026-12-${String(7 + d).padStart(2, '0')} 12:00` }
+    for (const L of LANGS) {
+      for (const m of [resultMessage(L, dated, sent), combinedResultMessage(L, 3, dated, sent)]) {
+        assert(/·/.test(`${m.title}${m.body}`), `${L}: expected a day`)
+        // the day is capitalised and some patterns (Greek, Arabic) are case-sensitive: test the lower-cased text too
+        for (const text of [`${m.title} ${m.body}`, `${m.title} ${m.body}`.toLocaleLowerCase()])
+          for (const [re] of BANNED[L]) assert(!re.test(text), `${L}: banned ${re} in "${m.title} / ${m.body}"`)
+      }
+    }
+  }
 })
