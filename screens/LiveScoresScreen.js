@@ -67,7 +67,10 @@ function Pill({ label, on, onPress }) {
 function FixtureRow({ m, lang }) {
   const home = pick(m, 'home_team', lang), away = pick(m, 'away_team', lang)
   const played = m.home_score != null && m.away_score != null && m.home_score !== '' && m.away_score !== ''
-  const time = parseLocal(m.match_local)?.time
+  const raw = parseLocal(m.match_local)?.time
+  // KTFF sends 00:00 for a match whose kick-off is not fixed yet; no TRNC league game kicks off at midnight.
+  const tbd = raw === '00:00'
+  const time = tbd ? t('lsTimeTbd', lang) : raw
   return (
     <View style={s.row} accessible
       accessibilityLabel={`${home} ${played ? `${m.home_score}–${m.away_score}` : time ? `${time},` : '–'} ${away}`}>
@@ -77,7 +80,7 @@ function FixtureRow({ m, lang }) {
       </View>
       <View style={s.mid}>
         <Text style={played ? s.score : s.vs}>{played ? `${m.home_score} – ${m.away_score}` : 'VS'}</Text>
-        {!played && !!time && <Text style={s.kick}>{time}</Text>}
+        {!played && !!time && <Text style={s.kick} numberOfLines={3}>{time}</Text>}
       </View>
       <View style={s.side}>
         <TeamLogo uri={m.away_logo_url} />
@@ -335,7 +338,7 @@ const s = StyleSheet.create({
   mid:         { width: 68, alignItems: 'center', justifyContent: 'center' },
   score:       { ...type.sheetTitle, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
   vs:          { ...type.meta, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
-  kick:        { ...type.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  kick:        { ...type.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'], textAlign: 'center' },
   logo:        { width: 20, height: 20 },
   logoBlank:   { alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.soft },
 
