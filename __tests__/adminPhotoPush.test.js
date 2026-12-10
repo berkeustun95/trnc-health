@@ -77,7 +77,7 @@ describe('App.js / AdminScreen.js wiring', () => {
   test('AdminScreen opens the tab on each new request and remounts MarketplaceTab on the requested view by its nonce', () => {
     const eff = between(admin, 'if (!openRequest) return', '}, [openRequest?.at, pinBusy])')
     expect(eff).toContain('setTab(openRequest.tab)')
-    expect(eff).toContain('setToolsOpen(true)')
+    expect(eff).toContain("setShell('more')")
     expect(eff).toContain('setMkOpen({ at: openRequest.at, view: openRequest.view })')
     expect(admin).toContain("<MarketplaceTab key={mkOpen?.at ?? 'tab'} initialView={mkOpen?.view} />")
     expect(admin).toMatch(/function MarketplaceTab\(\{ initialView = 'Photos' \}\) \{\n {2}const \[view, setView\] += useState\(initialView\)/)

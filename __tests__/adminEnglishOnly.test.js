@@ -86,10 +86,10 @@ const COUNTS = { total: 20, new_today: 1, new_week: 2, new_month: 3, daily: [{ d
 
 const mount = async () => {
   await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang={APP_LANG} />)
-  await screen.findByText(E('adminJobsAttention'))
+  await screen.findByText('job_failed')
 }
 const openTab = async label => {
-  await fireEvent.press(screen.getByText('All admin tools'))
+  await fireEvent.press(screen.getByLabelText('More'))
   await fireEvent.press(screen.getByText(label))
 }
 
@@ -115,9 +115,9 @@ test('derivation sanity: the Turkish fragments cover the admin keys', () => {
   expect(FRAGMENTS.filter(f => /^admin(Jobs|Pins|Push)/.test(f.key)).length).toBeGreaterThan(60)
 })
 
-check('admin home (user counts + Data jobs row) has no Turkish with the app in Turkish', async () => {
+check('admin home (needs-you rows + Data jobs row) has no Turkish with the app in Turkish', async () => {
   await mount()
-  expect(seen()).toContain(E('adminJobsAttention'))
+  expect(seen()).toContain('job_failed')
   noTurkish()
 })
 
@@ -153,8 +153,8 @@ check('Data jobs tab: a failed switch write shows an English error', async () =>
 check('Data jobs tab: load error state', async () => {
   mockRpc.admin_data_jobs = { data: null, error: { message: 'boom' } }
   await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang={APP_LANG} />)
-  await screen.findByText(E('adminJobsUnread'))
-  await fireEvent.press(screen.getByText('All admin tools'))
+  await screen.findByText('Data jobs could not be read')
+  await fireEvent.press(screen.getByLabelText('More'))
   await fireEvent.press(screen.getByText(E('adminJobsTab')))
   await screen.findByText(E('adminJobsLoadError'))
   expect(seen()).toContain(E('adminJobsRetry'))
