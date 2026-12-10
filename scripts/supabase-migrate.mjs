@@ -42,33 +42,39 @@ const apply = args.includes('--apply')
 const dry = args.includes('--dry')
 const files = args.filter(a => !a.startsWith('--'))
 const unknown = args.filter(a => a.startsWith('--') && a !== '--apply' && a !== '--dry')
-const fail = (...l) => { for (const x of l) console.error(x); process.exit(1) }
-if (unknown.length) fail(`Unknown argument(s): ${unknown.join(' ')} — usage: <file.sql> [<file.sql> …] [--dry | --apply]`)
-if (apply && dry) fail('REFUSED: --dry and --apply together. Nothing was sent.')
-if (args.filter(a => a === '--apply').length > 1) fail('REFUSED: --apply given more than once. Nothing was sent.')
+// Exit only once stdout/stderr have flushed: process.exit() right after a large write to a pipe drops the unflushed tail
+// (dry run 48509563903 printed 1.5 of 4 files). Every await fail() is awaited, so nothing runs after it.
+const exitAfterFlush = code => new Promise(() => {
+  process.exitCode = code
+  process.stdout.write('', () => process.stderr.write('', () => process.exit(code)))
+})
+const fail = async (...l) => { for (const x of l) console.error(x); await exitAfterFlush(1) }
+if (unknown.length) await fail(`Unknown argument(s): ${unknown.join(' ')} — usage: <file.sql> [<file.sql> …] [--dry | --apply]`)
+if (apply && dry) await fail('REFUSED: --dry and --apply together. Nothing was sent.')
+if (args.filter(a => a === '--apply').length > 1) await fail('REFUSED: --apply given more than once. Nothing was sent.')
 prodWriteGuard({ wouldWrite: apply, workflow: 'supabase-migrate' })
 
-if (!files.length) fail('No migration file given (want e.g. 20261066_x.sql).')
-for (const f of files) if (!/^[0-9]+_[a-z0-9_]+\.sql$/.test(f)) fail(`Not a migration file name: ${JSON.stringify(f)} (want e.g. 20261066_x.sql)`)
+if (!files.length) await fail('No migration file given (want e.g. 20261066_x.sql).')
+for (const f of files) if (!/^[0-9]+_[a-z0-9_]+\.sql$/.test(f)) await fail(`Not a migration file name: ${JSON.stringify(f)} (want e.g. 20261066_x.sql)`)
 const dupes = files.filter((f, i) => files.indexOf(f) !== i)
-if (dupes.length) fail(`REFUSED: listed more than once: ${[...new Set(dupes)].join(', ')}`)
+if (dupes.length) await fail(`REFUSED: listed more than once: ${[...new Set(dupes)].join(', ')}`)
 for (let i = 1; i < files.length; i++) {
-  if (files[i - 1] >= files[i]) fail(`REFUSED: the list is not ascending: ${files[i - 1]} comes before ${files[i]}.`, '  Given order = apply order; list the files in name order.')
+  if (files[i - 1] >= files[i]) await fail(`REFUSED: the list is not ascending: ${files[i - 1]} comes before ${files[i]}.`, '  Given order = apply order; list the files in name order.')
 }
 for (const f of files) {
-  if (!existsSync(resolve(ROOT, 'supabase/migrations', f))) fail(`REFUSED: supabase/migrations/${f} is not in this commit.`)
+  if (!existsSync(resolve(ROOT, 'supabase/migrations', f))) await fail(`REFUSED: supabase/migrations/${f} is not in this commit.`)
 }
 
 for (const f of files) {
   const v = spawnSync(process.execPath, [resolve(ROOT, 'scripts/migration-ledger.mjs'), '--verify', f], { encoding: 'utf8' })
   process.stdout.write(v.stdout); process.stderr.write(v.stderr)
-  if (v.status !== 0) fail(`REFUSED: ${f} is not safe to apply as one transaction (see above).`)
+  if (v.status !== 0) await fail(`REFUSED: ${f} is not safe to apply as one transaction (see above).`)
 }
 
 const token = process.env.SUPABASE_ACCESS_TOKEN?.trim()
 const ref = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(process.env.SUPABASE_URL ?? '')?.[1]
-if (!token) fail('SUPABASE_ACCESS_TOKEN is not set (repository secret).')
-if (!ref) fail('Could not derive the project ref from SUPABASE_URL.')
+if (!token) await fail('SUPABASE_ACCESS_TOKEN is not set (repository secret).')
+if (!ref) await fail('Could not derive the project ref from SUPABASE_URL.')
 
 async function sql(query) {
   const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
@@ -83,13 +89,13 @@ async function sql(query) {
 // Every file name passed the regex above, so it is safe as a literal.
 const ledgerRow = async file => {
   const r = await sql(`SELECT filename, checksum, applied_at, applied_by FROM public.schema_migrations_applied WHERE filename = '${file}'`)
-  if (r.error) fail(`Could not read the ledger: ${r.error}`)
+  if (r.error) await fail(`Could not read the ledger: ${r.error}`)
   return r.rows[0] ?? null
 }
 
 for (const f of files) {
   const before = await ledgerRow(f)
-  if (before) fail(`REFUSED: production's ledger already records ${f}`,
+  if (before) await fail(`REFUSED: production's ledger already records ${f}`,
     `  applied ${before.applied_at} by ${before.applied_by}, checksum ${before.checksum.slice(0, 12)}…`,
     '  An applied migration is never re-run or edited; corrections go in a new file. Nothing was sent.')
   console.log(`ledger: ${f} is not recorded in production — it is pending.`)
@@ -105,22 +111,22 @@ if (!apply) {
     console.log(`── end of ${f}. Nothing was sent. ──`)
   })
   console.log(`\n${files.length} file(s), in this order: ${files.join(' → ')}. Re-run with apply=true to apply.`)
-  process.exit(0)
+  await exitAfterFlush(0)
 }
 
 const committed = []
 for (const [i, f] of files.entries()) {
   console.log(`\n── APPLY ${i + 1}/${files.length}: ${f} ──`)
   const res = await sql(texts[i])
-  if (res.error) fail(`✗ APPLY FAILED for ${f} — its transaction rolled back, nothing of it was applied and no ledger row was written.`,
+  if (res.error) await fail(`✗ APPLY FAILED for ${f} — its transaction rolled back, nothing of it was applied and no ledger row was written.`,
     `  ${res.error}`,
     `  committed before it: ${committed.length ? committed.join(', ') : 'none'}`,
     `  never sent: ${files.slice(i + 1).join(', ') || 'none'}`)
   console.log('✓ the transaction committed.')
 
   const after = await ledgerRow(f)
-  if (!after) fail(`✗ ${f} committed but its ledger row is missing — the stamp did not run. Investigate before anything else.`, `  never sent: ${files.slice(i + 1).join(', ') || 'none'}`)
-  if (after.checksum !== stampSums[i]) fail(`✗ ${f}: ledger checksum ${after.checksum.slice(0, 12)}… ≠ the file's ${stampSums[i].slice(0, 12)}…`, `  never sent: ${files.slice(i + 1).join(', ') || 'none'}`)
+  if (!after) await fail(`✗ ${f} committed but its ledger row is missing — the stamp did not run. Investigate before anything else.`, `  never sent: ${files.slice(i + 1).join(', ') || 'none'}`)
+  if (after.checksum !== stampSums[i]) await fail(`✗ ${f}: ledger checksum ${after.checksum.slice(0, 12)}… ≠ the file's ${stampSums[i].slice(0, 12)}…`, `  never sent: ${files.slice(i + 1).join(', ') || 'none'}`)
   console.log(`✓ ledger row: ${after.filename} · ${after.checksum.slice(0, 12)}… · ${after.applied_at} · ${after.applied_by}`)
   committed.push(f)
 }
@@ -129,14 +135,14 @@ for (const [i, f] of files.entries()) {
 const applied = committed.join(', ')
 const vs = readFileSync(resolve(ROOT, 'supabase/verify_schema.sql'), 'utf8')
 const a = vs.indexOf('═══ QUERY 1 / 5'), b = vs.indexOf('═══ QUERY 2 / 5')
-if (a < 0 || b < 0) fail('verify_schema.sql: QUERY 1 / QUERY 2 banners not found.')
+if (a < 0 || b < 0) await fail('verify_schema.sql: QUERY 1 / QUERY 2 banners not found.')
 const q1 = vs.slice(vs.lastIndexOf('\n', a), vs.lastIndexOf('\n', vs.lastIndexOf('\n', b) - 1))
 const check = await sql(q1)
-if (check.error) fail(`✗ verify_schema QUERY 1 could not run: ${check.error}`, `  APPLIED: ${applied}. Run QUERY 1 by hand.`)
+if (check.error) await fail(`✗ verify_schema QUERY 1 could not run: ${check.error}`, `  APPLIED: ${applied}. Run QUERY 1 by hand.`)
 const [verdict, ...rest] = check.rows
 console.log(`\nverify_schema QUERY 1: ${verdict?.object} [${verdict?.status}]`)
 if (verdict?.section !== 'Z-VERDICT' || verdict.status !== 'OK') {
   for (const r of rest.filter(r => !['OK', 'ON'].includes(r.status))) console.error(`  ✗ ${r.section} | ${r.migration} | ${r.object} | ${r.status}`)
-  fail(`::error::${applied} APPLIED but the schema check is RED — see the rows above.`)
+  await fail(`::error::${applied} APPLIED but the schema check is RED — see the rows above.`)
 }
 console.log(`✓ ${applied} applied, recorded, and the schema check is green.`)
