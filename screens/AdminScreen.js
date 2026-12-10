@@ -26,6 +26,8 @@ import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, h
 import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
+import AdminHome from '../components/admin/AdminHome'
+import AdminTabBar from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
 
@@ -2146,15 +2148,22 @@ function UsersTab() {
 
   useEffect(() => { load() }, [load])
 
+  // A role write that RLS or a lock turns into zero rows is not an error from PostgREST: select('id') shows it.
+  async function writeRole(id, newRole) {
+    const { data, error } = await supabase.from('profiles').update({ role: newRole }).eq('id', id).select('id')
+    if (error) Alert.alert('Role not changed', error.message)
+    else if (!data || data.length === 0) Alert.alert('Role not changed', 'Nothing was updated. This account may be locked or no longer exists.')
+    load()
+  }
+
   async function setRole(id, newRole) {
     if (newRole === 'admin') {
       Alert.alert('Promote to admin?', 'This gives full admin access. Are you sure?', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Promote', style: 'destructive', onPress: async () => { await supabase.from('profiles').update({ role: newRole }).eq('id', id); load() } },
+        { text: 'Promote', style: 'destructive', onPress: () => writeRole(id, newRole) },
       ])
     } else {
-      await supabase.from('profiles').update({ role: newRole }).eq('id', id)
-      load()
+      await writeRole(id, newRole)
     }
   }
 
@@ -5543,69 +5552,119 @@ function ModerationTab() {
   )
 }
 
+// Partners tab: shortcuts into the existing partner tools in More. Module level so it never remounts with the shell.
+function PartnersShortcuts({ lang, onOpenMore }) {
+  const rows = [
+    ['Rental', 'Rental', 'car-outline'],
+    ['Cars', 'Cars', 'speedometer-outline'],
+    ['RestaurantPins', t('adminPinsTab', lang), 'key-outline'],
+    ['RestaurantHours', t('adminHoursTitle', lang), 'time-outline'],
+    ...(MARKETPLACE ? [['Bandabuliya', 'Bandabuliya', 'storefront-outline']] : []),
+  ]
+  return (
+    <ScrollView contentContainerStyle={s.partnerList} showsVerticalScrollIndicator={false}>
+      {rows.map(([key, label, icon]) => (
+        <TouchableOpacity key={key} style={s.partnerRow} onPress={() => onOpenMore(key)} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={label}>
+          <Ionicons name={icon} size={20} color={colors.primary} />
+          <Text style={s.partnerLabel}>{label}</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  )
+}
+
 export default function AdminScreen({ session, lang, onShowExplore, onShowStudentHub, onShowExploreReview, onShowDovec, dovecPreviewLang, onDovecPreviewLang, openRequest, onOpenRequestHandled }) {
   const adminLang = ADMIN_LANG
   const [tab, setTab] = useState('Dashboard')
-  const [toolsOpen, setToolsOpen] = useState(false)
+  // The shell: 'home' | 'reports' | 'partners' | 'users' | 'more'. statsOpen shows the user counts over Home.
+  const [shell, setShell] = useState('home')
+  const [statsOpen, setStatsOpen] = useState(false)
+  // Tab-bar badge: number, null = could not be read, undefined = not read yet.
+  const [reportsCount, setReportsCount] = useState(undefined)
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
   const navigateTo = t => setTab(t)
+  const openMore = k => { setTab(k); setShell('more'); setStatsOpen(false) }
+  const goShell = k => { setShell(k); setStatsOpen(false) }
 
   useEffect(() => {
     if (!openRequest) return
     // A tab switch now would lose an un-copied Restaurant PIN; left unconsumed, the request runs when the lock clears.
     if (pinBusy) return
     setTab(openRequest.tab)
-    setToolsOpen(true)
+    setShell('more')
+    setStatsOpen(false)
     if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
   useEffect(() => {
-    if (!toolsOpen) return
-    const sub = addBackListener(() => { if (!pinBusy) setToolsOpen(false); return true })
-    return () => sub.remove()
-  }, [toolsOpen, pinBusy])
+    let alive = true
+    supabase.from('content_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+      .then(({ count, error }) => { if (alive) setReportsCount(error ? null : count) }, () => { if (alive) setReportsCount(null) })
+    return () => { alive = false }
+  }, [shell])
 
-  if (!toolsOpen) {
-    return (
-      <SafeAreaView style={s.safe} edges={['top']}>
-        <SplashStatusBar style="dark" />
-        <View style={s.container}>
-          <View style={s.header}>
-            <View style={s.headerLeft}>
-              <Image source={require('../assets/brand/v2/ada-emblem.webp')} style={s.headerIcon} resizeMode="contain" />
-              <Text style={s.headerLabel}>Admin</Text>
-            </View>
-            <TouchableOpacity style={s.signOutBtn} onPress={() => signOutThisDevice()}>
-              <Text style={s.signOutText}>Sign out</Text>
-            </TouchableOpacity>
-          </View>
-          <UserCounts
-            lang={adminLang}
-            onOpenTools={() => { setTab('Dashboard'); setToolsOpen(true) }}
-            onOpenReports={() => { setTab('Reports'); setToolsOpen(true) }}
-            onOpenCars={() => { setTab('Cars'); setToolsOpen(true) }}
-            onOpenMarketplace={() => { setTab('Bandabuliya'); setToolsOpen(true) }}
-            onOpenDataJobs={() => { setTab('DataJobs'); setToolsOpen(true) }}
-          />
-        </View>
-      </SafeAreaView>
-    )
-  }
+  useEffect(() => {
+    const sub = addBackListener(() => {
+      if (pinBusy) return true
+      if (statsOpen) { setStatsOpen(false); return true }
+      if (shell !== 'home') { setShell('home'); return true }
+      return false
+    })
+    return () => sub.remove()
+  }, [pinBusy, statsOpen, shell])
 
   return (
-    <SafeAreaView style={s.safe} edges={['top']}>
-      <SplashStatusBar style="dark" />
-      <View style={s.container}>
-        <View style={s.header}>
-          <TouchableOpacity style={s.headerLeft} onPress={() => setToolsOpen(false)} disabled={pinBusy} activeOpacity={0.7} accessibilityLabel="Back to user counts">
-            <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
-            <Text style={s.headerLabel}>User counts</Text>
+    <SafeAreaView style={s.shellSafe} edges={['top']}>
+      <SplashStatusBar style="light" />
+      <View style={s.shellHeader}>
+        {statsOpen ? (
+          <TouchableOpacity style={[s.headerLeft, { minHeight: 44 }]} onPress={() => setStatsOpen(false)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Back to Home">
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+            <Text style={s.shellHeaderText}>Statistics</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.signOutBtn} onPress={() => signOutThisDevice()}>
+        ) : (
+          <View style={s.headerLeft}>
+            <Image source={require('../assets/brand/v2/ada-emblem.webp')} style={s.headerIcon} resizeMode="contain" />
+            <Text style={s.shellHeaderText}>Admin</Text>
+          </View>
+        )}
+      </View>
+      <View style={s.shellBody}>
+        {shell === 'home' && (statsOpen ? (
+          <View style={s.container}>
+            <UserCounts
+              lang={adminLang}
+              onOpenTools={() => openMore('Dashboard')}
+              onOpenReports={() => goShell('reports')}
+              onOpenCars={() => openMore('Cars')}
+              onOpenMarketplace={() => openMore('Bandabuliya')}
+              onOpenDataJobs={() => openMore('DataJobs')}
+            />
+          </View>
+        ) : (
+          <View style={s.container}>
+            <AdminHome
+              onOpenStats={() => setStatsOpen(true)}
+              onOpenReports={() => goShell('reports')}
+              onOpenMore={openMore}
+              onOpenPartners={() => goShell('partners')}
+              onReportsCount={setReportsCount}
+            />
+          </View>
+        ))}
+        {shell === 'reports' && <View style={s.container}><ReportsTab session={session} /></View>}
+        {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
+        {shell === 'users' && <View style={s.container}><UsersTab /></View>}
+        {shell === 'more' && (
+      <View style={s.container}>
+        <View style={s.moreTop}>
+          <Text style={s.moreTitle}>More</Text>
+          <TouchableOpacity style={[s.signOutBtn, s.signOutTall]} onPress={() => signOutThisDevice()} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={s.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
@@ -5705,6 +5764,9 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
       </View>
+        )}
+      </View>
+      <AdminTabBar active={shell} onTabPress={goShell} reportsCount={reportsCount} disabled={pinBusy} />
     </SafeAreaView>
   )
 }
@@ -5740,6 +5802,16 @@ const s = StyleSheet.create({
   tabBtnTextActive:   { fontSize: 13, fontFamily: 'Inter_700Bold', color: '#fff' },
 
   tabContent:         { paddingBottom: 40 },
+  shellSafe:          { flex: 1, backgroundColor: colors.primaryDark },
+  shellHeader:        { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, backgroundColor: colors.primaryDark },
+  shellHeaderText:    { fontSize: 17, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  shellBody:          { flex: 1, backgroundColor: colors.pageBase },
+  moreTop:            { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, paddingBottom: 8 },
+  moreTitle:          { fontSize: 20, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
+  signOutTall:        { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
+  partnerList:        { paddingTop: 16, paddingBottom: 24, gap: 8 },
+  partnerRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, backgroundColor: colors.card, borderRadius: 16, paddingHorizontal: 16, ...shadow },
+  partnerLabel:       { flex: 1, fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
 
   totalCard:          { backgroundColor: colors.cardBg, borderRadius: 16, padding: 16, marginBottom: 10, ...shadow },
   totalValue:         { fontSize: 40, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 4 },
