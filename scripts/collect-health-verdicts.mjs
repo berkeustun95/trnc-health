@@ -51,6 +51,7 @@ export const STEP_CHECK = {
   'duyurular:staleness': 'duyurular_staleness',
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',
+  'ktff:scores (kicked off 6+ h ago, no score)': 'ktff_scores',
   'feeds:freshness (every feed synced in 48 h)': 'feeds_freshness',
   'data-jobs watchdog ran in the last 3 h': 'watchdog',
 }

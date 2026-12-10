@@ -3502,6 +3502,20 @@ WITH report AS (
       AND COALESCE((SELECT strpos(d, 'item') > 0 AND strpos(d, 'COLLATE "C"') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
     -- 1253-END
+    -- 1274-BEGIN
+    -- 20261274 daily-health KTFF score codes: red until applied, never an error (to_regprocedure / to_regclass / COALESCE).
+    UNION ALL SELECT '20261274_daily_health_ktff_scores','data_job_check_spec lists the ktff_scores check (before setup) and the codes ktff_score_missing + ktff_scores_could_not_run (kind ada, no n / at / old / item), and data_job_check_labels carries their two label rows; the validator accepts the KTFF item',
+      COALESCE((SELECT jsonb_exists(public.data_job_check_spec()->'checks', 'ktff_scores')
+                       AND (public.data_job_check_spec()->'checks'->>(jsonb_array_length(public.data_job_check_spec()->'checks') - 1)) = 'setup'
+                       AND public.data_job_check_spec()->'codes'->'ktff_score_missing' = '{"kinds":["ada"],"n":false,"at":false,"old":false,"item":false}'::jsonb
+                       AND public.data_job_check_spec()->'codes'->'ktff_scores_could_not_run' = '{"kinds":["ada"],"n":false,"at":false,"old":false,"item":false}'::jsonb
+                       AND public.data_job_checks_valid('[{"check":"ktff_scores","code":"ktff_score_missing","kind":"ada"}]'::jsonb)
+                WHERE to_regprocedure('public.data_job_check_spec()') IS NOT NULL AND to_regprocedure('public.data_job_checks_valid(jsonb)') IS NOT NULL), false)
+      AND COALESCE((SELECT (xpath('/row/a/text()', x))[1]::text = '2'
+                  FROM (SELECT query_to_xml('SELECT (SELECT count(*) FROM public.data_job_check_labels l WHERE l.code IN (''ktff_score_missing'', ''ktff_scores_could_not_run'')'
+                          || ' AND l.label_item IS NULL AND l.label IN (''KTFF: match without score 6 h+'', ''KTFF scores: check could not run'')) AS a', false, true, '') AS x
+                         WHERE to_regclass('public.data_job_check_labels') IS NOT NULL) q), false)
+    -- 1274-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
