@@ -727,7 +727,11 @@ BEGIN
 
     RAISE EXCEPTION 'S0A_SELFTEST_ROLLBACK';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM IS DISTINCT FROM 'S0A_SELFTEST_ROLLBACK' THEN RAISE; END IF;
+    IF SQLERRM IS DISTINCT FROM 'S0A_SELFTEST_ROLLBACK' THEN
+      IF SQLERRM LIKE 'S0A_SELFTEST%' THEN RAISE; END IF;
+      RAISE EXCEPTION 'S0A_SELFTEST failed with sqlstate %, message %', SQLSTATE,
+        CASE WHEN SQLERRM ~ '^[A-Z_]{3,40}$' THEN SQLERRM ELSE '(withheld)' END;
+    END IF;
   END;
   PERFORM set_config('request.jwt.claims', COALESCE(v_claims0, ''), true);
   EXECUTE 'SET LOCAL ROLE postgres';
@@ -944,7 +948,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261271_admin_partner_switch.sql', '03146b4d4a865c464d36fe2aee9fc6357a79a243307559037c6a41b05a4cb950')
+VALUES ('20261271_admin_partner_switch.sql', '4ea50823a110f47d8f569c33b941175d95ba649903942a76c94b9d2698caf583')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

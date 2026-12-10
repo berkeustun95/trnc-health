@@ -366,8 +366,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261265_place_photos_admin_insert.sql', 'bc3e13a54bf7ef159d61a12665c648b1ed924a895340d5688d7b9b9f5011ce61'),
   ('20261266_place_photo_changes.sql', '3f89326dfd1fb539f9d5ac834f032ceb1a1e15e07782ee428e75cf5a37c0fae3'),
   ('20261268_undo_events_photos_security.sql', '17e563a1fb822b87547218d3c7f46407258eeb57f742f716f10c4942c2e985df'),
-  ('20261270_admin_users_audit_lock.sql', '2ecc69ac667a9c8855e1477ca08f9bf8f021fff3c7b9552c5e213685af2377b4'),
-  ('20261271_admin_partner_switch.sql', '03146b4d4a865c464d36fe2aee9fc6357a79a243307559037c6a41b05a4cb950'),
+  ('20261270_admin_users_audit_lock.sql', '8fdb08d9899517e2e5dc31e555450bf240bc8a0adc062df5cfce5e2ee112bb5d'),
+  ('20261271_admin_partner_switch.sql', '4ea50823a110f47d8f569c33b941175d95ba649903942a76c94b9d2698caf583'),
   ('20261272_admin_search_moderation.sql', '9f192ec5d461d1bafac5f646b35815be5e8bacf9f0c02bd45570c918928f5ea0')
 )
 SELECT * FROM (
