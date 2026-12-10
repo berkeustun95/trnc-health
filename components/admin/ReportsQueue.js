@@ -52,6 +52,8 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const [pill, setPill] = useState('all')
   const [openKey, setOpenKey] = useState(null)
   const [banConfirm, setBanConfirm] = useState(false)   // the Permanent block waits for a confirm
+  const banSent = useRef(false)                      // one Block per dialog opening, whatever the taps
+  useEffect(() => { setBanConfirm(false) }, [openKey])
   const [toast, setToast] = useState(null)
   const [notice, setNotice] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -159,10 +161,10 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   if (openItem) {
     return (
       <View style={s.root}>
-        <ReportDetail item={openItem} onBack={() => setOpenKey(null)} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => (d === 'permanent' ? setBanConfirm(true) : block(openItem, d))} />
+        <ReportDetail item={openItem} onBack={() => setOpenKey(null)} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => (d === 'permanent' ? (banSent.current = false, setBanConfirm(true)) : block(openItem, d))} />
         <ConfirmDialog visible={banConfirm === true} title={`Block ${openItem.authorFallback || !openItem.authorName ? 'this author' : openItem.authorName} permanently?`}
           message="They won't be able to post or send messages until an admin unblocks them." confirmLabel="Block" cancelLabel="Cancel" destructive
-          onConfirm={() => block(openItem, 'permanent')} onCancel={() => setBanConfirm(false)} lang="English" />
+          onConfirm={() => { if (banSent.current) return; banSent.current = true; block(openItem, 'permanent') }} onCancel={() => setBanConfirm(false)} lang="English" />
         {toast && <UndoToast message={toast.message} onUndo={undo} />}
       </View>
     )

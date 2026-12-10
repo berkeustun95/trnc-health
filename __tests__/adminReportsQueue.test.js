@@ -548,6 +548,32 @@ describe('QA additions: block durations and pill members through the UI', () => 
     await tick(5000)
     expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'remove_ban', p_ban_duration: key }])
   })
+  test('the permanent-block dialog does not outlive the open item (reload removes it), the next card opens without it', async () => {
+    mockModerate = { data: null, error: { message: 'ALREADY_RESOLVED' } }
+    await mount()
+    await pressIn('Remove', 1)
+    await tick(400)
+    await pressIn('Open')
+    await pressIn('Remove and block author')
+    await pressIn('Remove and block author for Permanent')
+    expect(screen.queryByText(/permanently\?/)).toBeTruthy()
+    mockTables.content_reports = { data: [rep('c1', 'message', 'm1', '2026-12-10T03:00:00Z'), rep('d1', 'facility', 'f1', '2026-12-10T04:00:00Z')] }
+    await tick(5000)
+    await pressIn('Open')
+    expect(screen.queryByText(/permanently\?/)).toBeNull()
+  })
+  test('a double tap on the permanent Block sends one hold and one remove_ban', async () => {
+    await mount()
+    await pressIn('Review, 1')
+    await pressIn('Open')
+    await pressIn('Remove and block author')
+    await pressIn('Remove and block author for Permanent')
+    const btn = labels('Block')[0]
+    await act(async () => { fireEvent.press(btn); fireEvent.press(btn) })
+    await flush()
+    await tick(5000)
+    expect(calls()).toEqual([{ p_report_id: 'a1', p_action: 'remove_ban', p_ban_duration: 'permanent' }])
+  })
   test('the Review pill also holds a question and an answer; Ad holds a vehicle', async () => {
     mockTables.content_reports = { data: [
       rep('q1', 'question', 'q', '2026-12-10T01:00:00Z'), rep('n1', 'answer', 'a', '2026-12-10T02:00:00Z'),
