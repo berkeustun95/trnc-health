@@ -189,6 +189,75 @@ describe('the queue reload', () => {
   })
 })
 
+describe('a decision that was UNDONE or FAILED while a read was running', () => {
+  const row = { id: 'r1', content_type: 'review', content_id: 'c0', reason: 'spam', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'p1' }
+  const item = { key: 'review:c0', contentType: 'review', contentId: 'c0', content: {}, reports: [{ id: 'r1' }] }
+  const findProp = (n, k) => {
+    if (!n || typeof n !== 'object') return null
+    if (Array.isArray(n)) { for (const c of n) { const r = findProp(c, k); if (r) return r } return null }
+    if (n.props?.[k]) return n.props[k]
+    return findProp(n.children, k)
+  }
+  test('held, reads start, Undo, reads land: the item is in both results', async () => {
+    mockTables.content_reports = { count: 1, data: [row] }
+    R.holdDecision({ key: item.key, item, action: 'hide', banDuration: null }, {})
+    mockGate.on = true
+    const pendingRead = R.loadPendingItems()
+    const itemsRead = R.loadReportItems()
+    await settle()
+    R.undoDecision()
+    await releaseReads()
+    expect((await pendingRead).count).toBe(1)
+    expect((await itemsRead).map(i => i.key)).toEqual(['review:c0'])
+  })
+  test('in flight, reads start, the RPC fails, reads land: the item is in both results', async () => {
+    mockTables.content_reports = { count: 1, data: [row] }
+    R.holdDecision({ key: item.key, item, action: 'hide', banDuration: null }, {})
+    const flushing = R.flushDecision()
+    mockGate.on = true
+    const pendingRead = R.loadPendingItems()
+    const itemsRead = R.loadReportItems()
+    await settle()
+    await act(async () => { mockModerate.settle({ data: null, error: { message: 'boom' } }) })
+    await flushing
+    await releaseReads()
+    expect((await pendingRead).count).toBe(1)
+    expect((await itemsRead).map(i => i.key)).toEqual(['review:c0'])
+  })
+  test('rendered: Keep, pull to refresh, Undo, the refresh lands: the card is back and stays', async () => {
+    mockTables.content_reports = pending(1)
+    await mount()
+    await fireEvent.press(tab('Reports'))
+    await waitFor(() => expect(screen.queryAllByLabelText('Keep').length).toBeGreaterThan(0))
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    mockGate.on = true
+    await act(async () => { findProp(screen.toJSON(), 'refreshControl').props.onRefresh() })
+    await settle()
+    await fireEvent.press(screen.getAllByLabelText('Undo')[0])
+    await settle()
+    await releaseReads()
+    expect(screen.queryAllByLabelText('Keep').length).toBeGreaterThan(0)
+    expect(badge()).toBe('Reports, 1 waiting')
+  })
+  test('rendered: Keep, leave the tab, reads start, the RPC fails, reads land: Home shows 1', async () => {
+    mockTables.content_reports = pending(1)
+    await mount()
+    await fireEvent.press(tab('Reports'))
+    await waitFor(() => expect(screen.queryAllByLabelText('Keep').length).toBeGreaterThan(0))
+    await fireEvent.press(screen.getAllByLabelText('Keep')[0])
+    mockGate.on = true
+    await fireEvent.press(tab('Home'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Home']))
+    await settle()
+    expect(mockGate.pending.length).toBeGreaterThan(0)
+    await act(async () => { mockModerate.settle({ data: null, error: { message: 'boom' } }) })
+    await settle()
+    await releaseReads()
+    expect(headline()).toBe('1 thing needs you')
+    expect(badge()).toBe('Reports, 1 waiting')
+  })
+})
+
 describe('read tickets', () => {
   test('an older read never overwrites a newer count', () => {
     const set = jest.fn()

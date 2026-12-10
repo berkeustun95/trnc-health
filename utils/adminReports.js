@@ -68,13 +68,13 @@ export function countApplier(set) {
 const CONFIRMED_KEEP_MS = 120000
 let commitSeq = 0
 const confirmedAt = new Map()   // key -> { seq, at }
-function snapshotReads() { return { seq: commitSeq, open: new Set([...(held ? [held.decision.key] : []), ...inFlight]) } }
+function snapshotReads() { return { seq: commitSeq } }
 function noteConfirmed(key) {
   const now = Date.now()
   for (const [k, v] of confirmedAt) if (now - v.at > CONFIRMED_KEEP_MS) confirmedAt.delete(k)
   confirmedAt.set(key, { seq: ++commitSeq, at: now })
 }
-const staleForRead = (snap, key) => snap.open.has(key) || isDecisionOpen(key) || (confirmedAt.get(key)?.seq ?? 0) > snap.seq
+const staleForRead = (snap, key) => isDecisionOpen(key) || (confirmedAt.get(key)?.seq ?? 0) > snap.seq
 
 // { count, oldestAt } of the pending items, or null. The ONE read behind the tab-bar badge and the Home count. Items decided around
 // the read are left out (see staleForRead), so nothing is subtracted by the caller.
