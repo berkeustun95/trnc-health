@@ -29,7 +29,7 @@ import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
-import { loadPendingItems, openDecisionCount } from '../utils/adminReports'
+import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
@@ -5528,6 +5528,8 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const [homeCache, setHomeCache] = useState(null)
   // Tab-bar badge: number, null = could not be read, undefined = not read yet.
   const [reportsCount, setReportsCount] = useState(undefined)
+  const applyReportsCount = useRef(null)
+  if (!applyReportsCount.current) applyReportsCount.current = countApplier(setReportsCount)
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
@@ -5559,7 +5561,8 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
 
   useEffect(() => {
     let alive = true
-    loadPendingItems().then(r => { if (alive) setReportsCount(r ? Math.max(0, r.count - openDecisionCount()) : null) })
+    const seq = nextReadSeq()
+    loadPendingItems().then(r => { if (alive) applyReportsCount.current(r ? r.count : null, seq) })
     return () => { alive = false }
   }, [shell])
 
@@ -5611,13 +5614,13 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenMore={openMore}
             onOpenPartners={() => goShell('partners')}
             onOpenUsers={() => goShell('users')}
-            onReportsCount={setReportsCount}
+            onReportsCount={applyReportsCount.current}
             reportsCount={reportsCount}
             cached={homeCache}
             onLoaded={setHomeCache}
           />
         ))}
-        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={setReportsCount} backRef={reportsBackRef} /></View>}
+        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={applyReportsCount.current} backRef={reportsBackRef} /></View>}
         {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
         {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
         {shell === 'more' && (

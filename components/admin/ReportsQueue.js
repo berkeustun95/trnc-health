@@ -3,8 +3,8 @@ import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshCon
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, press } from '../../constants/theme'
 import {
-  PILLS, filterItems, pillCounts, keepAction, isDecisionOpen, holdDecision, undoDecision, flushDecision,
-  loadReportItems, loadDecidedToday, loadPendingItems, openDecisionCount, waitText, BAN_DURATIONS,
+  PILLS, filterItems, pillCounts, keepAction, holdDecision, undoDecision, flushDecision,
+  loadReportItems, loadDecidedToday, loadPendingItems, nextReadSeq, waitText, BAN_DURATIONS,
 } from '../../utils/adminReports'
 import ReportCard from './ReportCard'
 import ReportDetail from './ReportDetail'
@@ -68,7 +68,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
       const rows = await loadReportItems()
       if (!mounted.current) return
       badgeFailed.current = false
-      setItems(rows.filter(it => !isDecisionOpen(it.key)))
+      setItems(rows)
       setFailed(false)
     } catch {
       if (!mounted.current) return
@@ -80,7 +80,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
 
   // The tab-bar badge follows the visible list at once (a decision, an Undo, a put-back); settled() re-reads the server after a commit.
   // A failed count read keeps its "!" until a later server read succeeds.
-  useEffect(() => { if (items && !badgeFailed.current) countRef.current?.(items.length) }, [items])
+  useEffect(() => { if (items && !badgeFailed.current) countRef.current?.(items.length, nextReadSeq()) }, [items])
 
   useEffect(() => { mounted.current = true; load(); return () => { mounted.current = false; flushDecision() } }, [load])
 
@@ -104,9 +104,10 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   }, [])
 
   const settled = useCallback(async () => {
+    const seq = nextReadSeq()
     const r = await loadPendingItems()
     badgeFailed.current = !r
-    countRef.current?.(r ? Math.max(0, r.count - openDecisionCount()) : null)
+    countRef.current?.(r ? r.count : null, seq)
     if (!mounted.current) return
     const d = await loadDecidedToday()
     if (mounted.current) setDecided(d)

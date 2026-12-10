@@ -7,7 +7,7 @@ import { MARKETPLACE } from '../../constants/redesign'
 import { adminPendingPhotoSummary, photoWait } from '../../utils/marketplaceApi'
 import { loadDataJobs } from '../AdminDataJobs'
 import { ageParts } from '../../utils/dataJobs'
-import { loadPendingItems, openDecisionCount } from '../../utils/adminReports'
+import { loadPendingItems, nextReadSeq } from '../../utils/adminReports'
 import { homeHeadline, homeSummary, jumpTiles, quietFooter, isMissingRpc, githubWorkflowUrl, errorClassWords, nextRunText } from '../../utils/adminHome'
 
 const MAX_JOB_ROWS = 5
@@ -119,6 +119,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
   loadedRef.current = onLoaded
 
   const load = useCallback(async () => {
+    const seq = nextReadSeq()
     const [pendingRes, carsRes, mk, jobs, partnersRes] = await Promise.all([
       loadPendingItems(),
       safe(() => supabase.from('vehicles').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
@@ -126,7 +127,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
       safe(() => loadDataJobs()),
       safe(() => supabase.rpc('admin_partner_directory')),
     ])
-    const reports = pendingRes ? Math.max(0, pendingRes.count - openDecisionCount()) : null
+    const reports = pendingRes ? pendingRes.count : null
     const cars = !carsRes || carsRes.error ? null : carsRes.count
     let partners
     if (!partnersRes) partners = { failed: true }
@@ -144,7 +145,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
     }
     setData(next)
     loadedRef.current?.(next)
-    countRef.current?.(reports)
+    countRef.current?.(reports, seq)
   }, [])
 
   useEffect(() => { load() }, [load])

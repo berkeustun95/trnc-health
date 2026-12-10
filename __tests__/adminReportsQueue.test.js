@@ -299,7 +299,7 @@ describe('what is sent', () => {
     mockTables.content_reports = { data: [rep('b1', 'listing', 'L1', '2026-12-10T02:00:00Z'), rep('b2', 'listing', 'L1', '2026-12-10T02:10:00Z')] }
     await pressIn('Keep', 0)
     await tick(5000)
-    expect(onCount).toHaveBeenLastCalledWith(1)
+    expect(onCount).toHaveBeenLastCalledWith(1, expect.any(Number))
   })
 })
 
@@ -408,11 +408,11 @@ describe('the card', () => {
 describe('the tab-bar badge counts live', () => {
   test('after the first load, then down at once on a decision and up again on Undo', async () => {
     await mount()
-    expect(onCount).toHaveBeenLastCalledWith(4)
+    expect(onCount).toHaveBeenLastCalledWith(4, expect.any(Number))
     await pressIn('Remove')
-    expect(onCount).toHaveBeenLastCalledWith(3)
+    expect(onCount).toHaveBeenLastCalledWith(3, expect.any(Number))
     await pressIn('Undo')
-    expect(onCount).toHaveBeenLastCalledWith(4)
+    expect(onCount).toHaveBeenLastCalledWith(4, expect.any(Number))
   })
   test('the post-settle re-read stays the source of truth, minus the decision still held', async () => {
     await mount()
@@ -420,9 +420,9 @@ describe('the tab-bar badge counts live', () => {
     await pressIn('Remove', 0)
     await tick(400)
     await pressIn('Keep', 0)
-    expect(onCount).toHaveBeenLastCalledWith(2)
+    expect(onCount).toHaveBeenLastCalledWith(2, expect.any(Number))
     await tick(0)
-    expect(onCount).toHaveBeenLastCalledWith(2)
+    expect(onCount).toHaveBeenLastCalledWith(2, expect.any(Number))
   })
 })
 
@@ -433,11 +433,11 @@ describe('the "!" badge sticks', () => {
     mockTables.content_reports = { error: { message: 'down' } }
     await pressIn('Remove', 0)
     await tick(5000)
-    expect(onCount).toHaveBeenLastCalledWith(null)
+    expect(onCount).toHaveBeenLastCalledWith(null, expect.any(Number))
     await pressIn('Keep', 0)
-    expect(onCount).toHaveBeenLastCalledWith(null)
+    expect(onCount).toHaveBeenLastCalledWith(null, expect.any(Number))
     await pressIn('Undo')
-    expect(onCount).toHaveBeenLastCalledWith(null)
+    expect(onCount).toHaveBeenLastCalledWith(null, expect.any(Number))
     mockTables.content_reports = real
     await tick(400)
     await pressIn('Keep', 0)
@@ -470,7 +470,7 @@ describe('QA additions: badge edges', () => {
     mockTables.content_reports = { error: { message: 'down' } }
     await pressIn('Remove', 0)
     await tick(5000)
-    expect(onCount).toHaveBeenLastCalledWith(null)
+    expect(onCount).toHaveBeenLastCalledWith(null, expect.any(Number))
     mockTables.content_reports = real
     await act(async () => { await findProp(screen.toJSON(), 'refreshControl').props.onRefresh() })
     await flush()

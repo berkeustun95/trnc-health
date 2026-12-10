@@ -52,12 +52,39 @@ function distinctItems(res) {
   return groupReports(res.data)
 }
 
-// { count, oldestAt } of the pending items, or null. The ONE read behind the tab-bar badge and the Home count.
+// Read tickets: every count that reaches the shell carries the ticket taken when its read STARTED (a live update takes one when it
+// happens), and the shell keeps a count only if its ticket is not older than the last one it applied. So an older read can never
+// overwrite a newer count, whatever order the reads resolve in.
+let readTicket = 0
+export const nextReadSeq = () => ++readTicket
+export function countApplier(set) {
+  let last = 0
+  return (value, seq) => { if (seq < last) return; last = seq; set(value) }
+}
+
+// A read is judged against what was true when it STARTED: a decision held, in flight, or confirmed after that moment may be an item
+// the read saw as pending. Counting a result "now" would let a read that began before the decision push a stale count after it settled.
+// A key confirmed BEFORE the read started is not excluded, so a new report on the same content after a decision still shows.
+const CONFIRMED_KEEP_MS = 120000
+let commitSeq = 0
+const confirmedAt = new Map()   // key -> { seq, at }
+function snapshotReads() { return { seq: commitSeq, open: new Set([...(held ? [held.decision.key] : []), ...inFlight]) } }
+function noteConfirmed(key) {
+  const now = Date.now()
+  for (const [k, v] of confirmedAt) if (now - v.at > CONFIRMED_KEEP_MS) confirmedAt.delete(k)
+  confirmedAt.set(key, { seq: ++commitSeq, at: now })
+}
+const staleForRead = (snap, key) => snap.open.has(key) || isDecisionOpen(key) || (confirmedAt.get(key)?.seq ?? 0) > snap.seq
+
+// { count, oldestAt } of the pending items, or null. The ONE read behind the tab-bar badge and the Home count. Items decided around
+// the read are left out (see staleForRead), so nothing is subtracted by the caller.
 export async function loadPendingItems() {
   try {
+    const snap = snapshotReads()
     const res = await supabase.from('content_reports').select('content_type, content_id, created_at', { count: 'exact' }).eq('status', 'pending')
-    const items = distinctItems(res)
-    if (!items) return null
+    const all = distinctItems(res)
+    if (!all) return null
+    const items = all.filter(it => !staleForRead(snap, it.key))
     return { count: items.length, oldestAt: items.length ? items[0].reports[0].created_at : null }
   } catch { return null }
 }
@@ -273,7 +300,6 @@ let held = null
 const inFlight = new Set()
 
 export const isDecisionOpen = key => held?.decision.key === key || inFlight.has(key)
-export const openDecisionCount = () => (held ? 1 : 0) + inFlight.size
 
 async function commit(decision, hooks) {
   inFlight.add(decision.key)
@@ -281,6 +307,7 @@ async function commit(decision, hooks) {
     hooks.onStart?.()
     const res = await moderateReport(decision.item.reports[0].id, decision.action, decision.banDuration)
     if (res.ok) {
+      noteConfirmed(decision.key)
       // Push only AFTER the commit, to the author the server named; a push failure never undoes a decision.
       const text = pushFor(res.data.notify, decision.item.contentType, res.data.ban_duration)
       if (text && res.data.author_id) { try { await notifyUser(res.data.author_id, text.title, text.body) } catch { /* decision stays committed */ } }
@@ -324,6 +351,7 @@ export function flushDecision() {
 //   profiles has no hidden_* columns; reviews.customer_id is unreadable (20261033) so the author comes from admin_content_author,
 //   as does vehicles.owner_id (20261165, 20261181). One unreadable named column fails the whole select.
 export async function loadReportItems() {
+  const snap = snapshotReads()
   const { data: rows, count, error } = await supabase.from('content_reports')
     .select('id, content_type, content_id, reason, details, created_at, reporter_id', { count: 'exact' })
     .eq('status', 'pending').order('created_at', { ascending: true })
@@ -374,5 +402,5 @@ export async function loadReportItems() {
     } catch { names = null }
   }
   for (const it of items) { const a = authorLabel(it, names); it.authorName = a.text; it.authorFallback = a.fallback }
-  return items
+  return items.filter(it => !staleForRead(snap, it.key))
 }
