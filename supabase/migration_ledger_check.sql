@@ -368,7 +368,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261268_undo_events_photos_security.sql', '17e563a1fb822b87547218d3c7f46407258eeb57f742f716f10c4942c2e985df'),
   ('20261270_admin_users_audit_lock.sql', '2ecc69ac667a9c8855e1477ca08f9bf8f021fff3c7b9552c5e213685af2377b4'),
   ('20261271_admin_partner_switch.sql', '03146b4d4a865c464d36fe2aee9fc6357a79a243307559037c6a41b05a4cb950'),
-  ('20261272_admin_search_moderation.sql', 'a7f19b8cc131dff28e1762804dbc4f0699965651e431e3d9fd6738bdc94ca62b')
+  ('20261272_admin_search_moderation.sql', '9f192ec5d461d1bafac5f646b35815be5e8bacf9f0c02bd45570c918928f5ea0')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

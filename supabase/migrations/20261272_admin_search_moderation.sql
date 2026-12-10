@@ -388,7 +388,7 @@ BEGIN
         ELSE NOT v_ok AND v_msg = r.want
       END;
       IF NOT v_pass THEN
-        RAISE EXCEPTION 'S0C_SELFTEST g1 % (%): got [%] [%], wanted [%]', r.o1 * 10 + r.o2, r.label, COALESCE(v_msg, 'OK'), COALESCE(v_state, '-'), r.want;
+        RAISE EXCEPTION 'S0C_SELFTEST g1 % (%): got [%] [%], wanted [%]', r.o1 * 10 + r.o2, r.label, CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END, COALESCE(v_state, '-'), r.want;
       END IF;
     END LOOP;
 
@@ -418,7 +418,7 @@ BEGIN
       EXECUTE 'SET LOCAL ROLE postgres';
       v_pass := CASE WHEN r.want = 'OK' THEN v_ok ELSE NOT v_ok AND v_msg IS NOT DISTINCT FROM r.want END;
       IF NOT v_pass THEN
-        RAISE EXCEPTION 'S0C_SELFTEST g1b % (%): got [%], wanted [%]', r.n, r.label, COALESCE(v_msg, 'OK'), r.want;
+        RAISE EXCEPTION 'S0C_SELFTEST g1b % (%): got [%], wanted [%]', r.n, r.label, CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END, r.want;
       END IF;
     END LOOP;
 
@@ -463,7 +463,7 @@ BEGIN
       END;
       EXECUTE 'SET LOCAL ROLE postgres';
       IF v_ok OR v_msg IS DISTINCT FROM 'ALREADY_RESOLVED' THEN
-        RAISE EXCEPTION 'S0C_SELFTEST % again: wanted ALREADY_RESOLVED, got [%]', r.ctype, COALESCE(v_msg, 'OK');
+        RAISE EXCEPTION 'S0C_SELFTEST % again: wanted ALREADY_RESOLVED, got [%]', r.ctype, CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
       END IF;
 
       -- restore (report open again, content hidden)
@@ -512,7 +512,7 @@ BEGIN
       END;
       IF v_ok OR v_msg IS DISTINCT FROM 'UNSUPPORTED_TYPE' THEN
         EXECUTE 'SET LOCAL ROLE postgres';
-        RAISE EXCEPTION 'S0C_SELFTEST profile %: wanted UNSUPPORTED_TYPE, got [%]', r.a, COALESCE(v_msg, 'OK');
+        RAISE EXCEPTION 'S0C_SELFTEST profile %: wanted UNSUPPORTED_TYPE, got [%]', r.a, CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
       END IF;
     END LOOP;
     v_ok := true; v_msg := NULL;
@@ -522,7 +522,7 @@ BEGIN
     END;
     IF v_ok OR v_msg IS DISTINCT FROM 'UNSUPPORTED_TYPE' THEN
       EXECUTE 'SET LOCAL ROLE postgres';
-      RAISE EXCEPTION 'S0C_SELFTEST profile remove_ban: wanted UNSUPPORTED_TYPE, got [%]', COALESCE(v_msg, 'OK');
+      RAISE EXCEPTION 'S0C_SELFTEST profile remove_ban: wanted UNSUPPORTED_TYPE, got [%]', CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
     END IF;
     v_res := public.admin_moderate_report(v_rid, 'dismiss');
     EXECUTE 'SET LOCAL ROLE postgres';
@@ -538,7 +538,7 @@ BEGIN
     END;
     IF v_ok OR v_msg IS DISTINCT FROM 'CONTENT_GONE' THEN
       EXECUTE 'SET LOCAL ROLE postgres';
-      RAISE EXCEPTION 'S0C_SELFTEST gone content: wanted CONTENT_GONE, got [%]', COALESCE(v_msg, 'OK');
+      RAISE EXCEPTION 'S0C_SELFTEST gone content: wanted CONTENT_GONE, got [%]', CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
     END IF;
     v_res := public.admin_moderate_report(v_rid, 'dismiss');
     EXECUTE 'SET LOCAL ROLE postgres';
@@ -571,7 +571,7 @@ BEGIN
       END;
       EXECUTE 'SET LOCAL ROLE postgres';
       IF v_ok OR v_msg IS DISTINCT FROM 'PROVIDER_LOCKED' THEN
-        RAISE EXCEPTION 'S0C_SELFTEST atomicity: wanted PROVIDER_LOCKED, got [%]', COALESCE(v_msg, 'OK');
+        RAISE EXCEPTION 'S0C_SELFTEST atomicity: wanted PROVIDER_LOCKED, got [%]', CASE WHEN v_msg IS NULL THEN 'OK' WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg ELSE '(withheld)' END;
       END IF;
       SELECT (x.hidden_at IS NOT NULL) INTO v_hid FROM public.reviews x WHERE x.id = v_rev;
       SELECT cr.status, cr.resolved_by, cr.resolved_at INTO v_rst FROM public.content_reports cr WHERE cr.id = v_rid;
@@ -695,7 +695,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261272_admin_search_moderation.sql', 'a7f19b8cc131dff28e1762804dbc4f0699965651e431e3d9fd6738bdc94ca62b')
+VALUES ('20261272_admin_search_moderation.sql', '9f192ec5d461d1bafac5f646b35815be5e8bacf9f0c02bd45570c918928f5ea0')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
