@@ -7,7 +7,7 @@
 // (read 2026-11-23). NOT evidence of: the live API (403 until KTFF approves our Origin), real Postgres, Deno's fetch.
 import {
   cleanText, cleanInt, cleanColor, ktffLogoSource, localToUtcIso, mergeLegend, parseStandingsItem, parseStandings, parseFixtures,
-  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, runKtff, handle, ktffRunRecord, KTFF_JOB,
+  parseRetryAfter, exponentialBackoffMs, planBackoff, ktffGet, sniffImage, makeLogoCopier, resolveTeamId, runKtff, handle, ktffRunRecord, KTFF_JOB,
   REQUEST_BUDGET, KTFF_ORIGIN, KTFF_BASE, LOGO_MAX_BYTES,
 } from '../supabase/functions/_shared/ktff.mjs'
 
@@ -173,6 +173,9 @@ function memStore() {
     async recordLogoFailure(src, at, n) { s.logoFail.set(src, { source_url: src, failed_at: at, fail_count: n }) },
     async clearLogoFailure(src) { s.logoFail.delete(src) },
     async upsertFixtures(rows) { for (const x of rows) s.fixtures.set(x.match_id, { ...(s.fixtures.get(x.match_id) ?? {}), ...x }) },
+    async loadStandingsTeams() { return [...s.standings.values()] },
+    async unresolvedFixtures(l, w) { return [...s.fixtures.values()].filter(x => x.league_id === l && x.week === w && (x.home_team_id == null || x.away_team_id == null)) },
+    async setFixtureTeams(id, ids) { Object.assign(s.fixtures.get(id), ids) },
     async fixtureWeeks(l) { return new Set([...s.fixtures.values()].filter(x => x.league_id === l).map(x => x.week)) },
     async pendingLogoSources() {
       const o = new Set()
@@ -347,6 +350,65 @@ eq(parseFixtures({ league_id: 1, selected_week: 1000, data_tr: [m(1, 'A', 'B', '
   eq(out.deadline, true, 'summary says the deadline was hit')
   check(nowT - t0 <= 90000 + 40000, 'run ends near the deadline')
   eq(st.s.states.get('standings').last_status, 200, 'state of what ran is saved')
+}
+
+// team identity: a fixture side is tied to a standings team_id inside its own league, or stays NULL and is counted
+{
+  const SHARED = 'https://ktff.org/logos/shared.png', UNK = 'https://ktff.org/logos/unknown.png'
+  const teamStandings = {
+    data: [
+      { league_id: 1, name_tr: 'L1', name_en: 'L1', logo: '',
+        data_tr: [row(1, 11, 'Çetinkaya'), row(2, 12, 'MTG', { team_logo: SHARED }), row(3, 13, 'Yenicami', { team_logo: SHARED }), row(4, 14, 'Dup'), row(5, 15, 'Dup')],
+        data_en: [row(1, 11, 'Cetinkaya'), row(2, 12, 'MTG', { team_logo: SHARED }), row(3, 13, 'Yenicami', { team_logo: SHARED }), row(4, 14, 'Dup'), row(5, 15, 'Dup')] },
+      { league_id: 2, name_tr: 'L2', name_en: 'L2', logo: '', data_tr: [row(1, 21, 'Zed')], data_en: [row(1, 21, 'Zed')] },
+    ],
+  }
+  const mt = (id, ht, hl, at, al) => m(id, ht, at, '', '', '2026-11-29 15:00', { home_logo: hl, away_logo: al })
+  const fixturesFor = L => ({ league_id: L, selected_week: 5, available_weeks: [5], data_tr: L === 1
+    ? [mt(1, 'Wrong', 'https://ktff.org/logos/11.png', 'MTG', SHARED), mt(2, 'Yenicami', SHARED, 'Dup', UNK), mt(3, 'Zed', UNK, 'Cetinkaya2', UNK)]
+    : [mt(4, 'Zed', UNK, 'Çetinkaya', UNK)],
+  data_en: L === 1
+    ? [mt(1, 'Wrong', 'https://ktff.org/logos/11.png', 'MTG', SHARED), mt(2, 'Yenicami', SHARED, 'Dup', UNK), mt(3, 'Zed', UNK, 'Cetinkaya', UNK)]
+    : [mt(4, 'Zed', UNK, 'Çetinkaya', UNK)] })
+  const teamScript = (inm304) => k => {
+    if (inm304) return res(304, '')
+    if (k === 'standings') return res(200, teamStandings, { etag: '"t1"' })
+    return res(200, fixturesFor(+k.split(':')[1]), { etag: `"tf-${k}"` })
+  }
+  const ids = st => [1, 2, 3, 4].map(i => [st.s.fixtures.get(i)?.home_team_id ?? null, st.s.fixtures.get(i)?.away_team_id ?? null])
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); const fx = scriptedFetch(teamScript(false))
+  const out = await runWith(st, fx)
+  const got = ids(st)
+  eq(got[0][0], 11, 'team id: unique logo resolves (name is wrong on purpose)')
+  eq(got[0][1], 12, 'team id: logo shared by two teams falls to the exact name')
+  eq(got[1][0], 13, 'team id: shared logo + unique name resolves to that team, not the first logo owner')
+  eq(got[2][1], 11, 'team id: tr name missing, unique en name resolves')
+  eq(got[1][1], null, 'team id: duplicated name stays NULL (not guessed)')
+  eq(got[2][0], null, 'team id: a name that exists only in the OTHER league stays NULL (league 1 side "Zed")')
+  eq(got[3], [21, null], 'team id: league 2 resolves within league 2 and does not take a league 1 name')
+  eq(out.teams.unresolved_sides, 3, 'unresolved sides are counted per run')
+  eq(out.ok, true, 'unresolved sides never turn the run red')
+  eq(fx.calls.map(c => c.k), ['standings', 'fixtures:1:now', 'fixtures:2:now'], 'request list for the team scenario')
+  eq(resolveTeamId({ logo: null, tr: null, en: null }, [{ team_id: 1, team_tr: null, team_en: null, source_logo_url: null }]), null, 'a side with nothing never matches a team with nothing')
+  // a 304 day: ids lost on stored rows are re-resolved from the STORED standings, with no extra request
+  for (const x of st.s.fixtures.values()) { x.home_team_id = null; x.away_team_id = null }
+  nowT += 10 * MIN
+  const fx304 = scriptedFetch(teamScript(true))
+  const out304 = await runWith(st, fx304)
+  eq(ids(st), got, 'team id: a 304 day re-resolves the NULL sides from the stored standings (same result as the 200 day)')
+  eq([out304.teams.unresolved_sides, fx304.calls.length], [3, 3], '304 day: same unresolved count, still only the 3 requests')
+}
+// request count: team resolution adds no KTFF request (counts measured on the code before this change: 10 / 10)
+{
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
+  const st = memStore(); const fx = scriptedFetch(okScript)
+  await runWith(st, fx)
+  eq(fx.calls.length, 10, 'request count unchanged: first full run spends 10')
+  nowT += 10 * MIN
+  const fx2 = scriptedFetch((k, init) => (init.headers['If-None-Match'] ? res(304, '') : okScript(k)))
+  await runWith(st, fx2)
+  eq(fx2.calls.length, 10, 'request count unchanged: a full 304 run spends 10')
 }
 
 // the handler gate

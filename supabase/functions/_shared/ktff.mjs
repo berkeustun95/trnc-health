@@ -248,6 +248,27 @@ export function parseFixtures(json, requestedLeague, requestedWeek) {
   }
 }
 
+// ─── Team identity ──────────────────────────────────────────────────────────
+// KTFF fixture rows carry no team ids, only standings rows do. A fixture side is tied to a standings team_id inside ONE league:
+// (1) its source logo URL when exactly one team of that league has it, else (2) its exact name (tr, then en) when exactly one
+// team of that league has it, else null. Never fuzzy; an ambiguous name stops at null (no fall-through to the other language).
+// side = { logo, tr, en }; teams = that league's standings rows { team_id, team_tr, team_en, source_logo_url }.
+export function resolveTeamId(side, teams) {
+  if (side.logo) {
+    const hit = teams.filter(t => t.source_logo_url === side.logo)
+    if (hit.length === 1) return hit[0].team_id
+  }
+  for (const [name, col] of [[side.tr, 'team_tr'], [side.en, 'team_en']]) {
+    if (!name) continue
+    const hit = teams.filter(t => t[col] === name)
+    if (hit.length === 1) return hit[0].team_id
+    if (hit.length > 1) return null
+  }
+  return null
+}
+const homeSide = r => ({ logo: r.home_source_logo_url, tr: r.home_team_tr, en: r.home_team_en })
+const awaySide = r => ({ logo: r.away_source_logo_url, tr: r.away_team_tr, en: r.away_team_en })
+
 // ─── Back-off ───────────────────────────────────────────────────────────────
 // Retry-After: seconds or an HTTP date -> ms from now, or null.
 export function parseRetryAfter(header, nowMs) {
@@ -435,7 +456,15 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     return r
   }
 
-  const summary = { standings: { leagues: 0, rows: 0 }, fixtures: { requests: 0, rows: 0 }, logos: { copied: 0, failed: 0, held: 0, pending: 0 } }
+  const summary = { standings: { leagues: 0, rows: 0 }, fixtures: { requests: 0, rows: 0 }, logos: { copied: 0, failed: 0, held: 0, pending: 0 }, teams: { unresolved_sides: 0 } }
+  // This run's standings per league when fetched; otherwise read once from the stored table (a DB read, never a KTFF call).
+  const freshTeams = new Map()
+  let storedTeams = null
+  const teamsOf = async L => {
+    if (freshTeams.has(L)) return freshTeams.get(L)
+    storedTeams ??= await store.loadStandingsTeams()
+    return storedTeams.filter(t => t.league_id === L)
+  }
   const sel = new Map()
   const avail = new Map()
   for (const L of LEAGUES) { const row = leagues.get(L); sel.set(L, row?.current_week ?? null); avail.set(L, row?.available_weeks ?? []) }
@@ -454,6 +483,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
         await store.upsertStandings(out)
         await store.pruneStandings(item.league_id, out.map(r => r.team_id))
       }
+      freshTeams.set(item.league_id, out)
       summary.standings.leagues++
       summary.standings.rows += out.length
     }
@@ -476,8 +506,10 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
       if (p.selected_week !== null) sel.set(L, p.selected_week)
     }
     if (p.rows.length) {
+      const teams = await teamsOf(L)
       await store.upsertFixtures(p.rows.map(r => ({
-        ...r, home_logo_url: logoFor(r.home_source_logo_url), away_logo_url: logoFor(r.away_source_logo_url), updated_at: nowIso(),
+        ...r, home_team_id: resolveTeamId(homeSide(r), teams), away_team_id: resolveTeamId(awaySide(r), teams),
+        home_logo_url: logoFor(r.home_source_logo_url), away_logo_url: logoFor(r.away_source_logo_url), updated_at: nowIso(),
       })))
     }
     // A 200 with matches replaces that league+week's match list: a rescheduled / re-id'd match must not linger. Never on an
@@ -513,6 +545,22 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
       for (const w of missing) await fixturesStep(L, w, false)
     }
   }
+
+  // 4b. a 304 day (or standings not fetched) leaves NULL sides on the stored current week: resolve them from the stored
+  // standings. The count of sides still unresolved is a fact for the report, never a failure. DB only, no KTFF request.
+  try {
+    for (const L of LEAGUES) {
+      const w = sel.get(L)
+      if (w === null || w === undefined) continue
+      const teams = await teamsOf(L)
+      for (const r of await store.unresolvedFixtures(L, w)) {
+        const home = r.home_team_id ?? resolveTeamId(homeSide(r), teams)
+        const away = r.away_team_id ?? resolveTeamId(awaySide(r), teams)
+        if (home !== r.home_team_id || away !== r.away_team_id) await store.setFixtureTeams(r.match_id, { home_team_id: home, away_team_id: away })
+        summary.teams.unresolved_sides += (home === null ? 1 : 0) + (away === null ? 1 : 0)
+      }
+    }
+  } catch (e) { say(`teams: ${String(e?.message || e).slice(0, 120)}`) }
 
   // 5. the global gate: the standings row is what ktff_sync_due() reads
   if (gateUntil !== null) {
@@ -612,6 +660,16 @@ export function supabaseStore(sb) {
     },
     async clearLogoFailure(source) {
       must(await sb.from('ktff_logo_failures').delete().eq('source_url', source), 'ktff_logo_failures delete')
+    },
+    async loadStandingsTeams() {
+      return all('ktff_standings', 'league_id, team_id, team_tr, team_en, source_logo_url')
+    },
+    async unresolvedFixtures(leagueId, week) {
+      return all('ktff_fixtures', 'match_id, home_team_tr, home_team_en, home_source_logo_url, home_team_id, away_team_tr, away_team_en, away_source_logo_url, away_team_id',
+        q => q.eq('league_id', leagueId).eq('week', week).or('home_team_id.is.null,away_team_id.is.null'))
+    },
+    async setFixtureTeams(matchId, ids) {
+      must(await sb.from('ktff_fixtures').update(ids).eq('match_id', matchId), 'ktff_fixtures team ids')
     },
     async fixtureWeeks(leagueId) {
       return new Set((await all('ktff_fixtures', 'week', q => q.eq('league_id', leagueId))).map(r => r.week))
