@@ -107,11 +107,14 @@ function SummaryCard({ title, sub, onPress, tone }) {
 
 // Admin Home. Every read keeps null = could not be read: a silent zero would hide a queue.
 // onOpenMore(tab) opens the More tab on a tool; onReportsCount(n|null) feeds the tab-bar badge.
-export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount }) {
-  const [data, setData] = useState(null)
+export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, cached, onLoaded }) {
+  // cached = the last read, kept by the shell: coming back shows it at once and refreshes quietly underneath.
+  const [data, setData] = useState(cached ?? null)
   const [refreshing, setRefreshing] = useState(false)
   const countRef = useRef(onReportsCount)
   countRef.current = onReportsCount
+  const loadedRef = useRef(onLoaded)
+  loadedRef.current = onLoaded
 
   const load = useCallback(async () => {
     const [reportsRes, oldestRes, carsRes, mk, jobs, partnersRes] = await Promise.all([
@@ -129,7 +132,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
     else if (partnersRes.error) partners = isMissingRpc(partnersRes.error) ? { missing: true } : { failed: true }
     else if (!Array.isArray(partnersRes.data)) partners = { failed: true }
     else partners = { off: partnersRes.data.filter(p => p?.off === true).length }
-    setData({
+    const next = {
       reports, cars,
       oldestAt: oldestRes?.data?.[0]?.created_at ?? null,
       mkPhotos: mk === undefined ? undefined : mk ? mk.count : null,
@@ -137,7 +140,9 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
       jobs,
       partners,
       at: Date.now(),
-    })
+    }
+    setData(next)
+    loadedRef.current?.(next)
     countRef.current?.(reports)
   }, [])
 
@@ -181,7 +186,9 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       >
-        <Text style={s.section}>Needs you</Text>
+        <SummaryCard title="Statistics" sub="Users, sign-ups and platforms" onPress={onOpenStats} />
+
+        <Text style={[s.section, { marginTop: 20 }]}>Needs you</Text>
         {headline.kind === 'clear' && (
           <View style={s.calm} accessible accessibilityLabel="Nothing needs you right now">
             <Ionicons name="checkmark-circle-outline" size={22} color={colors.primary} />
@@ -210,8 +217,6 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
           <View style={s.gridRow}>{tiles.slice(0, 2).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
           <View style={s.gridRow}>{tiles.slice(2).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
         </View>
-
-        <SummaryCard title="Statistics" sub="Users, sign-ups and platforms" onPress={onOpenStats} />
 
         {quietFooter({ ...data, headlineKind: headline.kind }) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
       </ScrollView>

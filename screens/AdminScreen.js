@@ -5582,6 +5582,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The shell: 'home' | 'reports' | 'partners' | 'users' | 'more'. statsOpen shows the user counts over Home.
   const [shell, setShell] = useState('home')
   const [statsOpen, setStatsOpen] = useState(false)
+  const [homeCache, setHomeCache] = useState(null)
   // Tab-bar badge: number, null = could not be read, undefined = not read yet.
   const [reportsCount, setReportsCount] = useState(undefined)
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
@@ -5666,6 +5667,8 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onOpenPartners={() => goShell('partners')}
             onOpenUsers={() => goShell('users')}
             onReportsCount={setReportsCount}
+            cached={homeCache}
+            onLoaded={setHomeCache}
           />
         ))}
         {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsTab session={session} /></View>}

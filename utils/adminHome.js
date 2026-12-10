@@ -42,17 +42,34 @@ export function homeSummary({ reports, cars, mkPhotos, jobsAttention, partnersFa
 // The 2x2 "Jump to" tiles. data: { reports: number|null, partners: { off } | { missing } | { failed }, jobs: array|null }.
 // danger = the status reports a problem (danger ink); a missing RPC is plain grey, a failed read is danger.
 export function jumpTiles({ reports, partners, jobs }) {
-  const attn = Array.isArray(jobs) ? jobs.filter(j => j?.attention === true) : null
-  const failedJobs = attn ? attn.filter(j => j.state === 'failed').length : null
   return [
     { key: 'reports', title: 'Reports', icon: 'flag-outline', danger: reports === null || reports > 0,
       status: reports === null ? 'Could not be checked' : reports > 0 ? `${reports} waiting` : 'Nothing waiting' },
     { key: 'partners', title: 'Partners', icon: 'storefront-outline', danger: !!partners?.failed,
       status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} hidden` : 'All shown' },
-    { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Roles and accounts' },
-    { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', danger: attn === null || attn.length > 0,
-      status: attn === null ? 'Could not be read' : failedJobs > 0 ? `${failedJobs} failed` : attn.length > 0 ? `${attn.length} need attention` : 'All running' },
+    { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Find, role, block' },
+    { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', ...jobsTile(jobs) },
   ]
+}
+
+// "All running" only when every job has a fresh good run: paused/off and never-reported jobs are named, not hidden.
+// danger = something the server flags for attention (failed, late, an off job that should run) or an unreadable list.
+export function jobsTile(jobs) {
+  if (!Array.isArray(jobs)) return { danger: true, status: 'Could not be read' }
+  const attn = jobs.filter(j => j?.attention === true)
+  const n = pred => jobs.filter(pred).length
+  const failed = n(j => j?.attention === true && j.state === 'failed')
+  const late = n(j => j?.attention === true && j.state === 'stale')
+  const other = attn.length - failed - late
+  const paused = n(j => j?.attention !== true && (j?.state === 'paused' || j?.state === 'inactive'))
+  const noRecord = n(j => j?.attention !== true && j?.state === 'no_record')
+  const parts = []
+  if (failed) parts.push(`${failed} failed`)
+  if (late) parts.push(`${late} late`)
+  if (other) parts.push(`${other} need attention`)
+  if (paused) parts.push(`${paused} paused`)
+  if (noRecord) parts.push(`${noRecord} no record`)
+  return { danger: attn.length > 0, status: parts.length ? parts.join(' · ') : 'All running' }
 }
 
 // Footer "Partners and users: nothing waiting". About partners and users only (cars and photos have their own Needs-you rows).

@@ -122,13 +122,15 @@ describe('jumpTiles', () => {
     expect(by({ ...base, partners: { failed: true } }, 'partners')).toMatchObject({ status: 'Could not be read', danger: true })
   })
   test('users: a fixed line, never danger', () => {
-    expect(by(base, 'users')).toMatchObject({ status: 'Roles and accounts', danger: false })
+    expect(by(base, 'users')).toMatchObject({ status: 'Find, role, block', danger: false })
   })
-  test('data jobs: failed count (attention === true only), all running, unreadable is danger', () => {
+  test('data jobs: names failed, late, paused and never-reported jobs; "All running" only when all are fresh', () => {
     expect(by({ ...base, jobs: [{ attention: true }, { attention: true }, { attention: false }, {}] }, 'jobs')).toMatchObject({ status: '2 need attention', danger: true })
-    expect(by({ ...base, jobs: [{ attention: true, state: 'failed' }, { attention: true, state: 'stale' }] }, 'jobs')).toMatchObject({ status: '1 failed', danger: true })
-    expect(by({ ...base, jobs: [{ attention: true, state: 'stale' }, { attention: true, state: 'stale' }] }, 'jobs')).toMatchObject({ status: '2 need attention', danger: true })
-    expect(by(base, 'jobs')).toMatchObject({ status: 'All running', danger: false })
+    expect(by({ ...base, jobs: [{ attention: true, state: 'failed' }, { attention: true, state: 'stale' }] }, 'jobs')).toMatchObject({ status: '1 failed · 1 late', danger: true })
+    expect(by({ ...base, jobs: [{ attention: false, state: 'inactive' }, { attention: false, state: 'ok' }] }, 'jobs')).toMatchObject({ status: '1 paused', danger: false })
+    expect(by({ ...base, jobs: [{ attention: false, state: 'paused' }, { attention: false, state: 'no_record' }, { attention: false, state: 'no_record' }] }, 'jobs')).toMatchObject({ status: '1 paused · 2 no record', danger: false })
+    expect(by({ ...base, jobs: [{ attention: true, state: 'inactive' }] }, 'jobs')).toMatchObject({ status: '1 need attention', danger: true })
+    expect(by({ ...base, jobs: [{ attention: false, state: 'ok' }] }, 'jobs')).toMatchObject({ status: 'All running', danger: false })
     expect(by({ ...base, jobs: [] }, 'jobs')).toMatchObject({ status: 'All running', danger: false })
     expect(by({ ...base, jobs: null }, 'jobs')).toMatchObject({ status: 'Could not be read', danger: true })
   })

@@ -154,10 +154,15 @@ describe('Jump-to tiles: status text through the whole screen', () => {
     await mount()
     expect(tile('Data jobs').props.accessibilityLabel).toBe('Data jobs, 2 failed')
   })
-  test('data jobs: 1 stale only -> "1 need attention"', async () => {
+  test('data jobs: 1 stale only -> "1 late"', async () => {
     mockRpc.admin_data_jobs = { data: [{ ...okJob('a'), state: 'stale', attention: true }], error: null }
     await mount()
-    expect(tile('Data jobs').props.accessibilityLabel).toBe('Data jobs, 1 need attention')
+    expect(tile('Data jobs').props.accessibilityLabel).toBe('Data jobs, 1 late')
+  })
+  test('data jobs: a switched-off job and a never-reported job are named, not "All running"', async () => {
+    mockRpc.admin_data_jobs = { data: [okJob('a'), { ...okJob('b'), state: 'inactive' }, { ...okJob('c'), state: 'no_record' }], error: null }
+    await mount()
+    expect(tile('Data jobs').props.accessibilityLabel).toBe('Data jobs, 1 paused · 1 no record')
   })
   test('data jobs: read fails -> could not be read', async () => {
     mockRpc.admin_data_jobs = { data: null, error: { message: 'boom' } }
@@ -276,5 +281,34 @@ describe('clear-state Home has no Turkish with the app in Turkish', () => {
     await mount()
     const hits = readable().flatMap(s => frags.filter(f => s.includes(f)).map(f => `${JSON.stringify(s)} contains ${JSON.stringify(f)}`))
     expect(hits).toEqual([])
+  })
+})
+
+describe('Home layout and coming back to it', () => {
+  test('Statistics card sits above "Needs you" and the tiles', async () => {
+    await mount()
+    const all = text()
+    expect(all.indexOf('Statistics')).toBeGreaterThan(-1)
+    expect(all.indexOf('Statistics')).toBeLessThan(all.indexOf('Needs you'))
+    expect(all.indexOf('Needs you')).toBeLessThan(all.indexOf('Jump to'))
+  })
+  test('back on Home: the last view shows at once (no "Checking…"), then refreshes quietly', async () => {
+    await mount()
+    expect(headline()).toBe('All clear')
+    await fireEvent.press(tab('Users'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Users']))
+    mockTables.content_reports = { count: 2, data: [] }
+    let resolveJobs
+    const { supabase } = require('../lib/supabase')
+    const orig = supabase.rpc.getMockImplementation()
+    supabase.rpc.mockImplementation(name => name === 'admin_data_jobs'
+      ? new Promise(r => { resolveJobs = () => r({ data: [okJob('job_ok')], error: null }) })
+      : orig(name))
+    await fireEvent.press(tab('Home'))
+    expect(text()).not.toContain('Checking…')
+    expect(headline()).toBe('All clear')
+    resolveJobs()
+    await waitFor(() => expect(headline()).toBe('1 thing needs you'))
+    supabase.rpc.mockImplementation(orig)
   })
 })
