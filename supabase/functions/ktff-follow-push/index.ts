@@ -28,7 +28,6 @@ import {
 
 const JOB = 'ktff-follow-push'
 const MAX_ERROR_KINDS = 20
-const PAGE = 1000
 const FIXTURE_COLS = 'match_id, league_id, week, home_team_id, away_team_id, home_team_tr, home_team_en, away_team_tr, away_team_en, home_score, away_score, match_local, kickoff_at, scored_at'
 
 interface Profile { id: string; push_token: string | null; preferred_language: string | null }
@@ -109,7 +108,7 @@ serve(async (req) => {
 
   // ── fixtures that can matter now: kick-off from 3 days ago to 75 minutes ahead ─────────────────────────────
   const fixtureRange = (a: Date, b: Date) => supabase.from('ktff_fixtures').select(FIXTURE_COLS, { count: 'exact' })
-    .gte('kickoff_at', a.toISOString()).lte('kickoff_at', b.toISOString()).order('kickoff_at').order('match_id').limit(PAGE)
+    .gte('kickoff_at', a.toISOString()).lte('kickoff_at', b.toISOString()).order('kickoff_at').order('match_id').limit(1000)
 
   // ── testers_only: a sample reminder and result for the next real fixture, to the testers only ──────────────
   if (testersOnly) {
@@ -123,7 +122,7 @@ serve(async (req) => {
     const { data: testers } = await supabase.from('order_testers').select('uid_sha256')
     const set = new Set((testers ?? []).map((t: { uid_sha256: string }) => t.uid_sha256))
     const read = await readKeyset<Profile & Record<string, unknown>>((after) => {
-      let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(PAGE)
+      let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(1000)
       if (after) q = q.or(after)
       return q
     }, ['id'])
@@ -173,13 +172,13 @@ serve(async (req) => {
   const matchIds = fixtures.map(f => f.match_id)
   const teamRead = teamIds.length
     ? await readKeyset<TeamFollow & Record<string, unknown>>((after) => {
-        let q = supabase.from('ktff_team_follows').select('user_id, team_id, created_at').in('team_id', teamIds).order('user_id').order('team_id').limit(PAGE)
+        let q = supabase.from('ktff_team_follows').select('user_id, team_id, created_at').in('team_id', teamIds).order('user_id').order('team_id').limit(1000)
         if (after) q = q.or(after)
         return q
       }, ['user_id', 'team_id'])
     : { rows: [] as (TeamFollow & Record<string, unknown>)[], error: null }
   const matchRead = await readKeyset<MatchFollow & Record<string, unknown>>((after) => {
-    let q = supabase.from('ktff_match_follows').select('user_id, match_id, created_at').in('match_id', matchIds).order('user_id').order('match_id').limit(PAGE)
+    let q = supabase.from('ktff_match_follows').select('user_id, match_id, created_at').in('match_id', matchIds).order('user_id').order('match_id').limit(1000)
     if (after) q = q.or(after)
     return q
   }, ['user_id', 'match_id'])
@@ -205,7 +204,7 @@ serve(async (req) => {
   const ledgerRead = await readKeyset<LedgerRow & Record<string, unknown>>((after) => {
     let q = supabase.from('ktff_follow_sends')
       .select('user_id, match_id, kind, announced_kickoff_at, re_reminded, sent_home_score, sent_away_score, correction_noted')
-      .in('match_id', matchIds).order('user_id').order('match_id').order('kind').limit(PAGE)
+      .in('match_id', matchIds).order('user_id').order('match_id').order('kind').limit(1000)
     if (after) q = q.or(after)
     return q
   }, ['user_id', 'match_id', 'kind'])
