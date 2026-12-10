@@ -7,6 +7,7 @@ import { MARKETPLACE } from '../../constants/redesign'
 import { adminPendingPhotoSummary, photoWait } from '../../utils/marketplaceApi'
 import { loadDataJobs } from '../AdminDataJobs'
 import { ageParts } from '../../utils/dataJobs'
+import { loadPendingItems } from '../../utils/adminReports'
 import { homeHeadline, homeSummary, jumpTiles, quietFooter, isMissingRpc, githubWorkflowUrl, errorClassWords, nextRunText } from '../../utils/adminHome'
 
 const MAX_JOB_ROWS = 5
@@ -117,15 +118,14 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
   loadedRef.current = onLoaded
 
   const load = useCallback(async () => {
-    const [reportsRes, oldestRes, carsRes, mk, jobs, partnersRes] = await Promise.all([
-      safe(() => supabase.from('content_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending')),
-      safe(() => supabase.from('content_reports').select('created_at').eq('status', 'pending').order('created_at', { ascending: true }).limit(1)),
+    const [pendingRes, carsRes, mk, jobs, partnersRes] = await Promise.all([
+      loadPendingItems(),
       safe(() => supabase.from('vehicles').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
       MARKETPLACE ? safe(() => adminPendingPhotoSummary()) : Promise.resolve(undefined),
       safe(() => loadDataJobs()),
       safe(() => supabase.rpc('admin_partner_directory')),
     ])
-    const reports = !reportsRes || reportsRes.error ? null : reportsRes.count
+    const reports = pendingRes ? pendingRes.count : null
     const cars = !carsRes || carsRes.error ? null : carsRes.count
     let partners
     if (!partnersRes) partners = { failed: true }
@@ -134,7 +134,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
     else partners = { off: partnersRes.data.filter(p => p?.off === true).length }
     const next = {
       reports, cars,
-      oldestAt: oldestRes?.data?.[0]?.created_at ?? null,
+      oldestAt: pendingRes?.oldestAt ?? null,
       mkPhotos: mk === undefined ? undefined : mk ? mk.count : null,
       mkOldestAt: mk?.oldestAt ?? null,
       jobs,

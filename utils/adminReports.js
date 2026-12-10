@@ -1,0 +1,303 @@
+// Admin Reports tab (components/admin/ReportsQueue.js): grouping, filter pills, counts, the Cyprus-midnight cut for "decided today",
+// error texts, the push texts, and the Undo hold that sits between a tap and the admin_moderate_report call. English only.
+import { supabase } from '../lib/supabase'
+import { notifyUser } from './adminNotify'
+
+export const HOLD_MS = 5000
+
+export const REASON_LABELS = { offensive: 'Offensive', harassment: 'Harassment', spam: 'Spam', false_info: 'False info', other: 'Other', prohibited_item: 'Prohibited item' }
+export const TYPE_LABELS = { review: 'Review', question: 'Question', answer: 'Answer', facility: 'Facility', place: 'Place', profile: 'Profile', message: 'Message', vehicle: 'Vehicle', listing: 'Listing' }
+
+// Filter pills (Berke, 2026-12-10). null = every type; facility, place and profile are only under All.
+export const PILLS = [
+  { key: 'all', label: 'All', types: null },
+  { key: 'review', label: 'Review', types: ['review', 'question', 'answer'] },
+  { key: 'ad', label: 'Ad', types: ['listing', 'vehicle'] },
+  { key: 'message', label: 'Message', types: ['message'] },
+]
+
+export const itemKey = r => `${r.content_type}:${r.content_id}`
+
+// One item per reported content, oldest first. Rows may carry extra fields (reporterName ...); they are kept on item.reports.
+export function groupReports(rows) {
+  const byKey = new Map()
+  for (const r of rows ?? []) {
+    const key = itemKey(r)
+    if (!byKey.has(key)) byKey.set(key, { key, contentType: r.content_type, contentId: r.content_id, content: null, reports: [] })
+    byKey.get(key).reports.push(r)
+  }
+  const items = [...byKey.values()]
+  for (const it of items) it.reports.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return items.sort((a, b) => String(a.reports[0].created_at).localeCompare(String(b.reports[0].created_at)))
+}
+
+export function filterItems(items, pillKey) {
+  const pill = PILLS.find(p => p.key === pillKey) ?? PILLS[0]
+  return pill.types ? items.filter(it => pill.types.includes(it.contentType)) : items
+}
+
+export const pillCounts = items => Object.fromEntries(PILLS.map(p => [p.key, filterItems(items, p.key).length]))
+
+// ─── Counts ─────────────────────────────────────────────────────────────────
+
+// Items, not rows. null = could not be checked: a failed read, or fewer rows received than the exact count (the server caps
+// the rows it returns), is never a number.
+function distinctItems(res) {
+  if (!res || res.error || !Array.isArray(res.data)) return null
+  if (typeof res.count === 'number' && res.data.length < res.count) return null
+  return groupReports(res.data)
+}
+
+// { count, oldestAt } of the pending items, or null. The ONE read behind the tab-bar badge and the Home count.
+export async function loadPendingItems() {
+  try {
+    const res = await supabase.from('content_reports').select('content_type, content_id, created_at', { count: 'exact' }).eq('status', 'pending')
+    const items = distinctItems(res)
+    if (!items) return null
+    return { count: items.length, oldestAt: items.length ? items[0].reports[0].created_at : null }
+  } catch { return null }
+}
+
+// The instant of 00:00 Cyprus time today. Intl pattern and fixed UTC+3 fallback as nicosiaDate (constants/eatery.js); Asia/Famagusta
+// shares Europe/Nicosia's offsets, and Europe/Nicosia is the zone that file already relies on.
+let partsFmt = null
+function cyprusParts(ms) {
+  try {
+    partsFmt = partsFmt || new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Nicosia', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    const p = Object.fromEntries(partsFmt.formatToParts(new Date(ms)).map(x => [x.type, Number(x.value)]))
+    if ([p.year, p.month, p.day, p.hour, p.minute, p.second].every(Number.isFinite)) return p
+  } catch { /* fixed offset below */ }
+  return null
+}
+export function cyprusMidnight(now = new Date()) {
+  const ms = now.getTime()
+  const p = cyprusParts(ms)
+  if (!p) {
+    const d = new Date(ms + 3 * 3600 * 1000)
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 3 * 3600 * 1000)
+  }
+  const wallOf = q => Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second)
+  const sinceMidnight = ((p.hour * 60 + p.minute) * 60 + p.second) * 1000
+  const localMidnight = wallOf(p) - sinceMidnight   // local midnight written as if it were UTC
+  // The offset AT midnight, not now: on a summer-time change day the two differ.
+  let at = localMidnight - (wallOf(p) - Math.floor(ms / 1000) * 1000)
+  const q = cyprusParts(at)
+  if (q) at = localMidnight - (wallOf(q) - at)
+  return new Date(at)
+}
+
+// Items decided today (all admins), or null. Distinct content_type:content_id of the non-pending reports resolved since midnight.
+export async function loadDecidedToday(now = new Date()) {
+  try {
+    const res = await supabase.from('content_reports').select('content_type, content_id, created_at', { count: 'exact' })
+      .neq('status', 'pending').gte('resolved_at', cyprusMidnight(now).toISOString())
+    const items = distinctItems(res)
+    return items ? items.length : null
+  } catch { return null }
+}
+
+// ─── What the card shows ────────────────────────────────────────────────────
+
+// A car reads "Toyota Corolla 2018 — <description>"; a Bandabuliya listing "<title> — <description>".
+const TEXT_COL = { review: 'comment', question: 'body', answer: 'body', facility: 'name', place: 'name', profile: 'display_name', message: 'body', vehicle: 'description', listing: 'description' }
+export function itemText(item) {
+  const c = item.content
+  if (!c) return ''
+  if (item.contentType === 'vehicle') return [`${c.make} ${c.model} ${c.year}`, c.description].filter(Boolean).join(' — ')
+  if (item.contentType === 'listing') return [c.title, c.description].filter(Boolean).join(' — ')
+  return c[TEXT_COL[item.contentType]] ?? ''
+}
+
+export const isAutoHidden = item => !!item.content?.hidden_at && item.content?.hidden_reason === 'auto_reports'
+
+// Status chips, read-only text. tone 'danger' = something is hidden or gone.
+export function itemChips(item) {
+  const c = item.content
+  const chips = []
+  if (!c) return [{ label: 'Content gone', tone: 'danger' }]
+  if (item.contentType === 'profile') chips.push({ label: 'Profile', tone: 'neutral' })
+  if (c.hidden_at) chips.push({ label: c.hidden_reason === 'auto_reports' ? 'Auto-hidden' : 'Hidden', tone: 'danger' })
+  if (c.deleted_at) chips.push({ label: item.contentType === 'listing' ? 'Deleted by seller' : 'Withdrawn by sender', tone: 'neutral' })
+  return chips
+}
+
+export const authorIdOf = item => {
+  const c = item.content
+  if (!c) return null
+  if (item.contentType === 'profile') return null
+  const col = AUTHOR_COL[item.contentType]
+  return c[col] ?? null
+}
+
+const AUTHOR_COL = { review: 'customer_id', question: 'customer_id', answer: 'provider_id', facility: 'provider_id', place: 'submitted_by', message: 'sender_id', vehicle: 'owner_id', listing: 'owner_id' }
+export const AUTHOR_VIA_RPC = new Set(['review', 'vehicle'])
+
+// Remove: the content exists, is not a profile (no hidden state) and is not already invisible.
+export const canRemove = item => !!item.content && item.contentType !== 'profile' && !item.content.hidden_at && !item.content.deleted_at
+// Remove and block author: not where the old tab hid Ban (facility, place, profile, no owner, missing content, unresolved seller).
+export const canBlock = item => !!item.content && !['facility', 'place', 'profile'].includes(item.contentType)
+  && !item.content.authorUnresolved && !!authorIdOf(item)
+
+// ─── Decisions ──────────────────────────────────────────────────────────────
+
+// Keep: an auto-hidden item is shown again (restore, the seller gets "visible again"); anything else just clears the reports.
+export const keepAction = item => (isAutoHidden(item) && item.contentType !== 'profile' ? 'restore' : 'dismiss')
+
+export const BAN_DURATIONS = [{ key: '7d', label: '7 days' }, { key: '30d', label: '30 days' }, { key: 'permanent', label: 'Permanent' }]
+
+const PROVIDER_LOCKED_TEXT = 'This author is a business account (provider or organiser). Blocking is locked for these accounts. Nothing was changed.'
+const ERROR_TEXT = {
+  NOT_ADMIN: 'You are not signed in as an admin, so nothing was saved.',
+  BAD_ACTION: 'The app sent a request the server did not understand. Nothing was changed.',
+  BAD_DURATION: 'The app sent a request the server did not understand. Nothing was changed.',
+  NOT_FOUND: 'This report no longer exists. Nothing was changed. Pull down to refresh.',
+  ALREADY_RESOLVED: 'Another admin already decided this one. The list has been reloaded.',
+  UNSUPPORTED_TYPE: 'This kind of content cannot be removed here. Choose Keep to clear the report. Nothing was changed.',
+  CONTENT_GONE: 'The content no longer exists, so it cannot be removed or shown again. Choose Keep to clear the report. Nothing was changed.',
+  NO_AUTHOR: 'This content has no author on record, so nobody can be blocked. Nothing was changed.',
+  SELF: 'You cannot block yourself. Nothing was changed.',
+  ADMIN: 'This author is an admin and cannot be blocked. Nothing was changed.',
+  GUEST_TARGET: 'This author is a guest account and cannot be blocked. Nothing was changed.',
+  PROVIDER_LOCKED: PROVIDER_LOCKED_TEXT,
+}
+const UNCONFIRMED = 'Could not confirm this was saved, so the card is back in the list. Pull down to refresh to check.'
+const CODES = ['NOT_ADMIN', 'BAD_ACTION', 'BAD_DURATION', 'NOT_FOUND', 'ALREADY_RESOLVED', 'UNSUPPORTED_TYPE', 'CONTENT_GONE', 'NO_AUTHOR', 'SELF', 'ADMIN', 'GUEST_TARGET', 'PROVIDER_LOCKED']
+
+// The refusal code carried in a Postgres error message, or null (network error, anything unknown).
+export function refusalCode(error) {
+  const msg = String(error?.message ?? error ?? '')
+  return CODES.find(c => new RegExp(`(^|[^A-Z_])${c}([^A-Z_]|$)`).test(msg)) ?? null
+}
+export const errorText = code => ERROR_TEXT[code] ?? UNCONFIRMED
+
+// notify kind (from the RPC) -> the text keys notifyUser localizes to the author's language. null = send nothing.
+// 'banned' is the notice the old Ban author button sent: plain text, as it always was.
+export function pushFor(notify, contentType, banDuration) {
+  if (notify === 'hidden') return { title: 'notifListingHiddenTitle', body: 'notifListingHiddenBody' }
+  if (notify === 'removed') return { title: 'notifContentRemovedTitle', body: 'notifContentRemovedBody' }
+  if (notify === 'restored') return { title: 'notifListingVisibleTitle', body: 'notifListingVisibleBody' }
+  if (notify === 'banned') {
+    const days = banDuration === '7d' ? 7 : banDuration === '30d' ? 30 : null
+    return {
+      title: 'Posting suspended',
+      body: days
+        ? `Your ${contentType} was removed and you cannot post or send messages for ${days} days.`
+        : `Your ${contentType} was removed and you can no longer post or send messages.`,
+    }
+  }
+  return null
+}
+
+// { ok: true, data } | { ok: false, code, message }. Never throws.
+export async function moderateReport(reportId, action, banDuration) {
+  try {
+    const { data, error } = await supabase.rpc('admin_moderate_report', {
+      p_report_id: reportId, p_action: action, p_ban_duration: action === 'remove_ban' ? banDuration : null,
+    })
+    if (error) { const code = refusalCode(error); return { ok: false, code, message: errorText(code) } }
+    if (!data || typeof data !== 'object') return { ok: false, code: null, message: UNCONFIRMED }
+    return { ok: true, data }
+  } catch { return { ok: false, code: null, message: UNCONFIRMED } }
+}
+
+// ─── The Undo hold ──────────────────────────────────────────────────────────
+// Lives at module level, not in the tab: leaving the tab must not lose or double a decision, so the tab only starts and
+// undoes; the commit survives its unmounting. hooks (all optional): onStart (the RPC is about to run), onDone(data),
+// onFail({ code, message }), onSettled. A decision: { key, item, action, banDuration }.
+let held = null
+const inFlight = new Set()
+
+export const isDecisionOpen = key => held?.decision.key === key || inFlight.has(key)
+
+async function commit(decision, hooks) {
+  inFlight.add(decision.key)
+  try {
+    hooks.onStart?.()
+    const res = await moderateReport(decision.item.reports[0].id, decision.action, decision.banDuration)
+    if (res.ok) {
+      // Push only AFTER the commit, to the author the server named; a push failure never undoes a decision.
+      const text = pushFor(res.data.notify, decision.item.contentType, res.data.ban_duration)
+      if (text && res.data.author_id) { try { await notifyUser(res.data.author_id, text.title, text.body) } catch { /* decision stays committed */ } }
+      hooks.onDone?.(res.data)
+    } else hooks.onFail?.(res)
+  } finally {
+    inFlight.delete(decision.key)
+    hooks.onSettled?.()
+  }
+}
+
+// A new decision commits the one already held at once (one toast at a time).
+export function holdDecision(decision, hooks = {}) {
+  flushDecision()
+  held = { decision, hooks, timer: setTimeout(() => { flushDecision() }, HOLD_MS) }
+}
+
+export function undoDecision() {
+  if (!held) return null
+  clearTimeout(held.timer)
+  const { decision } = held
+  held = null
+  return decision
+}
+
+// Commit the held decision now (new decision, tab left, app backgrounded, the 5 s ran out). Resolves when the commit is done.
+export function flushDecision() {
+  if (!held) return Promise.resolve()
+  const { decision, hooks, timer } = held
+  clearTimeout(timer)
+  held = null
+  return commit(decision, hooks)
+}
+
+// ─── The queue read ─────────────────────────────────────────────────────────
+
+const CONTENT_TABLE = { review: 'reviews', question: 'questions', answer: 'answers', facility: 'facilities', place: 'places', profile: 'profiles', message: 'messages', vehicle: 'vehicles', listing: 'marketplace_listings' }
+const EXTRA_COLS = { message: ['deleted_at'], vehicle: ['make', 'model', 'year', 'status'], listing: ['title', 'status', 'deleted_at'] }
+const AUTHOR_SELF = { profile: 'id' }
+
+// Every pending item with its content, reporter names and author. Throws on a failed or truncated read: the tab shows an error
+// state, never a short list. Deliberately a copy of the old tab's read (that tab stays in More, unchanged).
+// ► The type list, the column maps and the review/vehicle author-by-RPC rule are the old tab's, and for the same reasons:
+//   profiles has no hidden_* columns; reviews.customer_id is unreadable (20261033) so the author comes from admin_content_author,
+//   as does vehicles.owner_id (20261165, 20261181). One unreadable named column fails the whole select.
+export async function loadReportItems() {
+  const { data: rows, count, error } = await supabase.from('content_reports')
+    .select('id, content_type, content_id, reason, details, created_at, reporter_id', { count: 'exact' })
+    .eq('status', 'pending').order('created_at', { ascending: true })
+  if (error) throw error
+  if (typeof count === 'number' && (rows ?? []).length < count) throw new Error('truncated')
+  if (!rows?.length) return []
+
+  const reporterIds = [...new Set(rows.map(r => r.reporter_id))]
+  const { data: reporters } = await supabase.from('profiles').select('id, full_name').in('id', reporterIds)
+  const nameById = new Map((reporters ?? []).map(p => [p.id, p.full_name]))
+  const items = groupReports(rows.map(r => ({ ...r, reporterName: nameById.get(r.reporter_id) ?? 'Unknown' })))
+
+  const contentByKey = new Map()
+  for (const type of Object.keys(CONTENT_TABLE)) {
+    const ids = [...new Set(items.filter(it => it.contentType === type).map(it => it.contentId))]
+    if (!ids.length) continue
+    const authorCol = AUTHOR_COL[type] ?? AUTHOR_SELF[type]
+    const viaRpc = AUTHOR_VIA_RPC.has(type)
+    const cols = [...new Set([
+      'id', TEXT_COL[type],
+      ...(viaRpc ? [] : [authorCol]),
+      ...(type === 'profile' ? [] : ['hidden_at', 'hidden_reason', ...(EXTRA_COLS[type] ?? [])]),
+    ])].join(', ')
+    const { data } = await supabase.from(CONTENT_TABLE[type]).select(cols).in('id', ids)
+    for (const row of data ?? []) contentByKey.set(`${type}:${row.id}`, row)
+    if (viaRpc) {
+      const got = await Promise.all(ids.map(id => supabase.rpc('admin_content_author', { p_content_type: type, p_content_id: id })))
+      if (got.every(r => !r.error)) {
+        ids.forEach((id, i) => { const row = contentByKey.get(`${type}:${id}`); if (row) row[authorCol] = got[i].data ?? null })
+      } else if (type === 'vehicle') {
+        for (const id of ids) { const row = contentByKey.get(`${type}:${id}`); if (row) row.authorUnresolved = true }
+      } else {
+        const { data: authors } = await supabase.from(CONTENT_TABLE[type]).select(`id, ${authorCol}`).in('id', ids)
+        for (const a of authors ?? []) { const row = contentByKey.get(`${type}:${a.id}`); if (row) row[authorCol] = a[authorCol] }
+      }
+    }
+  }
+  for (const it of items) it.content = contentByKey.get(it.key) ?? null
+  return items
+}

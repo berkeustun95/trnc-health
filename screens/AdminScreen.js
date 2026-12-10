@@ -28,6 +28,8 @@ import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
+import { loadPendingItems } from '../utils/adminReports'
+import ReportsQueue from '../components/admin/ReportsQueue'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
@@ -5569,6 +5571,8 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
+  // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
+  const reportsBackRef = useRef(null)
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5594,14 +5598,14 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
 
   useEffect(() => {
     let alive = true
-    supabase.from('content_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending')
-      .then(({ count, error }) => { if (alive) setReportsCount(error ? null : count) }, () => { if (alive) setReportsCount(null) })
+    loadPendingItems().then(r => { if (alive) setReportsCount(r ? r.count : null) })
     return () => { alive = false }
   }, [shell])
 
   useEffect(() => {
     const sub = addBackListener(() => {
       if (pinBusy) return true
+      if (shell === 'reports' && reportsBackRef.current?.()) return true
       if (statsOpen) { setStatsOpen(false); return true }
       if (shell !== 'home') { setShell('home'); return true }
       return false
@@ -5651,7 +5655,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onLoaded={setHomeCache}
           />
         ))}
-        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsTab session={session} /></View>}
+        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={setReportsCount} backRef={reportsBackRef} /></View>}
         {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
         {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
         {shell === 'more' && (

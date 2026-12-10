@@ -50,6 +50,8 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-
 const AdminScreen = require('../screens/AdminScreen').default
 jest.setTimeout(30000)
 
+// n pending report rows on n different items: the badge and Home count ITEMS, from the rows received.
+const pending = n => ({ count: n, data: Array.from({ length: n }, (_, i) => ({ content_type: 'review', content_id: `c${i}`, created_at: `2026-12-10T0${i % 10}:00:00Z` })) })
 const okJob = key => ({ key, runner: 'github', kind: 'sync', switchable: true, paused: false, state: 'ok', attention: false, schedule: 'daily', last_run: null })
 const badJob = key => ({ ...okJob(key), state: 'failed', attention: true })
 const DIR_OK = { data: [{ off: false }, { off: false }], error: null }
@@ -120,12 +122,12 @@ describe('3b. tab-bar badge on Reports', () => {
     expect(reportsBadge()).toBe('Reports')
   })
   test('shows the number', async () => {
-    mockTables.content_reports = { count: 7 }
+    mockTables.content_reports = pending(7)
     await mount()
     expect(reportsBadge()).toBe('Reports, 7 waiting')
   })
   test('99+ above 99', async () => {
-    mockTables.content_reports = { count: 150 }
+    mockTables.content_reports = pending(150)
     await mount()
     expect(reportsBadge()).toBe('Reports, 99+ waiting')
   })

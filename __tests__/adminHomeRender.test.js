@@ -48,6 +48,8 @@ import { t as tr, hasOwnTranslation } from '../constants/i18n'
 const AdminScreen = require('../screens/AdminScreen').default
 jest.setTimeout(30000)
 
+// n pending report rows on n different items: the badge and Home count ITEMS, from the rows received.
+const pending = n => ({ count: n, data: Array.from({ length: n }, (_, i) => ({ content_type: 'review', content_id: `c${i}`, created_at: `2026-12-10T0${i % 10}:00:00Z` })) })
 const okJob = key => ({ key, runner: 'github', kind: 'sync', switchable: true, paused: false, state: 'ok', attention: false, schedule: 'daily', last_run: null })
 const DIR_OK = { data: [{ off: false }, { off: false }], error: null }
 const FOOTER = 'Partners and users: nothing waiting'
@@ -122,7 +124,7 @@ describe('quiet footer and calm row, at render level', () => {
     expect(text()).not.toContain(FOOTER)
   })
   test('needs-you headline (reports waiting) with healthy partners: footer yes, calm row no', async () => {
-    mockTables.content_reports = { count: 3 }
+    mockTables.content_reports = pending(3)
     await mount()
     expect(headline()).toBe('1 thing needs you')
     expect(text()).toContain(FOOTER)
@@ -241,7 +243,7 @@ describe('Reports badge, active and inactive', () => {
     expect(badgeTexts()).not.toContain('!')
   })
   test('count 7 is drawn on the active tab too', async () => {
-    mockTables.content_reports = { count: 7 }
+    mockTables.content_reports = pending(7)
     await mount()
     await fireEvent.press(tab('Reports'))
     await waitFor(() => expect(selectedTab()).toEqual(['Reports']))
@@ -297,7 +299,7 @@ describe('Home layout and coming back to it', () => {
     expect(headline()).toBe('All clear')
     await fireEvent.press(tab('Users'))
     await waitFor(() => expect(selectedTab()).toEqual(['Users']))
-    mockTables.content_reports = { count: 2, data: [] }
+    mockTables.content_reports = pending(2)
     let resolveJobs
     const { supabase } = require('../lib/supabase')
     const orig = supabase.rpc.getMockImplementation()
