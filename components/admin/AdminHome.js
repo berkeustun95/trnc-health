@@ -24,9 +24,9 @@ function waitingText(iso) {
 }
 
 // One tappable row of the "Needs you" list. children render under the title/sub (inside the tap target).
-function NeedRow({ title, sub, count, danger = false, onPress, children }) {
+function NeedRow({ title, sub, count, danger = false, flat = false, onPress, children }) {
   return (
-    <TouchableOpacity style={s.row} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
+    <TouchableOpacity style={flat ? s.rowFlat : s.row} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
       accessibilityLabel={`${title}${count != null ? `, ${count}` : ''}`}>
       <View style={[s.dot, { backgroundColor: danger ? colors.dangerInkOnPage : colors.textSecondary }]} />
       <View style={{ flex: 1 }}>
@@ -49,7 +49,7 @@ function JobRow({ job, onPress }) {
   const url = githubWorkflowUrl(job.key)
   return (
     <View style={s.jobCard}>
-      <NeedRow title={job.key} sub={JOB_STATE_WORDS[job.state] ?? job.state} danger onPress={onPress}>
+      <NeedRow flat title={job.key} sub={JOB_STATE_WORDS[job.state] ?? job.state} danger onPress={onPress}>
         {words ? <Text style={s.rowSub}>{words}</Text> : null}
         {next ? <Text style={s.rowSub}>Next run {next}</Text> : null}
         {job.runner === 'github' ? <Text style={s.rowSub}>GitHub often starts it late</Text> : null}
@@ -182,8 +182,9 @@ const s = StyleSheet.create({
   rowSub:    { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
   badge:     { minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: 7, backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
-  jobCard:   { marginBottom: 8 },
-  ghBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 12, marginTop: 2 },
+  rowFlat:   { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingVertical: 12, paddingHorizontal: 14 },
+  jobCard:   { backgroundColor: colors.card, borderRadius: radii.tile, marginBottom: 8, paddingBottom: 4, ...elevation.card },
+  ghBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 12, marginLeft: 20 },
   ghText:    { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   card:      { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 64, backgroundColor: colors.card, borderRadius: radii.tile, padding: 16, marginTop: 8, ...elevation.card },
   cardTitle: { fontSize: 16, lineHeight: 22, fontFamily: 'Inter_700Bold', color: colors.textPrimary },

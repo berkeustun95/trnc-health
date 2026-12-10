@@ -11,7 +11,7 @@ import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { placePhotoPath, signedSubmissionUrls } from '../utils/submissionPhotos'
 import { signOutThisDevice } from '../utils/signOut'
-import { colors, placeColors, shadow, type as typeScale, radii, elevation, TAP } from '../constants/theme'
+import { colors, placeColors, shadow, type as typeScale, radii, elevation, press, TAP } from '../constants/theme'
 import { t, LANGUAGES, dateLocale } from '../constants/i18n'
 import { ADMIN_LANG } from '../constants/adminLang'
 import { storageObjectPath } from '../utils/facilityUtils'
@@ -5564,7 +5564,7 @@ function PartnersShortcuts({ lang, onOpenMore }) {
   return (
     <ScrollView contentContainerStyle={s.partnerList} showsVerticalScrollIndicator={false}>
       {rows.map(([key, label, icon]) => (
-        <TouchableOpacity key={key} style={s.partnerRow} onPress={() => onOpenMore(key)} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={label}>
+        <TouchableOpacity key={key} style={s.partnerRow} onPress={() => onOpenMore(key)} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={label}>
           <Ionicons name={icon} size={20} color={colors.primary} />
           <Text style={s.partnerLabel}>{label}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
@@ -5629,7 +5629,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           </TouchableOpacity>
         ) : (
           <View style={s.headerLeft}>
-            <Image source={require('../assets/brand/v2/ada-emblem.webp')} style={s.headerIcon} resizeMode="contain" />
+            <View style={s.headerEmblemTile}><Image source={require('../assets/brand/v2/ada-emblem.webp')} style={s.headerIcon} resizeMode="contain" /></View>
             <Text style={s.shellHeaderText}>Admin</Text>
           </View>
         )}
@@ -5657,9 +5657,9 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             />
           </View>
         ))}
-        {shell === 'reports' && <View style={s.container}><ReportsTab session={session} /></View>}
+        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsTab session={session} /></View>}
         {shell === 'partners' && <View style={s.container}><PartnersShortcuts lang={adminLang} onOpenMore={openMore} /></View>}
-        {shell === 'users' && <View style={s.container}><UsersTab /></View>}
+        {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
@@ -5776,13 +5776,15 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
 const s = StyleSheet.create({
   safe:               { flex: 1, backgroundColor: colors.bg },
   container:          { flex: 1, paddingHorizontal: 16 },
+  shellTabPad:        { paddingTop: 12 },
   center:             { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header:             { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 16, paddingBottom: 12 },
   headerLeft:         { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerEmblemTile:   { backgroundColor: colors.card, padding: 4, borderRadius: radii.sm },
   headerIcon:         { width: 36, height: 36, borderRadius: 8 },
   headerLabel:        { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 },
   signOutBtn:         { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.dangerLight },
-  signOutText:        { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.danger },
+  signOutText:        { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.dangerInkOnPage },
   explorePreviewBtn:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
                         marginHorizontal: 16, marginTop: 10, paddingVertical: 12, borderRadius: 12,
                         borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primary,
@@ -5810,7 +5812,7 @@ const s = StyleSheet.create({
   moreTitle:          { fontSize: 20, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   signOutTall:        { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   partnerList:        { paddingTop: 16, paddingBottom: 24, gap: 8 },
-  partnerRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, backgroundColor: colors.card, borderRadius: 16, paddingHorizontal: 16, ...shadow },
+  partnerRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, backgroundColor: colors.card, borderRadius: radii.tile, paddingHorizontal: 16, ...elevation.card },
   partnerLabel:       { flex: 1, fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
 
   totalCard:          { backgroundColor: colors.cardBg, borderRadius: 16, padding: 16, marginBottom: 10, ...shadow },

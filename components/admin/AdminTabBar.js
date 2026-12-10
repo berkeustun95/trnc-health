@@ -50,11 +50,11 @@ export default function AdminTabBar({ active, onTabPress, reportsCount, disabled
                 <Ionicons name={on ? tab.on : tab.off} size={22} color={on ? colors.primary : colors.textSecondary} />
                 {showBadge && (
                   <View style={s.badge}>
-                    <Text style={s.badgeText}>{badge}</Text>
+                    <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
                   </View>
                 )}
               </View>
-              <Text style={[s.label, on && s.labelOn]} numberOfLines={1}>{tab.label}</Text>
+              <Text style={[s.label, on && s.labelOn]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>
             </View>
           </TouchableOpacity>
         )
@@ -71,7 +71,7 @@ const s = StyleSheet.create({
   pillOn:    { backgroundColor: colors.primaryLight },
   label:     { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   labelOn:   { color: colors.primaryDark },
-  badge:     { position: 'absolute', top: -6, right: -12, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
+  badge:     { position: 'absolute', top: -6, right: -12, minWidth: 18, minHeight: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: colors.dangerInkOnPage, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 11, lineHeight: 14, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
 })
