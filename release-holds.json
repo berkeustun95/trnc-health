@@ -589,6 +589,14 @@
       "since": "2026-12-10",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 745,
+      "commit": "cc2a4cba3061c3b2d3c8a6b1d089777e8718e22c",
+      "what": "Admin redesign slice 2: Reports tab (client only, English only)",
+      "since": "2026-12-10",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
