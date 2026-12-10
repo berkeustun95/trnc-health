@@ -459,18 +459,13 @@ export const NORTH_HOUSES_LIVE = true
 // LIVE 2026-11-07 with NORTH_HOUSES_LIVE, on Berke's go.
 export const NORTH_HOUSES_FORM_LIVE = true
 
-// Live Scores (Canlı Skor): football, basketball, F1 and hand-entered KTFF football, read
-// from Supabase + Realtime (20261070; sync = supabase/functions/live-scores-*). false = no
-// Home tile and no way in; the AdminScreen score-editor entry is unaffected (admins enter
-// KTFF fixtures before launch). NOT a MODULE_FLAGS key: there is no waitlist to collect —
-// the HOTELS_LIVE reasoning. Preconditions for flipping, in order:
-//   1. 20261070 applied, verify_schema 1070 rows OK.
-//   2. API_SPORTS_KEY set, the three functions deployed, 20261072 (cron) applied,
-//      and matches populated for a full day (live_sync_state.last_error NULL).
-//   3. The F1 data source settled (licence) — or the F1 tab removed.
-//   4. Turkish device pass with this flipped LOCALLY, then BOTH files in one commit
-//      (here and EXPECTED_SCALARS in scripts/check-module-flags.mjs), then OTA.
-export const LIVE_SCORES_LIVE = false   // HIDDEN 2026-10-06: API-Sports account suspended since 2026-10-04 15:24 UTC (was live 2026-10-04). Score editors still see it (App.js is_score_editor unlock).
+// Live Scores (Canlı Skor): TRNC football only, KTFF AKSA Süper Lig + 1. Lig (20261228 ktff_* tables,
+// filled by supabase/functions/live-scores-ktff; the phone never calls KTFF). false = no Home tile
+// and no way in, except score editors (App.js is_score_editor unlock). NOT a MODULE_FLAGS key: there
+// is no waitlist to collect, the HOTELS_LIVE reasoning. Flip BOTH files in one commit (here and
+// EXPECTED_SCALARS in scripts/check-module-flags.mjs).
+// LIVE 2026-12-10 (KTFF): Berke's Preview check of 01a25f31 passed; tile for all users, guests included.
+export const LIVE_SCORES_LIVE = true
 
 // Shiny Paw & Trail Hotel — the pet hotel partner surface inside Evcil Hayvanlar.
 //

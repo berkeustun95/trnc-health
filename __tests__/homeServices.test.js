@@ -30,7 +30,8 @@ const PREVIEW_UNLOCK = new Set(['ehliyet', 'marketplace'])
 
 const LOCKED_FRESH = ['events', 'accommodation', 'exchangeRates', 'newcomerEssentials', 'exploreTab', 'eatery', 'hotels', 'pets']
 
-test.each([[true, 19], [false, 18]])('production gates (no unlock), Bandabuliya %s: exact count, no hidden or soon tile', (marketplace, n) => {
+// +1 on 2026-12-10: LIVE_SCORES_LIVE true adds the liveScores tile (printed: 18 → 19 without Bandabuliya).
+test.each([[true, 20], [false, 19]])('production gates (no unlock), Bandabuliya %s: exact count, no hidden or soon tile', (marketplace, n) => {
   const { groups, modules } = load({ dev: false, marketplace })
   const list = groups.visibleServiceIds()
   const rows = `\n${list.join('\n')}`
@@ -47,7 +48,7 @@ test('Preview / dev unlock set: exact count', () => {
   const { groups } = load({ dev: true })
   const list = groups.visibleServiceIds(PREVIEW_UNLOCK)
   const rows = `\n${list.join('\n')}`
-  expect({ n: list.length, rows }).toEqual({ n: 20, rows })
+  expect({ n: list.length, rows }).toEqual({ n: 21, rows })  // +1 liveScores, 2026-12-10
   expect(list).toEqual(expect.arrayContaining(['duty', 'exploreTab', 'marketplace', 'ehliyet', 'cars']))
 })
 

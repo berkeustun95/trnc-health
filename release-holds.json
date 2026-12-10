@@ -557,16 +557,20 @@
       "commit": "8d86ed9d024f5a241d800a9079f542e4e0b3ff8e",
       "what": "Gişe Kıbrıs events: own 384 px thumbnail (.sm.jpg next to the mirrored poster) for the map pin card and the Explore event tile, poster fallback, PR #731. The importer change also writes thumbnails to production on the daily gisekibris-feed run once merged.",
       "since": "2026-12-09",
-      "cleared": false,
-      "clear": "Only after the thumbnail backfill has run and Berke has seen the map pin card and Explore tile on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after the thumbnail backfill has run and Berke has seen the map pin card and Explore tile on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-10",
+      "clearedBy": "Berke, in chat 2026-12-10: \"Canlı Skor (KTFF) + thumbnails (#731): my Preview check PASSED. I checked both myself on the S20 (Preview 01a25f31, my own account)\" — Preview 250e02a8 (Android/iOS 01a25f31) @ 09344249; thumbnails also on video (ADA-731-thumbnails.mp4). Backfill applied 2026-12-09 (gisekibris-thumbs run 48401032737: 306 added, 0 failed); .sm.jpg 200 for the next 5 events. Merging this PR and the production OTA need his go on the rundown."
     },
     {
       "pr": 738,
       "commit": "17f44ea418638d73e273bd7b63b2732a7fe00844",
       "what": "Canlı Skor (KTFF) app screens RE-LANDED (revert of #593's KTFF revert 324aef91): Süper Lig + 1. Lig standings, fixtures/results by week, team logos, 'Kaynak: KTFF'; admin score editor removed; 00:00 kick-offs show 'Saat belli değil' (9 languages). LIVE_SCORES_LIVE stays false: only score editors see the tile. PR #738.",
       "since": "2026-12-10",
-      "cleared": false,
-      "clear": "Only after Berke has seen Canlı Skor on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen Canlı Skor on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-10",
+      "clearedBy": "Berke, in chat 2026-12-10: \"Canlı Skor (KTFF) + thumbnails (#731): my Preview check PASSED. I checked both myself on the S20 (Preview 01a25f31, my own account)\" — Preview 250e02a8 (Android/iOS 01a25f31) @ 09344249; thumbnails also on video (ADA-731-thumbnails.mp4). Ships with LIVE_SCORES_LIVE true (this PR). Merging this PR and the production OTA need his go on the rundown."
     }
   ]
 }

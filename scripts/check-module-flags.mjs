@@ -253,7 +253,7 @@ const EXPECTED_SCALARS = {
   // Production switch for the booking-request form (needs 20261148 applied + privacy wording published).
   // ADA Preview has its own switch (NORTH_HOUSES_FORM_PREVIEW, constants/redesign.js).
   NORTH_HOUSES_FORM_LIVE: true,  // live 2026-11-07 with NORTH_HOUSES_LIVE (20261148 applied, privacy published)
-  LIVE_SCORES_LIVE:      false,  // hidden 2026-10-06 (provider account suspended); was live 2026-10-04
+  LIVE_SCORES_LIVE:      true,   // live 2026-12-10: KTFF Süper Lig + 1. Lig (TRNC football only), Berke's Preview check of 01a25f31
   // Shiny Paw & Trail Hotel — the pet hotel partner surface inside Evcil Hayvanlar. Not a
   // MODULE_FLAGS key for the same mechanical reason DORMS_LIVE is not: it gates a PARTNER
   // inside a module that is already live, so there is no Coming Soon screen, no waitlist
