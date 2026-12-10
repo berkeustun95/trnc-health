@@ -300,6 +300,15 @@ jobs:
         if: success() || failure()
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partner-ids.mjs
 
+      # KTFF scores (2026-12-10): a match that kicked off 6+ hours ago and still has no score is red (a KTFF "00:00" kick-off is
+      # a placeholder: it can flag only from 06:00 local the day AFTER). Anon key (ktff_fixtures is public read), no new secret.
+      # A read error is exit 2 = red, never green. Output is public sport data only (teams, match ids, kick-off times).
+      - name: ktff:scores (kicked off 6+ h ago, no score)
+        if: success() || failure()
+        run: |
+          node scripts/check-ktff-scores.mjs --self
+          node scripts/check-ktff-scores.mjs
+
       # Every feed synced in the last 48 h (Gişe Kıbrıs, Duyurular, Novest photos), measured from
       # each workflow's last SUCCESSFUL run. The Hermes watcher (ops/hermes/auto-repair) runs the same script hourly.
       - name: feeds:freshness (every feed synced in 48 h)

@@ -78,6 +78,7 @@ export const CHECK_KEYS = {
   eatery_partner_ids: 'Eatery ids',
   feeds_freshness: 'Feeds',
   watchdog: 'Watchdog',
+  ktff_scores: 'KTFF scores',
 }
 
 export const CODES = {
@@ -121,6 +122,7 @@ export const CODES = {
   feed_stale_daily_health: ada('Daily-health: no run 48 h'),
   feed_unreadable: { label: 'Feeds: GitHub API unreadable', kinds: ['outside', 'ada'] },
   watchdog_late: ada('Watchdog silent 3 h+'),
+  ktff_score_missing: ada('KTFF: match without score 6 h+'),
   health_setup_failed: ada('Health job setup failed'),
   unlisted_check: ada('Unlisted check'),
 }
