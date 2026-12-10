@@ -169,6 +169,7 @@ const publicResult = lead => lead.status === 'rejected'
 
 // caller: { kind: 'user', id } | { kind: 'service' }  (the edge function resolves it; guests never get here)
 // store: isPublished() -> bool (dovec_settings.published, anything but true is false) · isAdmin(userId) -> bool
+//        isDovecOn() -> bool (partner_switches().dovec: the admin kill switch; anything but true is off, and a failed read throws = refused)
 //        findByRequest(userId, crid) · isFeedFresh() -> bool · getListedProject(id) · getDateOfBirth(userId)
 //        countLeads({ userId?, sinceIso }) · insertLead(row) · updateLead(id, patch) · dueLeads(limit, nowIso, statuses)
 //        claimLead(id, nowIso, untilIso) -> row | null
@@ -176,7 +177,7 @@ const publicResult = lead => lead.status === 'rejected'
 // dovec_leads (20261229, SQLSTATE DV429), which insertLead surfaces and this function maps to 429.
 //
 // ONE wave of reads (parallel), then the answers are picked in a FIXED precedence, so the response is the same as when the reads
-// ran one after another: validation 400 -> dark gate 404 -> under_18 403 -> replay / 409 -> 404 project_unavailable (feed stale,
+// ran one after another: validation 400 -> dark gate 404 -> kill switch 404 -> under_18 403 -> replay / 409 -> 404 project_unavailable (feed stale,
 // project unlisted or gone) -> 400 unit_type -> 429 (a twin of an accepted request is a replay, never a 429) -> insert.
 // An error in a read is thrown only when the precedence actually reaches that step (a failing project read never turns the dark
 // gate's 404 into a 500). Nothing is WRITTEN before the dark gate. While not live, the lead is inserted as 'mock' directly
@@ -213,8 +214,8 @@ async function userLead({ caller, body, deps, tm, ext, timed }) {
   const crid = v.value.client_request_id
   const t = now().getTime()
   const iso = ms => new Date(t - ms).toISOString()
-  const [pub, adm, dobR, priorR, feedR, projR, hourR, dayR, allR] = await timed('reads', () => Promise.allSettled([
-    store.isPublished(), store.isAdmin(caller.id), store.getDateOfBirth(caller.id), store.findByRequest(caller.id, crid),
+  const [pub, adm, swR, dobR, priorR, feedR, projR, hourR, dayR, allR] = await timed('reads', () => Promise.allSettled([
+    store.isPublished(), store.isAdmin(caller.id), store.isDovecOn(), store.getDateOfBirth(caller.id), store.findByRequest(caller.id, crid),
     store.isFeedFresh(), store.getListedProject(v.value.project_id),
     store.countLeads({ userId: caller.id, sinceIso: iso(3600000) }), store.countLeads({ userId: caller.id, sinceIso: iso(86400000) }),
     store.countLeads({ sinceIso: iso(86400000) }),
@@ -225,6 +226,10 @@ async function userLead({ caller, body, deps, tm, ext, timed }) {
   // else gets the not-found answer. The feed-freshness check below applies to admins too: stricter than the DB read gate on a
   // stale feed, accepted because nothing can be delivered then.
   if (val(pub) !== true && val(adm) !== true) return { status: 404, body: { error: 'project_unavailable' } }
+  // Admin kill switch (20261271 partner_switches().dovec). This function runs with the service role, which bypasses the RLS that hides an
+  // OFF partner, so the switch is read here. FAIL-CLOSED, for everyone (admins too): off, a missing answer, or a failed read all refuse;
+  // the same 404 as the dark gate, so the app shows its existing "unavailable" state. A failed read is thrown (500 upstream), never accepted.
+  if (val(swR) !== true) return { status: 404, body: { error: 'project_unavailable' } }
   if (isUnder18(val(dobR), now())) return { status: 403, body: { error: 'under_18' } }
   const hash = await hashPromise
 
