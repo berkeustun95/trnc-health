@@ -11,7 +11,7 @@ const fx = (o: Partial<FixtureRow> = {}): FixtureRow => ({
   home_team_tr: 'Çetinkaya', home_team_en: 'Cetinkaya', away_team_tr: 'Yenicami', away_team_en: 'Yenicami',
   home_score: null, away_score: null, match_local: '2026-12-12 15:00', kickoff_at: '2026-12-12T13:00:00Z', scored_at: null, ...o,
 })
-const tf = (user_id: string, team_id: number, created_at = '2026-12-01T10:00:00Z'): TeamFollow => ({ user_id, team_id, created_at })
+const tf = (user_id: string, team_id: number, created_at = '2026-12-01T10:00:00Z', league_id = 1): TeamFollow => ({ user_id, team_id, league_id, created_at })
 const mf = (user_id: string, match_id: number, created_at = '2026-12-01T10:00:00Z'): MatchFollow => ({ user_id, match_id, created_at })
 const led = (o: Partial<LedgerRow>): LedgerRow => ({
   user_id: U1, match_id: 1, kind: 'reminder', announced_kickoff_at: '2026-12-12T13:00:00Z', re_reminded: false,
@@ -19,7 +19,7 @@ const led = (o: Partial<LedgerRow>): LedgerRow => ({
 })
 const at = (iso: string) => new Date(iso)
 const input = (o: Partial<PlanInput>): PlanInput => ({
-  now: at('2026-12-12T11:55:00Z'), fixtures: [fx()], teamFollows: [], matchFollows: [], pushOff: new Set(), ledger: [], ...o,
+  now: at('2026-12-12T11:55:00Z'), fixtures: [fx()], teamFollows: [], singleLeagueTeams: new Set(), matchFollows: [], pushOff: new Set(), ledger: [], ...o,
 })
 const shape = (cs: Candidate[]) => cs.map(c => `${c.userId}:${c.matchId}:${c.type}`).sort()
 
@@ -197,4 +197,17 @@ Deno.test('three followers, a team on only one side, and an unresolved (NULL) si
   const f = fx({ home_team_id: 10, away_team_id: null })
   const p = plan(input({ fixtures: [f], teamFollows: [tf(U1, 10), tf(U2, 20)], matchFollows: [mf(U3, 1)] }))
   assertEquals(shape(p.candidates), ['u1:1:first', 'u3:1:first'])   // U2 follows the away team, which is unresolved on this row
+})
+
+Deno.test('cross-league team id: a follow only matches the league it was made in, unless the id is in one league only', () => {
+  // team 10 is followed in league 2; the fixture is league 1 (a different club that shares the id)
+  const other = tf(U1, 10, '2026-12-01T10:00:00Z', 2)
+  assertEquals(plan(input({ teamFollows: [other], singleLeagueTeams: new Set() })).candidates.length, 0)
+  // the same follow in the fixture's own league matches
+  assertEquals(plan(input({ teamFollows: [tf(U1, 10, '2026-12-01T10:00:00Z', 1)], singleLeagueTeams: new Set() })).candidates.length, 1)
+  // team 10 now exists in exactly one league (it moved from league 2): the old follow still matches
+  assertEquals(plan(input({ teamFollows: [other], singleLeagueTeams: new Set([10]) })).candidates.length, 1)
+  // two people, same id, different leagues: only the follower of the fixture's league is told
+  const p = plan(input({ teamFollows: [tf(U1, 10, '2026-12-01T10:00:00Z', 1), tf(U2, 10, '2026-12-01T10:00:00Z', 2)], singleLeagueTeams: new Set() }))
+  assertEquals(shape(p.candidates), ['u1:1:first'])
 })

@@ -796,6 +796,8 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_fixtures','home_team_id'),
     ('20261275_ktff_follow','ktff_fixtures','away_team_id'),
     ('20261275_ktff_follow','ktff_fixtures','scored_at'),
+    -- 20261275: the counts-only run detail (nullable jsonb; the H token owns its CHECK, setter and grants).
+    ('20261275_ktff_follow','data_job_runs','detail'),
     ('20261275_ktff_follow','ktff_team_follows','user_id'),
     ('20261275_ktff_follow','ktff_team_follows','team_id'),
     ('20261275_ktff_follow','ktff_team_follows','league_id'),
@@ -964,6 +966,9 @@ WITH report AS (
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_follow_due'),
     ('20261275_ktff_follow','ktff_follow_due_at'),
+    -- 20261275: the team/league matcher and the run-detail setter; both owner / service_role only (H token owns the grants).
+    ('20261275_ktff_follow','ktff_team_follow_matches'),
+    ('20261275_ktff_follow','data_job_run_set_detail'),
     -- 20261273: the window half of ktff_sync_due for the Data jobs rule; owner only, so deliberately NO G row - the H token owns the grants. Red until applied.
     ('20261273_ktff_freshness','ktff_window_open'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -2015,6 +2020,7 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_runs_counts_check'),
     ('20261275_ktff_follow','ktff_follow_runs_error_kinds_check'),
     ('20261275_ktff_follow','ktff_follow_runs_finished_check'),
+    ('20261275_ktff_follow','data_job_runs_detail_check'),
     -- Döveç projects (20261229): registered ahead of the apply; red until it runs. dovec_leads has exactly ONE foreign key (to dovec_projects), none on user_id: the H token owns that.
     ('20261229_dovec_projects','dovec_settings_pkey'),
     ('20261229_dovec_projects','dovec_settings_single_row'),
@@ -2851,15 +2857,17 @@ WITH report AS (
                   FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'), to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
       AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%kind = ''reminder''%' AND pg_get_constraintdef(c.oid) LIKE '%kind = ''result''%' AND pg_get_constraintdef(c.oid) LIKE '%announced_kickoff_at IS NOT NULL%'
                       FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_sends') AND c.conname = 'ktff_follow_sends_shape_check'), false)
-    UNION ALL SELECT '20261275_ktff_follow','functions: ktff_team_follow_guard / ktff_match_follow_guard / set_ktff_scored_at / ktff_follow_due / ktff_follow_due_at: one overload each, INVOKER, search_path pinned, no EXECUTE for anon, authenticated or PUBLIC; the two gates also EXECUTE for service_role; the three triggers are the BEFORE row triggers named for them; bodies carry the advisory lock, KF001-KF006, 10 / 30 caps, the empty -> present scored_at rule and the 22:30-08:00 quiet hours',
-      COALESCE((SELECT count(*) = 5 AND bool_and(NOT p.prosecdef AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+    UNION ALL SELECT '20261275_ktff_follow','functions: ktff_team_follow_guard / ktff_match_follow_guard / set_ktff_scored_at / ktff_follow_due / ktff_follow_due_at / ktff_team_follow_matches / data_job_run_set_detail: one overload each, INVOKER, search_path pinned, no EXECUTE for anon, authenticated or PUBLIC; the two gates also EXECUTE for service_role; the three triggers are the BEFORE row triggers named for them; bodies carry the advisory lock, KF001-KF006, 10 / 30 caps, the empty -> present scored_at rule and the 22:30-08:00 quiet hours',
+      COALESCE((SELECT count(*) = 7 AND bool_and(NOT p.prosecdef AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
                        AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
                        AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE'))
                   FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.ktff_team_follow_guard()'), to_regprocedure('public.ktff_match_follow_guard()'), to_regprocedure('public.set_ktff_scored_at()'),
-                                                  to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'))), false)
+                                                  to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'),
+                                                  to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)'), to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)'))), false)
       AND COALESCE((SELECT bool_and(has_function_privilege('service_role', p.oid, 'EXECUTE'))
-                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'))), false)
-      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('ktff_team_follow_guard', 'ktff_match_follow_guard', 'set_ktff_scored_at', 'ktff_follow_due', 'ktff_follow_due_at')) = 5
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.ktff_follow_due()'), to_regprocedure('public.ktff_follow_due_at(timestamptz)'),
+                                                  to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)'), to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)'))), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('ktff_team_follow_guard', 'ktff_match_follow_guard', 'set_ktff_scored_at', 'ktff_follow_due', 'ktff_follow_due_at', 'ktff_team_follow_matches', 'data_job_run_set_detail')) = 7
       AND (SELECT count(*) FROM pg_trigger tg WHERE NOT tg.tgisinternal AND (tg.tgtype & 3) = 3 AND (tg.tgtype & 4) = 4
               AND ((tg.tgrelid = to_regclass('public.ktff_team_follows') AND tg.tgname = 'ktff_team_follow_guard')
                 OR (tg.tgrelid = to_regclass('public.ktff_match_follows') AND tg.tgname = 'ktff_match_follow_guard')
@@ -2875,7 +2883,17 @@ WITH report AS (
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.set_ktff_scored_at()')) d) f), false)
       AND COALESCE((SELECT strpos(d, 'time ''08:00''') > 0 AND strpos(d, 'time ''22:30''') > 0 AND strpos(d, 'Asia/Famagusta') > 0 AND strpos(d, 'interval ''15 minutes''') > 0 AND strpos(d, 'interval ''75 minutes''') > 0
                        AND strpos(d, 'interval ''24 hours''') > 0 AND strpos(d, 'interval ''3 days''') > 0 AND strpos(d, 'FROM public.ktff_follow_sends s') > 0 AND strpos(d, 'f.scored_at') > 0 AND strpos(d, '!~') > 0
+                       AND (length(d) - length(replace(d, 'ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)', ''))) / length('ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)') = 2
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_follow_due_at(timestamptz)')) d) f), false)
+    UNION ALL SELECT '20261275_ktff_follow','team follows match by team AND league: ktff_team_follow_matches is same-league OR the id sits in exactly one standings league; data_job_runs.detail is NULL or a counts-only object (key unresolved_sides, non-negative integer); data_job_run_set_detail sets it once, service_role only',
+      COALESCE((SELECT strpos(d, 'p_follow_league = p_fixture_league') > 0 AND strpos(d, 'count(DISTINCT s.league_id)') > 0 AND strpos(d, ') = 1') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_team_follow_matches(integer,integer,integer)')) d) f), false)
+      AND COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'jsonb' AND NOT a.attnotnull
+                  FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_job_runs') AND a.attname = 'detail' AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%unresolved_sides%' AND pg_get_constraintdef(c.oid) LIKE '%[0-9]{1,9}%' AND pg_get_constraintdef(c.oid) LIKE '%jsonb_typeof%'
+                  FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_detail_check'), false)
+      AND COALESCE((SELECT strpos(d, 'detail IS NULL') > 0 AND strpos(d, 'jsonb_typeof(p_detail)') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_job_run_set_detail(bigint,jsonb)')) d) f), false)
     UNION ALL SELECT '20261275_ktff_follow','ktff_fixtures: home_team_id / away_team_id integer and scored_at timestamptz (all nullable); the readable-by-everyone SELECT policy is unchanged (anon + authenticated see the new columns: public sport data)',
       COALESCE((SELECT count(*) = 3 AND bool_and(NOT a.attnotnull) AND bool_and(format_type(a.atttypid, a.atttypmod) = CASE a.attname WHEN 'scored_at' THEN 'timestamp with time zone' ELSE 'integer' END)
                   FROM pg_attribute a WHERE a.attrelid = to_regclass('public.ktff_fixtures') AND a.attname IN ('home_team_id', 'away_team_id', 'scored_at') AND a.attnum > 0 AND NOT a.attisdropped), false)

@@ -353,6 +353,7 @@ eq(parseFixtures({ league_id: 1, selected_week: 1000, data_tr: [m(1, 'A', 'B', '
 }
 
 // team identity: a fixture side is tied to a standings team_id inside its own league, or stays NULL and is counted
+let teamScriptShared = null   // the same scenario, reused by the run-record checks below (it leaves 3 sides unresolved)
 {
   const SHARED = 'https://ktff.org/logos/shared.png', UNK = 'https://ktff.org/logos/unknown.png'
   const teamStandings = {
@@ -375,6 +376,7 @@ eq(parseFixtures({ league_id: 1, selected_week: 1000, data_tr: [m(1, 'A', 'B', '
     if (k === 'standings') return res(200, teamStandings, { etag: '"t1"' })
     return res(200, fixturesFor(+k.split(':')[1]), { etag: `"tf-${k}"` })
   }
+  teamScriptShared = teamScript
   const ids = st => [1, 2, 3, 4].map(i => [st.s.fixtures.get(i)?.home_team_id ?? null, st.s.fixtures.get(i)?.away_team_id ?? null])
   nowT = Date.UTC(2026, 10, 23, 9, 0, 0)
   const st = memStore(); const fx = scriptedFetch(teamScript(false))
@@ -490,6 +492,34 @@ const stubClient = () => ({ from() { throw new Error('db down') }, storage: { fr
     const body = await r.json()
     eq([r.status, strip(body), body.log], [200, strip(base), base.log], `record RPC ${name}: same status, body and log lines`)
     eq(fx.rpcCalls.length, 1, `record RPC ${name}: one attempt, no retry`)
+  }
+  // run detail: the unresolved-side count reaches data_job_run_set_detail with the id the record call returned
+  const withId = id => async (url) => ({ ok: true, status: 200, json: async () => (String(url).endsWith('/record_data_job_run') ? id : true) })
+  const detailCalls = fx => fx.rpcCalls.filter(c => c.url.endsWith('/data_job_run_set_detail')).map(c => c.body)
+  {
+    // unresolved sides present: a league-1 fixture whose two sides match no standings team
+    const unresolvedScript = teamScriptShared(false)
+    const baseRun = await runHandle(memStore(), scriptedFetch(unresolvedScript), withId(77))
+    const bd = await baseRun.r.json()
+    eq(bd.teams.unresolved_sides, 3, 'the response carries the unresolved count (3 sides in the team scenario)')
+    eq(detailCalls(baseRun.fx), [{ p_run_id: 77, p_detail: { unresolved_sides: bd.teams.unresolved_sides } }], 'the count reaches the detail call with the run id the record returned')
+    eq(recOf(baseRun.fx).filter(x => x[0] === RPC), [[RPC, 'live-scores-ktff', 'ok', null, 'edge']], 'a run with unresolved sides is still recorded ok')
+    eq(baseRun.fx.rpcCalls.map(c => c.url.split('/rpc/')[1]), [RPC, 'data_job_run_set_detail'], 'record first, then the detail')
+    // a failing / throwing / hanging detail call changes nothing in the response
+    const strip2 = o => JSON.stringify({ ...o, ms: 0, log: 0 })
+    for (const [name, rpc] of [['500', async (u) => (String(u).endsWith('/record_data_job_run') ? { ok: true, status: 200, json: async () => 77 } : { ok: false, status: 500, json: async () => null })],
+                               ['throws', async (u) => { if (String(u).endsWith('/record_data_job_run')) return { ok: true, status: 200, json: async () => 77 }; throw new Error('down') }]]) {
+      const x = await runHandle(memStore(), scriptedFetch(unresolvedScript), rpc)
+      const body = await x.r.json()
+      eq([x.r.status, strip2(body)], [200, strip2(bd)], `detail RPC ${name}: same status and body`)
+      eq(detailCalls(x.fx).length, 1, `detail RPC ${name}: one attempt, no retry`)
+    }
+    // no run id (record failed, or answered nothing): no detail call
+    const noId = await runHandle(memStore(), scriptedFetch(unresolvedScript))
+    eq(detailCalls(noId.fx).length, 0, 'no run id from the record: no detail call')
+    // a failed run still records failed and sets no detail from a missing count
+    const failed = await runHandle(memStore(), scriptedFetch(() => res(500, '')), withId(78))
+    eq(recOf(failed.fx).filter(x => x[0] === RPC)[0].slice(2, 4), ['failed', 'ktff_server_error'], 'a failed run records failed')
   }
   const t0 = Date.now()
   const keepAlive = setTimeout(() => {}, 9000) // AbortSignal.timeout is unref'd in Node

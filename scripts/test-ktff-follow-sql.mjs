@@ -63,6 +63,14 @@ const base = async () => {
   assert.ok(i > 0 && j > i, 'data_jobs CREATE not found')
   const rt = await run(db, r1.slice(i, j + 2) + '\nALTER TABLE public.data_jobs ADD COLUMN records_expected_from timestamptz NOT NULL DEFAULT now();')
   assert.ok(rt.ok, 'data_jobs table must build: ' + rt.msg)
+  const k = r1.indexOf('CREATE TABLE IF NOT EXISTS public.data_job_runs ('), l = r1.indexOf(');', k)
+  assert.ok(k > 0 && l > k, 'data_job_runs CREATE not found')
+  const rr = await run(db, r1.slice(k, l + 2) + `
+    ALTER TABLE public.data_job_runs ADD COLUMN checks jsonb;
+    ALTER TABLE public.data_job_runs ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON TABLE public.data_job_runs FROM PUBLIC, anon, authenticated;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.data_job_runs TO service_role;`)
+  assert.ok(rr.ok, 'data_job_runs table must build: ' + rr.msg)
   const r = await run(db, nonotify(read('20261228_live_scores_ktff.sql'))); assert.ok(r.ok, `20261228 must apply: ${r.msg}`)
   await db.exec(`INSERT INTO public.ktff_leagues (league_id) VALUES (1);
     INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en, source_logo_url) VALUES
@@ -151,6 +159,57 @@ await place(null)
 t('result: scored_at NULL (undatable / old score): not due', await dueAt('2026-12-12 18:00'), false)
 await db.exec(`UPDATE public.ktff_fixtures SET home_score = NULL, away_score = NULL WHERE match_id = 10`)
 
+console.log('— team id in two leagues / a team that moved league (gate)')
+const crossLeague = async d => {
+  const due = async iso => (await d.query(`SELECT public.ktff_follow_due_at(${local(iso)}) AS d`)).rows[0].d
+  await d.exec(`DELETE FROM public.ktff_team_follows; DELETE FROM public.ktff_fixtures WHERE match_id IN (10, 40, 41);
+    INSERT INTO public.ktff_leagues (league_id) VALUES (2) ON CONFLICT DO NOTHING;
+    INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (1, 1, 'A', 'A'), (1, 2, 'B', 'B'), (2, 1, 'A-other', 'A-other') ON CONFLICT DO NOTHING;
+    INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at, home_team_id, away_team_id)
+      VALUES (40, 2, 1, '2026-12-14 15:00', ${local('2026-12-14 15:00')}, 1, NULL), (41, 2, 1, '2026-12-15 15:00', ${local('2026-12-15 15:00')}, NULL, 2);
+    INSERT INTO public.ktff_team_follows (user_id, team_id, league_id) VALUES ('${U1}', 1, 1);`)
+  const out = []
+  out.push(await due('2026-12-14 13:55'))                      // team 1 is in leagues 1 and 2; the follow is league 1; the fixture league 2
+  await d.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id) VALUES ('${U2}', 1, 2)`)
+  out.push(await due('2026-12-14 13:55'))                      // a league-2 follower of the same id
+  await d.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id) VALUES ('${U1}', 2, 1)`)
+  out.push(await due('2026-12-15 13:55'))                      // team 2 sits in league 1 only: it moved, the follow still counts
+  await d.exec(`INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (2, 2, 'B-other', 'B-other')`)
+  out.push(await due('2026-12-15 13:55'))                      // now team 2 is in two leagues: league-1 follow no longer matches a league-2 fixture
+  // the result route, same rule
+  await d.exec(`ALTER TABLE public.ktff_fixtures DISABLE TRIGGER set_ktff_scored_at;
+    UPDATE public.ktff_fixtures SET home_score = '1', away_score = '0', scored_at = ${local('2026-12-14 17:30')} WHERE match_id = 40;
+    ALTER TABLE public.ktff_fixtures ENABLE TRIGGER set_ktff_scored_at;
+    DELETE FROM public.ktff_team_follows WHERE user_id = '${U2}'; UPDATE public.ktff_team_follows SET created_at = ${local('2026-12-14 10:00')};`)
+  out.push(await due('2026-12-14 18:00'))                      // U1 (league 1) vs a league-2 result of a two-league id
+  await d.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id, created_at) VALUES ('${U2}', 1, 2, ${local('2026-12-14 10:00')})`)
+  out.push(await due('2026-12-14 18:00'))
+  await d.exec(`DELETE FROM public.ktff_team_follows; DELETE FROM public.ktff_fixtures WHERE match_id IN (40, 41); DELETE FROM public.ktff_standings WHERE league_id = 2;`)
+  return out
+}
+t('gate by (team, league): [two-league id other league, same league, moved team, no longer moved, result other league, result same league]',
+  await crossLeague(db), [false, true, true, false, false, true])
+await db.exec(`INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at, home_team_id, away_team_id)
+  VALUES (10, 1, 1, '2026-12-12 15:00', ${local('2026-12-12 15:00')}, 1, 2) ON CONFLICT DO NOTHING`)
+
+console.log('— run detail (data_job_runs.detail) and its setter')
+const runId = async () => (await db.query(`INSERT INTO public.data_job_runs (job_key, outcome, source) VALUES ('ktff-follow-push', 'ok', 'edge') RETURNING id`)).rows[0].id
+const setD = (role, id, j) => q(db, role, role === 'authenticated' ? claims(U1) : '', `SELECT public.data_job_run_set_detail(${id}, '${j}'::jsonb) AS r`)
+const r1d = await runId()
+t('authenticated cannot call the setter (42501)', (await setD('authenticated', r1d, '{"unresolved_sides": 2}')).code, '42501')
+t('anon cannot call the setter (42501)', (await setD('anon', r1d, '{"unresolved_sides": 2}')).code, '42501')
+t('service_role can (positive control)', (await setD('service_role', r1d, '{"unresolved_sides": 2}')).rows?.[0]?.r, true)
+t('... the value is stored and the run is still ok', (await db.query(`SELECT detail, outcome FROM public.data_job_runs WHERE id = ${r1d}`)).rows[0], { detail: { unresolved_sides: 2 }, outcome: 'ok' })
+t('a second write to the same run is refused (false), the first stays', [(await setD('service_role', r1d, '{"unresolved_sides": 9}')).rows?.[0]?.r, (await db.query(`SELECT detail FROM public.data_job_runs WHERE id = ${r1d}`)).rows[0].detail], [false, { unresolved_sides: 2 }])
+t('an unknown run id is false', (await setD('service_role', 999999999, '{"unresolved_sides": 1}')).rows?.[0]?.r, false)
+for (const bad of ['{"unresolved_sides": -1}', '{"unresolved_sides": "3"}', '{"unresolved_sides": 1.5}', '{"team": "Alpha"}', '{"unresolved_sides": 1, "name": "x"}', '"Alpha"', '[1]']) {
+  const id = await runId()
+  const s = await setD('service_role', id, bad)
+  const direct = await db.query(`UPDATE public.data_job_runs SET detail = '${bad}'::jsonb WHERE id = ${id}`).then(() => 'ACCEPTED', e => e.code)
+  t(`${bad}: refused: the setter answers 23514 (an object) or false (not an object), a direct write 23514`, [s.ok ? s.rows[0].r : s.code, direct], [bad.startsWith('{') ? '23514' : false, '23514'])
+}
+t('a detail can only be set on a run: another job key row keeps NULL detail untouched', (await db.query(`SELECT count(*)::int AS n FROM public.data_job_runs WHERE detail IS NOT NULL`)).rows[0].n, 1)
+
 console.log('— scored_at, as the sync writes it (upsert)')
 const sa = async () => (await db.query('SELECT scored_at FROM public.ktff_fixtures WHERE match_id = 11')).rows[0]?.scored_at
 const upsert = (h, a) => db.exec(`INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, home_score, away_score, updated_at)
@@ -236,7 +295,7 @@ const a1 = vs.indexOf('    -- 1275-BEGIN'), b1 = vs.indexOf('    -- 1275-END')
 assert.ok(a1 > 0 && b1 > a1, '1275 markers not found')
 const tokens = async (d) => (await d.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${vs.slice(a1, b1)}) t`)).rows
 const t1 = await tokens(db)
-t('the H tokens of 20261275 (count, then all true)', [t1.length, t1.every(r => r.ok === true)], [5, true])
+t('the H tokens of 20261275 (count, then all true)', [t1.length, t1.every(r => r.ok === true)], [6, true])
 const q2a = vs.indexOf("SELECT '20261275_ktff_follow', 'ktff-follow-push"), q2b = vs.indexOf('ORDER BY status ASC, migration;', q2a)
 const q2 = (await db.query(`SELECT * FROM (SELECT ''::text AS migration, ''::text AS object, ''::text AS status WHERE false UNION ALL ${vs.slice(q2a, q2b)}) t`)).rows
 t('the two Q2 cron rows', q2.map(r => r.status), ['OK', 'OK'])
@@ -258,6 +317,10 @@ await db.exec('GRANT UPDATE ON public.ktff_team_follows TO authenticated')
 t('RED: authenticated UPDATE on the follow table turns a token false', (await tokens(db)).filter(r => !r.ok).length > 0, true)
 await db.exec('REVOKE UPDATE ON public.ktff_team_follows FROM authenticated')
 t('green again after the revoke', (await tokens(db)).every(r => r.ok), true)
+await db.exec('ALTER TABLE public.data_job_runs DROP CONSTRAINT data_job_runs_detail_check')
+t('RED: dropping the detail CHECK turns a token false', (await tokens(db)).filter(r => !r.ok).length > 0, true)
+await db.exec(`ALTER TABLE public.data_job_runs ADD CONSTRAINT data_job_runs_detail_check CHECK (detail IS NULL OR (CASE WHEN jsonb_typeof(detail) = 'object' THEN detail - ARRAY['unresolved_sides'] = '{}'::jsonb AND (detail -> 'unresolved_sides' IS NULL OR (jsonb_typeof(detail -> 'unresolved_sides') = 'number' AND (detail ->> 'unresolved_sides') ~ '^[0-9]{1,9}$')) ELSE false END))`)
+t('green again after restoring it', (await tokens(db)).every(r => r.ok), true)
 await db.exec(`UPDATE cron.job SET schedule = '12,26,41,56 * * * *' WHERE jobname = 'ktff-follow-push'`)
 t('RED: a moved cron minute turns the Q2 row red', (await db.query(`SELECT * FROM (SELECT ''::text AS migration, ''::text AS object, ''::text AS status WHERE false UNION ALL ${vs.slice(q2a, q2b)}) t`)).rows[0].status === 'OK', false)
 await db.exec(`UPDATE cron.job SET schedule = '11,26,41,56 * * * *' WHERE jobname = 'ktff-follow-push'`)
@@ -268,7 +331,7 @@ const orig = nonotify(read(FILE))
 const mutant = async (name, from, to, expectRe) => {
   assert.ok(orig.includes(from), `RED-FIRST ANCHOR NOT FOUND (${name}): the break did not land`)
   const d = await base()
-  const r = await run(d, orig.replace(from, to))
+  const r = await run(d, orig.replace(from, () => to))
   const ok = !r.ok && expectRe.test(r.msg)
   if (!ok) fail++
   console.log(`  ${ok ? '✓' : '✗'} ${name}: ${r.ok ? 'APPLIED (not noticed!)' : 'refused: ' + r.msg.slice(0, 150)}`)
@@ -288,6 +351,27 @@ await mutant('the ledger is readable by authenticated', "GRANT SELECT, INSERT, U
 await mutant('a follow FK is SET NULL-ish (NO ACTION) instead of CASCADE', "CONSTRAINT ktff_match_follows_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users (id) ON DELETE CASCADE", "CONSTRAINT ktff_match_follows_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users (id)", /foreign keys are not exactly four cascading/)
 await mutant('the gate is executable by authenticated', "GRANT EXECUTE ON FUNCTION public.ktff_follow_due_at(timestamptz), public.ktff_follow_due() TO service_role;", "GRANT EXECUTE ON FUNCTION public.ktff_follow_due_at(timestamptz), public.ktff_follow_due() TO service_role, authenticated;", /executable by anon, authenticated|could execute ktff_follow_due/)
 await mutant('existing scored rows get a scored_at at apply', "DROP TRIGGER IF EXISTS set_ktff_scored_at", "UPDATE public.ktff_fixtures SET scored_at = now() WHERE home_score IS NOT NULL;\nDROP TRIGGER IF EXISTS set_ktff_scored_at", /undatable|existing scored|(?!x)x/)
+
+// the new pieces: each mutant is applied, then either the file refuses it or (gate) the scenario above no longer reads as it should
+await mutant('the matcher ignores the league', "(p_follow_league = p_fixture_league\n    OR (SELECT count", "(true\n    OR (SELECT count", /matched a fixture outside its followed league/)
+await mutant('the matcher loses the moved-team rule', "p_follow_league = p_fixture_league\n    OR (SELECT count(DISTINCT s.league_id) FROM public.ktff_standings s WHERE s.team_id = p_team_id) = 1)", "p_follow_league = p_fixture_league)", /lost its follow/)
+await mutant('the detail CHECK allows any key', "detail - ARRAY['unresolved_sides'] = '{}'::jsonb", "true", /data_job_runs.detail accepted/)
+await mutant('the detail CHECK allows a negative count', "~ '^[0-9]{1,9}$'", "~ '^-?[0-9]{1,9}$'", /data_job_runs.detail accepted/)
+await mutant('the detail CHECK allows a string value', "jsonb_typeof(detail -> 'unresolved_sides') = 'number' AND ", "", /data_job_runs.detail accepted/)
+await mutant('the setter is executable by authenticated', "GRANT EXECUTE ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) TO service_role;", "GRANT EXECUTE ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) TO service_role, authenticated;", /executable by anon, authenticated|authenticated could execute data_job_run_set_detail/)
+await mutant('the setter overwrites an existing detail', "WHERE id = p_run_id AND detail IS NULL;", "WHERE id = p_run_id;", /overwrote a detail/)
+{
+  const name = 'the gate ignores the league (matcher call removed from both halves)'
+  const from = "\n                          AND public.ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)"
+  assert.ok(orig.split(from).length === 3, `RED-FIRST ANCHOR NOT FOUND (${name}): expected the matcher call twice in ktff_follow_due_at`)
+  const d = await base()
+  const r = await run(d, orig.split(from).join(''))
+  assert.ok(r.ok, 'the gate mutant must still apply (the in-file checks do not cover the gate): ' + r.msg)
+  const got = await crossLeague(d)
+  const ok = JSON.stringify(got) !== JSON.stringify([false, true, true, false, false, true])
+  if (!ok) fail++
+  console.log(`  ${ok ? '✓' : '✗'} ${name}: scenario reads ${JSON.stringify(got)} (correct is [false,true,true,false,false,true])`)
+}
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
 process.exit(fail ? 1 : 0)

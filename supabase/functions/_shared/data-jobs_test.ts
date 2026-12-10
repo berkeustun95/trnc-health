@@ -1,5 +1,5 @@
 // deno test supabase/functions/_shared/data-jobs_test.ts
-import { dataJobGate, recordDataJobRun } from './data-jobs.mjs'
+import { dataJobGate, recordDataJobDetail, recordDataJobRun } from './data-jobs.mjs'
 
 const assert = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
 type Call = { url: string; body: any; auth: string | null }
@@ -71,4 +71,22 @@ Deno.test('record never throws: 404, 500, throw, no config', async () => {
   await recordDataJobRun(rig(() => jsonRes({}, 500)).cfg, 'sync-novest', 'ok', null, Date.now())
   await recordDataJobRun(rig(() => { throw new Error('x') }).cfg, 'sync-novest', 'ok', null, Date.now())
   await recordDataJobRun({}, 'sync-novest', 'ok', null, Date.now())
+})
+
+Deno.test('record returns the run id, null on every failure; the detail call carries it and is fail-open', async () => {
+  const ok = rig(() => jsonRes(41))
+  assert(await recordDataJobRun(ok.cfg, 'live-scores-ktff', 'ok', null, Date.now()) === 41, 'run id returned')
+  for (const mk of [() => jsonRes(null), () => jsonRes('x'), () => jsonRes({ id: 1 }), () => jsonRes(0), () => jsonRes(1.5), () => jsonRes('e', 500), () => new Response('nope', { status: 200 }), () => { throw new Error('net') }]) {
+    assert(await recordDataJobRun(rig(mk).cfg, 'live-scores-ktff', 'ok', null, Date.now()) === null, 'any other answer is null')
+  }
+  const d = rig(() => jsonRes(true))
+  assert(await recordDataJobDetail(d.cfg, 41, { unresolved_sides: 3 }) === true, 'detail set')
+  assert(d.calls[0].url === 'https://x.supabase.co/rest/v1/rpc/data_job_run_set_detail' && d.calls[0].body.p_run_id === 41 && d.calls[0].body.p_detail.unresolved_sides === 3, 'detail call shape')
+  const none = rig(() => jsonRes(true))
+  for (const bad of [null, 0, -1, 1.5, '41', undefined]) assert(await recordDataJobDetail(none.cfg, bad as never, { unresolved_sides: 1 }) === false, 'no run id: no call')
+  for (const bad of [null, 'x', [1]]) assert(await recordDataJobDetail(none.cfg, 41, bad as never) === false, 'non-object: no call')
+  assert(none.calls.length === 0, 'nothing was sent')
+  for (const mk of [() => jsonRes({ code: 'PGRST202' }, 404), () => jsonRes('x', 500), () => { throw new Error('net') }, () => jsonRes(false)]) {
+    assert(await recordDataJobDetail(rig(mk).cfg, 41, { unresolved_sides: 1 }) === false, 'failed detail is false, never throws')
+  }
 })

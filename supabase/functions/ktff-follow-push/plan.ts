@@ -38,7 +38,7 @@ export interface FixtureRow {
   kickoff_at: string | null
   scored_at: string | null
 }
-export interface TeamFollow { user_id: string; team_id: number; created_at: string }
+export interface TeamFollow { user_id: string; team_id: number; league_id: number; created_at: string }
 export interface MatchFollow { user_id: string; match_id: number; created_at: string }
 export interface LedgerRow {
   user_id: string
@@ -69,6 +69,9 @@ export interface PlanInput {
   now: Date
   fixtures: FixtureRow[]
   teamFollows: TeamFollow[]
+  // team ids that ktff_standings holds in exactly ONE league right now: a follow on such a team matches it wherever the fixture is
+  // (a team that moved league), because the id cannot mean another club. Any other id only matches inside the league it was followed in.
+  singleLeagueTeams: Set<number>
   matchFollows: MatchFollow[]
   pushOff: Set<string>            // people whose switch is off (ktff_follow_settings.push_on = false)
   ledger: LedgerRow[]
@@ -92,7 +95,7 @@ export function isQuiet(now: Date): boolean {
 
 // Every follow route of every person on a fixture (a team on either side, or the match itself), earliest first. A person who follows
 // both teams AND the match appears several times here; `push` below keeps only the first (the earliest) so it is ONE candidate.
-function followRoutes(f: FixtureRow, teamsBy: Map<number, TeamFollow[]>, matchesBy: Map<number, MatchFollow[]>): [string, number][] {
+function followRoutes(f: FixtureRow, teamsBy: Map<number, TeamFollow[]>, matchesBy: Map<number, MatchFollow[]>, singleLeagueTeams: Set<number>): [string, number][] {
   const out: [string, number][] = []
   const add = (user: string, createdAt: string) => {
     const t = Date.parse(createdAt)
@@ -100,7 +103,7 @@ function followRoutes(f: FixtureRow, teamsBy: Map<number, TeamFollow[]>, matches
   }
   for (const id of new Set([f.home_team_id, f.away_team_id])) {
     if (id == null) continue
-    for (const x of teamsBy.get(id) ?? []) add(x.user_id, x.created_at)
+    for (const x of teamsBy.get(id) ?? []) if (x.league_id === f.league_id || singleLeagueTeams.has(x.team_id)) add(x.user_id, x.created_at)
   }
   for (const x of matchesBy.get(f.match_id) ?? []) add(x.user_id, x.created_at)
   return out.sort((x, y) => x[1] - y[1])
@@ -127,7 +130,7 @@ export function plan(i: PlanInput): Plan {
   }
 
   for (const f of i.fixtures) {
-    const followers = followRoutes(f, teamsBy, matchesBy)
+    const followers = followRoutes(f, teamsBy, matchesBy, i.singleLeagueTeams)
     if (!followers.length) continue
 
     // ── reminder / moved reminder ─────────────────────────────────────────────────────────────────────────

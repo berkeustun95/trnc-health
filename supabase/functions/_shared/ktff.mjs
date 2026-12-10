@@ -13,7 +13,7 @@
 //   * KTFF's logo URLs come from API data: only https on ktff.org or a subdomain is ever fetched (SSRF guard), only
 //     png / jpeg / webp (no SVG), and only OUR copy in the public team-logos bucket is stored in *_logo_url.
 import { serviceCaller } from './caller-auth.mjs'
-import { recordDataJobRun } from './data-jobs.mjs'
+import { recordDataJobRun, recordDataJobDetail } from './data-jobs.mjs'
 
 export const KTFF_BASE = 'https://ktff.org/api/sitene-ekle'
 export const KTFF_ORIGIN = 'https://getadaapp.com'
@@ -728,10 +728,12 @@ export async function handle(req, createClient, env, fetchImpl = fetch, deps = {
   const say = s => { log.push(s); console.log(s) }
   const startedAt = Date.now()
   // One data_job_runs row per run that ran (never for a refused caller or a back-off skip). Fail-open: cannot change the response.
-  const record = async rec => {
+  const record = async (rec, detail = null) => {
     if (!rec) return
     try {
-      await recordDataJobRun({ url: env('SUPABASE_URL'), key: env('SUPABASE_SERVICE_ROLE_KEY'), fetchImpl, log: m => console.log(m) }, KTFF_JOB, rec.outcome, rec.errorClass, startedAt)
+      const cfg = { url: env('SUPABASE_URL'), key: env('SUPABASE_SERVICE_ROLE_KEY'), fetchImpl, log: m => console.log(m) }
+      const runId = await recordDataJobRun(cfg, KTFF_JOB, rec.outcome, rec.errorClass, startedAt)
+      if (detail) await recordDataJobDetail(cfg, runId, detail)
     } catch { console.log('data_jobs_record_failed') }
   }
   const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } })
@@ -741,7 +743,8 @@ export async function handle(req, createClient, env, fetchImpl = fetch, deps = {
   }
   try {
     const result = await runKtff(deps.store ?? supabaseStore(sb), { fetchImpl, copyLogo: makeLogoCopier({ fetchImpl, storage }), say })
-    await record(ktffRunRecord(result))
+    const unresolved = result?.teams?.unresolved_sides
+    await record(ktffRunRecord(result), Number.isSafeInteger(unresolved) && unresolved >= 0 ? { unresolved_sides: unresolved } : null)
     return Response.json({ ...result, log })
   } catch (e) {
     const msg = String(e?.message || e)

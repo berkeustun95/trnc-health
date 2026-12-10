@@ -172,17 +172,25 @@ serve(async (req) => {
   const matchIds = fixtures.map(f => f.match_id)
   const teamRead = teamIds.length
     ? await readKeyset<TeamFollow & Record<string, unknown>>((after) => {
-        let q = supabase.from('ktff_team_follows').select('user_id, team_id, created_at').in('team_id', teamIds).order('user_id').order('team_id').limit(1000)
+        let q = supabase.from('ktff_team_follows').select('user_id, team_id, league_id, created_at').in('team_id', teamIds).order('user_id').order('team_id').limit(1000)
         if (after) q = q.or(after)
         return q
       }, ['user_id', 'team_id'])
     : { rows: [] as (TeamFollow & Record<string, unknown>)[], error: null }
+  // Which followed team ids KTFF holds in exactly one league right now (the id of a team that moved league still means that team).
+  const leagueRead = teamRead.rows.length
+    ? await readKeyset<{ team_id: number; league_id: number } & Record<string, unknown>>((after) => {
+        let q = supabase.from('ktff_standings').select('team_id, league_id').in('team_id', [...new Set(teamRead.rows.map(r => r.team_id))]).order('team_id').order('league_id').limit(1000)
+        if (after) q = q.or(after)
+        return q
+      }, ['team_id', 'league_id'])
+    : { rows: [] as { team_id: number; league_id: number }[], error: null }
   const matchRead = await readKeyset<MatchFollow & Record<string, unknown>>((after) => {
     let q = supabase.from('ktff_match_follows').select('user_id, match_id, created_at').in('match_id', matchIds).order('user_id').order('match_id').limit(1000)
     if (after) q = q.or(after)
     return q
   }, ['user_id', 'match_id'])
-  if (teamRead.error || matchRead.error) {
+  if (teamRead.error || leagueRead.error || matchRead.error) {
     await finish('follows_query_failed', 'follows_query_failed')
     return reply(false, caller, 'follows_query_failed', 500)
   }
@@ -190,6 +198,9 @@ serve(async (req) => {
     await finish('nothing_due')
     return reply(true, caller, 'nothing_due', 200)
   }
+  const leaguesOf = new Map<number, Set<number>>()
+  for (const r of leagueRead.rows) { const s = leaguesOf.get(r.team_id); if (s) s.add(r.league_id); else leaguesOf.set(r.team_id, new Set([r.league_id])) }
+  const singleLeagueTeams = new Set([...leaguesOf].filter(([, s]) => s.size === 1).map(([id]) => id))
   const followers = [...new Set([...teamRead.rows.map(r => r.user_id), ...matchRead.rows.map(r => r.user_id)])]
 
   const pushOff = new Set<string>()
@@ -213,7 +224,7 @@ serve(async (req) => {
     return reply(false, caller, 'follows_query_failed', 500)
   }
 
-  const planned = plan({ now, fixtures, teamFollows: teamRead.rows, matchFollows: matchRead.rows, pushOff, ledger: ledgerRead.rows })
+  const planned = plan({ now, fixtures, teamFollows: teamRead.rows, singleLeagueTeams, matchFollows: matchRead.rows, pushOff, ledger: ledgerRead.rows })
 
   // ── corrections: counted once per ledger row, never pushed ────────────────────────────────────────────────
   for (const c of planned.corrections) {

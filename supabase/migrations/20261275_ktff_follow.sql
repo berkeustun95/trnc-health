@@ -70,7 +70,7 @@ BEGIN
   IF to_regclass('public.ktff_standings') IS NULL OR to_regclass('public.ktff_fixtures') IS NULL OR to_regclass('public.ktff_leagues') IS NULL THEN
     RAISE EXCEPTION 'REFUSING: 20261228_live_scores_ktff has not been applied. Nothing applied.';
   END IF;
-  IF to_regclass('public.data_jobs') IS NULL THEN RAISE EXCEPTION 'REFUSING: 20261205_data_jobs has not been applied. Nothing applied.'; END IF;
+  IF to_regclass('public.data_jobs') IS NULL OR to_regclass('public.data_job_runs') IS NULL THEN RAISE EXCEPTION 'REFUSING: 20261205_data_jobs has not been applied. Nothing applied.'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                   WHERE n.nspname = 'net' AND p.proname = 'http_post' AND 'timeout_milliseconds' = ANY (p.proargnames)) THEN
     RAISE EXCEPTION 'REFUSING: net.http_post has no timeout_milliseconds parameter on this pg_net. Nothing applied.';
@@ -359,6 +359,25 @@ CREATE TRIGGER ktff_match_follow_guard BEFORE INSERT ON public.ktff_match_follow
 -- False in quiet hours (22:30-08:00 Asia/Famagusta) and when nothing can be sent. True when a followed fixture kicks off 15-75
 -- minutes from now with a real time, or a followed score arrived within 24 h (kick-off within 3 days) for someone with no result
 -- row yet. A person whose switch is off does not make it true. The function re-decides everything itself; this only saves calls.
+-- Does a team follow cover a fixture side? KTFF's team_id is NOT proven unique across leagues (ktff_standings' key is (league_id, team_id)),
+-- so a follow (stored by team_id, league_id = the league it was made in) matches a fixture of the SAME league, or any fixture when that
+-- team_id sits in exactly ONE league of ktff_standings right now (a team that moved league keeps its follow; the id cannot mean
+-- another club). The sender's plan.ts applies the same rule. The caller has already tied the id to the fixture's side.
+CREATE OR REPLACE FUNCTION public.ktff_team_follow_matches(p_team_id int, p_follow_league int, p_fixture_league int)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+  SELECT coalesce(p_team_id IS NOT NULL AND (p_follow_league = p_fixture_league
+    OR (SELECT count(DISTINCT s.league_id) FROM public.ktff_standings s WHERE s.team_id = p_team_id) = 1), false)
+$$;
+COMMENT ON FUNCTION public.ktff_team_follow_matches(int, int, int) IS
+  'A team follow covers a fixture side when the fixture is in the follow''s league, or the team_id sits in exactly one league of ktff_standings right now. Owner / service_role only. 20261275.';
+REVOKE ALL ON FUNCTION public.ktff_team_follow_matches(int, int, int) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ktff_team_follow_matches(int, int, int) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.ktff_follow_due_at(p_now timestamptz)
 RETURNS boolean
 LANGUAGE sql
@@ -377,6 +396,7 @@ AS $$
            AND (EXISTS (SELECT 1 FROM public.ktff_match_follows m WHERE m.match_id = f.match_id
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_settings z WHERE z.user_id = m.user_id AND NOT z.push_on))
                 OR EXISTS (SELECT 1 FROM public.ktff_team_follows t WHERE t.team_id IN (f.home_team_id, f.away_team_id)
+                          AND public.ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_settings z WHERE z.user_id = t.user_id AND NOT z.push_on))))
       OR EXISTS (
         SELECT 1 FROM public.ktff_fixtures f
@@ -385,6 +405,7 @@ AS $$
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_settings z WHERE z.user_id = m.user_id AND NOT z.push_on)
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_sends s WHERE s.user_id = m.user_id AND s.match_id = f.match_id AND s.kind = 'result'))
                 OR EXISTS (SELECT 1 FROM public.ktff_team_follows t WHERE t.team_id IN (f.home_team_id, f.away_team_id) AND t.created_at < f.scored_at
+                          AND public.ktff_team_follow_matches(t.team_id, t.league_id, f.league_id)
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_settings z WHERE z.user_id = t.user_id AND NOT z.push_on)
                           AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_sends s WHERE s.user_id = t.user_id AND s.match_id = f.match_id AND s.kind = 'result')))
       )
@@ -402,6 +423,43 @@ AS $$ SELECT public.ktff_follow_due_at(now()) $$;
 COMMENT ON FUNCTION public.ktff_follow_due() IS 'Gate of the ktff-follow-push cron: ktff_follow_due_at(now()). Owner / service_role only. 20261275.';
 REVOKE ALL ON FUNCTION public.ktff_follow_due_at(timestamptz), public.ktff_follow_due() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ktff_follow_due_at(timestamptz), public.ktff_follow_due() TO service_role;
+
+-- ─── 5b. Run detail: a count on a Data jobs run, set by the sync after it recorded the run ───
+-- The sync's own answer already says how many fixture sides it could not tie to a team; the run record could not carry it (p_checks is
+-- stored on failed runs only). record_data_job_run is NOT touched: the sync sets this ONE column on the run id that call returned.
+-- Counts only, from a closed key list: never a name, an id or a message.
+ALTER TABLE public.data_job_runs ADD COLUMN IF NOT EXISTS detail jsonb;
+ALTER TABLE public.data_job_runs DROP CONSTRAINT IF EXISTS data_job_runs_detail_check;
+ALTER TABLE public.data_job_runs ADD CONSTRAINT data_job_runs_detail_check CHECK (
+  detail IS NULL OR (
+    CASE WHEN jsonb_typeof(detail) = 'object'
+         THEN detail - ARRAY['unresolved_sides'] = '{}'::jsonb
+              AND (detail -> 'unresolved_sides' IS NULL
+                   OR (jsonb_typeof(detail -> 'unresolved_sides') = 'number' AND (detail ->> 'unresolved_sides') ~ '^[0-9]{1,9}$'))
+         ELSE false END));
+COMMENT ON COLUMN public.data_job_runs.detail IS
+  'Counts about a run, any outcome: NULL or an object whose only allowed key is unresolved_sides (a non-negative integer: fixture sides the KTFF sync could not tie to a team). Never names or ids. Set once by data_job_run_set_detail. 20261275.';
+
+CREATE OR REPLACE FUNCTION public.data_job_run_set_detail(p_run_id bigint, p_detail jsonb)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_n int;
+BEGIN
+  -- one run, once, object-shaped: anything else is refused (the CHECK enforces the key list and the value shape)
+  IF p_run_id IS NULL OR p_detail IS NULL OR jsonb_typeof(p_detail) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
+  UPDATE public.data_job_runs SET detail = p_detail WHERE id = p_run_id AND detail IS NULL;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n = 1;
+END;
+$fn$;
+COMMENT ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) IS
+  'Sets data_job_runs.detail on one run, once (NULL -> value); false for a missing run, a run that already has one or a non-object. service_role only. 20261275.';
+REVOKE ALL ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.data_job_run_set_detail(bigint, jsonb) TO service_role;
 
 -- ─── 6. Cron jobs and their registry rows ───────────────────────────────────
 -- 'ktff-follow-push' 11,26,41,56: four minutes after live-scores-ktff (7,22,37,52) so a score the sync just stored is seen. Read from
@@ -446,6 +504,7 @@ DECLARE
   v_u1 uuid; v_u2 uuid; v_u3 uuid;
   v_c1 text; v_c2 text; v_cg text;
   v_lg      int;
+  v_lg2     int;
   v_team0   int := 2000000000;
   v_m_ok    int := 2000000001;
   v_m_scored int := 2000000002;
@@ -453,6 +512,7 @@ DECLARE
   v_m_null  int := 2000000004;
   v_m_tbd   int := 2000000005;
   v_mbase   int := 2000001000;
+  v_run     bigint;
   v_ts1 timestamptz; v_ts2 timestamptz; v_ts3 timestamptz;
   v_fp0 text; v_fp1 text;
   v_rolled  boolean := false;
@@ -545,7 +605,8 @@ BEGIN
   -- ── functions: kind, pinned search_path, EXECUTE as designed ───────────────
   FOR v_sig IN SELECT * FROM (VALUES
       ('public.ktff_team_follow_guard()', false), ('public.ktff_match_follow_guard()', false), ('public.set_ktff_scored_at()', false),
-      ('public.ktff_follow_due()', false), ('public.ktff_follow_due_at(timestamptz)', false)) s(sig, definer) LOOP
+      ('public.ktff_follow_due()', false), ('public.ktff_follow_due_at(timestamptz)', false),
+      ('public.ktff_team_follow_matches(int,int,int)', false), ('public.data_job_run_set_detail(bigint,jsonb)', false)) s(sig, definer) LOOP
     SELECT p.proconfig INTO v_cfg FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig.sig) AND p.prosecdef = v_sig.definer;
     IF v_cfg IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(v_cfg) x WHERE x LIKE 'search_path=%') THEN
       RAISE EXCEPTION '% is missing, DEFINER, or has no pinned search_path', v_sig.sig;
@@ -559,6 +620,13 @@ BEGIN
   END LOOP;
   IF NOT (has_function_privilege('service_role', 'public.ktff_follow_due()', 'EXECUTE') AND has_function_privilege('service_role', 'public.ktff_follow_due_at(timestamptz)', 'EXECUTE')) THEN
     RAISE EXCEPTION 'positive control: service_role cannot execute the gate';
+  END IF;
+  IF NOT (has_function_privilege('service_role', 'public.ktff_team_follow_matches(int,int,int)', 'EXECUTE') AND has_function_privilege('service_role', 'public.data_job_run_set_detail(bigint,jsonb)', 'EXECUTE')) THEN
+    RAISE EXCEPTION 'positive control: service_role cannot execute the team matcher or the run-detail setter';
+  END IF;
+  IF (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.data_job_runs'::regclass AND conname = 'data_job_runs_detail_check') IS DISTINCT FROM 1
+     OR (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('data_job_run_set_detail', 'ktff_team_follow_matches')) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'the run-detail constraint or one of the two new functions is missing or overloaded';
   END IF;
   SELECT count(*) INTO v_n FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = 'public.ktff_fixtures'::regclass AND tgname = 'set_ktff_scored_at'
      AND (tgtype & 1) = 1 AND (tgtype & 2) = 2 AND (tgtype & 4) = 4 AND (tgtype & 16) = 16;   -- row, before, insert, update
@@ -816,6 +884,51 @@ BEGIN
     RESET ROLE;
     IF NOT v_denied THEN RAISE EXCEPTION 'authenticated could execute ktff_follow_due_at'; END IF;
 
+    -- ── team follows match by team AND league, unless the id sits in one league only (positive controls first) ──
+    v_lg2 := CASE WHEN v_lg = 1 THEN 2 ELSE 1 END;
+    INSERT INTO public.ktff_leagues (league_id) VALUES (v_lg2) ON CONFLICT DO NOTHING;
+    INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (v_lg2, v_team0 + 1, 'zz-probe-20261275-twin', 'zz-probe-20261275-twin');
+    IF public.ktff_team_follow_matches(v_team0, v_lg, v_lg) IS DISTINCT FROM true THEN RAISE EXCEPTION 'CONTROL FAILED: a follow does not match a fixture of its own league'; END IF;
+    IF public.ktff_team_follow_matches(v_team0 + 5, 99, v_lg2) IS DISTINCT FROM true THEN RAISE EXCEPTION 'a team that sits in one league only (it moved) lost its follow'; END IF;
+    IF public.ktff_team_follow_matches(v_team0, v_lg2, v_lg) IS DISTINCT FROM true THEN RAISE EXCEPTION 'a team in exactly one league (it moved) lost its follow'; END IF;
+    IF public.ktff_team_follow_matches(v_team0 + 1, v_lg2, v_lg2) IS DISTINCT FROM true THEN RAISE EXCEPTION 'CONTROL FAILED: a follow does not match a fixture of its own league (the shared id)'; END IF;
+    IF public.ktff_team_follow_matches(v_team0 + 1, 99, v_lg2) IS DISTINCT FROM false THEN RAISE EXCEPTION 'a team id that sits in two leagues matched a fixture outside its followed league'; END IF;
+    IF public.ktff_team_follow_matches(NULL, v_lg, v_lg) IS DISTINCT FROM false THEN RAISE EXCEPTION 'an unresolved side matched a follow'; END IF;
+
+    -- ── run detail: counts only; the setter is service_role only (control), once, one run ──
+    INSERT INTO public.data_job_runs (job_key, outcome, source) VALUES ('ktff-follow-push', 'ok', 'edge') RETURNING id INTO v_run;
+    FOREACH v_state IN ARRAY ARRAY['{"unresolved_sides": 3}', '{"unresolved_sides": 0}', '{}'] LOOP
+      UPDATE public.data_job_runs SET detail = v_state::jsonb WHERE id = v_run;
+    END LOOP;
+    FOREACH v_state IN ARRAY ARRAY['{"unresolved_sides": -1}', '{"unresolved_sides": "3"}', '{"unresolved_sides": 1.5}', '{"unresolved_sides": null}', '{"team": "x"}',
+                                   '{"unresolved_sides": 1, "team": "x"}', '[3]', '3', '"Alpha"'] LOOP
+      v_denied := false;
+      BEGIN UPDATE public.data_job_runs SET detail = v_state::jsonb WHERE id = v_run; EXCEPTION WHEN check_violation THEN v_denied := true; END;
+      IF NOT v_denied THEN RAISE EXCEPTION 'data_job_runs.detail accepted %', v_state; END IF;
+    END LOOP;
+    UPDATE public.data_job_runs SET detail = NULL WHERE id = v_run;
+    SET LOCAL ROLE authenticated;
+    v_denied := false;
+    BEGIN PERFORM public.data_job_run_set_detail(v_run, '{"unresolved_sides": 1}'::jsonb); EXCEPTION WHEN insufficient_privilege THEN v_denied := true; END;
+    RESET ROLE;
+    IF NOT v_denied THEN RAISE EXCEPTION 'authenticated could execute data_job_run_set_detail'; END IF;
+    SET LOCAL ROLE anon;
+    v_denied := false;
+    BEGIN PERFORM public.data_job_run_set_detail(v_run, '{"unresolved_sides": 1}'::jsonb); EXCEPTION WHEN insufficient_privilege THEN v_denied := true; END;
+    RESET ROLE;
+    IF NOT v_denied THEN RAISE EXCEPTION 'anon could execute data_job_run_set_detail'; END IF;
+    SET LOCAL ROLE service_role;
+    IF public.data_job_run_set_detail(v_run, '{"unresolved_sides": 4}'::jsonb) IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'CONTROL FAILED: service_role could not set a run detail'; END IF;
+    IF public.data_job_run_set_detail(v_run, '{"unresolved_sides": 5}'::jsonb) IS DISTINCT FROM false
+       OR public.data_job_run_set_detail(v_run + 1000000, '{"unresolved_sides": 5}'::jsonb) IS DISTINCT FROM false
+       OR public.data_job_run_set_detail(NULL, '{"unresolved_sides": 5}'::jsonb) IS DISTINCT FROM false
+       OR public.data_job_run_set_detail(v_run, '[1]'::jsonb) IS DISTINCT FROM false THEN
+      RESET ROLE; RAISE EXCEPTION 'the run-detail setter overwrote a detail, or accepted a missing run / NULL / non-object';
+    END IF;
+    RESET ROLE;
+    IF (SELECT detail FROM public.data_job_runs WHERE id = v_run) IS DISTINCT FROM '{"unresolved_sides": 4}'::jsonb THEN RAISE EXCEPTION 'the run detail is not the one the setter wrote'; END IF;
+    IF (SELECT outcome FROM public.data_job_runs WHERE id = v_run) IS DISTINCT FROM 'ok' THEN RAISE EXCEPTION 'setting a detail changed the outcome'; END IF;
+
     -- ── account deletion: a real delete_own_account with follow rows present, inside this rollback ──
     IF to_regprocedure('public.delete_own_account()') IS NULL THEN RAISE EXCEPTION 'delete_own_account does not exist'; END IF;
     PERFORM set_config('request.jwt.claims', v_c1, true);
@@ -864,7 +977,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261275_ktff_follow.sql', '60c5ad35cc2fd94fd7a9d13a35203a6dee4e072b36ff214a7cbfd459570af012')
+VALUES ('20261275_ktff_follow.sql', '60d5f2ccf184513574e923c13687f7580dd272a8257c3fb7a44546f91602013d')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
