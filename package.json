@@ -159,6 +159,8 @@
     "backlistener:check": "node scripts/check-back-listener.mjs",
     "check:prod-writes": "node scripts/check-prod-write-guard.mjs",
     "check:heartbeats": "node scripts/check-data-job-heartbeats.mjs",
+    "check:cron-data-jobs": "node scripts/check-cron-data-jobs.mjs && node scripts/check-cron-data-jobs.mjs --selftest",
+    "data-jobs:event-jobs:test": "node scripts/test-event-jobs-sql.mjs",
     "check:slot-timers": "node scripts/check-slot-timers.mjs",
     "hermes-watch:test": "node scripts/test-hermes-watch.mjs",
     "slot-missed:test": "node scripts/slot-missed.mjs --self && node scripts/watcher-silent.mjs --self",

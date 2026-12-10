@@ -73,6 +73,14 @@ hb_out=$(node scripts/check-data-job-heartbeats.mjs 2>&1) || {
   exit 1
 }
 
+# Every pg_cron job the migrations leave is covered by exactly ONE data_jobs row, and every listed name is a job (20261275 rolled
+# back in production on this; scripts/check-cron-data-jobs.mjs replays the migration chain). Offline.
+cd_out=$(node scripts/check-cron-data-jobs.mjs 2>&1) || {
+  printf '%s\n' "$cd_out" >&2
+  echo "✗ push blocked: a scheduled job has no (or more than one) data_jobs row (npm run check:cron-data-jobs)." >&2
+  exit 1
+}
+
 # daily-health records which checks failed (p_checks): bad payload -> run still recorded without them; red/green untouched.
 # Offline (fixtures, stub fetch, PGlite for the SQL validator only); scripts/test-record-checks.mjs.
 rc_out=$(node scripts/test-record-checks.mjs 2>&1) || {
