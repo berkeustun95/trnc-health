@@ -77,6 +77,14 @@ const mountTab = async () => {
   await waitFor(() => expect(screen.queryByText('Test Diner')).not.toBeNull())
   return { feed, open }
 }
+// The list is virtualised (about 10 items drawn first), so a row that is far down is reached by searching for it.
+const only = async q => { await fireEvent.changeText(screen.getByLabelText('Search partners'), q); await settle() }
+const findProp = (n, k) => {
+  if (!n || typeof n !== 'object') return null
+  if (Array.isArray(n)) { for (const c of n) { const r = findProp(c, k); if (r) return r } return null }
+  if (n.props?.[k]) return n.props[k]
+  return findProp(n.children, k)
+}
 const askHide = async name => { await fireEvent.press(screen.getByLabelText(`Hide ${name}`)); await settle() }
 const confirmHide = async () => { await fireEvent.press(screen.getByText('Hide')); await settle() }
 const hide = async name => { await askHide(name); await confirmHide() }
@@ -109,11 +117,16 @@ describe('what a row shows', () => {
     expect(screen.getByLabelText('Hidden, 3')).toBeTruthy()
     expect(screen.getByLabelText('Crunchy, Hidden — Preview only')).toBeTruthy()
     expect(screen.getByLabelText('Cars Co, Hidden — Preview only')).toBeTruthy()
-    expect(screen.getByLabelText('Dovec Projects, On hold')).toBeTruthy()
-    expect(screen.getByLabelText('Home services, Locked · live')).toBeTruthy()
     expect(screen.getByLabelText('Hide Test Diner')).toBeTruthy()
     expect(screen.getByLabelText('Hide Tow A')).toBeTruthy()
-    for (const n of ['Crunchy', 'Cars Co', 'Dovec Projects', 'Home services']) expect(screen.queryByLabelText(`Hide ${n}`)).toBeNull()
+    for (const n of ['Crunchy', 'Cars Co']) expect(screen.queryByLabelText(`Hide ${n}`)).toBeNull()
+    await only('Dovec')
+    expect(screen.getByLabelText('Dovec Projects, On hold')).toBeTruthy()
+    expect(screen.queryByLabelText('Hide Dovec Projects')).toBeNull()
+    await only('Home services')
+    expect(screen.getByLabelText('Home services, Locked · live')).toBeTruthy()
+    expect(screen.queryByLabelText('Hide Home services')).toBeNull()
+    await only('Veles')
     expect(screen.getByText('Takes effect after the next app update')).toBeTruthy()
   })
   test('search ignores case and Turkish accents; a pill narrows the list', async () => {
@@ -170,8 +183,8 @@ describe('hide and undo', () => {
   test('a double tap on Hide sends one call', async () => {
     await mountTab()
     await askHide('Test Diner')
-    const dlg = screen.UNSAFE_getByType(ConfirmDialog)
-    await act(async () => { dlg.props.onConfirm(); dlg.props.onConfirm() })
+    const btn = screen.getByText('Hide')
+    await act(async () => { fireEvent.press(btn); fireEvent.press(btn) })
     await settle()
     expect(calls('admin_set_partner_off')).toHaveLength(1)
   })
@@ -227,14 +240,28 @@ describe('hide and undo', () => {
     const { feed } = await mountTab()
     feed.mockImplementationOnce(() => { throw new Error('feed boom') })
     const errs = jest.spyOn(console, 'error').mockImplementation(() => {})
+    // run() rethrows the feed's error after its finally block ran, so the press handler's promise rejects with nobody listening.
+    // jest cannot see that rejection from inside the sandbox, so every promise made in this window gets a recorder.
+    const NativePromise = global.Promise
+    const leaked = []
+    global.Promise = class extends NativePromise {
+      static get [Symbol.species]() { return NativePromise }
+      constructor(ex) { super(ex); NativePromise.prototype.catch.call(this, e => { leaked.push(String(e?.message ?? e)) }) }
+    }
     await fireEvent.press(screen.getByLabelText('Hide Tow A'))
     await settle()
     await fireEvent.press(screen.getByText('Hide'))
     await settle()
     errs.mockRestore()
+    global.Promise = NativePromise
+    expect(leaked).toEqual(['feed boom'])
     await act(async () => { await require('../utils/adminPartners').whenIdle() })
     expect(require('../utils/adminPartners').mutationBusy()).toBe(false)
     expect(screen.queryByLabelText('Hide Tow A')).toBeNull()
+    feed.mockClear()
+    await act(async () => { findProp(screen.toJSON(), 'refreshControl').props.onRefresh() })
+    await settle()
+    expect(feedValues(feed)).toEqual([1])
   })
 })
 
@@ -243,7 +270,7 @@ describe('races', () => {
     const { feed } = await mountTab()
     feed.mockClear()
     mockGate.on = true
-    await act(async () => { screen.UNSAFE_getByType(RefreshControl).props.onRefresh() })
+    await act(async () => { findProp(screen.toJSON(), 'refreshControl').props.onRefresh() })
     await settle()
     expect(mockGate.pending).toHaveLength(1)
     await hide('Test Diner')
@@ -298,6 +325,21 @@ describe('races', () => {
     await waitFor(() => expect(selectedTab()).toEqual(['More']))
     for (const label of ['Rental', 'Cars', 'Bandabuliya', 'Restaurant PINs']) expect(screen.getAllByText(label).length).toBeGreaterThan(0)
   })
+
+  test('the header links land in More on the tool they name (Eateries: PINs, Hours; Cars: Rental, Cars)', async () => {
+    await mountShell()
+    const flat = n => [].concat(n?.props?.style ?? []).flat(5).filter(Boolean)
+    for (const [link, chip] of [['Eateries: PINs', 'Restaurant PINs'], ['Eateries: Hours', require('../constants/i18n').t('adminHoursTitle', 'English')], ['Cars: Rental', 'Rental'], ['Cars: Cars', 'Cars']]) {
+      await fireEvent.press(tab('Partners'))
+      await waitFor(() => expect(screen.queryByText('Test Diner')).not.toBeNull())
+      await fireEvent.press(screen.getByLabelText(link))
+      await waitFor(() => expect(selectedTab()).toEqual(['More']))
+      if (chip) {
+        const node = screen.getAllByText(chip).map(n => n.parent).find(p => flat(p).some(st => st?.backgroundColor === require('../constants/theme').colors.primary))
+        expect([link, !!node]).toEqual([link, true])
+      }
+    }
+  })
 })
 
 describe('expand affordance', () => {
@@ -311,8 +353,11 @@ describe('expand affordance', () => {
   })
   test('locked, on-hold and Doveç rows have no chevron', async () => {
     await mountTab()
-    // 7 rows: Dovec + locked have none; the rest (5) do
-    expect(screen.getAllByTestId('icon-chevron-down')).toHaveLength(5)
+    const want = { 'Test Diner': 1, Crunchy: 1, 'Cars Co': 1, 'Tow A': 1, Veles: 1, 'Dovec Projects': 0, 'Home services': 0 }
+    for (const [name, n] of Object.entries(want)) {
+      await only(name)
+      expect([name, screen.queryAllByTestId('icon-chevron-down').length]).toEqual([name, n])
+    }
   })
 })
 
@@ -359,7 +404,9 @@ describe('expanding a row', () => {
   })
   test('Doveç and locked rows do not expand and never call listings', async () => {
     await mountTab()
+    await only('Dovec')
     expect(screen.getByLabelText('Dovec Projects, On hold').props.accessibilityRole).not.toBe('button')
+    await only('Home services')
     expect(screen.getByLabelText('Home services, Locked · live').props.accessibilityRole).not.toBe('button')
     expect(calls('admin_partner_listings')).toHaveLength(0)
   })
