@@ -1346,6 +1346,8 @@ WITH report AS (
     -- 20261271: the order guard on eatery_orders (BEFORE INSERT) and the admin scrub on profiles (AFTER DELETE); registered ahead of the apply; red until it runs.
     ('20261271_admin_partner_switch','eatery_orders_partner_off'),
     ('20261271_admin_partner_switch','partner_off_forget_user'),
+    -- 20261278: the admin-role guard on profiles (BEFORE UPDATE OF role; the H token pins its shape, its INVOKER function and its order); registered ahead of the apply; red until it runs.
+    ('20261278_admin_users_role_guard','guard_admin_role_change'),
     -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_team_follow_guard'),
@@ -9023,6 +9025,56 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''GUEST_TARGET''%'
              AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''PROVIDER_LOCKED''%'
              AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) !~* '(insert_notification|notifications)', false)
+
+  -- 20261278: Admin redesign slice 4b. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- One count, one owner: the 20261270 token 'six admin functions' still owns the three functions' DEFINER / owner / search_path / EXECUTE / admin-gate / keys; this token only ADDS full_name and profile_completed_at
+  -- (behaviour-only CREATE OR REPLACE, identical signatures) and re-reads the ACL, derived. Nothing here counts the profiles BEFORE UPDATE triggers: no older token does either (the 20261270 file prints the order).
+  UNION ALL SELECT '20261278_admin_users_role_guard','the three user views carry full_name and profile_completed_at (raw, information only); find_users searches full_name with the same escape, 2-character floor and LIMIT 25 and reads no phone; recent_signups orders by auth.users.created_at (never by profile_completed_at); EXECUTE for authenticated ONLY (derived)',
+    COALESCE((SELECT count(*) = 3 AND bool_and(p.prosecdef AND p.provolatile = 's' AND p.proconfig @> ARRAY['search_path=""'] AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+                    AND pg_get_functiondef(p.oid) LIKE '%''full_name'', %' AND pg_get_functiondef(p.oid) LIKE '%''profile_completed_at'', %'
+                    AND pg_get_functiondef(p.oid) NOT LIKE '%signed_up_at%')
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_find_users(text)'), to_regprocedure('public.admin_recent_signups(integer)'), to_regprocedure('public.admin_user_card(uuid)'))), false)
+    AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%p.full_name ILIKE v_pat ESCAPE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%p.display_name ILIKE v_pat ESCAPE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%u.email ILIKE v_pat ESCAPE%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%char_length(v_q) < 2%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) LIKE '%LIMIT 25%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_find_users(text)')) NOT LIKE '%p.phone%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_recent_signups(integer)')) LIKE '%ORDER BY u.created_at DESC, u.id DESC%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_recent_signups(integer)')) LIKE '%ORDER BY x.created_at DESC, x.id DESC%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_recent_signups(integer)')) NOT LIKE '%COALESCE(p.profile_completed_at%'
+             AND pg_get_functiondef(to_regprocedure('public.admin_recent_signups(integer)')) LIKE '%WHERE NOT u.is_anonymous%', false)
+  UNION ALL SELECT '20261278_admin_users_role_guard','admin-role guard: private.guard_admin_role_change is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role; trigger BEFORE UPDATE OF role FOR EACH ROW, enabled, sorts before guard_provider_profile and guard_profile_ban; refuses only a role change to or from admin by current_user authenticated / anon (ADMIN_ROLE_VIA_RPC); guard_provider_profile unchanged; no permissive INSERT / ALL policy on profiles',
+    COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'trigger'::regtype
+                    AND pg_get_functiondef(p.oid) LIKE '%NEW.role IS DISTINCT FROM OLD.role%'
+                    AND pg_get_functiondef(p.oid) LIKE '%current_user IN (''authenticated'', ''anon'')%'
+                    AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''ADMIN_ROLE_VIA_RPC''%'
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_admin_role_change()')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_admin_role_change()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_admin_role_change' AND NOT t.tgisinternal), false)
+    AND COALESCE((SELECT bool_and('guard_admin_role_change' < t.tgname) FROM pg_trigger t
+                   WHERE t.tgrelid = to_regclass('public.profiles') AND NOT t.tgisinternal AND (t.tgtype & 2) = 2 AND (t.tgtype & 16) = 16
+                     AND t.tgname IN ('guard_provider_profile', 'guard_profile_ban')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role, ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_provider_profile()%' AND t.tgenabled <> 'D')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND permissive = 'PERMISSIVE' AND cmd IN ('INSERT', 'ALL'))
+  -- 20261278: the SECURITY DEFINER functions in public / private whose prosrc (body only; pg_get_functiondef would carry comments) writes profiles.role are EXACTLY public.admin_set_user_role.
+  -- The shape: UPDATE [ONLY] [public.]profiles [[AS] alias] SET role = ..., SET (.., role, ..) = ..., or dynamic SQL (EXECUTE naming profiles and role); same regex as the v_rw constant in the migration's assertion block.
+  -- A DEFINER writer runs as its owner, so guard_admin_role_change (current_user IN authenticated / anon) never sees it: a second one is a second door past the guard and must be reviewed, then added here.
+  -- Derived (a sorted set, not a count); the label prints the actual set. Names only, no user data. RED UNTIL 20261270 + 20261278 are applied; guard_admin_role_change and the self-test DO blocks do not match (the first has no UPDATE of profiles, DO blocks are not in pg_proc).
+  UNION ALL SELECT '20261278_admin_users_role_guard','the SECURITY DEFINER functions that write profiles.role are exactly public.admin_set_user_role; actual: '
+      || COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname || '.' || p.proname)
+                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE p.prosecdef AND p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)'), 'none'),
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.prosecdef AND p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)')
+      IS NOT DISTINCT FROM ARRAY['public.admin_set_user_role']::text[], false)
   ) z
 
   UNION ALL
