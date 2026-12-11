@@ -7,14 +7,15 @@
 // came back are sent, so a retry, an overlapping run or a person who follows both teams AND the match can never get it twice. A failed
 // send is not retried. A moved kick-off is claimed by a compare-and-swap UPDATE (re_reminded false -> true, announced time unchanged).
 // A corrected score is NEVER pushed again; the run only counts it (ktff_follow_runs.corrections, once per ledger row).
-// CALLER: only the cron's service key (Vault novest_sync_key). 'role' is sound only while verify_jwt stays true (deploy-config.json).
+// CALLER: the cron's Vault key ('role'), the runtime key ('exact'), or an sb_secret_ key the database accepts as service_role ('secret', ktff-test-push workflow). 'role' is sound only while verify_jwt stays true (deploy-config.json).
 // The gate comes before the body is read and before the run row: a refused call leaves nothing. Then the Data jobs switch
 // ('ktff-follow-push'): a paused job returns before anything is read. POST {"testers_only": true, "dry": <bool>} (testers.ts) sends a sample
 // reminder and result for the next real fixture to the accounts in order_testers ONLY (uid_sha256, as send-weekend-digest). dry defaults to TRUE.
 // It runs right after the caller gate and writes NOTHING: no ktff_follow_runs row, no Data jobs record, no ledger or settings row, no id logged,
 // so a test can never block, mark or mask a real push or the Data jobs watchdog. Apply is refused in quiet hours (22:30-08:00).
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
-import { serviceCaller } from '../_shared/caller-auth.mjs'
+import { serviceCaller, secretKeyCaller } from '../_shared/caller-auth.mjs'
+import { holdsServiceKey as probeServiceKey } from './secret-probe.ts'
 import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
@@ -67,8 +68,11 @@ async function readKeyset<T extends Record<string, unknown>>(
   return { rows: [], error: 'gave up after 200 pages' }
 }
 
+const holdsServiceKey = (k: string) => probeServiceKey(Deno.env.get('SUPABASE_URL'), k)
+
 serve(async (req) => {
-  const caller = await serviceCaller(req.headers.get('Authorization'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
+  const authz = req.headers.get('Authorization')
+  const caller = await serviceCaller(authz, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) || await secretKeyCaller(authz, holdsServiceKey)
   if (!caller) {
     console.error('ktff-follow-push: caller refused')
     return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } })

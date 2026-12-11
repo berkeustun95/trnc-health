@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body) and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body, secret-probe.ts) and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// (ktff-follow-push: serviceCaller || secretKeyCaller, so the ktff-test-push workflow's sb_secret_ key is accepted; its probe and the table it reads are pinned below)
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { serviceCaller } from '../supabase/functions/_shared/caller-auth.mjs'
 
 const problems = []
@@ -13,6 +14,9 @@ check(typeof serviceCaller === 'function', '_shared/caller-auth.mjs must export 
 const ACCEPT_RULE = 'if (!caller) {'
 
 const IMPORT = "import { serviceCaller } from '../_shared/caller-auth.mjs'"
+const KTFF = 'ktff-follow-push'
+const KTFF_IMPORT = "import { serviceCaller, secretKeyCaller } from '../_shared/caller-auth.mjs'"
+const KTFF_CALLER = "const caller = await serviceCaller(authz, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) || await secretKeyCaller(authz, holdsServiceKey)"
 const NO_COUNTS = new Set(['true', 'false', 'ok', 'caller', 'date', 'today', 'outcome', 'error', 'pushFailed'])
 const DIGEST_BODY = new Set(['true', 'false', 'ok', 'caller', 'mode', 'testersOnly', 'events', 'length', 'outcome', 'message', 'error', 'from', 'to', 'w'])
 const EVENT_REMINDERS_BODY = new Set(['true', 'false', 'ok', 'caller', 'outcome', 'error'])
@@ -51,16 +55,21 @@ for (const fn of FNS) {
     `deploy-config.json: ${n} verify_jwt must be true; the "role" branch trusts a signature only the gateway checks`)
   const raw = readFileSync(new URL(`../supabase/functions/${n}/index.ts`, import.meta.url), 'utf8')
   const src = raw.replace(/('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s ?? ' ')
-  check(src.includes(IMPORT), `${n} must contain exactly: ${IMPORT}`)
+  const isK = n === KTFF
+  check(src.includes(isK ? KTFF_IMPORT : IMPORT), `${n} must contain exactly: ${isK ? KTFF_IMPORT : IMPORT}`)
   const idents = src.match(/\bserviceCaller\b/g)?.length ?? 0
   check(idents === 2, `${n}: serviceCaller must occur exactly twice (the import and the call), found ${idents}`)
+  const secretIdents = src.match(/\bsecretKeyCaller\b/g)?.length ?? 0
+  check(secretIdents === (isK ? 2 : 0), `${n}: secretKeyCaller must occur ${isK ? 'exactly twice (the import and the call)' : 'nowhere (only ktff-follow-push may accept an sb_secret_ key)'}, found ${secretIdents}`)
   const serves = src.split('serve(').length - 1
   check(serves === 1, `${n} must contain exactly one serve( (found ${serves})`)
   const open = /\bserve\(\s*async\s*\(req\)\s*=>\s*\{/.exec(src)
   check(open !== null, `${n} handler must be serve(async (req) => {`)
   const body = open ? src.slice(open.index + open[0].length) : ''
   const GATE = new RegExp([
-    /^\s*const caller = await serviceCaller\(\s*req\.headers\.get\('Authorization'\),\s*Deno\.env\.get\('SUPABASE_SERVICE_ROLE_KEY'\)\s*\)\s*;?/,
+    isK
+      ? new RegExp("^\\s*const authz = req\\.headers\\.get\\('Authorization'\\)\\s*;?\\s*" + esc(KTFF_CALLER) + '\\s*;?')
+      : /^\s*const caller = await serviceCaller\(\s*req\.headers\.get\('Authorization'\),\s*Deno\.env\.get\('SUPABASE_SERVICE_ROLE_KEY'\)\s*\)\s*;?/,
     new RegExp('\\s*' + esc(ACCEPT_RULE) + `\\s*console\\.error\\('${n}: caller refused'\\)\\s*;?\\s*`),
     /return new Response\(\s*JSON\.stringify\(\{ ok: false, error: 'unauthorized' \}\),\s*/,
     /\{ status: 401, headers: \{ 'Content-Type': 'application\/json' \} \}\s*\)\s*;?\s*\}/,
@@ -68,7 +77,7 @@ for (const fn of FNS) {
   const m = GATE.exec(body)
   check(m !== null, `${n}: the first statements of the handler must be the serviceCaller gate (${ACCEPT_RULE}) returning 401, exactly as pinned in scripts/check-push-fn-auth.mjs`)
   const after = m ? body.slice(m[0].length) : body
-  check(body.trimStart().startsWith('const caller = await serviceCaller('),
+  check(body.trimStart().startsWith(isK ? "const authz = req.headers.get('Authorization')" : 'const caller = await serviceCaller('),
     `${n}: the handler's first token must be the gate, before any createClient( / req.json( / .from( / fetch(`)
   check(fn.finalBody.test(after), `${n}: the final response must carry caller as the second key`)
 
@@ -86,6 +95,11 @@ for (const fn of FNS) {
     }
   }
   if (n === 'ktff-follow-push') {
+    check(src.includes("import { holdsServiceKey as probeServiceKey } from './secret-probe.ts'"), `${n}: must import the probe as: import { holdsServiceKey as probeServiceKey } from './secret-probe.ts'`)
+    check(src.includes("const holdsServiceKey = (k: string) => probeServiceKey(Deno.env.get('SUPABASE_URL'), k)"),
+      `${n}: holdsServiceKey must be exactly: const holdsServiceKey = (k: string) => probeServiceKey(Deno.env.get('SUPABASE_URL'), k)`)
+    check((src.match(/\bholdsServiceKey\b/g) ?? []).length === 3, `${n}: holdsServiceKey must occur exactly three times (import alias, definition, the gate)`)
+    check(src.indexOf('const holdsServiceKey') < src.indexOf('serve('), `${n}: holdsServiceKey must be defined outside the handler`)
     // Testers mode builds its HTTP answer only in testers.ts: index.ts may name exactly `testersResponse` (the import and ONE call, pinned),
     // and no other *Response helper (a wrapper could carry a body past the allow-list above).
     const names = (src.match(/\b\w*Response\b/g) ?? []).filter(x => x !== 'Response')
@@ -151,9 +165,32 @@ const TESTERS_KEYS = new Set(['ok', 'outcome', 'send_window', 'quiet_now', 'test
   }
 }
 
+// ktff-follow-push/secret-probe.ts: the one place an sb_secret_ key is asked "does the database map you to service_role?".
+{
+  const n = 'ktff-follow-push/secret-probe.ts'
+  const raw = readFileSync(new URL(`../supabase/functions/${n}`, import.meta.url), 'utf8')
+  const src = raw.replace(/('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s ?? ' ')
+  check(src.includes('`${url}/rest/v1/ktff_follow_runs?select=id&limit=0`'), `${n}: probe URL must be ` + '`${url}/rest/v1/ktff_follow_runs?select=id&limit=0`')
+  check(src.includes('headers: { apikey: k }'), `${n}: probe headers must be { apikey: k }`)
+  check(!/authorization/i.test(src), `${n}: probe must send no Authorization header`)
+  check(src.includes('return r.status === 200'), `${n}: probe must return r.status === 200`)
+  check(!/\br\.ok\b/.test(src), `${n}: probe must not use r.ok`)
+  check(src.includes('AbortSignal.timeout(10000)'), `${n}: probe must carry AbortSignal.timeout(10000)`)
+  check(src.includes('await r.body?.cancel()'), `${n}: probe must cancel the body`)
+  check(!/catch/.test(src), `${n}: probe must not catch (a throw fails closed in secretKeyCaller)`)
+  // Only a key the database maps to service_role may read ktff_follow_runs: RLS on, no policy, no grant to anon/authenticated/public, anywhere.
+  const mdir = new URL('../supabase/migrations/', import.meta.url)
+  const sqls = readdirSync(mdir).filter(f => f.endsWith('.sql')).map(f => [f, readFileSync(new URL(f, mdir), 'utf8')])
+  check(sqls.some(([, x]) => /ALTER TABLE public\.ktff_follow_runs\s+ENABLE ROW LEVEL SECURITY;/.test(x)), `${n}: no migration enables RLS on ktff_follow_runs`)
+  const grants = sqls.flatMap(([f, x]) => [...x.matchAll(/\bGRANT\b[^;]*?\bON\s+(?:TABLE\s+)?[^;]*?\bpublic\.ktff_follow_runs\b[^;]*?\bTO\s+([^;]*);/gi)].filter(g => /\b(anon|authenticated|public)\b/i.test(g[1])).map(g => f))
+  check(grants.length === 0, `ktff_follow_runs is granted to anon/authenticated/public in ${grants.join(', ')}`)
+  const pols = sqls.filter(([, x]) => /CREATE\s+POLICY[^;]*ON\s+(?:ONLY\s+)?(?:public\.)?ktff_follow_runs\b/i.test(x)).map(([f]) => f)
+  check(pols.length === 0, `ktff_follow_runs has a CREATE POLICY in ${pols.join(', ')}`)
+}
+
 if (problems.length) {
   console.error('push function auth check FAILED:')
   for (const p of problems) console.error('  ✗ ' + p)
   process.exit(1)
 }
-console.log(`push function auth check: OK (${FNS.length} functions: verify_jwt, gate pinned first in handler, response bodies on an allow-list, no counts)`)
+console.log(`push function auth check: OK (${FNS.length} functions: verify_jwt, gate pinned first in handler, response bodies on an allow-list, no counts; ktff-follow-push also accepts an sb_secret_ key via its pinned probe on a service_role-only table)`)
