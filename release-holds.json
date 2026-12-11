@@ -613,6 +613,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 0,
+      "commit": "37da297dc238638bf873e8d06bb35cb555ef594d",
+      "what": "Admin slice 4a: Users & roles tab (search, newest sign-ups, user card, block with Undo, role with confirm; old Users tab on admin_set_user_role) — Preview only while the 1.4.4 OTA block is on",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
