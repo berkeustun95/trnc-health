@@ -49,13 +49,13 @@ export default function UserCard({ card, selfId, notice, busy, pending, onBack, 
         <Ionicons name="chevron-back" size={20} color={colors.primaryDark} />
         <Text style={s.backText}>Users</Text>
       </TouchableOpacity>
+      {!!notice && (
+        <TouchableOpacity style={s.notice} onPress={onDismissNotice} activeOpacity={press.small} accessibilityRole="button" accessibilityLiveRegion="polite" accessibilityLabel={`${notice} Tap to dismiss.`}>
+          <Text style={s.noticeText}>{notice}</Text>
+          <Ionicons name="close" size={18} color={colors.dangerInkOnPage} />
+        </TouchableOpacity>
+      )}
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {!!notice && (
-          <TouchableOpacity style={s.notice} onPress={onDismissNotice} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={`${notice} Tap to dismiss.`}>
-            <Text style={s.noticeText}>{notice}</Text>
-            <Ionicons name="close" size={18} color={colors.dangerInkOnPage} />
-          </TouchableOpacity>
-        )}
         <View style={s.card}>
           <Text style={[s.name, !name && s.nameMuted]} selectable>{nameLabel(card)}</Text>
           <Text style={s.email} selectable>{card.email ?? 'No email'}</Text>
@@ -115,10 +115,10 @@ export default function UserCard({ card, selfId, notice, busy, pending, onBack, 
 
 const s = StyleSheet.create({
   root:     { flex: 1 },
-  back:     { flexDirection: 'row', alignItems: 'center', minHeight: 44, alignSelf: 'flex-start', paddingRight: 12 },
+  back:     { flexShrink: 0, flexDirection: 'row', alignItems: 'center', minHeight: 44, alignSelf: 'flex-start', paddingRight: 12 },
   backText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   content:  { paddingBottom: 96 },
-  notice:   { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, backgroundColor: colors.dangerLight, borderRadius: radii.md, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 12 },
+  notice:   { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, backgroundColor: colors.dangerLight, borderRadius: radii.md, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 12 },
   noticeText:{ flex: 1, fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular', color: colors.textPrimary },
   card:     { backgroundColor: colors.card, borderRadius: radii.tile, padding: 16, ...elevation.card },
   name:     { fontSize: 20, lineHeight: 26, fontFamily: 'Inter_700Bold', color: colors.textPrimary },

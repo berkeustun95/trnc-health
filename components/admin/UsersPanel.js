@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, elevation, press } from '../../constants/theme'
 import {
   MIN_QUERY, RECENT_LIMIT, createLatest, findUsers, recentSignups, loadUserCard, setUserRole, setUserBlocked,
-  holdBlock, undoBlock, flushBlock, blockToast, userName, nameLabel, errorText,
+  holdBlock, undoBlock, flushBlock, blockToast, userName, nameLabel,
 } from '../../utils/adminUsers'
 import UserCard, { RolePill, BlockedPill } from './UserCard'
 import UndoToast from './UndoToast'
@@ -17,7 +17,7 @@ const SETTLE_MS = 400
 function UserRow({ user, onOpen }) {
   const name = userName(user)
   return (
-    <TouchableOpacity style={s.row} onPress={onOpen} activeOpacity={press.small} accessibilityRole="button"
+    <TouchableOpacity style={s.row} onPress={onOpen} activeOpacity={press.card} accessibilityRole="button"
       accessibilityLabel={`${nameLabel(user)}, ${user.email ?? 'no email'}, ${user.role ?? 'unknown role'}${user.blocked ? ', blocked' : ''}`}>
       <View style={{ flex: 1 }}>
         <Text style={[s.rowName, !name && s.rowNameMuted]} numberOfLines={1}>{nameLabel(user)}</Text>
@@ -114,9 +114,9 @@ export default function UsersPanel({ selfId, backRef }) {
       cardRef.current = res.data; setCard(res.data); setCardError(null)
       setRecent(prev => { const next = patchRows(prev, res.data); recentRef.current = next; return next }); setResults(prev => patchRows(prev, res.data))
     } else if (res.code === 'NOT_FOUND' || res.code === 'NOT_ADMIN') {
-      cardRef.current = null; setCard(null); setCardError(res.message)
+      cardRef.current = null; setCard(null); setCardError({ message: res.message, retryable: false })
     } else if (cardRef.current === null) {
-      setCardError('This account could not be loaded. Check your connection and try again.')
+      setCardError({ message: 'This account could not be loaded. Check your connection and try again.', retryable: true })
     } else {
       setNotice('Could not refresh this account. Showing the last read.')
     }
@@ -186,9 +186,10 @@ export default function UsersPanel({ selfId, backRef }) {
     setBusy(true); setNotice(null)
     const res = await call(id)
     if (!mounted.current) return
-    if (!res.ok) setNotice(res.message)
+    const current = openRef.current === id   // the admin may have moved to another card while the call ran
+    if (!res.ok && current) setNotice(res.message)
     await readCard(id)
-    if (mounted.current) setBusy(false)
+    if (mounted.current && openRef.current === id) setBusy(false)
   }
 
   const askBlock = d => { if (d === 'permanent') { confirmSent.current = false; setConfirm('perm') } else startBlock(d) }
@@ -221,9 +222,9 @@ export default function UsersPanel({ selfId, backRef }) {
             </TouchableOpacity>
             {cardError
               ? (
-                <View style={s.center}>
-                  <Text style={s.errTitle}>{cardError}</Text>
-                  {cardError !== errorText('NOT_FOUND') && cardError !== errorText('NOT_ADMIN') && (
+                <View style={s.center} accessibilityLiveRegion="polite">
+                  <Text style={s.errTitle}>{cardError.message}</Text>
+                  {cardError.retryable && (
                     <TouchableOpacity style={s.retry} onPress={() => { setCardError(null); readCard(openId) }} accessibilityRole="button" accessibilityLabel="Try again">
                       <Text style={s.retryText}>Try again</Text>
                     </TouchableOpacity>
@@ -258,7 +259,7 @@ export default function UsersPanel({ selfId, backRef }) {
       </View>
       <Text style={s.heading}>{searchOn ? 'Results' : 'Newest sign-ups'}</Text>
       {failed ? (
-        <View style={s.center}>
+        <View style={s.center} accessibilityLiveRegion="polite">
           <Text style={s.errTitle}>{searchOn ? 'Search could not be run' : 'Users could not be loaded'}</Text>
           <Text style={s.errSub}>Check your connection and try again.</Text>
           <TouchableOpacity style={s.retry} onPress={() => { if (searchOn) setSearchNonce(n => n + 1); else { setRecentFailed(false); loadRecent() } }}
@@ -289,7 +290,7 @@ export default function UsersPanel({ selfId, backRef }) {
 const s = StyleSheet.create({
   root:      { flex: 1 },
   center:    { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
-  back:      { flexDirection: 'row', alignItems: 'center', minHeight: 44, alignSelf: 'flex-start', paddingRight: 12 },
+  back:      { flexShrink: 0, flexDirection: 'row', alignItems: 'center', minHeight: 44, alignSelf: 'flex-start', paddingRight: 12 },
   backText:  { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   searchBox: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, paddingLeft: 12, marginBottom: 12 },
   input:     { flex: 1, minHeight: 44, fontSize: 16, fontFamily: 'Inter_400Regular', color: colors.textPrimary },

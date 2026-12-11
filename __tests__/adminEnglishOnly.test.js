@@ -248,6 +248,22 @@ check('Duty tab: swap sheet test switch and the swap result line', async () => {
   noTurkish()
 })
 
+check('Users tab and a user card: no Turkish with the app in Turkish', async () => {
+  const ID = '00000000-0000-0000-0000-00000000000a'
+  const row = { id: ID, display_name: 'Test Person', email: 'user-a@example.test', role: 'customer', is_guest: false, ugc_banned_until: null, blocked: false, created_at: '2026-12-11T09:00:00Z' }
+  mockRpc.admin_recent_signups = { data: [row], error: null }
+  mockRpc.admin_user_card = { data: { ...row, platform: 'android', last_sign_in_at: '2026-12-10T08:00:00Z', reports_against: { total: 1, pending: 0 }, reports_filed: { total: 0, pending: 0 } }, error: null }
+  await mount()
+  await fireEvent.press(screen.getByLabelText('Users'))
+  await screen.findByText('Newest sign-ups')
+  await screen.findByText('Test Person')
+  noTurkish()
+  await fireEvent.press(screen.getByLabelText(/^Test Person,/))
+  await screen.findByText('Role')
+  expect(seen()).toContain('Make admin')
+  noTurkish()
+})
+
 test('the probe sees Turkish: a Turkish string rendered with the app language is caught', async () => {
   const { Text } = require('react-native')
   const key = FRAGMENTS.find(f => f.key === 'adminJobsIntro')?.key ?? FRAGMENTS[0].key

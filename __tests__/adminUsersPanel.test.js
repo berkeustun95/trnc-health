@@ -3,7 +3,7 @@
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 
 const mockCalls = []
-const mockServer = { recent: [], cards: {}, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null }
+const mockServer = { recent: [], cards: {}, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null, holdRole: null }
 const mockHeld = []   // find replies held by hand: { q, release }
 jest.mock('../lib/supabase', () => ({
   supabase: {
@@ -19,6 +19,7 @@ jest.mock('../lib/supabase', () => ({
         return Promise.resolve({ data: {}, error: null })
       }
       if (name === 'admin_set_user_role') {
+        if (mockServer.holdRole) return new Promise(res => { mockServer.holdRole.release = () => res({ data: null, error: mockServer.setRoleError }) })
         if (mockServer.setRoleError) return Promise.resolve({ data: null, error: mockServer.setRoleError })
         mockServer.cards[args.p_user_id].role = args.p_new_role
         return Promise.resolve({ data: { role: args.p_new_role, changed: true }, error: null })
@@ -49,7 +50,7 @@ const openCard = async (name = 'Test Person') => { await fireEvent.press(await s
 
 beforeEach(() => {
   mockCalls.length = 0; mockHeld.length = 0
-  Object.assign(mockServer, { recent: [user(A)], cards: { [A]: card(A), [B]: card(B, { display_name: null, email: 'user-b@example.test' }) }, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null })
+  Object.assign(mockServer, { recent: [user(A)], cards: { [A]: card(A), [B]: card(B, { display_name: null, email: 'user-b@example.test' }) }, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null, holdRole: null })
 })
 afterEach(async () => { undoBlock(); await flushBlock(); jest.useRealTimers() })
 
@@ -272,5 +273,24 @@ describe('role', () => {
     await fireEvent.press(await screen.findByText('Make Test Person a customer?').then(() => screen.getAllByText('Make customer').pop()))
     await screen.findByText('This is the last admin. Make someone else an admin first.')
     expect(screen.queryByText(/raw detail/)).toBeNull()
+  })
+  test("a refusal that lands after the admin opened another card is not shown on that card", async () => {
+    mockServer.recent = [user(A), user(B, { display_name: 'Other Person', email: 'user-b@example.test' })]
+    mockServer.cards[A] = card(A, { role: 'admin' })
+    mockServer.cards[B] = card(B, { display_name: 'Other Person', email: 'user-b@example.test' })
+    mockServer.setRoleError = { message: 'LAST_ADMIN: raw detail' }
+    mockServer.holdRole = {}
+    await mount()
+    await openCard()
+    await fireEvent.press(await screen.findByLabelText('Make customer'))
+    await fireEvent.press(await screen.findByText('Make Test Person a customer?').then(() => screen.getAllByText('Make customer').pop()))
+    await waitFor(() => expect(mockServer.holdRole.release).toBeDefined())
+    await fireEvent.press(screen.getByLabelText('Back to the list'))
+    await act(async () => { await new Promise(r => setTimeout(r, 450)) })
+    await openCard('Other Person')
+    await act(async () => { mockServer.holdRole.release() })
+    await act(async () => {})
+    expect(screen.queryByText('This is the last admin. Make someone else an admin first.')).toBeNull()
+    expect(screen.getByLabelText('Make admin').props.accessibilityState.disabled).toBe(false)
   })
 })
