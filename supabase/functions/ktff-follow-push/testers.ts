@@ -40,6 +40,9 @@ export function parseTestersBody(json: unknown): TestersBody {
 }
 
 const fail = (status: number, outcome: string): TestersAnswer => ({ status, body: { ok: false, outcome } })
+
+// The 400 for a dry that is not a boolean. Built here so index.ts builds no testers body of its own.
+export const badDryAnswer = (): TestersAnswer => fail(400, 'bad_dry')
 const two = (n: number) => String(n).padStart(2, '0')
 const labelOf = (i: number) => (i < 26 ? `tester ${String.fromCharCode(65 + i)}` : `tester ${i + 1}`)
 

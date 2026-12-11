@@ -85,6 +85,15 @@ for (const fn of FNS) {
       check(!/\.\.\./.test(b), `${n}: a response body must not spread an object`)
     }
   }
+  if (n === 'ktff-follow-push') {
+    // Testers mode builds its HTTP answer only in testers.ts: index.ts may name exactly `testersResponse` (the import and ONE call, pinned),
+    // and no other *Response helper (a wrapper could carry a body past the allow-list above).
+    const names = (src.match(/\b\w*Response\b/g) ?? []).filter(x => x !== 'Response')
+    check(names.length === 2 && names.every(x => x === 'testersResponse'), `${n}: only testersResponse may be a *Response name, exactly twice (import + one call); found ${names.join(', ')}`)
+    const calls = src.match(/\btestersResponse\(/g) ?? []
+    check(calls.length === 1 && /return testersResponse\(out, caller\)/.test(src), `${n}: expected exactly one call, pinned as: return testersResponse(out, caller)`)
+    check(/const out = 'bad' in parsed \? badDryAnswer\(\) : await runTesters\(\{/.test(src), `${n}: out must be built as: 'bad' in parsed ? badDryAnswer() : await runTesters({ (index.ts builds no testers body)`)
+  }
 }
 
 // ktff-follow-push/testers.ts holds the testers-mode HTTP body, so the same allow-list rule applies there: every JSON.stringify(
@@ -104,6 +113,26 @@ const TESTERS_KEYS = new Set(['ok', 'outcome', 'send_window', 'quiet_now', 'test
     check(bad.length === 0, `${n}: a response body uses ${[...new Set(bad)].join(', ')}; only ${[...TESTERS_STRINGIFY].join(', ')} are allowed`)
     check(!/\.\.\.(?!\s*a\.body\b)/.test(b), `${n}: a response body may spread only a.body`)
   }
+  // The two literals that carry preview text / the push message, pinned exactly (whitespace-normalised, string values blanked): the preview
+  // list is the only user-derived text in an HTTP answer, so it may hold label, language, title, body and nothing else.
+  const norm = s => s.replace(/\s+/g, ' ').trim()
+  const pushLit = (re, what) => {
+    const hits = [...src.matchAll(re)]
+    check(hits.length === 1, `${n}: expected exactly one ${what}, found ${hits.length}`)
+    return hits[0] ? norm(hits[0][0]) : ''
+  }
+  const previewLit = pushLit(/\bpreviews\.push\(\{[^}]*\}\)/g, 'previews.push({ ... })')
+  check(previewLit === 'previews.push({ label: labelOf(i), language: langOf(p.preferred_language), title, body: m.body })',
+    `${n}: the previews.push literal must be exactly label, language, title, body (found: ${previewLit})`)
+  const msgLit = pushLit(/\bmessages\.push\(\{[^}]*\}\)/g, 'messages.push({ ... })')
+  check(msgLit === "messages.push({ to: p.push_token, title, body: m.body, data, sound: , channelId: })",
+    `${n}: the messages.push literal must be exactly to, title, body, data, sound, channelId (found: ${msgLit})`)
+  const methods = [...src.matchAll(/\bpreviews\.(\w+)/g)].map(x => x[1])
+  check(methods.length === 1 && methods[0] === 'push', `${n}: previews may only be touched by its one .push( (found .${methods.join(', .')})`)
+  // Every other `body:` must be an object literal (or the TestersAnswer type), never a variable or call.
+  const rest = src.replace(/\b(?:previews|messages)\.push\(\{[^}]*\}\)/g, ' ')
+  const loose = [...rest.matchAll(/\bbody:\s*([^\s{]\S*)/g)].map(x => x[1]).filter(v => !/^(string;?|Record<string,)$/.test(v))
+  check(loose.length === 0, `${n}: every body: must be an object literal, found body: ${loose.join(', body: ')}`)
   const literals = []
   for (const m of src.matchAll(/(?:\bbody:|\bcounts =)\s*\{/g)) {
     let i = m.index + m[0].length, depth = 1

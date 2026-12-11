@@ -19,7 +19,7 @@ import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { hhmm } from '../send-event-reminders/window.ts'
-import { parseTestersBody, runTesters, testersResponse, type Profile as TesterProfile } from './testers.ts'
+import { badDryAnswer, parseTestersBody, runTesters, testersResponse, type Profile as TesterProfile } from './testers.ts'
 import {
   combinedReminderMessage, combinedResultMessage, reminderMessage, resultMessage, type Message,
 } from './messages.ts'
@@ -83,9 +83,8 @@ serve(async (req) => {
 
   // testers_only: right after the caller gate, before the pause gate and the run row, and with no write capability (testers.ts).
   if (parsed.testersOnly) {
-    if ('bad' in parsed) return testersResponse({ status: 400, body: { ok: false, outcome: parsed.bad } }, caller)
     const flat = (e: { message: string } | null) => e != null
-    const out = await runTesters({
+    const out = 'bad' in parsed ? badDryAnswer() : await runTesters({
       now: new Date(), dry: parsed.dry, sha256Hex,
       readNextFixture: async () => {
         const { data, error } = await supabase.from('ktff_fixtures').select(FIXTURE_COLS).gt('kickoff_at', new Date().toISOString()).order('kickoff_at').limit(50)

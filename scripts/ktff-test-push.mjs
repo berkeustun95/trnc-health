@@ -72,6 +72,18 @@ export function printable(status, body) {
   return leaks(out) ? { withheld: true, text: 'answer withheld: it looked like it held an identifier' } : { withheld: false, text: out }
 }
 
+// The exit code. Dry is green only for `dry` (or `nothing_due`: no tester has a token); an old deployed function that ignores `dry`
+// answers `testers_sent` after really sending, so that is red. Apply is green only when it sent: `testers_sent`.
+export function verdict(apply, status, body) {
+  if (status !== 200 || body === null || typeof body !== 'object' || body.ok !== true) return { code: 1 }
+  if (apply) return body.outcome === 'testers_sent' ? { code: 0 } : { code: 1, note: `apply did not send (outcome ${word(body.outcome)}); this run is not green` }
+  if (body.outcome === 'dry' || body.outcome === 'nothing_due') return { code: 0 }
+  if (body.outcome === 'testers_sent') {
+    return { code: 1, note: 'the deployed ktff-follow-push does not support dry (it answered testers_sent: it may have SENT the pushes). Berke must deploy ktff-follow-push first.' }
+  }
+  return { code: 1, note: `unexpected outcome ${word(body.outcome)} for a dry run` }
+}
+
 async function main() {
   const v = validateApply(process.env.APPLY, process.argv.slice(2))
   if (!v.ok) { console.error(`REFUSED: ${v.why}`); process.exit(2) }
@@ -95,8 +107,9 @@ async function main() {
   const out = body === null ? { withheld: false, text: `http ${int(res.status)}\nunreadable answer` } : printable(res.status, body)
   console.log(`\n── ktff test push (${apply ? 'APPLY' : 'dry'}) ──\n  ${out.text.replace(/\n/g, '\n  ')}\n`)
   if (out.withheld) process.exit(1)
-  if (res.status !== 200 || body === null) process.exit(1)
-  if (apply && body.ok !== true) process.exit(1)
+  const v2 = verdict(apply, res.status, body)
+  if (v2.note) console.error(`RED: ${v2.note}`)
+  process.exit(v2.code)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main()

@@ -68,3 +68,24 @@ describe('ktff-test-push: what is printed', () => {
     expect(go(`return k.printable(200, { ok: true, outcome: 'dry' })`).withheld).toBe(false)
   })
 })
+
+describe('ktff-test-push: the exit verdict', () => {
+  const v = (apply, status, body) => go(`return k.verdict(${apply}, ${status}, ${JSON.stringify(body)})`)
+  it('dry is green only for dry or nothing_due', () => {
+    expect(v(false, 200, { ok: true, outcome: 'dry' }).code).toBe(0)
+    expect(v(false, 200, { ok: true, outcome: 'nothing_due' }).code).toBe(0)
+  })
+  it('dry answered testers_sent (an old function ignoring dry) is RED and says to deploy first', () => {
+    const r = v(false, 200, { ok: true, outcome: 'testers_sent' })
+    expect(r.code).toBe(1)
+    expect(r.note).toMatch(/does not support dry/)
+    expect(r.note).toMatch(/deploy ktff-follow-push first/)
+  })
+  it('apply is green only for testers_sent; nothing_due, dry and failures are red', () => {
+    expect(v(true, 200, { ok: true, outcome: 'testers_sent' }).code).toBe(0)
+    for (const outcome of ['nothing_due', 'dry', 'whatever']) expect(v(true, 200, { ok: true, outcome }).code).toBe(1)
+    expect(v(true, 502, { ok: false, outcome: 'push_failed' }).code).toBe(1)
+    expect(v(false, 200, { ok: false, outcome: 'dry' }).code).toBe(1)
+    expect(v(false, 200, null).code).toBe(1)
+  })
+})

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
-import { runTesters, parseTestersBody, testersResponse, type Profile, type TestersDeps } from './testers.ts'
+import { badDryAnswer, runTesters, parseTestersBody, testersResponse, type Profile, type TestersDeps } from './testers.ts'
 import type { FixtureRow } from './plan.ts'
 import type { GroupsResult } from '../send-duty-notification/push.ts'
 
@@ -29,8 +29,12 @@ const profiles: Profile[] = [
 
 const okSend: GroupsResult = { ok: 4, errors: 0, kinds: {}, groupsAccepted: 1, groupsFailed: 0, okTicketIds: ['9b2f7a40-1111-4222-8333-444455556666'] }
 
-// runTesters is given NO write capability: its deps are reads, a hasher and send. This recorder is what a write would have to go through
-// in the fake; it stays empty on every path, and `reads` proves the reads happened.
+// runTesters is given NO write capability: its deps are reads, a hasher and send. `deps` is a Proxy that records any property the
+// code touches outside those declared names (a write dep would have to be one); `writes` stays empty on every path, `reads` proves
+// the reads happened, and a positive control below proves the recorder does record.
+const DECLARED = new Set(['now', 'dry', 'readNextFixture', 'readTesterHashes', 'readTokenProfiles', 'sha256Hex', 'send'])
+const recording = (d: TestersDeps, writes: string[]): TestersDeps =>
+  new Proxy(d, { get: (o, k) => { if (typeof k === 'string' && !DECLARED.has(k)) writes.push(k); return Reflect.get(o, k) } })
 function harness(over: Partial<TestersDeps> & { testerIds?: string[] } = {}) {
   const writes: string[] = []
   const sent: unknown[][] = []
@@ -45,7 +49,7 @@ function harness(over: Partial<TestersDeps> & { testerIds?: string[] } = {}) {
     send: async (m) => { sent.push(m); return okSend },
     ...over,
   }
-  return { deps, writes, sent, reads, fetchCalls }
+  return { deps: recording(deps, writes), writes, sent, reads, fetchCalls }
 }
 
 const LEAKS = [
@@ -199,4 +203,17 @@ Deno.test('testersResponse: status kept, caller label added, body still clean', 
   assertEquals(j.caller, 'service_role')
   assertEquals(j.outcome, 'dry')
   assertClean('response', j)
+})
+
+Deno.test('positive control: the deps recorder records a touch outside the declared deps', () => {
+  const writes: string[] = []
+  const d = recording(harness().deps, writes) as TestersDeps & { writeRun?: unknown }
+  void d.now
+  assertEquals(writes, [])
+  void d.writeRun
+  assertEquals(writes, ['writeRun'])
+})
+
+Deno.test('badDryAnswer: 400, fixed word only', () => {
+  assertEquals(badDryAnswer(), { status: 400, body: { ok: false, outcome: 'bad_dry' } })
 })
