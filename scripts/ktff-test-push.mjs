@@ -69,7 +69,10 @@ export function formatAnswer(status, body) {
 // What gets printed: the formatted answer, or the withheld notice when it looked like it held an identifier.
 export function printable(status, body) {
   const out = formatAnswer(status, body)
-  return leaks(out) ? { withheld: true, text: 'answer withheld: it looked like it held an identifier' } : { withheld: false, text: out }
+  // text() cuts at 300 chars before leaks() sees it, so scan the untruncated answer too (scanned only, never printed).
+  let raw = ''
+  try { raw = JSON.stringify(body) ?? '' } catch { raw = '' }
+  return leaks(out) || leaks(raw) ? { withheld: true, text: 'answer withheld: it looked like it held an identifier' } : { withheld: false, text: out }
 }
 
 // The exit code. Dry is green only for `dry` (or `nothing_due`: no tester has a token); an old deployed function that ignores `dry`

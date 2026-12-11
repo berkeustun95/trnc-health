@@ -67,6 +67,12 @@ describe('ktff-test-push: what is printed', () => {
     }
     expect(go(`return k.printable(200, { ok: true, outcome: 'dry' })`).withheld).toBe(false)
   })
+  it('an identifier past the 300-char cut is still withheld', () => {
+    for (const bad of [UUID, 'ExponentPushToken[abc]']) {
+      const r = go(`return k.printable(200, { ok: true, outcome: 'dry', previews: [{ label: 'tester A', language: 'English', title: 't', body: ${JSON.stringify('x'.repeat(295) + bad)} }] })`)
+      expect(r).toEqual({ withheld: true, text: 'answer withheld: it looked like it held an identifier' })
+    }
+  })
 })
 
 describe('ktff-test-push: the exit verdict', () => {
