@@ -115,3 +115,9 @@ export async function runTesters(d: TestersDeps): Promise<TestersAnswer> {
     },
   }
 }
+
+// The HTTP answer of testers mode. Lives here (not in index.ts) so the handler's own response bodies stay on the identifier
+// allow-list of scripts/check-push-fn-auth.mjs; this body holds counts, fixed words and preview text only (tested in testers_test.ts).
+export function testersResponse(a: TestersAnswer, caller: string): Response {
+  return new Response(JSON.stringify({ ...a.body, caller }), { status: a.status, headers: { 'Content-Type': 'application/json' } })
+}

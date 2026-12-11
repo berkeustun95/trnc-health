@@ -19,7 +19,7 @@ import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { hhmm } from '../send-event-reminders/window.ts'
-import { parseTestersBody, runTesters, type Profile as TesterProfile } from './testers.ts'
+import { parseTestersBody, runTesters, testersResponse, type Profile as TesterProfile } from './testers.ts'
 import {
   combinedReminderMessage, combinedResultMessage, reminderMessage, resultMessage, type Message,
 } from './messages.ts'
@@ -35,10 +35,6 @@ const FIXTURE_COLS = 'match_id, league_id, week, home_team_id, away_team_id, hom
 
 interface Profile { id: string; push_token: string | null; preferred_language: string | null }
 type Failed = 'partial' | 'fixtures_query_failed' | 'follows_query_failed' | 'profiles_query_failed' | 'claim_failed' | 'push_failed'
-
-function json(body: Record<string, unknown>, status: number) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-}
 
 function reply(ok: boolean, caller: string, outcome: string, status: number) {
   return new Response(JSON.stringify({ ok, caller, outcome }), { status, headers: { 'Content-Type': 'application/json' } })
@@ -87,7 +83,7 @@ serve(async (req) => {
 
   // testers_only: right after the caller gate, before the pause gate and the run row, and with no write capability (testers.ts).
   if (parsed.testersOnly) {
-    if ('bad' in parsed) return json({ ok: false, outcome: parsed.bad }, 400)
+    if ('bad' in parsed) return testersResponse({ status: 400, body: { ok: false, outcome: parsed.bad } }, caller)
     const flat = (e: { message: string } | null) => e != null
     const out = await runTesters({
       now: new Date(), dry: parsed.dry, sha256Hex,
@@ -109,7 +105,7 @@ serve(async (req) => {
       },
       send: (messages) => sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } }),
     })
-    return json({ ...out.body, caller }, out.status)
+    return testersResponse(out, caller)
   }
 
   if ((await dataJobGate(jobCfg, JOB)) === 'paused') return reply(true, caller, 'paused', 200)

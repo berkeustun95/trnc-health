@@ -1,5 +1,5 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
-import { runTesters, parseTestersBody, type Profile, type TestersDeps } from './testers.ts'
+import { runTesters, parseTestersBody, testersResponse, type Profile, type TestersDeps } from './testers.ts'
 import type { FixtureRow } from './plan.ts'
 import type { GroupsResult } from '../send-duty-notification/push.ts'
 
@@ -189,4 +189,14 @@ Deno.test('parseTestersBody: dry is the default, only booleans count, stray keys
   for (const j of [null, undefined, 'x', 5, [], {}, { testers_only: 'true' }, { testers_only: 1 }, { testers_only: false, dry: 'x' }]) {
     assertEquals(parseTestersBody(j), { testersOnly: false }, JSON.stringify(j))
   }
+})
+
+Deno.test('testersResponse: status kept, caller label added, body still clean', async () => {
+  const r = await runTesters(harness().deps)
+  const res = testersResponse(r, 'service_role')
+  assertEquals(res.status, 200)
+  const j = await res.json()
+  assertEquals(j.caller, 'service_role')
+  assertEquals(j.outcome, 'dry')
+  assertClean('response', j)
 })
