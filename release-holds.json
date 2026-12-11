@@ -645,6 +645,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 760,
+      "commit": "05a50af6e0146c5752e066d2bf1c32afb147d33f",
+      "what": "Admin global search (slice 4c): Home search field + read-only search over Users, Partners, Reports (client only, English only)",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
