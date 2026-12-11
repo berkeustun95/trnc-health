@@ -185,9 +185,9 @@ describe('the Undo hold', () => {
     expect(onSettled).toHaveBeenCalled()
   })
   test.each([
-    ['7d', 'You cannot post or send messages for 7 days.'],
-    ['30d', 'You cannot post or send messages for 30 days.'],
-    ['permanent', 'You can no longer post or send messages.'],
+    ['7d', 'You cannot post or send messages for 7 days. If you think this is a mistake, email info@getadaapp.com.'],
+    ['30d', 'You cannot post or send messages for 30 days. If you think this is a mistake, email info@getadaapp.com.'],
+    ['permanent', 'You can no longer post or send messages. If you think this is a mistake, email info@getadaapp.com.'],
   ])('%s: one notice, only after the 5 s and the RPC', async (duration, body) => {
     jest.useFakeTimers()
     mockRpc.mockResolvedValue({ data: {}, error: null })
@@ -222,7 +222,7 @@ describe('the Undo hold', () => {
     expect(mockNotify).not.toHaveBeenCalled()
     expect(U.blockNoticeFor('none')).toBeNull()
     expect(U.blockNoticeFor(undefined)).toBeNull()
-    expect(U.blockNoticeFor('7d')).toEqual({ title: 'Posting suspended', body: 'You cannot post or send messages for 7 days.' })
+    expect(U.blockNoticeFor('7d')).toEqual({ title: 'Posting suspended', body: 'You cannot post or send messages for 7 days. If you think this is a mistake, email info@getadaapp.com.' })
   })
   test('a notice that rejects still ends in onDone, not onFail', async () => {
     mockRpc.mockResolvedValue({ data: {}, error: null })

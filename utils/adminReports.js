@@ -273,8 +273,8 @@ export function pushFor(notify, contentType, banDuration) {
     return {
       title: 'Posting suspended',
       body: days
-        ? `Your ${contentType} was removed and you cannot post or send messages for ${days} days.`
-        : `Your ${contentType} was removed and you can no longer post or send messages.`,
+        ? `Your ${contentType} was removed and you cannot post or send messages for ${days} days. If you think this is a mistake, email info@getadaapp.com.`
+        : `Your ${contentType} was removed and you can no longer post or send messages. If you think this is a mistake, email info@getadaapp.com.`,
     }
   }
   return null
