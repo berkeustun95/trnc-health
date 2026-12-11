@@ -3,6 +3,7 @@
 // Server: supabase/migrations/20261270_admin_users_audit_lock.sql. The card read also returns last_sign_in_at; it is dropped here
 // on purpose and never reaches state or screen.
 import { supabase } from '../lib/supabase'
+import { notifyUser } from './adminNotify'
 
 export const HOLD_MS = 5000
 export const MIN_QUERY = 2
@@ -151,11 +152,23 @@ let held = null
 
 export const isBlockHeld = userId => held?.decision.userId === userId
 
+const BLOCK_NOTICE_BODY = {
+  '7d': 'You cannot post or send messages for 7 days.',
+  '30d': 'You cannot post or send messages for 30 days.',
+  permanent: 'You can no longer post or send messages.',
+}
+// The notice a committed block sends the user; null for 'none' (unblock) and anything else.
+export const blockNoticeFor = duration => (BLOCK_NOTICE_BODY[duration] ? { title: 'Posting suspended', body: BLOCK_NOTICE_BODY[duration] } : null)
+
 async function commit(decision, hooks) {
   try {
     hooks.onStart?.()
     const res = await setUserBlocked(decision.userId, decision.duration)
-    if (res.ok) hooks.onDone?.(res.data); else hooks.onFail?.(res)
+    if (res.ok) {
+      const notice = blockNoticeFor(decision.duration)
+      if (notice) { try { await notifyUser(decision.userId, notice.title, notice.body) } catch {} }
+      hooks.onDone?.(res.data)
+    } else hooks.onFail?.(res)
   } finally {
     hooks.onSettled?.()
   }

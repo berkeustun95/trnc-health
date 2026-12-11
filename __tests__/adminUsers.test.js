@@ -3,13 +3,16 @@
 const mockRpc = jest.fn()
 jest.mock('../lib/supabase', () => ({ supabase: { rpc: (...a) => mockRpc(...a) } }))
 
+const mockNotify = jest.fn()
+jest.mock('../utils/adminNotify', () => ({ notifyUser: (...a) => mockNotify(...a) }))
+
 const U = require('../utils/adminUsers')
 
 const A = '00000000-0000-0000-0000-00000000000a'
 const B = '00000000-0000-0000-0000-00000000000b'
 const row = (o = {}) => ({ id: A, display_name: 'Test Person', email: 'user-a@example.test', role: 'customer', is_guest: false, ugc_banned_until: null, blocked: false, created_at: '2026-12-11T09:00:00Z', ...o })
 
-beforeEach(() => { mockRpc.mockReset(); jest.useRealTimers() })
+beforeEach(() => { mockRpc.mockReset(); mockNotify.mockReset(); jest.useRealTimers() })
 afterEach(async () => { jest.useRealTimers(); U.undoBlock() })
 
 describe('refusals', () => {
@@ -179,6 +182,56 @@ describe('the Undo hold', () => {
     U.holdBlock(dec(A), { onFail, onSettled })
     await U.flushBlock()
     expect(onFail).toHaveBeenCalledWith(expect.objectContaining({ code: 'ADMIN', message: "Admins can't be blocked. Make them a customer first." }))
+    expect(onSettled).toHaveBeenCalled()
+  })
+  test.each([
+    ['7d', 'You cannot post or send messages for 7 days.'],
+    ['30d', 'You cannot post or send messages for 30 days.'],
+    ['permanent', 'You can no longer post or send messages.'],
+  ])('%s: one notice, only after the 5 s and the RPC', async (duration, body) => {
+    jest.useFakeTimers()
+    mockRpc.mockResolvedValue({ data: {}, error: null })
+    const onDone = jest.fn()
+    U.holdBlock(dec(A, duration), { onDone })
+    jest.advanceTimersByTime(4999)
+    expect(mockNotify).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(1)
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    expect(mockNotify).toHaveBeenCalledTimes(1)
+    expect(mockNotify).toHaveBeenCalledWith(A, 'Posting suspended', body)
+    expect(onDone).toHaveBeenCalled()
+    jest.advanceTimersByTime(10000)
+    expect(mockNotify).toHaveBeenCalledTimes(1)
+  })
+  test('undo sends no notice', () => {
+    jest.useFakeTimers()
+    U.holdBlock(dec(A), {})
+    U.undoBlock()
+    jest.advanceTimersByTime(6000)
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+  test('a failed RPC sends no notice', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'ADMIN raw' } })
+    U.holdBlock(dec(A), { onFail: jest.fn() })
+    await U.flushBlock()
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+  test('unblock sends no notice', async () => {
+    mockRpc.mockResolvedValue({ data: {}, error: null })
+    expect((await U.setUserBlocked(A, 'none')).ok).toBe(true)
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(U.blockNoticeFor('none')).toBeNull()
+    expect(U.blockNoticeFor(undefined)).toBeNull()
+    expect(U.blockNoticeFor('7d')).toEqual({ title: 'Posting suspended', body: 'You cannot post or send messages for 7 days.' })
+  })
+  test('a notice that rejects still ends in onDone, not onFail', async () => {
+    mockRpc.mockResolvedValue({ data: {}, error: null })
+    mockNotify.mockRejectedValue(new Error('push down'))
+    const onDone = jest.fn(), onFail = jest.fn(), onSettled = jest.fn()
+    U.holdBlock(dec(A), { onDone, onFail, onSettled })
+    await U.flushBlock()
+    expect(onDone).toHaveBeenCalled()
+    expect(onFail).not.toHaveBeenCalled()
     expect(onSettled).toHaveBeenCalled()
   })
   test('toast text', () => {
