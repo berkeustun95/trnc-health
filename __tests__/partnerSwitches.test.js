@@ -1,14 +1,18 @@
 // utils/partnerSwitches.js: the customer-side read of partner_switches() and the ADA Preview-only local override.
 // Every load() builds a fresh module registry with its own mocks (channel / appVariant / rpc / storage).
+// Loaded once, outside isolateModules: RTL registers jest hooks, and the hook under test must share its React copy.
+const REAL_REACT = require('react')
+const RTL = require('@testing-library/react-native')
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 
+const NONE = null   // explicit "missing": a default parameter would turn undefined into 'preview'
 function load({ channel = 'preview', appVariant = 'preview', rpc, stored, gate, initialUrl = null, withRender = false } = {}) {
   const env = { writes: [], store: stored === undefined ? {} : { '@ada_partner_switches': stored } }
   jest.isolateModules(() => {
     jest.doMock('expo-updates', () => ({ channel, reloadAsync: jest.fn() }))
     jest.doMock('expo-constants', () => ({
       __esModule: true,
-      default: { expoConfig: { extra: appVariant === undefined ? {} : { appVariant } } },
+      default: { expoConfig: { extra: appVariant === NONE ? {} : { appVariant } } },
     }))
     jest.doMock('@react-native-async-storage/async-storage', () => ({
       getItem: jest.fn(async k => (k in env.store ? env.store[k] : null)),
@@ -23,16 +27,20 @@ function load({ channel = 'preview', appVariant = 'preview', rpc, stored, gate, 
         auth: { onAuthStateChange: jest.fn(cb => { env.authCb = cb; return { data: { subscription: { unsubscribe() {} } } } }) },
       },
     }))
+    // doMock registrations outlive the isolateModules block: reset them on every load
     if (gate) jest.doMock('../utils/previewTools', () => ({ get IS_PREVIEW_INSTALL() { return gate.on } }))
+    else jest.dontMock('../utils/previewTools')
+    if (!withRender) jest.dontMock('react')
     const rn = require('react-native')
     env.rn = rn
     env.urlCbs = []
-    env.fgCbs = []
     env.initialUrl = initialUrl
     jest.spyOn(rn.Linking, 'getInitialURL').mockImplementation(() => Promise.resolve(env.initialUrl))
     jest.spyOn(rn.Linking, 'addEventListener').mockImplementation((type, cb) => { if (type === 'url') env.urlCbs.push(cb); return { remove() {} } })
-    jest.spyOn(rn.AppState, 'addEventListener').mockImplementation((type, cb) => { if (type === 'change') env.fgCbs.push(cb); return { remove() {} } })
-    if (withRender) { env.React = require('react'); env.RTL = require('@testing-library/react-native') }
+    // jest-expo's AppState mock is a plain jest.fn that spyOn/assignment cannot swap here: clear it and read the callback off its calls (fgCbs)
+    rn.AppState.addEventListener.mockClear()
+    Object.defineProperty(env, 'fgCbs', { get: () => rn.AppState.addEventListener.mock.calls.filter(c => c[0] === 'change').map(c => c[1]) })
+    if (withRender) { jest.doMock('react', () => REAL_REACT); env.React = REAL_REACT; env.RTL = RTL }
     env.mod = require('../utils/partnerSwitches')
   })
   return env
@@ -126,7 +134,7 @@ describe('the once-a-minute throttle', () => {
     const env = load({ withRender: true })
     const { React, RTL } = env
     const Probe = () => { env.mod.usePartnerSwitches(); return React.createElement(require('react-native').Text, null, 'p') }
-    RTL.render(React.createElement(Probe))
+    await RTL.render(React.createElement(Probe))
     await RTL.act(async () => { await flush() })
     expect(env.rpc).toHaveBeenCalledTimes(1)
     expect(env.fgCbs).toHaveLength(1)
@@ -167,8 +175,8 @@ describe('the ADA Preview override', () => {
 
   test.each([
     ['production channel', { channel: 'production', appVariant: 'preview' }],
-    ['production channel, no appVariant', { channel: 'production', appVariant: undefined }],
-    ['preview channel, appVariant missing', { channel: 'preview', appVariant: undefined }],
+    ['production channel, no appVariant', { channel: 'production', appVariant: NONE }],
+    ['preview channel, appVariant missing', { channel: 'preview', appVariant: NONE }],
     ['dev bundle (no channel)', { channel: null, appVariant: 'preview' }],
   ])('%s: the link changes nothing, nothing is registered, the hook value is the server value', async (_n, cfg) => {
     const env = load({ ...cfg, rpc: server({ velesbit: false }) })
@@ -189,7 +197,9 @@ describe('the ADA Preview override', () => {
     expect(env.mod.applyOverrideLink(LINK('velesbit=off'))).toBe(true)
     expect(env.mod.getPartnerSwitches().velesbit).toBe(false)
     gate.on = false
-    env.mod.applyOverrideLink(LINK('alasia_dorm=off'))   // publishes a fresh snapshot under a closed gate
+    expect(env.mod.applyOverrideLink(LINK('alasia_dorm=off'))).toBe(false)   // the apply path refuses
+    now += 61_000
+    await env.mod.refreshPartnerSwitches()   // a fresh snapshot is published under the closed gate: the read path ignores the stored override
     expect(env.mod.getPartnerSwitches()).toEqual({ north_houses: true, alasia_dorm: true, velesbit: true })
   })
 

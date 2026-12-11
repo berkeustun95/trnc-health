@@ -30,7 +30,7 @@ jest.mock('../components/ads/AccommodationListInlineSlot', () => () => null)
 jest.mock('../components/ads/AccommodationListBottomSlot', () => () => null)
 jest.mock('../components/dovec/DovecEntryCard', () => () => null)
 jest.mock('../screens/DovecProjectsScreen', () => () => null)
-jest.mock('../utils/loadDovec', () => ({ loadDovec: () => Promise.resolve({ rows: [], error: null }) }))
+jest.mock('../utils/loadDovec', () => ({ loadDovec: () => Promise.resolve({ settings: { published: false }, projects: [], error: null }) }))
 jest.mock('../screens/PropertyDetailScreen', () => () => null)
 jest.mock('../screens/DormPartnerScreen', () => () => require('react').createElement(require('react-native').Text, null, 'DORM_DETAIL'))
 jest.mock('../screens/NorthHousesApartmentScreen', () => () => require('react').createElement(require('react-native').Text, null, 'NH_DETAIL'))
@@ -52,7 +52,7 @@ const hasText = txt => screen.queryAllByText(txt).length > 0
 describe('Accommodation: tabs and details', () => {
   test('all on: Yurtlar and Günlük Kiralık tabs exist, the module opens on Yurtlar (positive control)', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: true }
-    render(<AccommodationScreen {...baseProps()} />); await flush()
+    await render(<AccommodationScreen {...baseProps()} />); await flush()
     expect(hasText(DORMS)).toBe(true)
     expect(hasText(NH)).toBe(true)
     expect(hasText('NH_TAB_BODY')).toBe(false)
@@ -60,7 +60,7 @@ describe('Accommodation: tabs and details', () => {
 
   test('alasia_dorm off: no Yurtlar tab, the module opens on Günlük Kiralık', async () => {
     mockSw = { north_houses: true, alasia_dorm: false, velesbit: true }
-    render(<AccommodationScreen {...baseProps()} />); await flush()
+    await render(<AccommodationScreen {...baseProps()} />); await flush()
     expect(hasText(DORMS)).toBe(false)
     expect(hasText(NH)).toBe(true)
     expect(hasText('NH_TAB_BODY')).toBe(true)
@@ -68,14 +68,14 @@ describe('Accommodation: tabs and details', () => {
 
   test('north_houses off: no Günlük Kiralık tab', async () => {
     mockSw = { north_houses: false, alasia_dorm: true, velesbit: true }
-    render(<AccommodationScreen {...baseProps()} />); await flush()
+    await render(<AccommodationScreen {...baseProps()} />); await flush()
     expect(hasText(NH)).toBe(false)
     expect(hasText(DORMS)).toBe(true)
   })
 
   test('both off: no tab bar, Emlak only', async () => {
     mockSw = { north_houses: false, alasia_dorm: false, velesbit: true }
-    render(<AccommodationScreen {...baseProps()} />); await flush()
+    await render(<AccommodationScreen {...baseProps()} />); await flush()
     expect(screen.queryAllByRole('tab').length).toBe(0)
     expect(hasText('NH_TAB_BODY')).toBe(false)
   })
@@ -83,10 +83,10 @@ describe('Accommodation: tabs and details', () => {
   test('the open tab disappears while the screen is open: back to the landing tab', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: true }
     const props = baseProps()
-    const view = render(<AccommodationScreen {...props} />); await flush()
+    const view = await render(<AccommodationScreen {...props} />); await flush()
     expect(hasText('NH_TAB_BODY')).toBe(false)   // opened on Yurtlar
     mockSw = { north_houses: true, alasia_dorm: false, velesbit: true }
-    view.rerender(<AccommodationScreen {...props} />); await flush()
+    await view.rerender(<AccommodationScreen {...props} />); await flush()
     expect(hasText(DORMS)).toBe(false)
     expect(hasText('NH_TAB_BODY')).toBe(true)    // landing tab is now Günlük Kiralık
   })
@@ -94,11 +94,11 @@ describe('Accommodation: tabs and details', () => {
   test('a dorm detail open when alasia_dorm goes off closes and is told to close', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: true }
     const props = { ...baseProps(), selectedDorm: { id: 'x' } }
-    const view = render(<AccommodationScreen {...props} />); await flush()
+    const view = await render(<AccommodationScreen {...props} />); await flush()
     expect(hasText('DORM_DETAIL')).toBe(true)
     expect(props.onCloseDorm).not.toHaveBeenCalled()
     mockSw = { north_houses: true, alasia_dorm: false, velesbit: true }
-    view.rerender(<AccommodationScreen {...props} />); await flush()
+    await view.rerender(<AccommodationScreen {...props} />); await flush()
     expect(hasText('DORM_DETAIL')).toBe(false)
     expect(props.onCloseDorm).toHaveBeenCalled()
   })
@@ -106,10 +106,10 @@ describe('Accommodation: tabs and details', () => {
   test('an apartment detail open when north_houses goes off closes and is told to close', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: true }
     const props = { ...baseProps(), selectedRental: { slug: 'x' } }
-    const view = render(<AccommodationScreen {...props} />); await flush()
+    const view = await render(<AccommodationScreen {...props} />); await flush()
     expect(hasText('NH_DETAIL')).toBe(true)
     mockSw = { north_houses: false, alasia_dorm: true, velesbit: true }
-    view.rerender(<AccommodationScreen {...props} />); await flush()
+    await view.rerender(<AccommodationScreen {...props} />); await flush()
     expect(hasText('NH_DETAIL')).toBe(false)
     expect(props.onCloseRental).toHaveBeenCalled()
   })

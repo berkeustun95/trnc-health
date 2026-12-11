@@ -38,12 +38,12 @@ const banner = () => screen.queryAllByText('Velesbit Postası').length
 describe('Home: Velesbit banner', () => {
   test('velesbit on: the banner shows (positive control)', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: true }
-    render(<HomeScreen {...props} />); await flush()
+    await render(<HomeScreen {...props} />); await flush()
     expect(banner()).toBe(1)
   })
   test('velesbit off: no banner', async () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: false }
-    render(<HomeScreen {...props} />); await flush()
+    await render(<HomeScreen {...props} />); await flush()
     expect(banner()).toBe(0)
   })
 })
