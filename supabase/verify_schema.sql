@@ -2908,6 +2908,36 @@ WITH report AS (
       AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['purge-ktff-follows'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND sort = 65
                       FROM public.data_jobs WHERE key = 'purge-ktff-follows'), false)
     -- 1275-END
+    -- 1276-BEGIN
+    -- 20261276 Data jobs: event-reminders and purge-event-going join the registry. Red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE).
+    -- ONE COUNT, ONE OWNER: nothing here counts data_jobs rows (no earlier token does); the 20261273 overview token above still reads its own arms and is NOT bumped.
+    -- The global "every cron job has exactly one row" rule is the derived row after the H block (section H-version, tag 20261276), next to the QUERY 2 20261205 row it repeats.
+    UNION ALL SELECT '20261276_event_jobs_data_jobs','data_jobs: event-reminders (cron_http, push, not switchable, not paused, expected_every 1 hour, sort 36, one cron job) and purge-event-going (cron_sql, retention, not switchable, 36 h, sort 52); exactly one row covers each cron job',
+      COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['event-reminders']), false)
+      AND COALESCE((SELECT runner = 'cron_http' AND kind = 'push' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['event-reminders'] AND schedule_note IS NULL AND expected_every = interval '1 hour' AND sort = 36
+                      FROM public.data_jobs WHERE key = 'event-reminders'), false)
+      AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['purge-event-going']), false)
+      AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['purge-event-going'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND sort = 52
+                      FROM public.data_jobs WHERE key = 'purge-event-going'), false)
+    UNION ALL SELECT '20261276_event_jobs_data_jobs','data_jobs_overview (1276 body): the event-reminders arm reads event_reminder_runs between the weekend-digest arm and the cron_sql arm (sent / nothing_due / off_sale_capped ok, running, six failure outcomes with error_class, else unknown_outcome); the 1205 / 1210 / 1273 arms are still there; INVOKER, search_path=public, owner-only EXECUTE',
+      COALESCE((SELECT strpos(d, 'FROM public.weekend_digest_runs w') > 0 AND strpos(d, 'FROM public.event_reminder_runs er') > 0 AND strpos(d, '-- cron_sql jobs ONLY') > 0
+                       AND strpos(d, 'FROM public.weekend_digest_runs w') < strpos(d, 'FROM public.event_reminder_runs er')
+                       AND strpos(d, 'FROM public.event_reminder_runs er') < strpos(d, '-- cron_sql jobs ONLY')
+                       AND strpos(d, 'SELECT ''event-reminders'', er.started_at, er.finished_at,') > 0
+                       AND strpos(d, 'CASE er.outcome WHEN ''sent'' THEN ''ok'' WHEN ''nothing_due'' THEN ''ok'' WHEN ''off_sale_capped'' THEN ''ok''') > 0
+                       AND strpos(d, 'WHEN ''running'' THEN ''running'' ELSE ''failed'' END,') > 0
+                       AND strpos(d, 'WHEN er.outcome IN (''partial'', ''push_failed'', ''events_query_failed'', ''going_query_failed'', ''profiles_query_failed'', ''claim_failed'') THEN er.outcome') > 0
+                       AND strpos(d, 'ELSE ''unknown_outcome'' END,') > 0
+                       AND strpos(d, 'WHEN j.key = ''live-scores-ktff''') > 0
+                       AND strpos(d, 'FROM public.data_job_runs r') > 0 AND strpos(d, 'SELECT ''duty-push'', p.started_at') > 0
+                       AND strpos(d, 'JOIN cron.job_run_details d ON d.jobid = j.jobid') > 0
+                       AND d NOT LIKE '%d.return_message%' AND d NOT LIKE '%j.command%' AND d NOT LIKE '%net._http_response%'
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) d) f), false)
+      AND COALESCE((SELECT NOT p.prosecdef AND p.proconfig = ARRAY['search_path=public']
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee IS DISTINCT FROM p.proowner)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'data_jobs_overview') = 1
+    -- 1276-END
     -- 1229-BEGIN
     -- 20261229 Döveç projects: red until applied, never an error (to_regclass / catalogs / COALESCE).
     UNION ALL SELECT '20261229_dovec_projects','dovec_settings: RLS on; exactly one policy dovec_settings_read (SELECT, PERMISSIVE, anon + authenticated, USING true); exactly one row (id = 1) with published DEFAULT false; anon/authenticated read id, published, suspended, whatsapp_e164, last_good_sync_at and no run column, no table-level SELECT (the EXACT readable set moved to the 20261235 token, which owns it since it adds two public URL columns) and write nothing; service_role UPDATEs only suspended, last_good_sync_at and the three run columns (never published or whatsapp_e164) and cannot INSERT or DELETE; no PUBLIC',
@@ -8994,6 +9024,40 @@ WITH report AS (
              AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) LIKE '%''PROVIDER_LOCKED''%'
              AND pg_get_functiondef(to_regprocedure('public.admin_moderate_report(uuid,text,text)')) !~* '(insert_notification|notifications)', false)
   ) z
+
+  UNION ALL
+  -- ── 20261276: EVERY cron job has exactly one data_jobs row and every listed name is a scheduled job — DERIVED, here in QUERY 1 ──
+  -- WHY HERE: supabase-migrate gates an apply on QUERY 1 only. The same rule has lived in QUERY 2 since 20261205 ('1205-Q2'), so 20261262
+  -- (two jobs, no rows) applied green and 20261275 then rolled back on its own last check. The QUERY 2 row stays; this is the half the gate reads.
+  -- READ ROLE: QUERY 1 is also run as supabase_read_only_user (supabase-migration-status). That role reads cron.job: the sealed
+  -- supabase-readonly probe supabase/probe_cron_jobs_inventory.sql (run 48654622043, 2026-12-10, same role and endpoint) returned every
+  -- job and its last run. Still guarded: has_table_privilege decides, every query_to_xml sits behind a CASE (evaluated in order), and a
+  -- role that cannot read cron.job reads 'UNREADABLE ← FIX', a status of its own, never OK. query_to_xml keeps a missing data_jobs / pg_cron
+  -- from killing this one-statement report. 1276-Q1-BEGIN
+  SELECT 'H-version', '20261276_event_jobs_data_jobs',
+         CASE WHEN to_regclass('public.data_jobs') IS NULL OR to_regclass('cron.job') IS NULL THEN 'every cron job has exactly one data_jobs row (data_jobs or pg_cron is absent)'
+              WHEN NOT COALESCE((has_table_privilege(current_user, to_regclass('cron.job'), 'SELECT')
+                                  AND (SELECT r.rolbypassrls OR r.rolsuper OR pg_has_role(current_user, c.relowner, 'MEMBER') FROM pg_roles r, pg_class c WHERE r.rolname = current_user AND c.oid = to_regclass('public.data_jobs'))), false) THEN 'every cron job has exactly one data_jobs row (this role cannot SELECT cron.job, or reads data_jobs through RLS: not checked)'
+              ELSE coalesce(nullif(concat_ws('; ',
+                     'uncovered: ' || (xpath('/row/n/text()', query_to_xml(
+                       'SELECT string_agg(j.jobname, '', '' ORDER BY j.jobname) AS n FROM cron.job j WHERE (SELECT count(*) FROM public.data_jobs d WHERE j.jobname = ANY (d.cron_jobnames)) IS DISTINCT FROM 1',
+                       false, true, '')))[1]::text,
+                     'listed but absent: ' || (xpath('/row/n/text()', query_to_xml(
+                       'SELECT string_agg(DISTINCT n, '', '' ORDER BY n) AS n FROM public.data_jobs d, unnest(d.cron_jobnames) AS n WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = n)',
+                       false, true, '')))[1]::text), ''),
+                   'every cron job has exactly one data_jobs row, and every listed name is a scheduled job') END,
+         CASE WHEN to_regclass('public.data_jobs') IS NULL OR to_regclass('cron.job') IS NULL THEN 'MISSING'
+              WHEN NOT COALESCE((has_table_privilege(current_user, to_regclass('cron.job'), 'SELECT')
+                                  AND (SELECT r.rolbypassrls OR r.rolsuper OR pg_has_role(current_user, c.relowner, 'MEMBER') FROM pg_roles r, pg_class c WHERE r.rolname = current_user AND c.oid = to_regclass('public.data_jobs'))), false) THEN 'UNREADABLE ← FIX'
+              WHEN (xpath('/row/n/text()', query_to_xml(
+                     'SELECT count(*) AS n FROM cron.job j WHERE (SELECT count(*) FROM public.data_jobs d WHERE j.jobname = ANY (d.cron_jobnames)) IS DISTINCT FROM 1',
+                     false, true, '')))[1]::text IS DISTINCT FROM '0'
+                OR (xpath('/row/n/text()', query_to_xml(
+                     'SELECT count(*) AS n FROM public.data_jobs d, unnest(d.cron_jobnames) AS n WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = n)',
+                     false, true, '')))[1]::text IS DISTINCT FROM '0'
+                THEN 'UNREGISTERED CRON JOB ← FIX'
+              ELSE 'OK' END
+  -- 1276-Q1-END
 
   UNION ALL
   -- ── I. RLS ENABLED — DERIVED over every table in `public`, not a name list ─
