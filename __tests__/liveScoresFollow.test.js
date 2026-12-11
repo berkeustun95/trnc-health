@@ -134,6 +134,15 @@ describe('flag on', () => {
     expect(screen.queryByLabelText('Stop following Alpha')).toBeNull()
   })
 
+  test('a match limit refusal (KF006) shows the friendly message with the cap and puts the bell back', async () => {
+    mockDb.fail['ktff_match_follows:upsert'] = { code: 'KF006' }
+    await mount()
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    expect(await screen.findByText(t('lsFollowLimitMatches', L).replace('{n}', '30'))).toBeTruthy()
+    expect(screen.getByLabelText('Follow the match Alpha – Beta')).toBeTruthy()
+    expect(screen.queryByText(t('lsFollowError', L))).toBeNull()
+  })
+
   test('a match refusal for a started match (KF004) says so', async () => {
     mockDb.fail['ktff_match_follows:upsert'] = { code: 'KF004' }
     await mount()
@@ -169,6 +178,21 @@ describe('flag on', () => {
     const sw = await screen.findByLabelText(t('lsFollowPushTitle', L))
     await fireEvent(sw, 'valueChange', false)
     expect(await screen.findByText(t('lsFollowError', L))).toBeTruthy()
+    await waitFor(() => expect(screen.getByLabelText(t('lsFollowPushTitle', L)).props.value).toBe(true))
+  })
+
+  test('the Takip tab with nothing followed shows the empty state, not a blank page', async () => {
+    await mount()
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByText(t('lsFollowEmptyTitle', L))).toBeTruthy()
+  })
+
+  test('a 00:00 kick-off reads as "time to be confirmed" and the match can still be followed', async () => {
+    mockDb.fixtures[1] = { ...mockDb.fixtures[1], match_local: '2026-12-20 00:00' }
+    await mount()
+    expect(screen.getAllByText(t('lsTimeTbd', L)).length).toBeGreaterThan(0)
+    expect(screen.queryByText('00:00')).toBeNull()
+    expect(screen.getByLabelText('Follow the match Alpha – Beta')).toBeTruthy()
   })
 
   test('the Takip tab lists a follow and removes it; the league bar is hidden there', async () => {
