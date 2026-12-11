@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body) and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
 import { readFileSync } from 'node:fs'
@@ -84,6 +84,70 @@ for (const fn of FNS) {
       check(bad.length === 0, `${n}: a response body uses ${[...new Set(bad)].join(', ')}; only ${[...fn.allow].join(', ')} are allowed (no user counts, ${COUNT_KEYS.join('/')} stay in duty_push_runs)`)
       check(!/\.\.\./.test(b), `${n}: a response body must not spread an object`)
     }
+  }
+  if (n === 'ktff-follow-push') {
+    // Testers mode builds its HTTP answer only in testers.ts: index.ts may name exactly `testersResponse` (the import and ONE call, pinned),
+    // and no other *Response helper (a wrapper could carry a body past the allow-list above).
+    const names = (src.match(/\b\w*Response\b/g) ?? []).filter(x => x !== 'Response')
+    check(names.length === 2 && names.every(x => x === 'testersResponse'), `${n}: only testersResponse may be a *Response name, exactly twice (import + one call); found ${names.join(', ')}`)
+    const calls = src.match(/\btestersResponse\(/g) ?? []
+    check(calls.length === 1 && /return testersResponse\(out, caller\)/.test(src), `${n}: expected exactly one call, pinned as: return testersResponse(out, caller)`)
+    check(/const out = 'bad' in parsed \? badDryAnswer\(\) : await runTesters\(\{/.test(src), `${n}: out must be built as: 'bad' in parsed ? badDryAnswer() : await runTesters({ (index.ts builds no testers body)`)
+  }
+}
+
+// ktff-follow-push/testers.ts holds the testers-mode HTTP body, so the same allow-list rule applies there: every JSON.stringify(
+// argument uses only these identifiers (the one spread is `...a.body`), and every `body: {` literal of runTesters (and `counts`)
+// carries only these keys. A key outside the set (a user count, an id) fails here.
+const TESTERS_STRINGIFY = new Set(['a', 'body', 'caller'])
+const TESTERS_KEYS = new Set(['ok', 'outcome', 'send_window', 'quiet_now', 'testers_listed', 'testers_matched', 'tokens', 'fixture', 'home', 'away',
+  'kickoff_local', 'previews', 'push_attempted', 'push_ok', 'push_errors', 'error_kinds'])
+{
+  const n = 'ktff-follow-push/testers.ts'
+  const raw = readFileSync(new URL(`../supabase/functions/${n}`, import.meta.url), 'utf8')
+  const src = raw.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+  const sb = stringifyArgs(raw)
+  check(sb.length === 1, `${n}: expected exactly one JSON.stringify( (testersResponse), found ${sb.length}`)
+  for (const b of sb) {
+    const bad = (b.match(/[A-Za-z_$][\w$]*/g) ?? []).filter(x => !TESTERS_STRINGIFY.has(x))
+    check(bad.length === 0, `${n}: a response body uses ${[...new Set(bad)].join(', ')}; only ${[...TESTERS_STRINGIFY].join(', ')} are allowed`)
+    check(!/\.\.\.(?!\s*a\.body\b)/.test(b), `${n}: a response body may spread only a.body`)
+  }
+  // The two literals that carry preview text / the push message, pinned exactly (whitespace-normalised, string values blanked): the preview
+  // list is the only user-derived text in an HTTP answer, so it may hold label, language, title, body and nothing else.
+  const norm = s => s.replace(/\s+/g, ' ').trim()
+  const pushLit = (re, what) => {
+    const hits = [...src.matchAll(re)]
+    check(hits.length === 1, `${n}: expected exactly one ${what}, found ${hits.length}`)
+    return hits[0] ? norm(hits[0][0]) : ''
+  }
+  const previewLit = pushLit(/\bpreviews\.push\(\{[^}]*\}\)/g, 'previews.push({ ... })')
+  check(previewLit === 'previews.push({ label: labelOf(i), language: langOf(p.preferred_language), title, body: m.body })',
+    `${n}: the previews.push literal must be exactly label, language, title, body (found: ${previewLit})`)
+  const msgLit = pushLit(/\bmessages\.push\(\{[^}]*\}\)/g, 'messages.push({ ... })')
+  check(msgLit === "messages.push({ to: p.push_token, title, body: m.body, data, sound: , channelId: })",
+    `${n}: the messages.push literal must be exactly to, title, body, data, sound, channelId (found: ${msgLit})`)
+  const methods = [...src.matchAll(/\bpreviews\.(\w+)/g)].map(x => x[1])
+  check(methods.length === 1 && methods[0] === 'push', `${n}: previews may only be touched by its one .push( (found .${methods.join(', .')})`)
+  // Every other `body:` must be an object literal (or the TestersAnswer type), never a variable or call.
+  const rest = src.replace(/\b(?:previews|messages)\.push\(\{[^}]*\}\)/g, ' ')
+  const loose = [...rest.matchAll(/\bbody:\s*([^\s{]\S*)/g)].map(x => x[1]).filter(v => !/^(string;?|Record<string,)$/.test(v))
+  check(loose.length === 0, `${n}: every body: must be an object literal, found body: ${loose.join(', body: ')}`)
+  const literals = []
+  for (const m of src.matchAll(/(?:\bbody:|\bcounts =)\s*\{/g)) {
+    let i = m.index + m[0].length, depth = 1
+    const start = i - 1
+    while (i < src.length && depth > 0) { if (src[i] === '{') depth++; else if (src[i] === '}') depth--; i++ }
+    literals.push(src.slice(start, i))
+  }
+  check(literals.length >= 6, `${n}: expected the runTesters body literals, found ${literals.length}`)
+  for (const lit of literals) {
+    const keys = [...lit.matchAll(/(?<![?.\w])([A-Za-z_]\w*)\s*:(?!:)/g)].map(x => x[1])
+      .concat([...lit.matchAll(/[{,]\s*([A-Za-z_]\w*)\s*(?=[,}])/g)].map(x => x[1]))
+    const bad = keys.filter(k => !TESTERS_KEYS.has(k))
+    check(bad.length === 0, `${n}: a body literal has key ${[...new Set(bad)].join(', ')}; only ${[...TESTERS_KEYS].join(', ')} are allowed (no user counts or ids)`)
+    const spreads = [...lit.matchAll(/\.\.\.\s*(\w+|\()/g)].map(x => x[1]).filter(x => x !== 'counts' && x !== '(')
+    check(spreads.length === 0, `${n}: a body literal spreads ${spreads.join(', ')}; only counts and the quiet_now conditional are allowed`)
   }
 }
 

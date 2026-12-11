@@ -1,0 +1,51 @@
+# ─── KTFF follow push: the testers-only test (dry by default) ─────────────────
+#
+# Why a workflow: the function is called with the production service key, and this Mac holds no service key; production
+# secrets live only in the GitHub `production` environment (main only). It only calls the DEPLOYED ktff-follow-push
+# function, so it is useful only after that function is deployed with testers.ts.
+#
+#   gh workflow run ktff-test-push                 # DRY: lists what would be sent (counts, fixture, preview texts); sends nothing
+#   gh workflow run ktff-test-push -f apply=true   # SENDS the sample reminder + result pushes (refused 22:30-08:00 Asia/Famagusta)
+#
+# It can only reach accounts listed in order_testers (matched by uid_sha256 inside the function), never anyone else, whatever
+# the input. It writes no row anywhere: no ktff_follow_runs, no Data jobs record, no ledger. The log carries counts, fixture
+# names, preview texts and status words only (public repo); an answer that looks like it holds an identifier is withheld.
+# Engine: scripts/ktff-test-push.mjs.
+
+name: ktff-test-push
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'true = send the test pushes to the testers for real; anything else = dry report only'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ktff-test-push
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24' }
+      - name: ktff test push
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+          node scripts/ktff-test-push.mjs
