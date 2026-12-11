@@ -95,7 +95,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_rewrite
               WHERE ev_class IN ('public.messages'::regclass, 'public.content_reports'::regclass)
-                AND ev_type = '3') THEN
+                AND ev_type = '4') THEN   -- pg_rewrite.ev_type: 1 SELECT, 2 UPDATE, 3 INSERT, 4 DELETE
     RAISE EXCEPTION 'REFUSING: a DELETE rule exists on messages or content_reports. Nothing deleted.';
   END IF;
 
@@ -218,7 +218,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261277_qa_test_reports_cleanup.sql', '5ccf8667d3e84408738f206d54102efb97e11db982213aa43c5ee16c0d06c51f')
+VALUES ('20261277_qa_test_reports_cleanup.sql', 'a724f26b70113f9719c2c21c5ba3be84b05afcc3d6f0b33c5322068c7626a1b5')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
