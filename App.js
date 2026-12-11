@@ -38,9 +38,10 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
+import { claimGuestFollows } from './utils/ktffFollow'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
@@ -845,6 +846,7 @@ export default function App() {
   useEffect(() => { if (!showNewcomerEssentials) setNewcomerCard(null) }, [showNewcomerEssentials])
   const [showExchangeRates, setShowExchangeRates] = useState(false)
   const [showLiveScores, setShowLiveScores] = useState(false)
+  const [liveScoresOpenAt, setLiveScoresOpenAt] = useState(null)   // { leagueId, week, at }: a follow push opens that league + week
   // A score editor (live_score_editors) sees the Live Scores tile while LIVE_SCORES_LIVE is false,
   // so the module can be tested on a production build. The database answers; guests never ask.
   const [liveScoresTester, setLiveScoresTester] = useState(false)
@@ -1166,6 +1168,14 @@ export default function App() {
       if (data) { setOpenedEvent(withReadableTitle(data)); setEventFromHome(true) }
     } catch {}
     setShowEvents(true)
+  }
+  // First star or bell in Canlı Skor: the reminder and result pushes need notifications, so ask once if they are not on yet.
+  // Same path as askPushAfterGoing; a denial leaves the follow saved.
+  async function askPushAfterFollow() {
+    try {
+      const { status } = await Notifications.getPermissionsAsync()
+      if (status !== 'granted') { pushPrimerVariant.current = 'ktffFollow'; setPushRetry(n => n + 1) }
+    } catch {}
   }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.
@@ -1884,6 +1894,12 @@ export default function App() {
     claimPendingMedals(session.user.id).catch(() => {})
   }, [session?.user?.id])
 
+  // Canlı Skor follows made as a guest are copied onto the account at the first signed-in session (own rows, own id).
+  useEffect(() => {
+    if (!KTFF_FOLLOW || !session || isGuest(session)) return
+    claimGuestFollows(supabase, AsyncStorage, session.user.id).catch(() => {})
+  }, [session?.user?.id])
+
   useEffect(() => {
     // Guests hold a token too since Onboarding v2 (set_guest_push, utils/signOut.js). A launch (pushRetry 0)
     // never prompts: it only picks up a permission already granted, and waits while an onboarding hand-off is
@@ -1952,6 +1968,19 @@ export default function App() {
     setEateryOrderTap({ code, at: Date.now() })
     return true
   }
+  // A Canlı Skor follow push (reminder or result): close the layers that sit above Live Scores in the content selector and the
+  // inbox, then open it on that match's league and week. Both must be positive integers or the tap does nothing.
+  const openLiveScoresPush = data => {
+    const leagueId = Number(data?.league_id), week = Number(data?.week)
+    if (!KTFF_FOLLOW || !Number.isInteger(leagueId) || leagueId < 1 || !Number.isInteger(week) || week < 1) return false
+    setShowNotifs(false); setShowDutyList(false); setShowEvents(false); setShowAgentOnboarding(false); setShowAccommodation(false)
+    setShowHotels(false); setShowHomeServices(false); setShowJobPostings(false); setShowTransport(false); setShowDuyurular(false)
+    setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setShowLegal(false); setShowExploreBeach(false)
+    setShowExplore(false); setShowCheckinFeed(false); setSelectedExplorePlace(null)
+    setShowLiveScores(true)
+    setLiveScoresOpenAt({ leagueId, week, at: Date.now() })
+    return true
+  }
   // The photo-review reminder (20261196): close any preview so the role-first selector lands on AdminScreen.
   const openAdminPush = data => {
     const req = adminPushRequest(data)
@@ -1965,13 +1994,14 @@ export default function App() {
   // all come through takePushResponse; utils/pushRoute.js decides, and the notification id stops one tap routing twice.
   // Breadcrumbs are plain console.log (read from logcat on a Preview build) and never carry ids, codes or text.
   const routePush = data => {
-    switch (pushRoute(data, { studentHub: MODULE_FLAGS.studentHub })) {
+    switch (pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW })) {
       case 'duty': dutyFromPushRef.current = true; setShowDutyList(true); break
       case 'weekend': openWeekendOnMap(); break
       case 'profile': setActiveTab('profile'); break
       case 'notifications': setShowNotifs(true); break
       case 'conversation': setPendingConvId(data.conversation_id ?? null); setShowStudentHub(true); break
       case 'eatery_order': openEateryOrderPush(data); break
+      case 'live_scores': openLiveScoresPush(data); break
       case 'admin': openAdminPush(data); break
       case 'marketplace': openMarketplacePush(data); break
       case 'event': if (EVENTS_SOCIAL && data.event_id) openEventFromHome(data.event_id); break
@@ -1987,7 +2017,7 @@ export default function App() {
   }
   const takePushResponse = (response, source) => {
     const { action, id, data } = pushIntake(response, { hasSession: !!sessionRef.current, handled: handledPushIdsRef.current })
-    const kind = action === 'none' ? null : pushRoute(data, { studentHub: MODULE_FLAGS.studentHub })
+    const kind = action === 'none' ? null : pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW })
     console.log(`[push-route] ${source} ${action} ${kind ?? '-'}`)
     if (action === 'park') { pendingPushRef.current = response; pushRoutedRef.current = true; return }
     if (action !== 'route') return
@@ -3011,7 +3041,8 @@ export default function App() {
     // No admin chrome here on purpose. Lead sending is still mocked server-side (dovec-lead locks).
     content = <DovecProjectsScreen lang={dovecPreviewLang || lang} onClose={() => setAdminPreview(null)} onRequireAccount={requireAccount} backRef={dovecBackRef} isAdmin={isAdmin} />
   } else if (showLiveScores) {
-    content = <LiveScoresScreen lang={lang} onBack={() => setShowLiveScores(false)} />
+    content = <LiveScoresScreen lang={lang} onBack={() => setShowLiveScores(false)} session={session} openAt={liveScoresOpenAt} onOpenAtConsumed={() => setLiveScoresOpenAt(null)}
+      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} />
   // Exchange Rates ABOVE the Welcome Guide: the guide's Currency card opens it on top, and
   // back returns to the guide (slice 8). Opened alone (Home), it is unaffected.
   } else if (showExchangeRates) {

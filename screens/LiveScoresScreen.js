@@ -1,16 +1,23 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet, Image, AppState, RefreshControl, useWindowDimensions,
+  View, Text, ScrollView, TouchableOpacity, StyleSheet, Image, AppState, RefreshControl, useWindowDimensions, Switch, Linking,
 } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { supabase } from '../lib/supabase'
+import { supabase, isGuest } from '../lib/supabase'
+import { KTFF_FOLLOW } from '../constants/redesign'
+import {
+  addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, mirrorGuestFollows, followErrorKind, MAX_TEAMS, MAX_MATCHES,
+} from '../utils/ktffFollow'
 import { colors, type, radii, press, spacing, TAP, listBottomPad, contrastRatio, readableOn } from '../constants/theme'
 import { t, dateLocale } from '../constants/i18n'
 import {
   ScreenHeader as UiHeader, FilterBar, ErrorState, EmptyState, CardSkeleton, Card, ModuleScreen, OnPhotoLabel,
 } from '../components/ui'
 import { CARD_BG, PILL_ALPHA } from '../components/ui/ModuleScreen'
+import Button from '../components/ui/Button'
+import Snackbar from '../components/Snackbar'
 
 // Canlı Skor: TRNC football only (KTFF Süper Lig + 1. Lig). Reads Supabase tables that a
 // server-side sync fills from the KTFF API (ktff_leagues / ktff_standings / ktff_fixtures);
@@ -55,25 +62,64 @@ function TeamLogo({ uri }) {
   return <Image source={{ uri }} style={s.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
 }
 
-function Pill({ label, on, onPress }) {
+function Pill({ label, on, onPress, icon }) {
+  const text = <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={1}>{label}</Text>
   return (
     <TouchableOpacity style={[s.tab, on && s.tabOn]} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="tab" accessibilityState={{ selected: on }}>
-      <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={1}>{label}</Text>
+      {icon
+        ? <View style={s.tabInner}><Ionicons name={icon} size={14} color={on ? colors.textPrimary : colors.onPrimary} />{text}</View>
+        : text}
     </TouchableOpacity>
   )
 }
 
-function FixtureRow({ m, lang }) {
+// The bell on a fixture (and the star on a standings row): its own 44 x 44 button, never part of the row's one reading.
+function FollowBell({ state, label, onPress }) {
+  const filled = state !== 'none'
+  return (
+    <TouchableOpacity style={s.bellBtn} onPress={onPress} activeOpacity={press.small} hitSlop={{ top: 0, bottom: 0, left: 8, right: 8 }}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filled }}>
+      <Ionicons name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
+      {state === 'team' && <View style={s.badge}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
+    </TouchableOpacity>
+  )
+}
+
+function FollowStar({ on, label, onPress }) {
+  return (
+    <TouchableOpacity style={s.starBtn} onPress={onPress} activeOpacity={press.small}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
+      <Ionicons name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+    </TouchableOpacity>
+  )
+}
+
+const isPlayed = m => m.home_score != null && m.away_score != null && m.home_score !== '' && m.away_score !== ''
+
+function FixtureRow({ m, lang, follow }) {
   const home = pick(m, 'home_team', lang), away = pick(m, 'away_team', lang)
-  const played = m.home_score != null && m.away_score != null && m.home_score !== '' && m.away_score !== ''
+  const played = isPlayed(m)
   const raw = parseLocal(m.match_local)?.time
   // KTFF sends 00:00 for a match whose kick-off is not fixed yet; no TRNC league game kicks off at midnight.
   const tbd = raw === '00:00'
   const time = tbd ? t('lsTimeTbd', lang) : raw
-  return (
-    <View style={s.row} accessible
-      accessibilityLabel={`${home} ${played ? `${m.home_score}–${m.away_score}` : time ? `${time},` : '–'} ${away}`}>
+  const label = `${home} ${played ? `${m.home_score}–${m.away_score}` : time ? `${time},` : '–'} ${away}`
+  // follow = null (dark, or a played match): the row is exactly as before. Otherwise the bell is a sibling button, laid over
+  // the middle column's free space, so the row's own reading stays one label.
+  let bell = null
+  if (follow && !played) {
+    const matchOn = follow.matchIds.has(m.match_id)
+    const viaTeam = follow.teamIds.has(m.home_team_id) ? home : follow.teamIds.has(m.away_team_id) ? away : null
+    const match = `${home} – ${away}`
+    const text = matchOn ? t('lsUnfollowMatchA11y', lang).replace('{match}', match)
+      : viaTeam ? t('lsFollowedViaTeam', lang).replace('{team}', viaTeam)
+      : t('lsFollowMatchA11y', lang).replace('{match}', match)
+    bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text}
+      onPress={() => follow.onBell(m, { matchOn, viaTeam })} />
+  }
+  const row = (
+    <View style={[s.row, !!bell && s.rowBell]} accessible accessibilityLabel={label}>
       <View style={[s.side, s.sideHome]}>
         <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{home || '—'}</Text>
         <TeamLogo uri={m.home_logo_url} />
@@ -88,9 +134,16 @@ function FixtureRow({ m, lang }) {
       </View>
     </View>
   )
+  if (!bell) return row
+  return (
+    <View>
+      {row}
+      <View style={s.bellSlot} pointerEvents="box-none">{bell}</View>
+    </View>
+  )
 }
 
-function FixtureList({ fixtures, lang }) {
+function FixtureList({ fixtures, lang, follow }) {
   const days = []
   for (const m of fixtures) {
     const p = parseLocal(m.match_local)
@@ -105,7 +158,7 @@ function FixtureList({ fixtures, lang }) {
         {d.list.map((m, i) => (
           <View key={m.match_id}>
             {i > 0 && <View style={s.hairline} />}
-            <FixtureRow m={m} lang={lang} />
+            <FixtureRow m={m} lang={lang} follow={follow} />
           </View>
         ))}
       </Card>
@@ -113,15 +166,14 @@ function FixtureList({ fixtures, lang }) {
   ))
 }
 
-function StandingRow({ r, lang, wide, legend }) {
+function StandingRow({ r, lang, wide, legend, follow }) {
   const bar = HEX.test(r.marker_color || '') ? r.marker_color : null
   const supplied = HEX.test(r.marker_text_color || '') ? r.marker_text_color : null
   const chipText = bar ? (supplied && contrastRatio(supplied, bar) >= 4.5 ? supplied : readableOn(bar)) : null
   const mk = bar && legend.find(it => (it.color || '').toLowerCase() === bar.toLowerCase())
   const team = pick(r, 'team', lang)
-  return (
-    <View style={s.stRow} accessible
-      accessibilityLabel={`${r.rank}. ${team}, ${r.points} ${t('lsColPts', lang)}${mk ? `, ${pick({ label_tr: mk.label_tr, label_en: mk.label_en }, 'label', lang)}` : ''}`}>
+  const info = (
+    <>
       <View style={[s.rankChip, bar && { backgroundColor: bar }]}>
         <Text style={[s.rankText, chipText && { color: chipText }]}>{r.rank}</Text>
       </View>
@@ -133,6 +185,16 @@ function StandingRow({ r, lang, wide, legend }) {
       {wide && <Num style={s.stNum}>{r.lost}</Num>}
       <Num style={s.stGd}>{r.goal_difference}</Num>
       <Num style={s.stPts}>{r.points}</Num>
+    </>
+  )
+  const label = `${r.rank}. ${team}, ${r.points} ${t('lsColPts', lang)}${mk ? `, ${pick({ label_tr: mk.label_tr, label_en: mk.label_en }, 'label', lang)}` : ''}`
+  if (!follow) return <View style={s.stRow} accessible accessibilityLabel={label}>{info}</View>
+  const on = follow.teamIds.has(r.team_id)
+  return (
+    <View style={s.stFollowRow}>
+      <View style={s.stInfo} accessible accessibilityLabel={label}>{info}</View>
+      <FollowStar on={on} onPress={() => follow.onStar(r, team)}
+        label={t(on ? 'lsUnfollowTeamA11y' : 'lsFollowTeamA11y', lang).replace('{team}', team)} />
     </View>
   )
 }
@@ -142,9 +204,9 @@ function Num({ style, children }) {
   return <Text style={[s.stCell, style]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{children}</Text>
 }
 
-function StandingsHead({ lang, wide }) {
+function StandingsHead({ lang, wide, follow }) {
   return (
-    <View style={s.stRow}>
+    <View style={[s.stRow, follow && s.stHeadFollow]}>
       <View style={s.rankChip} />
       <View style={s.logo} />
       <Text style={s.stTeam} />
@@ -154,6 +216,7 @@ function StandingsHead({ lang, wide }) {
       {wide && <Num style={[s.stNum, s.stHead]}>{t('lsColLost', lang)}</Num>}
       <Num style={[s.stGd, s.stHead]}>{t('lsColGD', lang)}</Num>
       <Num style={[s.stPts, s.stHead]}>{t('lsColPts', lang)}</Num>
+      {follow && <View style={s.starSpacer} />}
     </View>
   )
 }
@@ -194,10 +257,106 @@ function WeekPicker({ weeks, week, onChange, lang }) {
   )
 }
 
-export default function LiveScoresScreen({ lang, onBack }) {
+function RemoveBtn({ label, onPress }) {
+  return (
+    <TouchableOpacity style={s.starBtn} onPress={onPress} activeOpacity={press.small}
+      accessibilityRole="button" accessibilityLabel={label}>
+      <Ionicons name="close" size={22} color={colors.textSecondary} />
+    </TouchableOpacity>
+  )
+}
+
+// The Takip tab: the one push switch, then the teams and matches you follow, each with its own remove button.
+function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
+  const byId = new Map(fx.map(m => [m.match_id, m]))
+  const matches = matchIds.map(id => ({ id, m: byId.get(id) || null }))
+    .sort((a, b) => (a.m ? 0 : 1) - (b.m ? 0 : 1) || (a.m?.kickoff_at || 'z').localeCompare(b.m?.kickoff_at || 'z'))
+  return (
+    <>
+      <Card style={s.pushCard}>
+        <View style={s.pushRow}>
+          <View style={s.pushText}>
+            <Text style={s.pushTitle}>{t('lsFollowPushTitle', lang)}</Text>
+            <Text style={s.pushHint}>{t('lsFollowPushHint', lang)}</Text>
+          </View>
+          <Switch value={pushOn} onValueChange={onPush} disabled={switchBusy}
+            trackColor={{ true: colors.primary }} thumbColor="#fff" accessibilityLabel={t('lsFollowPushTitle', lang)} />
+        </View>
+        {notifOk === false && (
+          <View style={s.offNote}>
+            <Text style={s.pushHint}>{t('lsFollowNotifOff', lang)}</Text>
+            <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={() => { Linking.openSettings().catch(() => {}) }} />
+          </View>
+        )}
+      </Card>
+      {teams.length === 0 && matches.length === 0 && (
+        <EmptyState icon="star-outline" category="explore" title={t('lsFollowEmptyTitle', lang)} message={t('lsFollowEmptyBody', lang)} />
+      )}
+      {teams.length > 0 && (
+        <View style={s.section}>
+          <OnPhotoLabel style={s.dayPill} accessibilityRole="header">{t('lsFollowTeamsHeader', lang)}</OnPhotoLabel>
+          <Card padding={0}>
+            {teams.map((x, i) => {
+              const st = logos[`${x.league_id}-${x.team_id}`]
+              const name = (st && pick(st, 'team', lang)) || x.team_name || '—'
+              return (
+                <View key={x.team_id}>
+                  {i > 0 && <View style={s.hairline} />}
+                  <View style={s.followRow}>
+                    <TeamLogo uri={st?.logo_url} />
+                    <View style={s.followText}>
+                      <Text style={s.teamName} numberOfLines={1}>{name}</Text>
+                      <Text style={s.followSub} numberOfLines={1}>{leagueName(x.league_id)}</Text>
+                    </View>
+                    <RemoveBtn label={t('lsFollowRemoveA11y', lang).replace('{name}', name)} onPress={() => onRemoveTeam(x.team_id)} />
+                  </View>
+                </View>
+              )
+            })}
+          </Card>
+        </View>
+      )}
+      {matches.length > 0 && (
+        <View style={s.section}>
+          <OnPhotoLabel style={s.dayPill} accessibilityRole="header">{t('lsFollowMatchesHeader', lang)}</OnPhotoLabel>
+          <Card padding={0}>
+            {matches.map(({ id, m }, i) => {
+              const home = m ? pick(m, 'home_team', lang) : '', away = m ? pick(m, 'away_team', lang) : ''
+              const p = m ? parseLocal(m.match_local) : null
+              const time = p?.time === '00:00' ? t('lsFollowMatchTimeTbd', lang) : p?.time
+              const name = m ? `${home} – ${away}` : t('lsFollowMatchGone', lang)
+              const sub = !m ? null
+                : isPlayed(m) ? `${m.home_score} – ${m.away_score}`
+                : [p && dayLabel(p, lang), time || t('lsFollowMatchTimeTbd', lang)].filter(Boolean).join(' · ')
+              return (
+                <View key={id}>
+                  {i > 0 && <View style={s.hairline} />}
+                  <View style={s.followRow}>
+                    <View style={s.followText}>
+                      <Text style={s.teamName} numberOfLines={2}>{name}</Text>
+                      {!!sub && <Text style={s.followSub} numberOfLines={2}>{sub}</Text>}
+                    </View>
+                    <RemoveBtn label={t('lsFollowRemoveA11y', lang).replace('{name}', name)} onPress={() => onRemoveMatch(id)} />
+                  </View>
+                </View>
+              )
+            })}
+          </Card>
+        </View>
+      )}
+    </>
+  )
+}
+
+export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpenAtConsumed, onAskPush }) {
+  const userId = session?.user?.id ?? null
+  // Every follow control hangs on this one value: false = the screen is exactly what it was before the feature.
+  const follow = KTFF_FOLLOW && !!userId
+  const guest = isGuest(session)
+  const startAt = follow && openAt && LEAGUES.includes(openAt.leagueId) ? openAt : null
   const [tab, setTab] = useState('fixtures')
-  const [leagueId, setLeagueId] = useState(1)
-  const [weekSel, setWeekSel] = useState(null)
+  const [leagueId, setLeagueId] = useState(startAt ? startAt.leagueId : 1)
+  const [weekSel, setWeekSel] = useState(startAt ? startAt.week : null)
   const [leagues, setLeagues] = useState([])
   const [fixtures, setFixtures] = useState([])
   const [standings, setStandings] = useState([])
@@ -210,7 +369,7 @@ export default function LiveScoresScreen({ lang, onBack }) {
   const reqRef = useRef(0)
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
-  const wide = width / fontScale >= WIDE_MIN
+  const wide = width / fontScale >= WIDE_MIN + (follow ? TAP : 0)   // the star column takes 44 off the team name
 
   const load = useCallback(async () => {
     const req = ++reqRef.current
@@ -230,7 +389,7 @@ export default function LiveScoresScreen({ lang, onBack }) {
         if (r.error) return fail()
         fx = r.data || []
       }
-    } else {
+    } else if (tab === 'standings') {
       const r = await supabase.from('ktff_standings').select('*').eq('league_id', leagueId).order('rank')
       if (r.error) return fail()
       st = r.data || []
@@ -242,6 +401,139 @@ export default function LiveScoresScreen({ lang, onBack }) {
 
   useEffect(() => { setLoading(true); load() }, [load])
   useAppActive(load)
+
+  // A follow push (or a parked tap) opens a league + week: fixtures tab, that league, that week. The load falls back to the
+  // current week when the week is gone. Consumed at once so reopening the screen from Home never replays it.
+  useEffect(() => {
+    if (!follow || !openAt?.at) return
+    if (LEAGUES.includes(openAt.leagueId)) { setTab('fixtures'); setLeagueId(openAt.leagueId); setWeekSel(openAt.week) }
+    onOpenAtConsumed?.()
+  }, [openAt?.at])
+
+  // ── Follow state (star on a team, bell on a match, the push switch): read on mount and on app-active, whatever the tab.
+  const [teams, setTeams] = useState([])
+  const [matchIds, setMatchIds] = useState([])
+  const [pushOn, setPushOn] = useState(true)
+  const [followFx, setFollowFx] = useState([])
+  const [logos, setLogos] = useState({})
+  const [followLoad, setFollowLoad] = useState('loading')   // loading | ok | error
+  const [notifOk, setNotifOk] = useState(null)
+  const [switchBusy, setSwitchBusy] = useState(false)
+  const [toast, setToast] = useState(null)
+  const followReq = useRef(0)
+  const busy = useRef(new Set())
+  const asked = useRef(false)
+  const say = msg => setToast({ msg, k: Date.now() })
+
+  const loadFollows = useCallback(async () => {
+    if (!follow) return
+    const req = ++followReq.current
+    try {
+      const [tm, mt, st] = await Promise.all([
+        supabase.from('ktff_team_follows').select('team_id,league_id,team_name').eq('user_id', userId).order('created_at'),
+        supabase.from('ktff_match_follows').select('match_id').eq('user_id', userId),
+        supabase.from('ktff_follow_settings').select('push_on').eq('user_id', userId).maybeSingle(),
+      ])
+      if (tm.error || mt.error || st.error) throw new Error('follow read')
+      const ids = (mt.data || []).map(x => x.match_id)
+      const tms = tm.data || []
+      let fx = [], lg = {}
+      if (ids.length) {
+        const r = await supabase.from('ktff_fixtures').select('*').in('match_id', ids)
+        if (!r.error) fx = r.data || []
+      }
+      if (tms.length) {
+        const r = await supabase.from('ktff_standings').select('league_id,team_id,logo_url,team_tr,team_en').in('team_id', tms.map(x => x.team_id))
+        if (!r.error) for (const x of r.data || []) lg[`${x.league_id}-${x.team_id}`] = x
+      }
+      let granted = null
+      try {
+        const { status } = await require('expo-notifications').getPermissionsAsync()
+        granted = status === 'granted'
+      } catch {}
+      if (req !== followReq.current) return
+      setTeams(tms); setMatchIds(ids); setPushOn(st.data?.push_on !== false); setFollowFx(fx); setLogos(lg)
+      setNotifOk(granted); setFollowLoad('ok')
+    } catch {
+      if (req === followReq.current) setFollowLoad('error')
+    }
+  }, [follow, userId])
+  useEffect(() => { loadFollows() }, [loadFollows])
+  useAppActive(loadFollows)
+
+  // The guest's follows are mirrored on the phone so they can be copied to the account at sign-in (utils/ktffFollow.js).
+  useEffect(() => {
+    if (!follow || followLoad !== 'ok') return
+    mirrorGuestFollows(AsyncStorage, guest, { teams, matches: matchIds, pushOff: !pushOn })
+  }, [follow, followLoad, guest, teams, matchIds, pushOn])
+
+  const teamIds = new Set(teams.map(x => x.team_id))
+  const matchSet = new Set(matchIds)
+
+  const failFollow = (error, isMatch) => {
+    const kind = followErrorKind(error)
+    if (kind === 'limitTeams') say(fill(t('lsFollowLimitTeams', lang), { n: MAX_TEAMS }))
+    else if (kind === 'limitMatches') say(fill(t('lsFollowLimitMatches', lang), { n: MAX_MATCHES }))
+    else if (kind === 'stale') { say(t(isMatch ? 'lsFollowStarted' : 'lsFollowError', lang)); load(); loadFollows() }
+    else say(t('lsFollowError', lang))
+  }
+  // The first add on this screen asks for notifications when they are off. The row is saved either way.
+  const afterAdd = async () => {
+    if (asked.current) return
+    asked.current = true
+    try {
+      const { status } = await require('expo-notifications').getPermissionsAsync()
+      setNotifOk(status === 'granted')
+      if (status !== 'granted') onAskPush?.()
+    } catch {}
+  }
+  // One write at a time per item; the list changes first, and puts itself back if the write is refused.
+  const guarded = (key, fn) => async () => {
+    if (busy.current.has(key)) return
+    busy.current.add(key)
+    try { await fn() } finally { busy.current.delete(key) }
+  }
+  const removeTeam = id => guarded(`t${id}`, async () => {
+    const prev = teams.find(x => x.team_id === id)
+    setTeams(l => l.filter(x => x.team_id !== id))
+    const err = await removeTeamFollow(supabase, userId, id)
+    if (err) { if (prev) setTeams(l => (l.some(x => x.team_id === id) ? l : [...l, prev])); failFollow(err, false) }
+  })()
+  const removeMatch = id => guarded(`m${id}`, async () => {
+    setMatchIds(l => l.filter(x => x !== id))
+    const err = await removeMatchFollow(supabase, userId, id)
+    if (err) { setMatchIds(l => (l.includes(id) ? l : [...l, id])); failFollow(err, true) }
+  })()
+  const onStar = (r, name) => {
+    if (teamIds.has(r.team_id)) return removeTeam(r.team_id)
+    return guarded(`t${r.team_id}`, async () => {
+      const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
+      setTeams(l => [...l, row])
+      const err = await addTeamFollow(supabase, userId, row)
+      if (err) { setTeams(l => l.filter(x => x.team_id !== r.team_id)); return failFollow(err, false) }
+      say(fill(t('lsFollowedTeamToast', lang), { team: name }))
+      afterAdd()
+    })()
+  }
+  const onBell = (m, { matchOn, viaTeam }) => {
+    if (matchOn) return removeMatch(m.match_id)
+    if (viaTeam) return say(fill(t('lsFollowedViaTeam', lang), { team: viaTeam }))
+    return guarded(`m${m.match_id}`, async () => {
+      setMatchIds(l => [...l, m.match_id])
+      const err = await addMatchFollow(supabase, userId, m.match_id)
+      if (err) { setMatchIds(l => l.filter(x => x !== m.match_id)); return failFollow(err, true) }
+      say(t('lsFollowedMatchToast', lang))
+      afterAdd()
+    })()
+  }
+  const onPush = async v => {
+    if (switchBusy) return
+    setSwitchBusy(true); setPushOn(v)
+    const err = await saveFollowPush(supabase, userId, v)
+    if (err) { setPushOn(!v); say(t('lsFollowError', lang)) }
+    setSwitchBusy(false)
+  }
+  const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell } : null
 
   const leagueName = id => {
     const l = leagues.find(x => x.league_id === id)
@@ -257,25 +549,31 @@ export default function LiveScoresScreen({ lang, onBack }) {
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: listBottomPad(insets) }, loading && !refreshing && s.dim]}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.onPrimary} colors={[colors.primary]} onRefresh={() => { setRefreshing(true); load() }} />}>
-        {shownTab === 'fixtures' ? (
+        {shownTab === 'following' ? (
+          followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
+            : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
+            : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
+                switchBusy={switchBusy} notifOk={notifOk} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
+                onRemoveMatch={removeMatch} leagueName={leagueName} />
+        ) : shownTab === 'fixtures' ? (
           week == null || weeks.length === 0
             ? <EmptyState icon="football-outline" category="explore" title={t('lsNoFixturesTitle', lang)} message={t('lsNoFixturesBody', lang)} />
             : <>
                 <WeekPicker weeks={weeks} week={week} onChange={setWeekSel} lang={lang} />
                 {fixtures.length === 0
                   ? <EmptyState icon="football-outline" category="explore" title={t('lsNoFixturesTitle', lang)} message={t('lsNoFixturesBody', lang)} />
-                  : <FixtureList fixtures={fixtures} lang={lang} />}
+                  : <FixtureList fixtures={fixtures} lang={lang} follow={followProps} />}
               </>
         ) : (
           standings.length === 0
             ? <EmptyState icon="list-outline" category="explore" title={t('lsNoStandingsTitle', lang)} message={t('lsNoStandingsBody', lang)} />
             : <>
                 <Card padding={0}>
-                  <StandingsHead lang={lang} wide={wide} />
+                  <StandingsHead lang={lang} wide={wide} follow={follow} />
                   {standings.map(r => (
                     <View key={r.team_id}>
                       <View style={s.hairline} />
-                      <StandingRow r={r} lang={lang} wide={wide} legend={legend} />
+                      <StandingRow r={r} lang={lang} wide={wide} legend={legend} follow={followProps} />
                     </View>
                   ))}
                 </Card>
@@ -294,14 +592,18 @@ export default function LiveScoresScreen({ lang, onBack }) {
         <FilterBar>
           <Pill label={t('lsTabFixtures', lang)} on={tab === 'fixtures'} onPress={() => setTab('fixtures')} />
           <Pill label={t('lsTabStandings', lang)} on={tab === 'standings'} onPress={() => setTab('standings')} />
+          {follow && <Pill label={t('lsTabFollowing', lang)} icon="star" on={tab === 'following'} onPress={() => setTab('following')} />}
         </FilterBar>
-        <FilterBar style={s.leagueBar}>
-          {LEAGUES.map(id => (
-            <Pill key={id} label={leagueName(id)} on={leagueId === id}
-              onPress={() => { if (id !== leagueId) { setLeagueId(id); setWeekSel(null) } }} />
-          ))}
-        </FilterBar>
+        {tab !== 'following' && (
+          <FilterBar style={s.leagueBar}>
+            {LEAGUES.map(id => (
+              <Pill key={id} label={leagueName(id)} on={leagueId === id}
+                onPress={() => { if (id !== leagueId) { setLeagueId(id); setWeekSel(null) } }} />
+            ))}
+          </FilterBar>
+        )}
         {body()}
+        {follow && <Snackbar visible={toast != null} message={toast?.msg ?? ''} onTimeout={() => setToast(null)} bottom={insets.bottom + spacing.md} />}
       </SafeAreaView>
     </ModuleScreen>
   )
@@ -319,6 +621,7 @@ const s = StyleSheet.create({
   tabOn:       { backgroundColor: colors.card },
   tabText:     { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.onPrimary },
   tabTextOn:   { color: colors.textPrimary },
+  tabInner:    { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
   weekBar:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   weekBtn:     { width: TAP, height: TAP, borderRadius: TAP / 2, alignItems: 'center', justifyContent: 'center',
@@ -351,6 +654,27 @@ const s = StyleSheet.create({
   stGd:        { width: 30 },
   stPts:       { width: 30, fontFamily: 'Inter_700Bold' },
   stHead:      { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
+  stFollowRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 10, minHeight: TAP },
+  stInfo:      { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
+  stHeadFollow:{ paddingRight: 0 },
+  starSpacer:  { width: TAP, marginLeft: -spacing.xs },
+  starBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
+
+  rowBell:     { paddingBottom: 12 + TAP },
+  bellSlot:    { position: 'absolute', left: 0, right: 0, bottom: 4, alignItems: 'center' },
+  bellBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
+  badge:       { position: 'absolute', top: 6, right: 5, width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
+                 backgroundColor: colors.card },
+
+  pushCard:    { gap: spacing.sm },
+  pushRow:     { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  pushText:    { flex: 1, gap: 2 },
+  pushTitle:   { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  pushHint:    { ...type.small, color: colors.textSecondary },
+  offNote:     { gap: spacing.sm, alignItems: 'flex-start' },
+  followRow:   { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: 12, minHeight: TAP + 12 },
+  followText:  { flex: 1, gap: 2 },
+  followSub:   { ...type.caption, color: colors.textSecondary },
 
   legend:      { gap: spacing.sm },
   legendRow:   { flexDirection: 'row', alignItems: 'center', gap: 10 },

@@ -3,7 +3,7 @@
 // tap parked before the session restored all go through it.
 
 // Which screen a push asks for, or null. Precedence is the order of the branches.
-export function pushRoute(data, { studentHub } = {}) {
+export function pushRoute(data, { studentHub, ktffFollow } = {}) {
   if (!data || typeof data !== 'object') return null
   const screen = data.screen
   if (screen === 'duty') return 'duty'
@@ -14,6 +14,9 @@ export function pushRoute(data, { studentHub } = {}) {
   // bundle where the module is dark the notification is from a feature this build lacks; doing nothing is honest.
   if (screen === 'conversation') return studentHub === true ? 'conversation' : null
   if (screen === 'eatery_order') return 'eatery_order'
+  // Canlı Skor follow reminders and results (ktff-follow-push). Gated like the module's other entry points: a bundle where the
+  // follow UI is dark has no follow rows to answer for, so the tap does nothing rather than open a half-feature.
+  if (screen === 'live_scores') return ktffFollow === true ? 'live_scores' : null
   if (screen === 'admin') return 'admin'
   if (screen === 'marketplace' || screen === 'marketplace_conversation') return 'marketplace'
   // Event reminders (send-event-reminders). Not flag-gated: while the module is dark a production user has no going rows, so
