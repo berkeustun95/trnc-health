@@ -21,7 +21,7 @@
 --       may update anyway; this only closes a door that is already shut by policy).
 --       INSERT path (checked, so UPDATE only): profiles has NO permissive INSERT policy for any client role. The only INSERT
 --       policy is RESTRICTIVE no_anon_insert_profiles (capture_5:488) and profiles are created by handle_new_user (SECURITY
---       DEFINER, auth.users trigger; role forced to customer/provider/organizer, 20260827_signup_customer_only.sql). No app code
+--       DEFINER, auth.users trigger; role forced to 'customer', 20260827_signup_customer_only.sql). No app code
 --       inserts or upserts a profiles row. The assertion block below DERIVES the count of permissive INSERT / ALL policies on
 --       profiles and refuses the apply unless it is 0 (a dashboard-made policy would abort this file, nothing applied).
 --   (c) signed_up_at: the sign-up date the admin lists order by and show. New key `signed_up_at` in all three functions;
@@ -66,7 +66,8 @@
 -- ROLE-WRITER AUDIT (read from the migration files, re-checked in-file from pg_proc.prosrc): the only stored functions that write
 -- profiles.role are handle_new_user (INSERT, DEFINER, not an UPDATE) and admin_set_user_role (DEFINER). 20261272's SET role lines are
 -- inside its own DO-block self-test, not stored functions. The assertion block scans every public / private function for an UPDATE of
--- profiles that sets role and refuses the apply if one is SECURITY INVOKER and executable by authenticated or anon. The only direct
+-- profiles that sets role (also aliased, tuple form and dynamic SQL) and refuses the apply if one is SECURITY INVOKER and executable by
+-- authenticated or anon; the DEFINER writers are pinned to exactly admin_set_user_role by a verify_schema H token. The only direct
 -- client writes are AdminScreen.js:2933 / :3111 / :3236 (estate_agent / home_service_provider / insurance_provider on customer rows).
 -- insurance_provider is not in the live-shaped profiles_role_check (20260719) — a known parked bug, so it is not tested here.
 --
@@ -460,18 +461,18 @@ BEGIN
             -- F. signed_up_at: ordering, equality with the rule, created_at unchanged
             (60, 'recent signups: non-increasing by signed_up_at, each equals COALESCE(profile_completed_at, created_at), created_at unchanged, keys present', cl_admin, 'postgres',
                  v_ord, 'OK'),
-            (61, 'signed_up_at: a borrowed completed profile is given a later completion time', '', 'postgres',
-                 format('UPDATE public.profiles SET profile_completed_at = now() + interval %L WHERE id = %L', '1 day', v_comp),
+            (61, 'signed_up_at: a borrowed completed profile is given a completion time no real row can beat (+500 years; rolled back)', '', 'postgres',
+                 format('UPDATE public.profiles SET profile_completed_at = now() + interval %L WHERE id = %L', '500 years', v_comp),
                  CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
             (62, '... it now leads recent signups with that value as signed_up_at, created_at untouched', cl_admin, 'postgres',
                  format('SELECT 1 / CASE WHEN public.admin_recent_signups(1) -> 0 ->> %L = %L AND (public.admin_recent_signups(1) -> 0 ->> %L)::timestamptz = now() + interval %L AND (public.admin_recent_signups(1) -> 0 ->> %L)::timestamptz = (SELECT u.created_at FROM auth.users u WHERE u.id = %L) THEN 1 ELSE 0 END',
-                        'id', v_comp::text, 'signed_up_at', '1 day', 'created_at', v_comp),
+                        'id', v_comp::text, 'signed_up_at', '500 years', 'created_at', v_comp),
                  CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
             (63, '... and the whole list is still ordered by it', cl_admin, 'postgres', v_ord,
                  CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
             (64, '... the card and the exact-id find agree on that signed_up_at', cl_admin, 'postgres',
                  format('SELECT 1 / CASE WHEN (public.admin_user_card(%L) ->> %L)::timestamptz = now() + interval %L AND (public.admin_find_users(%L) -> 0 ->> %L)::timestamptz = now() + interval %L THEN 1 ELSE 0 END',
-                        v_comp, 'signed_up_at', '1 day', v_comp::text, 'signed_up_at', '1 day'),
+                        v_comp, 'signed_up_at', '500 years', v_comp::text, 'signed_up_at', '500 years'),
                  CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
             -- G. the other admin functions are untouched
             (70, 'unchanged: admin_set_user_role refuses a bad role', cl_admin, 'authenticated',
@@ -540,6 +541,9 @@ DECLARE
   v_pol int;
   v_ctl int;
   v_ws text;
+  -- the role-writer shape, run on prosrc (the body only, not pg_get_functiondef: that carries comments): UPDATE [ONLY] [public.]profiles [[AS] alias] SET role = ... or SET (..., role, ...) = ...,
+  -- and dynamic SQL (EXECUTE ... naming profiles and role). Same text as the H token in verify_schema.sql (20261278 role-writer set).
+  v_rw constant text := '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)';
 BEGIN
   -- the three functions: DEFINER, owner postgres, empty search_path, gate first, EXECUTE for authenticated ONLY (derived)
   FOREACH f IN ARRAY ARRAY['public.admin_find_users(text)', 'public.admin_recent_signups(integer)', 'public.admin_user_card(uuid)'] LOOP
@@ -617,16 +621,16 @@ BEGIN
     RAISE EXCEPTION 'guard_admin_role_change does not sort before guard_provider_profile / guard_profile_ban';
   END IF;
 
-  -- ROLE-WRITER AUDIT: every public / private function that UPDATEs profiles setting role, with its security mode and its client EXECUTE (printed: names only)
+  -- ROLE-WRITER AUDIT: every public / private function that UPDATEs profiles setting role (aliased, tuple form, or dynamic SQL; the DEFINER set is pinned by the verify_schema H token), with its security mode and its client EXECUTE (printed: names only)
   SELECT count(*), COALESCE(string_agg(n.nspname || '.' || p.proname || CASE WHEN p.prosecdef THEN ' [DEFINER]' ELSE ' [INVOKER]' END, ', ' ORDER BY n.nspname, p.proname), 'none')
     INTO v_n, v_ws
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname IN ('public', 'private') AND p.prokind = 'f'
-     AND p.prosrc ~* 'update\s+(public\.)?profiles\s+set\s+([^;]*,\s*)?role\s*=';
+     AND p.prosrc ~* v_rw;
   RAISE NOTICE 'functions that UPDATE profiles SET role: %', v_ws;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
               WHERE n.nspname IN ('public', 'private') AND p.prokind = 'f' AND NOT p.prosecdef
-                AND p.prosrc ~* 'update\s+(public\.)?profiles\s+set\s+([^;]*,\s*)?role\s*='
+                AND p.prosrc ~* v_rw
                 AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE'))) THEN
     RAISE EXCEPTION 'a SECURITY INVOKER function reachable by authenticated / anon writes profiles.role: review it against guard_admin_role_change';
   END IF;
@@ -657,7 +661,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261278_admin_users_role_guard.sql', 'd53f7dfa4d079785b7342c9675c95310820bad12563b92e3938f03357684f7ec')
+VALUES ('20261278_admin_users_role_guard.sql', 'a5c8eda30db852c2bc40bd0bc273664bf70c36966f051978024683e637a748ba')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -375,7 +375,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261275_ktff_follow.sql', '8824728b7005d024893e1fa1a274a78a93b303c3f81549ee437de91a4c69df57'),
   ('20261276_event_jobs_data_jobs.sql', '0a6cffd81d998a00ea0077e7537b6287fc500aa423038b6648678772e70d8611'),
   ('20261277_qa_test_reports_cleanup.sql', 'a724f26b70113f9719c2c21c5ba3be84b05afcc3d6f0b33c5322068c7626a1b5'),
-  ('20261278_admin_users_role_guard.sql', 'd53f7dfa4d079785b7342c9675c95310820bad12563b92e3938f03357684f7ec')
+  ('20261278_admin_users_role_guard.sql', 'a5c8eda30db852c2bc40bd0bc273664bf70c36966f051978024683e637a748ba')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

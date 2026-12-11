@@ -9061,6 +9061,18 @@ WITH report AS (
     AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role, ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_provider_profile()%' AND t.tgenabled <> 'D')
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND permissive = 'PERMISSIVE' AND cmd IN ('INSERT', 'ALL'))
+  -- 20261278: the SECURITY DEFINER functions in public / private whose prosrc (body only; pg_get_functiondef would carry comments) writes profiles.role are EXACTLY public.admin_set_user_role.
+  -- The shape: UPDATE [ONLY] [public.]profiles [[AS] alias] SET role = ..., SET (.., role, ..) = ..., or dynamic SQL (EXECUTE naming profiles and role); same regex as the v_rw constant in the migration's assertion block.
+  -- A DEFINER writer runs as its owner, so guard_admin_role_change (current_user IN authenticated / anon) never sees it: a second one is a second door past the guard and must be reviewed, then added here.
+  -- Derived (a sorted set, not a count); the label prints the actual set. Names only, no user data. RED UNTIL 20261270 + 20261278 are applied; guard_admin_role_change and the self-test DO blocks do not match (the first has no UPDATE of profiles, DO blocks are not in pg_proc).
+  UNION ALL SELECT '20261278_admin_users_role_guard','the SECURITY DEFINER functions that write profiles.role are exactly public.admin_set_user_role; actual: '
+      || COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname || '.' || p.proname)
+                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE p.prosecdef AND p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)'), 'none'),
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.prosecdef AND p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)')
+      IS NOT DISTINCT FROM ARRAY['public.admin_set_user_role']::text[], false)
   ) z
 
   UNION ALL
