@@ -599,6 +599,14 @@
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     },
     {
+      "pr": 749,
+      "commit": "5f306c16f96be611c3467b9898aad9b2a758173c",
+      "what": "Admin redesign slice 3a: Partners tab (client only, English only)",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 748,
       "commit": "c0849e1326ba39c2ab55c24c764778063a3b97bd",
       "what": "Partner switches client read (Velesbit banner, Emlak North Houses / Alasia tabs) — Preview only while the 1.4.4 OTA block is on",

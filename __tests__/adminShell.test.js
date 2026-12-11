@@ -55,6 +55,7 @@ const pending = n => ({ count: n, data: Array.from({ length: n }, (_, i) => ({ c
 const okJob = key => ({ key, runner: 'github', kind: 'sync', switchable: true, paused: false, state: 'ok', attention: false, schedule: 'daily', last_run: null })
 const badJob = key => ({ ...okJob(key), state: 'failed', attention: true })
 const DIR_OK = { data: [{ off: false }, { off: false }], error: null }
+const EATERY_DIR = { data: [{ kind: 'eatery', ref: 'e1', name: 'Test Diner', live: true, locked: false, off: false, off_since: null, can_undo: false, undo_until: null }], error: null }
 
 const lastBack = () => mockBack[mockBack.length - 1]
 
@@ -239,8 +240,9 @@ describe('3e. openRequest routing', () => {
   test('while pinBusy the request is NOT consumed; it runs once the lock clears', async () => {
     const handled = jest.fn()
     await mount()
+    mockRpc.admin_partner_directory = EATERY_DIR
     await fireEvent.press(screen.getByLabelText('Partners'))
-    await fireEvent.press(screen.getByLabelText('Restaurant PINs'))
+    await fireEvent.press(await screen.findByLabelText('Eateries: PINs'))
     await screen.findByText('Test Diner')
     await fireEvent.press(screen.getByText('Test Diner'))
     mockNever.current = true
@@ -302,8 +304,9 @@ describe('3f. back listener', () => {
   })
   test('pinBusy swallows back and stays put', async () => {
     await mount()
+    mockRpc.admin_partner_directory = EATERY_DIR
     await fireEvent.press(screen.getByLabelText('Partners'))
-    await fireEvent.press(screen.getByLabelText('Restaurant PINs'))
+    await fireEvent.press(await screen.findByLabelText('Eateries: PINs'))
     await screen.findByText('Test Diner')
     await fireEvent.press(screen.getByText('Test Diner'))
     mockNever.current = true

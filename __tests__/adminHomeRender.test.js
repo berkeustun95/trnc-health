@@ -115,7 +115,7 @@ describe('quiet footer and calm row, at render level', () => {
     expect(headline()).toBe('All clear')
     expect(text()).not.toContain(FOOTER)
     expect(text()).toContain(CALM)
-    expect(text()).toContain('1 hidden')
+    expect(text()).toContain('1 switched off')
   })
   test('partners RPC missing (PGRST202): no footer, headline clear', async () => {
     mockRpc.admin_partner_directory = { data: null, error: { code: 'PGRST202', message: 'missing' } }

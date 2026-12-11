@@ -13,7 +13,7 @@ export function homeHeadline({ reports, cars, mkPhotos, jobsAttention, partnersF
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 // "HH:MM" in Cyprus time, or null.
-function timeFamagusta(ms) {
+export function timeFamagusta(ms) {
   if (!Number.isFinite(ms)) return null
   try {
     return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Famagusta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms))
@@ -46,7 +46,7 @@ export function jumpTiles({ reports, partners, jobs }) {
     { key: 'reports', title: 'Reports', icon: 'flag-outline', danger: reports === null || reports > 0,
       status: reports === null ? 'Could not be checked' : reports > 0 ? `${reports} waiting` : 'Nothing waiting' },
     { key: 'partners', title: 'Partners', icon: 'storefront-outline', danger: !!partners?.failed,
-      status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} hidden` : 'All shown' },
+      status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} switched off` : 'All shown' },
     { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Find, role, block' },
     { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', ...jobsTile(jobs) },
   ]
