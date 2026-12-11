@@ -629,6 +629,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 754,
+      "commit": "17425aa3536c29a48dcd6a6940932546cefde390",
+      "what": "Canlı Skor follow (star, bell, Takip tab, push routing), dark behind KTFF_FOLLOW_LIVE",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

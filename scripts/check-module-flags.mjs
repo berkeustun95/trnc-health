@@ -311,6 +311,9 @@ const EXPECTED_SCALARS = {
   // Events social (share one event, then Gidiyorum + map layer). ON 2026-12-08 (Berke's go-live prep; production ships with
   // his OTA go on the exact commit). ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
   EVENTS_SOCIAL_LIVE:    true,
+  // Canlı Skor follow (star, bell, Takip tab, push routing). Dark until Berke's go after his Preview check; ADA Preview and dev
+  // see it through KTFF_FOLLOW (constants/redesign.js) either way.
+  KTFF_FOLLOW_LIVE:      false,
 }
 
 const src = readFileSync(resolve(ROOT, FLAGS_FILE), 'utf8')

@@ -29,6 +29,19 @@ describe('pushRoute', () => {
     expect(pushRoute({ screen: 'event_directions' })).toBe('event_directions')
   })
 
+  test('live_scores (a Canlı Skor follow push) routes only when ktffFollow is true', () => {
+    expect(pushRoute({ screen: 'live_scores', league_id: 1, week: 3 }, { ktffFollow: true })).toBe('live_scores')
+    expect(pushRoute({ screen: 'live_scores' }, { ktffFollow: false })).toBeNull()
+    expect(pushRoute({ screen: 'live_scores' }, { studentHub: true })).toBeNull()
+    expect(pushRoute({ screen: 'live_scores' })).toBeNull()
+    expect(pushRoute({ screen: 'live_scores' }, { ktffFollow: 'yes' })).toBeNull()
+  })
+
+  test('ktffFollow changes nothing for the other kinds', () => {
+    expect(pushRoute({ screen: 'duty' }, { ktffFollow: true })).toBe('duty')
+    expect(pushRoute({ screen: 'conversation' }, { ktffFollow: true })).toBeNull()
+  })
+
   test('unknown screen and non-object data -> null', () => {
     expect(pushRoute({ screen: 'nope' }, on)).toBeNull()
     expect(pushRoute({}, on)).toBeNull()
