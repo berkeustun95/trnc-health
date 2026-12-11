@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 20261278 — Admin redesign slice 4b: full_name in the user views, signed_up_at, and the admin-role guard
+-- 20261278 — Admin redesign slice 4b: full_name in the user views, profile_completed_at, and the admin-role guard
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- Contents (Berke's go covers exactly these three, in one file):
@@ -24,31 +24,16 @@
 --       DEFINER, auth.users trigger; role forced to 'customer', 20260827_signup_customer_only.sql). No app code
 --       inserts or upserts a profiles row. The assertion block below DERIVES the count of permissive INSERT / ALL policies on
 --       profiles and refuses the apply unless it is 0 (a dashboard-made policy would abort this file, nothing applied).
---   (c) signed_up_at: the sign-up date the admin lists order by and show. New key `signed_up_at` in all three functions;
---       admin_recent_signups orders by it. `created_at` keeps its meaning (auth.users.created_at).
---       signed_up_at = COALESCE(public.profiles.profile_completed_at, auth.users.created_at), exactly Berke's proposal.
---
--- ⚠ CONTRADICTION WITH THE PROPOSAL IN (c) (written as proposed, flagged for Berke; what was read):
---   • profile_completed_at is a CLIENT-WRITTEN timestamp. ProfileSetupScreen.js:694 and :741 send `new Date().toISOString()` in a
---     plain profiles update; the only server rule is profiles_completion_requires_fields_check (20261001:152, rewritten 20261030
---     and 20261219:101), which constrains the OTHER columns when it is set, not the value. Nothing stamps it server-side.
---   • It is re-set: the wizard re-runs for everybody on any profile_schema_version bump (ProfileSetupScreen.js:749-ish comment) and
---     writes a fresh profile_completed_at each time, so it moves later than the first completion.
---   • It can be cleared: a client may send profile_completed_at = NULL (scripts/test-age-confirmed-sql.mjs:102 proves the CHECK
---     admits it), after which the row falls back to created_at.
---   • Accounts older than 20261001 were NOT backfilled (20261001:344: "deliberately NOT written", section 10 asserts every
---     existing row is NULL / version 0, :607): their profile_completed_at is the day they passed the wizard, weeks after sign-up.
---   • A guest converted in place keeps ONE auth.users row, so auth.users.created_at is when the guest STARTED; profile_completed_at
---     is when the profile was finished (days later). Neither is "the day they converted"; no column records that.
---   • WHICH created_at: public.profiles has no created_at in the repo (capture_1:17-30 lists the profiles columns; the created_at at
---     capture_1:47 belongs to facilities). The three functions already use auth.users.created_at, so that is the fallback.
---   Net: signed_up_at is "profile completion, else account creation" and is NOT a tamper-proof or first-sign-up date. A user can move
---   it with a direct profiles update, and a re-run of the wizard moves it. If a true sign-up date is wanted, auth.users.created_at
---   (what `created_at` already returns) is the stable one, or a server-stamped column would be needed. Decision for Berke.
+--   (c) sign-up order (Berke's decision 2026-12-11): admin_recent_signups orders the newest sign-ups by ACCOUNT CREATION,
+--       auth.users.created_at (then id), a server-written value that a client cannot move. `created_at` keeps its meaning. All three
+--       functions additionally return `profile_completed_at` (public.profiles.profile_completed_at, raw, NULL when absent) as
+--       information only; it is never used for ordering.
+--       Why not profile_completed_at: it is CLIENT-WRITTEN (ProfileSetupScreen.js sends new Date().toISOString() in a plain profiles
+--       update; no server stamps it), it moves on every wizard re-run, and a client may clear it to NULL.
 --
 -- WHO CAN READ / WRITE WHAT AFTER THIS FILE
 --   The three functions: unchanged exposure. EXECUTE for authenticated only (PUBLIC, anon, service_role none), each refuses at its
---     first statement with NOT_ADMIN unless the caller is an admin with a real (non-guest) session. full_name and signed_up_at are
+--     first statement with NOT_ADMIN unless the caller is an admin with a real (non-guest) session. full_name and profile_completed_at are
 --     visible to that same admin audience only; a customer, a provider, a guest and a signed-out caller read none of it.
 --   private.guard_admin_role_change(): no EXECUTE for any client role (a trigger function needs none at fire time).
 --   profiles.role: an API session can no longer move any row to or from 'admin' by a direct UPDATE, admins included; the only app
@@ -104,7 +89,7 @@ BEGIN
        WHERE p.oid IN (to_regprocedure('public.admin_find_users(text)'), to_regprocedure('public.admin_recent_signups(integer)'),
                        to_regprocedure('public.admin_user_card(uuid)'))
          AND p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prorettype = 'jsonb'::regtype
-         AND p.prosrc LIKE '%NOT_ADMIN%' AND p.prosrc NOT LIKE '%signed_up_at%' AND p.prosrc NOT LIKE '%full_name%') <> 3 THEN
+         AND p.prosrc LIKE '%NOT_ADMIN%' AND p.prosrc NOT LIKE '%profile_completed_at%' AND p.prosrc NOT LIKE '%full_name%') <> 3 THEN
     RAISE EXCEPTION 'REFUSING: admin_find_users / admin_recent_signups / admin_user_card are missing or not the 20261270 version. Nothing applied.';
   END IF;
   IF to_regprocedure('public.admin_set_user_role(uuid,text)') IS NULL
@@ -153,7 +138,7 @@ CREATE TRIGGER guard_admin_role_change BEFORE UPDATE OF role ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION private.guard_admin_role_change();
 
 -- ─── (a) + (c) The three user views ─────────────────────────────────────────
--- signed_up_at = COALESCE(profile_completed_at, auth.users.created_at); see the contradiction note in the header.
+-- Sign-ups are ordered by auth.users.created_at; profile_completed_at is returned raw, as information only (header, (c)).
 CREATE OR REPLACE FUNCTION public.admin_find_users(p_q text)
   RETURNS jsonb
   LANGUAGE plpgsql
@@ -179,7 +164,7 @@ BEGIN
                                       'is_guest', u.is_anonymous, 'ugc_banned_until', p.ugc_banned_until,
                                       'blocked', COALESCE(p.ugc_banned_until > now(), false),
                                       'created_at', u.created_at,
-                                      'signed_up_at', COALESCE(p.profile_completed_at, u.created_at)) AS j
+                                      'profile_completed_at', p.profile_completed_at) AS j
               FROM public.profiles p
               JOIN auth.users u ON u.id = p.id
              WHERE u.id::text = v_q
@@ -203,17 +188,17 @@ BEGIN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
   END IF;
   RETURN COALESCE((
-    SELECT jsonb_agg(x.j ORDER BY x.signed_up_at DESC, x.id DESC)
-      FROM (SELECT u.id, COALESCE(p.profile_completed_at, u.created_at) AS signed_up_at,
+    SELECT jsonb_agg(x.j ORDER BY x.created_at DESC, x.id DESC)
+      FROM (SELECT u.id, u.created_at,
                    jsonb_build_object('id', u.id, 'display_name', p.display_name, 'full_name', p.full_name, 'email', u.email, 'role', p.role,
                                       'is_guest', u.is_anonymous, 'ugc_banned_until', p.ugc_banned_until,
                                       'blocked', COALESCE(p.ugc_banned_until > now(), false),
                                       'created_at', u.created_at,
-                                      'signed_up_at', COALESCE(p.profile_completed_at, u.created_at)) AS j
+                                      'profile_completed_at', p.profile_completed_at) AS j
               FROM public.profiles p
               JOIN auth.users u ON u.id = p.id
              WHERE NOT u.is_anonymous
-             ORDER BY COALESCE(p.profile_completed_at, u.created_at) DESC, u.id DESC
+             ORDER BY u.created_at DESC, u.id DESC
              LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 100)) x), '[]'::jsonb);
 END
 $fn$;
@@ -230,7 +215,7 @@ DECLARE
   v_email    text;
   v_guest    boolean;
   v_created  timestamptz;
-  v_signed   timestamptz;
+  v_completed timestamptz;
   v_last     timestamptz;
   v_name     text;
   v_full     text;
@@ -245,9 +230,9 @@ BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
   END IF;
-  SELECT u.email, u.is_anonymous, u.created_at, COALESCE(p.profile_completed_at, u.created_at), u.last_sign_in_at,
+  SELECT u.email, u.is_anonymous, u.created_at, p.profile_completed_at, u.last_sign_in_at,
          p.display_name, p.full_name, p.role, p.ugc_banned_until, true
-    INTO v_email, v_guest, v_created, v_signed, v_last, v_name, v_full, v_role, v_until, v_found
+    INTO v_email, v_guest, v_created, v_completed, v_last, v_name, v_full, v_role, v_until, v_found
     FROM auth.users u JOIN public.profiles p ON p.id = u.id
    WHERE u.id = p_user_id;
   IF v_found IS NOT TRUE THEN
@@ -276,7 +261,7 @@ BEGIN
     'id', p_user_id, 'display_name', v_name, 'full_name', v_full, 'email', v_email, 'role', v_role,
     'is_guest', v_guest, 'ugc_banned_until', v_until,
     'blocked', COALESCE(v_until > now(), false),
-    'created_at', v_created, 'signed_up_at', v_signed, 'last_sign_in_at', v_last,
+    'created_at', v_created, 'profile_completed_at', v_completed, 'last_sign_in_at', v_last,
     'platform', COALESCE(v_platform, 'unknown'),
     'reports_against', jsonb_build_object('total', v_ag_total, 'pending', v_ag_pend),
     'reports_filed', jsonb_build_object('total', v_fi_total, 'pending', v_fi_pend));
@@ -294,9 +279,9 @@ BEGIN
   END LOOP;
 END $$;
 
-COMMENT ON FUNCTION public.admin_find_users(text) IS 'Admin only: up to 25 accounts matching a display name, full name, e-mail (full) or exact id; query under 2 characters returns []. Each row carries full_name and signed_up_at (profile_completed_at, else auth.users.created_at; created_at is unchanged). 20261270, 20261278.';
-COMMENT ON FUNCTION public.admin_recent_signups(integer) IS 'Admin only: newest non-guest accounts (limit 1-100, default 20) with full e-mail and full_name, ordered by signed_up_at (profile_completed_at, else auth.users.created_at; created_at is unchanged). 20261270, 20261278.';
-COMMENT ON FUNCTION public.admin_user_card(uuid) IS 'Admin only: profile, full name, full e-mail, role, ban, signed_up_at (profile_completed_at, else created_at), platform word (ios / android / web / unknown, from the latest session user agent), reports_against and reports_filed {total, pending}; NOT_FOUND when absent. 20261270, 20261278.';
+COMMENT ON FUNCTION public.admin_find_users(text) IS 'Admin only: up to 25 accounts matching a display name, full name, e-mail (full) or exact id; query under 2 characters returns []. Each row carries full_name and profile_completed_at (raw, information only; NULL when absent); created_at is auth.users.created_at. 20261270, 20261278.';
+COMMENT ON FUNCTION public.admin_recent_signups(integer) IS 'Admin only: newest non-guest accounts (limit 1-100, default 20) with full e-mail and full_name, ordered by auth.users.created_at (newest first, then id); profile_completed_at is returned raw as information only and never used for ordering. 20261270, 20261278.';
+COMMENT ON FUNCTION public.admin_user_card(uuid) IS 'Admin only: profile, full name, full e-mail, role, ban, created_at (auth.users) and profile_completed_at (raw, information only), platform word (ios / android / web / unknown, from the latest session user agent), reports_against and reports_filed {total, pending}; NOT_FOUND when absent. 20261270, 20261278.';
 
 -- ─── Self-test (inside the transaction; the sentinel raise rolls every change back) ──────
 -- Real rows are borrowed (an admin, two customers, a guest, a completed profile) and changed only inside the sub-transaction.
@@ -307,8 +292,6 @@ DECLARE
   v_c      uuid;
   v_d      uuid;
   v_guest  uuid;
-  v_comp   uuid;
-  v_comp_at timestamptz;
   v_d_full text;
   v_nobody uuid := gen_random_uuid();
   v_claims0 text := current_setting('request.jwt.claims', true);
@@ -324,14 +307,21 @@ DECLARE
   v_ok     boolean;
   v_pass   boolean;
   v_n      int;
+  v_a      uuid;
+  v_b      uuid;
+  v_a_at   timestamptz;
+  v_b_at   timestamptz;
   v_ord    text := 'WITH r AS (SELECT public.admin_recent_signups(100) AS j) SELECT 1 / CASE WHEN '
-    || 'NOT EXISTS (SELECT 1 FROM r, jsonb_array_elements(r.j) WITH ORDINALITY a(e, n) JOIN jsonb_array_elements(r.j) WITH ORDINALITY b(e, n) ON b.n = a.n + 1 '
-    || 'WHERE (a.e ->> ''signed_up_at'')::timestamptz < (b.e ->> ''signed_up_at'')::timestamptz) '
+    || '(SELECT count(*) FROM r, jsonb_array_elements(r.j)) > 0 '
+    || 'AND NOT EXISTS (SELECT 1 FROM r, jsonb_array_elements(r.j) WITH ORDINALITY a(e, n) JOIN jsonb_array_elements(r.j) WITH ORDINALITY b(e, n) ON b.n = a.n + 1 '
+    || 'WHERE (a.e ->> ''created_at'')::timestamptz < (b.e ->> ''created_at'')::timestamptz) '
     || 'AND NOT EXISTS (SELECT 1 FROM r, jsonb_array_elements(r.j) e JOIN auth.users u ON u.id = (e.value ->> ''id'')::uuid JOIN public.profiles p ON p.id = u.id '
-    || 'WHERE (e.value ->> ''signed_up_at'')::timestamptz IS DISTINCT FROM COALESCE(p.profile_completed_at, u.created_at) '
-    || 'OR (e.value ->> ''created_at'')::timestamptz IS DISTINCT FROM u.created_at '
-    || 'OR NOT (e.value ? ''full_name'' AND e.value ? ''signed_up_at'' AND e.value ? ''created_at'' AND e.value ? ''email'')) '
+    || 'WHERE (e.value ->> ''created_at'')::timestamptz IS DISTINCT FROM u.created_at '
+    || 'OR (e.value ->> ''profile_completed_at'')::timestamptz IS DISTINCT FROM p.profile_completed_at '
+    || 'OR e.value ? ''signed_up_at'' '
+    || 'OR NOT (e.value ? ''full_name'' AND e.value ? ''profile_completed_at'' AND e.value ? ''created_at'' AND e.value ? ''email'')) '
     || 'THEN 1 ELSE 0 END';
+  v_ab     text;
 BEGIN
   SELECT p.id INTO v_admin FROM public.profiles p JOIN auth.users u ON u.id = p.id
    WHERE p.role = 'admin' AND NOT u.is_anonymous ORDER BY p.id LIMIT 1;
@@ -340,13 +330,24 @@ BEGIN
   SELECT p.id INTO v_d FROM public.profiles p JOIN auth.users u ON u.id = p.id
    WHERE p.role = 'customer' AND NOT u.is_anonymous AND p.id IS DISTINCT FROM v_c ORDER BY p.id DESC LIMIT 1;
   SELECT u.id INTO v_guest FROM auth.users u WHERE u.is_anonymous ORDER BY u.id LIMIT 1;
-  SELECT p.id, p.profile_completed_at INTO v_comp, v_comp_at FROM public.profiles p JOIN auth.users u ON u.id = p.id
-   WHERE NOT u.is_anonymous AND p.profile_completed_at IS NOT NULL ORDER BY p.id LIMIT 1;
+  -- B = the newest non-guest account; A = the newest OLDER one whose profile_completed_at is already set; both inside the 100 newest
+  -- (the size of the list the checks read). Their profile_completed_at values are made to DISAGREE with the created_at order.
+  SELECT t.id, t.profile_completed_at INTO v_b, v_b_at
+    FROM (SELECT p.id, p.profile_completed_at FROM public.profiles p JOIN auth.users u ON u.id = p.id
+           WHERE NOT u.is_anonymous ORDER BY u.created_at DESC, u.id DESC LIMIT 100) t LIMIT 1;
+  SELECT t.id, t.profile_completed_at INTO v_a, v_a_at
+    FROM (SELECT p.id, p.profile_completed_at, u.created_at FROM public.profiles p JOIN auth.users u ON u.id = p.id
+           WHERE NOT u.is_anonymous ORDER BY u.created_at DESC, u.id DESC LIMIT 100) t
+   WHERE t.profile_completed_at IS NOT NULL AND t.id IS DISTINCT FROM v_b
+     AND t.created_at < (SELECT u.created_at FROM auth.users u WHERE u.id = v_b)
+   ORDER BY t.created_at DESC LIMIT 1;
   IF v_admin IS NULL OR v_c IS NULL OR v_d IS NULL THEN
     RAISE EXCEPTION 'S4B_SELFTEST: need one admin and two customer profiles to run the controls with';
   END IF;
   SELECT p.full_name INTO v_d_full FROM public.profiles p WHERE p.id = v_d;
-  IF v_comp IS NULL THEN RAISE NOTICE 'S4B_SELFTEST: no completed profile to borrow, the signed_up_at discrimination steps are skipped'; END IF;
+  IF v_a IS NULL OR v_b IS NULL THEN RAISE NOTICE 'S4B_SELFTEST: no two sign-ups to borrow (an older one with a completion time), the created_at ordering steps are skipped'; END IF;
+  v_ab := format('WITH r AS (SELECT public.admin_recent_signups(100) AS j), pos AS (SELECT (e.value ->> %L)::uuid AS id, e.n FROM r, jsonb_array_elements(r.j) WITH ORDINALITY e(value, n)) '
+                 || 'SELECT 1 / CASE WHEN (SELECT n FROM pos WHERE id = %L) < (SELECT n FROM pos WHERE id = %L) THEN 1 ELSE 0 END', 'id', v_b, v_a);
   IF NOT v_svc THEN RAISE NOTICE 'S4B_SELFTEST: service_role has no UPDATE on profiles, the service_role step is skipped'; END IF;
   IF NOT v_ins THEN RAISE NOTICE 'S4B_SELFTEST: insurance_provider is not in profiles_role_check (known parked bug), its step is skipped'; END IF;
 
@@ -449,36 +450,64 @@ BEGIN
                  format('SELECT 1 / CASE WHEN public.admin_find_users(%L) = %L::jsonb THEN 1 ELSE 0 END', 'qzxv_s4b', '[]'), 'OK'),
             (55, 'find: a one-character query still returns nothing', cl_admin, 'authenticated',
                  format('SELECT 1 / CASE WHEN public.admin_find_users(%L) = %L::jsonb THEN 1 ELSE 0 END', 'q', '[]'), 'OK'),
-            (56, 'find: exact id still works and carries id, display_name, full_name, email, signed_up_at, created_at', cl_admin, 'authenticated',
+            (56, 'find: exact id still works and carries id, display_name, full_name, email, created_at, profile_completed_at', cl_admin, 'authenticated',
                  format('SELECT 1 / CASE WHEN jsonb_array_length(public.admin_find_users(%L)) = 1 AND (public.admin_find_users(%L) -> 0) ?& %L::text[] THEN 1 ELSE 0 END',
-                        v_d::text, v_d::text, '{id,display_name,full_name,email,role,is_guest,ugc_banned_until,blocked,created_at,signed_up_at}'), 'OK'),
-            (57, 'card: carries full_name, signed_up_at and every older key', cl_admin, 'authenticated',
+                        v_d::text, v_d::text, '{id,display_name,full_name,email,role,is_guest,ugc_banned_until,blocked,created_at,profile_completed_at}'), 'OK'),
+            (57, 'card: carries full_name, profile_completed_at and every older key', cl_admin, 'authenticated',
                  format('SELECT 1 / CASE WHEN public.admin_user_card(%L) ->> %L = %L AND public.admin_user_card(%L) ?& %L::text[] THEN 1 ELSE 0 END',
                         v_d, 'full_name', 'Qzxv-s4b Selftest', v_d,
-                        '{id,display_name,full_name,email,role,is_guest,ugc_banned_until,blocked,created_at,signed_up_at,last_sign_in_at,platform,reports_against,reports_filed}'), 'OK'),
+                        '{id,display_name,full_name,email,role,is_guest,ugc_banned_until,blocked,created_at,profile_completed_at,last_sign_in_at,platform,reports_against,reports_filed}'), 'OK'),
             (58, 'fixture removed by the system (full_name back to what it was)', '', 'postgres',
                  format('UPDATE public.profiles SET full_name = %L WHERE id = %L', v_d_full, v_d), 'OK'),
-            -- F. signed_up_at: ordering, equality with the rule, created_at unchanged
-            (60, 'recent signups: non-increasing by signed_up_at, each equals COALESCE(profile_completed_at, created_at), created_at unchanged, keys present', cl_admin, 'postgres',
+            -- F. sign-up order is auth.users.created_at; profile_completed_at is returned raw and never orders
+            (60, 'recent signups: non-increasing by created_at, created_at = auth.users.created_at, profile_completed_at = the raw column (NULL included), no signed_up_at, keys present', cl_admin, 'postgres',
                  v_ord, 'OK'),
-            (61, 'signed_up_at: a borrowed completed profile is given a completion time no real row can beat (+500 years; rolled back)', '', 'postgres',
-                 format('UPDATE public.profiles SET profile_completed_at = now() + interval %L WHERE id = %L', '500 years', v_comp),
-                 CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
-            (62, '... it now leads recent signups with that value as signed_up_at, created_at untouched', cl_admin, 'postgres',
-                 format('SELECT 1 / CASE WHEN public.admin_recent_signups(1) -> 0 ->> %L = %L AND (public.admin_recent_signups(1) -> 0 ->> %L)::timestamptz = now() + interval %L AND (public.admin_recent_signups(1) -> 0 ->> %L)::timestamptz = (SELECT u.created_at FROM auth.users u WHERE u.id = %L) THEN 1 ELSE 0 END',
-                        'id', v_comp::text, 'signed_up_at', '500 years', 'created_at', v_comp),
-                 CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
-            (63, '... and the whole list is still ordered by it', cl_admin, 'postgres', v_ord,
-                 CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
-            (64, '... the card and the exact-id find agree on that signed_up_at', cl_admin, 'postgres',
-                 format('SELECT 1 / CASE WHEN (public.admin_user_card(%L) ->> %L)::timestamptz = now() + interval %L AND (public.admin_find_users(%L) -> 0 ->> %L)::timestamptz = now() + interval %L THEN 1 ELSE 0 END',
-                        v_comp, 'signed_up_at', '500 years', v_comp::text, 'signed_up_at', '500 years'),
-                 CASE WHEN v_comp IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (61, 'borrowed older sign-up A: completion time set so far ahead no real row can beat it (+500 years; rolled back)', '', 'postgres',
+                 format('UPDATE public.profiles SET profile_completed_at = now() + interval %L WHERE id = %L', '500 years', v_a),
+                 CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (62, 'borrowed newer sign-up B: completion time cleared (NULL; rolled back)', '', 'postgres',
+                 format('UPDATE public.profiles SET profile_completed_at = NULL WHERE id = %L', v_b),
+                 CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (63, 'POSITIVE CONTROL: B (newer account, no completion time) still precedes A (older account, completion +500 years) in recent signups', cl_admin, 'postgres',
+                 v_ab, CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (64, '... the rows carry the raw values: A = +500 years, B = JSON null, both created_at = auth.users.created_at', cl_admin, 'postgres',
+                 format('WITH r AS (SELECT public.admin_recent_signups(100) AS j), ea AS (SELECT e.value FROM r, jsonb_array_elements(r.j) e WHERE e.value ->> %L = %L), eb AS (SELECT e.value FROM r, jsonb_array_elements(r.j) e WHERE e.value ->> %L = %L) '
+                        || 'SELECT 1 / CASE WHEN (SELECT (value ->> %L)::timestamptz FROM ea) = now() + interval %L AND (SELECT (value ->> %L)::timestamptz FROM ea) = (SELECT u.created_at FROM auth.users u WHERE u.id = %L) '
+                        || 'AND (SELECT value -> %L FROM eb) = ''null''::jsonb AND (SELECT (value ->> %L)::timestamptz FROM eb) = (SELECT u.created_at FROM auth.users u WHERE u.id = %L) THEN 1 ELSE 0 END',
+                        'id', v_a::text, 'id', v_b::text, 'profile_completed_at', '500 years', 'created_at', v_a, 'profile_completed_at', 'created_at', v_b),
+                 CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (65, '... the whole list is still non-increasing by created_at with the disagreeing values in place', cl_admin, 'postgres', v_ord,
+                 CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (66, '... the card and the exact-id find agree: A = +500 years, B = null, created_at unchanged', cl_admin, 'postgres',
+                 format('SELECT 1 / CASE WHEN (public.admin_user_card(%L) ->> %L)::timestamptz = now() + interval %L AND (public.admin_find_users(%L) -> 0 ->> %L)::timestamptz = now() + interval %L '
+                        || 'AND public.admin_user_card(%L) -> %L = ''null''::jsonb AND public.admin_find_users(%L) -> 0 -> %L = ''null''::jsonb '
+                        || 'AND (public.admin_user_card(%L) ->> %L)::timestamptz = (SELECT u.created_at FROM auth.users u WHERE u.id = %L) THEN 1 ELSE 0 END',
+                        v_a, 'profile_completed_at', '500 years', v_a::text, 'profile_completed_at', '500 years',
+                        v_b, 'profile_completed_at', v_b::text, 'profile_completed_at', v_b, 'created_at', v_b),
+                 CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
             -- G. the other admin functions are untouched
             (70, 'unchanged: admin_set_user_role refuses a bad role', cl_admin, 'authenticated',
                  format('SELECT public.admin_set_user_role(%L, %L)', v_d, 'superuser'), 'BAD_ROLE'),
             (71, 'unchanged: admin_set_user_role refuses self demotion', cl_admin, 'authenticated',
-                 format('SELECT public.admin_set_user_role(%L, %L)', v_admin, 'customer'), 'SELF_DEMOTE')
+                 format('SELECT public.admin_set_user_role(%L, %L)', v_admin, 'customer'), 'SELF_DEMOTE'),
+            -- H. PLANTED BREAK (rolled back with everything else, runs last): the same function re-created ordering by
+            --    COALESCE(profile_completed_at, created_at) must turn the step-63 check RED; the real one was GREEN at step 63.
+            (90, 'PLANT: admin_recent_signups re-created ordering by COALESCE(profile_completed_at, created_at) (the plant must land)', '', 'postgres',
+                 $pbs$DO $pb$
+                 DECLARE v_def text; v_new text;
+                 BEGIN
+                   v_def := pg_get_functiondef('public.admin_recent_signups(integer)'::regprocedure);
+                   v_new := replace(replace(v_def, 'ORDER BY u.created_at DESC, u.id DESC', 'ORDER BY COALESCE(p.profile_completed_at, u.created_at) DESC, u.id DESC'),
+                                    'ORDER BY x.created_at DESC, x.id DESC', 'ORDER BY COALESCE((x.j ->> ''profile_completed_at'')::timestamptz, x.created_at) DESC, x.id DESC');
+                   IF v_new = v_def OR position('ORDER BY COALESCE(p.profile_completed_at' IN v_new) = 0 OR position('ORDER BY COALESCE((x.j' IN v_new) = 0 THEN
+                     RAISE EXCEPTION 'PLANT_DID_NOT_LAND';
+                   END IF;
+                   EXECUTE v_new;
+                 END
+                 $pb$
+                 $pbs$, CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'OK' END),
+            (91, 'PLANT: the step-63 check now fails (B no longer precedes A): the check notices an ordering by completion time', cl_admin, 'postgres',
+                 v_ab, CASE WHEN v_a IS NULL OR v_b IS NULL THEN 'SKIP' ELSE 'division by zero' END)
           ) s(n, label, claims, dbrole, stmt, want)
       ) q
       WHERE q.want <> 'SKIP'
@@ -522,8 +551,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.profiles WHERE id = v_d AND full_name IS DISTINCT FROM v_d_full) THEN
     RAISE EXCEPTION 'the self-test did not roll back (full_name)';
   END IF;
-  IF v_comp IS NOT NULL AND EXISTS (SELECT 1 FROM public.profiles WHERE id = v_comp AND profile_completed_at IS DISTINCT FROM v_comp_at) THEN
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE (id = v_a AND profile_completed_at IS DISTINCT FROM v_a_at) OR (id = v_b AND profile_completed_at IS DISTINCT FROM v_b_at)) THEN
     RAISE EXCEPTION 'the self-test did not roll back (profile_completed_at)';
+  END IF;
+  IF v_a IS NOT NULL AND v_b IS NOT NULL AND position('ORDER BY u.created_at DESC, u.id DESC' IN pg_get_functiondef('public.admin_recent_signups(integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'the self-test did not roll back (planted admin_recent_signups)';
   END IF;
   IF EXISTS (SELECT 1 FROM private.admin_audit WHERE action = 'set_role' AND at = now()) THEN
     RAISE EXCEPTION 'the self-test did not roll back (audit)';
@@ -561,8 +593,8 @@ BEGIN
        OR substring(v_def FROM position('BEGIN' IN v_def) FOR position('  IF NOT public.is_admin()' IN v_def) - position('BEGIN' IN v_def)) ~* '(select|update|insert|delete|from)' THEN
       RAISE EXCEPTION '% lost its admin gate (it must be the first statement)', f;
     END IF;
-    IF position('''full_name''' IN v_def) = 0 OR position('''signed_up_at''' IN v_def) = 0 OR position('COALESCE(p.profile_completed_at, u.created_at)' IN v_def) = 0 THEN
-      RAISE EXCEPTION '% lost full_name / signed_up_at', f;
+    IF position('''full_name''' IN v_def) = 0 OR position('''profile_completed_at'', ' IN v_def) = 0 OR position('signed_up_at' IN v_def) <> 0 THEN
+      RAISE EXCEPTION '% lost full_name / profile_completed_at, or still carries signed_up_at', f;
     END IF;
   END LOOP;
   v_def := pg_get_functiondef(to_regprocedure('public.admin_find_users(text)'));
@@ -573,8 +605,9 @@ BEGIN
   END IF;
   IF position('p.phone' IN v_def) <> 0 THEN RAISE EXCEPTION 'admin_find_users reads a phone'; END IF;
   v_def := pg_get_functiondef(to_regprocedure('public.admin_recent_signups(integer)'));
-  IF position('ORDER BY COALESCE(p.profile_completed_at, u.created_at) DESC' IN v_def) = 0 OR position('WHERE NOT u.is_anonymous' IN v_def) = 0 THEN
-    RAISE EXCEPTION 'admin_recent_signups lost its order or its guest filter';
+  IF position('ORDER BY u.created_at DESC' IN v_def) = 0 OR position('ORDER BY x.created_at DESC, x.id DESC' IN v_def) = 0
+     OR position('COALESCE(p.profile_completed_at' IN v_def) <> 0 OR position('WHERE NOT u.is_anonymous' IN v_def) = 0 THEN
+    RAISE EXCEPTION 'admin_recent_signups lost its created_at order (or orders by profile_completed_at) or its guest filter';
   END IF;
   v_def := pg_get_functiondef(to_regprocedure('public.admin_user_card(uuid)'));
   IF position('''reports_against''' IN v_def) = 0 OR position('''reports_filed''' IN v_def) = 0 OR position('''user_agent''' IN v_def) <> 0 THEN
@@ -661,7 +694,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261278_admin_users_role_guard.sql', 'a5c8eda30db852c2bc40bd0bc273664bf70c36966f051978024683e637a748ba')
+VALUES ('20261278_admin_users_role_guard.sql', '06191a27916aaa21ee1b819b09017ae12d978accf643ebbab6f84302c16dbaf3')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
