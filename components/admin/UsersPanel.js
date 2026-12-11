@@ -42,8 +42,10 @@ const CONFIRMS = {
 
 // The admin Users tab: newest sign-ups, one search field, and the user card. A Block holds the server call for 5 s (Undo); the hold
 // itself lives in utils/adminUsers.js so it survives this tab closing. backRef: the shell asks it first on Back.
-export default function UsersPanel({ selfId, backRef }) {
-  const [query, setQuery] = useState('')
+// initialQuery / initialOpenId (both optional): the tab opened from the global search with that text typed, or with that card open.
+// A card opened that way closes with onEntryClosed (the shell goes back to the search) instead of falling to this tab's list.
+export default function UsersPanel({ selfId, backRef, initialQuery, initialOpenId, onEntryClosed }) {
+  const [query, setQuery] = useState(initialQuery ?? '')
   const [recent, setRecent] = useState(null)
   const [recentFailed, setRecentFailed] = useState(false)
   const [results, setResults] = useState(null)
@@ -51,7 +53,7 @@ export default function UsersPanel({ selfId, backRef }) {
   const [searching, setSearching] = useState(false)
   const [searchNonce, setSearchNonce] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(initialOpenId ?? null)
   const [card, setCard] = useState(null)
   const [cardError, setCardError] = useState(null)   // the card could not be read: the sentence to show
   const [notice, setNotice] = useState(null)
@@ -68,6 +70,9 @@ export default function UsersPanel({ selfId, backRef }) {
   const confirmSent = useRef(false)
   const searchLatest = useRef(createLatest())
   const cardLatest = useRef(createLatest())
+  const entryOpen = useRef(!!initialOpenId)
+  const entryClosedRef = useRef(onEntryClosed)
+  entryClosedRef.current = onEntryClosed
   openRef.current = openId
 
   const trimmed = query.trim()
@@ -122,8 +127,11 @@ export default function UsersPanel({ selfId, backRef }) {
     }
   }, [])
 
+  useEffect(() => { if (initialOpenId) readCard(initialOpenId) }, [])
+
   function open(id) {
     if (Date.now() - lastActionAt.current < SETTLE_MS) return
+    entryOpen.current = false
     cardRef.current = null; setCard(null); setCardError(null); setNotice(null); setConfirm(null); setBusy(false)
     openRef.current = id
     setOpenId(id)
@@ -132,6 +140,7 @@ export default function UsersPanel({ selfId, backRef }) {
   function close() {
     cardLatest.current.begin()
     setOpenId(null); cardRef.current = null; setCard(null); setCardError(null); setNotice(null); setConfirm(null)
+    if (entryOpen.current) { entryOpen.current = false; entryClosedRef.current?.() }
   }
 
   useEffect(() => {
@@ -157,6 +166,7 @@ export default function UsersPanel({ selfId, backRef }) {
     const { id } = card
     const name = userName(card)
     setConfirm(null); setNotice(null)
+    entryOpen.current = false   // Back now lands on the Users list with the Undo bar still up, not out of the tab (which would flush the block)
     pendingRef.current = id
     setPendingId(id)
     holdBlock({ key: id, userId: id, name, duration }, {

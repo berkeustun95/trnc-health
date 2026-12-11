@@ -33,6 +33,7 @@ import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminRepor
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import UsersPanel from '../components/admin/UsersPanel'
+import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
@@ -5513,6 +5514,12 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The shell: 'home' | 'reports' | 'partners' | 'users' | 'more'. statsOpen shows the user counts over Home.
   const [shell, setShell] = useState('home')
   const [statsOpen, setStatsOpen] = useState(false)
+  // Global search (read only). search = { query, results } lives here only so Back from an opened result lands on the same list; closing the
+  // search clears it (never stored anywhere). fromSearch = the open tab was entered from a result; entry = what that tab starts on.
+  const [search, setSearch] = useState(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [fromSearch, setFromSearch] = useState(false)
+  const [entry, setEntry] = useState(null)
   const [homeCache, setHomeCache] = useState(null)
   // Tab-bar badge: number, null = could not be read, undefined = not read yet.
   const [reportsCount, setReportsCount] = useState(undefined)
@@ -5538,13 +5545,22 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     return () => { a.remove(); b.remove() }
   }, [])
   const navigateTo = t => setTab(t)
-  const openMore = k => { setTab(k); setShell('more'); setStatsOpen(false) }
+  const clearSearch = () => { setSearch(null); setSearchOpen(false); setFromSearch(false); setEntry(null) }
+  const openMore = k => { clearSearch(); setTab(k); setShell('more'); setStatsOpen(false) }
   const goShell = k => { setShell(k); setStatsOpen(false) }
+  const tabBarPress = k => {
+    if (k === shell) { if (search || searchOpen || fromSearch) { setSearch(null); setSearchOpen(false); setFromSearch(false) } goShell(k); return }
+    if (search || searchOpen || fromSearch) clearSearch()
+    goShell(k)
+  }
+  const backToSearch = () => { setFromSearch(false); setEntry(null); setShell('home'); setSearchOpen(true) }
+  const openFromSearch = (k, what) => { setEntry({ ...what, at: Date.now() }); setFromSearch(true); setSearchOpen(false); setStatsOpen(false); setShell(k) }
 
   useEffect(() => {
     if (!openRequest) return
     // A tab switch now would lose an un-copied Restaurant PIN; left unconsumed, the request runs when the lock clears.
     if (pinBusy) return
+    clearSearch()
     setTab(openRequest.tab)
     setShell('more')
     setStatsOpen(false)
@@ -5564,22 +5580,34 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
       if (pinBusy) return true
       if (shell === 'reports' && reportsBackRef.current?.()) return true
       if (shell === 'users' && usersBackRef.current?.()) return true
+      if (shell !== 'home' && fromSearch) { backToSearch(); return true }
+      if (searchOpen) { clearSearch(); return true }
       if (statsOpen) { setStatsOpen(false); return true }
       if (shell !== 'home') { setShell('home'); return true }
       return false
     })
     return () => sub.remove()
-  }, [pinBusy, statsOpen, shell])
+  }, [pinBusy, statsOpen, shell, searchOpen, fromSearch])
 
   return (
     <SafeAreaView style={s.shellSafe} edges={['top']}>
       <SplashStatusBar style="light" />
-      {(shell !== 'home' || statsOpen) && (
+      {(shell !== 'home' || statsOpen || searchOpen) && (
       <View style={s.shellHeader}>
-        {statsOpen ? (
+        {searchOpen ? (
+          <TouchableOpacity style={[s.headerLeft, { minHeight: 44 }]} onPress={clearSearch} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Back to Home">
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+            <Text style={s.shellHeaderText}>Search</Text>
+          </TouchableOpacity>
+        ) : statsOpen ? (
           <TouchableOpacity style={[s.headerLeft, { minHeight: 44 }]} onPress={() => setStatsOpen(false)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Back to Home">
             <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
             <Text style={s.shellHeaderText}>Statistics</Text>
+          </TouchableOpacity>
+        ) : fromSearch && shell !== 'home' ? (
+          <TouchableOpacity style={[s.headerLeft, { minHeight: 44 }]} onPress={backToSearch} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Back to Search">
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+            <Text style={s.shellHeaderText}>Search</Text>
           </TouchableOpacity>
         ) : (
           <View style={s.headerLeft}>
@@ -5590,7 +5618,20 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
       </View>
       )}
       <View style={[s.shellBody, !kb && { paddingBottom: barFootprint + 8 }]}>
-        {shell === 'home' && (statsOpen ? (
+        {shell === 'home' && (searchOpen ? (
+          <View style={[s.container, s.shellTabPad]}>
+            <GlobalSearch
+              query={search?.query ?? ''}
+              results={search?.results ?? null}
+              onQueryChange={q => setSearch(p => ({ query: q, results: p?.results ?? null }))}
+              onResults={res => setSearch(p => (p ? { ...p, results: res } : p))}
+              onOpenUser={id => openFromSearch('users', { openId: id })}
+              onOpenUsersQuery={q => openFromSearch('users', { query: q })}
+              onOpenPartners={q => openFromSearch('partners', { query: q })}
+              onOpenReport={key => openFromSearch('reports', { openKey: key })}
+            />
+          </View>
+        ) : statsOpen ? (
           <View style={s.container}>
             <UserCounts
               lang={adminLang}
@@ -5603,6 +5644,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           </View>
         ) : (
           <AdminHome
+            onOpenSearch={() => { setSearch({ query: '', results: null }); setSearchOpen(true) }}
             onOpenStats={() => setStatsOpen(true)}
             onOpenReports={() => goShell('reports')}
             onOpenMore={openMore}
@@ -5616,9 +5658,9 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
             onLoaded={setHomeCache}
           />
         ))}
-        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={applyReportsCount.current} backRef={reportsBackRef} /></View>}
-        {shell === 'partners' && <View style={[s.container, s.shellTabPad]}><PartnersTab onOpenMore={openMore} onPartnersOff={applyPartnersOff.current} /></View>}
-        {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersPanel selfId={session?.user?.id} backRef={usersBackRef} /></View>}
+        {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue key={entry?.at} onReportsCount={applyReportsCount.current} backRef={reportsBackRef} initialOpenKey={entry?.openKey} onEntryClosed={backToSearch} /></View>}
+        {shell === 'partners' && <View style={[s.container, s.shellTabPad]}><PartnersTab key={entry?.at} onOpenMore={openMore} onPartnersOff={applyPartnersOff.current} initialQuery={entry?.query} /></View>}
+        {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersPanel key={entry?.at} selfId={session?.user?.id} backRef={usersBackRef} initialQuery={entry?.query} initialOpenId={entry?.openId} onEntryClosed={backToSearch} /></View>}
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
@@ -5724,7 +5766,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
       </View>
         )}
       </View>
-      <AdminTabBar active={shell} onTabPress={goShell} reportsCount={reportsCount} disabled={pinBusy} hidden={kb} />
+      <AdminTabBar active={shell} onTabPress={tabBarPress} reportsCount={reportsCount} disabled={pinBusy} hidden={kb} />
     </SafeAreaView>
   )
 }

@@ -94,6 +94,16 @@ function JumpTile({ tile, onPress }) {
   )
 }
 
+// Looks like a search field, opens the full-screen search. Read-only: nothing is typed here.
+function SearchField({ onPress }) {
+  return (
+    <TouchableOpacity style={s.search} onPress={onPress} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel="Search users, partners, reports">
+      <Ionicons name="search" size={18} color={colors.textSecondary} />
+      <Text style={s.searchText}>Search users, partners, reports</Text>
+    </TouchableOpacity>
+  )
+}
+
 function SummaryCard({ title, sub, onPress, tone }) {
   return (
     <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={`${title}. ${sub}`}>
@@ -110,7 +120,7 @@ function SummaryCard({ title, sub, onPress, tone }) {
 // onOpenMore(tab) opens the More tab on a tool; onReportsCount(n|null) feeds the tab-bar badge. reportsCount = the shell's live
 // badge count (undefined = not read yet): Home's Reports figures follow it, so a decision made on the tab shows here at once.
 // partnersOff works the same way for the Partners tile: the shell's ticketed count (a switch made on the Partners tab) beats the cache.
-export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, reportsCount, onPartnersOff, partnersOff, cached, onLoaded }) {
+export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, reportsCount, onPartnersOff, partnersOff, cached, onLoaded }) {
   // cached = the last read, kept by the shell: coming back shows it at once and refreshes quietly underneath.
   const [data, setData] = useState(cached ?? null)
   const [refreshing, setRefreshing] = useState(false)
@@ -195,6 +205,7 @@ export default function AdminHome({ onOpenStats, onOpenReports, onOpenMore, onOp
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       >
+        <SearchField onPress={onOpenSearch} />
         <SummaryCard title="Statistics" sub="Users, sign-ups and platforms" onPress={onOpenStats} />
 
         <Text style={[s.section, { marginTop: 20 }]}>Needs you</Text>
@@ -263,6 +274,8 @@ const s = StyleSheet.create({
   jobCard:   { backgroundColor: colors.card, borderRadius: radii.tile, marginBottom: 8, paddingBottom: 4, ...elevation.card },
   ghBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 12, marginLeft: 20 },
   ghText:    { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
+  search:    { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, paddingHorizontal: 12 },
+  searchText:{ flex: 1, fontSize: 16, lineHeight: 22, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
   card:      { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 64, backgroundColor: colors.card, borderRadius: radii.tile, padding: 16, marginTop: 8, ...elevation.card },
   cardTitle: { fontSize: 16, lineHeight: 22, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
 })

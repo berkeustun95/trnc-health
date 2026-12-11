@@ -46,7 +46,7 @@ jest.mock('../lib/supabase', () => {
 })
 
 import { Alert, StyleSheet } from 'react-native'
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native'
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react-native'
 const AdminScreen = require('../screens/AdminScreen').default
 jest.setTimeout(30000)
 
@@ -83,6 +83,7 @@ const styleOf = node => StyleSheet.flatten(node.props.style) ?? {}
 const activeToolTab = label => styleOf(screen.getAllByText(label)[0]).color === '#fff'
 
 beforeEach(() => {
+  require('../lib/supabase').supabase.rpc.mockClear()
   for (const k of Object.keys(mockTables)) delete mockTables[k]
   for (const k of Object.keys(mockRpc)) delete mockRpc[k]
   mockBack.length = 0
@@ -325,5 +326,186 @@ describe('3f. back listener', () => {
     await act(async () => { r = lastBack()() })
     expect(r).toBe(true)
     expect(screen.getAllByText('More').length).toBe(2)
+  })
+
+  describe('global search', () => {
+    const FIELD = 'Search users, partners, reports'
+    const PERSON = { id: 'u-1', display_name: 'Search Person', email: 'search-person@example.test', role: 'customer', is_guest: false, ugc_banned_until: null, blocked: false, created_at: '2026-12-11T09:00:00Z' }
+    const findCalls = () => require('../lib/supabase').supabase.rpc.mock.calls.filter(c => c[0] === 'admin_find_users').length
+    const back = async () => { let r; await act(async () => { r = lastBack()() }); return r }
+    const openSearch = async q => {
+      await mount()
+      await fireEvent.press(screen.getByLabelText(FIELD))
+      await fireEvent.changeText(await screen.findByLabelText(FIELD), q)
+    }
+    const searchOnScreen = () => screen.queryByLabelText(FIELD) !== null && screen.queryByLabelText('Back to Home') !== null
+    beforeEach(() => {
+      mockRpc.admin_find_users = { data: [PERSON], error: null }
+      mockRpc.admin_user_card = { data: { ...PERSON, platform: 'android', reports_against: { total: 0, pending: 0 }, reports_filed: { total: 0, pending: 0 } }, error: null }
+      mockRpc.admin_recent_signups = { data: [], error: null }
+    })
+
+    test('search open: back closes it and clears it (reopening starts empty); Home then returns false', async () => {
+      await openSearch('search')
+      await screen.findByText('Search Person', {}, { timeout: 3000 })
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(screen.queryByLabelText('Back to Home')).toBeNull())
+      expect(lastBack()()).toBe(false)
+      await fireEvent.press(screen.getByLabelText(FIELD))
+      expect((await screen.findByLabelText(FIELD)).props.value).toBe('')
+      expect(screen.queryByText('Search Person')).toBeNull()
+    })
+
+    test('the header chevron closes it too', async () => {
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText('Back to Home'))
+      await waitFor(() => expect(screen.queryByLabelText('Back to Home')).toBeNull())
+    })
+
+    test('a user opened from search: back (and the card back) return to the same search without a new read', async () => {
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await screen.findByLabelText('Back to the list')
+      const reads = findCalls()
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(searchOnScreen()).toBe(true))
+      expect(screen.getByLabelText(FIELD).props.value).toBe('search')
+      expect(screen.getByLabelText(/^Search Person/)).toBeTruthy()
+      await act(async () => { await new Promise(r => setTimeout(r, 450)) })
+      expect(findCalls()).toBe(reads)
+      await fireEvent.press(screen.getByLabelText(/^Search Person/))
+      await fireEvent.press(await screen.findByLabelText('Back to the list'))
+      await waitFor(() => expect(searchOnScreen()).toBe(true))
+      expect(screen.getByLabelText(FIELD).props.value).toBe('search')
+      expect(findCalls()).toBe(reads)
+    })
+
+    test('a confirm open on that user closes first; the next back returns to the search', async () => {
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await fireEvent.press(await screen.findByLabelText('Block for Permanent'))
+      await screen.findByText('Block Search Person permanently?')
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(screen.queryByText('Block Search Person permanently?')).toBeNull())
+      expect(screen.getByLabelText('Back to the list')).toBeTruthy()
+      expect(searchOnScreen()).toBe(false)
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(searchOnScreen()).toBe(true))
+    })
+
+    test('Back after a Block on a card from search stays on the Users list with the Undo bar up; nothing sent; Undo still works; the next Back returns to the search', async () => {
+      const blockCalls = () => require('../lib/supabase').supabase.rpc.mock.calls.filter(c => c[0] === 'admin_set_user_blocked').length
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await fireEvent.press(await screen.findByLabelText('Block for 7 days'))
+      await screen.findByLabelText('Undo')
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(screen.queryByLabelText('Back to the list')).toBeNull())
+      expect(searchOnScreen()).toBe(false)
+      expect(screen.getByLabelText('Undo')).toBeTruthy()
+      expect(blockCalls()).toBe(0)
+      await fireEvent.press(screen.getByLabelText('Undo'))
+      expect(screen.queryByLabelText('Undo')).toBeNull()
+      expect(blockCalls()).toBe(0)
+      expect(await back()).toBe(true)
+      await waitFor(() => expect(searchOnScreen()).toBe(true))
+      expect(blockCalls()).toBe(0)
+    })
+
+    test('entered from search, the header "Back to Search" returns to the same search without a new read', async () => {
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await screen.findByLabelText('Back to the list')
+      const reads = findCalls()
+      await fireEvent.press(screen.getByLabelText('Back to Search'))
+      await waitFor(() => expect(searchOnScreen()).toBe(true))
+      expect(screen.getByLabelText(FIELD).props.value).toBe('search')
+      expect(screen.getByLabelText(/^Search Person/)).toBeTruthy()
+      await act(async () => { await new Promise(r => setTimeout(r, 450)) })
+      expect(findCalls()).toBe(reads)
+      expect(screen.queryByLabelText('Back to Search')).toBeNull()
+    })
+
+    test('the header back from a search entry reads "Search" (label "Back to Search"), not the tab title', async () => {
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      const btn = await screen.findByLabelText('Back to Search')
+      expect(within(btn).getByText('Search')).toBeTruthy()
+      expect(within(btn).queryByText('Users')).toBeNull()
+    })
+
+    test('tapping the Users tab you are already on keeps the held Block: no remount, Undo still up, nothing sent', async () => {
+      const blockCalls = () => require('../lib/supabase').supabase.rpc.mock.calls.filter(c => c[0] === 'admin_set_user_blocked').length
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await fireEvent.press(await screen.findByLabelText('Block for 7 days'))
+      await screen.findByLabelText('Undo')
+      await fireEvent.press(screen.getAllByRole('tab').find(n => n.props.accessibilityLabel === 'Users'))
+      await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+      expect(screen.getByLabelText('Undo')).toBeTruthy()
+      expect(blockCalls()).toBe(0)
+      expect(searchOnScreen()).toBe(false)
+    })
+
+    test('tapping a different tab still commits the held Block (positive control)', async () => {
+      const blockCalls = () => require('../lib/supabase').supabase.rpc.mock.calls.filter(c => c[0] === 'admin_set_user_blocked').length
+      mockRpc.admin_set_user_blocked = { data: null, error: null }
+      await openSearch('search')
+      await fireEvent.press(await screen.findByLabelText(/^Search Person/, {}, { timeout: 3000 }))
+      await fireEvent.press(await screen.findByLabelText('Block for 7 days'))
+      await screen.findByLabelText('Undo')
+      await fireEvent.press(screen.getAllByRole('tab').find(n => n.props.accessibilityLabel === 'Home'))
+      await waitFor(() => expect(blockCalls()).toBeGreaterThan(0))
+      await act(async () => { await new Promise(r => setTimeout(r, 400)) })
+      expect(blockCalls()).toBe(1)
+    })
+
+    test('a tab-bar tap clears the search: reopening it starts empty', async () => {
+      await openSearch('search')
+      await screen.findByText('Search Person', {}, { timeout: 3000 })
+      await fireEvent.press(screen.getAllByRole('tab')[0])
+      await waitFor(() => expect(screen.queryByLabelText('Back to Home')).toBeNull())
+      await fireEvent.press(screen.getByLabelText(FIELD))
+      expect((await screen.findByLabelText(FIELD)).props.value).toBe('')
+    })
+
+    describe('a report from search', () => {
+      const row = { id: 'r1', content_type: 'review', content_id: 'c0', reason: 'spam', status: 'pending', details: null, created_at: '2026-12-10T01:00:00Z', reporter_id: 'u2' }
+      beforeEach(() => {
+        mockTables.content_reports = { count: 1, data: [row] }
+        mockTables.reviews = { data: [{ id: 'c0', comment: 'Open view marker', hidden_at: null, hidden_reason: null }] }
+      })
+      test('back from its detail returns to the same search (hardware and the detail back)', async () => {
+        await openSearch('spam')
+        await fireEvent.press(await screen.findByRole('button', { name: /Pending/ }, { timeout: 3000 }))
+        await screen.findByText(/Open view marker/)
+        expect(await back()).toBe(true)
+        await waitFor(() => expect(searchOnScreen()).toBe(true))
+        expect(screen.getByLabelText(FIELD).props.value).toBe('spam')
+        await fireEvent.press(screen.getByRole('button', { name: /Pending/ }))
+        await fireEvent.press(await screen.findByLabelText('Back to the list'))
+        await waitFor(() => expect(searchOnScreen()).toBe(true))
+        expect(screen.getByLabelText(FIELD).props.value).toBe('spam')
+      })
+      test('tapping the Reports tab you are already on keeps the held Keep: no remount, Undo still up, nothing written', async () => {
+        await openSearch('spam')
+        await fireEvent.press(await screen.findByRole('button', { name: /Pending/ }, { timeout: 3000 }))
+        await screen.findByText(/Open view marker/)
+        await fireEvent.press(await screen.findByLabelText('Keep'))
+        await screen.findByLabelText('Undo')
+        await fireEvent.press(screen.getAllByRole('tab').find(n => /^Reports/.test(n.props.accessibilityLabel)))
+        await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+        expect(screen.getByLabelText('Undo')).toBeTruthy()
+        expect(mockUpdateCalls).toEqual([])
+      })
+      test('an item no longer in the queue: a short notice, the queue stays', async () => {
+        await openSearch('spam')
+        const result = await screen.findByRole('button', { name: /Pending/ }, { timeout: 3000 })
+        mockTables.content_reports = { count: 0, data: [] }
+        await fireEvent.press(result)
+        await screen.findByText('This report is no longer waiting')
+        expect(searchOnScreen()).toBe(false)
+      })
+    })
   })
 })

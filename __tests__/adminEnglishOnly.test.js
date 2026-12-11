@@ -264,6 +264,20 @@ check('Users tab and a user card: no Turkish with the app in Turkish', async () 
   noTurkish()
 })
 
+check('Global search: users, partners and reports groups have no Turkish with the app in Turkish', async () => {
+  const row = { id: '00000000-0000-0000-0000-00000000000a', display_name: 'Test Person', email: 'user-a@example.test', role: 'customer', is_guest: false, ugc_banned_until: null, blocked: false, created_at: '2026-12-11T09:00:00Z' }
+  mockRpc.admin_find_users = { data: [row], error: null }
+  mockRpc.admin_partner_directory = { data: [{ kind: 'eatery', ref: 'e1', name: 'Test Person Diner', live: true, locked: false, off: false, off_since: null, can_undo: false, undo_until: null }], error: null }
+  mockTables.content_reports = [{ id: 'r1', content_type: 'review', content_id: 'c1', reason: 'spam', status: 'pending', created_at: '2026-12-10T01:00:00Z', details: 'Test Person was rude' }]
+  await mount()
+  await fireEvent.press(screen.getByLabelText('Search users, partners, reports'))
+  await fireEvent.changeText(await screen.findByLabelText('Search users, partners, reports'), 'test person')
+  await screen.findByText('Test Person Diner', {}, { timeout: 3000 })
+  await screen.findByText(/^Spam · /)
+  expect(seen()).toContain('Test Person')
+  noTurkish()
+})
+
 test('the probe sees Turkish: a Turkish string rendered with the app language is caught', async () => {
   const { Text } = require('react-native')
   const key = FRAGMENTS.find(f => f.key === 'adminJobsIntro')?.key ?? FRAGMENTS[0].key
