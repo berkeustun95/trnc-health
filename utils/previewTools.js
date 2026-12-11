@@ -13,6 +13,8 @@ import { KEY_HOME, KEY_ASKED } from './cityWelcomeRules'
 // variant (extra.appVariant exists only in APP_VARIANT=preview configs). A production install never
 // passes, whatever bundle it runs; a dev bundle has no channel. __tests__/previewTools.test.js pins it.
 export const CAN_RESET_ONBOARDING = Updates.channel === 'preview' && Constants.expoConfig?.extra?.appVariant === 'preview'
+// The same signal under a neutral name, for Preview-only behaviour that is not about onboarding (utils/partnerSwitches.js).
+export const IS_PREVIEW_INSTALL = CAN_RESET_ONBOARDING
 
 // Everything Onboarding v2 wrote on this phone except the language. KEY_ASKED goes with the home city:
 // Screen 2 writes both (setHomeCity).
