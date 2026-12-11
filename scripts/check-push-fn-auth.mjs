@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
+// send-duty-notification, send-weekend-digest, send-event-reminders, ktff-follow-push (+ its testers.ts body) and duty-push-receipts caller gate, offline: verify_jwt true, the serviceCaller check
 // as the first statements of the handler, and every HTTP response body limited to an identifier allow-list (no user counts, no spreads).
 // The pure decision (_shared/caller-auth.mjs) is tested in check-sync-novest-auth.mjs; here it only has to exist.
 import { readFileSync } from 'node:fs'
@@ -84,6 +84,41 @@ for (const fn of FNS) {
       check(bad.length === 0, `${n}: a response body uses ${[...new Set(bad)].join(', ')}; only ${[...fn.allow].join(', ')} are allowed (no user counts, ${COUNT_KEYS.join('/')} stay in duty_push_runs)`)
       check(!/\.\.\./.test(b), `${n}: a response body must not spread an object`)
     }
+  }
+}
+
+// ktff-follow-push/testers.ts holds the testers-mode HTTP body, so the same allow-list rule applies there: every JSON.stringify(
+// argument uses only these identifiers (the one spread is `...a.body`), and every `body: {` literal of runTesters (and `counts`)
+// carries only these keys. A key outside the set (a user count, an id) fails here.
+const TESTERS_STRINGIFY = new Set(['a', 'body', 'caller'])
+const TESTERS_KEYS = new Set(['ok', 'outcome', 'send_window', 'quiet_now', 'testers_listed', 'testers_matched', 'tokens', 'fixture', 'home', 'away',
+  'kickoff_local', 'previews', 'push_attempted', 'push_ok', 'push_errors', 'error_kinds'])
+{
+  const n = 'ktff-follow-push/testers.ts'
+  const raw = readFileSync(new URL(`../supabase/functions/${n}`, import.meta.url), 'utf8')
+  const src = raw.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+  const sb = stringifyArgs(raw)
+  check(sb.length === 1, `${n}: expected exactly one JSON.stringify( (testersResponse), found ${sb.length}`)
+  for (const b of sb) {
+    const bad = (b.match(/[A-Za-z_$][\w$]*/g) ?? []).filter(x => !TESTERS_STRINGIFY.has(x))
+    check(bad.length === 0, `${n}: a response body uses ${[...new Set(bad)].join(', ')}; only ${[...TESTERS_STRINGIFY].join(', ')} are allowed`)
+    check(!/\.\.\.(?!\s*a\.body\b)/.test(b), `${n}: a response body may spread only a.body`)
+  }
+  const literals = []
+  for (const m of src.matchAll(/(?:\bbody:|\bcounts =)\s*\{/g)) {
+    let i = m.index + m[0].length, depth = 1
+    const start = i - 1
+    while (i < src.length && depth > 0) { if (src[i] === '{') depth++; else if (src[i] === '}') depth--; i++ }
+    literals.push(src.slice(start, i))
+  }
+  check(literals.length >= 6, `${n}: expected the runTesters body literals, found ${literals.length}`)
+  for (const lit of literals) {
+    const keys = [...lit.matchAll(/(?<![?.\w])([A-Za-z_]\w*)\s*:(?!:)/g)].map(x => x[1])
+      .concat([...lit.matchAll(/[{,]\s*([A-Za-z_]\w*)\s*(?=[,}])/g)].map(x => x[1]))
+    const bad = keys.filter(k => !TESTERS_KEYS.has(k))
+    check(bad.length === 0, `${n}: a body literal has key ${[...new Set(bad)].join(', ')}; only ${[...TESTERS_KEYS].join(', ')} are allowed (no user counts or ids)`)
+    const spreads = [...lit.matchAll(/\.\.\.\s*(\w+|\()/g)].map(x => x[1]).filter(x => x !== 'counts' && x !== '(')
+    check(spreads.length === 0, `${n}: a body literal spreads ${spreads.join(', ')}; only counts and the quiet_now conditional are allowed`)
   }
 }
 
