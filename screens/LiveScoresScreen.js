@@ -512,6 +512,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       setTeams(l => [...l, row])
       const err = await addTeamFollow(supabase, userId, row)
       if (err) { setTeams(l => l.filter(x => x.team_id !== r.team_id)); return failFollow(err, false) }
+      setLogos(o => ({ ...o, [`${row.league_id}-${r.team_id}`]: r }))
       say(fill(t('lsFollowedTeamToast', lang), { team: name }))
       afterAdd()
     })()
@@ -523,6 +524,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       setMatchIds(l => [...l, m.match_id])
       const err = await addMatchFollow(supabase, userId, m.match_id)
       if (err) { setMatchIds(l => l.filter(x => x !== m.match_id)); return failFollow(err, true) }
+      setFollowFx(l => (l.some(x => x.match_id === m.match_id) ? l : [...l, m]))
       say(t('lsFollowedMatchToast', lang))
       afterAdd()
     })()

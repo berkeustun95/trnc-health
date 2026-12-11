@@ -208,6 +208,18 @@ describe('flag on', () => {
     expect(writes('ktff_team_follows')[0].op).toBe('delete')
   })
 
+  test('a match followed in this visit shows by name in Takip, never as gone (no reload in between)', async () => {
+    await mount()
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    const fixtureReads = () => mockDb.calls.filter(c => c.table === 'ktff_fixtures' && c.inn).length
+    const before = fixtureReads()
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByLabelText('Stop following Alpha – Beta')).toBeTruthy()
+    expect(screen.queryByText(t('lsFollowMatchGone', L))).toBeNull()
+    expect(fixtureReads()).toBe(before)
+  })
+
   test('the first add with notifications off asks once, and the row is still saved', async () => {
     mockState.perm = 'undetermined'
     const onAskPush = jest.fn()
