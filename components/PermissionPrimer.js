@@ -24,7 +24,10 @@ const KIND = {
     focus: { x: 0.5, y: 0.64, zoom: 1.25 },
     scene: require('../assets/oli-scenes/emergency.png'),
     title: 'permNotifTitle', body: 'permNotifBody',
-    variants: { eventGoing: { title: 'permNotifGoingTitle', body: 'permNotifGoingBody' } },
+    variants: {
+      eventGoing: { title: 'permNotifGoingTitle', body: 'permNotifGoingBody' },
+      ktffFollow: { title: 'permNotifFollowTitle', body: 'permNotifFollowBody' },
+    },
   },
 }
 

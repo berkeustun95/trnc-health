@@ -53,3 +53,26 @@ test('no [push-route] log interpolates an identifier, conversation, listing or c
   expect(lines.length).toBeGreaterThanOrEqual(7)
   for (const l of lines) expect(l).not.toMatch(/\$\{[^}]*(identifier|\bid\b|conversation|listing|code|token|user)/i)
 })
+
+test('both pushRoute calls pass the ktffFollow gate', () => {
+  const calls = app.match(/pushRoute\(data, \{[^}]*\}\)/g) ?? []
+  expect(calls.length).toBe(2)
+  for (const c of calls) expect(c).toContain('ktffFollow: KTFF_FOLLOW')
+})
+
+test("routePush 'live_scores' only acts through openLiveScoresPush, which needs the flag and a positive league and week", () => {
+  expect(routing).toContain("case 'live_scores': openLiveScoresPush(data); break")
+  const fn = slice('const openLiveScoresPush = data => {', '  // The photo-review reminder')
+  expect(fn).toContain('!KTFF_FOLLOW')
+  expect(fn).toContain('Number(data?.league_id)')
+  expect(fn).toContain('Number(data?.week)')
+  expect(fn).toContain('setShowNotifs(false)')
+  expect(fn).toContain('setShowLiveScores(true)')
+  expect(fn).toContain('setLiveScoresOpenAt({ leagueId, week, at: Date.now() })')
+})
+
+test('the follow primer variant is wired to the Live Scores screen', () => {
+  expect(app).toContain("pushPrimerVariant.current = 'ktffFollow'")
+  expect(app).toContain('onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined}')
+  expect(app).toContain('claimGuestFollows(supabase, AsyncStorage, session.user.id)')
+})
