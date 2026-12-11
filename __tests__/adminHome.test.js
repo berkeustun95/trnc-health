@@ -116,7 +116,7 @@ describe('jumpTiles', () => {
     expect(by({ ...base, reports: null }, 'reports')).toMatchObject({ status: 'Could not be checked', danger: true })
   })
   test('partners: hidden count, all shown, missing RPC is grey, failed is danger', () => {
-    expect(by({ ...base, partners: { off: 2 } }, 'partners')).toMatchObject({ status: '2 hidden', danger: false })
+    expect(by({ ...base, partners: { off: 2 } }, 'partners')).toMatchObject({ status: '2 switched off', danger: false })
     expect(by(base, 'partners')).toMatchObject({ status: 'All shown', danger: false })
     expect(by({ ...base, partners: { missing: true } }, 'partners')).toMatchObject({ status: 'Not available yet', danger: false })
     expect(by({ ...base, partners: { failed: true } }, 'partners')).toMatchObject({ status: 'Could not be read', danger: true })
