@@ -621,6 +621,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 757,
+      "commit": "e9fa34b75ad577169825c495cfa66585eb4792cc",
+      "what": "Admin Users tab: 'Posting suspended' notice after a committed block (client only, English only)",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

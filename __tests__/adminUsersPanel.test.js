@@ -2,6 +2,8 @@
 // the 5 s Undo on a block (Permanent asks first), the role confirm, refusals, and the back ref. rpc is a small held-reply server.
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 
+jest.mock('../utils/adminNotify', () => ({ notifyUser: jest.fn() }))
+
 const mockCalls = []
 const mockServer = { recent: [], cards: {}, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null, holdRole: null }
 const mockHeld = []   // find replies held by hand: { q, release }
