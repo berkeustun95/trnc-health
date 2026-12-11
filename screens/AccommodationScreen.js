@@ -34,6 +34,7 @@ import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { areaOptions, areaName } from '../constants/areas'
 import { DORMS_LIVE, DOVEC_PARTNER_LIVE } from '../constants/flags'
 import { NORTH_HOUSES } from '../constants/redesign'
+import { usePartnerSwitches } from '../utils/partnerSwitches'
 import { accomTabs, accomLandingTab, ACCOM_SEGMENTS, ACCOM_LANDING, DORM_PARTNERS } from '../constants/dorms'
 import { partnerLogo } from '../constants/partnerAssets'
 
@@ -78,12 +79,13 @@ const CARD_PAGER_MAX = 5
 const PAGE = 20
 
 // ─── TOP TABS, EMLAK CHIP ROW, LANDING ───────────────────────────────────────
-// All config, in constants/dorms.js. Tabs are derived from the flags, never read straight
-// off the config, so a dark tab can neither render nor be landed on. Module scope is
-// correct: both are constant for a given bundle.
-const LIVE_TABS      = { dorm: DORMS_LIVE, daily_rental: NORTH_HOUSES }
-const TABS           = accomTabs(LIVE_TABS)
-const LANDING_TAB    = accomLandingTab(LIVE_TABS)
+// All config, in constants/dorms.js. Tabs are derived from the flags AND the admin partner switches, never read
+// straight off the config, so a dark or switched-off tab can neither render nor be landed on. Derived inside the
+// component (liveTabs): a switch can flip while the screen is open.
+// The Yurtlar tab is the Alasia partner and the only dorm in DORM_PARTNERS, so the alasia_dorm switch hides the whole tab.
+function liveTabs(sw) {
+  return { dorm: DORMS_LIVE && sw.alasia_dorm !== false, daily_rental: NORTH_HOUSES && sw.north_houses !== false }
+}
 const SEGMENTS       = ACCOM_SEGMENTS
 const LANDING_INTENT = ACCOM_LANDING
 const PROP_TYPES = ['apartment', 'villa', 'studio', 'house', 'land', 'commercial']
@@ -137,13 +139,13 @@ const TITLE_KEY = 'menuAccomTile'
 // Equal-width segments on ONE line, so every tab is visible without scrolling in every
 // locale; a long label shrinks (minimumFontScale) rather than wrapping or clipping.
 // Rendered only when more than one tab is live — a single segment is not a choice.
-function TabBar({ tab, onChange, lang }) {
+function TabBar({ tab, tabs, onChange, lang }) {
   return (
-    <View style={[cs.tabBar, TABS.length > 2 && cs.tabBarTight]} accessibilityRole="tablist">
-      {TABS.map(item => {
+    <View style={[cs.tabBar, tabs.length > 2 && cs.tabBarTight]} accessibilityRole="tablist">
+      {tabs.map(item => {
         const active = tab === item.id
         return (
-          <TouchableOpacity key={item.id} style={[cs.tabSeg, TABS.length > 2 && cs.tabSegTight, active && cs.tabSegActive]}
+          <TouchableOpacity key={item.id} style={[cs.tabSeg, tabs.length > 2 && cs.tabSegTight, active && cs.tabSegActive]}
             onPress={() => onChange(item.id)} activeOpacity={0.85}
             accessibilityRole="tab" accessibilityState={{ selected: active }}>
             <Text style={[cs.tabSegText, active && cs.tabSegTextActive]}
@@ -154,7 +156,7 @@ function TabBar({ tab, onChange, lang }) {
                 positioned so it never changes the segment's size; state-aware colour for
                 the same contrast reason the chip's was (see intentDot below). */}
             {item.promoted && (
-              <View pointerEvents="none" style={[cs.intentDot, TABS.length > 2 && cs.tabDotTight, active && cs.intentDotOnActive]} />
+              <View pointerEvents="none" style={[cs.intentDot, tabs.length > 2 && cs.tabDotTight, active && cs.intentDotOnActive]} />
             )}
           </TouchableOpacity>
         )
@@ -449,7 +451,17 @@ export default function AccommodationScreen({
   const [loadError, setLoadError]   = useState(false)
   const [moreError, setMoreError]   = useState(false)
 
-  const [tab, setTab]           = useState(LANDING_TAB)
+  const sw = usePartnerSwitches()
+  const live = liveTabs(sw)
+  const tabs = accomTabs(live)
+  const [openTab, setTab]       = useState(() => accomLandingTab(live))
+  // The open tab was switched off while the screen is open: fall back to the landing tab.
+  const tab = tabs.some(x => x.id === openTab) ? openTab : accomLandingTab(live)
+  // A detail opened before its partner was switched off closes instead of lingering (App.js still holds its state).
+  const dormOn = live.dorm === true
+  const rentalOn = live.daily_rental === true
+  useEffect(() => { if (selectedDorm && !dormOn) onCloseDorm?.() }, [selectedDorm, dormOn])
+  useEffect(() => { if (selectedRental && !rentalOn) onCloseRental?.() }, [selectedRental, rentalOn])
   const [intent, setIntent]     = useState(LANDING_INTENT)
   const [district, setDistrict] = useState(null)
   const [area, setArea]         = useState(null)
@@ -632,7 +644,7 @@ export default function AccommodationScreen({
         </>
       )}
 
-      {TABS.length > 1 && <TabBar tab={tab} onChange={setTab} lang={lang} />}
+      {tabs.length > 1 && <TabBar tab={tab} tabs={tabs} onChange={setTab} lang={lang} />}
 
       {/* ─── EMLAK'S INTENT CHIPS: A WRAPPING ROW, NOT A HORIZONTAL SCROLL ─────
           Four chips did not fit on one line in ar/ru/el/fr, and a horizontal ScrollView
@@ -878,7 +890,7 @@ export default function AccommodationScreen({
           back closes the OVERLAY and not the whole module — App.js's back chain checks
           openedDorm/openedProperty before showAccommodation, which makes the two-step back
           correct by construction rather than by winning a registration race. */}
-      {selectedDorm && (
+      {selectedDorm && dormOn && (
         <View style={cs.detailOverlay}>
           <OffPhoto>
             <DormPartnerScreen partner={selectedDorm} lang={lang} region={null}
@@ -887,7 +899,7 @@ export default function AccommodationScreen({
         </View>
       )}
 
-      {selectedRental && (
+      {selectedRental && rentalOn && (
         <View style={cs.detailOverlay}>
           <OffPhoto>
             <NorthHousesApartmentScreen apartment={selectedRental} lang={lang} onBack={onCloseRental} />

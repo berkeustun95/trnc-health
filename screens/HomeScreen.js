@@ -54,6 +54,7 @@ import { CustomiseCard, ServicesHeader, AllServicesButton } from '../components/
 import DuyurularBanner from '../components/home/redesign/DuyurularBanner'
 import VelesBanner, { VELES_BANNER_BLOCK_H, VELES_BANNER_GAP } from '../components/home/redesign/VelesBanner'
 import { openVeles } from '../utils/velesLink'
+import { usePartnerSwitches } from '../utils/partnerSwitches'
 import TourChip from '../components/home/redesign/TourChip'
 import { useTabBarFootprint, RemoteImage, PageCanvas, ScreenHeader } from '../components/ui'
 import { FADE_H } from '../components/ui/FloatingTabBar'
@@ -303,6 +304,7 @@ export default function HomeScreen({
   // with DARK icons once the photo has scrolled out from under it. State flips only when the
   // threshold is crossed, not on every scroll frame. RN's StatusBar is a stack, so leaving
   // Home unmounts this entry and the app default comes back by itself.
+  const switches = usePartnerSwitches()   // admin partner switch: velesbit off hides the Home banner (unknown = shown)
   const [overCanvas, setOverCanvas] = useState(false)
   const [oliOnScreen, setOliOnScreen] = useState(true)   // Oli bar carousel pauses when scrolled away
   const [snap] = useState(() => (backRef ? homeState : null))
@@ -1059,7 +1061,7 @@ export default function HomeScreen({
   function renderHubRedesign() {
     const hasUnread = notifications.some(n => !n.read)
     const byId = new Map(visibleIds.map(id => [id, moduleById(id)]))
-    const showVeles = VELES && !hideHeaderActions
+    const showVeles = VELES && !hideHeaderActions && switches.velesbit !== false
     const compact = showVeles && heroNeedsCompact(frame.height, insets.bottom)
     const heroH = heroHeight(insets.top, compact)
     const tileH = dutyTileNeedsRoom(dutySummary) ? TILE_H_ALERT : TILE_H

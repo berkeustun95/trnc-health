@@ -55,6 +55,7 @@ const pending = n => ({ count: n, data: Array.from({ length: n }, (_, i) => ({ c
 const okJob = key => ({ key, runner: 'github', kind: 'sync', switchable: true, paused: false, state: 'ok', attention: false, schedule: 'daily', last_run: null })
 const badJob = key => ({ ...okJob(key), state: 'failed', attention: true })
 const DIR_OK = { data: [{ off: false }, { off: false }], error: null }
+const EATERY_DIR = { data: [{ kind: 'eatery', ref: 'e1', name: 'Test Diner', live: true, locked: false, off: false, off_since: null, can_undo: false, undo_until: null }], error: null }
 
 const lastBack = () => mockBack[mockBack.length - 1]
 
@@ -166,44 +167,52 @@ describe('3c. missing-RPC fallback on the Partners tile', () => {
   })
 })
 
-describe('3d. Decision 9: UsersTab role write', () => {
+describe('3d. old UsersTab role write (admin_set_user_role)', () => {
   const openUsers = async () => {
-    await mount()
-    await fireEvent.press(screen.getByLabelText('Users'))
+    await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang="Turkish" openRequest={{ tab: 'Users', at: 1 }} onOpenRequestHandled={() => {}} />)
     await screen.findByText('Test Person')
   }
+  // The Alert is the confirm: press its second button, as the user would.
+  const confirmPress = alert => act(async () => { alert.mock.calls[0][2][1].onPress() })
   beforeEach(() => { mockTables.profiles = { data: [{ id: 'u1', role: 'customer', full_name: 'Test Person', preferred_language: 'Turkish' }] } })
-  test('error -> Alert "Role not changed" with the message', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    mockProfilesUpdate = { data: null, error: { message: 'rls says no' } }
-    await openUsers()
-    await fireEvent.press(screen.getByText('provider'))
-    await waitFor(() => expect(alert).toHaveBeenCalledWith('Role not changed', 'rls says no'))
-    expect(mockUpdateCalls).toEqual([{ role: 'provider' }])
-  })
-  test('zero rows -> Alert "Role not changed"', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    mockProfilesUpdate = { data: [], error: null }
-    await openUsers()
-    await fireEvent.press(screen.getByText('provider'))
-    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1))
-    expect(alert.mock.calls[0][0]).toBe('Role not changed')
-    expect(alert.mock.calls[0][1]).toMatch(/Nothing was updated/)
-  })
-  test('null data -> Alert too (not silent)', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-    mockProfilesUpdate = { data: null, error: null }
-    await openUsers()
-    await fireEvent.press(screen.getByText('provider'))
-    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1))
-  })
-  test('one row -> write happened, no alert', async () => {
+  test('promote asks first, then calls the RPC and writes nothing to profiles', async () => {
+    mockRpc.admin_set_user_role = { data: { role: 'admin', changed: true }, error: null }
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
     await openUsers()
-    await fireEvent.press(screen.getByText('provider'))
-    await waitFor(() => expect(mockUpdateCalls).toEqual([{ role: 'provider' }]))
+    expect(screen.queryByText('provider')).toBeNull()
+    await fireEvent.press(screen.getByText('admin'))
+    expect(alert.mock.calls[0][0]).toBe('Make Test Person an admin?')
+    expect(require('../lib/supabase').supabase.rpc).not.toHaveBeenCalledWith('admin_set_user_role', expect.anything())
+    await confirmPress(alert)
+    await waitFor(() => expect(require('../lib/supabase').supabase.rpc).toHaveBeenCalledWith('admin_set_user_role', { p_user_id: 'u1', p_new_role: 'admin' }))
+    expect(mockUpdateCalls).toEqual([])
     await act(async () => {})
-    expect(alert).not.toHaveBeenCalled()
+    expect(alert).toHaveBeenCalledTimes(1)
+  })
+  test('a refusal -> a plain sentence, never the raw message', async () => {
+    mockRpc.admin_set_user_role = { data: null, error: { message: 'P0001: LAST_ADMIN raw server text' } }
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await openUsers()
+    await fireEvent.press(screen.getByText('admin'))
+    await confirmPress(alert)
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2))
+    expect(alert.mock.calls[1]).toEqual(['Role not changed', 'This is the last admin. Make someone else an admin first.'])
+  })
+  test('an unknown error -> the generic sentence', async () => {
+    mockRpc.admin_set_user_role = { data: null, error: { message: 'rls says no' } }
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    await openUsers()
+    await fireEvent.press(screen.getByText('admin'))
+    await confirmPress(alert)
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2))
+    expect(alert.mock.calls[1][1]).toBe('Could not be saved. Showing what the server has now.')
+  })
+  test('a provider row shows the locked sentence instead of chips', async () => {
+    mockTables.profiles = { data: [{ id: 'u2', role: 'provider', full_name: 'Test Business', preferred_language: 'English' }] }
+    await render(<AdminScreen session={{ user: { id: 'admin-1' } }} lang="Turkish" openRequest={{ tab: 'Users', at: 1 }} onOpenRequestHandled={() => {}} />)
+    await screen.findByText('Test Business')
+    expect(screen.getByText("Provider account. Its role and block can't be changed here.")).toBeTruthy()
+    expect(screen.queryByText('customer')).toBeNull()
   })
 })
 
@@ -239,8 +248,9 @@ describe('3e. openRequest routing', () => {
   test('while pinBusy the request is NOT consumed; it runs once the lock clears', async () => {
     const handled = jest.fn()
     await mount()
+    mockRpc.admin_partner_directory = EATERY_DIR
     await fireEvent.press(screen.getByLabelText('Partners'))
-    await fireEvent.press(screen.getByLabelText('Restaurant PINs'))
+    await fireEvent.press(await screen.findByLabelText('Eateries: PINs'))
     await screen.findByText('Test Diner')
     await fireEvent.press(screen.getByText('Test Diner'))
     mockNever.current = true
@@ -302,8 +312,9 @@ describe('3f. back listener', () => {
   })
   test('pinBusy swallows back and stays put', async () => {
     await mount()
+    mockRpc.admin_partner_directory = EATERY_DIR
     await fireEvent.press(screen.getByLabelText('Partners'))
-    await fireEvent.press(screen.getByLabelText('Restaurant PINs'))
+    await fireEvent.press(await screen.findByLabelText('Eateries: PINs'))
     await screen.findByText('Test Diner')
     await fireEvent.press(screen.getByText('Test Diner'))
     mockNever.current = true

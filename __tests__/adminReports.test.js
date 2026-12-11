@@ -243,6 +243,9 @@ describe('error texts and push texts', () => {
     expect(R.pushFor('banned', 'message', '30d').body).toContain('for 30 days')
     expect(R.pushFor('banned', 'message', 'permanent').body).toBe('Your message was removed and you can no longer post or send messages.')
     expect(R.pushFor(null, 'review')).toBeNull()
+    expect(R.pushFor('banned', 'review', '7d')).toEqual({ title: 'Posting suspended', body: 'Your review was removed and you cannot post or send messages for 7 days.' })
+    expect(R.pushFor('banned', 'review', '30d')).toEqual({ title: 'Posting suspended', body: 'Your review was removed and you cannot post or send messages for 30 days.' })
+    expect(R.pushFor('banned', 'review', 'permanent')).toEqual({ title: 'Posting suspended', body: 'Your review was removed and you can no longer post or send messages.' })
   })
 })
 

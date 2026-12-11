@@ -599,6 +599,38 @@
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     },
     {
+      "pr": 749,
+      "commit": "5f306c16f96be611c3467b9898aad9b2a758173c",
+      "what": "Admin redesign slice 3a: Partners tab (client only, English only)",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 748,
+      "commit": "c0849e1326ba39c2ab55c24c764778063a3b97bd",
+      "what": "Partner switches client read (Velesbit banner, Emlak North Houses / Alasia tabs) — Preview only while the 1.4.4 OTA block is on",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 756,
+      "commit": "f94cb52c7aec670430a8075bd2884a0adb0c2017",
+      "what": "Admin slice 4a: Users & roles tab (search, newest sign-ups, user card, block with Undo, role with confirm; old Users tab on admin_set_user_role) — Preview only while the 1.4.4 OTA block is on",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 757,
+      "commit": "e9fa34b75ad577169825c495cfa66585eb4792cc",
+      "what": "Admin Users tab: 'Posting suspended' notice after a committed block (client only, English only)",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 754,
       "commit": "17425aa3536c29a48dcd6a6940932546cefde390",
       "what": "Canlı Skor follow (star, bell, Takip tab, push routing), dark behind KTFF_FOLLOW_LIVE",

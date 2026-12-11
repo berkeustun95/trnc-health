@@ -7,16 +7,20 @@
 // came back are sent, so a retry, an overlapping run or a person who follows both teams AND the match can never get it twice. A failed
 // send is not retried. A moved kick-off is claimed by a compare-and-swap UPDATE (re_reminded false -> true, announced time unchanged).
 // A corrected score is NEVER pushed again; the run only counts it (ktff_follow_runs.corrections, once per ledger row).
-// CALLER: only the cron's service key (Vault novest_sync_key). 'role' is sound only while verify_jwt stays true (deploy-config.json).
+// CALLER: the cron's Vault key ('role'), the runtime key ('exact'), or an sb_secret_ key the database accepts as service_role ('secret', ktff-test-push workflow). 'role' is sound only while verify_jwt stays true (deploy-config.json).
 // The gate comes before the body is read and before the run row: a refused call leaves nothing. Then the Data jobs switch
-// ('ktff-follow-push'): a paused job returns before anything is read. POST {"testers_only": true} sends a sample reminder and result
-// for the next real fixture to the accounts in order_testers ONLY (uid_sha256, as send-weekend-digest), writes no ledger row and logs no id.
+// ('ktff-follow-push'): a paused job returns before anything is read. POST {"testers_only": true, "dry": <bool>} (testers.ts) sends a sample
+// reminder and result for the next real fixture to the accounts in order_testers ONLY (uid_sha256, as send-weekend-digest). dry defaults to TRUE.
+// It runs right after the caller gate and writes NOTHING: no ktff_follow_runs row, no Data jobs record, no ledger or settings row, no id logged,
+// so a test can never block, mark or mask a real push or the Data jobs watchdog. Apply is refused in quiet hours (22:30-08:00).
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
-import { serviceCaller } from '../_shared/caller-auth.mjs'
+import { serviceCaller, secretKeyCaller } from '../_shared/caller-auth.mjs'
+import { holdsServiceKey as probeServiceKey } from './secret-probe.ts'
 import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { hhmm } from '../send-event-reminders/window.ts'
+import { badDryAnswer, parseTestersBody, runTesters, testersResponse, type Profile as TesterProfile } from './testers.ts'
 import {
   combinedReminderMessage, combinedResultMessage, reminderMessage, resultMessage, type Message,
 } from './messages.ts'
@@ -64,8 +68,11 @@ async function readKeyset<T extends Record<string, unknown>>(
   return { rows: [], error: 'gave up after 200 pages' }
 }
 
+const holdsServiceKey = (k: string) => probeServiceKey(Deno.env.get('SUPABASE_URL'), k)
+
 serve(async (req) => {
-  const caller = await serviceCaller(req.headers.get('Authorization'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
+  const authz = req.headers.get('Authorization')
+  const caller = await serviceCaller(authz, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) || await secretKeyCaller(authz, holdsServiceKey)
   if (!caller) {
     console.error('ktff-follow-push: caller refused')
     return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
@@ -75,10 +82,36 @@ serve(async (req) => {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const supabase = createClient(url, key)
   const jobCfg = { url, key, log: (code: string) => console.error(code) }
-  let testersOnly = false
-  try { testersOnly = (await req.json())?.testers_only === true } catch { /* empty body = the cron run */ }
+  let parsed: ReturnType<typeof parseTestersBody> = { testersOnly: false }
+  try { parsed = parseTestersBody(await req.json()) } catch { /* empty body = the cron run */ }
 
-  if (!testersOnly && (await dataJobGate(jobCfg, JOB)) === 'paused') return reply(true, caller, 'paused', 200)
+  // testers_only: right after the caller gate, before the pause gate and the run row, and with no write capability (testers.ts).
+  if (parsed.testersOnly) {
+    const flat = (e: { message: string } | null) => e != null
+    const out = 'bad' in parsed ? badDryAnswer() : await runTesters({
+      now: new Date(), dry: parsed.dry, sha256Hex,
+      readNextFixture: async () => {
+        const { data, error } = await supabase.from('ktff_fixtures').select(FIXTURE_COLS).gt('kickoff_at', new Date().toISOString()).order('kickoff_at').limit(50)
+        return { data: (data ?? []) as FixtureRow[], error: flat(error) }
+      },
+      readTesterHashes: async () => {
+        const { data, error } = await supabase.from('order_testers').select('uid_sha256')
+        return { data: ((data ?? []) as { uid_sha256: string }[]).map(t => t.uid_sha256), error: flat(error) }
+      },
+      readTokenProfiles: async () => {
+        const read = await readKeyset<TesterProfile & Record<string, unknown>>((after) => {
+          let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(1000)
+          if (after) q = q.or(after)
+          return q
+        }, ['id'])
+        return { data: read.rows, error: read.error != null }
+      },
+      send: (messages) => sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } }),
+    })
+    return testersResponse(out, caller)
+  }
+
+  if ((await dataJobGate(jobCfg, JOB)) === 'paused') return reply(true, caller, 'paused', 200)
 
   let runId: number | null = null
   try {
@@ -109,51 +142,6 @@ serve(async (req) => {
   // ── fixtures that can matter now: kick-off from 3 days ago to 75 minutes ahead ─────────────────────────────
   const fixtureRange = (a: Date, b: Date) => supabase.from('ktff_fixtures').select(FIXTURE_COLS, { count: 'exact' })
     .gte('kickoff_at', a.toISOString()).lte('kickoff_at', b.toISOString()).order('kickoff_at').order('match_id').limit(1000)
-
-  // ── testers_only: a sample reminder and result for the next real fixture, to the testers only ──────────────
-  if (testersOnly) {
-    const { data: upcoming, error: upErr } = await supabase.from('ktff_fixtures').select(FIXTURE_COLS)
-      .gt('kickoff_at', now.toISOString()).order('kickoff_at').limit(50)
-    const next = ((upcoming ?? []) as FixtureRow[]).find(f => realKickoff(f) !== null)
-    if (upErr) {
-      await finish('fixtures_query_failed', 'fixtures_query_failed')
-      return reply(false, caller, 'fixtures_query_failed', 500)
-    }
-    if (!next) {
-      // nothing to sample is not a broken query: a good run that had nothing due (outcome vocabulary of ktff_follow_runs)
-      await finish('nothing_due')
-      return reply(false, caller, 'no_fixture', 404)
-    }
-    const { data: testers } = await supabase.from('order_testers').select('uid_sha256')
-    const set = new Set((testers ?? []).map((t: { uid_sha256: string }) => t.uid_sha256))
-    const read = await readKeyset<Profile & Record<string, unknown>>((after) => {
-      let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(1000)
-      if (after) q = q.or(after)
-      return q
-    }, ['id'])
-    if (read.error) {
-      await finish('profiles_query_failed', 'profiles_query_failed')
-      return reply(false, caller, 'profiles_query_failed', 500)
-    }
-    const people: Profile[] = []
-    for (const p of read.rows) if (set.has(await sha256Hex(p.id))) people.push(p)
-    const time = hhmm(new Date(next.kickoff_at!))
-    const data = { screen: 'live_scores', league_id: next.league_id, week: next.week, match_id: next.match_id }
-    const sample = { ...next, home_score: '2', away_score: '1' }
-    const messages: unknown[] = []
-    for (const p of onePerToken(people)) {
-      for (const m of [reminderMessage(p.preferred_language, next, time), resultMessage(p.preferred_language, sample, now)] as Message[]) {
-        messages.push({ to: p.push_token, title: `[test] ${m.title}`, body: m.body, data, sound: 'default', channelId: 'default' })
-      }
-    }
-    const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } })
-    counts.push_attempted = messages.length
-    counts.push_ok = sent.ok
-    for (const [kind, n] of Object.entries(sent.kinds)) { counts.push_errors += n; note(kind, n) }
-    const outcome = messages.length === 0 ? 'nothing_due' : pushOutcome(messages.length, sent.groupsAccepted, sent.groupsFailed) === 'push_failed' ? 'push_failed' : 'testers_sent'
-    await finish(outcome, outcome === 'push_failed' ? 'push_failed' : null)
-    return reply(outcome !== 'push_failed', caller, outcome, outcome === 'push_failed' ? 502 : 200)
-  }
 
   if (isQuiet(now)) {
     await finish('quiet_hours')
