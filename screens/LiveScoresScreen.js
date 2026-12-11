@@ -81,14 +81,14 @@ function FollowBell({ state, label, onPress }) {
     <TouchableOpacity style={s.bellBtn} onPress={onPress} activeOpacity={press.small} hitSlop={{ top: 0, bottom: 0, left: 8, right: 8 }}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filled }}>
       <Ionicons name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
-      {state === 'team' && <View style={s.badge}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
+      {state === 'team' && <View style={s.badge}><Ionicons name="star" size={11} color={colors.primaryDark} /></View>}
     </TouchableOpacity>
   )
 }
 
 function FollowStar({ on, label, onPress }) {
   return (
-    <TouchableOpacity style={s.starBtn} onPress={onPress} activeOpacity={press.small}
+    <TouchableOpacity style={s.iconBtn} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
       <Ionicons name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
     </TouchableOpacity>
@@ -259,7 +259,7 @@ function WeekPicker({ weeks, week, onChange, lang }) {
 
 function RemoveBtn({ label, onPress }) {
   return (
-    <TouchableOpacity style={s.starBtn} onPress={onPress} activeOpacity={press.small}
+    <TouchableOpacity style={s.iconBtn} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={label}>
       <Ionicons name="close" size={22} color={colors.textSecondary} />
     </TouchableOpacity>
@@ -280,7 +280,8 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
             <Text style={s.pushHint}>{t('lsFollowPushHint', lang)}</Text>
           </View>
           <Switch value={pushOn} onValueChange={onPush} disabled={switchBusy}
-            trackColor={{ true: colors.primary }} thumbColor="#fff" accessibilityLabel={t('lsFollowPushTitle', lang)} />
+            trackColor={{ true: colors.primary }} thumbColor={colors.card}
+            accessibilityLabel={t('lsFollowPushTitle', lang)} accessibilityHint={t('lsFollowPushHint', lang)} />
         </View>
         {notifOk === false && (
           <View style={s.offNote}>
@@ -323,11 +324,11 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
             {matches.map(({ id, m }, i) => {
               const home = m ? pick(m, 'home_team', lang) : '', away = m ? pick(m, 'away_team', lang) : ''
               const p = m ? parseLocal(m.match_local) : null
-              const time = p?.time === '00:00' ? t('lsFollowMatchTimeTbd', lang) : p?.time
+              const time = p?.time === '00:00' ? t('lsTimeTbd', lang) : p?.time
               const name = m ? `${home} – ${away}` : t('lsFollowMatchGone', lang)
               const sub = !m ? null
                 : isPlayed(m) ? `${m.home_score} – ${m.away_score}`
-                : [p && dayLabel(p, lang), time || t('lsFollowMatchTimeTbd', lang)].filter(Boolean).join(' · ')
+                : [p && dayLabel(p, lang), time || t('lsTimeTbd', lang)].filter(Boolean).join(' · ')
               return (
                 <View key={id}>
                   {i > 0 && <View style={s.hairline} />}
@@ -405,8 +406,8 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   // A follow push (or a parked tap) opens a league + week: fixtures tab, that league, that week. The load falls back to the
   // current week when the week is gone. Consumed at once so reopening the screen from Home never replays it.
   useEffect(() => {
-    if (!follow || !openAt?.at) return
-    if (LEAGUES.includes(openAt.leagueId)) { setTab('fixtures'); setLeagueId(openAt.leagueId); setWeekSel(openAt.week) }
+    if (!openAt?.at) return
+    if (follow && LEAGUES.includes(openAt.leagueId)) { setTab('fixtures'); setLeagueId(openAt.leagueId); setWeekSel(openAt.week) }
     onOpenAtConsumed?.()
   }, [openAt?.at])
 
@@ -544,12 +545,14 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const legend = Array.isArray(cur?.legend) ? cur.legend : []
 
   const body = () => {
-    if (loading && !loaded) return <View style={s.pad}><CardSkeleton /><CardSkeleton /><CardSkeleton /></View>
-    if (error) return <ErrorState lang={lang} onRetry={() => { setLoading(true); load() }} />
+    // The Takip tab reads only the follow tables: it never waits on, dims for, or fails with the leagues read.
+    const onFollowTab = follow && tab === 'following'
+    if (!onFollowTab && loading && !loaded) return <View style={s.pad}><CardSkeleton /><CardSkeleton /><CardSkeleton /></View>
+    if (!onFollowTab && error) return <ErrorState lang={lang} onRetry={() => { setLoading(true); load() }} />
     return (
-      <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: listBottomPad(insets) }, loading && !refreshing && s.dim]}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.onPrimary} colors={[colors.primary]} onRefresh={() => { setRefreshing(true); load() }} />}>
-        {shownTab === 'following' ? (
+      <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: listBottomPad(insets) }, loading && !refreshing && !onFollowTab && s.dim]}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.onPrimary} colors={[colors.primary]} onRefresh={() => { setRefreshing(true); load(); if (onFollowTab) loadFollows() }} />}>
+        {onFollowTab || shownTab === 'following' ? (
           followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
             : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
             : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
@@ -658,12 +661,12 @@ const s = StyleSheet.create({
   stInfo:      { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
   stHeadFollow:{ paddingRight: 0 },
   starSpacer:  { width: TAP, marginLeft: -spacing.xs },
-  starBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
+  iconBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
 
   rowBell:     { paddingBottom: 12 + TAP },
   bellSlot:    { position: 'absolute', left: 0, right: 0, bottom: 4, alignItems: 'center' },
   bellBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
-  badge:       { position: 'absolute', top: 6, right: 5, width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
+  badge:       { position: 'absolute', top: 5, right: 4, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
                  backgroundColor: colors.card },
 
   pushCard:    { gap: spacing.sm },

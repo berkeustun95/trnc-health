@@ -224,4 +224,22 @@ describe('flag on', () => {
     await screen.findByText('Week 2')
     expect(mockDb.calls.some(c => c.table === 'ktff_fixtures' && c.eq.league_id === 2)).toBe(false)
   })
+
+  test('openAt is consumed even when the flag is off, so it never replays later', async () => {
+    mockFlag.on = false
+    const onOpenAtConsumed = jest.fn()
+    await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session}
+      openAt={{ leagueId: 2, week: 3, at: 1 }} onOpenAtConsumed={onOpenAtConsumed} />)
+    await screen.findByText('Week 2')
+    expect(onOpenAtConsumed).toHaveBeenCalledTimes(1)
+  })
+
+  test('the Takip tab shows while the leagues read fails, and it does not show the leagues error', async () => {
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    mockDb.fail['ktff_leagues:select'] = { message: 'down' }
+    await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session} />)
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByLabelText('Stop following Alpha')).toBeTruthy()
+    expect(screen.getByText(t('lsFollowPushTitle', L))).toBeTruthy()
+  })
 })
