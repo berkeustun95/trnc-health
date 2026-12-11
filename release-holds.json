@@ -637,6 +637,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 759,
+      "commit": "866c3353800d3b1920de066d455cb3022080195e",
+      "what": "Block notices: support e-mail line appended (Users tab + Reports Remove + block), client only, English only",
+      "since": "2026-12-11",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

@@ -152,10 +152,11 @@ let held = null
 
 export const isBlockHeld = userId => held?.decision.userId === userId
 
+const SUPPORT_LINE = 'If you think this is a mistake, email info@getadaapp.com.'
 const BLOCK_NOTICE_BODY = {
-  '7d': 'You cannot post or send messages for 7 days.',
-  '30d': 'You cannot post or send messages for 30 days.',
-  permanent: 'You can no longer post or send messages.',
+  '7d': `You cannot post or send messages for 7 days. ${SUPPORT_LINE}`,
+  '30d': `You cannot post or send messages for 30 days. ${SUPPORT_LINE}`,
+  permanent: `You can no longer post or send messages. ${SUPPORT_LINE}`,
 }
 // The notice a committed block sends the user; null for 'none' (unblock) and anything else.
 export const blockNoticeFor = duration => (BLOCK_NOTICE_BODY[duration] ? { title: 'Posting suspended', body: BLOCK_NOTICE_BODY[duration] } : null)
