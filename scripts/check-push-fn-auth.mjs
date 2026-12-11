@@ -182,6 +182,10 @@ const TESTERS_KEYS = new Set(['ok', 'outcome', 'send_window', 'quiet_now', 'test
   const mdir = new URL('../supabase/migrations/', import.meta.url)
   const sqls = readdirSync(mdir).filter(f => f.endsWith('.sql')).map(f => [f, readFileSync(new URL(f, mdir), 'utf8')])
   check(sqls.some(([, x]) => /ALTER TABLE public\.ktff_follow_runs\s+ENABLE ROW LEVEL SECURITY;/.test(x)), `${n}: no migration enables RLS on ktff_follow_runs`)
+  // Supabase default privileges give anon/authenticated ALL on every new public table, so "no GRANT" alone proves nothing: a REVOKE must remove it.
+  const revokes = sqls.flatMap(([f, x]) => [...x.matchAll(/\bREVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+(?:TABLE\s+)?([^;]*?)\s+FROM\s+([^;]*);/gi)].map(m => ({ f, on: m[1], from: m[2] })))
+  const revokeOk = revokes.filter(r => /\bpublic\.ktff_follow_runs\b/i.test(r.on) && /\banon\b/i.test(r.from) && /\bauthenticated\b/i.test(r.from))
+  check(revokeOk.length > 0, `${n}: no migration has REVOKE ALL ON public.ktff_follow_runs FROM anon, authenticated; REVOKE statements found: ${revokes.length ? revokes.map(r => `${r.f}: ON ${r.on.replace(/\s+/g, ' ')} FROM ${r.from.replace(/\s+/g, ' ')}`).join(' | ') : 'none'}`)
   const grants = sqls.flatMap(([f, x]) => [...x.matchAll(/\bGRANT\b[^;]*?\bON\s+(?:TABLE\s+)?[^;]*?\bpublic\.ktff_follow_runs\b[^;]*?\bTO\s+([^;]*);/gi)].filter(g => /\b(anon|authenticated|public)\b/i.test(g[1])).map(g => f))
   check(grants.length === 0, `ktff_follow_runs is granted to anon/authenticated/public in ${grants.join(', ')}`)
   const pols = sqls.filter(([, x]) => /CREATE\s+POLICY[^;]*ON\s+(?:ONLY\s+)?(?:public\.)?ktff_follow_runs\b/i.test(x)).map(([f]) => f)
