@@ -60,6 +60,8 @@ export default function UsersPanel({ selfId, backRef }) {
   const [confirm, setConfirm] = useState(null)       // 'perm' | 'admin' | 'customer'
   const [toast, setToast] = useState(null)
   const mounted = useRef(true)
+  const recentRef = useRef(null)   // mirrors recent/card so a failed read can branch outside a state updater
+  const cardRef = useRef(null)
   const openRef = useRef(null)
   const pendingRef = useRef(null)
   const lastActionAt = useRef(0)
@@ -74,7 +76,7 @@ export default function UsersPanel({ selfId, backRef }) {
   const loadRecent = useCallback(async () => {
     const res = await recentSignups(RECENT_LIMIT)
     if (!mounted.current) return
-    if (res.ok) { setRecent(res.data); setRecentFailed(false) } else setRecent(prev => { if (prev === null) setRecentFailed(true); return prev })
+    if (res.ok) { recentRef.current = res.data; setRecent(res.data); setRecentFailed(false) } else if (recentRef.current === null) setRecentFailed(true)
   }, [])
 
   useEffect(() => {
@@ -109,25 +111,27 @@ export default function UsersPanel({ selfId, backRef }) {
     const res = await loadUserCard(id)
     if (!mounted.current || !cardLatest.current.isCurrent(ticket) || openRef.current !== id) return
     if (res.ok) {
-      setCard(res.data); setCardError(null)
-      setRecent(prev => patchRows(prev, res.data)); setResults(prev => patchRows(prev, res.data))
+      cardRef.current = res.data; setCard(res.data); setCardError(null)
+      setRecent(prev => { const next = patchRows(prev, res.data); recentRef.current = next; return next }); setResults(prev => patchRows(prev, res.data))
     } else if (res.code === 'NOT_FOUND' || res.code === 'NOT_ADMIN') {
-      setCard(null); setCardError(res.message)
+      cardRef.current = null; setCard(null); setCardError(res.message)
+    } else if (cardRef.current === null) {
+      setCardError('This account could not be loaded. Check your connection and try again.')
     } else {
-      setCard(prev => { if (prev === null) setCardError('This account could not be loaded. Check your connection and try again.'); else setNotice('Could not refresh this account. Showing the last read.'); return prev })
+      setNotice('Could not refresh this account. Showing the last read.')
     }
   }, [])
 
   function open(id) {
     if (Date.now() - lastActionAt.current < SETTLE_MS) return
-    setCard(null); setCardError(null); setNotice(null); setConfirm(null); setBusy(false)
+    cardRef.current = null; setCard(null); setCardError(null); setNotice(null); setConfirm(null); setBusy(false)
     openRef.current = id
     setOpenId(id)
     readCard(id)
   }
   function close() {
     cardLatest.current.begin()
-    setOpenId(null); setCard(null); setCardError(null); setNotice(null); setConfirm(null)
+    setOpenId(null); cardRef.current = null; setCard(null); setCardError(null); setNotice(null); setConfirm(null)
   }
 
   useEffect(() => {

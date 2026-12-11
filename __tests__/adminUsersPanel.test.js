@@ -3,7 +3,7 @@
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 
 const mockCalls = []
-const mockServer = { recent: [], cards: {}, finds: {}, recentError: null, setBlockedError: null, setRoleError: null }
+const mockServer = { recent: [], cards: {}, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null }
 const mockHeld = []   // find replies held by hand: { q, release }
 jest.mock('../lib/supabase', () => ({
   supabase: {
@@ -11,7 +11,7 @@ jest.mock('../lib/supabase', () => ({
       mockCalls.push([name, args])
       if (name === 'admin_recent_signups') return Promise.resolve(mockServer.recentError ? { data: null, error: mockServer.recentError } : { data: mockServer.recent, error: null })
       if (name === 'admin_find_users') return new Promise(res => { mockHeld.push({ q: args.p_q, release: () => res({ data: mockServer.finds[args.p_q] ?? [], error: null }) }) })
-      if (name === 'admin_user_card') { const c = mockServer.cards[args.p_user_id]; return Promise.resolve(c ? { data: c, error: null } : { data: null, error: { message: 'NOT_FOUND' } }) }
+      if (name === 'admin_user_card') { if (mockServer.cardError) return Promise.resolve({ data: null, error: mockServer.cardError }); const c = mockServer.cards[args.p_user_id]; return Promise.resolve(c ? { data: c, error: null } : { data: null, error: { message: 'NOT_FOUND' } }) }
       if (name === 'admin_set_user_blocked') {
         if (mockServer.setBlockedError) return Promise.resolve({ data: null, error: mockServer.setBlockedError })
         const c = mockServer.cards[args.p_user_id]
@@ -49,7 +49,7 @@ const openCard = async (name = 'Test Person') => { await fireEvent.press(await s
 
 beforeEach(() => {
   mockCalls.length = 0; mockHeld.length = 0
-  Object.assign(mockServer, { recent: [user(A)], cards: { [A]: card(A), [B]: card(B, { display_name: null, email: 'user-b@example.test' }) }, finds: {}, recentError: null, setBlockedError: null, setRoleError: null })
+  Object.assign(mockServer, { recent: [user(A)], cards: { [A]: card(A), [B]: card(B, { display_name: null, email: 'user-b@example.test' }) }, finds: {}, recentError: null, cardError: null, setBlockedError: null, setRoleError: null })
 })
 afterEach(async () => { undoBlock(); await flushBlock(); jest.useRealTimers() })
 
@@ -141,6 +141,25 @@ describe('the card', () => {
     await screen.findByLabelText('Make customer')
     expect(screen.getByText("Admins can't be blocked. Make them a customer first.")).toBeTruthy()
     expect(screen.queryByLabelText('Block for 7 days')).toBeNull()
+  })
+  test('a failed first read -> the error sentence with retry', async () => {
+    mockServer.cardError = { message: 'network down' }
+    await mount()
+    await fireEvent.press(await screen.findByLabelText(/^Test Person,/))
+    await screen.findByText('This account could not be loaded. Check your connection and try again.')
+    expect(screen.getByLabelText('Try again')).toBeTruthy()
+  })
+  test('a failed refresh with a card shown keeps the card and says so', async () => {
+    mockServer.setBlockedError = { message: 'PROVIDER raw' }
+    await mount()
+    await openCard()
+    await screen.findByText('Android')
+    mockServer.cardError = { message: 'network down' }
+    await fireEvent.press(await screen.findByLabelText('Block for 7 days'))
+    await act(async () => { await flushBlock() })
+    await screen.findByText('Could not refresh this account. Showing the last read.')
+    expect(screen.getByText('Android')).toBeTruthy()
+    expect(screen.queryByText('This account could not be loaded. Check your connection and try again.')).toBeNull()
   })
   test('a deleted account -> the sentence, no retry', async () => {
     delete mockServer.cards[A]
