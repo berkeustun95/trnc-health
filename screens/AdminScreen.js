@@ -32,6 +32,8 @@ import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
+import UsersPanel from '../components/admin/UsersPanel'
+import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
 import AdminTabBar, { useAdminTabBarFootprint } from '../components/admin/AdminTabBar'
 import { countAttention, countNoRecord } from '../utils/dataJobs'
 import { MK_REJECT_REASONS, adminPhotoQueue, adminReviewPhoto, adminListings, adminSetHidden, adminPendingPhotoSummary, photoWait, signedUrls } from '../utils/marketplaceApi'
@@ -88,7 +90,7 @@ async function updateOrAlert(table, patch, id, label) {
 
 const FACILITY_TYPES = ['pharmacy', 'clinic', 'hospital', 'dentist']
 const TYPE_ICONS = { pharmacy: '💊', clinic: '🩺', hospital: '🏥', dentist: '🦷' }
-const ROLES = ['customer', 'provider', 'admin']
+const ROLES = ['customer', 'admin']
 // ─── HomeServices is UNCONDITIONAL, and it was not always ──────────────────
 //
 // It used to be spread in behind HS_SELF_REGISTRATION, on the reasoning that an approval
@@ -2092,23 +2094,26 @@ function UsersTab() {
 
   useEffect(() => { load() }, [load])
 
-  // A role write that RLS or a lock turns into zero rows is not an error from PostgREST: select('id') shows it.
+  // The server decides (admin_set_user_role); a refusal is shown as a plain sentence, never the raw message.
   async function writeRole(id, newRole) {
-    const { data, error } = await supabase.from('profiles').update({ role: newRole }).eq('id', id).select('id')
-    if (error) Alert.alert('Role not changed', error.message)
-    else if (!data || data.length === 0) Alert.alert('Role not changed', 'Nothing was updated. This account may be locked or no longer exists.')
+    try {
+      const { error } = await supabase.rpc('admin_set_user_role', { p_user_id: id, p_new_role: newRole })
+      if (error) Alert.alert('Role not changed', userErrorMessage(error))
+    } catch { Alert.alert('Role not changed', userErrorMessage(null)) }
     load()
   }
 
-  async function setRole(id, newRole) {
-    if (newRole === 'admin') {
-      Alert.alert('Promote to admin?', 'This gives full admin access. Are you sure?', [
+  function setRole(item, newRole) {
+    const who = item.full_name || 'this user'
+    const promote = newRole === 'admin'
+    Alert.alert(
+      promote ? `Make ${who} an admin?` : `Make ${who} a customer?`,
+      promote ? 'They get full admin access: reports, partners, users and every admin tool.' : 'They lose admin access at once.',
+      [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Promote', style: 'destructive', onPress: () => writeRole(id, newRole) },
-      ])
-    } else {
-      await writeRole(id, newRole)
-    }
+        { text: promote ? 'Make admin' : 'Make customer', style: 'destructive', onPress: () => writeRole(item.id, newRole) },
+      ],
+    )
   }
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
@@ -2133,17 +2138,21 @@ function UsersTab() {
               <Text style={s.pillText}>{item.role}</Text>
             </View>
           </View>
-          <View style={[s.chipRow, { marginTop: 10 }]}>
-            {ROLES.map(r => (
-              <TouchableOpacity
-                key={r}
-                style={[s.chip, item.role === r && s.chipActive]}
-                onPress={() => r !== item.role && setRole(item.id, r)}
-              >
-                <Text style={[s.chipText, item.role === r && s.chipTextActive]}>{r}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          {isRoleLocked(item.role)
+            ? <Text style={[s.cardSub, { marginTop: 10 }]}>{LOCK_TEXT[item.role === 'organizer' ? 'organizer' : 'provider']}</Text>
+            : (
+              <View style={[s.chipRow, { marginTop: 10 }]}>
+                {ROLES.map(r => (
+                  <TouchableOpacity
+                    key={r}
+                    style={[s.chip, item.role === r && s.chipActive]}
+                    onPress={() => r !== item.role && setRole(item, r)}
+                  >
+                    <Text style={[s.chipText, item.role === r && s.chipTextActive]}>{r}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
         </View>
       )}
     />
@@ -5519,6 +5528,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   const [pinBusy, setPinBusy] = useState(false)
   // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
   const reportsBackRef = useRef(null)
+  const usersBackRef = useRef(null)
   // The floating tab bar hides with the keyboard; the body pads by its footprint only while it shows.
   const [kb, setKb] = useState(false)
   const barFootprint = useAdminTabBarFootprint()
@@ -5553,6 +5563,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     const sub = addBackListener(() => {
       if (pinBusy) return true
       if (shell === 'reports' && reportsBackRef.current?.()) return true
+      if (shell === 'users' && usersBackRef.current?.()) return true
       if (statsOpen) { setStatsOpen(false); return true }
       if (shell !== 'home') { setShell('home'); return true }
       return false
@@ -5607,7 +5618,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
         ))}
         {shell === 'reports' && <View style={[s.container, s.shellTabPad]}><ReportsQueue onReportsCount={applyReportsCount.current} backRef={reportsBackRef} /></View>}
         {shell === 'partners' && <View style={[s.container, s.shellTabPad]}><PartnersTab onOpenMore={openMore} onPartnersOff={applyPartnersOff.current} /></View>}
-        {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersTab /></View>}
+        {shell === 'users' && <View style={[s.container, s.shellTabPad]}><UsersPanel selfId={session?.user?.id} backRef={usersBackRef} /></View>}
         {shell === 'more' && (
       <View style={s.container}>
         <View style={s.moreTop}>
