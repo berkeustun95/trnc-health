@@ -295,6 +295,17 @@ await sys(`CREATE FUNCTION public.dyn_writer() RETURNS void LANGUAGE plpgsql SEC
 t('NEGATIVE: a dynamic-SQL DEFINER writer makes token 2 read false', await tok(T2), false)
 await sys(`DROP FUNCTION public.dyn_writer()`)
 t('POSITIVE again: with the planted functions gone token 2 reads true', await tok(T2), true)
+const plant = async (label, body, want) => {
+  await sys(`CREATE FUNCTION public.rx_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ ${body} $$`)
+  t(label, await tok(T2), want)
+  await sys(`DROP FUNCTION public.rx_probe()`)
+}
+await plant('NEW.ugc_banned_until := x is caught as a writer (token 2 false)', `BEGIN NEW.ugc_banned_until := NULL; RETURN NEW; END`, false)
+await plant('NEW.ugc_banned_until = x as a statement is caught (token 2 false)', `BEGIN NEW.ugc_banned_until = NULL; RETURN NEW; END`, false)
+await plant('an = assignment right after THEN is caught (token 2 false)', `BEGIN IF true THEN NEW.ugc_banned_until = NULL; END IF; RETURN NEW; END`, false)
+await plant('NEGATIVE: IF NEW.ugc_banned_until = OLD.ugc_banned_until THEN is not a writer (token 2 true)', `BEGIN IF NEW.ugc_banned_until = OLD.ugc_banned_until THEN RETURN NEW; END IF; RETURN NEW; END`, true)
+await plant('NEGATIVE: IS DISTINCT FROM is not a writer (token 2 true)', `BEGIN IF NEW.ugc_banned_until IS DISTINCT FROM OLD.ugc_banned_until THEN RAISE EXCEPTION 'x'; END IF; RETURN NEW; END`, true)
+await plant('NEGATIVE: AND NEW.ugc_banned_until = x inside a condition is not a writer (token 2 true)', `BEGIN IF true AND NEW.ugc_banned_until = OLD.ugc_banned_until THEN RETURN NEW; END IF; RETURN NEW; END`, true)
 await sys(`CREATE OR REPLACE FUNCTION private.guard_ban_via_rpc() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN RETURN NEW; END $$`)
 t('NEGATIVE: the guard re-created as SECURITY DEFINER without its rule makes token 1 read false', await tok(T1), false)
 await sys(`ALTER TABLE public.profiles DISABLE TRIGGER guard_ban_via_rpc`)
@@ -329,13 +340,21 @@ await refuses('guard_profile_ban missing refuses the apply', x => x.sys(`DROP TR
   t('CONTROL: without 20261278 (no guard_admin_role_change) the file still applies and says so', [r.ok, r.notices.some(n => /guard_admin_role_change is not present/.test(n))], [true, true])
   await x.db.exec('ROLLBACK; RESET ROLE;').catch(() => {})
 }
+const DW = `CREATE FUNCTION public.definer_writer(p_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN UPDATE public.profiles SET ugc_banned_until = NULL WHERE id = p_id; END $$`
+await refuses('a THIRD postgres-owned DEFINER writer refuses the apply (the writer set must be exactly the two RPCs)', x => x.sys(DW),
+  'REFUSING: the functions that write ugc_banned_until are not exactly')
 {
   const x = await mkdb()
-  await x.sys(`CREATE FUNCTION public.definer_writer(p_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN UPDATE public.profiles SET ugc_banned_until = NULL WHERE id = p_id; END $$`)
+  await x.sys(DW)
   const r = await x.run(FILE)
-  t('CONTROL: a third DEFINER writer owned by postgres does NOT refuse the file (it is listed; token 2 owns the exact set)', [r.ok, r.notices.some(n => /public\.definer_writer \[DEFINER, owner postgres\]/.test(n))], [true, true])
+  t('the refusal prints the found function names', [r.ok, /found: public\.admin_moderate_report, public\.admin_set_user_blocked, public\.definer_writer\)/.test(r.msg || '')], [false, true])
   await x.db.exec('ROLLBACK; RESET ROLE;').catch(() => {})
 }
-
+{
+  const x = await mkdb()
+  const r = await x.run(FILE)
+  t('POSITIVE CONTROL: with exactly the two RPCs as writers the file applies', r.ok, true)
+  await x.db.exec('ROLLBACK; RESET ROLE;').catch(() => {})
+}
 console.log(fail ? `FAIL (${fail})` : 'ALL PASS')
 process.exit(fail ? 1 : 0)

@@ -381,7 +381,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261281_last_admin_delete_guard.sql', '1c804a6ffe438e4e13df18066f4706feed97afaedaf0156fe3bb9427e98927ad'),
   ('20261282_ktff_follow_started_match.sql', '811b81a3c1032a514c3ad757474f54afcab116e5a15de15f95c7c8736cd2970a'),
   ('20261283_ktff_follow_no_token.sql', '5559aa4f4c26e436ff17a5c339a30e135163dd304dc1872cf6dfe545d3f35765'),
-  ('20261284_ban_field_lock.sql', '01a884394ce26c5fdf74ca390971adf87c1911e3c419149804aac226ecb17eb5')
+  ('20261284_ban_field_lock.sql', '0208c85611575a7349c0ea6cac3a114f261978a494945808e851268f028f251d')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

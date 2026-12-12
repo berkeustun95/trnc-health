@@ -9241,25 +9241,25 @@ WITH report AS (
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
     -- 1284-T1-END
   -- Token 2: the functions and procedures whose source ASSIGNS profiles.ugc_banned_until are EXACTLY public.admin_moderate_report and public.admin_set_user_blocked, both SECURITY DEFINER (owner not a client role), and no SECURITY INVOKER writer exists.
-  -- The shape is run on prosrc (the body only; pg_get_functiondef would carry comments): UPDATE [ONLY] [public.]profiles [[AS] alias] SET ugc_banned_until = ..., the tuple form, ON CONFLICT DO UPDATE SET, a dynamic EXECUTE naming it, or NEW.ugc_banned_until :=. Same regex as the v_w constant in the migration's preflight (the PGlite test compares the two texts).
+  -- The shape is run on prosrc (the body only; pg_get_functiondef would carry comments): UPDATE [ONLY] [public.]profiles [[AS] alias] SET ugc_banned_until = ..., the tuple form, ON CONFLICT DO UPDATE SET, a dynamic EXECUTE naming it, or an assignment NEW.ugc_banned_until := / = (the = form only at the start of a statement, so a comparison never matches). Same regex as the v_w constant in the migration's preflight (the PGlite test compares the two texts).
   -- A DEFINER writer runs as its owner, so guard_ban_via_rpc (current_user IN authenticated / anon) never sees it: a third one is a third door past the guard and must be reviewed, then added here. Derived (a sorted set, not a count); the label prints the actual set. Names only, no user data. RED UNTIL 20261270 + 20261272 + 20261284 are applied.
   UNION ALL SELECT '20261284_ban_field_lock','the functions that write profiles.ugc_banned_until are exactly public.admin_moderate_report and public.admin_set_user_blocked, both SECURITY DEFINER; actual: '
       || COALESCE((SELECT string_agg(n.nspname || '.' || p.proname || CASE WHEN p.prosecdef THEN ' [DEFINER]' ELSE ' [INVOKER]' END, ', ' ORDER BY n.nspname || '.' || p.proname)
                      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
                       AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
-                      AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:='), 'none'),
+                      AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.ugc_banned_until\s*='), 'none'),
     -- 1284-T2-BEGIN
     COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE p.prosecdef AND p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
                  AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
-                 AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=')
+                 AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.ugc_banned_until\s*=')
       IS NOT DISTINCT FROM ARRAY['public.admin_moderate_report', 'public.admin_set_user_blocked']::text[], false)
     AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                      WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
                        AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
-                       AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:='
+                       AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.ugc_banned_until\s*='
                        AND (NOT p.prosecdef OR pg_get_userbyid(p.proowner) IN ('authenticated', 'anon')))
     -- 1284-T2-END
   ) z

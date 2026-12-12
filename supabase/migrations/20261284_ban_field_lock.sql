@@ -108,10 +108,11 @@ DECLARE
   v_pol   int;
   v_ctl   int;
   v_names text;
+  v_set   text[];
   -- the writer shapes, run on prosrc (the body only): UPDATE [ONLY] [public.]profiles [[AS] alias] SET ugc_banned_until = ... / SET (.., ugc_banned_until, ..) = ...,
-  -- ON CONFLICT ... DO UPDATE SET ugc_banned_until = ..., dynamic SQL (EXECUTE ... naming ugc_banned_until), NEW.ugc_banned_until := ...
+  -- ON CONFLICT ... DO UPDATE SET ugc_banned_until = ..., dynamic SQL (EXECUTE ... naming ugc_banned_until), NEW.ugc_banned_until := ... (or = ... at the start of a statement; a comparison never matches)
   -- Same text as the H token in verify_schema.sql (20261284 writer set).
-  v_w constant text := '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=';
+  v_w constant text := '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.ugc_banned_until\s*=';
 BEGIN
   IF to_regclass('public.profiles') IS NULL OR to_regclass('auth.users') IS NULL OR to_regclass('private.admin_audit') IS NULL
      OR to_regclass('public.facilities') IS NULL OR to_regclass('public.questions') IS NULL OR to_regclass('public.content_reports') IS NULL
@@ -158,9 +159,14 @@ BEGIN
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'REFUSING: a function that writes ugc_banned_until is not SECURITY DEFINER with a non-client owner (%). Review it against this guard. Nothing applied.', v_bad;
   END IF;
-  IF NOT (COALESCE((SELECT p.prosrc ~* v_w FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_user_blocked(uuid,text)')), false)
-          AND COALESCE((SELECT p.prosrc ~* v_w FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_moderate_report(uuid,text,text)')), false)) THEN
-    RAISE EXCEPTION 'REFUSING: admin_set_user_blocked / admin_moderate_report no longer write ugc_banned_until in a shape the preflight recognises (the check would prove nothing). Nothing applied.';
+  -- the writer set is EXACTLY the two RPCs (the same array test as verify_schema Token 2); a third postgres-owned DEFINER writer would let this apply commit and turn Token 2 red afterwards
+  SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname) INTO v_set
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE p.prosecdef AND p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+     AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+     AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* v_w;
+  IF NOT COALESCE(v_set IS NOT DISTINCT FROM ARRAY['public.admin_moderate_report', 'public.admin_set_user_blocked']::text[], false) THEN
+    RAISE EXCEPTION 'REFUSING: the functions that write ugc_banned_until are not exactly public.admin_moderate_report and public.admin_set_user_blocked (found: %). Review an extra writer, or the RPCs no longer match the writer shapes, then add it to verify_schema Token 2. Nothing applied.', COALESCE(array_to_string(v_set, ', '), 'none');
   END IF;
 
   -- the INSERT path: no permissive INSERT / ALL policy on profiles; the same query finds one elsewhere (positive control)
@@ -534,7 +540,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261284_ban_field_lock.sql', '01a884394ce26c5fdf74ca390971adf87c1911e3c419149804aac226ecb17eb5')
+VALUES ('20261284_ban_field_lock.sql', '0208c85611575a7349c0ea6cac3a114f261978a494945808e851268f028f251d')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
