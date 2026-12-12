@@ -699,6 +699,14 @@
       "since": "2026-12-12",
       "cleared": false,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 771,
+      "commit": "b40fbb2bc63b6c06d0f7aff3627933d03b0a8123",
+      "what": "Canlı Skor follow: a follower with no push token is counted (ktff_follow_runs.no_token, outcome no_token) and no longer holds the 15-minute gate open; migration 20261283 + ktff-follow-push function (dark behind KTFF_FOLLOW_LIVE)",
+      "since": "2026-12-12",
+      "cleared": false,
+      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
