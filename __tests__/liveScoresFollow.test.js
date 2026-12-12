@@ -1,6 +1,7 @@
 // Canlı Skor follow, rendered: the real LiveScoresScreen over a mocked supabase. Evidence about wiring (what shows when the
 // flag is off or on, what each tap writes, what the screen does with a refusal), not about layout on a phone.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { t } from '../constants/i18n'
 
 const mockFlag = { on: true }
@@ -90,7 +91,9 @@ const fx = (match_id, league_id, week, home, away, ids, score) => ({
   match_local: '2026-12-20 15:00', kickoff_at: '2026-12-20T13:00:00Z', home_logo_url: null, away_logo_url: null,
 })
 const row = (team_id, team_tr, rank) => ({ league_id: 1, team_id, team_tr, rank, points: 10, played: 5, won: 3, drawn: 1, lost: 1, goal_difference: 4, logo_url: null })
+const HINT_KEY = '@ada_ktff_follow_hint_dismissed'
 const reset = () => {
+  AsyncStorage.clear()
   mockFlag.on = true; mockState.perm = 'granted'
   Object.assign(mockDb, {
     calls: [], fail: {}, token: 'ExponentPushToken[ok]', teams: [], matches: [], settings: null, leagues: [lg(1), lg(2)],
@@ -607,5 +610,28 @@ describe('Takip token read-back', () => {
     await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
     await screen.findByText(t('lsFollowPushTitle', L))
     expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+  })
+})
+
+describe('follow hint in Fikstür', () => {
+  test('shows above the matches with follow on, with a labelled close control', async () => {
+    await mount()
+    expect(await screen.findByText(t('lsFollowHint', L))).toBeTruthy()
+    expect(screen.getByLabelText(t('lsFollowHintCloseA11y', L))).toBeTruthy()
+  })
+  test('dismissing hides it for good, also after a remount', async () => {
+    await mount()
+    await fireEvent.press(await screen.findByLabelText(t('lsFollowHintCloseA11y', L)))
+    await waitFor(() => expect(screen.queryByText(t('lsFollowHint', L))).toBeNull())
+    expect(await AsyncStorage.getItem(HINT_KEY)).toBe('1')
+    await screen.unmount()
+    await mount()
+    await new Promise(r => setTimeout(r, 50))   // let the stored flag be read; a hint that ignored it would be up by now
+    expect(screen.queryByText(t('lsFollowHint', L))).toBeNull()
+  })
+  test('absent with the flag off', async () => {
+    mockFlag.on = false
+    await mount()
+    expect(screen.queryByText(t('lsFollowHint', L))).toBeNull()
   })
 })

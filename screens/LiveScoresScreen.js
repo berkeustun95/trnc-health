@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet, Image, AppState, RefreshControl, useWindowDimensions, Switch, Linking,
+  View, Text, Pressable, ScrollView, TouchableOpacity, StyleSheet, Image, AppState, RefreshControl, useWindowDimensions, Switch, Linking,
 } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -178,6 +178,21 @@ function FixtureRow({ m, lang, follow }) {
     <View>
       {row}
       <View style={s.bellSlot} pointerEvents="box-none">{bell}</View>
+    </View>
+  )
+}
+
+// One quiet line above the first match, shown until it is closed once (then never again, per phone).
+const FOLLOW_HINT_KEY = '@ada_ktff_follow_hint_dismissed'
+function FollowHint({ lang, onClose }) {
+  return (
+    <View style={s.hint}>
+      <Ionicons name="star-outline" size={14} color={colors.onPrimary} style={s.hintStar} />
+      <Text style={s.hintText} numberOfLines={2}>{t('lsFollowHint', lang)}</Text>
+      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('lsFollowHintCloseA11y', lang)}
+        hitSlop={6} style={({ pressed }) => [s.hintClose, pressed && { opacity: press.small }]}>
+        <Ionicons name="close" size={16} color={colors.onPrimary} />
+      </Pressable>
     </View>
   )
 }
@@ -474,7 +489,15 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   ensureRef.current = onEnsurePush
   const [switchBusy, setSwitchBusy] = useState(false)
   const [toast, setToast] = useState(null)
+  const [hintGone, setHintGone] = useState(true)   // true until the read says otherwise: no flash
   const followReq = useRef(0)
+  useEffect(() => {
+    if (!follow) return
+    let alive = true
+    AsyncStorage.getItem(FOLLOW_HINT_KEY).then(v => { if (alive) setHintGone(v === '1') }).catch(() => {})
+    return () => { alive = false }
+  }, [follow])
+  const closeHint = () => { setHintGone(true); AsyncStorage.setItem(FOLLOW_HINT_KEY, '1').catch(() => {}) }
   const busy = useRef(new Set())
   const asked = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
@@ -667,6 +690,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
             ? <EmptyState icon="football-outline" category="explore" title={t('lsNoFixturesTitle', lang)} message={t('lsNoFixturesBody', lang)} />
             : <>
                 <WeekPicker weeks={weeks} week={week} onChange={setWeekSel} lang={lang} />
+                {follow && !hintGone && fixtures.length > 0 && <FollowHint lang={lang} onClose={closeHint} />}
                 {fixtures.length === 0
                   ? <EmptyState icon="football-outline" category="explore" title={t('lsNoFixturesTitle', lang)} message={t('lsNoFixturesBody', lang)} />
                   : <FixtureList fixtures={fixtures} lang={lang} follow={followProps} />}
@@ -738,6 +762,11 @@ const s = StyleSheet.create({
 
   section:     { gap: spacing.sm },
   dayPill:     { maxWidth: '100%' },
+  hint:        { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 32, paddingLeft: 12,
+                 backgroundColor: `rgba(0,0,0,${PILL_ALPHA})`, borderRadius: radii.pill },
+  hintStar:    { marginRight: 6 },
+  hintText:    { ...type.meta, color: colors.onPrimary, flexShrink: 1 },
+  hintClose:   { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   hairline:    { height: StyleSheet.hairlineWidth, backgroundColor: colors.divider },
 
   row:         { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 12, minHeight: TAP + 12 },
