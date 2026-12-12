@@ -8,6 +8,8 @@
 //    person per match ever; a corrected score is never pushed again (counted by the caller).
 //  * one push per match per person: following both teams and the match is ONE candidate (ledger key = person, match, kind).
 //  * quiet hours 22:30-08:00: nothing is planned (so nothing is claimed); a held result goes at the first run from 08:00.
+//  * a due person with no push token is NOT claimed (a token that appears later still gets it while it is fresh); the caller counts them
+//    (ktff_follow_runs.no_token), records a marker so the database gate stops calling, and ends the run 'no_token' when nobody was reachable.
 //  * 3+ pushes of the same kind for one person in one run become ONE combined push (decided on what was actually claimed).
 import { localParts } from '../send-event-reminders/window.ts'
 
@@ -212,4 +214,31 @@ export function bundle(claimed: Candidate[], fixtures: Map<number, FixtureRow>):
     }
   }
   return out
+}
+
+// ── people with no push token (20261283) ────────────────────────────────────────────────────────────────────────
+export interface NoTokenMark { userId: string; matchId: number; kind: 'reminder' | 'result' }
+export interface TokenSplit { reachable: Candidate[]; noTokenUsers: string[]; marks: NoTokenMark[] }
+
+export function splitByToken(candidates: Candidate[], hasToken: (userId: string) => boolean): TokenSplit {
+  const reachable: Candidate[] = []
+  const noTokenUsers = new Set<string>()
+  const marks = new Map<string, NoTokenMark>()
+  for (const c of candidates) {
+    if (hasToken(c.userId)) { reachable.push(c); continue }
+    noTokenUsers.add(c.userId)
+    // A moved-kick-off reminder belongs to a person who HAD a token when the first reminder went out; the gate never waits on it.
+    if (c.type === 'moved') continue
+    const kind = c.type === 'result' ? 'result' : 'reminder'
+    marks.set(`${c.userId}|${c.matchId}|${kind}`, { userId: c.userId, matchId: c.matchId, kind })
+  }
+  return { reachable, noTokenUsers: [...noTokenUsers], marks: [...marks.values()] }
+}
+
+// What a run with nothing claimed ends as. no_token only when someone was due and NOBODY could be reached (a race that lost every claim
+// to another run is still nothing_due); a failed claim always wins.
+export type EmptyClaimOutcome = 'claim_failed' | 'no_token' | 'nothing_due'
+export function emptyClaimOutcome(i: { claimFailed: number; reachable: number; noTokenUsers: number }): EmptyClaimOutcome {
+  if (i.claimFailed > 0) return 'claim_failed'
+  return i.reachable === 0 && i.noTokenUsers > 0 ? 'no_token' : 'nothing_due'
 }

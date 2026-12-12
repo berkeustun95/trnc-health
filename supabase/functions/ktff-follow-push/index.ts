@@ -26,7 +26,7 @@ import {
 } from './messages.ts'
 import { afterFilter } from './keyset.ts'
 import {
-  bundle, isQuiet, plan, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS,
+  bundle, emptyClaimOutcome, isQuiet, plan, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
   type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
 } from './plan.ts'
 
@@ -35,7 +35,7 @@ const MAX_ERROR_KINDS = 20
 const FIXTURE_COLS = 'match_id, league_id, week, home_team_id, away_team_id, home_team_tr, home_team_en, away_team_tr, away_team_en, home_score, away_score, match_local, kickoff_at, scored_at'
 
 interface Profile { id: string; push_token: string | null; preferred_language: string | null }
-type Failed = 'partial' | 'fixtures_query_failed' | 'follows_query_failed' | 'profiles_query_failed' | 'claim_failed' | 'push_failed'
+type Failed = 'partial' | 'fixtures_query_failed' | 'follows_query_failed' | 'profiles_query_failed' | 'claim_failed' | 'push_failed' | 'no_token'
 
 function reply(ok: boolean, caller: string, outcome: string, status: number) {
   return new Response(JSON.stringify({ ok, caller, outcome }), { status, headers: { 'Content-Type': 'application/json' } })
@@ -124,8 +124,9 @@ serve(async (req) => {
     const k = kind in errorKinds || Object.keys(errorKinds).length < MAX_ERROR_KINDS ? kind : 'other'
     errorKinds[k] = (errorKinds[k] ?? 0) + n
   }
-  const counts = { reminders: 0, re_reminders: 0, results: 0, combined_pushes: 0, corrections: 0, push_attempted: 0, push_ok: 0, push_errors: 0 }
-  // One exit: the run row, then the Data jobs record. A failed query or claim is a failed run; "nothing due" is a good one.
+  const counts = { reminders: 0, re_reminders: 0, results: 0, combined_pushes: 0, corrections: 0, no_token: 0, push_attempted: 0, push_ok: 0, push_errors: 0 }
+  // One exit: the run row, then the Data jobs record. A failed query or claim is a failed run; "nothing due" is a good one; 'no_token'
+  // (someone was due, nobody could be reached) is recorded as failed class no_token: Data jobs has no warning state, so it shows as a failure.
   const finish = async (outcome: string, failedClass: Failed | null = null) => {
     if (runId != null) {
       try {
@@ -242,7 +243,14 @@ serve(async (req) => {
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
-  const reachable = planned.candidates.filter(c => profiles.get(c.userId)?.push_token)
+  const { reachable, noTokenUsers, marks } = splitByToken(planned.candidates, id => !!profiles.get(id)?.push_token)
+  counts.no_token = noTokenUsers.length
+  // One marker per skipped (person, match, kind): the database gate ignores a marked follower while the profile still has no token, so the cron stops
+  // calling for a result nobody can receive, and starts again the moment a token appears (20261283). Nothing is claimed for them.
+  for (const chunk of chunks(marks.map(m => ({ user_id: m.userId, match_id: m.matchId, kind: m.kind })), 500)) {
+    const { error } = await supabase.from('ktff_follow_no_token').upsert(chunk, { onConflict: 'user_id,match_id,kind', ignoreDuplicates: true })
+    if (error) { note('no_token_mark_failed'); console.error('ktff_follow_no_token mark failed', error.code) }
+  }
   const byId = new Map(fixtures.map(f => [f.match_id, f]))
 
   // ── claim, then send only what was claimed ────────────────────────────────────────────────────────────────
@@ -274,8 +282,8 @@ serve(async (req) => {
   counts.re_reminders = claimed.filter(c => c.type === 'moved').length
   counts.results = claimed.filter(c => c.type === 'result').length
   if (!claimed.length) {
-    const outcome = claimFailed > 0 ? 'claim_failed' : 'nothing_due'
-    await finish(outcome, claimFailed > 0 ? 'claim_failed' : null)
+    const outcome = emptyClaimOutcome({ claimFailed, reachable: reachable.length, noTokenUsers: noTokenUsers.length })
+    await finish(outcome, outcome === 'claim_failed' ? 'claim_failed' : outcome === 'no_token' ? 'no_token' : null)
     return reply(outcome !== 'claim_failed', caller, outcome, outcome === 'claim_failed' ? 500 : 200)
   }
 
