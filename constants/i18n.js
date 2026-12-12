@@ -3148,7 +3148,7 @@ const translations = {
     lsFollowTeamsHeader: "Takımlar",
     lsFollowMatchesHeader: "Maçlar",
     lsFollowEmptyTitle: "Henüz hiçbir şeyi takip etmiyorsun",
-    lsFollowEmptyBody: "Takip etmek için puan durumunda ya da fikstürde bir takıma, fikstürde bir maçın zil simgesine dokun.",
+    lsFollowEmptyBody: "Bir takımı takip etmek için puan durumunda ya da fikstürde ona dokun. Maç için fikstürde zil simgesine dokun.",
     lsFollowRemoveA11y: "{name} takibini bırak",
     lsFollowLimitTeams: "En fazla {n} takım. Birini çıkar, sonra ekle.",
     lsFollowLimitMatches: "En fazla {n} maç. Birini çıkar, sonra ekle.",
