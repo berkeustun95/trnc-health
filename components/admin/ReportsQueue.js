@@ -45,12 +45,14 @@ function Pill({ pill, count, on, onPress }) {
 
 // The admin Reports tab: one card per reported item, oldest first. A decision removes the card and holds the server call for 5 s
 // (Undo); the hold itself lives in utils/adminReports.js so it survives this tab closing. backRef: the shell asks it first on Back.
-export default function ReportsQueue({ onReportsCount, backRef }) {
+// initialOpenKey (optional): opened from the global search on that item's detail. It closes with onEntryClosed (the shell goes back to
+// the search). If the item is not in the loaded pending queue, the queue shows a short notice and stays.
+export default function ReportsQueue({ onReportsCount, backRef, initialOpenKey, onEntryClosed }) {
   const [items, setItems] = useState(null)
   const [failed, setFailed] = useState(false)
   const [decided, setDecided] = useState(null)
   const [pill, setPill] = useState('all')
-  const [openKey, setOpenKey] = useState(null)
+  const [openKey, setOpenKey] = useState(initialOpenKey ?? null)
   const [banConfirm, setBanConfirm] = useState(false)   // the Permanent block waits for a confirm
   const banSent = useRef(false)                      // one Block per dialog opening, whatever the taps
   useEffect(() => { setBanConfirm(false) }, [openKey])
@@ -62,6 +64,21 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   const badgeFailed = useRef(false)
   const countRef = useRef(onReportsCount)
   countRef.current = onReportsCount
+  const entryKey = useRef(initialOpenKey ?? null)   // not yet checked against the loaded queue
+  const entryOpen = useRef(!!initialOpenKey)
+  const entryClosedRef = useRef(onEntryClosed)
+  entryClosedRef.current = onEntryClosed
+  const closeOpen = useCallback(() => {
+    setOpenKey(null)
+    if (entryOpen.current) { entryOpen.current = false; entryClosedRef.current?.() }
+  }, [])
+
+  useEffect(() => {
+    if (!items || !entryKey.current) return
+    const k = entryKey.current
+    entryKey.current = null
+    if (!items.some(i => i.key === k)) { entryOpen.current = false; setOpenKey(null); setNotice('This report is no longer waiting') }
+  }, [items])
 
   const load = useCallback(async () => {
     try {
@@ -93,11 +110,11 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
     if (!backRef) return undefined
     backRef.current = () => {
       if (banConfirm) { setBanConfirm(false); return true }
-      if (openKey) { setOpenKey(null); return true }
+      if (openKey) { closeOpen(); return true }
       return false
     }
     return () => { backRef.current = null }
-  }, [backRef, openKey, banConfirm])
+  }, [backRef, openKey, banConfirm, closeOpen])
 
   const putBack = useCallback(item => {
     setItems(prev => (prev && !prev.some(i => i.key === item.key) ? [...prev, item].sort(byOldest) : prev))
@@ -116,6 +133,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   function decide(item, action, banDuration, message) {
     lastDecidedAt.current = Date.now()
     setItems(prev => (prev ? prev.filter(i => i.key !== item.key) : prev))
+    entryOpen.current = false
     setOpenKey(null)
     setBanConfirm(false)
     setNotice(null)
@@ -162,7 +180,7 @@ export default function ReportsQueue({ onReportsCount, backRef }) {
   if (openItem) {
     return (
       <View style={s.root}>
-        <ReportDetail item={openItem} onBack={() => setOpenKey(null)} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => (d === 'permanent' ? (banSent.current = false, setBanConfirm(true)) : block(openItem, d))} />
+        <ReportDetail item={openItem} onBack={closeOpen} onKeep={() => keep(openItem)} onRemove={() => remove(openItem)} onBlock={d => (d === 'permanent' ? (banSent.current = false, setBanConfirm(true)) : block(openItem, d))} />
         <ConfirmDialog visible={banConfirm === true} title={`Block ${openItem.authorFallback || !openItem.authorName ? 'this author' : openItem.authorName} permanently?`}
           message="They won't be able to post or send messages until an admin unblocks them." confirmLabel="Block" cancelLabel="Cancel" destructive
           onConfirm={() => { if (banSent.current) return; banSent.current = true; block(openItem, 'permanent') }} onCancel={() => setBanConfirm(false)} lang="English" />

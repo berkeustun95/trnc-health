@@ -133,11 +133,12 @@ function SectionHeader({ section, onOpenMore }) {
 }
 
 // The admin Partners tab. onOpenMore(tab) opens a tool in More; onPartnersOff(count|null, seq) feeds the shell (Home's tile).
-export default function PartnersTab({ onOpenMore, onPartnersOff }) {
+// initialQuery (optional): opened from the global search with that text already typed.
+export default function PartnersTab({ onOpenMore, onPartnersOff, initialQuery }) {
   const [rows, setRows] = useState(null)
   const [state, setState] = useState('loading')   // 'loading' | 'ready' | 'error' | 'missing'
   const [pill, setPill] = useState('all')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery ?? '')
   const [open, setOpen] = useState({})            // key -> true
   const [listings, setListings] = useState({})    // key -> { state: 'loading' | 'ok' | 'error', items?, message? }
   const [busy, setBusy] = useState({})
