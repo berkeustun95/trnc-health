@@ -20,10 +20,14 @@
 --     current_user is postgres inside it. An admin can still delete their own account the sanctioned way. Unchanged.
 --   - service_role (service-key jobs) and the SQL runner / migrations (postgres): not API sessions, they pass.
 --   - Deleting an auth.users row (Supabase Auth admin API, the dashboard, delete_own_account): the profile goes with it through
---     profiles_id_fkey ON DELETE CASCADE. A referential-integrity cascade runs as the owner of the referencing table (profiles,
---     owner postgres; asserted below), so current_user is not authenticated / anon and it passes.
+--     profiles_id_fkey ON DELETE CASCADE. Only GoTrue, postgres or a SECURITY DEFINER function can delete an auth.users row, so a
+--     cascade never starts from an authenticated or anon session and the guard does not fire on it.
 --   - An admin deleting any non-admin profile row by the API ("admin delete all" is NOT dropped or changed here), and every other
 --     role's rights on profiles, are exactly as before. No last-admin logic is touched.
+--   STILL OPEN, ON PURPOSE: the demote-then-delete path. An admin can demote another admin with admin_set_user_role (to customer) and
+--     then delete that row through "admin delete all"; admin_audit_forget_user then scrubs the ex-admin's audit trail. This file does
+--     not close it. It stays open until the follow-up migration that removes "admin delete all". Keeping this file narrow is
+--     Berke's decision.
 --   Why SECURITY INVOKER ON PURPOSE (same reasoning as 20261278): a DEFINER trigger function would run as its owner (postgres),
 --   current_user would be postgres and the rule would never fire. Under PostgREST current_user is authenticated / anon; inside a
 --   DEFINER function owned by postgres it is postgres. 'anon' is listed beside 'authenticated': strictly stricter, costs nothing.
@@ -132,7 +136,7 @@ BEGIN
   IF OLD.role IS NOT DISTINCT FROM 'admin' AND current_user IN ('authenticated', 'anon') THEN
     RAISE EXCEPTION 'ADMIN_PROFILE_DELETE' USING ERRCODE = 'P0001',
       DETAIL = 'An admin profile cannot be deleted through the app API.',
-      HINT = 'An admin deletes their own account with delete_own_account(). To remove another admin, demote them first with admin_set_user_role.';
+      HINT = 'An admin removes their own account with delete_own_account(); admin rows are not deleted through the API.';
   END IF;
   RETURN OLD;
 END
@@ -363,7 +367,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261279_admin_profile_delete_guard.sql', '6fc1e0fcaa329798f3ec9fdc16a524b3d7971a0e5cd10b234a63b79430581f3d')
+VALUES ('20261279_admin_profile_delete_guard.sql', '9ac4f81a5bec4c69c5522da69979a3bb2fb361423b3b43b85705d6f1c0e31f74')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
