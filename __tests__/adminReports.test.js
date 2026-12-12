@@ -321,17 +321,17 @@ describe('the Undo hold', () => {
   })
 })
 
-describe('banFromReport (old Reports tab Ban author)', () => {
+describe('decideFromReport remove_ban (old Reports tab Ban author)', () => {
   const { supabase } = require('../lib/supabase')
   const NOTICE_END = 'If you think this is a mistake, email info@getadaapp.com.'
   test.each([[7, '7d'], [30, '30d'], [null, 'permanent']])('days %p sends exactly one remove_ban rpc with %p', async (days, duration) => {
     mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: duration }, error: null }
-    expect(await R.banFromReport('rep-1', days, 'review')).toEqual({ ok: true })
+    expect(await R.decideFromReport('rep-1', 'remove_ban', 'review', days)).toEqual({ ok: true })
     expect(mockRpcCalls).toEqual([['admin_moderate_report', { p_report_id: 'rep-1', p_action: 'remove_ban', p_ban_duration: duration }]])
   })
   test('one notice to the author the server returned, with the support line', async () => {
     mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: '7d' }, error: null }
-    await R.banFromReport('rep-1', 7, 'review')
+    await R.decideFromReport('rep-1', 'remove_ban', 'review', 7)
     expect(mockNotify).toHaveBeenCalledTimes(1)
     const [to, title, body] = mockNotify.mock.calls[0]
     expect(to).toBe('author-9')
@@ -341,7 +341,7 @@ describe('banFromReport (old Reports tab Ban author)', () => {
   test('a refusal returns the server sentence, sends nothing and writes nothing to profiles', async () => {
     supabase.from.mockClear()
     mockRpcAnswer = { data: null, error: { message: 'ADMIN' } }
-    const res = await R.banFromReport('rep-1', 30, 'review')
+    const res = await R.decideFromReport('rep-1', 'remove_ban', 'review', 30)
     expect(res).toEqual({ ok: false, message: R.errorText('ADMIN') })
     expect(res.message.endsWith('Nothing was changed.')).toBe(true)
     expect(mockNotify).not.toHaveBeenCalled()
@@ -354,17 +354,17 @@ describe('banFromReport (old Reports tab Ban author)', () => {
   }
   test.each(Object.keys(OLD_TAB))('%s gives the old tab its own instruction', async code => {
     mockRpcAnswer = { data: null, error: { message: code } }
-    expect(await R.banFromReport('rep-1', 7, 'review')).toEqual({ ok: false, message: OLD_TAB[code] })
+    expect(await R.decideFromReport('rep-1', 'remove_ban', 'review', 7)).toEqual({ ok: false, message: OLD_TAB[code] })
   })
   test('an unconfirmed answer (no code) says the list reloaded', async () => {
     mockRpcAnswer = { data: null, error: null }
-    expect(await R.banFromReport('rep-1', 7, 'review')).toEqual({ ok: false, message: 'Could not confirm the ban was saved. The list has been reloaded: if the report is gone, the ban was saved.' })
+    expect(await R.decideFromReport('rep-1', 'remove_ban', 'review', 7)).toEqual({ ok: false, message: 'Could not confirm the ban was saved. The list has been reloaded: if the report is gone, the ban was saved.' })
   })
   test('no refusal for any code, or an unconfirmed answer, mentions Keep or pull-to-refresh', async () => {
     const codes = ['NOT_ADMIN', 'BAD_ACTION', 'BAD_DURATION', 'NOT_FOUND', 'ALREADY_RESOLVED', 'UNSUPPORTED_TYPE', 'CONTENT_GONE', 'NO_AUTHOR', 'SELF', 'ADMIN', 'GUEST_TARGET', 'PROVIDER_LOCKED', null]
     for (const code of codes) {
       mockRpcAnswer = { data: null, error: code ? { message: code } : null }
-      const res = await R.banFromReport('rep-1', 7, 'review')
+      const res = await R.decideFromReport('rep-1', 'remove_ban', 'review', 7)
       expect(res.ok).toBe(false)
       expect(res.message).not.toMatch(/Keep|Pull down/)
     }
@@ -372,6 +372,79 @@ describe('banFromReport (old Reports tab Ban author)', () => {
   test('a notice failure still returns ok', async () => {
     mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: 'permanent' }, error: null }
     mockNotify.mockRejectedValueOnce(new Error('push down'))
-    expect(await R.banFromReport('rep-1', null, 'listing')).toEqual({ ok: true })
+    expect(await R.decideFromReport('rep-1', 'remove_ban', 'listing', null)).toEqual({ ok: true })
+  })
+})
+
+describe('decideFromReport hide / restore / dismiss (old Reports tab)', () => {
+  const { supabase } = require('../lib/supabase')
+  test.each([['hide'], ['restore'], ['dismiss']])('%s sends exactly one admin_moderate_report rpc with no duration', async action => {
+    mockRpcAnswer = { data: { notify: null, author_id: null }, error: null }
+    expect(await R.decideFromReport('rep-1', action, 'review', null)).toEqual({ ok: true })
+    expect(mockRpcCalls).toEqual([['admin_moderate_report', { p_report_id: 'rep-1', p_action: action, p_ban_duration: null }]])
+  })
+  test('a days value is ignored for non-ban actions', async () => {
+    mockRpcAnswer = { data: { notify: null, author_id: null }, error: null }
+    await R.decideFromReport('rep-1', 'hide', 'review', 7)
+    expect(mockRpcCalls[0][1].p_ban_duration).toBe(null)
+  })
+  test.each([['facility'], ['place'], ['vehicle'], ['listing']])('hide on %s sends the translated hidden notice once', async type => {
+    mockRpcAnswer = { data: { notify: 'hidden', author_id: 'author-9' }, error: null }
+    await R.decideFromReport('rep-1', 'hide', type, null)
+    expect(mockNotify.mock.calls).toEqual([['author-9', 'notifListingHiddenTitle', 'notifListingHiddenBody']])
+  })
+  test.each([['review'], ['question'], ['answer'], ['message']])('hide on %s sends the removed notice once', async type => {
+    mockRpcAnswer = { data: { notify: 'removed', author_id: 'author-9' }, error: null }
+    await R.decideFromReport('rep-1', 'hide', type, null)
+    expect(mockNotify.mock.calls).toEqual([['author-9', 'notifContentRemovedTitle', 'notifContentRemovedBody']])
+  })
+  test('restore on a facility sends the visible-again notice; on a review the server says none and nothing is sent', async () => {
+    mockRpcAnswer = { data: { notify: 'restored', author_id: 'author-9' }, error: null }
+    await R.decideFromReport('rep-1', 'restore', 'facility', null)
+    expect(mockNotify.mock.calls).toEqual([['author-9', 'notifListingVisibleTitle', 'notifListingVisibleBody']])
+    mockNotify.mockClear()
+    mockRpcAnswer = { data: { notify: null, author_id: 'author-9' }, error: null }
+    await R.decideFromReport('rep-1', 'restore', 'review', null)
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+  test('dismiss sends no notice', async () => {
+    mockRpcAnswer = { data: { notify: null, author_id: 'author-9' }, error: null }
+    await R.decideFromReport('rep-1', 'dismiss', 'review', null)
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+  test('a notice failure still returns ok', async () => {
+    mockRpcAnswer = { data: { notify: 'hidden', author_id: 'author-9' }, error: null }
+    mockNotify.mockRejectedValueOnce(new Error('push down'))
+    expect(await R.decideFromReport('rep-1', 'hide', 'listing', null)).toEqual({ ok: true })
+  })
+  const OLD_TAB_ACTION = {
+    UNSUPPORTED_TYPE: 'This kind of content cannot be removed or shown again here. Choose Dismiss to clear the report. Nothing was changed.',
+    CONTENT_GONE: 'The content no longer exists, so it cannot be removed or shown again. Choose Dismiss to clear the report. Nothing was changed.',
+    NOT_FOUND: 'This report no longer exists. Nothing was changed. The list has been reloaded.',
+    ALREADY_RESOLVED: 'Another admin already decided this one. The list has been reloaded.',
+  }
+  test.each(Object.keys(OLD_TAB_ACTION))('%s refusal gives the old-tab sentence, no notice, no direct write', async code => {
+    supabase.from.mockClear()
+    mockRpcAnswer = { data: null, error: { message: code } }
+    expect(await R.decideFromReport('rep-1', 'hide', 'review', null)).toEqual({ ok: false, message: OLD_TAB_ACTION[code] })
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+  test('no refusal or unconfirmed answer mentions Keep or pull-to-refresh, for any action', async () => {
+    const codes = ['NOT_ADMIN', 'BAD_ACTION', 'BAD_DURATION', 'NOT_FOUND', 'ALREADY_RESOLVED', 'UNSUPPORTED_TYPE', 'CONTENT_GONE', null]
+    for (const action of ['hide', 'restore', 'dismiss']) for (const code of codes) {
+      mockRpcAnswer = { data: null, error: code ? { message: code } : null }
+      const res = await R.decideFromReport('rep-1', action, 'review', null)
+      expect(res.ok).toBe(false)
+      expect(res.message).not.toMatch(/Keep|Pull down/)
+    }
+  })
+  test('an unconfirmed answer or a network throw says the list reloaded, sends no notice', async () => {
+    const msg = 'Could not confirm this was saved. The list has been reloaded: if the report is gone, it was saved.'
+    mockRpcAnswer = { data: null, error: null }
+    expect(await R.decideFromReport('rep-1', 'dismiss', 'review', null)).toEqual({ ok: false, message: msg })
+    supabase.rpc.mockImplementationOnce(async () => { throw new Error('network') })
+    expect(await R.decideFromReport('rep-1', 'hide', 'review', null)).toEqual({ ok: false, message: msg })
+    expect(mockNotify).not.toHaveBeenCalled()
   })
 })

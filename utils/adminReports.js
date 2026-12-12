@@ -292,21 +292,32 @@ export async function moderateReport(reportId, action, banDuration) {
   } catch { return { ok: false, code: null, message: UNCONFIRMED } }
 }
 
-// Old Reports tab "Ban author": the same atomic remove_ban call and notice as the new tab, without the Undo hold.
-// { ok: true } | { ok: false, message }. days: 7, 30 or null (permanent). A notice failure never undoes a committed ban.
-// The shared sentences tell the new queue's admin to choose Keep or pull down; this tab has neither, so these four differ.
+// Old Reports tab Remove / Restore / Dismiss / Ban author: one atomic admin_moderate_report call and the same notice as
+// the new tab, without the Undo hold. { ok: true } | { ok: false, message }. action: 'hide' | 'restore' | 'dismiss' |
+// 'remove_ban'; days (7, 30 or null = permanent) is read only for remove_ban. A notice failure never undoes a decision.
+// The shared sentences tell the new queue's admin to choose Keep or pull down; this tab has neither, so these differ.
 const OLD_TAB_TEXT = {
   UNSUPPORTED_TYPE: 'This kind of content cannot be removed here. Choose Dismiss to clear the report. Nothing was changed.',
   CONTENT_GONE: 'The content no longer exists, so it cannot be removed. Choose Dismiss to clear the report. Nothing was changed.',
   NOT_FOUND: 'This report no longer exists. Nothing was changed. The list has been reloaded.',
 }
+const OLD_TAB_TEXT_ACTION = {
+  UNSUPPORTED_TYPE: 'This kind of content cannot be removed or shown again here. Choose Dismiss to clear the report. Nothing was changed.',
+  CONTENT_GONE: 'The content no longer exists, so it cannot be removed or shown again. Choose Dismiss to clear the report. Nothing was changed.',
+  NOT_FOUND: OLD_TAB_TEXT.NOT_FOUND,
+}
 const OLD_TAB_TEXT_UNCONFIRMED = 'Could not confirm the ban was saved. The list has been reloaded: if the report is gone, the ban was saved.'
+const OLD_TAB_TEXT_UNCONFIRMED_ACTION = 'Could not confirm this was saved. The list has been reloaded: if the report is gone, it was saved.'
 
-export async function banFromReport(reportId, days, contentType) {
-  const res = await moderateReport(reportId, 'remove_ban', days === 7 ? '7d' : days === 30 ? '30d' : 'permanent')
-  if (!res.ok) return { ok: false, message: res.code ? (OLD_TAB_TEXT[res.code] ?? res.message) : OLD_TAB_TEXT_UNCONFIRMED }
+export async function decideFromReport(reportId, action, contentType, days) {
+  const ban = action === 'remove_ban'
+  const res = await moderateReport(reportId, action, days === 7 ? '7d' : days === 30 ? '30d' : 'permanent')
+  if (!res.ok) {
+    const table = ban ? OLD_TAB_TEXT : OLD_TAB_TEXT_ACTION
+    return { ok: false, message: res.code ? (table[res.code] ?? res.message) : (ban ? OLD_TAB_TEXT_UNCONFIRMED : OLD_TAB_TEXT_UNCONFIRMED_ACTION) }
+  }
   const text = pushFor(res.data.notify, contentType, res.data.ban_duration)
-  if (text && res.data.author_id) { try { await notifyUser(res.data.author_id, text.title, text.body) } catch { /* ban stays committed */ } }
+  if (text && res.data.author_id) { try { await notifyUser(res.data.author_id, text.title, text.body) } catch { /* decision stays committed */ } }
   return { ok: true }
 }
 
