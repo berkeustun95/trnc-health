@@ -653,6 +653,14 @@
       "since": "2026-12-11",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 762,
+      "commit": "16baabbd34779b9c9b8e56a20b69ee8ae254e4ce",
+      "what": "Old Reports tab: Ban author now goes through admin_moderate_report (atomic hide + block + close + audit), notice with the support line (client only, English only)",
+      "since": "2026-12-12",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
