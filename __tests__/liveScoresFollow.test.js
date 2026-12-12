@@ -394,6 +394,35 @@ describe('flag on', () => {
     expect(onEnsurePush).not.toHaveBeenCalled()
   })
 
+  test('a stored "Şimdi değil" is never lifted without a tap: opening the screen and Takip only warn, the Fix button registers', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage')
+    await AsyncStorage.setItem('@trnc_duty_offer', 'later')
+    try {
+      mockDb.token = null
+      mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+      const onEnsurePush = jest.fn(async () => { mockDb.token = 'ExponentPushToken[new]' })
+      await mount({ onEnsurePush })
+      await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+      expect(await screen.findByText(t('lsFollowNoToken', L))).toBeTruthy()
+      expect(onEnsurePush).not.toHaveBeenCalled()
+      await fireEvent.press(screen.getByText(t('lsFollowNoTokenRetry', L)))
+      await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull())
+    } finally { await AsyncStorage.removeItem('@trnc_duty_offer') }
+  })
+
+  test("Canlı Skor pushes switched off: no won't-reach-you warning and no registration", async () => {
+    mockDb.token = null
+    mockDb.settings = { push_on: false }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
+
   test('notifications off: no registration attempt (the ask path owns that), the old warning shows', async () => {
     mockState.perm = 'denied'
     mockDb.token = null

@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
+import { KEY_DUTY_OFFER, OFFER_LATER } from '../utils/onboardingState'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
   addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, mirrorGuestFollows, followErrorKind, MAX_TEAMS, MAX_MATCHES,
@@ -328,7 +329,7 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
             <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={onFixNotif} />
           </View>
         )}
-        {notifOk !== false && tokenOk === false && (
+        {pushOn !== false && notifOk !== false && tokenOk === false && (
           <View style={s.offNote}>
             <Text style={s.pushHint}>{t('lsFollowNoToken', lang)}</Text>
             <Button variant="outline" title={t('lsFollowNoTokenRetry', lang)} onPress={onRetryToken} disabled={tokenBusy} />
@@ -460,6 +461,8 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const [teams, setTeams] = useState([])
   const [matchIds, setMatchIds] = useState([])
   const [pushOn, setPushOn] = useState(true)
+  const pushOnRef = useRef(true)
+  pushOnRef.current = pushOn
   const [followFx, setFollowFx] = useState([])
   const [logos, setLogos] = useState({})
   const [followLoad, setFollowLoad] = useState('loading')   // loading | ok | error
@@ -475,6 +478,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const followReq = useRef(0)
   const busy = useRef(new Set())
   const asked = useRef(false)
+  const consented = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
 
   // Notifications allowed is not enough: the result push needs a token saved for THIS account. Read it (own profiles row, which
@@ -482,7 +486,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   // A failed save leaves tokenOk false, and the next app-active / Takip open tries again.
   const syncToken = useCallback(async (force) => {
     if (!follow || !ensureRef.current || syncing.current) return
-    if (!force && !hasFollows.current) return
+    if (!force && (!hasFollows.current || !pushOnRef.current)) return
     syncing.current = true
     const has = async () => {
       const r = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
@@ -492,7 +496,11 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       let ok = await has()
       if (ok === false) {
         const { status } = await require('expo-notifications').getPermissionsAsync()
-        if (status === 'granted') { await ensureRef.current(); ok = (await has()) ?? false }
+        // Only a tap (follow, "Düzelt") may lift a stored "Şimdi değil"; a screen open or app-active never does. After a tap this
+        // session, or with no "later" stored, the passive paths retry a save that failed on a bad network.
+        const mayRegister = force || consented.current || (await AsyncStorage.getItem(KEY_DUTY_OFFER).catch(() => null)) !== OFFER_LATER
+        if (force) consented.current = true
+        if (status === 'granted' && mayRegister) { await ensureRef.current(); ok = (await has()) ?? false }
       }
       if (ok !== null) setTokenOk(ok)
     } catch {} finally { syncing.current = false }
@@ -528,6 +536,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       setTeams(tms); setMatchIds(ids); setPushOn(st.data?.push_on !== false); setFollowFx(fx); setLogos(lg)
       setNotifOk(granted); setFollowLoad('ok')
       hasFollows.current = tms.length > 0 || ids.length > 0
+      pushOnRef.current = st.data?.push_on !== false
       syncToken()
     } catch {
       if (req === followReq.current) setFollowLoad('error')
@@ -536,6 +545,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   useEffect(() => { loadFollows() }, [loadFollows])
   useEffect(() => { if (tab === 'following') syncToken() }, [tab, syncToken])
   useAppActive(loadFollows)
+  useEffect(() => { if (followLoad === 'ok') hasFollows.current = teams.length > 0 || matchIds.length > 0 }, [followLoad, teams, matchIds])
 
   // The guest's follows are mirrored on the phone so they can be copied to the account at sign-in (utils/ktffFollow.js).
   useEffect(() => {
@@ -621,6 +631,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     setSwitchBusy(true); setPushOn(v)
     const err = await saveFollowPush(supabase, userId, v)
     if (err) { setPushOn(!v); say(t('lsFollowError', lang)) }
+    else { pushOnRef.current = v; if (v) syncToken(true) }
     setSwitchBusy(false)
   }
   const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell } : null
