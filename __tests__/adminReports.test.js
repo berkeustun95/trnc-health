@@ -347,6 +347,28 @@ describe('banFromReport (old Reports tab Ban author)', () => {
     expect(mockNotify).not.toHaveBeenCalled()
     expect(supabase.from).not.toHaveBeenCalled()
   })
+  const OLD_TAB = {
+    UNSUPPORTED_TYPE: 'This kind of content cannot be removed here. Choose Dismiss to clear the report. Nothing was changed.',
+    CONTENT_GONE: 'The content no longer exists, so it cannot be removed. Choose Dismiss to clear the report. Nothing was changed.',
+    NOT_FOUND: 'This report no longer exists. Nothing was changed. The list has been reloaded.',
+  }
+  test.each(Object.keys(OLD_TAB))('%s gives the old tab its own instruction', async code => {
+    mockRpcAnswer = { data: null, error: { message: code } }
+    expect(await R.banFromReport('rep-1', 7, 'review')).toEqual({ ok: false, message: OLD_TAB[code] })
+  })
+  test('an unconfirmed answer (no code) says the list reloaded', async () => {
+    mockRpcAnswer = { data: null, error: null }
+    expect(await R.banFromReport('rep-1', 7, 'review')).toEqual({ ok: false, message: 'Could not confirm the ban was saved. The list has been reloaded: if the report is gone, the ban was saved.' })
+  })
+  test('no refusal for any code, or an unconfirmed answer, mentions Keep or pull-to-refresh', async () => {
+    const codes = ['NOT_ADMIN', 'BAD_ACTION', 'BAD_DURATION', 'NOT_FOUND', 'ALREADY_RESOLVED', 'UNSUPPORTED_TYPE', 'CONTENT_GONE', 'NO_AUTHOR', 'SELF', 'ADMIN', 'GUEST_TARGET', 'PROVIDER_LOCKED', null]
+    for (const code of codes) {
+      mockRpcAnswer = { data: null, error: code ? { message: code } : null }
+      const res = await R.banFromReport('rep-1', 7, 'review')
+      expect(res.ok).toBe(false)
+      expect(res.message).not.toMatch(/Keep|Pull down/)
+    }
+  })
   test('a notice failure still returns ok', async () => {
     mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: 'permanent' }, error: null }
     mockNotify.mockRejectedValueOnce(new Error('push down'))
