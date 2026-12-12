@@ -3020,11 +3020,12 @@ WITH report AS (
       AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')
              AND ('anon' = ANY (roles::text[]) OR 'public' = ANY (roles::text[])))
     UNION ALL SELECT '20261285_ktff_follow_accounts_only','no guest row (auth.users.is_anonymous) remains in ktff_team_follows, ktff_match_follows, ktff_follow_settings or ktff_follow_no_token (boolean only; the send ledger is deliberately left alone)',
-      COALESCE(to_regclass('public.ktff_team_follows') IS NOT NULL AND to_regclass('public.ktff_match_follows') IS NOT NULL AND to_regclass('public.ktff_follow_settings') IS NOT NULL AND to_regclass('public.ktff_follow_no_token') IS NOT NULL, false)
-      AND NOT EXISTS (SELECT 1 FROM public.ktff_team_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE)
-      AND NOT EXISTS (SELECT 1 FROM public.ktff_match_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE)
-      AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_settings t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE)
-      AND NOT EXISTS (SELECT 1 FROM public.ktff_follow_no_token t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE)
+      COALESCE(CASE WHEN to_regclass('public.ktff_team_follows') IS NULL OR to_regclass('public.ktff_match_follows') IS NULL OR to_regclass('public.ktff_follow_settings') IS NULL OR to_regclass('public.ktff_follow_no_token') IS NULL THEN false ELSE
+        (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_team_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_match_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_follow_settings t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_follow_no_token t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+      END, false)
     -- 1285-END
     -- 1276-BEGIN
     -- 20261276 Data jobs: event-reminders and purge-event-going join the registry. Red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE).

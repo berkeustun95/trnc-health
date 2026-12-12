@@ -200,7 +200,7 @@ t('control: service_role reads the follow table', (await q(db, 'service_role', '
 t('policy names unchanged: nine own-row policies', (await db.query(`SELECT count(*)::int n FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows','ktff_match_follows','ktff_follow_settings') AND policyname LIKE '%\\_own'`)).rows[0].n, 9)
 
 console.log('— verify_schema.sql: the 1285 tokens, and the retired half of the 1275 token, run against the applied database')
-const vs = readFileSync(rel('../supabase/verify_schema.sql'), 'utf8')
+const vs = readFileSync(process.env.KTFF_OLD_VS || rel('../supabase/verify_schema.sql'), 'utf8')
 const block = (n) => { const a = vs.indexOf(`    -- ${n}-BEGIN`), b = vs.indexOf(`    -- ${n}-END`); assert.ok(a > 0 && b > a, `${n} block not found`); return vs.slice(a, b) }
 const tokens = async n => (await db.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${block(n)}) t`)).rows
 const t85 = await tokens(1285)
@@ -220,6 +220,28 @@ await redTok('the guest clause dropped from the settings update USING', 'ALTER P
 await redTok('the guest clause added to a SELECT policy', 'ALTER POLICY ktff_team_follows_select_own ON public.ktff_team_follows USING (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()))',
   'ALTER POLICY ktff_team_follows_select_own ON public.ktff_team_follows USING (user_id = (select auth.uid()))')
 await redTok('a guest row back in the settings table', `INSERT INTO public.ktff_follow_settings (user_id, push_on) VALUES ('${G2}', true)`, `DELETE FROM public.ktff_follow_settings WHERE user_id = '${G2}'`)
+
+// a missing table must turn the guest-row token false, never raise (an error here would kill all of QUERY 1 for every other apply)
+await db.exec('DROP TABLE public.ktff_follow_no_token')
+const missing = await db.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${block(1285)}) t`).then(r => r.rows.map(x => x.ok), e => String(e.message).split('\n')[0])
+t('RED: with ktff_follow_no_token missing the guest-row token reads false and raises nothing', missing, [true, false])
+
+console.log('— an account already at both caps (10 teams, 30 matches) must not break the apply (KF005 / KF006)')
+{
+  const dbc = await base()
+  for (const f of ['20261275_ktff_follow.sql', '20261283_ktff_follow_no_token.sql']) { const r = await run(dbc, nonotify(read(f))); assert.ok(r.ok, `${f}: ${r.msg}`) }
+  // ORDER BY id: ADMIN (..a1) is the account the migration borrows first
+  await dbc.exec(`INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) SELECT 1, 200 + g, 'cap' || g, 'cap' || g FROM generate_series(1, 10) g;
+    INSERT INTO public.ktff_team_follows (user_id, team_id, league_id) SELECT '${ADMIN}', 200 + g, 1 FROM generate_series(1, 10) g;
+    INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at) SELECT 300 + g, 1, 9, '2099-01-01 15:00', now() + interval '2 days' FROM generate_series(1, 30) g;
+    INSERT INTO public.ktff_match_follows (user_id, match_id) SELECT '${ADMIN}', 300 + g FROM generate_series(1, 30) g;`)
+  const atCap = (await dbc.query(`SELECT (SELECT count(*) FROM public.ktff_team_follows WHERE user_id = '${ADMIN}')::int a, (SELECT count(*) FROM public.ktff_match_follows WHERE user_id = '${ADMIN}')::int b,
+    (SELECT id::text FROM auth.users WHERE is_anonymous IS NOT TRUE ORDER BY id LIMIT 1) = '${ADMIN}' AS first`)).rows[0]
+  t('setup: the first signed-up account is at both caps', atCap, { a: 10, b: 30, first: true })
+  const rc = await run(dbc, nonotify(readFileSync(NEW, 'utf8')))
+  t('the migration applies with the borrowed account at both caps', rc.ok ? 'ok' : rc.msg, 'ok')
+  if (rc.ok) t('... and the account\'s own follows are all still there (the clearing was rolled back)', (await dbc.query(`SELECT (SELECT count(*) FROM public.ktff_team_follows WHERE user_id = '${ADMIN}')::int a, (SELECT count(*) FROM public.ktff_match_follows WHERE user_id = '${ADMIN}')::int b`)).rows[0], { a: 10, b: 30 })
+}
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
 process.exit(fail ? 1 : 0)

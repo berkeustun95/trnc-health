@@ -20,6 +20,8 @@
 --      row whose user_id belongs to an auth.users row with is_anonymous = true at the moment this file applies. A guest who had already
 --      linked an email or social sign-in is is_anonymous = false by then and keeps everything. The ALTER POLICY statements come first,
 --      so the table locks they take are held to COMMIT and no guest can insert between the delete and the commit.
+--      ktff_follow_no_token has no policy, so it gets an explicit LOCK TABLE ... SHARE ROW EXCLUSIVE before its delete (same 5 s
+--      lock_timeout): a sender run cannot write a guest marker after the delete and before COMMIT.
 --      ktff_follow_sends is NOT touched: it is the send-once ledger, service_role only, and the existing purge-ktff-follows cron already
 --      ages it out after 30 days; deleting from it could re-send a result.
 --      Nothing in this file prints a count or an id (the repository and its Actions logs are public); the only things printed are policy
@@ -48,7 +50,7 @@
 --   the four write policies carry is_anonymous_session and auth.uid(), the five others do not; no policy reaches anon or public; anon has
 --   no privilege; no guest row remains in the four tables (yes/no). Behaviour, with claims, in a subtransaction that is always rolled
 --   back: a guest claim is REFUSED for INSERT on both follow tables and for INSERT and UPDATE on settings; each denial has a positive
---   control, the SAME user id with is_anonymous false, which succeeds. The test writes only fixtures and rows that its rollback removes,
+--   control, the SAME user id with is_anonymous false, which succeeds. The test writes only fixtures and rows that its rollback removes (it first clears the borrowed account's own follows inside that rollback, so the 10 / 30 caps cannot get in the way),
 --   and a fingerprint of the four tables before and after proves the restore. The 20261275 assertion "a follow policy excludes guests or
 --   reaches anon / public" is in an APPLIED file and is not edited: this file supersedes it, and verify_schema.sql retires its half.
 --
@@ -141,6 +143,9 @@ ALTER POLICY ktff_follow_settings_update_own ON public.ktff_follow_settings
   WITH CHECK (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()));
 
 -- ─── 2. Guest data goes (no count, no id is printed) ────────────────────────
+-- ktff_follow_no_token has no policy to carry a lock (only service_role writes it), so take one explicitly: a sender run cannot write a
+-- guest marker between the delete and the commit. It waits for in-flight sender writes, and gives up after the 5 s lock_timeout above.
+LOCK TABLE public.ktff_follow_no_token IN SHARE ROW EXCLUSIVE MODE;
 DELETE FROM public.ktff_team_follows   t WHERE EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.user_id AND u.is_anonymous IS TRUE);
 DELETE FROM public.ktff_match_follows  t WHERE EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.user_id AND u.is_anonymous IS TRUE);
 DELETE FROM public.ktff_follow_settings t WHERE EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.user_id AND u.is_anonymous IS TRUE);
@@ -244,6 +249,10 @@ BEGIN
     INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (v_lg, v_team, 'zz-probe-20261285', 'zz-probe-20261285');
     INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at) VALUES (v_match, v_lg, 99, '2099-01-01 15:00', now() + interval '2 days');
     DELETE FROM public.ktff_follow_settings WHERE user_id = v_u;      -- rolled back below with everything else
+    -- the account may already sit at the 10-team / 30-match caps (KF005 / KF006 fire before RLS is reached): clear its own follows
+    -- inside this rolled-back subtransaction so the positive controls do not depend on how many it has
+    DELETE FROM public.ktff_team_follows WHERE user_id = v_u;
+    DELETE FROM public.ktff_match_follows WHERE user_id = v_u;
 
     v_step := 'guest claim refused';
     SET LOCAL ROLE authenticated;
@@ -342,7 +351,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261285_ktff_follow_accounts_only.sql', 'fc4ee2719092a862aa7c071791202c43cde1f0043cff776ab42a06ba20e6bfc9')
+VALUES ('20261285_ktff_follow_accounts_only.sql', '92fda1efb29d98168e493da9b4bae5c8c7d0a98322083031decbc0cc525e0033')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
