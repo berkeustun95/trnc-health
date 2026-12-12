@@ -38,7 +38,7 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
-import { claimGuestFollows } from './utils/ktffFollow'
+import { claimGuestFollows, registerFollowPushToken } from './utils/ktffFollow'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -1177,28 +1177,13 @@ export default function App() {
       if (status !== 'granted') { pushPrimerVariant.current = 'ktffFollow'; setPushRetry(n => n + 1) }
     } catch {}
   }
-  // A follow in Canlı Skor with notifications already allowed but no token saved for this account (a launch never registers after a
-  // Screen 2 "Şimdi değil"): register now. A follow is explicit consent, so it lifts the "later". Not allowed = nothing here (the
-  // screen's ask / Settings button). The screen re-reads the server row afterwards, so a failed save is never taken for done.
+  // Canlı Skor, notifications allowed but no push token on file: the follow-only token goes to ktff_follow_settings. A follow is
+  // consent for match notifications only, so this never touches the profile, KEY_DUTY_OFFER or "Şimdi değil". Not allowed =
+  // nothing here (the screen's ask / Settings button). The screen re-reads afterwards, so a failed save is never taken for done.
   async function ensureFollowPush() {
     const sess = sessionRef.current
     if (!sess || !Device.isDevice) return
-    try {
-      const { status } = await Notifications.getPermissionsAsync()
-      if (status !== 'granted') return
-      if (dutyOfferRef.current !== OFFER_GRANTED) {
-        rememberDutyOffer(OFFER_GRANTED)
-        AsyncStorage.setItem(KEY_DUTY_OFFER, OFFER_GRANTED).catch(() => {})
-      }
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('default', { name: 'default', importance: Notifications.AndroidImportance.MAX })
-      }
-      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })
-      if (token && isGuest(sess)) await saveGuestPushToken(token, sess.user.id, deviceLangRef.current)
-      else if (token) await savePushToken(token, sess.user.id)
-    } catch (e) {
-      if (__DEV__) console.log('Follow push registration skipped:', e.message)
-    }
+    await registerFollowPushToken(supabase, sess.user.id, deviceLangRef.current, { Notifications, Platform, projectId: PUSH_PROJECT_ID })
   }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.

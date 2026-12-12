@@ -9,7 +9,13 @@ const mockDb = {}
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
-jest.mock('expo-notifications', () => ({ getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm, canAskAgain: mockState.perm !== 'denied' })) }))
+const mockNotif = {
+  getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm, canAskAgain: mockState.perm !== 'denied' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[follow]' })),
+  setNotificationChannelAsync: jest.fn(async () => {}),
+  AndroidImportance: { MAX: 5 },
+}
+jest.mock('expo-notifications', () => mockNotif)
 jest.mock('../constants/redesign', () => ({ REDESIGN: true, get KTFF_FOLLOW() { return mockFlag.on } }))
 jest.mock('../lib/supabase', () => {
   const run = q => {
@@ -42,7 +48,12 @@ jest.mock('../lib/supabase', () => {
       return { data: d.matches, error: null }
     }
     if (q.table === 'ktff_follow_settings') {
-      if (q.op === 'upsert') { d.settings = { push_on: q.row.push_on }; return { data: null, error: null } }
+      if (q.op === 'upsert') {
+        if (d.fail['ktff_follow_settings:upsert']) return { data: null, error: d.fail['ktff_follow_settings:upsert'] }
+        const { user_id, ...cols } = q.row
+        d.settings = { ...(d.settings || {}), ...cols }
+        return { data: null, error: null }
+      }
       return { data: d.settings, error: null }
     }
     return { data: [], error: null }
@@ -63,10 +74,12 @@ jest.mock('../lib/supabase', () => {
     })
     return chain
   }
-  return { supabase: { from }, isGuest: s => s?.user?.is_anonymous === true }
+  return { supabase: { from, rpc: name => { mockDb.calls.push({ table: `rpc:${name}`, op: 'rpc' }); return Promise.resolve({ data: null, error: null }) } }, isGuest: s => s?.user?.is_anonymous === true }
 })
 
 const LiveScoresScreen = require('../screens/LiveScoresScreen').default
+const { supabase } = require('../lib/supabase')
+const { registerFollowPushToken } = require('../utils/ktffFollow')
 const L = 'English'
 const session = { user: { id: 'me-uid' } }
 const lg = id => ({ league_id: id, name_tr: id === 1 ? 'Süper Lig' : '1. Lig', name_en: id === 1 ? 'Super League' : 'First League', logo_url: null, available_weeks: [1, 2, 3], current_week: 2, legend: [] })
@@ -410,21 +423,75 @@ describe('flag on', () => {
     expect(onEnsurePush).not.toHaveBeenCalled()
   })
 
-  test('a stored "Şimdi değil" is never lifted without a tap: opening the screen and Takip only warn, the Fix button registers', async () => {
+  // The follow-only token: what App's ensureFollowPush does, through the real helper and the mocked client.
+  const followEnsure = () => jest.fn(() => registerFollowPushToken(supabase, 'me-uid', 'Turkish', { Notifications: mockNotif, Platform: { OS: 'android' }, projectId: 'p' }))
+  const tokenWrites = () => writes('ktff_follow_settings').filter(c => c.row && 'push_token' in c.row)
+  const profileWrites = () => mockDb.calls.filter(c => (c.table === 'profiles' && c.op !== 'select') || c.table.startsWith('rpc:'))
+
+  test('"Şimdi değil", no profile token: a follow saves the token to ktff_follow_settings only, and the later stays', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage')
+    await AsyncStorage.setItem('@trnc_duty_offer', 'later')
+    try {
+      mockDb.token = null
+      const onEnsurePush = followEnsure()
+      await mount({ onEnsurePush })
+      await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+      await waitFor(() => expect(tokenWrites()).toHaveLength(1))
+      expect(tokenWrites()[0].row).toEqual({ user_id: 'me-uid', push_token: 'ExponentPushToken[follow]', push_lang: 'Turkish' })
+      expect(tokenWrites()[0].opts).toEqual({ onConflict: 'user_id' })
+      expect(profileWrites()).toEqual([])
+      expect(await AsyncStorage.getItem('@trnc_duty_offer')).toBe('later')
+      await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+      await screen.findByText(t('lsFollowPushTitle', L))
+      expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    } finally { await AsyncStorage.removeItem('@trnc_duty_offer') }
+  })
+
+  test('"Şimdi değil", follows already there: opening the screen registers the follow-only token without a tap', async () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage')
     await AsyncStorage.setItem('@trnc_duty_offer', 'later')
     try {
       mockDb.token = null
       mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
-      const onEnsurePush = jest.fn(async () => { mockDb.token = 'ExponentPushToken[new]' })
-      await mount({ onEnsurePush })
-      await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
-      expect(await screen.findByText(t('lsFollowNoToken', L))).toBeTruthy()
-      expect(onEnsurePush).not.toHaveBeenCalled()
-      await fireEvent.press(screen.getByText(t('lsFollowNoTokenRetry', L)))
-      await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
-      await waitFor(() => expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull())
+      await mount({ onEnsurePush: followEnsure() })
+      await waitFor(() => expect(tokenWrites()).toHaveLength(1))
+      expect(profileWrites()).toEqual([])
+      expect(await AsyncStorage.getItem('@trnc_duty_offer')).toBe('later')
     } finally { await AsyncStorage.removeItem('@trnc_duty_offer') }
+  })
+
+  test('a profile token already saved: nothing is written to ktff_follow_settings.push_token', async () => {
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    await waitFor(() => expect(sawProfiles()).toBe(true))
+    expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test('only the follow-settings token exists: no warning, no registration', async () => {
+    mockDb.token = null
+    mockDb.settings = { push_on: true, push_token: 'ExponentPushToken[follow]' }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test('the settings token read failing shows no warning (unknown is not missing)', async () => {
+    mockDb.token = null
+    mockDb.fail['ktff_follow_settings:select'] = { code: 'x' }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(tokenWrites()).toEqual([])
   })
 
   test("Canlı Skor pushes switched off: no won't-reach-you warning and no registration", async () => {
@@ -437,6 +504,7 @@ describe('flag on', () => {
     await screen.findByText(t('lsFollowPushTitle', L))
     expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
     expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
   })
 
   test('notifications off: no registration attempt (the ask path owns that), the old warning shows', async () => {
@@ -485,5 +553,35 @@ describe('flag on', () => {
     await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
     expect(await screen.findByLabelText('Stop following Alpha')).toBeTruthy()
     expect(screen.getByText(t('lsFollowPushTitle', L))).toBeTruthy()
+  })
+})
+
+describe('registerFollowPushToken (the follow-only token)', () => {
+  const deps = (os = 'android') => ({ Notifications: mockNotif, Platform: { OS: os }, projectId: 'p' })
+  beforeEach(() => { mockNotif.getExpoPushTokenAsync.mockClear(); mockNotif.setNotificationChannelAsync.mockClear() })
+
+  test('allowed: sets the Android channel, writes only user_id, push_token and push_lang, never profiles', async () => {
+    expect(await registerFollowPushToken(supabase, 'u1', 'Turkish', deps())).toBe(true)
+    expect(mockNotif.setNotificationChannelAsync).toHaveBeenCalledWith('default', expect.objectContaining({ importance: 5 }))
+    expect(mockNotif.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: 'p' })
+    expect(mockDb.calls).toHaveLength(1)
+    expect(mockDb.calls[0]).toMatchObject({ table: 'ktff_follow_settings', op: 'upsert', row: { user_id: 'u1', push_token: 'ExponentPushToken[follow]', push_lang: 'Turkish' }, opts: { onConflict: 'user_id' } })
+    expect(Object.keys(mockDb.calls[0].row).sort()).toEqual(['push_lang', 'push_token', 'user_id'])
+  })
+  test('iOS: no channel', async () => {
+    await registerFollowPushToken(supabase, 'u1', 'English', deps('ios'))
+    expect(mockNotif.setNotificationChannelAsync).not.toHaveBeenCalled()
+  })
+  test('notifications not allowed: no token asked, nothing written', async () => {
+    mockState.perm = 'denied'
+    expect(await registerFollowPushToken(supabase, 'u1', 'English', deps())).toBe(false)
+    expect(mockNotif.getExpoPushTokenAsync).not.toHaveBeenCalled()
+    expect(mockDb.calls).toEqual([])
+  })
+  test('a refused write or a failing token fetch returns false and throws nothing', async () => {
+    mockDb.fail['ktff_follow_settings:upsert'] = { code: 'x' }
+    expect(await registerFollowPushToken(supabase, 'u1', 'English', deps())).toBe(false)
+    mockNotif.getExpoPushTokenAsync.mockRejectedValueOnce(new Error('offline'))
+    expect(await registerFollowPushToken(supabase, 'u1', 'English', deps())).toBe(false)
   })
 })

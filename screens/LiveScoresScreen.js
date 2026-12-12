@@ -6,7 +6,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
-import { KEY_DUTY_OFFER, OFFER_LATER } from '../utils/onboardingState'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
   addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, mirrorGuestFollows, followErrorKind, MAX_TEAMS, MAX_MATCHES,
@@ -478,29 +477,30 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const followReq = useRef(0)
   const busy = useRef(new Set())
   const asked = useRef(false)
-  const consented = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
 
-  // Notifications allowed is not enough: the result push needs a token saved for THIS account. Read it (own profiles row, which
-  // a guest may read); missing + allowed → register now (a follow is consent); the read after it is the proof the save worked.
-  // A failed save leaves tokenOk false, and the next app-active / Takip open tries again.
+  // Notifications allowed is not enough: the result push needs a token for THIS account, either the profile's (every other push
+  // reads it) or the follow-only one in ktff_follow_settings (a follow is consent for match notifications only, so it never
+  // touches "Şimdi değil"). Read both own rows (a guest may); missing + allowed → register the follow-only token now, on a follow,
+  // a screen open, app-active or Takip. The read after it is the proof the save worked: a failed save leaves tokenOk false, and
+  // the next app-active / Takip open tries again. A failed read is unknown, never "missing".
   const syncToken = useCallback(async (force) => {
     if (!follow || !ensureRef.current || syncing.current) return
     if (!force && (!hasFollows.current || !pushOnRef.current)) return
     syncing.current = true
     const has = async () => {
-      const r = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
-      return r.error ? null : !!r.data?.push_token
+      const [p, s] = await Promise.all([
+        supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle(),
+        supabase.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle(),
+      ])
+      if (p.data?.push_token || s.data?.push_token) return true
+      return p.error || s.error ? null : false
     }
     try {
       let ok = await has()
       if (ok === false) {
         const { status } = await require('expo-notifications').getPermissionsAsync()
-        // Only a tap (follow, "Düzelt") may lift a stored "Şimdi değil"; a screen open or app-active never does. After a tap this
-        // session, or with no "later" stored, the passive paths retry a save that failed on a bad network.
-        const mayRegister = force || consented.current || (await AsyncStorage.getItem(KEY_DUTY_OFFER).catch(() => null)) !== OFFER_LATER
-        if (force) consented.current = true
-        if (status === 'granted' && mayRegister) { await ensureRef.current(); ok = (await has()) ?? false }
+        if (status === 'granted') { await ensureRef.current(); ok = (await has()) ?? false }
       }
       if (ok !== null) setTokenOk(ok)
     } catch {} finally { syncing.current = false }
