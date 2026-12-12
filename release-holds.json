@@ -587,88 +587,110 @@
       "commit": "adb81318ca8d96efbdde78976c03c2da5474e846",
       "what": "Admin redesign slice 1: tab bar, Home, More (client only, English only)",
       "since": "2026-12-10",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 745,
       "commit": "cc2a4cba3061c3b2d3c8a6b1d089777e8718e22c",
       "what": "Admin redesign slice 2: Reports tab (client only, English only)",
       "since": "2026-12-10",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 749,
       "commit": "5f306c16f96be611c3467b9898aad9b2a758173c",
       "what": "Admin redesign slice 3a: Partners tab (client only, English only)",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 748,
       "commit": "c0849e1326ba39c2ab55c24c764778063a3b97bd",
       "what": "Partner switches client read (Velesbit banner, Emlak North Houses / Alasia tabs) — Preview only while the 1.4.4 OTA block is on",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 756,
       "commit": "f94cb52c7aec670430a8075bd2884a0adb0c2017",
       "what": "Admin slice 4a: Users & roles tab (search, newest sign-ups, user card, block with Undo, role with confirm; old Users tab on admin_set_user_role) — Preview only while the 1.4.4 OTA block is on",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 757,
       "commit": "e9fa34b75ad577169825c495cfa66585eb4792cc",
       "what": "Admin Users tab: 'Posting suspended' notice after a committed block (client only, English only)",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 754,
       "commit": "17425aa3536c29a48dcd6a6940932546cefde390",
       "what": "Canlı Skor follow (star, bell, Takip tab, push routing), dark behind KTFF_FOLLOW_LIVE",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown. #754 cleared AS HIDDEN: \"KTFF_FOLLOW_LIVE stays OFF in production. It must not be switched on until I've tested following teams/matches on Preview and given my go.\""
     },
     {
       "pr": 759,
       "commit": "866c3353800d3b1920de066d455cb3022080195e",
       "what": "Block notices: support e-mail line appended (Users tab + Reports Remove + block), client only, English only",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 760,
       "commit": "05a50af6e0146c5752e066d2bf1c32afb147d33f",
       "what": "Admin global search (slice 4c): Home search field + read-only search over Users, Partners, Reports (client only, English only)",
       "since": "2026-12-11",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 762,
       "commit": "16baabbd34779b9c9b8e56a20b69ee8ae254e4ce",
       "what": "Old Reports tab: Ban author now goes through admin_moderate_report (atomic hide + block + close + audit), notice with the support line (client only, English only)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 767,
       "commit": "c8541690d962dba4bca4e3c0efff5950e190d9cf",
       "what": "Old Reports tab: Remove / Restore / Dismiss now go through admin_moderate_report (atomic, audited), ban choice in a ConfirmDialog with a Permanent confirm (client only, English only)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-12",
+      "clearedBy": "Berke, 2026-12-12: \"Ship it: YES — ship now.\" after the full-pass video of Preview cab2bfd3 (Android 01a26a7b) @ main 3302d27a and the go-live rundown."
     },
     {
       "pr": 768,
