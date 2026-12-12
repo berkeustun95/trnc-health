@@ -259,7 +259,7 @@ Deno.test('NO TOKEN: a follower with no token is counted (no_token) and the outc
   assertEquals(s.reachable.length, 0)
   assertEquals(s.noTokenUsers, [U1])
   assertEquals(s.marks, [{ userId: U1, matchId: 1, kind: 'result' }])
-  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: s.reachable.length, noTokenUsers: s.noTokenUsers.length }), 'no_token')
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: s.reachable.length, noTokenUsers: s.noTokenUsers.length, newMarks: s.marks.length }), 'no_token')
 })
 
 Deno.test('NO TOKEN: a person counts once however many matches are skipped; a moved reminder is counted but gets no marker', () => {
@@ -279,9 +279,9 @@ Deno.test('NO TOKEN: some reachable, some not: the reachable go out, the others 
   assertEquals(shape(s.reachable), ['u2:1:result'])
   assertEquals(s.noTokenUsers, [U1])
   // everyone reachable already claimed elsewhere (a race): nothing_due, not no_token
-  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 1, noTokenUsers: 1 }), 'nothing_due')
-  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1 }), 'claim_failed')
-  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: 0 }), 'nothing_due')
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 1, noTokenUsers: 1, newMarks: 1 }), 'nothing_due')
+  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1, newMarks: 1 }), 'claim_failed')
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: 0, newMarks: 0 }), 'nothing_due')
 })
 
 Deno.test('NO TOKEN: a token that appears later still gets a result that is still due (and is no longer counted)', () => {
@@ -297,4 +297,18 @@ Deno.test('NO TOKEN: a token that appears later still gets a result that is stil
   assertEquals([s2.noTokenUsers, s2.marks], [[], []])
   // run 3, 25 hours after the score: too old, nothing planned (24 h freshness still holds)
   assertEquals(plan(input({ now: at('2026-12-13T16:30:00Z'), fixtures: [fixture], ...follows })).candidates.length, 0)
+})
+
+Deno.test('NO TOKEN: a later run with the same (already marked or unmarked-moved) no-token follower ends nothing_due, not no_token', () => {
+  // run 1: the marker is NEW -> no_token (the one warning)
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10)] }))
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: s.noTokenUsers.length, newMarks: 1 }), 'no_token')
+  // run 2, 15 min later (the reminder gate stays true for the whole window): the same person, the marker already exists -> nothing new
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: s.noTokenUsers.length, newMarks: 0 }), 'nothing_due')
+  // a moved-kick-off reminder for someone who lost their token gets no marker at all -> never a warning
+  const sm = splitByToken([{ userId: U2, matchId: 1, type: 'moved', fromKickoff: '2026-12-12T13:00:00Z' }], () => false)
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: sm.noTokenUsers.length, newMarks: sm.marks.length }), 'nothing_due')
+  // a failed claim still wins
+  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1, newMarks: 0 }), 'claim_failed')
 })

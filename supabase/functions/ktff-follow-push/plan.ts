@@ -235,10 +235,11 @@ export function splitByToken(candidates: Candidate[], hasToken: (userId: string)
   return { reachable, noTokenUsers: [...noTokenUsers], marks: [...marks.values()] }
 }
 
-// What a run with nothing claimed ends as. no_token only when someone was due and NOBODY could be reached (a race that lost every claim
-// to another run is still nothing_due); a failed claim always wins.
+// What a run with nothing claimed ends as. no_token only when someone was due, NOBODY could be reached AND this run wrote at least one NEW
+// marker (the reminder gate stays true for the whole 15-75 min window, so later runs meet the same already-marked person: nothing_due, not
+// another red Data jobs run; a race that lost every claim is nothing_due too); a failed claim always wins.
 export type EmptyClaimOutcome = 'claim_failed' | 'no_token' | 'nothing_due'
-export function emptyClaimOutcome(i: { claimFailed: number; reachable: number; noTokenUsers: number }): EmptyClaimOutcome {
+export function emptyClaimOutcome(i: { claimFailed: number; reachable: number; noTokenUsers: number; newMarks: number }): EmptyClaimOutcome {
   if (i.claimFailed > 0) return 'claim_failed'
-  return i.reachable === 0 && i.noTokenUsers > 0 ? 'no_token' : 'nothing_due'
+  return i.reachable === 0 && i.noTokenUsers > 0 && i.newMarks > 0 ? 'no_token' : 'nothing_due'
 }

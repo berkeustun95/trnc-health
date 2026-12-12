@@ -247,9 +247,12 @@ serve(async (req) => {
   counts.no_token = noTokenUsers.length
   // One marker per skipped (person, match, kind): the database gate ignores a marked follower while the profile still has no token, so the cron stops
   // calling for a result nobody can receive, and starts again the moment a token appears (20261283). Nothing is claimed for them.
+  // Only rows actually inserted count as new (ignoreDuplicates returns just those); a failed write counts as new so the problem still shows.
+  let newMarks = 0
   for (const chunk of chunks(marks.map(m => ({ user_id: m.userId, match_id: m.matchId, kind: m.kind })), 500)) {
-    const { error } = await supabase.from('ktff_follow_no_token').upsert(chunk, { onConflict: 'user_id,match_id,kind', ignoreDuplicates: true })
-    if (error) { note('no_token_mark_failed'); console.error('ktff_follow_no_token mark failed', error.code) }
+    const { data, error } = await supabase.from('ktff_follow_no_token').upsert(chunk, { onConflict: 'user_id,match_id,kind', ignoreDuplicates: true }).select('user_id')
+    if (error) { newMarks += chunk.length; note('no_token_mark_failed'); console.error('ktff_follow_no_token mark failed', error.code); continue }
+    newMarks += (data ?? []).length
   }
   const byId = new Map(fixtures.map(f => [f.match_id, f]))
 
@@ -282,7 +285,7 @@ serve(async (req) => {
   counts.re_reminders = claimed.filter(c => c.type === 'moved').length
   counts.results = claimed.filter(c => c.type === 'result').length
   if (!claimed.length) {
-    const outcome = emptyClaimOutcome({ claimFailed, reachable: reachable.length, noTokenUsers: noTokenUsers.length })
+    const outcome = emptyClaimOutcome({ claimFailed, reachable: reachable.length, noTokenUsers: noTokenUsers.length, newMarks })
     await finish(outcome, outcome === 'claim_failed' ? 'claim_failed' : outcome === 'no_token' ? 'no_token' : null)
     return reply(outcome !== 'claim_failed', caller, outcome, outcome === 'claim_failed' ? 500 : 200)
   }
