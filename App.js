@@ -38,7 +38,7 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
-import { claimGuestFollows, registerFollowPushToken } from './utils/ktffFollow'
+import { registerFollowPushToken, registerFollowTokenForAccount, LEGACY_GUEST_KEY } from './utils/ktffFollow'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -960,6 +960,7 @@ export default function App() {
   const offlineShownRef = useRef(false)   // the offline screen was up for this load: reload Home's data when it recovers
   const toSignUpRef = useRef(false)
   const gateSigningUpRef = useRef(false)
+  const gateLiveScoresRef = useRef(null)   // { leagueId, week, tab }: the Canlı Skor place a guest's star or bell gate came from; sign-up unmounts the screen
   const gateMapEventsRef = useRef(null)   // { range, event }: the Keşfet events range and the sheet's event row a guest's "Gidiyorum" gate came from; sign-up unmounts the map
   const openedEventRef = useRef(null)
   // The onboarding step as last rendered (the back chain reads it; it is derived below that hook), and the
@@ -1204,7 +1205,10 @@ export default function App() {
   // Returns true if the action was gated (caller should stop). Guests only.
   function requireAccount(messageKey, mapEvents) {
     if (!isGuest(session)) return false
-    gateMapEventsRef.current = mapEvents ?? null
+    // For the Canlı Skor gate the second argument is its { leagueId, week, tab } place, not a Keşfet events range.
+    const live = messageKey === 'lsFollowGuestGate'
+    gateLiveScoresRef.current = live ? (mapEvents ?? null) : null
+    gateMapEventsRef.current = live ? null : (mapEvents ?? null)
     setGateKey(messageKey)
     return true
   }
@@ -1246,12 +1250,16 @@ export default function App() {
     // shows between sign-in and the detail; Geri (eventFromHome) lands on Keşfet with the layer on.
     const gm = gateMapEventsRef.current
     gateMapEventsRef.current = null
+    const gl = gateLiveScoresRef.current
+    gateLiveScoresRef.current = null
     try { await signOutThisDevice() } finally { gateSigningUpRef.current = false; setGateKey(null) }
     // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
     if (gm?.range) {
       setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
       if (gm.event) { setOpenedEvent(withReadableTitle(gm.event)); setEventFromHome(true); setShowEvents(true) }
     }
+    // Canlı Skor comes back on the same league, week and tab; nothing is followed for them.
+    if (gl) { setShowLiveScores(true); setLiveScoresOpenAt({ ...gl, at: Date.now() }) }
   }
 
   async function selectLang(langKey) {
@@ -1261,7 +1269,7 @@ export default function App() {
     AsyncStorage.setItem('@trnc_lang', langKey).catch(() => {})
     // Guests cannot update their row; the device copy above is their store, and a registered push token is
     // re-sent with the new language (set_guest_push also sets preferred_language, which the duty push reads).
-    if (KTFF_FOLLOW) saveFollowPushLang(session.user.id, langKey).catch(() => {})
+    if (KTFF_FOLLOW && !isGuest(session)) saveFollowPushLang(session.user.id, langKey).catch(() => {})
     if (isGuest(session)) { await saveGuestPushLang(session.user.id, langKey).catch(() => {}); return }
     await supabase.from('profiles').update({ preferred_language: langKey }).eq('id', session.user.id)
   }
@@ -1903,10 +1911,15 @@ export default function App() {
     claimPendingMedals(session.user.id).catch(() => {})
   }, [session?.user?.id])
 
-  // Canlı Skor follows made as a guest are copied onto the account at the first signed-in session (own rows, own id).
+  // Following needs an account. The old guest mirror key goes once on a signed-in launch. Sign-out clears the match-only token
+  // and keeps the follows, so a returning account registers it again here, without opening Canlı Skor (permission already
+  // granted only, never a prompt; failures are silent).
   useEffect(() => {
     if (!KTFF_FOLLOW || !session || isGuest(session)) return
-    claimGuestFollows(supabase, AsyncStorage, session.user.id).catch(() => {})
+    AsyncStorage.removeItem(LEGACY_GUEST_KEY).catch(() => {})
+    if (!Device.isDevice) return
+    registerFollowTokenForAccount(supabase, session.user.id, deviceLangRef.current,
+      { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken }).catch(() => {})
   }, [session?.user?.id])
 
   useEffect(() => {
@@ -3051,7 +3064,7 @@ export default function App() {
     content = <DovecProjectsScreen lang={dovecPreviewLang || lang} onClose={() => setAdminPreview(null)} onRequireAccount={requireAccount} backRef={dovecBackRef} isAdmin={isAdmin} />
   } else if (showLiveScores) {
     content = <LiveScoresScreen lang={lang} onBack={() => setShowLiveScores(false)} session={session} openAt={liveScoresOpenAt} onOpenAtConsumed={() => setLiveScoresOpenAt(null)}
-      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} onEnsurePush={KTFF_FOLLOW ? ensureFollowPush : undefined} />
+      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} onEnsurePush={KTFF_FOLLOW ? ensureFollowPush : undefined} onRequireAccount={requireAccount} />
   // Exchange Rates ABOVE the Welcome Guide: the guide's Currency card opens it on top, and
   // back returns to the guide (slice 8). Opened alone (Home), it is unaffected.
   } else if (showExchangeRates) {
@@ -4083,7 +4096,7 @@ export default function App() {
         ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
-        onClose={() => { gateMapEventsRef.current = null; setGateKey(null) }}
+        onClose={() => { gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null) }}
       />
 
       {/* In the FINAL return, next to PolicyUpdateNotice — never in the content selector.

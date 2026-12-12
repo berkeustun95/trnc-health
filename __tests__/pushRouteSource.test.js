@@ -74,5 +74,24 @@ test("routePush 'live_scores' only acts through openLiveScoresPush, which needs 
 test('the follow primer variant is wired to the Live Scores screen', () => {
   expect(app).toContain("pushPrimerVariant.current = 'ktffFollow'")
   expect(app).toContain('onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined}')
-  expect(app).toContain('claimGuestFollows(supabase, AsyncStorage, session.user.id)')
+  expect(app).not.toContain('claimGuestFollows')
+  expect(app).toContain('onRequireAccount={requireAccount} />')
+})
+
+test('Canlı Skor following needs an account: the gate keeps its place and sign-up restores it', () => {
+  expect(app).toContain("const live = messageKey === 'lsFollowGuestGate'")
+  const gate = slice('async function gateSignUp() {', '  async function selectLang')
+  expect(gate).toContain('const gl = gateLiveScoresRef.current')
+  expect(gate.indexOf('signOutThisDevice()')).toBeLessThan(gate.indexOf('setShowLiveScores(true)'))
+  expect(gate).toContain('setLiveScoresOpenAt({ ...gl, at: Date.now() })')
+  expect(app).toContain('gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null)')
+})
+
+test('the follow-token effect runs for a signed-in account only, on a real device, and removes the old guest key', () => {
+  const fx = slice('  // Following needs an account. The old guest mirror key goes', '  useEffect(() => {\n    // Guests hold a token too')
+  expect(fx).toContain('!KTFF_FOLLOW || !session || isGuest(session)')
+  expect(fx).toContain('AsyncStorage.removeItem(LEGACY_GUEST_KEY)')
+  expect(fx).toContain('!Device.isDevice')
+  expect(fx).toContain('registerFollowTokenForAccount(supabase, session.user.id')
+  expect(fx).toContain('[session?.user?.id]')
 })
