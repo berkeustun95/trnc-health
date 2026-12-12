@@ -826,7 +826,10 @@ function ReportsTab({ session }) {
   const [banChoice, setBanChoice]       = useState(false)
   const [banPermanent, setBanPermanent] = useState(false)
   const banSent = useRef(false)
+  const banPicked = useRef(false)
+  const banTimer = useRef(null)
   const inFlight = useRef(new Set())
+  useEffect(() => () => clearTimeout(banTimer.current), [])
 
   const load = useCallback(async () => {
     const { data: reports } = await supabase
@@ -943,13 +946,23 @@ function ReportsTab({ session }) {
   function confirmBan(g) {
     const authorId = g.content?.[AUTHOR_COL[g.contentType]]
     if (!authorId) { Alert.alert('Cannot ban', 'This content no longer exists, so its author cannot be identified.'); return }
+    banPicked.current = false
     setBanTarget(g); setBanChoice(true)
   }
-  const pickBan = days => { setBanChoice(false); applyBan(banTarget, days) }
+  const pickBan = days => {
+    if (banPicked.current) return
+    banPicked.current = true
+    setBanChoice(false); applyBan(banTarget, days)
+  }
   // iOS will not present a Modal while another is still fading out: the second opens after the first has gone.
   const pickPermanent = () => {
+    if (banPicked.current) return
+    banPicked.current = true
     setBanChoice(false)
-    setTimeout(() => { banSent.current = false; setBanPermanent(true) }, 450)
+    banTimer.current = setTimeout(() => {
+      if (inFlight.current.has(banTarget.key)) return
+      banSent.current = false; setBanPermanent(true)
+    }, 450)
   }
 
   if (!groups) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
@@ -4228,7 +4241,7 @@ function CarsTab() {
   }, [filter])
   useEffect(() => { load() }, [load])
 
-  // In the SELLER's language, like notifyAuthor in the Reports tab.
+  // In the SELLER's language, via the seller's preferred_language.
   async function notifySeller(car, titleKey, bodyKey, extra = '') {
     const { data: ownerId } = await supabase.rpc('admin_content_author', { p_content_type: 'vehicle', p_content_id: car.id })
     if (!ownerId) return

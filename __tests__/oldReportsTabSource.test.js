@@ -33,4 +33,8 @@ describe('ReportsTab goes through the server for every decision', () => {
     expect(body).toMatch(/inFlight\.current\.add\(g\.key\)/)
     expect(body).toMatch(/finally \{\s*inFlight\.current\.delete\(g\.key\)/)
   })
+  test('the ban dialog is guarded against a second pick while it fades', () => {
+    expect(body).toMatch(/if \(banPicked\.current\) return/)
+    expect(body).toContain('clearTimeout(banTimer.current)')
+  })
 })
