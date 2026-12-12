@@ -14675,7 +14675,7 @@ const translations = {
     lsFollowError: "Échec de l'enregistrement. Vérifiez la connexion.",
     lsFollowNotifOff: "Les notifications d'ADA sont désactivées sur ce téléphone, vous ne les recevrez donc pas.",
     lsFollowOpenSettings: "Ouvrir les réglages",
-    lsFollowNoToken: "Ce téléphone n'est pas encore prêt pour les notifications de matchs : tu ne recevras ni scores ni rappels.",
+    lsFollowNoToken: "Ce téléphone n'est pas encore prêt pour les notifications de matchs, vous ne recevrez donc ni scores ni rappels.",
     lsFollowNoTokenRetry: "Corriger",
     lsFollowMatchGone: "Ce match n'est plus dans la liste",
     lsLeagueSuper: "Süper Lig",
