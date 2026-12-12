@@ -16,7 +16,7 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller, secretKeyCaller } from '../_shared/caller-auth.mjs'
 import { holdsServiceKey as probeServiceKey } from './secret-probe.ts'
-import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
+import { dataJobGate, recordDataJobDetail, recordDataJobRun } from '../_shared/data-jobs.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { hhmm } from '../send-event-reminders/window.ts'
@@ -26,7 +26,7 @@ import {
 } from './messages.ts'
 import { afterFilter } from './keyset.ts'
 import {
-  bundle, emptyClaimOutcome, isQuiet, plan, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
+  bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
   type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
 } from './plan.ts'
 
@@ -35,6 +35,7 @@ const MAX_ERROR_KINDS = 20
 const FIXTURE_COLS = 'match_id, league_id, week, home_team_id, away_team_id, home_team_tr, home_team_en, away_team_tr, away_team_en, home_score, away_score, match_local, kickoff_at, scored_at'
 
 interface Profile { id: string; push_token: string | null; preferred_language: string | null }
+interface SettingsToken { user_id: string; push_token: string | null; push_lang: string | null }
 type Failed = 'partial' | 'fixtures_query_failed' | 'follows_query_failed' | 'profiles_query_failed' | 'claim_failed' | 'push_failed' | 'no_token'
 
 function reply(ok: boolean, caller: string, outcome: string, status: number) {
@@ -126,13 +127,18 @@ serve(async (req) => {
   }
   const counts = { reminders: 0, re_reminders: 0, results: 0, combined_pushes: 0, corrections: 0, no_token: 0, push_attempted: 0, push_ok: 0, push_errors: 0 }
   // One exit: the run row, then the Data jobs record. A failed query or claim is a failed run; "nothing due" is a good one; 'no_token'
-  // (someone was due, nobody could be reached) is recorded as failed class no_token: Data jobs has no warning state, so it shows as a failure.
+  // (someone was due, nobody could be reached) is a WARNING run (amber, with the count, no admin push; 20261283).
   const finish = async (outcome: string, failedClass: Failed | null = null) => {
     if (runId != null) {
       try {
         const { error } = await supabase.from('ktff_follow_runs').update({ ...counts, outcome, error_kinds: errorKinds, finished_at: new Date().toISOString() }).eq('id', runId)
         if (error) console.error('ktff_follow_runs finish failed', error.code)
       } catch (_e) { console.error('ktff_follow_runs finish threw') }
+    }
+    if (failedClass === 'no_token') {
+      const runRef = await recordDataJobRun(jobCfg, JOB, 'warning', 'no_token', runStartMs)
+      await recordDataJobDetail(jobCfg, runRef, { no_token: counts.no_token })
+      return
     }
     await recordDataJobRun(jobCfg, JOB, failedClass ? 'failed' : 'ok', failedClass, runStartMs)
   }
@@ -243,7 +249,25 @@ serve(async (req) => {
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
-  const { reachable, noTokenUsers, marks } = splitByToken(planned.candidates, id => !!profiles.get(id)?.push_token)
+  // The match-only token (ktff_follow_settings, 20261283): read only for people whose profile has no token. A failed read is a failed run, like the
+  // profile read, so nobody is wrongly counted as unreachable.
+  const settingsTok = new Map<string, SettingsToken>()
+  for (const ids of chunks([...profiles.values()].filter(p => !p.push_token).map(p => p.id).concat(
+    [...new Set(planned.candidates.map(c => c.userId))].filter(id => !profiles.has(id))), 100)) {
+    const { data, error } = await supabase.from('ktff_follow_settings').select('user_id, push_token, push_lang').in('user_id', ids).not('push_token', 'is', null).limit(100)
+    if (error) {
+      await finish('profiles_query_failed', 'profiles_query_failed')
+      return reply(false, caller, 'profiles_query_failed', 500)
+    }
+    for (const r of (data ?? []) as SettingsToken[]) settingsTok.set(r.user_id, r)
+  }
+  // From here a person is a Profile whose token / language are the effective ones (profile first, then the match-only token).
+  const people = new Map<string, Profile>()
+  for (const id of new Set(planned.candidates.map(c => c.userId))) {
+    const r = reachOf(profiles.get(id), settingsTok.get(id))
+    people.set(id, { id, push_token: r.token, preferred_language: r.lang })
+  }
+  const { reachable, noTokenUsers, marks } = splitByToken(planned.candidates, id => !!people.get(id)?.push_token)
   counts.no_token = noTokenUsers.length
   // One marker per skipped (person, match, kind): the database gate ignores a marked follower while the profile still has no token, so the cron stops
   // calling for a result nobody can receive, and starts again the moment a token appears (20261283). Nothing is claimed for them.
@@ -293,17 +317,18 @@ serve(async (req) => {
   // ── messages: ONE push per phone per message (two accounts on one token get one) ───────────────────────────
   const bundles = bundle(claimed, byId)
   counts.combined_pushes = bundles.filter(b => b.combined).length
-  const claimedProfiles = [...new Set(bundles.map(b => b.userId))].map(id => profiles.get(id)!)
+  const claimedProfiles = [...new Set(bundles.map(b => b.userId))].map(id => people.get(id)!)
   const signIns = await lastSignIns(sharedTokenIds(claimedProfiles),
     async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
   const groups = new Map<string, { b: Bundle; people: Profile[] }>()
   for (const b of bundles) {
     const k = `${b.kind}|${b.combined}|${b.moved}|${b.matchIds.join(',')}`
     const g = groups.get(k) ?? { b, people: [] }
-    g.people.push(profiles.get(b.userId)!)
+    g.people.push(people.get(b.userId)!)
     groups.set(k, g)
   }
   const messages: unknown[] = []
+  const plannedSends: { token: string; kind: 'reminder' | 'result'; matchIds: number[]; message: unknown }[] = []
   for (const g of groups.values()) {
     const first = byId.get(g.b.matchIds[0])
     if (!first) continue
@@ -313,9 +338,12 @@ serve(async (req) => {
       const m: Message = g.b.kind === 'result'
         ? (g.b.combined ? combinedResultMessage(p.preferred_language, g.b.matchIds.length, first, now) : resultMessage(p.preferred_language, first, now))
         : (g.b.combined ? combinedReminderMessage(p.preferred_language, g.b.matchIds.length, first, time) : reminderMessage(p.preferred_language, first, time, g.b.moved))
-      messages.push({ to: p.push_token, title: m.title, body: m.body, data, sound: 'default', channelId: 'default' })
+      plannedSends.push({ token: p.push_token!, kind: g.b.kind, matchIds: g.b.matchIds, message: { to: p.push_token, title: m.title, body: m.body, data, sound: 'default', channelId: 'default' } })
     }
   }
+  // Safety net (20261283): one message per (token, match, kind) in this run, across groups and users. Every user's ledger row stays claimed.
+  const keepSend = firstSendPerToken(plannedSends)
+  plannedSends.forEach((x, i) => { if (keepSend[i]) messages.push(x.message) })
 
   const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'ktff-follow' } })
   for (const [kind, n] of Object.entries(sent.kinds)) { counts.push_errors += n; note(kind, n) }

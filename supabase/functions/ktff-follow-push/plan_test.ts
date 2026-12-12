@@ -312,3 +312,59 @@ Deno.test('NO TOKEN: a later run with the same (already marked or unmarked-moved
   // a failed claim still wins
   assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1, newMarks: 0 }), 'claim_failed')
 })
+
+// ── the match-only token (20261283): who is reachable, which token and language ────────────────────────────────
+import { firstSendPerToken, reachOf } from './plan.ts'
+
+Deno.test('reach: a follower whose ONLY token is the follow-settings token is reachable', () => {
+  const r = reachOf(undefined, { push_token: 'ExponentPushToken[settings-only]', push_lang: 'Turkish' })
+  assertEquals(r, { token: 'ExponentPushToken[settings-only]', lang: 'Turkish' })
+  assertEquals(reachOf({ push_token: null, preferred_language: null }, { push_token: 'ExponentPushToken[settings-only]', push_lang: null }).token, 'ExponentPushToken[settings-only]')
+})
+
+Deno.test('reach: the profile token wins when both exist, language is profile first, then settings, then none', () => {
+  const both = reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: 'German' }, { push_token: 'ExponentPushToken[settings-tok]', push_lang: 'Turkish' })
+  assertEquals(both, { token: 'ExponentPushToken[profile-tok]', lang: 'German' })
+  assertEquals(reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: null }, { push_token: null, push_lang: 'Greek' }).lang, 'Greek')
+  assertEquals(reachOf({ push_token: '', preferred_language: '' }, { push_token: '', push_lang: null }), { token: null, lang: null })
+  assertEquals(reachOf(undefined, undefined), { token: null, lang: null })
+})
+
+Deno.test('reach: equal tokens in both places are ONE token', () => {
+  assertEquals(reachOf({ push_token: 'ExponentPushToken[same-token]', preferred_language: null }, { push_token: 'ExponentPushToken[same-token]', push_lang: null }).token, 'ExponentPushToken[same-token]')
+})
+
+Deno.test('a settings-token-only follower is a reachable candidate, a person with no token anywhere is not', () => {
+  const p = plan(input({ teamFollows: [tf(U1, 10), tf(U2, 10)] }))
+  const s = splitByToken(p.candidates, id => reachOf(undefined, id === U1 ? { push_token: 'ExponentPushToken[settings-only]', push_lang: null } : undefined).token !== null)
+  assertEquals(shape(s.reachable), ['u1:1:first'])
+  assertEquals(s.noTokenUsers, [U2])
+})
+
+Deno.test('unfollowing everything stops match pushes even with a settings token; push_on = false too', () => {
+  assertEquals(plan(input({ teamFollows: [], matchFollows: [] })).candidates, [])
+  assertEquals(plan(input({ teamFollows: [tf(U1, 10)], pushOff: new Set([U1]) })).candidates, [])
+})
+
+// ── safety net: one message per (token, match, kind) per run, whoever the users are ─────────────────────────────
+Deno.test('two followers sharing ONE token get ONE message (same match, same kind)', () => {
+  const keep = firstSendPerToken([
+    { token: 'ExponentPushToken[shared-tok]', kind: 'reminder', matchIds: [1] },
+    { token: 'ExponentPushToken[shared-tok]', kind: 'reminder', matchIds: [1] },
+  ])
+  assertEquals(keep, [true, false])
+})
+
+Deno.test('one token, a single and a combined push covering the same match: the second adds nothing new only if fully covered', () => {
+  const t = 'ExponentPushToken[shared-tok]'
+  assertEquals(firstSendPerToken([{ token: t, kind: 'result', matchIds: [1, 2, 3] }, { token: t, kind: 'result', matchIds: [2] }]), [true, false])
+  assertEquals(firstSendPerToken([{ token: t, kind: 'result', matchIds: [2] }, { token: t, kind: 'result', matchIds: [1, 2, 3] }]), [true, true])
+})
+
+Deno.test('different tokens, different kinds, different matches are all kept (positive controls)', () => {
+  const a = 'ExponentPushToken[token-aaaaa]', b = 'ExponentPushToken[token-bbbbb]'
+  assertEquals(firstSendPerToken([
+    { token: a, kind: 'reminder', matchIds: [1] }, { token: b, kind: 'reminder', matchIds: [1] },
+    { token: a, kind: 'result', matchIds: [1] }, { token: a, kind: 'reminder', matchIds: [2] },
+  ]), [true, true, true, true])
+})

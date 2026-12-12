@@ -216,6 +216,32 @@ export function bundle(claimed: Candidate[], fixtures: Map<number, FixtureRow>):
   return out
 }
 
+// ── who can be reached, and with which token (20261283) ─────────────────────────────────────────────────────────
+// A follower is reachable with profiles.push_token OR their own ktff_follow_settings.push_token (the match-only token of a person who said
+// "Şimdi değil" to notifications). The profile token wins when both exist; an empty string is no token. Language: profile first, then the
+// settings language, else null (messages.ts picks its fallback). Duty, Friday, event reminders and admin push never see the settings token.
+export interface ProfileReach { push_token: string | null; preferred_language: string | null }
+export interface SettingsReach { push_token: string | null; push_lang: string | null }
+export function reachOf(profile: ProfileReach | undefined, settings: SettingsReach | undefined): { token: string | null; lang: string | null } {
+  return {
+    token: profile?.push_token || settings?.push_token || null,
+    lang: profile?.preferred_language || settings?.push_lang || null,
+  }
+}
+
+// Safety net: ONE message per (token, match, kind) per run, whoever the users are (a guest and the account it signed into, or two accounts on one
+// phone can hold the same token). Every user's ledger row is still claimed; only the Expo message is skipped. A push is dropped only when every
+// match it covers was already sent to that token as that kind; a combined push that adds a new match still goes. Returns keep-flags in input order.
+export function firstSendPerToken(items: { token: string; kind: 'reminder' | 'result'; matchIds: number[] }[]): boolean[] {
+  const seen = new Set<string>()
+  return items.map(it => {
+    const keys = it.matchIds.map(m => `${it.token}|${it.kind}|${m}`)
+    const keep = keys.some(k => !seen.has(k))
+    for (const k of keys) seen.add(k)
+    return keep
+  })
+}
+
 // ── people with no push token (20261283) ────────────────────────────────────────────────────────────────────────
 export interface NoTokenMark { userId: string; matchId: number; kind: 'reminder' | 'result' }
 export interface TokenSplit { reachable: Candidate[]; noTokenUsers: string[]; marks: NoTokenMark[] }

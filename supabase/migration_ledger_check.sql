@@ -380,7 +380,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261280_remove_admin_delete_all.sql', '613c591188ccbce1300d7b7bca44e9e3bae7e724fd4ebb6fa1a2bf20e20a9902'),
   ('20261281_last_admin_delete_guard.sql', '1c804a6ffe438e4e13df18066f4706feed97afaedaf0156fe3bb9427e98927ad'),
   ('20261282_ktff_follow_started_match.sql', '811b81a3c1032a514c3ad757474f54afcab116e5a15de15f95c7c8736cd2970a'),
-  ('20261283_ktff_follow_no_token.sql', '67115e00b261aa983456522071248c00cfe418128e061a3ecea081ef5b61d037')
+  ('20261283_ktff_follow_no_token.sql', 'd05fdd8fe4170c792c6f31206950bc2a5c0b017385ac547f8d6a7856b0540cee')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

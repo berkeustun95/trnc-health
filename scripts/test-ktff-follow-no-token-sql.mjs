@@ -7,17 +7,22 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { readdirSync } from 'node:fs'
 import { freshDb } from './migration-harness.mjs'
 
 const rel = p => fileURLToPath(new URL(p, import.meta.url))
 const MIG = rel('../supabase/migrations/')
-const read = f => readFileSync(MIG + f, 'utf8')
+const FILES = readdirSync(MIG)
+// KTFF_OLD_83=<path> runs every scenario against that copy of 20261283 instead (the red run on the old code).
+const NEW83 = process.env.KTFF_OLD_83 || (MIG + '20261283_ktff_follow_no_token.sql')
+const read = f => readFileSync(f === '20261283_ktff_follow_no_token.sql' ? NEW83 : MIG + f, 'utf8')
 const nonotify = s => s.replace(/^NOTIFY pgrst.*$/m, '')
 const BEFORE = process.env.KTFF_BEFORE === '1'
-const U1 = '00000000-0000-0000-0000-0000000000a1'
-const U2 = '00000000-0000-0000-0000-0000000000a2'
-const U3 = '00000000-0000-0000-0000-0000000000a3'
-const TOKEN = 'ExponentPushToken[harness]'
+const U1 = '00000000-0000-0000-0000-0000000000b1'
+const U2 = '00000000-0000-0000-0000-0000000000b2'
+const U3 = '00000000-0000-0000-0000-0000000000b3'
+const TOKEN = 'ExponentPushToken[harness-token-1]'
+const TOKEN2 = 'ExponentPushToken[harness-token-2]'
 
 let fail = 0
 const t = (name, got, want) => {
@@ -26,28 +31,86 @@ const t = (name, got, want) => {
   console.log(`  ${ok ? '✓' : '✗'} ${name}: ${JSON.stringify(got)}${ok ? '' : `  WANT ${JSON.stringify(want)}`}`)
 }
 
+const PRE = ['20261205_data_jobs.sql', '20261210_data_jobs_switches.sql', '20261211_data_jobs_watchdog.sql', '20261218_admin_alerts_english.sql',
+  '20261228_live_scores_ktff.sql', '20261250_daily_health_checks.sql', '20261253_daily_health_item_names.sql', '20261273_ktff_freshness.sql']
+const grab = (file, start, ends) => {
+  const s = read(file)
+  const i = s.indexOf(start)
+  assert.ok(i >= 0, `${file}: ${start} not found`)
+  const hits = ends.map(e => [s.indexOf(e, i + start.length), e]).filter(([j]) => j >= 0).sort((a, b) => a[0] - b[0])
+  assert.ok(hits.length, `${file}: end of ${start} not found`)
+  return s.slice(i, hits[0][0] + hits[0][1].length)
+}
+const cap = FILES.find(f => f.startsWith('20260718_capture_3_functions'))
+const DUTY = FILES.find(f => f.startsWith('20261103_duty_push_famagusta'))
+const WEEK = FILES.find(f => f.startsWith('20261177_weekend_digest_schedule'))
+const R1 = '20261205_data_jobs.sql'
+const F196 = '20261196_marketplace_photo_review_reminder.sql'
+const EV = '20261261_event_going.sql'
+
+const r1src = read(R1)
+const r1from = r1src.indexOf('INSERT INTO public.data_jobs (key')
+const r1block = r1src.slice(r1from, r1src.indexOf("('purge-data-job-runs',", r1from) + 200)
+const cronNames = [...new Set([...r1block.matchAll(/ARRAY\[([^\]]*)\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z0-9-]+)'/g)].map(x => x[1])))]
+  .filter(n => !['x', 'zz-probe-no-such-cron-job'].includes(n))
+const ADMIN = '00000000-0000-0000-0000-0000000000a1'
+const ADMIN2 = '00000000-0000-0000-0000-0000000000a2'
+const CUST = '00000000-0000-0000-0000-0000000000c1'
+
+// 20261262's two jobs, copied from the file's own cron.schedule lines at run time (schedule text only; the command is a stub)
+const evCron = read('20261262_event_reminders_cron.sql')
+const evSched = n => { const m = new RegExp(`cron\\.schedule\\('${n}', '([^']+)'`).exec(evCron); assert.ok(m, `${n} schedule not found in 20261262`); return m[1] }
+
 const SEED = `
 CREATE SCHEMA cron;
 CREATE TABLE cron.job (jobid serial PRIMARY KEY, jobname text UNIQUE, schedule text, command text, username text DEFAULT 'postgres', active boolean DEFAULT true);
 CREATE TABLE cron.job_run_details (runid serial PRIMARY KEY, jobid int, status text, start_time timestamptz, end_time timestamptz, return_message text);
 CREATE FUNCTION cron.schedule(n text, s text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job (jobname, schedule, command) VALUES (n, s, c) ON CONFLICT (jobname) DO UPDATE SET schedule = excluded.schedule, command = excluded.command RETURNING jobid::bigint $$;
 CREATE FUNCTION cron.unschedule(n text) RETURNS boolean LANGUAGE sql AS $$ DELETE FROM cron.job WHERE jobname = n RETURNING true $$;
-CREATE SCHEMA net;
-CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds int DEFAULT 5000) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
+CREATE TABLE public.eatery_partners (slug text PRIMARY KEY, name text NOT NULL, is_active boolean NOT NULL DEFAULT false);
 CREATE SCHEMA vault;
-CREATE TABLE vault.secrets (name text, secret text);
-CREATE VIEW vault.decrypted_secrets AS SELECT name, secret AS decrypted_secret FROM vault.secrets;
-INSERT INTO vault.secrets VALUES ('novest_sync_key', 'harness-not-a-key');
-ALTER TABLE auth.users ADD COLUMN is_anonymous boolean NOT NULL DEFAULT false;
+CREATE TABLE vault.secrets (id serial PRIMARY KEY, name text UNIQUE, secret text);
+CREATE VIEW vault.decrypted_secrets AS SELECT id, name, secret AS decrypted_secret FROM vault.secrets;
+INSERT INTO vault.secrets (name, secret) VALUES ('novest_sync_key', 'test-not-a-real-key');
+CREATE SCHEMA net;
+CREATE TABLE net.calls (id bigserial PRIMARY KEY, url text, body jsonb);
+CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds int DEFAULT 5000) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO net.calls (url, body) VALUES (url, body) RETURNING id $$;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
+ALTER TABLE auth.users ADD COLUMN is_anonymous boolean NOT NULL DEFAULT false;
 CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE, role text NOT NULL DEFAULT 'customer', push_token text);
 CREATE TABLE public.facilities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), provider_id uuid);
-CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
-CREATE FUNCTION public.is_anonymous_session() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'is_anonymous')::boolean, false) $$;
 CREATE FUNCTION public.delete_own_account() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$ BEGIN DELETE FROM public.profiles WHERE id = auth.uid(); DELETE FROM auth.users WHERE id = auth.uid(); END $$;
-INSERT INTO auth.users (id, is_anonymous) VALUES ('${U1}', false), ('${U2}', false), ('${U3}', false);
-INSERT INTO public.profiles (id) VALUES ('${U1}'), ('${U2}'), ('${U3}');
+CREATE TABLE public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES public.profiles ON DELETE CASCADE,
+  title text, body text, type text, created_at timestamptz DEFAULT now(),
+  CONSTRAINT notifications_type_check CHECK (type IS NULL OR type IN ('admin_alert', 'other')));
+CREATE TABLE public.push_log (id bigserial PRIMARY KEY, user_id uuid REFERENCES public.profiles ON DELETE CASCADE, kind text NOT NULL, request_id bigint, sent_at timestamptz DEFAULT now());
+CREATE TABLE public.duty_push_runs (id bigserial PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz, outcome text NOT NULL);
+CREATE TABLE public.weekend_digest_runs (id bigserial PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz, outcome text NOT NULL, mode text NOT NULL DEFAULT 'all');
+${grab(cap, 'CREATE OR REPLACE FUNCTION public.is_admin()', ['$function$;'])}
+${grab(cap, 'CREATE OR REPLACE FUNCTION public.is_anonymous_session()', ['$function$;'])}
+${grab(DUTY, '\nCREATE OR REPLACE FUNCTION public.duty_thursday_closing_local()\n', ['$$;'])}
+${grab(DUTY, 'CREATE OR REPLACE FUNCTION public.duty_push_due(', ['$$;'])}
+${grab(WEEK, 'CREATE OR REPLACE FUNCTION public.weekend_digest_due(', ['$fn$;'])}
+REVOKE ALL ON FUNCTION public.duty_push_due(timestamptz), public.weekend_digest_due(timestamptz) FROM PUBLIC, anon, authenticated;
+CREATE TABLE public.marketplace_photo_reminder_state (id boolean NOT NULL DEFAULT true PRIMARY KEY, last_sent_at timestamptz);
+${grab(F196, 'CREATE OR REPLACE FUNCTION public.marketplace_photo_review_reminder()', ['$function$;'])}
+REVOKE ALL ON FUNCTION public.marketplace_photo_review_reminder() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.marketplace_photo_review_reminder() TO service_role;
+-- the real event_reminder_runs of 20261261 (CREATE TABLE text cut out of the file), with its RLS / grants
+${grab(EV, 'CREATE TABLE IF NOT EXISTS public.event_reminder_runs (', ['\n);'])}
+ALTER TABLE public.event_reminder_runs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.event_reminder_runs FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.event_reminder_runs TO service_role;
+INSERT INTO auth.users (id) VALUES ('${ADMIN}'), ('${ADMIN2}'), ('${CUST}');
+INSERT INTO public.profiles (id, role, push_token) VALUES ('${ADMIN}', 'admin', 'ExponentPushToken[aaa]'), ('${ADMIN2}', 'admin', NULL), ('${CUST}', 'customer', 'ExponentPushToken[ccc]');
+INSERT INTO cron.job (jobname, schedule, command) SELECT n, '0 3 * * *', 'SELECT 1' FROM unnest(ARRAY[${cronNames.map(n => `'${n}'`).join(',')}]) n WHERE n NOT IN ('purge-data-job-runs');
+UPDATE cron.job SET active = false, schedule = CASE jobname WHEN 'live-scores-basketball-poll' THEN '* * * * *' WHEN 'live-scores-f1-poll' THEN '* * * * *' WHEN 'live-scores-football-poll' THEN '* * * * *'
+  WHEN 'live-scores-basketball-daily' THEN '0 3 * * *' WHEN 'live-scores-f1-daily' THEN '2 3 * * *' ELSE '4 3 * * *' END WHERE jobname LIKE 'live-scores-%';
+UPDATE cron.job SET schedule = '0,30 * * * *', command = 'SELECT net.http_post() WHERE public.duty_push_due();' WHERE jobname = 'duty-push';
+UPDATE cron.job SET schedule = '0,30 * * * 5,6', command = 'SELECT net.http_post() WHERE public.weekend_digest_due();' WHERE jobname = 'weekend-digest';
+INSERT INTO public.weekend_digest_runs (started_at, finished_at, outcome, mode) VALUES ('2026-11-13 15:00+00', '2026-11-13 15:00:05+00', 'sent', 'all');
 `
 
 const run = async (db, sql) => {
@@ -57,21 +120,11 @@ const run = async (db, sql) => {
 }
 const base = async () => {
   const db = await freshDb(SEED)
-  const r1 = read('20261205_data_jobs.sql')
-  const i = r1.indexOf('CREATE TABLE IF NOT EXISTS public.data_jobs ('), j = r1.indexOf(');', i)
-  assert.ok(i > 0 && j > i, 'data_jobs CREATE not found')
-  const rt = await run(db, r1.slice(i, j + 2) + '\nALTER TABLE public.data_jobs ADD COLUMN records_expected_from timestamptz NOT NULL DEFAULT now();')
-  assert.ok(rt.ok, 'data_jobs table must build: ' + rt.msg)
-  const k = r1.indexOf('CREATE TABLE IF NOT EXISTS public.data_job_runs ('), l = r1.indexOf(');', k)
-  assert.ok(k > 0 && l > k, 'data_job_runs CREATE not found')
-  const rr = await run(db, r1.slice(k, l + 2) + `
-    ALTER TABLE public.data_job_runs ADD COLUMN checks jsonb;
-    ALTER TABLE public.data_job_runs ENABLE ROW LEVEL SECURITY;
-    REVOKE ALL ON TABLE public.data_job_runs FROM PUBLIC, anon, authenticated;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.data_job_runs TO service_role;`)
-  assert.ok(rr.ok, 'data_job_runs table must build: ' + rr.msg)
-  const r = await run(db, nonotify(read('20261228_live_scores_ktff.sql'))); assert.ok(r.ok, `20261228 must apply: ${r.msg}`)
-  await db.exec(`INSERT INTO public.ktff_leagues (league_id) VALUES (1);
+  for (const f of PRE) { const r = await run(db, nonotify(read(f))); assert.ok(r.ok, `${f}: ${r.msg}`) }
+  await db.exec(`INSERT INTO cron.job (jobname, schedule, command) VALUES ('event-reminders', '${evSched('event-reminders')}', 'SELECT 1'), ('purge-event-going', '${evSched('purge-event-going')}', 'SELECT 1');`)
+  const r76 = await run(db, nonotify(read('20261276_event_jobs_data_jobs.sql'))); assert.ok(r76.ok, `20261276: ${r76.msg}`)
+  await db.exec(`INSERT INTO auth.users (id) VALUES ('${U1}'), ('${U2}'), ('${U3}'); INSERT INTO public.profiles (id) VALUES ('${U1}'), ('${U2}'), ('${U3}');
+    INSERT INTO public.ktff_leagues (league_id) VALUES (1);
     INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en, source_logo_url) VALUES
       (1, 101, 'Alpha', 'Alpha-en', 'https://x.test/a.png'), (1, 102, 'Beta', 'Beta-en', 'https://x.test/b.png'),
       (1, 103, 'Twin', 'Twin-en', 'https://x.test/t1.png'), (1, 104, 'Twin', 'Twin2-en', 'https://x.test/t2.png'),
@@ -115,6 +168,8 @@ const mark = (u, m, kind) => db.exec(`INSERT INTO public.ktff_follow_no_token (u
 const token = (u, v) => db.exec(`UPDATE public.profiles SET push_token = ${v === null ? 'NULL' : `'${v}'`} WHERE id = '${u}'`)
 await db.exec(`
   ALTER TABLE public.ktff_fixtures DISABLE TRIGGER set_ktff_scored_at;
+  -- the guard stamps created_at := now(): with it on, a follow "made at 10:00" is made at the wall-clock time the test runs, which after 17:30 reads "followed AFTER the score" (the checks failed only in the evening)
+  ALTER TABLE public.ktff_team_follows DISABLE TRIGGER ktff_team_follow_guard;
   INSERT INTO public.ktff_standings (league_id, team_id, team_tr, team_en) VALUES (1, 1, 'A', 'A'), (1, 2, 'B', 'B');
   INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at, home_team_id, away_team_id, home_score, away_score, scored_at)
     VALUES (10, 1, 1, '2026-12-12 15:00', ${local('2026-12-12 15:00')}, 1, 2, '2', '1', ${local('2026-12-12 17:30')});
@@ -211,6 +266,119 @@ if (!BEFORE) {
   await db.exec(`DELETE FROM auth.users WHERE id = '${U1}'`)
   t('deleting the account removes its markers (cascade)', (await db.query('SELECT count(*)::int AS n FROM public.ktff_follow_no_token')).rows[0].n, 0)
 
+  // ── 3b. the match-only token (C): ktff_follow_settings.push_token / push_lang ──────────────────────────────
+  console.log('— match-only token: the gate')
+  const V1 = '00000000-0000-0000-0000-0000000000d1', V2 = '00000000-0000-0000-0000-0000000000d2'
+  await db.exec(`INSERT INTO auth.users (id, is_anonymous) VALUES ('${V1}', false), ('${V2}', true); INSERT INTO public.profiles (id) VALUES ('${V1}'), ('${V2}');
+    DELETE FROM public.ktff_team_follows; DELETE FROM public.ktff_follow_no_token; DELETE FROM public.ktff_follow_settings; DELETE FROM public.ktff_follow_sends;
+    UPDATE public.ktff_fixtures SET kickoff_at = ${local('2026-12-12 15:00')}, scored_at = ${local('2026-12-12 17:30')}, home_score = '2', away_score = '1' WHERE match_id = 10;
+    INSERT INTO public.ktff_team_follows (user_id, team_id, league_id, created_at) VALUES ('${V1}', 1, 1, ${local('2026-12-12 10:00')});`)
+  await mark(V1, 10, 'result')
+  t('a follower with no token anywhere and a marker: not due', await dueAt('2026-12-12 17:45'), false)
+  await db.exec(`INSERT INTO public.ktff_follow_settings (user_id, push_token, push_lang) VALUES ('${V1}', '${TOKEN}', 'Turkish')`)
+  t('the SAME follower with ONLY a follow-settings token: due again (reachable)', await dueAt('2026-12-12 17:45'), true)
+  await db.exec(`UPDATE public.ktff_follow_settings SET push_on = false WHERE user_id = '${V1}'`)
+  t('push_on = false stops it even with a settings token', await dueAt('2026-12-12 17:45'), false)
+  await db.exec(`UPDATE public.ktff_follow_settings SET push_on = true WHERE user_id = '${V1}'`)
+  t('(control) switched back on: due', await dueAt('2026-12-12 17:45'), true)
+  await db.exec(`DELETE FROM public.ktff_team_follows WHERE user_id = '${V1}'`)
+  t('unfollowing everything stops it even with a settings token', await dueAt('2026-12-12 17:45'), false)
+  await db.exec(`INSERT INTO public.ktff_team_follows (user_id, team_id, league_id, created_at) VALUES ('${V1}', 1, 1, ${local('2026-12-12 10:00')})`)
+  await db.exec(`UPDATE public.ktff_follow_settings SET push_token = NULL WHERE user_id = '${V1}'`)
+  t('the settings token cleared again: not due (a marker + no token anywhere)', await dueAt('2026-12-12 17:45'), false)
+
+  console.log('— match-only token: who can read or write it')
+  const claimOf = { v1: claims(V1), v2: claims(V2, true) }
+  await db.exec(`UPDATE public.ktff_follow_settings SET push_token = '${TOKEN}' WHERE user_id = '${V1}'; INSERT INTO public.ktff_follow_settings (user_id, push_token, push_lang) VALUES ('${V2}', '${TOKEN2}', 'Greek')`)
+  const tokOf = async u => (await db.query(`SELECT push_token FROM public.ktff_follow_settings WHERE user_id = '${u}'`)).rows[0]?.push_token ?? null
+  for (const [lab, me, other, c] of [['a signed-in person', V1, V2, claimOf.v1], ['a guest', V2, V1, claimOf.v2]]) {
+    const mine = await q(db, 'authenticated', c, `SELECT push_token FROM public.ktff_follow_settings WHERE user_id = '${me}'`)
+    t(`POSITIVE CONTROL: ${lab} reads their own token`, mine.rows?.length, 1)
+    const theirs = await q(db, 'authenticated', c, `SELECT push_token FROM public.ktff_follow_settings WHERE user_id = '${other}'`)
+    t(`${lab} cannot read another person's token (0 rows, not an error)`, [theirs.ok, theirs.rows?.length], [true, 0])
+    t(`${lab} cannot read it by scanning the table either`, (await q(db, 'authenticated', c, `SELECT count(*)::int AS n FROM public.ktff_follow_settings WHERE push_token IS NOT NULL`)).rows?.[0]?.n, 1)
+    const own = await q(db, 'authenticated', c, `INSERT INTO public.ktff_follow_settings (user_id, push_token, push_lang) VALUES ('${me}', '${me === V1 ? TOKEN2 : TOKEN}', 'English')
+      ON CONFLICT (user_id) DO UPDATE SET push_token = excluded.push_token, push_lang = excluded.push_lang`)
+    t(`POSITIVE CONTROL: ${lab} can upsert {user_id, push_token, push_lang} on their own row`, own.ok, true)
+    t(`${lab} cannot insert a row for someone else`, (await q(db, 'authenticated', c, `INSERT INTO public.ktff_follow_settings (user_id, push_token) VALUES ('${other}', '${TOKEN}') ON CONFLICT (user_id) DO NOTHING`)).code, '42501')
+    const upd = await q(db, 'authenticated', c, `UPDATE public.ktff_follow_settings SET push_token = NULL WHERE user_id = '${other}'`)
+    t(`${lab} cannot change someone else's token (0 rows touched)`, [upd.ok, upd.n], [true, 0])
+    t(`${lab} cannot delete a row`, (await q(db, 'authenticated', c, `DELETE FROM public.ktff_follow_settings WHERE user_id = '${me}'`)).code, '42501')
+  }
+  t('their own writes landed (read as the owner)', [await tokOf(V1), await tokOf(V2)], [TOKEN2, TOKEN])
+  t('anon cannot read the token table', (await q(db, 'anon', '', 'SELECT push_token FROM public.ktff_follow_settings')).code, '42501')
+  t('anon cannot write a token', (await q(db, 'anon', '', `INSERT INTO public.ktff_follow_settings (user_id, push_token) VALUES ('${V1}', '${TOKEN}') ON CONFLICT (user_id) DO NOTHING`)).code, '42501')
+  t('POSITIVE CONTROL: service_role (the sender) reads both tokens', (await q(db, 'service_role', '', 'SELECT count(*)::int AS n FROM public.ktff_follow_settings WHERE push_token IS NOT NULL')).rows?.[0]?.n, 2)
+
+  console.log('— match-only token: the column rules')
+  const bad = async v => (await run(db, `UPDATE public.ktff_follow_settings SET push_token = ${v} WHERE user_id = '${V1}'`)).ok
+  t('an Exponent token is accepted, an Expo token too', [await bad(`'ExponentPushToken[abcdefghij]'`), await bad(`'ExpoPushToken[abcdefghij]'`)], [true, true])
+  t('a short token, a wrong prefix, an empty string, a long one are refused', [await bad(`'ExponentPushToken[abc]'`), await bad(`'FcmToken[abcdefghij]'`), await bad(`''`), await bad(`'ExponentPushToken[${'a'.repeat(65)}]'`)], [false, false, false, false])
+  t('NULL is accepted (clearing)', await bad('NULL'), true)
+  const lang = async v => (await run(db, `UPDATE public.ktff_follow_settings SET push_lang = ${v} WHERE user_id = '${V1}'`)).ok
+  const NINE = ['English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']
+  const acc = []; for (const n of NINE) acc.push(await lang(`'${n}'`))
+  t('all nine full English language names are accepted', acc, NINE.map(() => true))
+  t("'tr', 'en', 'turkish' and '' are refused", [await lang(`'tr'`), await lang(`'en'`), await lang(`'turkish'`), await lang(`''`)], [false, false, false, false])
+  t('push_lang NULL is accepted', await lang('NULL'), true)
+  await db.exec(`UPDATE public.ktff_follow_settings SET push_token = '${TOKEN}' WHERE user_id = '${V1}'`)
+
+  console.log('— match-only token: deleting the account removes it')
+  await db.exec(`DELETE FROM auth.users WHERE id = '${V2}'`)
+  t('a deleted guest takes its settings row and token along (cascade)', (await db.query(`SELECT count(*)::int AS n FROM public.ktff_follow_settings WHERE user_id = '${V2}'`)).rows[0].n, 0)
+  t('(control) the other person keeps theirs', await tokOf(V1), TOKEN)
+  await db.exec(`DELETE FROM auth.users WHERE id = '${V1}'`)
+  t('a deleted signed-in account too', (await db.query(`SELECT count(*)::int AS n FROM public.ktff_follow_settings WHERE push_token IS NOT NULL`)).rows[0].n, 0)
+
+  console.log('— the other senders never reach the match-only token')
+  // send-duty-notification, send-weekend-digest, send-event-reminders and admin-push read public.profiles (id, push_token, preferred_language)
+  // and send only to rows whose profiles.push_token is set (their index.ts, checked as text in token_scope_test.ts). The same predicate, here:
+  const W1 = '00000000-0000-0000-0000-0000000000d3', W2 = '00000000-0000-0000-0000-0000000000d4'
+  await db.exec(`INSERT INTO auth.users (id) VALUES ('${W1}'), ('${W2}'); INSERT INTO public.profiles (id, push_token) VALUES ('${W1}', NULL), ('${W2}', '${TOKEN2}');
+    INSERT INTO public.ktff_follow_settings (user_id, push_token) VALUES ('${W1}', '${TOKEN}')`)
+  const recip = async () => (await db.query(`SELECT id FROM public.profiles WHERE id IN ('${W1}', '${W2}') AND push_token IS NOT NULL AND push_token <> '' ORDER BY id`)).rows.map(r => r.id)
+  t('a profile with a null push_token but a follow-settings token is NOT a recipient; the profile with a token is (control)', await recip(), [W2])
+  t('(control) the settings token really exists for the first one', await tokOf(W1), TOKEN)
+
+  // ── 3c. Data jobs: an amber warning grade (B) ───────────────────────────────
+  console.log('— Data jobs: warning is amber and silent, failed still alerts')
+  const JOB = 'ktff-follow-push'
+  const ov = async () => (await db.query(`SELECT e->>'state' s, (e->>'attention')::boolean a, e->'last_run'->>'outcome' o, e->'last_run'->>'error_class' c, e->'last_run'->'detail'->>'no_token' n
+    FROM jsonb_array_elements(public.data_jobs_overview(now())) e WHERE e->>'key' = '${JOB}'`)).rows[0]
+  await db.exec(`DELETE FROM public.data_job_runs WHERE job_key = '${JOB}'; UPDATE public.data_jobs SET records_expected_from = now() - interval '30 days' WHERE true`)
+  const rec = (outcome, cls) => q(db, 'service_role', '', `SELECT public.record_data_job_run('${JOB}', '${outcome}', ${cls ? `'${cls}'` : 'NULL'}, NULL, 'edge', now() - interval '1 minute') AS id`)
+  const ok0 = await rec('ok', null)
+  t('POSITIVE CONTROL: service_role can record an ok run', ok0.ok, true)
+  t('an ok run reads ok', (await ov()).s, 'ok')
+  const w = await rec('warning', 'no_token')
+  t('service_role can record a warning run', w.ok, true)
+  const det = await q(db, 'service_role', '', `SELECT public.data_job_run_set_detail(${w.rows?.[0]?.id}, '{"no_token": 3}'::jsonb) AS ok`)
+  t('and set its count', det.rows?.[0]?.ok, true)
+  t('a no_token warning run is shown as state warning, not in the attention set, with its class and count', await ov(), { s: 'warning', a: false, o: 'warning', c: 'no_token', n: '3' })
+  t('a bad detail key is still refused', (await q(db, 'service_role', '', `UPDATE public.data_job_runs SET detail = '{"names": 1}'::jsonb WHERE id = ${w.rows?.[0]?.id}`)).code, '23514')
+  t('anon, authenticated cannot record a run', [(await q(db, 'anon', '', `SELECT public.record_data_job_run('${JOB}', 'warning')`)).code, (await q(db, 'authenticated', claims(U1), `SELECT public.record_data_job_run('${JOB}', 'warning')`)).code], ['42501', '42501'])
+  t('an unknown outcome is refused by the function (BAD_OUTCOME)', (await rec('amber', null)).msg?.includes('BAD_OUTCOME'), true)
+
+  const watch = async (at, reset = true) => {
+    if (reset) await db.exec(`UPDATE public.data_jobs SET records_expected_from = now() WHERE key <> '${JOB}'; DELETE FROM public.notifications; DELETE FROM public.push_log; DELETE FROM net.calls; DELETE FROM public.data_jobs_alert_state`)
+    else await db.exec(`DELETE FROM public.notifications; DELETE FROM net.calls`)
+    const r = await run(db, `SELECT public.data_jobs_watchdog(${at})`)
+    if (!r.ok) return { err: r.msg }
+    const rows = (await db.query(`SELECT body FROM public.notifications WHERE type = 'admin_alert'`)).rows
+    return [...new Set(rows.flatMap(x => String(x.body).split('\n')))].filter(l => l.startsWith(JOB))
+  }
+  t('WATCHDOG: a warning run announces nothing (first sight: not "entered attention")', await watch('now()'), [])
+  t('WATCHDOG: still nothing 25 h later (no daily nag for amber)', await watch(`now() + interval '25 hours'`, false), [])
+  t('WATCHDOG: and 3 days later', await watch(`now() + interval '3 days'`, false), [])
+  await rec('failed', 'push_failed')
+  t('POSITIVE CONTROL, WATCHDOG: a failed run alerts "ktff-follow-push: failed"', await watch('now()'), [`${JOB}: failed`])
+  t('failed is red: state failed, in the attention set', (await ov()).a, true)
+  t('WATCHDOG: the failed job nags again after 24 h', await watch(`now() + interval '25 hours'`, false), [`${JOB}: still failed`])
+  const w2 = await rec('warning', 'no_token')
+  t('a warning run after the failure turns the state amber again and out of the attention set', [(await ov()).s, (await ov()).a], ['warning', false])
+  await rec('ok', null)
+  t('the next ok run reads ok', (await ov()).s, 'ok')
+
   // ── 4. the run log ─────────────────────────────────────────────────────────
   console.log('— run log')
   t('outcome no_token with a count is accepted', (await run(db, `INSERT INTO public.ktff_follow_runs (outcome, no_token) VALUES ('no_token', 3)`)).ok, true)
@@ -226,6 +394,49 @@ if (!BEFORE) {
     INSERT INTO public.ktff_follow_no_token (user_id, match_id, kind, noted_at) VALUES ('${U1}', 60, 'result', now() - interval '31 days'), ('${U1}', 61, 'result', now() - interval '2 days')`)
   await db.exec((await db.query(`SELECT command FROM cron.job WHERE jobname = 'purge-ktff-follows'`)).rows[0].command)
   t('the purge keeps a 2-day-old marker and removes a 31-day-old one', (await db.query('SELECT match_id FROM public.ktff_follow_no_token ORDER BY 1')).rows.map(r => r.match_id), [61])
+
+  // ── 5b. verify_schema.sql: the 1283 tokens and registrations, run against the applied database ──
+  console.log('— verify_schema.sql: the 1283 tokens, run against the applied database')
+  const vs = readFileSync(rel('../supabase/verify_schema.sql'), 'utf8')
+  const a1 = vs.indexOf('    -- 1283-BEGIN'), b1 = vs.indexOf('    -- 1283-END')
+  assert.ok(a1 > 0 && b1 > a1, '1283 token block not found')
+  const tokens = async d => (await d.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${vs.slice(a1, b1)}) t`)).rows
+  const tk = await tokens(db)
+  t('the 1283 H tokens: count, then all true', [tk.length, tk.every(r => r.ok === true)], [4, true])
+  {
+    const regs = [...vs.matchAll(/\('20261283_ktff_follow_no_token','([a-z_]+)'(?:,'([a-z_]+)')?\)/g)].map(m => [m[1], m[2]])
+    const exists = async ([x, col]) => {
+      if (col) return (await db.query(`SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.${x}') AND attname = '${col}' AND attnum > 0 AND NOT attisdropped`)).rows.length === 1
+      return (await db.query(`SELECT (to_regclass('public.${x}') IS NOT NULL) OR EXISTS (SELECT 1 FROM pg_proc WHERE proname = '${x}' AND pronamespace = 'public'::regnamespace)
+        OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${x}') OR EXISTS (SELECT 1 FROM pg_class WHERE relname = '${x}' AND relkind = 'i') AS e`)).rows[0].e
+    }
+    const missing = []
+    for (const r of regs) if (!(await exists(r))) missing.push(r.join('.'))
+    t(`A-F registrations of 20261283 resolve (${regs.length} read from verify_schema.sql)`, missing, [])
+  }
+  const redTok = async (name, breakSql, fixSql) => {
+    await db.exec(breakSql)
+    const bad = (await tokens(db)).filter(r => r.ok !== true).length
+    await db.exec(fixSql)
+    t(`RED: ${name} turns a token false; green again after restoring`, [bad > 0, (await tokens(db)).every(r => r.ok === true)], [true, true])
+  }
+  await redTok('authenticated DELETE on the settings table', 'GRANT DELETE ON public.ktff_follow_settings TO authenticated', 'REVOKE DELETE ON public.ktff_follow_settings FROM authenticated')
+  await redTok('a fourth, open policy on the settings table', `CREATE POLICY zz_open ON public.ktff_follow_settings FOR SELECT TO authenticated USING (true)`, 'DROP POLICY zz_open ON public.ktff_follow_settings')
+  await redTok('an ISO code allowed in push_lang', `ALTER TABLE public.ktff_follow_settings DROP CONSTRAINT ktff_follow_settings_push_lang_check; ALTER TABLE public.ktff_follow_settings ADD CONSTRAINT ktff_follow_settings_push_lang_check CHECK (push_lang IN ('English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian', 'tr'))`,
+    `ALTER TABLE public.ktff_follow_settings DROP CONSTRAINT ktff_follow_settings_push_lang_check; ALTER TABLE public.ktff_follow_settings ADD CONSTRAINT ktff_follow_settings_push_lang_check CHECK (push_lang IS NULL OR push_lang IN ('English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian'))`)
+  await redTok('the warning outcome dropped from data_job_runs', `DELETE FROM public.data_job_runs WHERE outcome = 'warning'; ALTER TABLE public.data_job_runs DROP CONSTRAINT data_job_runs_outcome_check; ALTER TABLE public.data_job_runs ADD CONSTRAINT data_job_runs_outcome_check CHECK (outcome IN ('running', 'ok', 'failed', 'skipped_paused'))`,
+    `ALTER TABLE public.data_job_runs DROP CONSTRAINT data_job_runs_outcome_check; ALTER TABLE public.data_job_runs ADD CONSTRAINT data_job_runs_outcome_check CHECK (outcome IN ('running', 'ok', 'failed', 'skipped_paused', 'warning'))`)
+  {
+    // the attention line widened to include warning: the overview mutant must turn the token red (the original text is put back from the migration)
+    const old = (await db.query(`SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) AS d`)).rows[0].d
+    const from = "(j.state IN ('failed', 'stale') OR"
+    assert.ok(old.includes(from))
+    await db.exec(old.replace(from, () => "(j.state IN ('failed', 'stale', 'warning') OR"))
+    const bad = (await tokens(db)).filter(r => r.ok !== true).length
+    // and the watchdog now WOULD announce it: the behaviour the token protects
+    await db.exec(old)
+    t('RED: warning put in the attention set turns a token false; green again after restoring', [bad > 0, (await tokens(db)).every(r => r.ok === true)], [true, true])
+  }
 
   // ── 6. red-first: the migration refuses what it should ─────────────────────
   console.log('— the migration refuses (nothing applied)')
@@ -248,6 +459,20 @@ if (!BEFORE) {
   await refuse('a non-cascading foreign key is refused', s => s.replace("REFERENCES auth.users (id) ON DELETE CASCADE,\n  CONSTRAINT ktff_follow_no_token_kind_check", "REFERENCES auth.users (id),\n  CONSTRAINT ktff_follow_no_token_kind_check"), /cascading foreign key/)
   await refuse('an outcome CHECK without no_token is refused', s => s.replace("'claim_failed', 'no_token'));", "'claim_failed'));"), /does not carry no_token/)
   await refuse('a purge job without the new delete is refused', s => s.replace("  DELETE FROM public.ktff_follow_no_token WHERE noted_at < now() - interval '30 days';\n$job$", "$job$"), /four deletes/)
+  const drift = async (name, fnSig, from, to, re) => {
+    const d = await fresh()
+    const def = (await d.query(`SELECT pg_get_functiondef(to_regprocedure('${fnSig}')) AS d`)).rows[0].d
+    assert.ok(def.includes(from), `RED-FIRST ANCHOR NOT FOUND (${name})`)
+    const mut = await run(d, def.replace(from, to)); assert.ok(mut.ok, `${name}: mutation did not apply: ${mut.msg}`)
+    const r = await run(d, orig)
+    const ok = !r.ok && re.test(r.msg)
+    if (!ok) fail++
+    console.log(`  ${ok ? '✓' : '✗'} ${name}: ${r.ok ? 'APPLIED' : r.msg}`)
+  }
+  await drift('a drifted data_jobs_overview is refused', 'public.data_jobs_overview(timestamptz)', '  FROM judged j\n', '  FROM judged j \n', /not the 20261276 body/)
+  await drift('a drifted record_data_job_run is refused', 'public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)', 'RETURN v_id;', 'RETURN v_id; ', /not the 20261250 body/)
+  await refuse('a settings column already present is refused', s => s.replace("-- ─── 1. The marker table", "ALTER TABLE public.ktff_follow_settings ADD COLUMN push_lang text;\n-- ─── 1. The marker table"), /already exists|carrying|push_lang/)
+  await refuse('a push_lang CHECK that lets an ISO code in is refused by the assertions', s => s.replace("'German', 'Persian'));\nCOMMENT ON COLUMN public.ktff_follow_settings.push_token", "'German', 'Persian', 'tr'));\nCOMMENT ON COLUMN public.ktff_follow_settings.push_token"), /ISO code/)
   const twice = await run(db, orig)
   t('applying it a second time refuses (already applied)', !twice.ok && /already exists/.test(twice.msg), true)
 }

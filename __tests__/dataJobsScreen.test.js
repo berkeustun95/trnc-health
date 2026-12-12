@@ -69,6 +69,22 @@ describe('fails closed', () => {
   })
 })
 
+describe('warning (amber)', () => {
+  const warnRun = { started_at: iso(600e3), finished_at: iso(590e3), outcome: 'warning', error_class: 'no_token', source: 'edge', detail: { no_token: 3 } }
+  test('a no_token warning shows the Warning chip and the count, in the warnings group, not as an error', async () => {
+    await mount({ data: [row('job_w', 'warning', { last_run: warnRun, last_ok_at: okRun.started_at })], error: null })
+    expect(await screen.findByText('job_w')).toBeTruthy()
+    expect(screen.getByText(t('adminJobsStateWarning', L))).toBeTruthy()
+    expect(screen.getByText(t('adminJobsWarnNoToken', L).replace('{n}', '3'))).toBeTruthy()
+    expect(screen.getByText(t('adminJobsGroupWarning', L).replace('{count}', '1'))).toBeTruthy()
+    expect(screen.queryByText(/^Error:/)).toBeNull()
+  })
+  test('a warning with no count still says so', async () => {
+    await mount({ data: [row('job_w', 'warning', { last_run: { ...warnRun, detail: null } })], error: null })
+    expect(await screen.findByText(t('adminJobsWarnNoTokenNoCount', L))).toBeTruthy()
+  })
+})
+
 describe('row lines', () => {
   test('a failed row that never succeeded shows the "no successful run" text, with the error', async () => {
     await mount({ data: [row('job_f', 'failed', { attention: true, last_run: failRun, last_ok_at: null })], error: null })

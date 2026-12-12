@@ -61,12 +61,14 @@ export function jobsTile(jobs) {
   const failed = n(j => j?.attention === true && j.state === 'failed')
   const late = n(j => j?.attention === true && j.state === 'stale')
   const other = attn.length - failed - late
+  const warned = n(j => j?.attention !== true && j?.state === 'warning')
   const paused = n(j => j?.attention !== true && (j?.state === 'paused' || j?.state === 'inactive'))
   const noRecord = n(j => j?.attention !== true && j?.state === 'no_record')
   const parts = []
   if (failed) parts.push(`${failed} failed`)
   if (late) parts.push(`${late} late`)
   if (other) parts.push(`${other} need attention`)
+  if (warned) parts.push(`${warned} warning`)
   if (paused) parts.push(`${paused} paused`)
   if (noRecord) parts.push(`${noRecord} no record`)
   return { danger: attn.length > 0, status: parts.length ? parts.join(' · ') : 'All running' }
