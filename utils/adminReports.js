@@ -292,6 +292,16 @@ export async function moderateReport(reportId, action, banDuration) {
   } catch { return { ok: false, code: null, message: UNCONFIRMED } }
 }
 
+// Old Reports tab "Ban author": the same atomic remove_ban call and notice as the new tab, without the Undo hold.
+// { ok: true } | { ok: false, message }. days: 7, 30 or null (permanent). A notice failure never undoes a committed ban.
+export async function banFromReport(reportId, days, contentType) {
+  const res = await moderateReport(reportId, 'remove_ban', days === 7 ? '7d' : days === 30 ? '30d' : 'permanent')
+  if (!res.ok) return { ok: false, message: res.message }
+  const text = pushFor(res.data.notify, contentType, res.data.ban_duration)
+  if (text && res.data.author_id) { try { await notifyUser(res.data.author_id, text.title, text.body) } catch { /* ban stays committed */ } }
+  return { ok: true }
+}
+
 // ─── The Undo hold ──────────────────────────────────────────────────────────
 // Lives at module level, not in the tab: leaving the tab must not lose or double a decision, so the tab only starts and
 // undoes; the commit survives its unmounting. hooks (all optional): onStart (the RPC is about to run), onDone(data),

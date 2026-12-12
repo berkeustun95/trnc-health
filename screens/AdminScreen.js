@@ -29,7 +29,7 @@ import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
-import { loadPendingItems, nextReadSeq, countApplier } from '../utils/adminReports'
+import { loadPendingItems, nextReadSeq, countApplier, banFromReport } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import UsersPanel from '../components/admin/UsersPanel'
@@ -983,32 +983,12 @@ function ReportsTab({ session }) {
     setBusy(null); load()
   }
 
-  // Banning also removes the content — the content is why they are being banned,
-  // and leaving it visible while clearing the queue would defeat the 24h promise.
-  async function applyBan(g, authorId, days) {
+  // Ban author runs as ONE server call (admin_moderate_report: hide + ban + close every pending report on the content + audit,
+  // in one transaction), so a half-done ban cannot happen. The notice is sent by the helper to the author the server names.
+  async function applyBan(g, days) {
     setBusy(g.key)
-    const until = days ? new Date(Date.now() + days * 86400000) : new Date('2999-01-01')
-    // Content FIRST, then the ban. If only one can land, hiding the content is the half
-    // that protects users and honours the 24h promise; an unbanned author who can no
-    // longer see their post is a smaller failure than a banned author whose content is
-    // still up. Both are checked, and neither clears the queue on its own.
-    const hid = await setHiddenOrAlert(g.contentType, g.contentId, true, 'Remove')
-    if (!hid) { setBusy(null); load(); return }
-    const banned = await updateOrAlert(
-      'profiles', { ugc_banned_until: until.toISOString() }, authorId, 'Ban')
-    if (!banned) { setBusy(null); load(); return }
-    await resolveReports(g, 'actioned')
-    await notifyAuthor(
-      g,
-      'Posting suspended',
-      // "post reviews or questions" was the whole story until messaging shipped. A UGC ban
-      // writes profiles.ugc_banned_until, and is_listed_student() — which start_conversation
-      // and send_message both gate on — excludes a banned account. So a ban silently stops
-      // their messaging too, and this notice has to say so or it understates what was done.
-      days
-        ? `Your ${g.contentType} was removed and you cannot post or send messages for ${days} days.`
-        : `Your ${g.contentType} was removed and you can no longer post or send messages.`,
-    )
+    const res = await banFromReport(g.reports[0].id, days, g.contentType)
+    if (!res.ok) Alert.alert('Ban not saved', res.message)
     setBusy(null); load()
   }
 
@@ -1020,9 +1000,9 @@ function ReportsTab({ session }) {
       'Removes this content and blocks the author from posting reviews and questions.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: '7 days',  onPress: () => applyBan(g, authorId, 7) },
-        { text: '30 days', onPress: () => applyBan(g, authorId, 30) },
-        { text: 'Permanent', style: 'destructive', onPress: () => applyBan(g, authorId, null) },
+        { text: '7 days',  onPress: () => applyBan(g, 7) },
+        { text: '30 days', onPress: () => applyBan(g, 30) },
+        { text: 'Permanent', style: 'destructive', onPress: () => applyBan(g, null) },
       ],
     )
   }

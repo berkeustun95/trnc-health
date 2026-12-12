@@ -320,3 +320,36 @@ describe('the Undo hold', () => {
     expect(fail).not.toHaveBeenCalled()
   })
 })
+
+describe('banFromReport (old Reports tab Ban author)', () => {
+  const { supabase } = require('../lib/supabase')
+  const NOTICE_END = 'If you think this is a mistake, email info@getadaapp.com.'
+  test.each([[7, '7d'], [30, '30d'], [null, 'permanent']])('days %p sends exactly one remove_ban rpc with %p', async (days, duration) => {
+    mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: duration }, error: null }
+    expect(await R.banFromReport('rep-1', days, 'review')).toEqual({ ok: true })
+    expect(mockRpcCalls).toEqual([['admin_moderate_report', { p_report_id: 'rep-1', p_action: 'remove_ban', p_ban_duration: duration }]])
+  })
+  test('one notice to the author the server returned, with the support line', async () => {
+    mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: '7d' }, error: null }
+    await R.banFromReport('rep-1', 7, 'review')
+    expect(mockNotify).toHaveBeenCalledTimes(1)
+    const [to, title, body] = mockNotify.mock.calls[0]
+    expect(to).toBe('author-9')
+    expect(title).toBe('Posting suspended')
+    expect(body.endsWith(NOTICE_END)).toBe(true)
+  })
+  test('a refusal returns the server sentence, sends nothing and writes nothing to profiles', async () => {
+    supabase.from.mockClear()
+    mockRpcAnswer = { data: null, error: { message: 'ADMIN' } }
+    const res = await R.banFromReport('rep-1', 30, 'review')
+    expect(res).toEqual({ ok: false, message: R.errorText('ADMIN') })
+    expect(res.message.endsWith('Nothing was changed.')).toBe(true)
+    expect(mockNotify).not.toHaveBeenCalled()
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+  test('a notice failure still returns ok', async () => {
+    mockRpcAnswer = { data: { notify: 'banned', author_id: 'author-9', ban_duration: 'permanent' }, error: null }
+    mockNotify.mockRejectedValueOnce(new Error('push down'))
+    expect(await R.banFromReport('rep-1', null, 'listing')).toEqual({ ok: true })
+  })
+})
