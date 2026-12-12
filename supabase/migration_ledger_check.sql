@@ -377,7 +377,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261277_qa_test_reports_cleanup.sql', 'a724f26b70113f9719c2c21c5ba3be84b05afcc3d6f0b33c5322068c7626a1b5'),
   ('20261278_admin_users_role_guard.sql', '06191a27916aaa21ee1b819b09017ae12d978accf643ebbab6f84302c16dbaf3'),
   ('20261279_admin_profile_delete_guard.sql', '9ac4f81a5bec4c69c5522da69979a3bb2fb361423b3b43b85705d6f1c0e31f74'),
-  ('20261280_remove_admin_delete_all.sql', '3a1ba1d8ca6863d2e883a7f19258592fd14c4d5cae44e3498b95054c1376fa3d')
+  ('20261280_remove_admin_delete_all.sql', '613c591188ccbce1300d7b7bca44e9e3bae7e724fd4ebb6fa1a2bf20e20a9902')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

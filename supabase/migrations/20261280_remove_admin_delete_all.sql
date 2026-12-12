@@ -33,7 +33,7 @@
 --   apply refuses); service_role without DELETE (its positive control would mean nothing); delete_own_account or
 --   admin_set_user_role missing / not a postgres-owned DEFINER; an INVOKER function in public / private whose body deletes from profiles.
 --   Before asserting it prints the policy set, the DELETE privilege per role (has_table_privilege, which resolves PUBLIC and inherited
---   grants), the role names holding DELETE in relacl, and the triggers.
+--   grants), the role names holding DELETE in relacl, the triggers on profiles and the non-internal triggers on auth.users (names and enabled flag).
 --
 -- SELF-TEST (inside the transaction, after the DROP and REVOKE; the sentinel raise rolls EVERYTHING it does back)
 --   It fabricates its own accounts in auth.users (no real row is read or written; the ids are random, never printed): three admins,
@@ -41,7 +41,7 @@
 --   Controls (must succeed): postgres deletes a customer profile; service_role deletes a customer and an admin profile; postgres with
 --   an admin JWT deletes an admin profile; deleting an auth.users row cascades to the profile; delete_own_account() as a customer and
 --   as an admin.
---   Refusals (must fail with 42501 "permission denied for table profiles", and the row must still exist): an admin deletes a customer,
+--   Refusals (must fail with 42501 "permission denied for table profiles", and the row must still exist, checked after the refusal): an admin deletes a customer,
 --   another admin, their own row, and a bulk delete of all admins; a customer deletes their own row; a guest deletes their own row;
 --   anon deletes a row.
 --   Backup (in a step that also re-creates a permissive delete policy and re-grants DELETE, then rolls back): with the front doors
@@ -92,6 +92,12 @@ BEGIN
     FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
    WHERE c.oid = 'public.profiles'::regclass AND a.privilege_type = 'DELETE';
   RAISE NOTICE 'roles holding DELETE on public.profiles in relacl: %', v_names;
+
+  -- non-internal triggers on auth.users (name, enabled flag only)
+  SELECT count(*), COALESCE(string_agg(tgname || ' [enabled=' || tgenabled::text || ']', '; ' ORDER BY tgname), 'none')
+    INTO v_n, v_names
+    FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND NOT tgisinternal;
+  RAISE NOTICE 'non-internal triggers on auth.users (% found): %', v_n, v_names;
 
   -- triggers on profiles (name, timing, event, enabled)
   SELECT count(*), COALESCE(string_agg(tgname || ' [' || CASE WHEN (tgtype & 2) = 2 THEN 'BEFORE' ELSE 'AFTER' END
@@ -146,7 +152,7 @@ DECLARE
   v_all    uuid[];
   cl_a text; cl_b text; cl_c text; cl_e text; cl_f text; cl_g text;
   v_claims0 text := current_setting('request.jwt.claims', true);
-  v_audit0 bigint;
+  v_post_ok boolean;
   r        record;
   v_msg    text;
   v_state  text;
@@ -159,7 +165,6 @@ DECLARE
   v_changed boolean; v_b_role text; v_refused boolean; v_still boolean; v_audit_n int;
 BEGIN
   v_all := ARRAY[uA, uB, uF, uC, uD, uE, uG];
-  SELECT count(*) INTO v_audit0 FROM private.admin_audit;
   cl_a := json_build_object('sub', uA, 'role', 'authenticated')::text;
   cl_b := json_build_object('sub', uB, 'role', 'authenticated')::text;
   cl_c := json_build_object('sub', uC, 'role', 'authenticated')::text;
@@ -226,7 +231,7 @@ BEGIN
       ) s(n, label, claims, dbrole, pre, stmt, want, post)
       ORDER BY s.n
     LOOP
-      v_stage := 0; v_msg := NULL; v_state := NULL; v_rows := NULL;
+      v_stage := 0; v_msg := NULL; v_state := NULL; v_rows := NULL; v_post_ok := NULL;
       BEGIN
         PERFORM set_config('request.jwt.claims', '', true);
         EXECUTE 'SET LOCAL ROLE postgres';
@@ -244,11 +249,23 @@ BEGIN
         RAISE EXCEPTION 'ADMDEL2_STEP_UNDO';
       EXCEPTION WHEN OTHERS THEN
         v_msg := SQLERRM; v_state := SQLSTATE;
+        IF v_stage = 1 AND r.post IS NOT NULL THEN
+          v_post_ok := false;
+          BEGIN
+            EXECUTE 'SET LOCAL ROLE postgres';
+            PERFORM set_config('request.jwt.claims', '', true);
+            EXECUTE r.post;
+            v_post_ok := true;
+          EXCEPTION WHEN OTHERS THEN
+            v_post_ok := false;
+          END;
+        END IF;
       END;
       EXECUTE 'SET LOCAL ROLE postgres';
       PERFORM set_config('request.jwt.claims', '', true);
       v_tok := CASE
         WHEN v_stage = 3 THEN 'ROWS:' || COALESCE(v_rows::text, '?')
+        WHEN v_stage = 1 AND v_post_ok IS NOT DISTINCT FROM false THEN 'POST_CHECK_FAILED'
         WHEN v_stage = 1 AND v_state = '42501' AND v_msg LIKE 'permission denied for table profiles%' THEN 'PERM'
         WHEN v_stage = 1 THEN CASE WHEN v_msg ~ '^[A-Z_]{3,40}$' THEN v_msg || '/' || v_state ELSE '(withheld)/' || v_state END
         ELSE 'POST_CHECK_FAILED'
@@ -308,13 +325,13 @@ BEGIN
   PERFORM set_config('request.jwt.claims', COALESCE(v_claims0, ''), true);
   EXECUTE 'SET LOCAL ROLE postgres';
 
-  -- the sentinel rolled the fabricated accounts, their profiles and the audit rows back: none exists, the audit log is as it was
+  -- the sentinel rolled the fabricated accounts, their profiles and the audit rows back: none exists, none of the fabricated accounts has an audit row left
   IF (SELECT count(*) FROM public.profiles WHERE id = ANY (v_all)) <> 0 OR (SELECT count(*) FROM auth.users WHERE id = ANY (v_all)) <> 0
-     OR (SELECT count(*) FROM private.admin_audit) IS DISTINCT FROM v_audit0
+     OR (SELECT count(*) FROM private.admin_audit WHERE actor_id = ANY (v_all) OR (target_kind = 'user' AND target_ref = ANY (v_all::text[]))) <> 0
      OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND policyname = 'adm_selftest_delete') THEN
     RAISE EXCEPTION 'the self-test did not roll back';
   END IF;
-  RAISE NOTICE 'ADMDEL2_SELFTEST: true, rolled back (no fabricated row, audit log unchanged, no leftover self-test policy)';
+  RAISE NOTICE 'ADMDEL2_SELFTEST: true, rolled back (no fabricated row, no audit row of a fabricated account, no leftover self-test policy)';
 END $$;
 
 -- ─── Assertions: the end state (catalog reads; nothing printed is user data) ───
@@ -369,7 +386,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261280_remove_admin_delete_all.sql', '3a1ba1d8ca6863d2e883a7f19258592fd14c4d5cae44e3498b95054c1376fa3d')
+VALUES ('20261280_remove_admin_delete_all.sql', '613c591188ccbce1300d7b7bca44e9e3bae7e724fd4ebb6fa1a2bf20e20a9902')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
