@@ -1177,6 +1177,29 @@ export default function App() {
       if (status !== 'granted') { pushPrimerVariant.current = 'ktffFollow'; setPushRetry(n => n + 1) }
     } catch {}
   }
+  // A follow in Canlı Skor with notifications already allowed but no token saved for this account (a launch never registers after a
+  // Screen 2 "Şimdi değil"): register now. A follow is explicit consent, so it lifts the "later". Not allowed = nothing here (the
+  // screen's ask / Settings button). The screen re-reads the server row afterwards, so a failed save is never taken for done.
+  async function ensureFollowPush() {
+    const sess = sessionRef.current
+    if (!sess || !Device.isDevice) return
+    try {
+      const { status } = await Notifications.getPermissionsAsync()
+      if (status !== 'granted') return
+      if (dutyOfferRef.current !== OFFER_GRANTED) {
+        rememberDutyOffer(OFFER_GRANTED)
+        AsyncStorage.setItem(KEY_DUTY_OFFER, OFFER_GRANTED).catch(() => {})
+      }
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', { name: 'default', importance: Notifications.AndroidImportance.MAX })
+      }
+      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })
+      if (token && isGuest(sess)) await saveGuestPushToken(token, sess.user.id, deviceLangRef.current)
+      else if (token) await savePushToken(token, sess.user.id)
+    } catch (e) {
+      if (__DEV__) console.log('Follow push registration skipped:', e.message)
+    }
+  }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.
   async function askPushAfterGoing() {
@@ -3042,7 +3065,7 @@ export default function App() {
     content = <DovecProjectsScreen lang={dovecPreviewLang || lang} onClose={() => setAdminPreview(null)} onRequireAccount={requireAccount} backRef={dovecBackRef} isAdmin={isAdmin} />
   } else if (showLiveScores) {
     content = <LiveScoresScreen lang={lang} onBack={() => setShowLiveScores(false)} session={session} openAt={liveScoresOpenAt} onOpenAtConsumed={() => setLiveScoresOpenAt(null)}
-      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} />
+      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} onEnsurePush={KTFF_FOLLOW ? ensureFollowPush : undefined} />
   // Exchange Rates ABOVE the Welcome Guide: the guide's Currency card opens it on top, and
   // back returns to the guide (slice 8). Opened alone (Home), it is unaffected.
   } else if (showExchangeRates) {
