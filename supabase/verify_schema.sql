@@ -1363,6 +1363,8 @@ WITH report AS (
     ('20261278_admin_users_role_guard','guard_admin_role_change'),
     -- 20261279: the admin-profile delete guard on profiles (BEFORE DELETE; the H token pins its shape, its INVOKER function and that it sorts first); registered ahead of the apply; red until it runs.
     ('20261279_admin_profile_delete_guard','guard_admin_profile_delete'),
+    -- 20261284: the ban-field guard on profiles (BEFORE UPDATE OF ugc_banned_until; the H token pins its shape, its INVOKER function and its order). Not in C or G: the function lives in private and no client holds EXECUTE (the H token asserts that); registered ahead of the apply; red until it runs.
+    ('20261284_ban_field_lock','guard_ban_via_rpc'),
     -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_team_follow_guard'),
@@ -9215,6 +9217,51 @@ WITH report AS (
                 AND pg_get_functiondef(p.oid) NOT LIKE '%FROM appointments%'
                 AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_own_account()')), false)
+  -- 20261284: profiles.ugc_banned_until is changed only by the two admin RPCs. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- One count, one owner: no older token counts the profiles BEFORE UPDATE triggers (20261278 asserts its own order only, by name comparison), so nothing is bumped or retired by this file; the first token below owns this trigger and its place in the order.
+  -- Token 1: private.guard_ban_via_rpc is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role or PUBLIC, the code shapes (current_user, never session_user; IS DISTINCT FROM; BAN_VIA_RPC); trigger BEFORE UPDATE OF ugc_banned_until FOR EACH ROW, enabled; it sorts before guard_profile_ban and guard_provider_profile (exactly those two present, unchanged shape for guard_provider_profile) and guard_admin_role_change still sorts before both.
+  -- The anchors are code SHAPES read through pg_get_functiondef / pg_get_triggerdef (which carry comments), each positive paired with its negative (session_user absent, SECURITY DEFINER absent).
+  UNION ALL SELECT '20261284_ban_field_lock','ban-field guard: private.guard_ban_via_rpc is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role; trigger BEFORE UPDATE OF ugc_banned_until FOR EACH ROW, enabled, sorts before guard_provider_profile and guard_profile_ban (both present, guard_provider_profile unchanged); refuses a CHANGE of the value by current_user authenticated / anon (BAN_VIA_RPC), an unchanged value passes',
+    -- 1284-T1-BEGIN
+    COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'trigger'::regtype
+                    AND pg_get_functiondef(p.oid) LIKE '%NEW.ugc_banned_until IS DISTINCT FROM OLD.ugc_banned_until%'
+                    AND pg_get_functiondef(p.oid) LIKE '%current_user IN (''authenticated'', ''anon'')%'
+                    AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''BAN_VIA_RPC''%'
+                    AND pg_get_functiondef(p.oid) NOT LIKE '%session_user%'
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_ban_via_rpc()')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_ban_via_rpc()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_ban_via_rpc' AND NOT t.tgisinternal), false)
+    AND COALESCE((SELECT count(*) = 2 AND bool_and('guard_ban_via_rpc' < t.tgname AND t.tgenabled <> 'D') FROM pg_trigger t
+                   WHERE t.tgrelid = to_regclass('public.profiles') AND NOT t.tgisinternal AND (t.tgtype & 2) = 2 AND (t.tgtype & 16) = 16
+                     AND t.tgname IN ('guard_provider_profile', 'guard_profile_ban')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF role, ugc_banned_until ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_provider_profile()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_provider_profile' AND NOT t.tgisinternal), false)
+    -- 1284-T1-END
+  -- Token 2: the functions and procedures whose source ASSIGNS profiles.ugc_banned_until are EXACTLY public.admin_moderate_report and public.admin_set_user_blocked, both SECURITY DEFINER (owner not a client role), and no SECURITY INVOKER writer exists.
+  -- The shape is run on prosrc (the body only; pg_get_functiondef would carry comments): UPDATE [ONLY] [public.]profiles [[AS] alias] SET ugc_banned_until = ..., the tuple form, ON CONFLICT DO UPDATE SET, a dynamic EXECUTE naming it, or NEW.ugc_banned_until :=. Same regex as the v_w constant in the migration's preflight (the PGlite test compares the two texts).
+  -- A DEFINER writer runs as its owner, so guard_ban_via_rpc (current_user IN authenticated / anon) never sees it: a third one is a third door past the guard and must be reviewed, then added here. Derived (a sorted set, not a count); the label prints the actual set. Names only, no user data. RED UNTIL 20261270 + 20261272 + 20261284 are applied.
+  UNION ALL SELECT '20261284_ban_field_lock','the functions that write profiles.ugc_banned_until are exactly public.admin_moderate_report and public.admin_set_user_blocked, both SECURITY DEFINER; actual: '
+      || COALESCE((SELECT string_agg(n.nspname || '.' || p.proname || CASE WHEN p.prosecdef THEN ' [DEFINER]' ELSE ' [INVOKER]' END, ', ' ORDER BY n.nspname || '.' || p.proname)
+                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+                      AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                      AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:='), 'none'),
+    -- 1284-T2-BEGIN
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.prosecdef AND p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+                 AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                 AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=')
+      IS NOT DISTINCT FROM ARRAY['public.admin_moderate_report', 'public.admin_set_user_blocked']::text[], false)
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                     WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+                       AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                       AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:='
+                       AND (NOT p.prosecdef OR pg_get_userbyid(p.proowner) IN ('authenticated', 'anon')))
+    -- 1284-T2-END
   ) z
 
   UNION ALL
