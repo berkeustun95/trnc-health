@@ -701,8 +701,8 @@
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     },
     {
-      "pr": 0,
-      "commit": "PLACEHOLDER",
+      "pr": 770,
+      "commit": "74306e7504e1cd833c28fce57e2e6fc726f7cd91",
       "what": "Canlı Skor follow: a follow saves a push token for this account when none is on the server, Takip warns and offers a fix when it cannot (client only; dark behind KTFF_FOLLOW_LIVE)",
       "since": "2026-12-12",
       "cleared": false,
