@@ -37,4 +37,11 @@ describe('ReportsTab goes through the server for every decision', () => {
     expect(body).toMatch(/if \(banPicked\.current\) return/)
     expect(body).toContain('clearTimeout(banTimer.current)')
   })
+  test('a new ban pick cancels a pending Permanent confirm, which is bound to its own item', () => {
+    const confirmBan = body.slice(body.indexOf('function confirmBan('), body.indexOf('const pickBan'))
+    expect(confirmBan).toContain('clearTimeout(banTimer.current)')
+    expect(body).toContain('setPermTarget(g)')
+    expect(body).toContain('applyBan(permTarget, null)')
+    expect(body).not.toContain('applyBan(banTarget, null)')
+  })
 })

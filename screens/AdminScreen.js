@@ -827,6 +827,7 @@ function ReportsTab({ session }) {
   const [banPermanent, setBanPermanent] = useState(false)
   const banSent = useRef(false)
   const banPicked = useRef(false)
+  const [permTarget, setPermTarget] = useState(null)
   const banTimer = useRef(null)
   const inFlight = useRef(new Set())
   useEffect(() => () => clearTimeout(banTimer.current), [])
@@ -946,6 +947,7 @@ function ReportsTab({ session }) {
   function confirmBan(g) {
     const authorId = g.content?.[AUTHOR_COL[g.contentType]]
     if (!authorId) { Alert.alert('Cannot ban', 'This content no longer exists, so its author cannot be identified.'); return }
+    clearTimeout(banTimer.current)
     banPicked.current = false
     setBanTarget(g); setBanChoice(true)
   }
@@ -959,9 +961,10 @@ function ReportsTab({ session }) {
     if (banPicked.current) return
     banPicked.current = true
     setBanChoice(false)
+    const g = banTarget
     banTimer.current = setTimeout(() => {
-      if (inFlight.current.has(banTarget.key)) return
-      banSent.current = false; setBanPermanent(true)
+      if (inFlight.current.has(g.key)) return
+      banSent.current = false; setPermTarget(g); setBanPermanent(true)
     }, 450)
   }
 
@@ -1079,7 +1082,7 @@ function ReportsTab({ session }) {
         cancelLabel="Cancel" onCancel={() => setBanChoice(false)} lang="English" />
       <ConfirmDialog visible={banPermanent === true} title="Block permanently?"
         message="They won't be able to post or send messages until an admin unblocks them." confirmLabel="Block" cancelLabel="Cancel" destructive
-        onConfirm={() => { if (banSent.current) return; banSent.current = true; setBanPermanent(false); applyBan(banTarget, null) }}
+        onConfirm={() => { if (banSent.current) return; banSent.current = true; setBanPermanent(false); applyBan(permTarget, null) }}
         onCancel={() => setBanPermanent(false)} lang="English" />
     </ScrollView>
   )
