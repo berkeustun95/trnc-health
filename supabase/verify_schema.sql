@@ -1348,6 +1348,8 @@ WITH report AS (
     ('20261271_admin_partner_switch','partner_off_forget_user'),
     -- 20261278: the admin-role guard on profiles (BEFORE UPDATE OF role; the H token pins its shape, its INVOKER function and its order); registered ahead of the apply; red until it runs.
     ('20261278_admin_users_role_guard','guard_admin_role_change'),
+    -- 20261279: the admin-profile delete guard on profiles (BEFORE DELETE; the H token pins its shape, its INVOKER function and that it sorts first); registered ahead of the apply; red until it runs.
+    ('20261279_admin_profile_delete_guard','guard_admin_profile_delete'),
     -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_team_follow_guard'),
@@ -9075,6 +9077,29 @@ WITH report AS (
                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE p.prosecdef AND p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mrole\M|[^;]*\mrole\s*=)|\mexecute\M[^;]*(\mprofiles\M[^;]*\mrole\M|\mrole\M[^;]*\mprofiles\M)')
       IS NOT DISTINCT FROM ARRAY['public.admin_set_user_role']::text[], false)
+
+  -- 20261279: an admin's profile row cannot be deleted through the app API. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- One count, one owner: no older token counts the profiles BEFORE DELETE triggers or the DELETE policies (0922 counts SELECT/ALL, 20261278 counts INSERT/ALL), so nothing is bumped or retired; the two tokens below are the owners.
+  UNION ALL SELECT '20261279_admin_profile_delete_guard','admin-profile delete guard: private.guard_admin_profile_delete is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role; trigger BEFORE DELETE FOR EACH ROW, enabled, the ONLY BEFORE DELETE trigger on profiles; refuses a delete of a role = admin row by current_user authenticated / anon (ADMIN_PROFILE_DELETE); delete_own_account stays SECURITY DEFINER owned by postgres',
+    COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'trigger'::regtype
+                    AND pg_get_functiondef(p.oid) LIKE '%OLD.role IS NOT DISTINCT FROM ''admin''%'
+                    AND pg_get_functiondef(p.oid) LIKE '%current_user IN (''authenticated'', ''anon'')%'
+                    AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''ADMIN_PROFILE_DELETE''%'
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_admin_profile_delete()')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 8) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 16) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_admin_profile_delete()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_admin_profile_delete' AND NOT t.tgisinternal), false)
+    AND COALESCE((SELECT count(*) = 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND NOT t.tgisinternal AND (t.tgtype & 2) = 2 AND (t.tgtype & 8) = 8), false)
+    AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_own_account()')), false)
+  -- 20261279: the DELETE / ALL policies on profiles are exactly the two the repo records (derived, a sorted string; the label prints the actual set). A permissive third one (or a FOR ALL) is another way past the API rule and has to be looked at. RED UNTIL 20261279 is applied only through the trigger token above; this one is true today.
+  UNION ALL SELECT '20261279_admin_profile_delete_guard','profiles DELETE / ALL policies are exactly: admin delete all [PERMISSIVE DELETE TO public]; no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated]; actual: '
+      || COALESCE((SELECT count(*)::text || ' = ' || string_agg(policyname || ' [' || permissive || ' ' || cmd || ' TO ' || array_to_string(roles, ',') || ']', '; ' ORDER BY policyname)
+                     FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('DELETE', 'ALL')), 'none'),
+    COALESCE((SELECT string_agg(policyname || ' [' || permissive || ' ' || cmd || ' TO ' || array_to_string(roles, ',') || ']', '; ' ORDER BY policyname)
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('DELETE', 'ALL'))
+      IS NOT DISTINCT FROM 'admin delete all [PERMISSIVE DELETE TO public]; no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated]', false)
   ) z
 
   UNION ALL
