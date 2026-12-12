@@ -9113,6 +9113,20 @@ WITH report AS (
     AND COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.profiles')), false)
     AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%BEFORE DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_admin_profile_delete()%')
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_admin_profile_delete' AND NOT t.tgisinternal), false)
+  -- 20261281: delete_own_account() refuses the LAST admin (LAST_ADMIN, P0001). Behaviour-only CREATE OR REPLACE, so no named object appears: this token is the owner. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- pg_get_functiondef returns the comments too, so every anchor is a code SHAPE (a call with its argument, a quoted RAISE), never a bare word. Each negative is paired with a positive: 'still ends at auth.users' is the positive of 'no FROM appointments' (1004_appointments_removal keeps its own copy of that pair; this one adds the guard).
+  -- Reading: pg_get_functiondef + pg_proc (proconfig renders as {"search_path=public, auth"}). The guard must come BEFORE the first DELETE FROM, or a refused admin would already have lost rows.
+  UNION ALL SELECT '20261281_last_admin_delete_guard','delete_own_account(): guard private.admin_would_leave_no_admin(auth.uid()) + RAISE EXCEPTION ''LAST_ADMIN'' present and before the first DELETE; still SECURITY DEFINER, owner postgres, search_path public, auth, returns void; still ends at DELETE FROM auth.users; no FROM appointments; EXECUTE for authenticated unchanged',
+    COALESCE((SELECT count(*) = 1 AND bool_and(
+                    p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig = ARRAY['search_path=public, auth'] AND p.prorettype = 'void'::regtype
+                AND pg_get_functiondef(p.oid) LIKE '%IF v_role IS NOT DISTINCT FROM ''admin'' AND private.admin_would_leave_no_admin(auth.uid()) THEN%'
+                AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''LAST_ADMIN'' USING ERRCODE = ''P0001''%'
+                AND position('private.admin_would_leave_no_admin(auth.uid())' IN p.prosrc) > 0
+                AND position('private.admin_would_leave_no_admin(auth.uid())' IN p.prosrc) < position('DELETE FROM' IN p.prosrc)
+                AND pg_get_functiondef(p.oid) LIKE '%DELETE FROM auth.users%'
+                AND pg_get_functiondef(p.oid) NOT LIKE '%FROM appointments%'
+                AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_own_account()')), false)
   ) z
 
   UNION ALL
