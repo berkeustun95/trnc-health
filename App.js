@@ -136,7 +136,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, endGuestSessionThen } from './utils/signOut'
+import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -1182,8 +1182,8 @@ export default function App() {
   // nothing here (the screen's ask / Settings button). The screen re-reads afterwards, so a failed save is never taken for done.
   async function ensureFollowPush() {
     const sess = sessionRef.current
-    if (!sess || !Device.isDevice) return
-    await registerFollowPushToken(supabase, sess.user.id, deviceLangRef.current, { Notifications, Platform, projectId: PUSH_PROJECT_ID })
+    if (!sess || !Device.isDevice) return 'unsupported'   // a simulator can never hold a token: unknown to the screen, not "missing"
+    await registerFollowPushToken(sess.user.id, deviceLangRef.current, { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken })
   }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.
@@ -1261,6 +1261,7 @@ export default function App() {
     AsyncStorage.setItem('@trnc_lang', langKey).catch(() => {})
     // Guests cannot update their row; the device copy above is their store, and a registered push token is
     // re-sent with the new language (set_guest_push also sets preferred_language, which the duty push reads).
+    if (KTFF_FOLLOW) saveFollowPushLang(session.user.id, langKey).catch(() => {})
     if (isGuest(session)) { await saveGuestPushLang(session.user.id, langKey).catch(() => {}); return }
     await supabase.from('profiles').update({ preferred_language: langKey }).eq('id', session.user.id)
   }

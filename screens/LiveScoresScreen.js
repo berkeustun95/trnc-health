@@ -500,7 +500,11 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       let ok = await has()
       if (ok === false) {
         const { status } = await require('expo-notifications').getPermissionsAsync()
-        if (status === 'granted') { await ensureRef.current(); ok = (await has()) ?? false }
+        if (status === 'granted') {
+          const res = await ensureRef.current()
+          const again = await has()   // a failed re-read stays unknown (null): never a false warning
+          ok = res === 'unsupported' ? null : again
+        }
       }
       if (ok !== null) setTokenOk(ok)
     } catch {} finally { syncing.current = false }

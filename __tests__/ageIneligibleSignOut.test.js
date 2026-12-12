@@ -27,5 +27,5 @@ test('under-13 sign-out is global', async () => {
   await render(<AgeIneligibleScreen lang="English" />)
   await fireEvent.press(await screen.findByText(t('pgAgeSignOut', 'English')))
   await waitFor(() => expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'global' }))
-  expect(mockOrder).toEqual(['clear', 'signOut'])
+  expect(mockOrder).toEqual(['clear', 'clear', 'signOut'])   // profiles + ktff_follow_settings, both before the session ends
 }, 30000)

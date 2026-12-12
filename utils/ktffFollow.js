@@ -123,9 +123,10 @@ export async function claimGuestFollows(client, storage, userId) {
 
 // A follow is consent for match notifications only (Berke, 2026-12-12): with no profile token, the Expo token goes to the
 // person's own ktff_follow_settings row and nowhere else. Never profiles, savePushToken or set_guest_push, so duty, Friday and
-// admin pushes stay off for someone who said "Şimdi değil". `lang` is the full English language name. The native pieces are
-// passed in (App owns them). true = saved; false = not allowed, no token or a refused write (the screen re-reads to be sure).
-export async function registerFollowPushToken(client, userId, lang, { Notifications, Platform, projectId }) {
+// admin pushes stay off for someone who said "Şimdi değil". `lang` is the full English language name. The native pieces and the
+// writer (saveFollowPushToken, utils/signOut.js: the one home of every client token write, so a sign-out beats a registration
+// in flight) are passed in. true = saved; false = not allowed, no token or a refused write (the screen re-reads to be sure).
+export async function registerFollowPushToken(userId, lang, { Notifications, Platform, projectId, save }) {
   try {
     const { status } = await Notifications.getPermissionsAsync()
     if (status !== 'granted') return false
@@ -134,8 +135,6 @@ export async function registerFollowPushToken(client, userId, lang, { Notificati
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId })
     if (!token) return false
-    const { error } = await client.from('ktff_follow_settings')
-      .upsert({ user_id: userId, push_token: token, push_lang: lang }, { onConflict: 'user_id' })
-    return !error
+    return (await save(token, userId, lang)) === true
   } catch { return false }
 }
