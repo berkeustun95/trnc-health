@@ -32,6 +32,11 @@ describe('groupJobs', () => {
     expect(g.map(x => x.id)).toEqual(['attention', 'paused', 'noRecord', 'ok'])
     expect(g.map(keys)).toEqual([['f1', 's1'], ['p1', 'i1'], ['nr1', 'nr2'], ['ok1', 'ok2']])
   })
+  test('an amber warning row (attention:false) has its own group between attention and paused, and is never counted as attention', () => {
+    const rows = [job('ok1', 'ok', false), job('w1', 'warning', false), job('p1', 'paused', false), job('f1', 'failed', true)]
+    expect(groupJobs(rows).map(x => x.id)).toEqual(['attention', 'warning', 'paused', 'ok'])
+    expect(countAttention(rows)).toBe(1)
+  })
   test('empty groups are dropped', () => {
     expect(groupJobs([job('a', 'ok', false)]).map(x => x.id)).toEqual(['ok'])
     expect(groupJobs([job('a', 'failed', true), job('b', 'ok', false)]).map(x => x.id)).toEqual(['attention', 'ok'])

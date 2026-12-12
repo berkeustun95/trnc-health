@@ -315,7 +315,8 @@ const t1 = await tokens(db)
 t('the H tokens of 20261275 (count, then all true)', [t1.length, t1.every(r => r.ok === true)], [6, true])
 const q2a = vs.indexOf("SELECT '20261275_ktff_follow', 'ktff-follow-push"), q2b = vs.indexOf('ORDER BY status ASC, migration;', q2a)
 const q2 = (await db.query(`SELECT * FROM (SELECT ''::text AS migration, ''::text AS object, ''::text AS status WHERE false UNION ALL ${vs.slice(q2a, q2b)}) t`)).rows
-t('the two Q2 cron rows', q2.map(r => r.status), ['OK', 'OK'])
+// later migrations append their own Q2 rows after 1275's (20261283's purge row is red on this pre-1283 database by design)
+t('the two Q2 cron rows', q2.filter(r => r.migration === '20261275_ktff_follow').map(r => r.status), ['OK', 'OK'])
 // every A-F registration of 20261275 resolves in the catalogs (a typo would read MISSING forever)
 {
   const regs = [...vs.matchAll(/\('20261275_ktff_follow','([a-z_]+)'(?:,'([a-z_]+)')?\)/g)].map(m => [m[1], m[2]])
