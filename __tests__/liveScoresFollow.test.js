@@ -105,6 +105,22 @@ describe('flag off (dark): the screen is what it was', () => {
     expect(screen.queryAllByLabelText(/^Follow /)).toHaveLength(0)
     expect(mockDb.calls.some(c => /follow/.test(c.table))).toBe(false)
   })
+  test('flag off: a team on a fixture row is not tappable, rows have no follow actions or star marks, and only the three KTFF tables are read', async () => {
+    mockFlag.on = false
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]   // even an existing follow row must not surface
+    const notif = require('expo-notifications')
+    notif.getPermissionsAsync.mockClear()
+    await mount()
+    for (const name of ['Alpha', 'Beta', 'Played A', 'Played B']) await fireEvent.press(screen.getByText(name))
+    expect(screen.getByLabelText('Alpha 15:00, Beta').props.accessibilityActions).toBeUndefined()
+    expect(screen.getByLabelText('Played A 2–1 Played B').props.accessibilityActions).toBeUndefined()
+    expect(screen.queryAllByLabelText(/★/)).toHaveLength(0)
+    expect(screen.queryByText(t('lsFollowedTeamToast', L).replace('{team}', 'Alpha'))).toBeNull()
+    await openStandings()
+    expect([...new Set(mockDb.calls.map(c => `${c.table}:${c.op}`))].sort())
+      .toEqual(['ktff_fixtures:select', 'ktff_leagues:select', 'ktff_standings:select'])
+    expect(notif.getPermissionsAsync).not.toHaveBeenCalled()
+  })
   test('flag on but no session user: still nothing', async () => {
     await render(<LiveScoresScreen lang={L} onBack={() => {}} session={null} />)
     await screen.findByText('Week 2')
