@@ -29,7 +29,7 @@ import RentalFirmsTab from '../components/AdminRentalFirms'
 import AdminHome from '../components/admin/AdminHome'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
-import { loadPendingItems, nextReadSeq, countApplier, banFromReport } from '../utils/adminReports'
+import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import UsersPanel from '../components/admin/UsersPanel'
@@ -64,17 +64,6 @@ async function openSignedDoc(bucket, storedValue) {
 // becomes visible and can be raised. Every admin write whose success matters goes through
 // here — a write that silently does nothing is worse than one that fails loudly, because
 // the queue gets cleared either way and only one of them tells you.
-// Hide or restore reported content. A Bandabuliya listing goes through admin_set_listing_hidden; everything else is a
-// direct update, as before.
-async function setHiddenOrAlert(contentType, id, hidden, label) {
-  if (contentType === 'listing') {
-    try { await adminSetHidden(id, hidden); return true }
-    catch (e) { Alert.alert(`${label} failed`, e?.message ?? 'Unknown error. Nothing was changed and the report has been left open.'); return false }
-  }
-  return updateOrAlert(CONTENT_TABLE[contentType],
-    hidden ? { hidden_at: new Date().toISOString(), hidden_reason: 'admin_removed' } : { hidden_at: null, hidden_reason: null }, id, label)
-}
-
 async function updateOrAlert(table, patch, id, label) {
   const { data, error } = await supabase.from(table).update(patch).eq('id', id).select('id')
   if (error || !data?.length) {
@@ -833,6 +822,15 @@ function timeAgo(iso) {
 function ReportsTab({ session }) {
   const [groups, setGroups] = useState(null)
   const [busy, setBusy]     = useState(null)
+  const [banTarget, setBanTarget]       = useState(null)
+  const [banChoice, setBanChoice]       = useState(false)
+  const [banPermanent, setBanPermanent] = useState(false)
+  const banSent = useRef(false)
+  const banPicked = useRef(false)
+  const [permTarget, setPermTarget] = useState(null)
+  const banTimer = useRef(null)
+  const inFlight = useRef(new Set())
+  useEffect(() => () => clearTimeout(banTimer.current), [])
 
   const load = useCallback(async () => {
     const { data: reports } = await supabase
@@ -925,86 +923,49 @@ function ReportsTab({ session }) {
 
   useEffect(() => { load() }, [load])
 
-  async function resolveReports(g, status) {
-    await supabase.from('content_reports')
-      .update({ status, resolved_at: new Date().toISOString(), resolved_by: session.user.id })
-      .eq('content_type', g.contentType).eq('content_id', g.contentId).eq('status', 'pending')
-  }
-
-  // Localizes to the RECIPIENT's (the author's) preferred_language, not the
-  // admin's. `key` is an i18n key; `bodyKey` its body key. English fallback is
-  // built into t().
-  async function notifyAuthor(g, titleKey, bodyKey) {
-    const authorId = g.content?.[AUTHOR_COL[g.contentType]]
-    if (!authorId) return
-    const { data: p } = await supabase.from('profiles')
-      .select('push_token, preferred_language').eq('id', authorId).maybeSingle()
-    const lang  = p?.preferred_language || 'English'
-    const title = t(titleKey, lang)
-    const body  = t(bodyKey, lang)
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(authorId, title, body)
-  }
-
-  async function removeContent(g) {
-    setBusy(g.key)
-    // Bail BEFORE resolveReports. A failed hide that still cleared the queue is the
-    // exact shape of the six-week bug: the report disappears and the content stays up.
-    // Leaving the report open is recoverable; clearing it is not.
-    const wrote = await setHiddenOrAlert(g.contentType, g.contentId, true, 'Remove')
-    if (!wrote) { setBusy(null); load(); return }
-    await resolveReports(g, 'actioned')
-    // Facilities are HIDDEN (recoverable), not deleted — say so, matching the owner
-    // "listing hidden" banner. review/question/answer keep the "removed" wording.
-    if (g.contentType === 'facility' || g.contentType === 'place' || g.contentType === 'vehicle' || g.contentType === 'listing') {
-      await notifyAuthor(g, 'notifListingHiddenTitle', 'notifListingHiddenBody')
-    } else {
-      await notifyAuthor(g, 'notifContentRemovedTitle', 'notifContentRemovedBody')
+  // Every decision is ONE server call (admin_moderate_report: content + every pending report on it + audit, in one
+  // transaction), so a half-done decision cannot happen. The notice goes out inside the helper, to the author the server names.
+  // A double tap (buttons stay tappable while a dialog fades) must send ONE call: the second would return
+  // ALREADY_RESOLVED and show a false "another admin decided".
+  async function decide(g, action, label, days) {
+    if (inFlight.current.has(g.key)) return
+    inFlight.current.add(g.key)
+    try {
+      setBusy(g.key)
+      const res = await decideFromReport(g.reports[0].id, action, g.contentType, days)
+      if (!res.ok) Alert.alert(`${label} not saved`, res.message)
+    } finally {
+      inFlight.current.delete(g.key)
     }
     setBusy(null); load()
   }
-
-  async function restoreContent(g) {
-    setBusy(g.key)
-    const wrote = await setHiddenOrAlert(g.contentType, g.contentId, false, 'Restore')
-    if (!wrote) { setBusy(null); load(); return }
-    await resolveReports(g, 'dismissed')
-    // Only facilities get a restore push — the owner saw the "hidden" banner and
-    // should learn it's back. review/question/answer restores stay silent (unchanged).
-    if (g.contentType === 'facility' || g.contentType === 'place' || g.contentType === 'vehicle' || g.contentType === 'listing') {
-      await notifyAuthor(g, 'notifListingVisibleTitle', 'notifListingVisibleBody')
-    }
-    setBusy(null); load()
-  }
-
-  async function dismiss(g) {
-    setBusy(g.key)
-    await resolveReports(g, 'dismissed')
-    setBusy(null); load()
-  }
-
-  // Ban author runs as ONE server call (admin_moderate_report: hide + ban + close every pending report on the content + audit,
-  // in one transaction), so a half-done ban cannot happen. The notice is sent by the helper to the author the server names.
-  async function applyBan(g, days) {
-    setBusy(g.key)
-    const res = await banFromReport(g.reports[0].id, days, g.contentType)
-    if (!res.ok) Alert.alert('Ban not saved', res.message)
-    setBusy(null); load()
-  }
+  const removeContent  = g => decide(g, 'hide', 'Remove')
+  const restoreContent = g => decide(g, 'restore', 'Restore')
+  const dismiss        = g => decide(g, 'dismiss', 'Dismiss')
+  const applyBan       = (g, days) => decide(g, 'remove_ban', 'Ban', days)
 
   function confirmBan(g) {
     const authorId = g.content?.[AUTHOR_COL[g.contentType]]
     if (!authorId) { Alert.alert('Cannot ban', 'This content no longer exists, so its author cannot be identified.'); return }
-    Alert.alert(
-      'Remove content & ban author',
-      'Removes this content and blocks the author from posting reviews and questions.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: '7 days',  onPress: () => applyBan(g, 7) },
-        { text: '30 days', onPress: () => applyBan(g, 30) },
-        { text: 'Permanent', style: 'destructive', onPress: () => applyBan(g, null) },
-      ],
-    )
+    clearTimeout(banTimer.current)
+    banPicked.current = false
+    setBanTarget(g); setBanChoice(true)
+  }
+  const pickBan = days => {
+    if (banPicked.current) return
+    banPicked.current = true
+    setBanChoice(false); applyBan(banTarget, days)
+  }
+  // iOS will not present a Modal while another is still fading out: the second opens after the first has gone.
+  const pickPermanent = () => {
+    if (banPicked.current) return
+    banPicked.current = true
+    setBanChoice(false)
+    const g = banTarget
+    banTimer.current = setTimeout(() => {
+      if (inFlight.current.has(g.key)) return
+      banSent.current = false; setPermTarget(g); setBanPermanent(true)
+    }, 450)
   }
 
   if (!groups) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
@@ -1111,6 +1072,18 @@ function ReportsTab({ session }) {
           </View>
         )
       })}
+      <ConfirmDialog visible={banChoice === true} title="Remove content & ban author"
+        message="Removes this content and blocks the author from posting reviews and questions."
+        actions={[
+          { label: '7 days', onPress: () => pickBan(7) },
+          { label: '30 days', onPress: () => pickBan(30) },
+          { label: 'Permanent', variant: 'danger', onPress: pickPermanent },
+        ]}
+        cancelLabel="Cancel" onCancel={() => setBanChoice(false)} lang="English" />
+      <ConfirmDialog visible={banPermanent === true} title="Block permanently?"
+        message="They won't be able to post or send messages until an admin unblocks them." confirmLabel="Block" cancelLabel="Cancel" destructive
+        onConfirm={() => { if (banSent.current) return; banSent.current = true; setBanPermanent(false); applyBan(permTarget, null) }}
+        onCancel={() => setBanPermanent(false)} lang="English" />
     </ScrollView>
   )
 }
@@ -4271,7 +4244,7 @@ function CarsTab() {
   }, [filter])
   useEffect(() => { load() }, [load])
 
-  // In the SELLER's language, like notifyAuthor in the Reports tab.
+  // In the SELLER's language, via the seller's preferred_language.
   async function notifySeller(car, titleKey, bodyKey, extra = '') {
     const { data: ownerId } = await supabase.rpc('admin_content_author', { p_content_type: 'vehicle', p_content_id: car.id })
     if (!ownerId) return
