@@ -261,6 +261,11 @@ export function splitByToken(candidates: Candidate[], hasToken: (userId: string)
   return { reachable, noTokenUsers: [...noTokenUsers], marks: [...marks.values()] }
 }
 
+// Data jobs grade (20261283): amber when this run wrote at least one NEW no-token marker and nothing really failed: a run that sent to some people
+// and newly marked others ('sent'), or reached nobody ('no_token'). Partial / failed sends and every query or claim failure stay red; a repeat run with
+// no new marker stays ok.
+export const noTokenWarn = (outcome: string, newMarks: number): boolean => newMarks > 0 && (outcome === 'sent' || outcome === 'no_token')
+
 // What a run with nothing claimed ends as. no_token only when someone was due, NOBODY could be reached AND this run wrote at least one NEW
 // marker (the reminder gate stays true for the whole 15-75 min window, so later runs meet the same already-marked person: nothing_due, not
 // another red Data jobs run; a race that lost every claim is nothing_due too); a failed claim always wins.

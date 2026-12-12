@@ -368,3 +368,22 @@ Deno.test('different tokens, different kinds, different matches are all kept (po
     { token: a, kind: 'result', matchIds: [1] }, { token: a, kind: 'reminder', matchIds: [2] },
   ]), [true, true, true, true])
 })
+
+// ── Data jobs grade: amber whenever this run wrote a NEW no-token marker and nothing really failed (20261283) ─────
+import { noTokenWarn } from './plan.ts'
+
+Deno.test('Data jobs: a run that SENT to some people and newly marked others is a warning', () => {
+  assertEquals(noTokenWarn('sent', 2), true)
+  assertEquals(noTokenWarn('no_token', 1), true)
+})
+
+Deno.test('Data jobs: partial and failed sends stay red, never amber', () => {
+  for (const o of ['partial', 'push_failed', 'claim_failed', 'profiles_query_failed', 'follows_query_failed', 'fixtures_query_failed']) assertEquals(noTokenWarn(o, 3), false)
+})
+
+Deno.test('Data jobs: a repeat run with no new marker stays ok (sent / nothing_due)', () => {
+  assertEquals(noTokenWarn('sent', 0), false)
+  assertEquals(noTokenWarn('nothing_due', 0), false)
+  assertEquals(noTokenWarn('nothing_due', 5), false)
+  assertEquals(noTokenWarn('quiet_hours', 5), false)
+})

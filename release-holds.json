@@ -705,7 +705,7 @@
     {
       "pr": 771,
       "commit": "b40fbb2bc63b6c06d0f7aff3627933d03b0a8123",
-      "what": "Canlı Skor follow: a follower with no push token is counted (ktff_follow_runs.no_token, outcome no_token), shown amber (warning, no admin push) in Data jobs and no longer holds the 15-minute gate open; a match-only push token on ktff_follow_settings (push_token, push_lang); one Expo message per token per match per kind; migration 20261283 + ktff-follow-push function + admin Data jobs warning chip (dark behind KTFF_FOLLOW_LIVE)",
+      "what": "Canlı Skor follow: a follower with no push token is counted (ktff_follow_runs.no_token, outcome no_token), shown amber (warning, no admin push) in Data jobs and no longer holds the 15-minute gate open; a match-only push token on ktff_follow_settings (push_token, push_lang); one Expo message per token per match per kind; migration 20261283 + ktff-follow-push function + admin Data jobs warning chip (dark behind KTFF_FOLLOW_LIVE). Release step order: apply 20261283 FIRST (supabase-migrate, production-db approval), THEN scripts/fn-deploy.sh ktff-follow-push --go; the function before the migration would write a column and an outcome the database does not have yet",
       "since": "2026-12-12",
       "cleared": false,
       "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."

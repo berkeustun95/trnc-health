@@ -30,7 +30,7 @@
 --   6. (Berke, 2026-12-12, B) Data jobs gets a third grade between ok and failed: a run recorded with outcome 'warning' reads state
 --      'warning' (amber) and is NOT in the attention set, so the 30-minute watchdog neither announces it nor nags about it. Real failures stay
 --      red. Pieces: data_job_runs_outcome_check + 'warning'; data_job_runs_detail_check + the key no_token (a count); record_data_job_run
---      accepts 'warning'; data_jobs_overview maps a 'warning' run to state 'warning' (after failed, before stale) and returns that run's
+--      accepts 'warning'; data_jobs_overview maps a 'warning' run to state 'warning' (after failed AND after both stale rules, so an overdue job reads stale and a stale job can never hide behind a warning) and returns that run's
 --      detail on last_run (warning runs only). The watchdog function is NOT redefined: it reads only the overview's `attention`, which
 --      is unchanged (failed, stale, inactive-with-an-expectation).
 --   The function code (ktff-follow-push) is a separate deploy; deploy it AFTER this file is applied (it writes the new column, the new
@@ -466,11 +466,11 @@ AS $function$
              WHEN j.expected_every IS NOT NULL AND j.l_key IS NULL AND j.grace_over THEN 'stale'
              WHEN j.l_key IS NULL THEN 'no_record'
              WHEN j.l_outcome = 'failed' OR j.l_cut THEN 'failed'
-             WHEN j.l_outcome = 'warning' THEN 'warning'
              WHEN j.expected_every IS NOT NULL AND j.grace_over AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN 'stale'
              WHEN j.key = 'live-scores-ktff' AND p_now > j.records_expected_from + interval '45 minutes'
                   AND public.ktff_window_open(p_now) AND public.ktff_window_open(p_now - interval '45 minutes')
                   AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - interval '45 minutes') THEN 'stale'
+             WHEN j.l_outcome = 'warning' THEN 'warning'
              ELSE 'ok' END AS state
       FROM job j
   )
@@ -741,7 +741,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261283_ktff_follow_no_token.sql', 'd05fdd8fe4170c792c6f31206950bc2a5c0b017385ac547f8d6a7856b0540cee')
+VALUES ('20261283_ktff_follow_no_token.sql', '5559aa4f4c26e436ff17a5c339a30e135163dd304dc1872cf6dfe545d3f35765')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

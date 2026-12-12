@@ -26,7 +26,7 @@ import {
 } from './messages.ts'
 import { afterFilter } from './keyset.ts'
 import {
-  bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
+  bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, noTokenWarn, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
   type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
 } from './plan.ts'
 
@@ -125,9 +125,11 @@ serve(async (req) => {
     const k = kind in errorKinds || Object.keys(errorKinds).length < MAX_ERROR_KINDS ? kind : 'other'
     errorKinds[k] = (errorKinds[k] ?? 0) + n
   }
+  let newMarks = 0
   const counts = { reminders: 0, re_reminders: 0, results: 0, combined_pushes: 0, corrections: 0, no_token: 0, push_attempted: 0, push_ok: 0, push_errors: 0 }
   // One exit: the run row, then the Data jobs record. A failed query or claim is a failed run; "nothing due" is a good one; 'no_token'
-  // (someone was due, nobody could be reached) is a WARNING run (amber, with the count, no admin push; 20261283).
+  // (someone was due, nobody could be reached) and a run that wrote a NEW no-token marker without failing ('sent' + marks) are WARNING runs (amber,
+  // with the count, no admin push; 20261283). Partial / failed sends stay red; a repeat run with no new marker stays ok.
   const finish = async (outcome: string, failedClass: Failed | null = null) => {
     if (runId != null) {
       try {
@@ -135,7 +137,7 @@ serve(async (req) => {
         if (error) console.error('ktff_follow_runs finish failed', error.code)
       } catch (_e) { console.error('ktff_follow_runs finish threw') }
     }
-    if (failedClass === 'no_token') {
+    if (failedClass === 'no_token' || (!failedClass && noTokenWarn(outcome, newMarks))) {
       const runRef = await recordDataJobRun(jobCfg, JOB, 'warning', 'no_token', runStartMs)
       await recordDataJobDetail(jobCfg, runRef, { no_token: counts.no_token })
       return
@@ -272,7 +274,6 @@ serve(async (req) => {
   // One marker per skipped (person, match, kind): the database gate ignores a marked follower while the profile still has no token, so the cron stops
   // calling for a result nobody can receive, and starts again the moment a token appears (20261283). Nothing is claimed for them.
   // Only rows actually inserted count as new (ignoreDuplicates returns just those); a failed write counts as new so the problem still shows.
-  let newMarks = 0
   for (const chunk of chunks(marks.map(m => ({ user_id: m.userId, match_id: m.matchId, kind: m.kind })), 500)) {
     const { data, error } = await supabase.from('ktff_follow_no_token').upsert(chunk, { onConflict: 'user_id,match_id,kind', ignoreDuplicates: true }).select('user_id')
     if (error) { newMarks += chunk.length; note('no_token_mark_failed'); console.error('ktff_follow_no_token mark failed', error.code); continue }

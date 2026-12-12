@@ -378,6 +378,18 @@ if (!BEFORE) {
   t('a warning run after the failure turns the state amber again and out of the attention set', [(await ov()).s, (await ov()).a], ['warning', false])
   await rec('ok', null)
   t('the next ok run reads ok', (await ov()).s, 'ok')
+  // stale wins over warning: a job with an expected interval whose last run was a warning long ago is overdue, not "amber"
+  await db.exec(`DELETE FROM public.data_job_runs WHERE job_key = '${JOB}'; UPDATE public.data_jobs SET expected_every = interval '1 hour' WHERE key = '${JOB}'`)
+  const runAt = (outcome, cls, agoMin) => db.exec(`INSERT INTO public.data_job_runs (job_key, started_at, finished_at, outcome, error_class, source) VALUES ('${JOB}', now() - interval '${agoMin} minutes', now() - interval '${agoMin} minutes', '${outcome}', ${cls ? `'${cls}'` : 'NULL'}, 'edge')`)
+  await runAt('warning', 'no_token', 300)
+  t('STALE WINS: the last run was a warning 5 hours ago on a job due every hour: state stale, attention true', await ov().then(r => [r.s, r.a]), ['stale', true])
+  await db.exec(`DELETE FROM public.data_job_runs WHERE job_key = '${JOB}'`)
+  await runAt('ok', null, 10); await runAt('warning', 'no_token', 5)
+  t('(control) a warning 5 minutes ago after an ok 10 minutes ago on the same job: state warning, attention false', await ov().then(r => [r.s, r.a]), ['warning', false])
+  await db.exec(`DELETE FROM public.data_job_runs WHERE job_key = '${JOB}'`)
+  await runAt('ok', null, 10); await runAt('failed', 'push_failed', 5)
+  t('FAILED stays above both: a failed run 5 minutes ago reads failed', await ov().then(r => [r.s, r.a]), ['failed', true])
+  await db.exec(`DELETE FROM public.data_job_runs WHERE job_key = '${JOB}'; UPDATE public.data_jobs SET expected_every = NULL WHERE key = '${JOB}'`)
 
   // ── 4. the run log ─────────────────────────────────────────────────────────
   console.log('— run log')

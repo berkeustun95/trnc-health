@@ -2993,8 +2993,9 @@ WITH report AS (
       AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'data_jobs_overview') = 1
       AND COALESCE((SELECT strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''') > 0 AND strpos(p.prosrc, 'WHEN ''warning'' THEN ''warning''') > 0
                        AND strpos(p.prosrc, '''attention'', (j.state IN (''failed'', ''stale'') OR (j.state = ''inactive'' AND j.expected_every IS NOT NULL))') > 0
-                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''failed'' OR j.l_cut THEN ''failed''') < strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''')
-                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''') < strpos(p.prosrc, 'AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN ''stale''')
+                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''failed'' OR j.l_cut THEN ''failed''') < strpos(p.prosrc, 'AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN ''stale''')
+                       AND strpos(p.prosrc, 'p_now - interval ''45 minutes'') THEN ''stale''') < strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''')
+                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''') < strpos(p.prosrc, 'ELSE ''ok'' END AS state')
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)')), false)
       AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                        WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee IS DISTINCT FROM p.proowner)
