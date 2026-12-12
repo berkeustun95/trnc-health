@@ -14,7 +14,7 @@ describe('ReportsTab goes through the server for every decision', () => {
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     expect(body.length).toBeGreaterThan(3000)
-    expect(body).toContain('async function load')
+    expect(body).toContain('const load = useCallback(async')
   })
   test('the detector catches the old code (positive control)', () => {
     const old = "await supabase.from('content_reports')\n      .update({ status })\n"
