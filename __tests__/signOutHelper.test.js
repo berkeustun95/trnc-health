@@ -13,14 +13,17 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }))
 jest.mock('../lib/supabase', () => {
-  const chain = (table, patch) => {
+  const chain = (table, patch, kind = 'update', opts) => {
     const filters = []
     const q = {
       eq: (col, val) => { filters.push([col, val]); return q },
+      not: (col, op, val) => { filters.push([col, 'not', op, val]); return q },
+      maybeSingle: () => Promise.resolve({ data: mockState.settingsRow ?? null, error: null }),
       then: (res, rej) => {
-        mockOrder.push('update')
-        q.record = { table, patch, filters }
+        mockOrder.push(kind)
+        q.record = { table, patch, filters, opts }
         mockState.last = q.record
+        mockState.records.push(q.record)
         return (mockState.updateImpl ? mockState.updateImpl() : Promise.resolve({ error: null })).then(res, rej)
       },
     }
@@ -30,10 +33,14 @@ jest.mock('../lib/supabase', () => {
     isGuest: s => s?.user?.is_anonymous === true,
     supabase: {
       auth: {
-        getSession: jest.fn(async () => ({ data: { session: mockState.session } })),
+        getSession: jest.fn(async () => { if (mockState.gate) await mockState.gate; return { data: { session: mockState.session } } }),
         signOut: jest.fn(async () => { mockOrder.push('signOut'); return mockState.signOutResult ?? { error: null } }),
       },
-      from: jest.fn(table => ({ update: patch => chain(table, patch) })),
+      from: jest.fn(table => ({
+        update: patch => chain(table, patch),
+        upsert: (patch, opts) => chain(table, patch, 'upsert', opts),
+        select: () => chain(table, null, 'select'),
+      })),
       // Lazy like the real builder: nothing is sent until it is awaited.
       rpc: jest.fn((fn, args) => ({
         then: (res, rej) => {
@@ -54,8 +61,11 @@ beforeEach(async () => {
   mockOrder.length = 0
   mockState.session = { user: { id: 'u1', is_anonymous: false } }
   mockState.updateImpl = null
+  mockState.gate = null
+  mockState.settingsRow = null
   mockState.signOutResult = null
   mockState.last = null
+  mockState.records = []
   mockState.lastRpc = null
   mockState.rpcImpl = null
   supabase.auth.signOut.mockClear()
@@ -227,8 +237,8 @@ test('(d2) update never resolves: signOut called after the time box', async () =
 
 test('(e) global with clear: update filtered by id only, then signOut global', async () => {
   await H.signOutEverywhere({ clearToken: true })
-  expect(mockOrder).toEqual(['update', 'signOut'])
-  expect(mockState.last.filters).toEqual([['id', 'u1']])
+  expect(mockOrder).toEqual(['update', 'update', 'signOut'])   // profiles + ktff_follow_settings
+  expect(mockState.records.find(r => r.table === 'profiles').filters).toEqual([['id', 'u1']])
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'global' })
 })
 
@@ -312,4 +322,111 @@ test('App.js deep-link session switches run through endGuestSessionThen', () => 
     expect({ call, all: all.length }).toEqual({ call, all: 1 })
     expect({ call, wrapped: wrapped.length }).toEqual({ call, wrapped: 1 })
   }
+})
+
+// 2026-12-12: a follow is consent for match notifications only. The follow-only token lives in ktff_follow_settings, written
+// from this file (the home of every client token writer) and cleared at sign-out like the profile token.
+describe('follow-only push token (ktff_follow_settings)', () => {
+  const FT = 'ExponentPushToken[follow-phone]'
+  const followClears = () => mockOrder.filter(x => x === 'update').length
+  beforeEach(() => { mockStore['@trnc_lang'] = 'Turkish' })
+
+  test('save: upserts user_id, push_token, push_lang; no profiles write, no guest RPC; works for a guest too', async () => {
+    expect(await H.saveFollowPushToken(FT, 'u1', 'Turkish')).toBe(true)
+    expect(mockState.last).toMatchObject({ table: 'ktff_follow_settings', patch: { user_id: 'u1', push_token: FT, push_lang: 'Turkish' }, opts: { onConflict: 'user_id' } })
+    expect(mockState.lastRpc).toBeNull()
+    mockState.session = { user: { id: 'g1', is_anonymous: true } }
+    expect(await H.saveFollowPushToken(FT, 'g1', 'Greek')).toBe(true)
+    expect(mockState.last.patch).toEqual({ user_id: 'g1', push_token: FT, push_lang: 'Greek' })
+    expect(mockState.lastRpc).toBeNull()
+  })
+
+  test('save is refused for another user, no session, and while a sign-out runs (a registration in flight cannot land after it)', async () => {
+    mockOrder.length = 0
+    expect(await H.saveFollowPushToken(FT, 'someone-else', 'English')).toBe(false)
+    mockState.session = null
+    expect(await H.saveFollowPushToken(FT, 'u1', 'English')).toBe(false)
+    mockState.session = { user: { id: 'u1', is_anonymous: false } }
+    expect(mockOrder).toEqual([])
+    let release
+    mockState.gate = new Promise(r => { release = r })
+    const saving = H.saveFollowPushToken(FT, 'u1', 'English')   // waits on getSession
+    mockState.gate = null
+    const out = H.signOutThisDevice()
+    release()
+    expect(await saving).toBe(false)
+    await out
+    expect(mockOrder).not.toContain('upsert')
+  })
+
+  test('local sign-out of an account clears the follow row, this phone\'s token only, before the session ends', async () => {
+    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
+    mockOrder.length = 0
+    await H.signOutThisDevice()
+    expect(mockOrder.indexOf('signOut')).toBe(mockOrder.length - 1)
+    expect(followClears()).toBe(2)   // profiles + follow settings
+    expect(mockState.records).toContainEqual({ table: 'ktff_follow_settings', patch: { push_token: null }, filters: [['user_id', 'u1'], ['push_token', FT]], opts: undefined })
+  })
+
+  test('a guest sign-out (guest then sign-in) clears the guest row\'s follow token too, so the abandoned row cannot push a second copy', async () => {
+    mockState.session = { user: { id: 'g1', is_anonymous: true } }
+    await H.saveFollowPushToken(FT, 'g1', 'Turkish')
+    mockOrder.length = 0
+    mockState.records.length = 0
+    await H.signOutThisDevice()
+    expect(mockOrder).toContain('rpc')
+    expect(mockState.records).toContainEqual({ table: 'ktff_follow_settings', patch: { push_token: null }, filters: [['user_id', 'g1'], ['push_token', FT]], opts: undefined })
+    expect(mockOrder.indexOf('signOut')).toBe(mockOrder.length - 1)
+  })
+
+  test('the guest-link switch (endGuestSessionThen) clears it as well', async () => {
+    mockState.session = { user: { id: 'g1', is_anonymous: true } }
+    await H.saveFollowPushToken(FT, 'g1', 'Turkish')
+    mockState.records.length = 0
+    await H.endGuestSessionThen(async () => ({ error: null }))
+    expect(mockState.records.some(r => r.table === 'ktff_follow_settings' && r.patch.push_token === null)).toBe(true)
+  })
+
+  test('global sign-out with clearToken: the follow row is cleared for every device (no token filter)', async () => {
+    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
+    mockState.records.length = 0
+    await H.signOutEverywhere({ clearToken: true })
+    expect(mockState.records).toContainEqual({ table: 'ktff_follow_settings', patch: { push_token: null }, filters: [['user_id', 'u1']], opts: undefined })
+  })
+
+  test('no follow token known: sign-out writes nothing extra', async () => {
+    mockState.records.length = 0
+    await H.signOutThisDevice()
+    expect(mockState.records.some(r => r.table === 'ktff_follow_settings')).toBe(false)
+  })
+
+  test('the follow token is never re-sent to the profile: a guest language change with only a follow token sends nothing', async () => {
+    mockState.session = { user: { id: 'g1', is_anonymous: true } }
+    await H.saveFollowPushToken(FT, 'g1', 'Turkish')
+    mockState.lastRpc = null
+    await H.saveGuestPushLang('g1', 'Greek')
+    expect(mockState.lastRpc?.args?.p_token).not.toBe(FT)
+  })
+
+  test('language change: push_lang follows it when a follow token exists; refused for another user', async () => {
+    mockState.records.length = 0
+    await H.saveFollowPushLang('u1', 'Greek')
+    expect(mockState.records).toContainEqual({ table: 'ktff_follow_settings', patch: { push_lang: 'Greek' }, filters: [['user_id', 'u1'], ['push_token', 'not', 'is', null]], opts: undefined })
+    mockState.records.length = 0
+    await H.saveFollowPushLang('u2', 'Greek')
+    expect(mockState.records).toEqual([])
+  })
+
+  test('a guest who switched pushes off: the token write that creates the row carries push_on false; an existing row is left alone', async () => {
+    mockStore['ada.ktffGuestFollows.v1'] = JSON.stringify({ teams: [], matches: [1], pushOff: true })
+    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
+    expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish', push_on: false })
+    mockState.settingsRow = { push_on: true }
+    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
+    expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish' })
+    delete mockStore['ada.ktffGuestFollows.v1']
+    mockState.settingsRow = null
+    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
+    expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish' })
+  })
 })

@@ -38,7 +38,7 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
-import { claimGuestFollows } from './utils/ktffFollow'
+import { claimGuestFollows, registerFollowPushToken } from './utils/ktffFollow'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -136,7 +136,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, endGuestSessionThen } from './utils/signOut'
+import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -1177,6 +1177,14 @@ export default function App() {
       if (status !== 'granted') { pushPrimerVariant.current = 'ktffFollow'; setPushRetry(n => n + 1) }
     } catch {}
   }
+  // Canlı Skor, notifications allowed but no push token on file: the follow-only token goes to ktff_follow_settings. A follow is
+  // consent for match notifications only, so this never touches the profile, KEY_DUTY_OFFER or "Şimdi değil". Not allowed =
+  // nothing here (the screen's ask / Settings button). The screen re-reads afterwards, so a failed save is never taken for done.
+  async function ensureFollowPush() {
+    const sess = sessionRef.current
+    if (!sess || !Device.isDevice) return 'unsupported'   // a simulator can never hold a token: unknown to the screen, not "missing"
+    await registerFollowPushToken(sess.user.id, deviceLangRef.current, { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken })
+  }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.
   async function askPushAfterGoing() {
@@ -1253,6 +1261,7 @@ export default function App() {
     AsyncStorage.setItem('@trnc_lang', langKey).catch(() => {})
     // Guests cannot update their row; the device copy above is their store, and a registered push token is
     // re-sent with the new language (set_guest_push also sets preferred_language, which the duty push reads).
+    if (KTFF_FOLLOW) saveFollowPushLang(session.user.id, langKey).catch(() => {})
     if (isGuest(session)) { await saveGuestPushLang(session.user.id, langKey).catch(() => {}); return }
     await supabase.from('profiles').update({ preferred_language: langKey }).eq('id', session.user.id)
   }
@@ -3042,7 +3051,7 @@ export default function App() {
     content = <DovecProjectsScreen lang={dovecPreviewLang || lang} onClose={() => setAdminPreview(null)} onRequireAccount={requireAccount} backRef={dovecBackRef} isAdmin={isAdmin} />
   } else if (showLiveScores) {
     content = <LiveScoresScreen lang={lang} onBack={() => setShowLiveScores(false)} session={session} openAt={liveScoresOpenAt} onOpenAtConsumed={() => setLiveScoresOpenAt(null)}
-      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} />
+      onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined} onEnsurePush={KTFF_FOLLOW ? ensureFollowPush : undefined} />
   // Exchange Rates ABOVE the Welcome Guide: the guide's Currency card opens it on top, and
   // back returns to the guide (slice 8). Opened alone (Home), it is unaffected.
   } else if (showExchangeRates) {

@@ -10,15 +10,25 @@ const mockDb = {}
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
-jest.mock('expo-notifications', () => ({ getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm })) }))
+const mockNotif = {
+  getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm, canAskAgain: mockState.perm !== 'denied' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[follow]' })),
+  setNotificationChannelAsync: jest.fn(async () => {}),
+  AndroidImportance: { MAX: 5 },
+}
+jest.mock('expo-notifications', () => mockNotif)
 jest.mock('../constants/redesign', () => ({ REDESIGN: true, get KTFF_FOLLOW() { return mockFlag.on } }))
 jest.mock('../lib/supabase', () => {
   const run = q => {
     const d = mockDb
     const log = { table: q.table, op: q.op, eq: { ...q.eq }, inn: q.inn, row: q.row, opts: q.opts }
     d.calls.push(log)
-    const fail = d.fail[`${q.table}:${q.op}`]
+    const fail = q.table !== 'profiles' && d.fail[`${q.table}:${q.op}`]
     if (fail) return { data: null, error: fail }
+    if (q.table === 'profiles') {
+      if (d.fail['profiles:select']) return { data: null, error: d.fail['profiles:select'] }
+      return { data: d.token ? { push_token: d.token } : { push_token: null }, error: null }
+    }
     if (q.table === 'ktff_leagues') return { data: d.leagues, error: null }
     if (q.table === 'ktff_fixtures') {
       if (q.inn) return { data: d.fixtures.filter(m => q.inn[1].includes(m.match_id)), error: null }
@@ -39,7 +49,12 @@ jest.mock('../lib/supabase', () => {
       return { data: d.matches, error: null }
     }
     if (q.table === 'ktff_follow_settings') {
-      if (q.op === 'upsert') { d.settings = { push_on: q.row.push_on }; return { data: null, error: null } }
+      if (q.op === 'upsert') {
+        if (d.fail['ktff_follow_settings:upsert']) return { data: null, error: d.fail['ktff_follow_settings:upsert'] }
+        const { user_id, ...cols } = q.row
+        d.settings = { ...(d.settings || {}), ...cols }
+        return { data: null, error: null }
+      }
       return { data: d.settings, error: null }
     }
     return { data: [], error: null }
@@ -60,10 +75,13 @@ jest.mock('../lib/supabase', () => {
     })
     return chain
   }
-  return { supabase: { from }, isGuest: s => s?.user?.is_anonymous === true }
+  return { supabase: { from, auth: { getSession: async () => ({ data: { session: { user: { id: 'me-uid' } } } }) }, rpc: name => { mockDb.calls.push({ table: `rpc:${name}`, op: 'rpc' }); return Promise.resolve({ data: null, error: null }) } }, isGuest: s => s?.user?.is_anonymous === true }
 })
 
 const LiveScoresScreen = require('../screens/LiveScoresScreen').default
+const { supabase } = require('../lib/supabase')
+const { registerFollowPushToken } = require('../utils/ktffFollow')
+const { saveFollowPushToken } = require('../utils/signOut')
 const L = 'English'
 const session = { user: { id: 'me-uid' } }
 const lg = id => ({ league_id: id, name_tr: id === 1 ? 'Süper Lig' : '1. Lig', name_en: id === 1 ? 'Super League' : 'First League', logo_url: null, available_weeks: [1, 2, 3], current_week: 2, legend: [] })
@@ -78,7 +96,7 @@ const reset = () => {
   AsyncStorage.clear()
   mockFlag.on = true; mockState.perm = 'granted'
   Object.assign(mockDb, {
-    calls: [], fail: {}, teams: [], matches: [], settings: null, leagues: [lg(1), lg(2)],
+    calls: [], fail: {}, token: 'ExponentPushToken[ok]', teams: [], matches: [], settings: null, leagues: [lg(1), lg(2)],
     fixtures: [
       fx(1, 1, 2, 'Played A', 'Played B', [20, 21], [2, 1]),
       fx(2, 1, 2, 'Alpha', 'Beta', [10, 11]),
@@ -108,6 +126,15 @@ describe('flag off (dark): the screen is what it was', () => {
     expect(screen.queryAllByLabelText(/^Follow /)).toHaveLength(0)
     expect(mockDb.calls.some(c => /follow/.test(c.table))).toBe(false)
   })
+  test('no token read and no registration from this screen, even with no token and notifications allowed', async () => {
+    mockFlag.on = false
+    mockDb.token = null
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await openStandings()
+    expect(sawProfiles()).toBe(false)
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
   test('flag off: a team on a fixture row is not tappable, rows have no follow actions or star marks, and only the three KTFF tables are read', async () => {
     mockFlag.on = false
     mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]   // even an existing follow row must not surface
@@ -131,6 +158,8 @@ describe('flag off (dark): the screen is what it was', () => {
     expect(screen.queryAllByLabelText(/^Follow the match/)).toHaveLength(0)
   })
 })
+
+const sawProfiles = () => mockDb.calls.some(c => c.table === 'profiles')
 
 describe('flag on', () => {
   test('a bell only on matches with no score; a star on every standings row; the Takip pill', async () => {
@@ -334,6 +363,166 @@ describe('flag on', () => {
     expect(onAskPush).not.toHaveBeenCalled()
   })
 
+  test('notifications allowed but no token saved: a follow registers one', async () => {
+    mockDb.token = null
+    const onEnsurePush = jest.fn(async () => { mockDb.token = 'ExponentPushToken[new]' })
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+  })
+
+  test('a token already saved: a follow does not register again', async () => {
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    await waitFor(() => expect(sawProfiles()).toBe(true))
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
+
+  test('no token: Takip says so, and the button registers and clears the warning', async () => {
+    mockDb.token = null
+    let works = false
+    const onEnsurePush = jest.fn(async () => { if (works) mockDb.token = 'ExponentPushToken[new]' })
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByText(t('lsFollowNoToken', L))).toBeTruthy()
+    works = true
+    await fireEvent.press(screen.getByText(t('lsFollowNoTokenRetry', L)))
+    await waitFor(() => expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull())
+  })
+
+  test('bad network: a failed save keeps the warning, and the next Takip open retries', async () => {
+    mockDb.token = null
+    let works = false
+    const onEnsurePush = jest.fn(async () => { if (works) mockDb.token = 'ExponentPushToken[new]' })
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByText(t('lsFollowNoToken', L))).toBeTruthy()
+    await fireEvent.press(screen.getByText(t('lsTabFixtures', L)))
+    const before = onEnsurePush.mock.calls.length
+    works = true
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await waitFor(() => expect(onEnsurePush.mock.calls.length).toBeGreaterThan(before))
+    await waitFor(() => expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull())
+  })
+
+  test('the token read failing shows no warning (unknown is not missing) and registers nothing', async () => {
+    mockDb.token = null
+    mockDb.fail['profiles:select'] = { code: 'x' }
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
+
+  // The follow-only token: what App's ensureFollowPush does, through the real helper and the mocked client.
+  const followEnsure = () => jest.fn(() => registerFollowPushToken('me-uid', 'Turkish', { Notifications: mockNotif, Platform: { OS: 'android' }, projectId: 'p', save: saveFollowPushToken }))
+  const tokenWrites = () => writes('ktff_follow_settings').filter(c => c.row && 'push_token' in c.row)
+  const profileWrites = () => mockDb.calls.filter(c => (c.table === 'profiles' && c.op !== 'select') || c.table.startsWith('rpc:'))
+
+  test('"Şimdi değil", no profile token: a follow saves the token to ktff_follow_settings only, and the later stays', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage')
+    await AsyncStorage.setItem('@trnc_duty_offer', 'later')
+    try {
+      mockDb.token = null
+      const onEnsurePush = followEnsure()
+      await mount({ onEnsurePush })
+      await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+      await waitFor(() => expect(tokenWrites()).toHaveLength(1))
+      expect(tokenWrites()[0].row).toEqual({ user_id: 'me-uid', push_token: 'ExponentPushToken[follow]', push_lang: 'Turkish' })
+      expect(tokenWrites()[0].opts).toEqual({ onConflict: 'user_id' })
+      expect(profileWrites()).toEqual([])
+      expect(await AsyncStorage.getItem('@trnc_duty_offer')).toBe('later')
+      await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+      await screen.findByText(t('lsFollowPushTitle', L))
+      expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    } finally { await AsyncStorage.removeItem('@trnc_duty_offer') }
+  })
+
+  test('"Şimdi değil", follows already there: opening the screen registers the follow-only token without a tap', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage')
+    await AsyncStorage.setItem('@trnc_duty_offer', 'later')
+    try {
+      mockDb.token = null
+      mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+      await mount({ onEnsurePush: followEnsure() })
+      await waitFor(() => expect(tokenWrites()).toHaveLength(1))
+      expect(profileWrites()).toEqual([])
+      expect(await AsyncStorage.getItem('@trnc_duty_offer')).toBe('later')
+    } finally { await AsyncStorage.removeItem('@trnc_duty_offer') }
+  })
+
+  test('a profile token already saved: nothing is written to ktff_follow_settings.push_token', async () => {
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    await waitFor(() => expect(sawProfiles()).toBe(true))
+    expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test('only the follow-settings token exists: no warning, no registration', async () => {
+    mockDb.token = null
+    mockDb.settings = { push_on: true, push_token: 'ExponentPushToken[follow]' }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test('the settings token read failing shows no warning (unknown is not missing)', async () => {
+    mockDb.token = null
+    mockDb.fail['ktff_follow_settings:select'] = { code: 'x' }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = followEnsure()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test("Canlı Skor pushes switched off: no won't-reach-you warning and no registration", async () => {
+    mockDb.token = null
+    mockDb.settings = { push_on: false }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+    expect(tokenWrites()).toEqual([])
+  })
+
+  test('notifications off: no registration attempt (the ask path owns that), the old warning shows', async () => {
+    mockState.perm = 'denied'
+    mockDb.token = null
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush, onAskPush: jest.fn() })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByText(t('lsFollowNotifOff', L))).toBeTruthy()
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
+
   test('openAt: fixtures of that league and week are queried, and the request is consumed', async () => {
     const onOpenAtConsumed = jest.fn()
     await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session}
@@ -368,6 +557,59 @@ describe('flag on', () => {
     await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
     expect(await screen.findByLabelText('Stop following Alpha')).toBeTruthy()
     expect(screen.getByText(t('lsFollowPushTitle', L))).toBeTruthy()
+  })
+})
+
+describe('registerFollowPushToken (the follow-only token)', () => {
+  const save = jest.fn(async () => true)
+  const deps = (os = 'android') => ({ Notifications: mockNotif, Platform: { OS: os }, projectId: 'p', save })
+  beforeEach(() => { mockNotif.getExpoPushTokenAsync.mockClear(); mockNotif.setNotificationChannelAsync.mockClear(); save.mockClear() })
+
+  test('allowed: sets the Android channel, hands the token to the writer in utils/signOut.js, touches no table itself', async () => {
+    expect(await registerFollowPushToken('u1', 'Turkish', deps())).toBe(true)
+    expect(mockNotif.setNotificationChannelAsync).toHaveBeenCalledWith('default', expect.objectContaining({ importance: 5 }))
+    expect(mockNotif.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: 'p' })
+    expect(save).toHaveBeenCalledWith('ExponentPushToken[follow]', 'u1', 'Turkish')
+    expect(mockDb.calls).toEqual([])
+  })
+  test('iOS: no channel', async () => {
+    await registerFollowPushToken('u1', 'English', deps('ios'))
+    expect(mockNotif.setNotificationChannelAsync).not.toHaveBeenCalled()
+  })
+  test('notifications not allowed: no token asked, nothing saved', async () => {
+    mockState.perm = 'denied'
+    expect(await registerFollowPushToken('u1', 'English', deps())).toBe(false)
+    expect(mockNotif.getExpoPushTokenAsync).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+  test('a refused write or a failing token fetch returns false and throws nothing', async () => {
+    save.mockResolvedValueOnce(false)
+    expect(await registerFollowPushToken('u1', 'English', deps())).toBe(false)
+    mockNotif.getExpoPushTokenAsync.mockRejectedValueOnce(new Error('offline'))
+    expect(await registerFollowPushToken('u1', 'English', deps())).toBe(false)
+  })
+})
+
+describe('Takip token read-back', () => {
+  test('the follow token is saved, but the re-read fails: unknown, never a false warning', async () => {
+    mockDb.token = null
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn(async () => { mockDb.fail['ktff_follow_settings:select'] = { code: 'x' } })
+    await mount({ onEnsurePush })
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalled())
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
+  })
+  test('a simulator (App says unsupported): unknown, no warning', async () => {
+    mockDb.token = null
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn(async () => 'unsupported')
+    await mount({ onEnsurePush })
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalled())
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(screen.queryByText(t('lsFollowNoToken', L))).toBeNull()
   })
 })
 

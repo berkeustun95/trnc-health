@@ -321,7 +321,7 @@ function RemoveBtn({ label, onPress }) {
 }
 
 // The Takip tab: the one push switch, then the teams and matches you follow, each with its own remove button.
-function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
+function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
   const byId = new Map(fx.map(m => [m.match_id, m]))
   const matches = matchIds.map(id => ({ id, m: byId.get(id) || null }))
     .sort((a, b) => (a.m ? 0 : 1) - (b.m ? 0 : 1) || (a.m?.kickoff_at || 'z').localeCompare(b.m?.kickoff_at || 'z'))
@@ -340,7 +340,13 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
         {notifOk === false && (
           <View style={s.offNote}>
             <Text style={s.pushHint}>{t('lsFollowNotifOff', lang)}</Text>
-            <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={() => { Linking.openSettings().catch(() => {}) }} />
+            <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={onFixNotif} />
+          </View>
+        )}
+        {pushOn !== false && notifOk !== false && tokenOk === false && (
+          <View style={s.offNote}>
+            <Text style={s.pushHint}>{t('lsFollowNoToken', lang)}</Text>
+            <Button variant="outline" title={t('lsFollowNoTokenRetry', lang)} onPress={onRetryToken} disabled={tokenBusy} />
           </View>
         )}
       </Card>
@@ -403,7 +409,7 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
   )
 }
 
-export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpenAtConsumed, onAskPush }) {
+export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpenAtConsumed, onAskPush, onEnsurePush }) {
   const userId = session?.user?.id ?? null
   // Every follow control hangs on this one value: false = the screen is exactly what it was before the feature.
   const follow = KTFF_FOLLOW && !!userId
@@ -469,10 +475,18 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const [teams, setTeams] = useState([])
   const [matchIds, setMatchIds] = useState([])
   const [pushOn, setPushOn] = useState(true)
+  const pushOnRef = useRef(true)
+  pushOnRef.current = pushOn
   const [followFx, setFollowFx] = useState([])
   const [logos, setLogos] = useState({})
   const [followLoad, setFollowLoad] = useState('loading')   // loading | ok | error
   const [notifOk, setNotifOk] = useState(null)
+  const [tokenOk, setTokenOk] = useState(null)   // this account has a push token on the server (null = not known yet)
+  const [tokenBusy, setTokenBusy] = useState(false)
+  const hasFollows = useRef(false)
+  const syncing = useRef(false)
+  const ensureRef = useRef(onEnsurePush)   // App passes a fresh function every render; a dependency would re-run the follow read
+  ensureRef.current = onEnsurePush
   const [switchBusy, setSwitchBusy] = useState(false)
   const [toast, setToast] = useState(null)
   const [hintGone, setHintGone] = useState(true)   // true until the read says otherwise: no flash
@@ -487,6 +501,37 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const busy = useRef(new Set())
   const asked = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
+
+  // Notifications allowed is not enough: the result push needs a token for THIS account, either the profile's (every other push
+  // reads it) or the follow-only one in ktff_follow_settings (a follow is consent for match notifications only, so it never
+  // touches "Şimdi değil"). Read both own rows (a guest may); missing + allowed → register the follow-only token now, on a follow,
+  // a screen open, app-active or Takip. The read after it is the proof the save worked: a failed save leaves tokenOk false, and
+  // the next app-active / Takip open tries again. A failed read is unknown, never "missing".
+  const syncToken = useCallback(async (force) => {
+    if (!follow || !ensureRef.current || syncing.current) return
+    if (!force && (!hasFollows.current || !pushOnRef.current)) return
+    syncing.current = true
+    const has = async () => {
+      const [p, s] = await Promise.all([
+        supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle(),
+        supabase.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle(),
+      ])
+      if (p.data?.push_token || s.data?.push_token) return true
+      return p.error || s.error ? null : false
+    }
+    try {
+      let ok = await has()
+      if (ok === false) {
+        const { status } = await require('expo-notifications').getPermissionsAsync()
+        if (status === 'granted') {
+          const res = await ensureRef.current()
+          const again = await has()   // a failed re-read stays unknown (null): never a false warning
+          ok = res === 'unsupported' ? null : again
+        }
+      }
+      if (ok !== null) setTokenOk(ok)
+    } catch {} finally { syncing.current = false }
+  }, [follow, userId])
 
   const loadFollows = useCallback(async () => {
     if (!follow) return
@@ -517,12 +562,17 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       if (req !== followReq.current) return
       setTeams(tms); setMatchIds(ids); setPushOn(st.data?.push_on !== false); setFollowFx(fx); setLogos(lg)
       setNotifOk(granted); setFollowLoad('ok')
+      hasFollows.current = tms.length > 0 || ids.length > 0
+      pushOnRef.current = st.data?.push_on !== false
+      syncToken()
     } catch {
       if (req === followReq.current) setFollowLoad('error')
     }
-  }, [follow, userId])
+  }, [follow, userId, syncToken])
   useEffect(() => { loadFollows() }, [loadFollows])
+  useEffect(() => { if (tab === 'following') syncToken() }, [tab, syncToken])
   useAppActive(loadFollows)
+  useEffect(() => { if (followLoad === 'ok') hasFollows.current = teams.length > 0 || matchIds.length > 0 }, [followLoad, teams, matchIds])
 
   // The guest's follows are mirrored on the phone so they can be copied to the account at sign-in (utils/ktffFollow.js).
   useEffect(() => {
@@ -542,13 +592,25 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   }
   // The first add on this screen asks for notifications when they are off. The row is saved either way.
   const afterAdd = async () => {
-    if (asked.current) return
-    asked.current = true
+    hasFollows.current = true
     try {
       const { status } = await require('expo-notifications').getPermissionsAsync()
       setNotifOk(status === 'granted')
-      if (status !== 'granted') onAskPush?.()
+      if (status === 'granted') syncToken(true)
+      else if (!asked.current) { asked.current = true; onAskPush?.() }
     } catch {}
+  }
+  const onFixNotif = async () => {
+    try {
+      const p = await require('expo-notifications').getPermissionsAsync()
+      if (p.status === 'undetermined' && onAskPush) { onAskPush(); return }
+    } catch {}
+    Linking.openSettings().catch(() => {})
+  }
+  const onRetryToken = async () => {
+    setTokenBusy(true)
+    await syncToken(true)
+    setTokenBusy(false)
   }
   // One write at a time per item; the list changes first, and puts itself back if the write is refused.
   const guarded = (key, fn) => async () => {
@@ -596,6 +658,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     setSwitchBusy(true); setPushOn(v)
     const err = await saveFollowPush(supabase, userId, v)
     if (err) { setPushOn(!v); say(t('lsFollowError', lang)) }
+    else { pushOnRef.current = v; if (v) syncToken(true) }
     setSwitchBusy(false)
   }
   const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell } : null
@@ -620,7 +683,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
           followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
             : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
             : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
-                switchBusy={switchBusy} notifOk={notifOk} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
+                switchBusy={switchBusy} notifOk={notifOk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
                 onRemoveMatch={removeMatch} leagueName={leagueName} />
         ) : shownTab === 'fixtures' ? (
           week == null || weeks.length === 0
