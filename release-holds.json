@@ -661,6 +661,14 @@
       "since": "2026-12-12",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 767,
+      "commit": "c8541690d962dba4bca4e3c0efff5950e190d9cf",
+      "what": "Old Reports tab: Remove / Restore / Dismiss now go through admin_moderate_report (atomic, audited), ban choice in a ConfirmDialog with a Permanent confirm (client only, English only)",
+      "since": "2026-12-12",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
