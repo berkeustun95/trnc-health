@@ -378,7 +378,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261278_admin_users_role_guard.sql', '06191a27916aaa21ee1b819b09017ae12d978accf643ebbab6f84302c16dbaf3'),
   ('20261279_admin_profile_delete_guard.sql', '9ac4f81a5bec4c69c5522da69979a3bb2fb361423b3b43b85705d6f1c0e31f74'),
   ('20261280_remove_admin_delete_all.sql', '613c591188ccbce1300d7b7bca44e9e3bae7e724fd4ebb6fa1a2bf20e20a9902'),
-  ('20261281_last_admin_delete_guard.sql', '060dcd6410b88440da5f047e416e81c48ccb2cbebbb803b6a4b8165d0818981b')
+  ('20261281_last_admin_delete_guard.sql', '1c804a6ffe438e4e13df18066f4706feed97afaedaf0156fe3bb9427e98927ad')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

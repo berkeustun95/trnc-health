@@ -25,7 +25,7 @@
 --   The live function not being exactly what 20261004 wrote: prosrc compared for equality with that body (text between the $function$
 --   markers, verbatim, written below as the literal of the comparison), prosecdef true, owner postgres, proconfig exactly
 --   {"search_path=public, auth"}, return type void, LANGUAGE plpgsql; private.admin_would_leave_no_admin(uuid) missing, not a postgres-owned
---   DEFINER, or not looking at admin rows. A second apply refuses because the body no longer matches. It prints the schema facts it read
+--   DEFINER, or without proconfig exactly {"search_path=\"\""} (20261270's SET search_path = ''; printed as rendered), or not looking at admin rows. A second apply refuses because the body no longer matches. It prints the schema facts it read
 --   (proconfig as rendered, flags, owner, body-equal true/false, who holds EXECUTE) and snapshots the EXECUTE grants.
 --
 -- SELF-TEST (inside the transaction, after the CREATE OR REPLACE; the sentinel raise rolls EVERYTHING it does back)
@@ -33,10 +33,11 @@
 --   Each step runs in its own sub-transaction. Steps: 10 a customer calls delete_own_account (profile and auth.users row gone); 11 a guest
 --   calls it (gone); 12 an admin calls it while another admin exists (gone); 20 positive control that the setup of steps 21 and 22 left
 --   exactly one admin (the fabricated one; every other admin, real ones included, was demoted to customer inside the step, which rolls
---   back); 21 that LAST admin calls it: refused with exactly LAST_ADMIN / P0001 and the hint, and profile + auth.users row still exist;
+--   back); 21 that LAST admin calls it: refused with exactly LAST_ADMIN / P0001 and the hint, and the post-check confirms the refusal left the account in place (it runs after the step's sub-transaction rolled back, so it does NOT prove the guard ran before the first DELETE; that proof is the end-state assertion block below, which compares the guard's position in prosrc with the first DELETE, and the verify_schema token);
 --   22 control: in the same one-admin state a customer still deletes their account (the guard is for admins only).
---   After the sentinel: no fabricated profile, auth.users or admin_audit row remains, and a hash of every other profile's (id, role)
---   equals the hash taken before (never printed). Output: step numbers, labels, true / false and codes only.
+--   After the sentinel: no fabricated profile, auth.users or admin_audit row remains, no fabricated id is admin, and a hash of
+--   (id, role) over the admin rows that existed at the start (those ids, still role 'admin') equals the hash taken before (never printed; a
+--   concurrent sign-up or non-admin profile edit cannot make the run refuse). Output: step numbers, labels, true / false and codes only.
 --
 -- Public logs: no ids, e-mails, names or counts of users are printed.
 -- Apply: dry first, then -f apply=true after Berke's go.
@@ -104,9 +105,10 @@ BEGIN
     RAISE EXCEPTION 'REFUSING: delete_own_account() is not a postgres-owned plpgsql SECURITY DEFINER returning void with search_path public, auth. Nothing applied.';
   END IF;
   IF NOT COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prorettype = 'boolean'::regtype
+                          AND p.proconfig = ARRAY['search_path=""']
                           AND p.prosrc LIKE '%FOR UPDATE%' AND p.prosrc LIKE '%role = ''admin''%'
                      FROM pg_proc p WHERE p.oid = v_h), false) THEN
-    RAISE EXCEPTION 'REFUSING: private.admin_would_leave_no_admin(uuid) is not the postgres-owned DEFINER admin-row lock helper. Nothing applied.';
+    RAISE EXCEPTION 'REFUSING: private.admin_would_leave_no_admin(uuid) is not the postgres-owned DEFINER admin-row lock helper with an empty search_path. Nothing applied.';
   END IF;
 
   SELECT COALESCE(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type || CASE WHEN a.is_grantable THEN '+grant' ELSE '' END,
@@ -165,6 +167,7 @@ DECLARE
   cl_a text; cl_c text; cl_f text; cl_g text;
   v_claims0 text := current_setting('request.jwt.claims', true);
   v_hash0  text;
+  v_adm0   uuid[];
   v_post_ok boolean;
   r        record;
   v_msg    text;
@@ -183,7 +186,8 @@ BEGIN
   cl_c := json_build_object('sub', uC, 'role', 'authenticated')::text;
   cl_f := json_build_object('sub', uF, 'role', 'authenticated')::text;
   cl_g := json_build_object('sub', uG, 'role', 'authenticated', 'is_anonymous', true)::text;
-  SELECT md5(COALESCE(string_agg(id::text || ':' || role, ',' ORDER BY id), '')) INTO v_hash0 FROM public.profiles;
+  SELECT COALESCE(array_agg(id ORDER BY id), '{}'), md5(COALESCE(string_agg(id::text || ':' || role, ',' ORDER BY id), ''))
+    INTO v_adm0, v_hash0 FROM public.profiles WHERE role = 'admin';
 
   BEGIN
     PERFORM set_config('request.jwt.claims', '', true);
@@ -209,7 +213,7 @@ BEGIN
         (20, 'CONTROL: the setup of steps 21 / 22 (every other admin demoted, real ones included) leaves exactly one admin, the fabricated one', '', 'postgres',
              format(v_demote, uA),
              format(v_one, uA), 'ROWS:1', format(v_one, uA)),
-        (21, 'REFUSED: the LAST admin calls delete_own_account(): LAST_ADMIN, P0001, the hint; profile and auth.users row still there', cl_a, 'authenticated',
+        (21, 'REFUSED: the LAST admin calls delete_own_account(): LAST_ADMIN, P0001, the hint; post-check: the refusal left the account in place (the sub-transaction is already rolled back, so this says nothing about ordering)', cl_a, 'authenticated',
              format(v_demote, uA),
              'SELECT public.delete_own_account()', 'LAST_ADMIN/P0001/HINT_OK', format(v_kept, uA, uA)),
         (22, 'CONTROL: in the same one-admin state a customer still deletes their account (the guard is for admins only)', cl_c, 'authenticated',
@@ -282,10 +286,11 @@ BEGIN
      OR (SELECT count(*) FROM private.admin_audit WHERE actor_id = ANY (v_all) OR (target_kind = 'user' AND target_ref = ANY (v_all::text[]))) <> 0 THEN
     RAISE EXCEPTION 'the self-test did not roll back';
   END IF;
-  IF (SELECT md5(COALESCE(string_agg(id::text || ':' || role, ',' ORDER BY id), '')) FROM public.profiles) IS DISTINCT FROM v_hash0 THEN
-    RAISE EXCEPTION 'the self-test changed a profile role and did not restore it';
+  IF (SELECT md5(COALESCE(string_agg(id::text || ':' || role, ',' ORDER BY id), '')) FROM public.profiles WHERE id = ANY (v_adm0) AND role = 'admin') IS DISTINCT FROM v_hash0
+     OR (SELECT count(*) FROM public.profiles WHERE id = ANY (v_all) AND role = 'admin') <> 0 THEN
+    RAISE EXCEPTION 'the self-test changed an admin role and did not restore it';
   END IF;
-  RAISE NOTICE 'LASTADM_SELFTEST: true, rolled back (no fabricated row, no audit row of a fabricated account, every real profile role as before)';
+  RAISE NOTICE 'LASTADM_SELFTEST: true, rolled back (no fabricated row, no audit row of a fabricated account, every admin that existed before still admin, no fabricated admin)';
 END $$;
 
 -- ─── Assertions: the end state (catalog reads; nothing printed is user data) ───
@@ -332,7 +337,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261281_last_admin_delete_guard.sql', '060dcd6410b88440da5f047e416e81c48ccb2cbebbb803b6a4b8165d0818981b')
+VALUES ('20261281_last_admin_delete_guard.sql', '1c804a6ffe438e4e13df18066f4706feed97afaedaf0156fe3bb9427e98927ad')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
