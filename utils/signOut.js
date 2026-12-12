@@ -38,7 +38,7 @@ export async function savePushToken(token, userId) {
 }
 
 // Canlı Skor follow-only token (Berke, 2026-12-12: a follow is consent for match notifications only). Own ktff_follow_settings
-// row, guests and accounts alike; never profiles or set_guest_push. Same order as savePushToken: flag, session identity
+// row, signed-in accounts (guests cannot follow); never profiles or set_guest_push. Same order as savePushToken: flag, session identity
 // (the live session must be this user), remember, flag again, write. true = saved.
 export async function saveFollowPushToken(token, userId, lang) {
   if (signingOut) return false
@@ -111,8 +111,8 @@ function boxed(work) {
   return Promise.race([Promise.resolve().then(work).catch(() => {}), timeout]).finally(() => clearTimeout(timer))
 }
 
-// The follow-only token (guest rows and accounts): this phone's token only on a local sign-out, every device on a global one.
-// Without it a signed-out phone would keep getting the account's match pushes, and a guest row abandoned at sign-in would
+// The follow-only token (accounts; a guest row can only be an old one from before following needed an account): this phone's token only on a local sign-out, every device on a global one.
+// Without it a signed-out phone would keep getting the account's match pushes, and an old guest row abandoned at sign-in would
 // hold the same token as the new account's (every result twice).
 async function clearFollowToken(session, onlyThisDevice) {
   let query = supabase.from('ktff_follow_settings').update({ push_token: null }).eq('user_id', session.user.id)

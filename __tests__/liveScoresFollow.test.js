@@ -653,6 +653,13 @@ describe('guest: following needs an account', () => {
     expect(screen.queryByLabelText('Stop following Alpha')).toBeNull()
   })
 
+  test('a guest closing the follow hint does not write the per-phone flag; an account does', async () => {
+    await mount({ session: guest })
+    await fireEvent.press(await screen.findByLabelText(t('lsFollowHintCloseA11y', L)))
+    await waitFor(() => expect(screen.queryByText(t('lsFollowHint', L))).toBeNull())
+    expect(await AsyncStorage.getItem(HINT_KEY)).toBeNull()
+  })
+
   test('a bell tap does the same on the fixtures tab', async () => {
     const onRequireAccount = jest.fn()
     await mount({ session: guest, onRequireAccount })

@@ -15,7 +15,7 @@ export default function EmptyState({ icon = 'albums-outline', category, title, m
       <CategoryIcon icon={icon} category={category} size={56} />
       {!!title && <Text style={s.title}>{title}</Text>}
       {!!message && <Text style={s.msg}>{message}</Text>}
-      {!!action && <Button variant="secondary" title={action.label} onPress={action.onPress} style={s.btn} />}
+      {!!action && <Button variant="secondary" title={action.label} onPress={action.onPress} wrap={action.wrap} style={s.btn} />}
     </View>
   )
 }

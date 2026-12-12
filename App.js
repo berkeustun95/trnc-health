@@ -4093,7 +4093,7 @@ export default function App() {
       <AccountRequiredSheet
         visible={!!gateKey}
         messageKey={gateKey}
-        ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : undefined}
+        ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : gateKey === 'lsFollowGuestGate' ? 'lsFollowGuestCta' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
         onClose={() => { gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null) }}

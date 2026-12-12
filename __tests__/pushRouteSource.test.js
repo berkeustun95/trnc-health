@@ -80,6 +80,7 @@ test('the follow primer variant is wired to the Live Scores screen', () => {
 
 test('Canlı Skor following needs an account: the gate keeps its place and sign-up restores it', () => {
   expect(app).toContain("const live = messageKey === 'lsFollowGuestGate'")
+  expect(app).toContain("gateKey === 'lsFollowGuestGate' ? 'lsFollowGuestCta'")
   const gate = slice('async function gateSignUp() {', '  async function selectLang')
   expect(gate).toContain('const gl = gateLiveScoresRef.current')
   expect(gate.indexOf('signOutThisDevice()')).toBeLessThan(gate.indexOf('setShowLiveScores(true)'))

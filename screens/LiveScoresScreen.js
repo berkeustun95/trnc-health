@@ -326,7 +326,7 @@ function RemoveBtn({ label, onPress }) {
 // A guest reads Takip as an invitation: following needs an account, so the button opens the same sign-in sheet as a star does.
 function GuestFollowInvite({ lang, onSignIn }) {
   return <EmptyState icon="star-outline" category="explore" title={t('lsFollowGuestTitle', lang)} message={t('lsFollowGuestBody', lang)}
-    action={{ label: t('lsFollowGuestCta', lang), onPress: onSignIn }} />
+    action={{ label: t('lsFollowGuestCta', lang), onPress: onSignIn, wrap: true }} />
 }
 
 function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
@@ -507,14 +507,15 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     AsyncStorage.getItem(FOLLOW_HINT_KEY).then(v => { if (alive) setHintGone(v === '1') }).catch(() => {})
     return () => { alive = false }
   }, [follow])
-  const closeHint = () => { setHintGone(true); AsyncStorage.setItem(FOLLOW_HINT_KEY, '1').catch(() => {}) }
+  // A guest's close is for this visit only: the flag is per phone, so writing it would hide the hint from the account they create next.
+  const closeHint = () => { setHintGone(true); if (!guest) AsyncStorage.setItem(FOLLOW_HINT_KEY, '1').catch(() => {}) }
   const busy = useRef(new Set())
   const asked = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
 
   // Notifications allowed is not enough: the result push needs a token for THIS account, either the profile's (every other push
   // reads it) or the follow-only one in ktff_follow_settings (a follow is consent for match notifications only, so it never
-  // touches "Şimdi değil"). Read both own rows (a guest may); missing + allowed → register the follow-only token now, on a follow,
+  // touches "Şimdi değil"). Read both own rows; missing + allowed → register the follow-only token now, on a follow,
   // a screen open, app-active or Takip. The read after it is the proof the save worked: a failed save leaves tokenOk false, and
   // the next app-active / Takip open tries again. A failed read is unknown, never "missing".
   const syncToken = useCallback(async (force) => {
