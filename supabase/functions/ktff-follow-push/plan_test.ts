@@ -211,3 +211,39 @@ Deno.test('cross-league team id: a follow only matches the league it was made in
   const p = plan(input({ teamFollows: [tf(U1, 10, '2026-12-01T10:00:00Z', 1), tf(U2, 10, '2026-12-01T10:00:00Z', 2)], singleLeagueTeams: new Set() }))
   assertEquals(shape(p.candidates), ['u1:1:first'])
 })
+
+// A bell on a match that has kicked off and has no score yet (20261282): the RESULT push only, never a reminder or a moved reminder.
+// Kick-off 15:00 local = 13:00Z; the follow is made at 13:20Z, the score arrives at 15:30Z.
+Deno.test('FOLLOW AFTER KICK-OFF, BEFORE THE SCORE: exactly one result, no reminder or moved, at any time before and after the score', () => {
+  const late = [mf(U1, 1, '2026-12-12T13:20:00Z')]
+  const unscored = fx()
+  // while unscored, from 15 minutes before kick-off to long after it: nothing at all (the person was not following 60 min before kick-off)
+  for (const iso of ['2026-12-12T12:45:00Z', '2026-12-12T13:25:00Z', '2026-12-12T14:30:00Z']) {
+    assertEquals(plan(input({ now: at(iso), fixtures: [unscored], matchFollows: late })).candidates.length, 0, iso)
+  }
+  // the score arrives: one result, and it is not a reminder type
+  const scoredFx = fx({ home_score: '2', away_score: '1', scored_at: '2026-12-12T15:30:00Z' })
+  const p = plan(input({ now: at('2026-12-12T16:00:00Z'), fixtures: [scoredFx], matchFollows: late }))
+  assertEquals(shape(p.candidates), ['u1:1:result'])
+  assertEquals(p.candidates.filter(c => c.type !== 'result').length, 0)
+  // the same person as a team follower made after kick-off: the same single result
+  assertEquals(shape(plan(input({ now: at('2026-12-12T16:00:00Z'), fixtures: [scoredFx], teamFollows: [tf(U1, 10, '2026-12-12T13:20:00Z')] })).candidates), ['u1:1:result'])
+  // the sender's bundle for it is a plain result push for that one match
+  const b = bundle(p.candidates, new Map([[1, scoredFx]]))
+  assertEquals(b.map(x => `${x.userId}:${x.kind}:${x.combined}:${x.moved}:${x.matchIds.join(',')}`), ['u1:result:false:false:1'])
+})
+
+Deno.test('FOLLOW AFTER KICK-OFF: a kick-off later moved is not a moved reminder (no first reminder was ever sent)', () => {
+  const moved = fx({ kickoff_at: '2026-12-12T13:40:00Z', match_local: '2026-12-12 15:40' })
+  assertEquals(plan(input({ now: at('2026-12-12T12:40:00Z'), fixtures: [moved], matchFollows: [mf(U1, 1, '2026-12-12T13:20:00Z')] })).candidates.length, 0)
+})
+
+Deno.test('FOLLOW AFTER THE SCORE (a started match): nothing, ever', () => {
+  const scoredFx = fx({ home_score: '2', away_score: '1', scored_at: '2026-12-12T15:30:00Z' })
+  for (const created of ['2026-12-12T15:30:00Z', '2026-12-12T15:45:00Z']) {
+    for (const iso of ['2026-12-12T16:00:00Z', '2026-12-13T06:00:00Z']) {
+      assertEquals(plan(input({ now: at(iso), fixtures: [scoredFx], matchFollows: [mf(U1, 1, created)] })).candidates.length, 0, `${created} / ${iso}`)
+    }
+  }
+  assertEquals(plan(input({ now: at('2026-12-12T16:00:00Z'), fixtures: [scoredFx], matchFollows: [mf(U1, 1, '2026-12-12T15:45:00Z')], teamFollows: [tf(U1, 10, '2026-12-12T15:45:00Z')] })).candidates.length, 0)
+})

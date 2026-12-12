@@ -30,7 +30,7 @@ jest.mock('../lib/supabase', () => {
     if (q.table === 'ktff_team_follows') {
       if (q.op === 'upsert') { d.teams.push({ team_id: q.row.team_id, league_id: q.row.league_id, team_name: 'x' }); return { data: null, error: null } }
       if (q.op === 'delete') { d.teams = d.teams.filter(x => x.team_id !== q.eq.team_id); return { data: null, error: null } }
-      return { data: d.teams, error: null }
+      return { data: d.teams.map(x => ({ ...x })), error: null }   // a real client returns fresh rows, never the store
     }
     if (q.table === 'ktff_match_follows') {
       if (q.op === 'upsert') { d.matches.push({ match_id: q.row.match_id }); return { data: null, error: null } }
@@ -218,6 +218,78 @@ describe('flag on', () => {
     expect(await screen.findByLabelText('Stop following Alpha – Beta')).toBeTruthy()
     expect(screen.queryByText(t('lsFollowMatchGone', L))).toBeNull()
     expect(fixtureReads()).toBe(before)
+  })
+
+  test('Fikstür: tapping a team on an upcoming match stars it, marks the row and lists it in Takip with no reload', async () => {
+    await mount()
+    await fireEvent.press(screen.getByText('Alpha'))
+    await waitFor(() => expect(writes('ktff_team_follows')).toHaveLength(1))
+    expect(writes('ktff_team_follows')[0]).toMatchObject({ op: 'upsert', row: expect.objectContaining({ team_id: 10, league_id: 1 }) })
+    expect(await screen.findByText(t('lsFollowedTeamToast', L).replace('{team}', 'Alpha'))).toBeTruthy()
+    expect(screen.getByLabelText('Alpha ★ 15:00, Beta')).toBeTruthy()
+    const reads = () => mockDb.calls.filter(c => c.table === 'ktff_standings' && c.inn).length
+    const before = reads()
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByLabelText('Stop following Alpha')).toBeTruthy()
+    expect(reads()).toBe(before)
+  })
+
+  test('Fikstür: a finished match has no bell, but both of its teams can be starred', async () => {
+    await mount()
+    expect(screen.queryByLabelText('Follow the match Played A – Played B')).toBeNull()
+    await fireEvent.press(screen.getByText('Played B'))
+    await waitFor(() => expect(writes('ktff_team_follows')).toHaveLength(1))
+    expect(writes('ktff_team_follows')[0].row.team_id).toBe(21)
+    expect(screen.getByLabelText('Played A 2–1 Played B ★')).toBeTruthy()
+  })
+
+  test('Fikstür: tapping a followed team unstars it and says so', async () => {
+    mockDb.teams = [{ team_id: 11, league_id: 1, team_name: 'Beta' }]
+    await mount()
+    await screen.findByLabelText('Alpha 15:00, Beta ★')
+    await fireEvent.press(screen.getByText('Beta'))
+    await waitFor(() => expect(writes('ktff_team_follows')).toHaveLength(1))
+    expect(writes('ktff_team_follows')[0].op).toBe('delete')
+    expect(await screen.findByText(t('lsUnfollowedTeamToast', L).replace('{team}', 'Beta'))).toBeTruthy()
+    expect(screen.getByLabelText('Alpha 15:00, Beta')).toBeTruthy()
+  })
+
+  test('Fikstür: a team KTFF gave no id is not tappable and writes nothing', async () => {
+    mockDb.fixtures.push(fx(5, 1, 2, 'NoId', 'Beta2', [null, 15]))
+    await mount()
+    await fireEvent.press(screen.getByText('NoId'))
+    await fireEvent.press(screen.getByLabelText('NoId 15:00, Beta2'), 'accessibilityAction', { nativeEvent: { actionName: 'home' } })
+    expect(writes('ktff_team_follows')).toHaveLength(0)
+    expect(screen.getByLabelText('NoId 15:00, Beta2').props.accessibilityActions).toEqual([{ name: 'away', label: 'Follow Beta2' }])
+  })
+
+  test('Fikstür: a screen reader follows a team through the row action, the row keeps one reading', async () => {
+    await mount()
+    const r = screen.getByLabelText('Gamma 15:00, Delta')
+    expect(r.props.accessibilityActions).toEqual([{ name: 'home', label: 'Follow Gamma' }, { name: 'away', label: 'Follow Delta' }])
+    await fireEvent(r, 'accessibilityAction', { nativeEvent: { actionName: 'away' } })
+    await waitFor(() => expect(writes('ktff_team_follows')).toHaveLength(1))
+    expect(writes('ktff_team_follows')[0].row.team_id).toBe(13)
+  })
+
+  test('a match that kicked off with no score keeps its bell; following it promises the result only', async () => {
+    const m = fx(6, 1, 2, 'Live A', 'Live B', [40, 41])
+    m.kickoff_at = new Date(Date.now() - 3600e3).toISOString()
+    mockDb.fixtures.push(m)
+    await mount()
+    await fireEvent.press(screen.getByLabelText('Follow the match Live A – Live B'))
+    await waitFor(() => expect(writes('ktff_match_follows')).toHaveLength(1))
+    expect(await screen.findByText(t('lsFollowedStartedToast', L))).toBeTruthy()
+    expect(screen.queryByText(t('lsFollowedMatchToast', L))).toBeNull()
+  })
+
+  test('an unscored match that kicked off more than 3 days ago has no bell (no result push could follow)', async () => {
+    const m = fx(7, 1, 2, 'Old A', 'Old B', [42, 43])
+    m.kickoff_at = new Date(Date.now() - 4 * 24 * 3600e3).toISOString()
+    mockDb.fixtures.push(m)
+    await mount()
+    expect(screen.queryByLabelText('Follow the match Old A – Old B')).toBeNull()
+    expect(screen.getByLabelText('Old A 15:00, Old B')).toBeTruthy()
   })
 
   test('the first add with notifications off asks once, and the row is still saved', async () => {

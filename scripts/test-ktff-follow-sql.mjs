@@ -264,6 +264,23 @@ t('kicked-off match -> KF004', (await q(db, 'authenticated', claims(U2), `INSERT
 await db.exec(`INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at) VALUES (21, 1, 1, '2026-12-01 00:00', now() - interval '1 hour'), (22, 1, 1, NULL, NULL)`)
 t('00:00 match with a passed clock: allowed', (await q(db, 'authenticated', claims(U2), `INSERT INTO public.ktff_match_follows (user_id, match_id) VALUES ('${U2}', 21)`)).ok, true)
 t('NULL kick-off: allowed', (await q(db, 'authenticated', claims(U2), `INSERT INTO public.ktff_match_follows (user_id, match_id) VALUES ('${U2}', 22)`)).ok, true)
+console.log('— 20261282: a kicked-off match with no score can be followed for the 3-day result window')
+const STARTED = '20261282_ktff_follow_started_match.sql'
+const a82 = await run(db, nonotify(read(STARTED)))
+t('20261282 applies on top of 20261275 and its own checks pass', a82.ok ? 'ok' : a82.msg, 'ok')
+{
+  const again = await run(db, nonotify(read(STARTED)))
+  t('a second apply of 20261282 refuses', [again.ok, /REFUSING/.test(again.msg || '')], [false, true])
+  await db.exec('ROLLBACK').catch(() => {})
+}
+await db.exec(`INSERT INTO public.ktff_fixtures (match_id, league_id, week, match_local, kickoff_at) VALUES
+  (23, 1, 1, '2026-12-01 15:00', now() - interval '2 days 23 hours'), (24, 1, 1, '2026-12-01 15:00', now() - interval '3 days 1 hour')`)
+const f2 = m => q(db, 'authenticated', claims(U2), `INSERT INTO public.ktff_match_follows (user_id, match_id) VALUES ('${U2}', ${m})`)
+t('kicked off 1 hour ago, no score: now allowed (was KF004 above)', (await f2(20)).ok, true)
+t('kicked off 2 days 23 hours ago: allowed', (await f2(23)).ok, true)
+t('kicked off 3 days 1 hour ago -> KF004 (no result push could follow)', (await f2(24)).code, 'KF004')
+t('a scored match is still KF003', (await f2(11)).code, 'KF003')
+t('the follow is still stamped with the server clock', (await db.query(`SELECT (abs(extract(epoch FROM created_at - now())) < 60) AS ok FROM public.ktff_match_follows WHERE user_id = '${U2}' AND match_id = 20`)).rows[0].ok, true)
 t('ledger: authenticated cannot read it, service_role can',
   [(await q(db, 'authenticated', claims(U1), 'SELECT 1 FROM public.ktff_follow_sends')).code, (await q(db, 'service_role', '', 'SELECT 1 FROM public.ktff_follow_sends')).ok], ['42501', true])
 t('the gate: authenticated cannot call it, service_role can',
