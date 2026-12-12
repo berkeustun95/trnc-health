@@ -96,6 +96,38 @@ function FollowStar({ on, label, onPress }) {
 }
 
 const isPlayed = m => m.home_score != null && m.away_score != null && m.home_score !== '' && m.away_score !== ''
+// A result push goes out only for a match that kicked off within 3 days (ktff_follow_due_at, plan.ts, the follow trigger), so
+// an unscored match past that has no bell: following it could never deliver anything.
+const BELL_AFTER_KICKOFF_MS = 3 * 24 * 3600 * 1000
+const kickedOffAt = (m, tbd) => (tbd || !m.kickoff_at ? null : Date.parse(m.kickoff_at) || null)
+
+// One team of a fixture row: a tap stars or unstars it (only a team KTFF gave an id). The row keeps its one reading for a
+// screen reader; the follow lives in the row's accessibility actions instead.
+function FixtureSide({ home, name, logo, on, onPress }) {
+  const inner = (
+    <>
+      {home && <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{name || '—'}</Text>}
+      <View>
+        <TeamLogo uri={logo} />
+        {on && <View style={[s.logoStar, home ? s.logoStarHome : s.logoStarAway]}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
+      </View>
+      {!home && <Text style={s.teamName} numberOfLines={2}>{name || '—'}</Text>}
+    </>
+  )
+  if (!onPress) return <View style={[s.side, home && s.sideHome]}>{inner}</View>
+  return (
+    <TouchableOpacity style={[s.side, home && s.sideHome, s.sideTap]} onPress={onPress} activeOpacity={press.small}
+      accessible={false} importantForAccessibility="no">
+      {inner}
+    </TouchableOpacity>
+  )
+}
+
+// The standings-row shape onStar takes, built from one side of a fixture.
+const fixtureTeam = (m, side) => ({
+  team_id: m[`${side}_team_id`], league_id: m.league_id, logo_url: m[`${side}_logo_url`],
+  team_tr: m[`${side}_team_tr`], team_en: m[`${side}_team_en`],
+})
 
 function FixtureRow({ m, lang, follow }) {
   const home = pick(m, 'home_team', lang), away = pick(m, 'away_team', lang)
@@ -104,11 +136,22 @@ function FixtureRow({ m, lang, follow }) {
   // KTFF sends 00:00 for a match whose kick-off is not fixed yet; no TRNC league game kicks off at midnight.
   const tbd = raw === '00:00'
   const time = tbd ? t('lsTimeTbd', lang) : raw
-  const label = `${home} ${played ? `${m.home_score}–${m.away_score}` : time ? `${time},` : '–'} ${away}`
-  // follow = null (dark, or a played match): the row is exactly as before. Otherwise the bell is a sibling button, laid over
-  // the middle column's free space, so the row's own reading stays one label.
+  const homeOn = !!follow && m.home_team_id != null && follow.teamIds.has(m.home_team_id)
+  const awayOn = !!follow && m.away_team_id != null && follow.teamIds.has(m.away_team_id)
+  const label = `${home}${homeOn ? ' ★' : ''} ${played ? `${m.home_score}–${m.away_score}` : time ? `${time},` : '–'} ${away}${awayOn ? ' ★' : ''}`
+  const starHome = follow && m.home_team_id != null ? () => follow.onStar(fixtureTeam(m, 'home'), home) : null
+  const starAway = follow && m.away_team_id != null ? () => follow.onStar(fixtureTeam(m, 'away'), away) : null
+  const actions = [], run = {}
+  for (const [k, fn, name, on] of [['home', starHome, home, homeOn], ['away', starAway, away, awayOn]]) {
+    if (!fn) continue
+    actions.push({ name: k, label: t(on ? 'lsUnfollowTeamA11y' : 'lsFollowTeamA11y', lang).replace('{team}', name) }); run[k] = fn
+  }
+  // follow = null (dark): the row is exactly as before. Otherwise the bell is a sibling button, laid over the middle column's
+  // free space, so the row's own reading stays one label. A played match has no bell; one that kicked off keeps it until
+  // its score arrives (the result push, never a reminder), within the 3-day result window.
+  const kicked = kickedOffAt(m, tbd)
   let bell = null
-  if (follow && !played) {
+  if (follow && !played && !(kicked && Date.now() - kicked > BELL_AFTER_KICKOFF_MS)) {
     const matchOn = follow.matchIds.has(m.match_id)
     const viaTeam = follow.teamIds.has(m.home_team_id) ? home : follow.teamIds.has(m.away_team_id) ? away : null
     const match = `${home} – ${away}`
@@ -116,22 +159,18 @@ function FixtureRow({ m, lang, follow }) {
       : viaTeam ? t('lsFollowedViaTeam', lang).replace('{team}', viaTeam)
       : t('lsFollowMatchA11y', lang).replace('{match}', match)
     bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text}
-      onPress={() => follow.onBell(m, { matchOn, viaTeam })} />
+      onPress={() => follow.onBell(m, { matchOn, viaTeam, started: !!kicked && kicked <= Date.now() })} />
   }
   const row = (
-    <View style={[s.row, !!bell && s.rowBell]} accessible accessibilityLabel={label}>
-      <View style={[s.side, s.sideHome]}>
-        <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{home || '—'}</Text>
-        <TeamLogo uri={m.home_logo_url} />
-      </View>
+    <View style={[s.row, !!bell && s.rowBell]} accessible accessibilityLabel={label}
+      accessibilityActions={actions.length ? actions : undefined}
+      onAccessibilityAction={actions.length ? e => run[e.nativeEvent.actionName]?.() : undefined}>
+      <FixtureSide home name={home} logo={m.home_logo_url} on={homeOn} onPress={starHome} />
       <View style={s.mid}>
         <Text style={played ? s.score : s.vs}>{played ? `${m.home_score} – ${m.away_score}` : 'VS'}</Text>
         {!played && !!time && <Text style={s.kick} numberOfLines={3}>{time}</Text>}
       </View>
-      <View style={s.side}>
-        <TeamLogo uri={m.away_logo_url} />
-        <Text style={s.teamName} numberOfLines={2}>{away || '—'}</Text>
-      </View>
+      <FixtureSide name={away} logo={m.away_logo_url} on={awayOn} onPress={starAway} />
     </View>
   )
   if (!bell) return row
@@ -506,7 +545,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     if (err) { setMatchIds(l => (l.includes(id) ? l : [...l, id])); failFollow(err, true) }
   })()
   const onStar = (r, name) => {
-    if (teamIds.has(r.team_id)) return removeTeam(r.team_id)
+    if (teamIds.has(r.team_id)) { say(fill(t('lsUnfollowedTeamToast', lang), { team: name })); return removeTeam(r.team_id) }
     return guarded(`t${r.team_id}`, async () => {
       const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
       setTeams(l => [...l, row])
@@ -517,7 +556,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       afterAdd()
     })()
   }
-  const onBell = (m, { matchOn, viaTeam }) => {
+  const onBell = (m, { matchOn, viaTeam, started }) => {
     if (matchOn) return removeMatch(m.match_id)
     if (viaTeam) return say(fill(t('lsFollowedViaTeam', lang), { team: viaTeam }))
     return guarded(`m${m.match_id}`, async () => {
@@ -525,7 +564,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       const err = await addMatchFollow(supabase, userId, m.match_id)
       if (err) { setMatchIds(l => l.filter(x => x !== m.match_id)); return failFollow(err, true) }
       setFollowFx(l => (l.some(x => x.match_id === m.match_id) ? l : [...l, m]))
-      say(t('lsFollowedMatchToast', lang))
+      say(t(started ? 'lsFollowedStartedToast' : 'lsFollowedMatchToast', lang))
       afterAdd()
     })()
   }
@@ -668,8 +707,14 @@ const s = StyleSheet.create({
   rowBell:     { paddingBottom: 12 + TAP },
   bellSlot:    { position: 'absolute', left: 0, right: 0, bottom: 4, alignItems: 'center' },
   bellBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
+  sideTap:     { alignSelf: 'stretch', minHeight: TAP },
+  // The followed-team badge sits on the logo corner that faces the score, so it never crowds the team name.
+  logoStar:    { position: 'absolute', top: -6, width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
+                 backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primaryDark },
+  logoStarHome: { right: -7 },
+  logoStarAway: { left: -7 },
   badge:       { position: 'absolute', top: 5, right: 4, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-                 backgroundColor: colors.card },
+                 backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primaryDark },
 
   pushCard:    { gap: spacing.sm },
   pushRow:     { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

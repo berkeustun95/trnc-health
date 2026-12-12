@@ -669,6 +669,14 @@
       "since": "2026-12-12",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview (video) and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 768,
+      "commit": "e8922254ce4af2d6792069504d7b3d9ada39e695",
+      "what": "Canlı Skor follow: star a team from Fikstür, bell on a kicked-off match until its score (3-day window); migration 20261282 (dark behind KTFF_FOLLOW_LIVE)",
+      "since": "2026-12-12",
+      "cleared": false,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
