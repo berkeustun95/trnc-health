@@ -8,6 +8,8 @@
 //    person per match ever; a corrected score is never pushed again (counted by the caller).
 //  * one push per match per person: following both teams and the match is ONE candidate (ledger key = person, match, kind).
 //  * quiet hours 22:30-08:00: nothing is planned (so nothing is claimed); a held result goes at the first run from 08:00.
+//  * a due person with no push token is NOT claimed (a token that appears later still gets it while it is fresh); the caller counts them
+//    (ktff_follow_runs.no_token), records a marker so the database gate stops calling, and ends the run 'no_token' when nobody was reachable.
 //  * 3+ pushes of the same kind for one person in one run become ONE combined push (decided on what was actually claimed).
 import { localParts } from '../send-event-reminders/window.ts'
 
@@ -212,4 +214,63 @@ export function bundle(claimed: Candidate[], fixtures: Map<number, FixtureRow>):
     }
   }
   return out
+}
+
+// ── who can be reached, and with which token (20261283) ─────────────────────────────────────────────────────────
+// A follower is reachable with profiles.push_token OR their own ktff_follow_settings.push_token (the match-only token of a person who said
+// "Şimdi değil" to notifications). The profile token wins when both exist; an empty string is no token. Language: profile first, then the
+// settings language, else null (messages.ts picks its fallback). Duty, Friday, event reminders and admin push never see the settings token.
+export interface ProfileReach { push_token: string | null; preferred_language: string | null }
+export interface SettingsReach { push_token: string | null; push_lang: string | null }
+export function reachOf(profile: ProfileReach | undefined, settings: SettingsReach | undefined): { token: string | null; lang: string | null } {
+  return {
+    token: profile?.push_token || settings?.push_token || null,
+    lang: profile?.preferred_language || settings?.push_lang || null,
+  }
+}
+
+// Safety net: ONE message per (token, match, kind) per run, whoever the users are (a guest and the account it signed into, or two accounts on one
+// phone can hold the same token). Every user's ledger row is still claimed; only the Expo message is skipped. A push is dropped only when every
+// match it covers was already sent to that token as that kind; a combined push that adds a new match still goes. Returns keep-flags in input order.
+export function firstSendPerToken(items: { token: string; kind: 'reminder' | 'result'; matchIds: number[] }[]): boolean[] {
+  const seen = new Set<string>()
+  return items.map(it => {
+    const keys = it.matchIds.map(m => `${it.token}|${it.kind}|${m}`)
+    const keep = keys.some(k => !seen.has(k))
+    for (const k of keys) seen.add(k)
+    return keep
+  })
+}
+
+// ── people with no push token (20261283) ────────────────────────────────────────────────────────────────────────
+export interface NoTokenMark { userId: string; matchId: number; kind: 'reminder' | 'result' }
+export interface TokenSplit { reachable: Candidate[]; noTokenUsers: string[]; marks: NoTokenMark[] }
+
+export function splitByToken(candidates: Candidate[], hasToken: (userId: string) => boolean): TokenSplit {
+  const reachable: Candidate[] = []
+  const noTokenUsers = new Set<string>()
+  const marks = new Map<string, NoTokenMark>()
+  for (const c of candidates) {
+    if (hasToken(c.userId)) { reachable.push(c); continue }
+    noTokenUsers.add(c.userId)
+    // A moved-kick-off reminder belongs to a person who HAD a token when the first reminder went out; the gate never waits on it.
+    if (c.type === 'moved') continue
+    const kind = c.type === 'result' ? 'result' : 'reminder'
+    marks.set(`${c.userId}|${c.matchId}|${kind}`, { userId: c.userId, matchId: c.matchId, kind })
+  }
+  return { reachable, noTokenUsers: [...noTokenUsers], marks: [...marks.values()] }
+}
+
+// Data jobs grade (20261283): amber when this run wrote at least one NEW no-token marker and nothing really failed: a run that sent to some people
+// and newly marked others ('sent'), or reached nobody ('no_token'). Partial / failed sends and every query or claim failure stay red; a repeat run with
+// no new marker stays ok.
+export const noTokenWarn = (outcome: string, newMarks: number): boolean => newMarks > 0 && (outcome === 'sent' || outcome === 'no_token')
+
+// What a run with nothing claimed ends as. no_token only when someone was due, NOBODY could be reached AND this run wrote at least one NEW
+// marker (the reminder gate stays true for the whole 15-75 min window, so later runs meet the same already-marked person: nothing_due, not
+// another red Data jobs run; a race that lost every claim is nothing_due too); a failed claim always wins.
+export type EmptyClaimOutcome = 'claim_failed' | 'no_token' | 'nothing_due'
+export function emptyClaimOutcome(i: { claimFailed: number; reachable: number; noTokenUsers: number; newMarks: number }): EmptyClaimOutcome {
+  if (i.claimFailed > 0) return 'claim_failed'
+  return i.reachable === 0 && i.noTokenUsers > 0 && i.newMarks > 0 ? 'no_token' : 'nothing_due'
 }

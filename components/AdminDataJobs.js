@@ -25,7 +25,7 @@ const RUNNER_LABEL = { github: 'GitHub', cron_http: 'Supabase cron', cron_sql: '
 
 const STATE_KEY = {
   failed: 'adminJobsStateFailed', stale: 'adminJobsStateStale', inactive: 'adminJobsStateInactive',
-  paused: 'adminJobsStatePaused', no_record: 'adminJobsStateNoRecord', ok: 'adminJobsStateOk',
+  paused: 'adminJobsStatePaused', no_record: 'adminJobsStateNoRecord', ok: 'adminJobsStateOk', warning: 'adminJobsStateWarning',
 }
 
 // Tint + ink pairs (>= 4.5:1). no_record and unknown are neutral on purpose (outlined, grey): nothing has
@@ -39,6 +39,8 @@ const STATE_STYLE = {
   paused:    NEUTRAL,
   no_record: OUTLINED,
   ok:        { bg: colors.successLight, fg: colors.successInk },
+  // Amber: a run that did its job and found something worth a look. #92400E on #FEF3C7 is about 7:1.
+  warning:   { bg: '#FEF3C7', fg: '#92400E' },
 }
 
 const NOTE_MAX = 200
@@ -46,7 +48,7 @@ const NOTE_MAX = 200
 const CAUTION_KEYS = ['duty-push']
 
 const GROUP_KEY = {
-  attention: 'adminJobsGroupAttention', paused: 'adminJobsGroupPaused',
+  attention: 'adminJobsGroupAttention', warning: 'adminJobsGroupWarning', paused: 'adminJobsGroupPaused',
   noRecord: 'adminJobsGroupNoRecord', ok: 'adminJobsGroupOk',
 }
 
@@ -87,6 +89,13 @@ function JobRow({ job, lang, busy, error, onSwitch }) {
             <Text style={styles.sub}>{(job.last_ok_at && timeLine('adminJobsLastOk', job.last_ok_at, lang)) || t('adminJobsNoOk', lang)}</Text>
           )}
         </>
+      )}
+      {job.state === 'warning' && run?.error_class === 'no_token' && (
+        <Text style={[styles.sub, { color: STATE_STYLE.warning.fg }]}>
+          {Number.isInteger(run?.detail?.no_token)
+            ? t('adminJobsWarnNoToken', lang).replace('{n}', String(run.detail.no_token))
+            : t('adminJobsWarnNoTokenNoCount', lang)}
+        </Text>
       )}
       {job.state === 'failed' && !!run?.error_class && (
         <Text style={[styles.sub, { color: colors.dangerInk }]}>{t('adminJobsError', lang).replace('{error}', () => run.error_class)}</Text>

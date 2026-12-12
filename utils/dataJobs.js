@@ -2,11 +2,13 @@
 // (admin_data_jobs); nothing here recomputes it, it only groups and counts.
 // Display group index (see GROUP_IDS).
 // `attention` is computed by the server; a deliberately-off job is inactive with attention false.
+// 'warning' (amber, 20261283) is never attention: it has its own group between attention and paused.
 const groupOf = job => {
   if (job?.attention === true) return 0
-  if (job?.state === 'paused' || job?.state === 'inactive') return 1
-  if (job?.state === 'ok') return 3
-  return 2
+  if (job?.state === 'warning') return 1
+  if (job?.state === 'paused' || job?.state === 'inactive') return 2
+  if (job?.state === 'ok') return 4
+  return 3
 }
 
 export function countAttention(jobs) {
@@ -17,9 +19,9 @@ export function countNoRecord(jobs) {
   return (jobs || []).filter(j => j?.state === 'no_record').length
 }
 
-// Non-empty groups only, in display order: attention, paused / off, no run record (also unknown states), healthy.
+// Non-empty groups only, in display order: attention, warnings, paused / off, no run record (also unknown states), healthy.
 // Server order is kept inside a group.
-const GROUP_IDS = ['attention', 'paused', 'noRecord', 'ok']
+const GROUP_IDS = ['attention', 'warning', 'paused', 'noRecord', 'ok']
 export function groupJobs(jobs) {
   const buckets = GROUP_IDS.map(id => ({ id, jobs: [] }))
   for (const j of jobs || []) buckets[groupOf(j)].jobs.push(j)

@@ -1,6 +1,6 @@
 import { assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import {
-  bundle, hasScore, isQuiet, isTbd, plan, realKickoff,
+  bundle, emptyClaimOutcome, hasScore, isQuiet, isTbd, plan, realKickoff, splitByToken,
   type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type PlanInput, type TeamFollow,
 } from './plan.ts'
 
@@ -246,4 +246,144 @@ Deno.test('FOLLOW AFTER THE SCORE (a started match): nothing, ever', () => {
     }
   }
   assertEquals(plan(input({ now: at('2026-12-12T16:00:00Z'), fixtures: [scoredFx], matchFollows: [mf(U1, 1, '2026-12-12T15:45:00Z')], teamFollows: [tf(U1, 10, '2026-12-12T15:45:00Z')] })).candidates.length, 0)
+})
+
+// ── people with no push token (20261283) ──────────────────────────────────────────────────────────────────────────
+const nt = (o: Partial<FixtureRow> = {}) => fx({ home_score: '2', away_score: '1', scored_at: '2026-12-12T15:30:00Z', ...o })
+const NOW_RESULT = '2026-12-12T16:00:00Z'
+
+Deno.test('NO TOKEN: a follower with no token is counted (no_token) and the outcome is no_token, not nothing_due', () => {
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10)] }))
+  assertEquals(shape(p.candidates), ['u1:1:result'])
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(s.reachable.length, 0)
+  assertEquals(s.noTokenUsers, [U1])
+  assertEquals(s.marks, [{ userId: U1, matchId: 1, kind: 'result' }])
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: s.reachable.length, noTokenUsers: s.noTokenUsers.length, newMarks: s.marks.length }), 'no_token')
+})
+
+Deno.test('NO TOKEN: a person counts once however many matches are skipped; a moved reminder is counted but gets no marker', () => {
+  const f2 = nt({ match_id: 2, home_team_id: 10, away_team_id: 30 })
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt(), f2], teamFollows: [tf(U1, 10)] }))
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(s.noTokenUsers, [U1])
+  assertEquals(s.marks.map(m => `${m.matchId}:${m.kind}`).sort(), ['1:result', '2:result'])
+  const moved: Candidate[] = [{ userId: U2, matchId: 1, type: 'moved', fromKickoff: '2026-12-12T13:00:00Z' }]
+  const sm = splitByToken(moved, () => false)
+  assertEquals([sm.noTokenUsers, sm.marks], [[U2], []])
+})
+
+Deno.test('NO TOKEN: some reachable, some not: the reachable go out, the others are counted, and an empty claim is NOT no_token', () => {
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10), tf(U2, 10)] }))
+  const s = splitByToken(p.candidates, u => u === U2)
+  assertEquals(shape(s.reachable), ['u2:1:result'])
+  assertEquals(s.noTokenUsers, [U1])
+  // everyone reachable already claimed elsewhere (a race): nothing_due, not no_token
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 1, noTokenUsers: 1, newMarks: 1 }), 'nothing_due')
+  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1, newMarks: 1 }), 'claim_failed')
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: 0, newMarks: 0 }), 'nothing_due')
+})
+
+Deno.test('NO TOKEN: a token that appears later still gets a result that is still due (and is no longer counted)', () => {
+  const fixture = nt()
+  const follows = { teamFollows: [tf(U1, 10)] }
+  // run 1: no token. Nothing was claimed, so the ledger is unchanged for run 2.
+  const first = splitByToken(plan(input({ now: at(NOW_RESULT), fixtures: [fixture], ...follows })).candidates, () => false)
+  assertEquals(first.noTokenUsers, [U1])
+  // run 2, 20 hours after the score: the token is there; the same result is still planned and reachable.
+  const second = plan(input({ now: at('2026-12-13T11:30:00Z'), fixtures: [fixture], ...follows }))
+  const s2 = splitByToken(second.candidates, () => true)
+  assertEquals(shape(s2.reachable), ['u1:1:result'])
+  assertEquals([s2.noTokenUsers, s2.marks], [[], []])
+  // run 3, 25 hours after the score: too old, nothing planned (24 h freshness still holds)
+  assertEquals(plan(input({ now: at('2026-12-13T16:30:00Z'), fixtures: [fixture], ...follows })).candidates.length, 0)
+})
+
+Deno.test('NO TOKEN: a later run with the same (already marked or unmarked-moved) no-token follower ends nothing_due, not no_token', () => {
+  // run 1: the marker is NEW -> no_token (the one warning)
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10)] }))
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: s.noTokenUsers.length, newMarks: 1 }), 'no_token')
+  // run 2, 15 min later (the reminder gate stays true for the whole window): the same person, the marker already exists -> nothing new
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: s.noTokenUsers.length, newMarks: 0 }), 'nothing_due')
+  // a moved-kick-off reminder for someone who lost their token gets no marker at all -> never a warning
+  const sm = splitByToken([{ userId: U2, matchId: 1, type: 'moved', fromKickoff: '2026-12-12T13:00:00Z' }], () => false)
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: sm.noTokenUsers.length, newMarks: sm.marks.length }), 'nothing_due')
+  // a failed claim still wins
+  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1, newMarks: 0 }), 'claim_failed')
+})
+
+// ── the match-only token (20261283): who is reachable, which token and language ────────────────────────────────
+import { firstSendPerToken, reachOf } from './plan.ts'
+
+Deno.test('reach: a follower whose ONLY token is the follow-settings token is reachable', () => {
+  const r = reachOf(undefined, { push_token: 'ExponentPushToken[settings-only]', push_lang: 'Turkish' })
+  assertEquals(r, { token: 'ExponentPushToken[settings-only]', lang: 'Turkish' })
+  assertEquals(reachOf({ push_token: null, preferred_language: null }, { push_token: 'ExponentPushToken[settings-only]', push_lang: null }).token, 'ExponentPushToken[settings-only]')
+})
+
+Deno.test('reach: the profile token wins when both exist, language is profile first, then settings, then none', () => {
+  const both = reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: 'German' }, { push_token: 'ExponentPushToken[settings-tok]', push_lang: 'Turkish' })
+  assertEquals(both, { token: 'ExponentPushToken[profile-tok]', lang: 'German' })
+  assertEquals(reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: null }, { push_token: null, push_lang: 'Greek' }).lang, 'Greek')
+  assertEquals(reachOf({ push_token: '', preferred_language: '' }, { push_token: '', push_lang: null }), { token: null, lang: null })
+  assertEquals(reachOf(undefined, undefined), { token: null, lang: null })
+})
+
+Deno.test('reach: equal tokens in both places are ONE token', () => {
+  assertEquals(reachOf({ push_token: 'ExponentPushToken[same-token]', preferred_language: null }, { push_token: 'ExponentPushToken[same-token]', push_lang: null }).token, 'ExponentPushToken[same-token]')
+})
+
+Deno.test('a settings-token-only follower is a reachable candidate, a person with no token anywhere is not', () => {
+  const p = plan(input({ teamFollows: [tf(U1, 10), tf(U2, 10)] }))
+  const s = splitByToken(p.candidates, id => reachOf(undefined, id === U1 ? { push_token: 'ExponentPushToken[settings-only]', push_lang: null } : undefined).token !== null)
+  assertEquals(shape(s.reachable), ['u1:1:first'])
+  assertEquals(s.noTokenUsers, [U2])
+})
+
+Deno.test('unfollowing everything stops match pushes even with a settings token; push_on = false too', () => {
+  assertEquals(plan(input({ teamFollows: [], matchFollows: [] })).candidates, [])
+  assertEquals(plan(input({ teamFollows: [tf(U1, 10)], pushOff: new Set([U1]) })).candidates, [])
+})
+
+// ── safety net: one message per (token, match, kind) per run, whoever the users are ─────────────────────────────
+Deno.test('two followers sharing ONE token get ONE message (same match, same kind)', () => {
+  const keep = firstSendPerToken([
+    { token: 'ExponentPushToken[shared-tok]', kind: 'reminder', matchIds: [1] },
+    { token: 'ExponentPushToken[shared-tok]', kind: 'reminder', matchIds: [1] },
+  ])
+  assertEquals(keep, [true, false])
+})
+
+Deno.test('one token, a single and a combined push covering the same match: the second adds nothing new only if fully covered', () => {
+  const t = 'ExponentPushToken[shared-tok]'
+  assertEquals(firstSendPerToken([{ token: t, kind: 'result', matchIds: [1, 2, 3] }, { token: t, kind: 'result', matchIds: [2] }]), [true, false])
+  assertEquals(firstSendPerToken([{ token: t, kind: 'result', matchIds: [2] }, { token: t, kind: 'result', matchIds: [1, 2, 3] }]), [true, true])
+})
+
+Deno.test('different tokens, different kinds, different matches are all kept (positive controls)', () => {
+  const a = 'ExponentPushToken[token-aaaaa]', b = 'ExponentPushToken[token-bbbbb]'
+  assertEquals(firstSendPerToken([
+    { token: a, kind: 'reminder', matchIds: [1] }, { token: b, kind: 'reminder', matchIds: [1] },
+    { token: a, kind: 'result', matchIds: [1] }, { token: a, kind: 'reminder', matchIds: [2] },
+  ]), [true, true, true, true])
+})
+
+// ── Data jobs grade: amber whenever this run wrote a NEW no-token marker and nothing really failed (20261283) ─────
+import { noTokenWarn } from './plan.ts'
+
+Deno.test('Data jobs: a run that SENT to some people and newly marked others is a warning', () => {
+  assertEquals(noTokenWarn('sent', 2), true)
+  assertEquals(noTokenWarn('no_token', 1), true)
+})
+
+Deno.test('Data jobs: partial and failed sends stay red, never amber', () => {
+  for (const o of ['partial', 'push_failed', 'claim_failed', 'profiles_query_failed', 'follows_query_failed', 'fixtures_query_failed']) assertEquals(noTokenWarn(o, 3), false)
+})
+
+Deno.test('Data jobs: a repeat run with no new marker stays ok (sent / nothing_due)', () => {
+  assertEquals(noTokenWarn('sent', 0), false)
+  assertEquals(noTokenWarn('nothing_due', 0), false)
+  assertEquals(noTokenWarn('nothing_due', 5), false)
+  assertEquals(noTokenWarn('quiet_hours', 5), false)
 })

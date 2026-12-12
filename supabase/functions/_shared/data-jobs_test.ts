@@ -90,3 +90,15 @@ Deno.test('record returns the run id, null on every failure; the detail call car
     assert(await recordDataJobDetail(rig(mk).cfg, 41, { unresolved_sides: 1 }) === false, 'failed detail is false, never throws')
   }
 })
+
+Deno.test('record: outcome warning is sent as warning with its class (20261283); anything else unknown still becomes ok', async () => {
+  const r = rig(() => jsonRes(7))
+  await recordDataJobRun(r.cfg, 'ktff-follow-push', 'warning', 'no_token', 1_700_000_000_000)
+  await recordDataJobRun(r.cfg, 'ktff-follow-push', 'warning', 'bad class!', 1_700_000_000_000)
+  await recordDataJobRun(r.cfg, 'ktff-follow-push', 'failed', 'push_failed', 1_700_000_000_000)
+  await recordDataJobRun(r.cfg, 'ktff-follow-push', 'nonsense', 'x', 1_700_000_000_000)
+  assert(r.calls[0].body.p_outcome === 'warning' && r.calls[0].body.p_error_class === 'no_token', 'warning keeps its class')
+  assert(r.calls[1].body.p_outcome === 'warning' && r.calls[1].body.p_error_class === 'unknown', 'a bad class becomes unknown')
+  assert(r.calls[2].body.p_outcome === 'failed' && r.calls[2].body.p_error_class === 'push_failed', 'failed is unchanged')
+  assert(r.calls[3].body.p_outcome === 'ok' && r.calls[3].body.p_error_class === null, 'an unknown outcome is still ok, no class')
+})

@@ -187,6 +187,8 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_settings'),
     ('20261275_ktff_follow','ktff_follow_sends'),
     ('20261275_ktff_follow','ktff_follow_runs'),
+    -- 20261283: the no-push-token markers (service_role only); registered ahead of the apply; red until it runs.
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token'),
     -- Döveç projects (20261229): registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_settings'),
     ('20261229_dovec_projects','dovec_projects'),
@@ -831,6 +833,15 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_runs','push_ok'),
     ('20261275_ktff_follow','ktff_follow_runs','push_errors'),
     ('20261275_ktff_follow','ktff_follow_runs','error_kinds'),
+    -- 20261283: the no-token count on a run, and the marker table's columns; red until applied.
+    ('20261283_ktff_follow_no_token','ktff_follow_runs','no_token'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token','user_id'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token','match_id'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token','kind'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token','noted_at'),
+    -- 20261283: the match-only push token and its language on the person's own settings row; red until applied.
+    ('20261283_ktff_follow_no_token','ktff_follow_settings','push_token'),
+    ('20261283_ktff_follow_no_token','ktff_follow_settings','push_lang'),
     -- Döveç projects (20261229): every column the sync and lead functions read or write; registered ahead of the apply; red until it runs.
     ('20261229_dovec_projects','dovec_settings','id'),
     ('20261229_dovec_projects','dovec_settings','published'),
@@ -969,6 +980,8 @@ WITH report AS (
     -- 20261275: the team/league matcher and the run-detail setter; both owner / service_role only (H token owns the grants).
     ('20261275_ktff_follow','ktff_team_follow_matches'),
     ('20261275_ktff_follow','data_job_run_set_detail'),
+    -- 20261283: the gate's no-token test; owner / service_role only (the H token owns the grants).
+    ('20261283_ktff_follow_no_token','ktff_follow_skipped_no_token'),
     -- 20261273: the window half of ktff_sync_due for the Data jobs rule; owner only, so deliberately NO G row - the H token owns the grants. Red until applied.
     ('20261273_ktff_freshness','ktff_window_open'),
     -- 20261229 Döveç: the freshness helper inside the read policy, the two retention / erasure functions, the atomic enquiry-limit trigger function and the admin counts; red until applied.
@@ -2025,6 +2038,13 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_runs_error_kinds_check'),
     ('20261275_ktff_follow','ktff_follow_runs_finished_check'),
     ('20261275_ktff_follow','data_job_runs_detail_check'),
+    -- 20261283: the marker table's key, cascading foreign key and kind CHECK (the H token asserts the cascade); red until applied.
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token_pkey'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token_user_id_fkey'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token_kind_check'),
+    -- 20261283: the two CHECKs of the match-only token (the H token reads their definitions); red until applied.
+    ('20261283_ktff_follow_no_token','ktff_follow_settings_push_token_check'),
+    ('20261283_ktff_follow_no_token','ktff_follow_settings_push_lang_check'),
     -- Döveç projects (20261229): registered ahead of the apply; red until it runs. dovec_leads has exactly ONE foreign key (to dovec_projects), none on user_id: the H token owns that.
     ('20261229_dovec_projects','dovec_settings_pkey'),
     ('20261229_dovec_projects','dovec_settings_single_row'),
@@ -2096,6 +2116,7 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_match_follows_match_idx'),
     ('20261275_ktff_follow','ktff_follow_sends_sent_idx'),
     ('20261275_ktff_follow','ktff_follow_runs_started_idx'),
+    ('20261283_ktff_follow_no_token','ktff_follow_no_token_noted_idx'),
     -- 20261266: the primary key and the one-pending-change-per-place UNIQUE index (correctness: a second pending change for a place must be impossible); red until applied.
     ('20261266_place_photo_changes','place_photo_changes_pkey'),
     ('20261266_place_photo_changes','place_photo_changes_place_id_key'),
@@ -2912,6 +2933,73 @@ WITH report AS (
       AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['purge-ktff-follows'] AND schedule_note IS NULL AND expected_every = interval '36 hours' AND sort = 65
                       FROM public.data_jobs WHERE key = 'purge-ktff-follows'), false)
     -- 1275-END
+    -- 1283-BEGIN
+    -- 20261283 Canlı Skor follow, people with no push token: red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). No notifications writer: the 1066_notification_type writer count is NOT changed.
+    -- ONE COUNT, ONE OWNER: the 20261275 tokens above count five ktff_follow tables and seven functions by name; the new table and helper are NOT in those lists, so none of them is bumped.
+    UNION ALL SELECT '20261283_ktff_follow_no_token','ktff_follow_no_token: RLS on, zero policies, no privilege for anon / authenticated / PUBLIC (table or column), service_role has SELECT/INSERT/UPDATE/DELETE; exactly one foreign key, to auth.users ON DELETE CASCADE; kind CHECK reminder|result',
+      COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.ktff_follow_no_token')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_follow_no_token') = 0
+      AND COALESCE((SELECT NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES') AND NOT has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE a.grantee = 0)
+                       AND has_table_privilege('service_role', c.oid, 'SELECT') AND has_table_privilege('service_role', c.oid, 'INSERT')
+                       AND has_table_privilege('service_role', c.oid, 'UPDATE') AND has_table_privilege('service_role', c.oid, 'DELETE')
+                  FROM pg_class c WHERE c.oid = to_regclass('public.ktff_follow_no_token')), false)
+      AND (SELECT count(*) FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_no_token') AND c.contype = 'f') = 1
+      AND COALESCE((SELECT bool_and(c.confrelid = 'auth.users'::regclass AND c.confdeltype = 'c') FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_no_token') AND c.contype = 'f'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%reminder%' AND pg_get_constraintdef(c.oid) LIKE '%result%' FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_no_token') AND c.conname = 'ktff_follow_no_token_kind_check'), false)
+    UNION ALL SELECT '20261283_ktff_follow_no_token','ktff_follow_skipped_no_token(uuid,integer,text): one overload, INVOKER, STABLE, search_path pinned, no EXECUTE for anon, authenticated or PUBLIC, service_role can; ktff_follow_due_at carries it in exactly four places (a marker + still no token = not due); ktff_follow_runs.no_token integer NOT NULL DEFAULT 0, both run CHECKs know it (outcome no_token, no_token >= 0)',
+      COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND p.provolatile = 's' AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                       AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'ktff_follow_skipped_no_token'), false)
+      AND COALESCE((SELECT (length(d) - length(replace(d, 'ktff_follow_skipped_no_token(', ''))) / length('ktff_follow_skipped_no_token(') = 4
+                       AND strpos(d, 'ktff_follow_skipped_no_token(m.user_id, f.match_id, ''reminder'')') > 0 AND strpos(d, 'ktff_follow_skipped_no_token(t.user_id, f.match_id, ''reminder'')') > 0
+                       AND strpos(d, 'ktff_follow_skipped_no_token(m.user_id, f.match_id, ''result'')') > 0 AND strpos(d, 'ktff_follow_skipped_no_token(t.user_id, f.match_id, ''result'')') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_follow_due_at(timestamptz)')) d) f), false)
+      AND COALESCE((SELECT strpos(d, 'push_token <> ''''') > 0 AND strpos(d, 'FROM public.ktff_follow_no_token k') > 0 AND strpos(d, 'FROM public.profiles p') > 0
+                       AND strpos(d, 'FROM public.ktff_follow_settings z WHERE z.user_id = p_user AND z.push_token IS NOT NULL') > 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.ktff_follow_skipped_no_token(uuid,integer,text)')) d) f), false)
+      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ktff_follow_runs' AND column_name = 'no_token' AND data_type = 'integer' AND is_nullable = 'NO' AND column_default = '0')
+      AND COALESCE((SELECT strpos(pg_get_constraintdef(c.oid), '''no_token''') > 0 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_runs') AND c.conname = 'ktff_follow_runs_outcome_check'), false)
+      AND COALESCE((SELECT strpos(pg_get_constraintdef(c.oid), 'no_token >= 0') > 0 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_runs') AND c.conname = 'ktff_follow_runs_counts_check'), false)
+    -- 20261283 (C), the match-only token: two nullable text columns on the person's own settings row, the same format CHECK as set_guest_push, the nine full English language names (no 'tr' / 'en'),
+    -- exactly the three own-row policies TO authenticated (no policy touches another person's row), authenticated SELECT/INSERT/UPDATE only, anon nothing; the FK to auth.users still cascades. Red until applied.
+    UNION ALL SELECT '20261283_ktff_follow_no_token','ktff_follow_settings.push_token / push_lang: nullable text, push_token CHECK = set_guest_push format, push_lang CHECK = the nine full English names (no tr / en); exactly 3 own-row policies TO authenticated; authenticated SELECT/INSERT/UPDATE only, anon none; FK to auth.users cascades',
+      (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ktff_follow_settings' AND column_name IN ('push_token', 'push_lang') AND data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL) = 2
+      AND COALESCE((SELECT strpos(pg_get_constraintdef(c.oid), 'Expo(nent)?PushToken') > 0 AND strpos(pg_get_constraintdef(c.oid), '{10,64}') > 0
+                    FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_settings') AND c.conname = 'ktff_follow_settings_push_token_check'), false)
+      AND COALESCE((SELECT strpos(d, '''English''') > 0 AND strpos(d, '''Turkish''') > 0 AND strpos(d, '''Arabic''') > 0 AND strpos(d, '''Russian''') > 0 AND strpos(d, '''Greek''') > 0
+                       AND strpos(d, '''French''') > 0 AND strpos(d, '''Spanish''') > 0 AND strpos(d, '''German''') > 0 AND strpos(d, '''Persian''') > 0
+                       AND strpos(d, '''tr''') = 0 AND strpos(d, '''en''') = 0
+                    FROM (SELECT pg_get_constraintdef(c.oid) d FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_settings') AND c.conname = 'ktff_follow_settings_push_lang_check') x), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_follow_settings') = 3
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_follow_settings' AND permissive = 'PERMISSIVE' AND roles = ARRAY['authenticated']::name[]
+             AND policyname IN ('ktff_follow_settings_select_own', 'ktff_follow_settings_insert_own', 'ktff_follow_settings_update_own')
+             AND coalesce(qual, with_check) LIKE '%user_id = %auth.uid()%') = 3
+      AND COALESCE((SELECT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE') AND NOT has_table_privilege('authenticated', c.oid, 'DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES') AND has_column_privilege('service_role', c.oid, 'push_token', 'SELECT') AND c.relrowsecurity
+                    FROM pg_class c WHERE c.oid = to_regclass('public.ktff_follow_settings')), false)
+      AND (SELECT count(*) FROM pg_constraint c WHERE c.conrelid = to_regclass('public.ktff_follow_settings') AND c.contype = 'f' AND c.confrelid = 'auth.users'::regclass AND c.confdeltype = 'c') = 1
+    -- 20261283 (B), the Data jobs warning grade: data_job_runs accepts outcome 'warning' and a no_token count; record_data_job_run accepts 'warning'; the overview turns a warning run into state 'warning'
+    -- and the attention line is STILL failed / stale / inactive-with-an-expectation (so the watchdog stays silent on amber). One overload each; no grant opened. Red until applied.
+    UNION ALL SELECT '20261283_ktff_follow_no_token','Data jobs warning grade: data_job_runs_outcome_check has warning; data_job_runs_detail_check allows no_token; record_data_job_run (one overload) accepts warning; data_jobs_overview maps a warning run to state warning with attention unchanged (failed / stale / inactive-with-expectation only), owner-only EXECUTE',
+      COALESCE((SELECT strpos(pg_get_constraintdef(c.oid), '''warning''') > 0 AND strpos(pg_get_constraintdef(c.oid), '''skipped_paused''') > 0
+                FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_outcome_check'), false)
+      AND COALESCE((SELECT strpos(pg_get_constraintdef(c.oid), 'no_token') > 0 AND strpos(pg_get_constraintdef(c.oid), 'unresolved_sides') > 0
+                FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_detail_check'), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'record_data_job_run') = 1
+      AND COALESCE((SELECT strpos(p.prosrc, '''skipped_paused'', ''warning''') > 0 FROM pg_proc p WHERE p.oid = to_regprocedure('public.record_data_job_run(text,text,text,text,text,timestamptz,jsonb)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'data_jobs_overview') = 1
+      AND COALESCE((SELECT strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''') > 0 AND strpos(p.prosrc, 'WHEN ''warning'' THEN ''warning''') > 0
+                       AND strpos(p.prosrc, '''attention'', (j.state IN (''failed'', ''stale'') OR (j.state = ''inactive'' AND j.expected_every IS NOT NULL))') > 0
+                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''failed'' OR j.l_cut THEN ''failed''') < strpos(p.prosrc, 'AND (j.last_ok_at IS NULL OR j.last_ok_at < p_now - j.expected_every) THEN ''stale''')
+                       AND strpos(p.prosrc, 'p_now - interval ''45 minutes'') THEN ''stale''') < strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''')
+                       AND strpos(p.prosrc, 'WHEN j.l_outcome = ''warning'' THEN ''warning''') < strpos(p.prosrc, 'ELSE ''ok'' END AS state')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)')), false)
+      AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                       WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee IS DISTINCT FROM p.proowner)
+    -- 1283-END
     -- 1276-BEGIN
     -- 20261276 Data jobs: event-reminders and purge-event-going join the registry. Red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE).
     -- ONE COUNT, ONE OWNER: nothing here counts data_jobs rows (no earlier token does); the 20261273 overview token above still reads its own arms and is NOT bumped.
@@ -9660,6 +9748,14 @@ SELECT '20261275_ktff_follow', 'purge-ktff-follows: exactly one job, active, sch
                     AND command LIKE '%DELETE FROM public.ktff_follow_runs WHERE started_at < now() - interval ''90 days''%') = 1
               THEN 'OK'
             ELSE 'purge-ktff-follows IS NOT THE ACTIVE JOB AT 19 3 * * * WITH THE FOLLOW, LEDGER AND RUN PURGES ← FIX (20261275)' END
+UNION ALL
+SELECT '20261283_ktff_follow_no_token', 'purge-ktff-follows also deletes ktff_follow_no_token markers older than 30 days (and still carries the 30-day ledger delete)',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-ktff-follows' AND active
+                    AND schedule = '19 3 * * *'
+                    AND command LIKE '%DELETE FROM public.ktff_follow_sends WHERE sent_at < now() - interval ''30 days''%'
+                    AND command LIKE '%DELETE FROM public.ktff_follow_no_token WHERE noted_at < now() - interval ''30 days''%') = 1
+              THEN 'OK'
+            ELSE 'purge-ktff-follows DOES NOT DELETE ktff_follow_no_token MARKERS OLDER THAN 30 DAYS ← FIX (20261283)' END
 ORDER BY status ASC, migration;
 
 

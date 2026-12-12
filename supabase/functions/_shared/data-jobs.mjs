@@ -29,14 +29,16 @@ export async function dataJobGate(cfg, job) {
   return r.ok && r.body === 'paused' ? 'paused' : 'run'
 }
 
-// outcome 'ok' | 'failed'; errorClass is a fixed vocabulary word (anything else is dropped to 'unknown').
+// outcome 'ok' | 'failed' | 'warning' (20261283: the run did its job and found something worth a look: amber in Data jobs, never an alert);
+// errorClass is a fixed vocabulary word (anything else is dropped to 'unknown'). Any other outcome is recorded as 'ok'.
 // Returns the run id record_data_job_run answered, or null on any failure (callers that ignore it behave as before).
 export async function recordDataJobRun(cfg, job, outcome, errorClass, startedAtMs) {
   const failed = outcome === 'failed'
+  const warned = outcome === 'warning'
   const args = {
     p_job: job,
-    p_outcome: failed ? 'failed' : 'ok',
-    p_error_class: failed ? (CLASS.test(errorClass ?? '') ? errorClass : 'unknown') : null,
+    p_outcome: failed ? 'failed' : warned ? 'warning' : 'ok',
+    p_error_class: failed || warned ? (CLASS.test(errorClass ?? '') ? errorClass : 'unknown') : null,
     p_run_ref: null,
     p_source: 'edge',
     p_started_at: Number.isFinite(startedAtMs) ? new Date(startedAtMs).toISOString() : null,
