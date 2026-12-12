@@ -1,4 +1,5 @@
-// A ban is written only by the server (admin_moderate_report / admin_set_user_block). No client file may carry a write patch
+// A ban is written only by the server (admin_moderate_report / admin_set_user_blocked); since 20261284 the database refuses a direct
+// write too (BAN_VIA_RPC, every API role). This test is the client-side half of that. No client file may carry a write patch
 // with ugc_banned_until: reads (select lists, field copies) are fine, an object-literal key `ugc_banned_until: <value>` handed to .update() is not.
 const fs = require('fs')
 const path = require('path')
