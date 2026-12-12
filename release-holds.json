@@ -701,6 +701,14 @@
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-12",
       "clearedBy": "Berke, 2026-12-12: \"#768 may ship to production hidden, so admin-s4's production OTA isn't blocked. KTFF_FOLLOW_LIVE stays false.\" Cleared AS HIDDEN, flag off: proven by the flag-off test in __tests__/liveScoresFollow.test.js and flag-off screenshots. Going visible is a separate flag flip with its own hold, only after a real push has reached a guest and a signed-in account on Berke's phone."
+    },
+    {
+      "pr": 773,
+      "commit": "553915588caaa11dd7d6c9337f05fda8bebcbf85",
+      "what": "Canlı Skor follow: dismissible one-line hint above Fikstür (Takımına dokun, takip et); renders only when KTFF_FOLLOW_LIVE is on (dark behind it)",
+      "since": "2026-12-12",
+      "cleared": false,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
