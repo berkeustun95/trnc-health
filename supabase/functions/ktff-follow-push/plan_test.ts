@@ -1,6 +1,6 @@
 import { assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import {
-  bundle, hasScore, isQuiet, isTbd, plan, realKickoff,
+  bundle, emptyClaimOutcome, hasScore, isQuiet, isTbd, plan, realKickoff, splitByToken,
   type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type PlanInput, type TeamFollow,
 } from './plan.ts'
 
@@ -246,4 +246,55 @@ Deno.test('FOLLOW AFTER THE SCORE (a started match): nothing, ever', () => {
     }
   }
   assertEquals(plan(input({ now: at('2026-12-12T16:00:00Z'), fixtures: [scoredFx], matchFollows: [mf(U1, 1, '2026-12-12T15:45:00Z')], teamFollows: [tf(U1, 10, '2026-12-12T15:45:00Z')] })).candidates.length, 0)
+})
+
+// ── people with no push token (20261283) ──────────────────────────────────────────────────────────────────────────
+const nt = (o: Partial<FixtureRow> = {}) => fx({ home_score: '2', away_score: '1', scored_at: '2026-12-12T15:30:00Z', ...o })
+const NOW_RESULT = '2026-12-12T16:00:00Z'
+
+Deno.test('NO TOKEN: a follower with no token is counted (no_token) and the outcome is no_token, not nothing_due', () => {
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10)] }))
+  assertEquals(shape(p.candidates), ['u1:1:result'])
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(s.reachable.length, 0)
+  assertEquals(s.noTokenUsers, [U1])
+  assertEquals(s.marks, [{ userId: U1, matchId: 1, kind: 'result' }])
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: s.reachable.length, noTokenUsers: s.noTokenUsers.length }), 'no_token')
+})
+
+Deno.test('NO TOKEN: a person counts once however many matches are skipped; a moved reminder is counted but gets no marker', () => {
+  const f2 = nt({ match_id: 2, home_team_id: 10, away_team_id: 30 })
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt(), f2], teamFollows: [tf(U1, 10)] }))
+  const s = splitByToken(p.candidates, () => false)
+  assertEquals(s.noTokenUsers, [U1])
+  assertEquals(s.marks.map(m => `${m.matchId}:${m.kind}`).sort(), ['1:result', '2:result'])
+  const moved: Candidate[] = [{ userId: U2, matchId: 1, type: 'moved', fromKickoff: '2026-12-12T13:00:00Z' }]
+  const sm = splitByToken(moved, () => false)
+  assertEquals([sm.noTokenUsers, sm.marks], [[U2], []])
+})
+
+Deno.test('NO TOKEN: some reachable, some not: the reachable go out, the others are counted, and an empty claim is NOT no_token', () => {
+  const p = plan(input({ now: at(NOW_RESULT), fixtures: [nt()], teamFollows: [tf(U1, 10), tf(U2, 10)] }))
+  const s = splitByToken(p.candidates, u => u === U2)
+  assertEquals(shape(s.reachable), ['u2:1:result'])
+  assertEquals(s.noTokenUsers, [U1])
+  // everyone reachable already claimed elsewhere (a race): nothing_due, not no_token
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 1, noTokenUsers: 1 }), 'nothing_due')
+  assertEquals(emptyClaimOutcome({ claimFailed: 1, reachable: 0, noTokenUsers: 1 }), 'claim_failed')
+  assertEquals(emptyClaimOutcome({ claimFailed: 0, reachable: 0, noTokenUsers: 0 }), 'nothing_due')
+})
+
+Deno.test('NO TOKEN: a token that appears later still gets a result that is still due (and is no longer counted)', () => {
+  const fixture = nt()
+  const follows = { teamFollows: [tf(U1, 10)] }
+  // run 1: no token. Nothing was claimed, so the ledger is unchanged for run 2.
+  const first = splitByToken(plan(input({ now: at(NOW_RESULT), fixtures: [fixture], ...follows })).candidates, () => false)
+  assertEquals(first.noTokenUsers, [U1])
+  // run 2, 20 hours after the score: the token is there; the same result is still planned and reachable.
+  const second = plan(input({ now: at('2026-12-13T11:30:00Z'), fixtures: [fixture], ...follows }))
+  const s2 = splitByToken(second.candidates, () => true)
+  assertEquals(shape(s2.reachable), ['u1:1:result'])
+  assertEquals([s2.noTokenUsers, s2.marks], [[], []])
+  // run 3, 25 hours after the score: too old, nothing planned (24 h freshness still holds)
+  assertEquals(plan(input({ now: at('2026-12-13T16:30:00Z'), fixtures: [fixture], ...follows })).candidates.length, 0)
 })
