@@ -9079,7 +9079,7 @@ WITH report AS (
       IS NOT DISTINCT FROM ARRAY['public.admin_set_user_role']::text[], false)
 
   -- 20261279: an admin's profile row cannot be deleted through the app API. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
-  -- One count, one owner: no older token counts the profiles BEFORE DELETE triggers or the DELETE policies (0922 counts SELECT/ALL, 20261278 counts INSERT/ALL), so nothing is bumped or retired; the two tokens below are the owners.
+  -- One count, one owner: no older token counts the profiles BEFORE DELETE triggers or the DELETE policies (0922 counts SELECT/ALL, 20261278 counts INSERT/ALL), so nothing is bumped or retired by this file; the two tokens below are the owners (20261280 later retired the policy-set one and owns that count).
   UNION ALL SELECT '20261279_admin_profile_delete_guard','admin-profile delete guard: private.guard_admin_profile_delete is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role; trigger BEFORE DELETE FOR EACH ROW, enabled, the ONLY BEFORE DELETE trigger on profiles; refuses a delete of a role = admin row by current_user authenticated / anon (ADMIN_PROFILE_DELETE); delete_own_account stays SECURITY DEFINER owned by postgres',
     COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'trigger'::regtype
                     AND pg_get_functiondef(p.oid) LIKE '%OLD.role IS NOT DISTINCT FROM ''admin''%'
@@ -9093,13 +9093,26 @@ WITH report AS (
                     FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_admin_profile_delete' AND NOT t.tgisinternal), false)
     AND COALESCE((SELECT count(*) = 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND NOT t.tgisinternal AND (t.tgtype & 2) = 2 AND (t.tgtype & 8) = 8), false)
     AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' FROM pg_proc p WHERE p.oid = to_regprocedure('public.delete_own_account()')), false)
-  -- 20261279: the DELETE / ALL policies on profiles are exactly the two the repo records (derived, a sorted string; the label prints the actual set). A permissive third one (or a FOR ALL) is another way past the API rule and has to be looked at. RED UNTIL 20261279 is applied only through the trigger token above; this one is true today.
-  UNION ALL SELECT '20261279_admin_profile_delete_guard','profiles DELETE / ALL policies are exactly: admin delete all [PERMISSIVE DELETE TO public]; no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated]; actual: '
+  -- 20261279's second token (the DELETE / ALL policy set was exactly the two the repo recorded) is RETIRED by 20261280, which drops "admin delete all": one count, one owner, so the 20261280 token below owns the set. The 20261279 trigger token above stays (the trigger is kept as a backup).
+  -- 20261280: "admin delete all" dropped and DELETE revoked from anon / authenticated on public.profiles. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- Policy set: derived (a sorted string; the label prints the actual set). A permissive third policy or a FOR ALL is another way to delete a profile row and has to be looked at.
+  UNION ALL SELECT '20261280_remove_admin_delete_all','profiles DELETE / ALL policies are exactly: no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated] ("admin delete all" is gone); actual: '
       || COALESCE((SELECT count(*)::text || ' = ' || string_agg(policyname || ' [' || permissive || ' ' || cmd || ' TO ' || array_to_string(roles, ',') || ']', '; ' ORDER BY policyname)
                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('DELETE', 'ALL')), 'none'),
     COALESCE((SELECT string_agg(policyname || ' [' || permissive || ' ' || cmd || ' TO ' || array_to_string(roles, ',') || ']', '; ' ORDER BY policyname)
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('DELETE', 'ALL'))
-      IS NOT DISTINCT FROM 'admin delete all [PERMISSIVE DELETE TO public]; no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated]', false)
+      IS NOT DISTINCT FROM 'no_anon_delete_profiles [RESTRICTIVE DELETE TO authenticated]', false)
+  -- Grants: has_table_privilege resolves PUBLIC and inherited grants, so it answers for the role as it really is; the relacl half names every holder. A missing grant creates no named object, so section G cannot see it: this token is the owner.
+  UNION ALL SELECT '20261280_remove_admin_delete_all','profiles DELETE privilege: anon and authenticated lack it (has_table_privilege resolves PUBLIC and inherited grants), no PUBLIC grant in relacl, service_role keeps it; RLS stays on; the 20261279 trigger is still there; actual DELETE holders in relacl: '
+      || COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, ', ' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END)
+                     FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE c.oid = to_regclass('public.profiles') AND a.privilege_type = 'DELETE'), 'none'),
+    COALESCE(NOT has_table_privilege('anon', 'public.profiles', 'DELETE'), false)
+    AND COALESCE(NOT has_table_privilege('authenticated', 'public.profiles', 'DELETE'), false)
+    AND COALESCE(has_table_privilege('service_role', 'public.profiles', 'DELETE'), false)
+    AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE c.oid = to_regclass('public.profiles') AND a.privilege_type = 'DELETE' AND a.grantee = 0)
+    AND COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.profiles')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%BEFORE DELETE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_admin_profile_delete()%')
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname = 'guard_admin_profile_delete' AND NOT t.tgisinternal), false)
   ) z
 
   UNION ALL
