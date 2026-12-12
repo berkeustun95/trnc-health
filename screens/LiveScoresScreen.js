@@ -187,10 +187,11 @@ const FOLLOW_HINT_KEY = '@ada_ktff_follow_hint_dismissed'
 function FollowHint({ lang, onClose }) {
   return (
     <View style={s.hint}>
-      <Text style={s.hintText} numberOfLines={1}>{t('lsFollowHint', lang)}</Text>
+      <Ionicons name="star-outline" size={14} color={colors.onPrimary} style={s.hintStar} />
+      <Text style={s.hintText} numberOfLines={2}>{t('lsFollowHint', lang)}</Text>
       <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('lsFollowHintCloseA11y', lang)}
-        style={({ pressed }) => [s.hintClose, pressed && { opacity: press.small }]}>
-        <Ionicons name="close" size={16} color="#FFFFFF" />
+        hitSlop={6} style={({ pressed }) => [s.hintClose, pressed && { opacity: press.small }]}>
+        <Ionicons name="close" size={16} color={colors.onPrimary} />
       </Pressable>
     </View>
   )
@@ -698,10 +699,11 @@ const s = StyleSheet.create({
 
   section:     { gap: spacing.sm },
   dayPill:     { maxWidth: '100%' },
-  hint:        { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: TAP, paddingLeft: 12,
+  hint:        { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 32, paddingLeft: 12,
                  backgroundColor: `rgba(0,0,0,${PILL_ALPHA})`, borderRadius: radii.pill },
-  hintText:    { ...type.small, color: '#FFFFFF', flexShrink: 1 },
-  hintClose:   { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
+  hintStar:    { marginRight: 6 },
+  hintText:    { ...type.meta, color: colors.onPrimary, flexShrink: 1 },
+  hintClose:   { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   hairline:    { height: StyleSheet.hairlineWidth, backgroundColor: colors.divider },
 
   row:         { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 12, minHeight: TAP + 12 },
