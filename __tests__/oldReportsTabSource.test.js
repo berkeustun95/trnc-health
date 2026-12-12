@@ -27,4 +27,10 @@ describe('ReportsTab goes through the server for every decision', () => {
     expect(body).toContain('decideFromReport(')
     for (const a of ["'hide'", "'restore'", "'dismiss'", "'remove_ban'"]) expect(body).toContain(a)
   })
+  test('decide() is guarded against a double tap (one call per group key)', () => {
+    expect(body).toContain('useRef(new Set())')
+    expect(body).toMatch(/if \(inFlight\.current\.has\(g\.key\)\) return/)
+    expect(body).toMatch(/inFlight\.current\.add\(g\.key\)/)
+    expect(body).toMatch(/finally \{\s*inFlight\.current\.delete\(g\.key\)/)
+  })
 })

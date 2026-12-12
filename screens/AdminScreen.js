@@ -826,6 +826,7 @@ function ReportsTab({ session }) {
   const [banChoice, setBanChoice]       = useState(false)
   const [banPermanent, setBanPermanent] = useState(false)
   const banSent = useRef(false)
+  const inFlight = useRef(new Set())
 
   const load = useCallback(async () => {
     const { data: reports } = await supabase
@@ -920,10 +921,18 @@ function ReportsTab({ session }) {
 
   // Every decision is ONE server call (admin_moderate_report: content + every pending report on it + audit, in one
   // transaction), so a half-done decision cannot happen. The notice goes out inside the helper, to the author the server names.
+  // A double tap (buttons stay tappable while a dialog fades) must send ONE call: the second would return
+  // ALREADY_RESOLVED and show a false "another admin decided".
   async function decide(g, action, label, days) {
-    setBusy(g.key)
-    const res = await decideFromReport(g.reports[0].id, action, g.contentType, days)
-    if (!res.ok) Alert.alert(`${label} not saved`, res.message)
+    if (inFlight.current.has(g.key)) return
+    inFlight.current.add(g.key)
+    try {
+      setBusy(g.key)
+      const res = await decideFromReport(g.reports[0].id, action, g.contentType, days)
+      if (!res.ok) Alert.alert(`${label} not saved`, res.message)
+    } finally {
+      inFlight.current.delete(g.key)
+    }
     setBusy(null); load()
   }
   const removeContent  = g => decide(g, 'hide', 'Remove')
