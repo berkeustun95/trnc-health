@@ -109,7 +109,7 @@ function FixtureSide({ home, name, logo, on, onPress }) {
       {home && <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{name || '—'}</Text>}
       <View>
         <TeamLogo uri={logo} />
-        {on && <View style={s.logoStar}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
+        {on && <View style={[s.logoStar, home ? s.logoStarHome : s.logoStarAway]}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
       </View>
       {!home && <Text style={s.teamName} numberOfLines={2}>{name || '—'}</Text>}
     </>
@@ -708,10 +708,13 @@ const s = StyleSheet.create({
   bellSlot:    { position: 'absolute', left: 0, right: 0, bottom: 4, alignItems: 'center' },
   bellBtn:     { width: TAP, height: TAP, alignItems: 'center', justifyContent: 'center' },
   sideTap:     { alignSelf: 'stretch', minHeight: TAP },
-  logoStar:    { position: 'absolute', top: -6, right: -7, width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
+  // The followed-team badge sits on the logo corner that faces the score, so it never crowds the team name.
+  logoStar:    { position: 'absolute', top: -6, width: 14, height: 14, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
                  backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primaryDark },
+  logoStarHome: { right: -7 },
+  logoStarAway: { left: -7 },
   badge:       { position: 'absolute', top: 5, right: 4, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-                 backgroundColor: colors.card },
+                 backgroundColor: colors.card, borderWidth: 1, borderColor: colors.primaryDark },
 
   pushCard:    { gap: spacing.sm },
   pushRow:     { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
