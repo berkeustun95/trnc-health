@@ -383,7 +383,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261283_ktff_follow_no_token.sql', '5559aa4f4c26e436ff17a5c339a30e135163dd304dc1872cf6dfe545d3f35765'),
   ('20261284_ban_field_lock.sql', '0208c85611575a7349c0ea6cac3a114f261978a494945808e851268f028f251d'),
   ('20261285_ktff_follow_accounts_only.sql', '92fda1efb29d98168e493da9b4bae5c8c7d0a98322083031decbc0cc525e0033'),
-  ('20261286_hidden_fields_lock.sql', 'f1f2591a7f5a8e88c8bbeb1c06c91661baa685188daaf1fe1c9cf19277ba4692')
+  ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

@@ -17,6 +17,7 @@
 import { fileURLToPath } from 'node:url'
 import { freshDb } from './migration-harness.mjs'
 import { readFileSync } from 'node:fs'
+import { parseAudit, parseCreateTable, checkRefs } from './lib/sql-column-refs.mjs'
 
 const rel = p => fileURLToPath(new URL(p, import.meta.url))
 let fail = 0
@@ -91,21 +92,23 @@ CREATE FUNCTION public.i_am_adult() RETURNS boolean LANGUAGE sql STABLE SECURITY
 ${grab('20261190_marketplace_terms.sql', 'i_have_marketplace_terms')}
 
 CREATE TABLE public.content_reports (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  content_type text NOT NULL, content_id uuid NOT NULL, reason text NOT NULL DEFAULT 'other', details text, status text NOT NULL DEFAULT 'pending'
+  content_type text NOT NULL, content_id uuid NOT NULL, reason text NOT NULL, details text, status text NOT NULL DEFAULT 'pending'
   CHECK (status IN ('pending', 'actioned', 'dismissed')), resolved_at timestamptz, resolved_by uuid REFERENCES public.profiles(id),
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (reporter_id, content_type, content_id));
 CREATE TABLE public.facilities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, type text NOT NULL, provider_id uuid REFERENCES public.profiles(id),
   status text NOT NULL DEFAULT 'active', verified boolean NOT NULL DEFAULT false, is_public boolean NOT NULL DEFAULT true, membership_tier text, trial_ends_at timestamptz,
-  phone text, address text, opening_hours text, description text, languages text[], featured_until timestamptz, featured_requested_at timestamptz, featured_reminded_at timestamptz, service_types text[], hidden_at timestamptz, hidden_reason text);
+  phone text, address text, opening_hours text, description text, languages text[], featured_until timestamptz, featured_requested_at timestamptz, featured_reminded_at timestamptz, service_types text[], hidden_at timestamptz, hidden_reason text,
+  sector text NOT NULL DEFAULT 'private', public_facility_type text, tier text, parent_facility_id uuid, name_official text);
 CREATE TABLE public.reviews (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  facility_id uuid NOT NULL REFERENCES public.facilities(id) ON DELETE CASCADE, appointment_id uuid, rating smallint NOT NULL, comment text, created_at timestamptz DEFAULT now(),
+  facility_id uuid NOT NULL REFERENCES public.facilities(id) ON DELETE CASCADE, rating smallint NOT NULL, comment text, created_at timestamptz DEFAULT now(),
   deleted_at timestamptz, hidden_at timestamptz, hidden_reason text);
 CREATE TABLE public.questions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), facility_id uuid NOT NULL REFERENCES public.facilities(id) ON DELETE CASCADE,
   customer_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, body text NOT NULL, created_at timestamptz DEFAULT now(), deleted_at timestamptz, hidden_at timestamptz, hidden_reason text);
 CREATE TABLE public.answers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), question_id uuid NOT NULL REFERENCES public.questions(id) ON DELETE CASCADE,
   provider_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, body text NOT NULL, created_at timestamptz DEFAULT now(), hidden_at timestamptz, hidden_reason text);
 CREATE TABLE public.places (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), category text NOT NULL, name text NOT NULL, region text NOT NULL, status text NOT NULL DEFAULT 'pending',
-  submitted_by uuid REFERENCES public.profiles(id), provider_id uuid, featured_until timestamptz, featured_requested_at timestamptz, hidden_at timestamptz, hidden_reason text);
+  submitted_by uuid REFERENCES public.profiles(id), provider_id uuid, featured_until timestamptz, featured_requested_at timestamptz, hidden_at timestamptz, hidden_reason text,
+  resubmit_count integer NOT NULL DEFAULT 0);
 CREATE TABLE public.conversations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), initiator_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   recipient_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now(), last_message_at timestamptz);
 CREATE TABLE public.messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
@@ -124,7 +127,7 @@ CREATE TABLE public.marketplace_listings (id uuid PRIMARY KEY DEFAULT gen_random
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), bumped_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL DEFAULT (now() + interval '30 days'), deleted_at timestamptz, hidden_at timestamptz, hidden_reason text, boosted_until timestamptz,
   CONSTRAINT marketplace_listings_hidden_reason_check CHECK (hidden_reason IS NULL OR hidden_reason IN ('auto_reports', 'admin_removed')));
-CREATE TABLE public.notifications (id serial PRIMARY KEY, user_id uuid, title text);
+CREATE TABLE public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, title text NOT NULL, body text NOT NULL);
 
 -- the REAL function bodies, read from the repo's migrations
 ${grab('20260718_capture_3_functions.sql', 'guard_moderation_columns')}
@@ -132,10 +135,10 @@ ${grab('20260718_capture_3_functions.sql', 'check_ugc_on_insert')}
 ${grab('20260718_capture_3_functions.sql', 'check_report_rate_limit')}
 ${grab('20260928_ugc_soft_delete.sql', 'guard_owner_soft_delete')}
 ${grab('20260718_facilities_guards.sql', 'facilities_guard_owner_update')}
-${grab('20260825_places_column_guards.sql', 'places_guard_update')}
-${grab('20260809_featured_expiry_reminder.sql', 'facilities_guard_update')}
+${grab('20260829_place_resubmit.sql', 'places_guard_update')}
+${grab('20260911_facilities_public_health.sql', 'facilities_guard_update')}
 ${grab('20261029_student_messaging.sql', 'stamp_message_sender')}
-${grab('20261029_student_messaging.sql', 'may_initiate_by_age')}
+${grab('20261164_shared_adult_age.sql', 'may_initiate_by_age')}
 ${grab('20261029_student_messaging.sql', 'enforce_message_age_rule')}
 ${grab('20261029_student_messaging.sql', 'guard_message_immutable')}
 ${grab('20261165_vehicles.sql', 'vehicles_guard')}
@@ -200,7 +203,9 @@ INSERT INTO public.questions (id, facility_id, customer_id, body) VALUES ('${Q1}
 INSERT INTO public.answers (id, question_id, provider_id, body) VALUES ('${ANS}', '${Q1}', '${P}', 'A real-shaped answer');
 INSERT INTO public.places (id, category, name, region, status, submitted_by) VALUES ('${PLC}', 'museum', 'A real-shaped place', 'nicosia', 'active', '${C}');
 INSERT INTO public.conversations (id, initiator_id, recipient_id) VALUES ('${CONV}', '${C}', '${D}');
+SELECT set_config('request.jwt.claims', '{"sub":"${C}","role":"authenticated"}', false);
 INSERT INTO public.messages (id, conversation_id, sender_id, sender_display_name, body) VALUES ('${MSG}', '${CONV}', '${C}', 'x', 'A real-shaped message');
+SELECT set_config('request.jwt.claims', '', false);
 INSERT INTO public.vehicles (id, intent, source, owner_id, make, model, year, km, fuel, gearbox, body_type, colour, steering, price, currency, region, contact_phone, status)
   VALUES ('${VEH}', 'sale', 'private', '${C}', 'Ford', 'Fiesta', 2015, 100000, 'petrol', 'manual', 'sedan', 'white', 'right', 1000, 'GBP', 'nicosia', '+10000000001', 'active');
 SELECT set_config('request.jwt.claims', '{"sub":"${C}","role":"authenticated"}', false);
@@ -321,13 +326,55 @@ const whole = (tb, id, ucol) => `UPDATE public.${tb} SET hidden_at = hidden_at, 
 
 // ════════ main run ════════
 const { db, run, q, sys, as } = await mkdb()
+console.log('--- COLUMNS: every column the file names exists live (schema_drift_audit.sql is the live-column reference) ---')
+// 20261286's first production apply died on reviews.appointment_id (dropped by 20261004) while this harness's stand-in still had it.
+const AUDIT = parseAudit(readFileSync(rel('../supabase/schema_drift_audit.sql'), 'utf8'))
+const DDL = { 'private.admin_audit': parseCreateTable(readFileSync(MIG('20261270_admin_users_audit_lock.sql'), 'utf8'), 'private.admin_audit') }
+const NAMED = ['reviews', 'questions', 'answers', 'messages', 'facilities', 'places', 'vehicles', 'marketplace_listings', 'profiles', 'conversations', 'content_reports', 'notifications', 'private.admin_audit']
+const colCheck = (sql, quiet) => {
+  const r = checkRefs(sql, AUDIT, DDL, TBLS)
+  const by = {}
+  for (const c of r.checked) (by[c.tbl] ??= []).push(c)
+  if (!quiet) {
+    for (const [tb, cs] of Object.entries(by)) console.log(`  ${tb} [${r.source[tb]}]: ${cs.map(c => `${c.col}=${c.status}`).join(' ')}`)
+    const sys = r.skipped.filter(x => /^(pg_|information_schema\.)/.test(x))
+    console.log(`  skipped, system catalogs (not a user table): ${sys.join(', ') || '-'}`)
+    for (const x of r.skipped.filter(y => !sys.includes(y))) console.log(`  skipped: ${x} is not in the audit nor given a repo DDL here (Supabase-managed; the file's 20261280 / 20261281 / 20261284 siblings insert the same id, email, is_anonymous)`)
+  }
+  return { r, by, missing: r.checked.filter(c => c.status !== 'OK').map(c => `${c.tbl}.${c.col}`) }
+}
+const live = colCheck(readFileSync(FILE, 'utf8'))
+t('every column the file names (INSERT lists, UPDATE SET, WHERE / SELECT reads, step columns) exists live: MISSING', live.missing, [])
+t('every INSERT supplies each NOT NULL column that has no default (audit)', live.r.nnMissing, [])
+t('positive control: the parse found columns on every table the self-test touches', NAMED.map(n => [n, (live.by[n] || []).length > 0]), NAMED.map(n => [n, true]))
+t('positive control: it read 40 or more (table, column) INSERT references', live.r.checked.filter(c => c.kinds.includes('insert')).length >= 40, true)
+{
+  // controls on fixed snippets (independent of the file under test): the checker must notice what it is for
+  const x = colCheck(`INSERT INTO public.reviews (id, customer_id, facility_id, appointment_id, rating, comment) VALUES (v_rev, uC, v_fac, NULL, 5, 'x');`, true)
+  t('red-first: the dropped column reviews.appointment_id in an INSERT is reported', x.missing, ['reviews.appointment_id'])
+  const y = colCheck(`INSERT INTO public.reviews (id, customer_id, facility_id, comment) VALUES (v_rev, uC, v_fac, 'x');`, true)
+  t('red-first: an INSERT without a NOT NULL, no-default column (reviews.rating) is reported', y.r.nnMissing.map(m => `${m.tbl}:${m.cols}`), ['reviews:rating'])
+  const z = colCheck(`UPDATE public.reviews SET comment = 'x', appointment_id = NULL WHERE id = v_rev AND appointment_id IS NULL`, true)
+  t('red-first: a missing column in an UPDATE SET and in a WHERE is reported', [...new Set(z.missing)], ['reviews.appointment_id'])
+}
 const hiddenOf = async (tb, id) => (await q(`SELECT hidden_at IS NOT NULL h FROM public.${tb} WHERE id = '${id}'`))[0].h
+
+console.log('--- STAND-INS: each stub table has no column the live database lacks, and is not looser than live on a NOT NULL column without a default ---')
+const STUBS = ['reviews', 'questions', 'answers', 'messages', 'facilities', 'places', 'vehicles', 'marketplace_listings', 'conversations', 'content_reports', 'notifications', 'profiles']
+for (const tb of STUBS) {
+  const cols = (await q(`SELECT a.attname n, a.attnotnull nn, EXISTS (SELECT 1 FROM pg_attrdef d WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum) d
+    FROM pg_attribute a WHERE a.attrelid = 'public.${tb}'::regclass AND a.attnum > 0 AND NOT a.attisdropped`))
+  const live = AUDIT.get(tb)
+  const extra = cols.filter(c => !live.has(c.n)).map(c => c.n)
+  const looser = [...live].filter(([c, v]) => v.nn && !v.hasDefault && !cols.some(s => s.n === c && s.nn && !s.d)).map(([c]) => c)
+  t(`stand-in ${tb}: columns the live database lacks / live NOT NULL-no-default columns the stand-in does not enforce`, [extra, looser], [[], []])
+}
 
 console.log('--- BEFORE the file: the hole, and which guard answers first today ---')
 const before = {}
 for (const s of SPEC) before[s.tb] = (await q(TRIGS(s.tb)))[0]
 for (const s of SPEC) console.log(`  BEFORE UPDATE triggers on ${s.tb} before: ${before[s.tb].n}: ${before[s.tb].o}`)
-await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${A}', 'message', '${MSG}')`)
+await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${A}', 'message', '${MSG}', 'other')`)
 for (const s of SPEC.filter(x => x.tb !== 'marketplace_listings')) {
   const h = await as('authenticated', jwt(A), hide(s.tb, s.id))
   t(`before: an authenticated ADMIN hides ${s.tb} by a direct write (the hole)`, [h.ok, await hiddenOf(s.tb, s.id)], [true, true])
@@ -368,7 +415,7 @@ const R = async (label, role, claims, sql, want) => {
   t(label, got, want)
   return r
 }
-await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${A}', 'message', '${MSG}')`)
+await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${A}', 'message', '${MSG}', 'other')`)
 for (const s of SPEC) {
   const priv = s.tb !== 'marketplace_listings'
   const adminWant = priv ? 'HIDE_VIA_RPC' : 'PERM'
@@ -413,17 +460,17 @@ for (const s of SPEC.filter(x => x.legacy && x.authorUpdates)) {
 console.log('--- the three server paths and the report auto-hide, from the outside ---')
 const types = [['review', 'reviews', REV], ['question', 'questions', Q1], ['answer', 'answers', ANS], ['facility', 'facilities', FAC], ['place', 'places', PLC], ['message', 'messages', MSG], ['vehicle', 'vehicles', VEH]]
 for (const [ct, tb, id] of types) {
-  await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${A}', '${ct}', '${id}')`)
+  await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${A}', '${ct}', '${id}', 'other')`)
   const rid = (await q(`SELECT id FROM public.content_reports WHERE content_type = '${ct}' AND content_id = '${id}' AND reporter_id = '${A}'`))[0].id
   await R(`${ct}: admin_moderate_report(hide)`, 'authenticated', jwt(A), `SELECT public.admin_moderate_report('${rid}', 'hide', NULL)`, 'ROWS:1')
   t(`${ct}: ... hidden by an admin`, (await q(`SELECT hidden_reason r FROM public.${tb} WHERE id = '${id}'`))[0].r, 'admin_removed')
-  await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${D}', '${ct}', '${id}')`)
+  await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${D}', '${ct}', '${id}', 'other')`)
   const rid2 = (await q(`SELECT id FROM public.content_reports WHERE content_type = '${ct}' AND content_id = '${id}' AND reporter_id = '${D}'`))[0].id
   await R(`${ct}: admin_moderate_report(restore)`, 'authenticated', jwt(A), `SELECT public.admin_moderate_report('${rid2}', 'restore', NULL)`, 'ROWS:1')
   t(`${ct}: ... visible again`, await hiddenOf(tb, id), false)
 }
 // the listing: ONE report hides it, then both RPCs and the two audit rows
-await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${D}', 'listing', '${LST}')`)
+await sys(`INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${D}', 'listing', '${LST}', 'other')`)
 t('listing: ONE report hides it (auto-hide, reason auto_reports)', (await q(`SELECT hidden_reason r FROM public.marketplace_listings WHERE id = '${LST}'`))[0].r, 'auto_reports')
 const lrid = (await q(`SELECT id FROM public.content_reports WHERE content_type = 'listing' AND content_id = '${LST}'`))[0].id
 const auditBefore = (await q(`SELECT count(*)::int n FROM private.admin_audit WHERE action IN ('listing_hide', 'listing_restore')`))[0].n
@@ -447,10 +494,10 @@ t('listing: ... visible, the reason cleared', (await q(`SELECT hidden_at IS NULL
 t('the audit table gained exactly the listing rows of this section', (await q(`SELECT count(*)::int n FROM private.admin_audit WHERE action IN ('listing_hide', 'listing_restore')`))[0].n - auditBefore, 4)
 // auto-hide of a non-listing type: 3 distinct reporters
 for (const [u, n] of [[R1, 1], [R2, 2]]) {
-  await R(`auto-hide: reporter ${n} reports the second question`, 'authenticated', jwt(u), `INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${u}', 'question', '${Q2}')`, 'ROWS:1')
+  await R(`auto-hide: reporter ${n} reports the second question`, 'authenticated', jwt(u), `INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${u}', 'question', '${Q2}', 'other')`, 'ROWS:1')
 }
 t('auto-hide: two reporters leave it visible', await hiddenOf('questions', Q2), false)
-await R('auto-hide: the third reporter', 'authenticated', jwt(R3), `INSERT INTO public.content_reports (reporter_id, content_type, content_id) VALUES ('${R3}', 'question', '${Q2}')`, 'ROWS:1')
+await R('auto-hide: the third reporter', 'authenticated', jwt(R3), `INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${R3}', 'question', '${Q2}', 'other')`, 'ROWS:1')
 t('auto-hide: the third hides it as auto_reports (the DEFINER trigger passes the new guard and the old one)', (await q(`SELECT hidden_reason r FROM public.questions WHERE id = '${Q2}'`))[0].r, 'auto_reports')
 t('auto-hide: the old direct non-admin 3-report write is closed too: a customer cannot hide a question that has 3 reports', (await as('authenticated', jwt(C), hide('questions', Q1, 'auto_reports'))).msg, 'HIDE_VIA_RPC')
 
