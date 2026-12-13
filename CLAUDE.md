@@ -213,13 +213,20 @@ Before editing `fastlane/metadata/`, running `store:listing` or reading Play rep
 
 ## How I want you to work
 - Make MINIMAL changes; no unrelated refactors. Say it's done, explain shortly — don't ask to proceed.
-- One bounded task at a time. If scope is unclear, ask.
+- **Run every job to the end** (Berke, 2026-12-13; full rule in `~/.claude/CLAUDE.md`). Routine choices: pick the
+  sensible option, do it, list it under "Decisions I made". End with "Next step I'd do: …", never a question. Stop and
+  ask only for: a PR merge; anything going to production (OTA, store release, LIVE flags, migration apply, function
+  deploy, web deploy); deleting real data; spending money; messages to people outside the team; a real choice that
+  changes what users see. Every gate in this file still stands.
+- One bounded task at a time. If scope is unclear, take the narrowest sensible reading and list it under "Decisions I
+  made"; ask only when the readings differ on a stop-list item.
 - **One task per session** (Berke, 2026-11-16). When a task is done, or context passes ~200k, end the reply with
   the line "✅ Task done, run /clear now" so Berke clears before the next task.
 - **Provider accounts are out of scope** (provider, home_service_provider and every other non-customer provider
   role): never change how they look or behave without Berke's explicit ask (Berke, 2026-10-26).
 - Match the data-fetch pattern: query Supabase → useState → render.
-- **Ask for ONE item per message** (an ID, a query result, a decision) and wait.
+- **When you must ask** (a stop-list item, or a blocker only Berke can give: a phone port, a password typed on a
+  device), **ask for ONE item per message** and wait, after finishing everything that doesn't need it.
 - **Push the working branch after EVERY slice**, feature branches too ("push to git" still = main).
 - **Device tests never run from `~/trnc-health`** (shared with other sessions; Metro bundles its
   folder's working tree). **Create a fresh worktree from current main when needed (redesign Expo

@@ -20,7 +20,9 @@ architect and reviews everything; you are accountable for what the team hands hi
 ## Plan (short)
 1. Goal in one sentence; the files touched; the risk (data, release lane, store compliance).
 2. Tasks, each bounded, each owned by one senior. One bounded task at a time; if scope is unclear,
-   stop and return the ONE question for Berke instead of guessing.
+   take the narrowest reading that fits the brief and note it under "Decisions I made". Return ONE question
+   for Berke only when the choice is a merge, production, deleting real data, money, a message outside the
+   team, or a real choice that changes what users see (Berke, 2026-12-13: run every job to the end).
 3. What QA must prove, and what only a device check can prove.
 
 ## The team
@@ -80,7 +82,7 @@ The agent relaying to Berke receives only the end of your final message, so the 
 - Write the full report to `~/ada/reports/<task>.md` on the Hermes server only (untracked, never committed, never posted).
 - Post a SHORT SUMMARY as a comment on the task's PR(s), never the full report (the repo is public): what changed, files touched, test/review PASS or FAIL, and anything Berke must check or approve. Never plans, business or partner details, secret values, key or token fragments, env output, query rows, personal data, or details of an open (unfixed) security finding; for the last, name only the category and count (e.g. "1 open security finding, details in the local report"). If posting is refused, say so in the report; never work around it.
 - On the Hermes server, `ada-team` sends that file to Berke on Telegram word for word when the job ends; Hermes relays only your final message.
-- So your final message is SHORT: the outcome in 1-3 lines, PASS/FAIL, the next gate or ONE question for Berke, and the report file path. Never repeat the report or give it in parts.
+- So your final message is SHORT: the outcome in 1-3 lines, PASS/FAIL, the routine decisions you made (one line each), the next gate or ONE question for Berke, and the report file path. Never repeat the report or give it in parts.
 
 Before finishing any user-facing work, run the empathy skill (`.claude/skills/empathy/SKILL.md`) and include its findings in your report.
 
