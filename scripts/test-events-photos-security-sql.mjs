@@ -59,7 +59,11 @@ const seedEvents = d => d.exec(`
 
 // The verify_schema.sql H tokens of this release, run for real against the PGlite state (the block is cut out of the file).
 const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
-const tokenBlock = VERIFY.slice(VERIFY.indexOf('-- 20261264 (a): events.'), VERIFY.indexOf('  ) z\n\n  UNION ALL\n  -- ── I. RLS'))
+const tbA = VERIFY.indexOf('-- 20261264 (a): events.'), tbB = VERIFY.indexOf('\n  ) z\n', tbA)
+if (tbA < 0 || tbB < tbA) throw new Error('verify_schema token anchors missing')
+// Later migrations append their own tokens into this range (20261269, 20261270, ...): keep only the rows of THIS release by migration id.
+const tokenBlock = '\n' + VERIFY.slice(tbA, tbB).split(/\n(?=  UNION ALL SELECT ')/).filter(x => /^  UNION ALL SELECT '(20261264_|20261266_|20261265_)/.test(x)).join('\n') + '\n'
+if ((tokenBlock.match(/\n  UNION ALL SELECT '/g) || []).length !== 7) throw new Error('expected exactly the 7 tokens of 20261264 (4), 20261266 (2) and 20261265 (1)')
 const tokens = async d => (await q(d, 'pg', `SELECT object, status FROM (SELECT ''::text AS migration, ''::text AS object, false AS status WHERE false ${tokenBlock}) z`))
 const tokenSummary = r => r.ok ? r.rows.map(x => `${x.status ? 'T' : 'F'}`).join('') : r.msg
 const fresh = async () => { const d = await freshDb(FIXTURE); return d }

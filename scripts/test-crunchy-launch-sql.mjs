@@ -67,7 +67,7 @@ await refused('another partner already active', { extraActive: true }, 'active e
 
 console.log('20261128 cleanup')
 const ACT_ROW = (ago) => `INSERT INTO public.schema_migrations_applied (filename, checksum, applied_at) VALUES ('20261127_crunchy_express_activate.sql','x', now() - interval '${ago}')`
-const ORD = (n, p) => `INSERT INTO public.eatery_orders (code, partner_id) SELECT '${p}'||lpad(g::text,7,'A'), '${p === 'C' ? CID : OID}' FROM generate_series(1,${n}) g;`
+const ORD = (n, p) => `INSERT INTO public.eatery_orders (code, partner_id, created_at) SELECT '${p}'||lpad(g::text,7,'A'), '${p === 'C' ? CID : OID}', now() - interval '1 minute' FROM generate_series(1,${n}) g;`
 {
   const d = await fx({ active: true })
   await d.exec(ACT_ROW('1 hour'))

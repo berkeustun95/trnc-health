@@ -116,7 +116,7 @@ const mutant = async (label, sqlText, from, to, want, setup = '') => {
   const d = await base()
   if (setup) await d.exec(setup)
   const r = await run(d, nonotify(sqlText.replace(from, () => to)))
-  const caught = !r.ok && r.msg.includes(want)
+  const caught = !r.ok && [].concat(want).some(w => r.msg.includes(w))
   t(`red-first ${label}`, caught ? 'caught' : `NOT caught: ${r.ok ? 'applied' : r.msg}`, 'caught')
   if (caught) console.log(`      refusal: ${r.msg}`)
 }
@@ -224,7 +224,9 @@ await dall.exec('ROLLBACK')
 t('every minute taken: REFUSES, nothing applied', [ra.ok, (ra.msg || '').includes('no free minute'), (await syncRow(dall))[0].active], [false, true, true])
 
 console.log('── red-first: each assertion fails when its target is broken')
-await mutant('collision search skipped (every minute taken)', PAUSE_SQL, "    EXIT WHEN v_min <> 0 AND NOT EXISTS (", "    EXIT WHEN true OR NOT EXISTS (", 'fires at the resume minute',
+await mutant('collision search skipped (every minute taken)', PAUSE_SQL, "    EXIT WHEN v_min <> 0 AND NOT EXISTS (", "    EXIT WHEN true OR NOT EXISTS (", // Without the collision search the apply is refused by the in-file proof; when the clock puts the fire time on minute :00 (about 1 run in 60) the
+  // minute-:00 proof refuses first, with its own message. Both are the file's own refusals; anything else (an applied mutant) stays NOT caught.
+  ['fires at the resume minute', 'the resume minute is :00'],
   "INSERT INTO cron.job (jobname, schedule, command) VALUES ('zz-all', '* * * * *', 'SELECT 1'); INSERT INTO public.data_jobs (key, runner, kind, cron_jobnames, sort) VALUES ('zz-all','cron_sql','maintenance',ARRAY['zz-all'],99)")
 await mutant('dovec-sync left active', PAUSE_SQL, 'PERFORM cron.alter_job(job_id := v_jobid, active := false);', 'NULL;', 'INACTIVE')
 await mutant('resume command without the self-unschedule', PAUSE_SQL, "    PERFORM cron.unschedule('dovec-sync-resume');\n", '', 'command shape')

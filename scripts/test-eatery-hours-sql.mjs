@@ -349,14 +349,18 @@ const NEUT = ["RAISE EXCEPTION 'eatery_open_at behaviour:", "RAISE NOTICE 'eater
   if (await redef(d44, [[S1249, 'p.adult_only, p.order_method, p.closed_on INTO v_partner']])) {
     t(`mutant (anchor broken: ${S1249}): the 1144 token goes RED (the loosened pattern would still have matched: ${(await q(d44, `SELECT pg_get_functiondef(to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')) LIKE '%p.adult_only, p.order_method%INTO v_partner%' AS m`))[0].m})`, await t1144(d44), [false])
   }
-  // 1247 policy-name array
+  // The preview policy is guarded BY NAME by the 1119 token (20261271 retired the total policy count on purpose, so the 1247 token no longer
+  // sees a swap). Picked by migration id + object label, never by position.
   const pol = async (d) => (await q(d, `SELECT array_agg(policyname::text ORDER BY policyname) AS a FROM pg_policies WHERE schemaname='public' AND tablename='eatery_partners'`))[0].a
   const dP = await build([F47, F48])
-  const p1247 = async (d) => { const r = await tokens(d); return r.err ? r.err : r.rows.filter(x => x.migration.startsWith('20261247') && x.object.startsWith('eatery_partners.closed_on')).map(x => x.ok) }
+  const t1119 = VS.split(/\n(?=    UNION ALL SELECT ')/).filter(x => x.startsWith("    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: eatery_partners_select_preview"))
+  t('positive control: exactly one 1119 eatery_partners preview-policy token found in verify_schema', t1119.length, 1)
+  await dP.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261120_eatery_preview_key.sql', 'x') ON CONFLICT DO NOTHING`) // prod has the 1120 row; the token accepts the 1120 roles only then
+  const p1119 = async (d) => { try { return (await d.query(`SELECT ok FROM (SELECT ''::text migration, ''::text object, false ok WHERE false\n${t1119[0]}\n) z`)).rows.map(x => x.ok) } catch (e) { return 'ERROR ' + e.message.split('\n')[0] } }
   console.log(`      eatery_partners policies: ${JSON.stringify(await pol(dP))}`)
-  t('1247 policy token: green with exactly [eatery_partners_select_active, eatery_partners_select_preview]', [await pol(dP), await p1247(dP)], [['eatery_partners_select_active', 'eatery_partners_select_preview'], [true]])
+  t('1119 preview-policy token: green with exactly [eatery_partners_select_active, eatery_partners_select_preview]', [await pol(dP), await p1119(dP)], [['eatery_partners_select_active', 'eatery_partners_select_preview'], [true]])
   await dP.exec(`DROP POLICY eatery_partners_select_preview ON public.eatery_partners; CREATE POLICY eatery_partners_select_other ON public.eatery_partners FOR SELECT USING (true)`)
-  t('mutant (anchor broken: policy eatery_partners_select_preview swapped for eatery_partners_select_other, count still 2): the 1247 token goes RED', [await pol(dP), await p1247(dP)], [['eatery_partners_select_active', 'eatery_partners_select_other'], [false]])
+  t('mutant (anchor broken: policy eatery_partners_select_preview swapped for eatery_partners_select_other): the 1119 preview-policy token goes RED', [await pol(dP), await p1119(dP)], [['eatery_partners_select_active', 'eatery_partners_select_other'], [false]])
   // red-first: ledger row present, body lacks the check
   const dM = await build([F47, F48])
   await dM.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261249_eatery_order_hours_gate.sql', 'x') ON CONFLICT DO NOTHING`)

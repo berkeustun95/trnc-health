@@ -235,7 +235,7 @@ const T93 = tokq(slice('    -- 1193-BEGIN', '    -- 1193-END')), T94 = tokq(slic
 const T44 = tokq(slice('    -- ── 1144: eatery_partners.order_method', '    -- 1135 Crunchy per-dish options (data).'))
 const T34 = tokq(slice('    -- ── 1134: per-dish options', '    -- ── 1132: server-marked TEST orders'))
 const T32 = tokq(slice('    -- ── 1132: server-marked TEST orders', '    -- ── 1125: WhatsApp order proof.'))
-const T25 = tokq(slice('    -- ── 1125: WhatsApp order proof.', "    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: exactly 2"))
+const T25 = tokq(slice('    -- ── 1125: WhatsApp order proof.', "    UNION ALL SELECT '1119_eatery_preview_read'"))
 const tokens = async (d, label, sql, want, n) => {
   try {
     const rows = (await d.query(sql)).rows
