@@ -1,15 +1,12 @@
-// Canlı Skor follow: the pure half (20261275). No React Native imports: the supabase client and the storage are passed in,
+// Canlı Skor follow: the pure half (20261275). No React Native imports: the supabase client is passed in,
 // so __tests__/ktffFollow.test.js drives them as they are. Nothing here logs an id.
 //
-// A guest can follow (own-row RLS includes guests). When a guest signs in, the new account is a different user, so the
-// guest's follows are copied over from a device-local mirror, with the account's own id.
+// Following needs an account (Berke, 2026-12-13): a guest's star or bell opens the sign-in sheet and writes nothing.
 
-export const GUEST_KEY = 'ada.ktffGuestFollows.v1'
+// The device key the old guest mirror used; removed once on a signed-in launch, never read or written otherwise.
+export const LEGACY_GUEST_KEY = 'ada.ktffGuestFollows.v1'
 export const MAX_TEAMS = 10
 export const MAX_MATCHES = 30
-
-const SKIP_CODES = ['KF001', 'KF002', 'KF003', 'KF004', 'KF005', 'KF006']
-const posInt = n => Number.isInteger(n) && n > 0
 
 // Insert-check SQLSTATE (PostgREST error.code) -> what the screen does. null = no error.
 export function followErrorKind(error) {
@@ -63,64 +60,6 @@ export async function saveFollowPush(client, userId, pushOn) {
   } catch (e) { return failure(e) }
 }
 
-// The guest's current follow set, as the screen last read it from the server. Written ONLY while the session is a guest
-// (`guest` is the caller's isGuest(session)); an empty set removes the key.
-export async function mirrorGuestFollows(storage, guest, { teams, matches, pushOff }) {
-  if (guest !== true) return
-  try {
-    const t = (teams || []).filter(x => posInt(x?.team_id) && posInt(x?.league_id)).map(x => ({ team_id: x.team_id, league_id: x.league_id }))
-    const m = (matches || []).filter(posInt)
-    if (!t.length && !m.length && !pushOff) await storage.removeItem(GUEST_KEY)
-    else await storage.setItem(GUEST_KEY, JSON.stringify({ teams: t, matches: m, pushOff: pushOff === true }))
-  } catch {}
-}
-
-async function readGuest(storage) {
-  try {
-    const raw = await storage.getItem(GUEST_KEY)
-    if (!raw) return null
-    const v = JSON.parse(raw)
-    if (!v || typeof v !== 'object') return null
-    return {
-      teams: (Array.isArray(v.teams) ? v.teams : []).filter(x => posInt(x?.team_id) && posInt(x?.league_id)).slice(0, MAX_TEAMS),
-      matches: (Array.isArray(v.matches) ? v.matches : []).filter(posInt).slice(0, MAX_MATCHES),
-      pushOff: v.pushOff === true,
-    }
-  } catch { return null }
-}
-
-// Copies what a guest followed onto the signed-in account (own rows, own id). One row per request, so a refused row
-// (KF001-KF006: the match started, the team cap is full, ...) never drops the rest; a row that already exists is a silent
-// no-op (ignore-duplicates: authenticated has no UPDATE grant). The push switch is carried only when the account has no
-// choice of its own yet. A network or unknown error keeps the key for the next session; otherwise the key is removed.
-// Returns { done, added } for tests; callers ignore it.
-export async function claimGuestFollows(client, storage, userId) {
-  const g = await readGuest(storage)
-  if (!g || !userId) return { done: false, added: 0 }
-  let keep = false, added = 0
-  const note = error => {
-    if (!error) return true
-    if (!SKIP_CODES.includes(error.code)) keep = true
-    return false
-  }
-  for (const x of g.teams) {
-    if (note(await addTeamFollow(client, userId, x))) added++
-  }
-  for (const id of g.matches) {
-    if (note(await addMatchFollow(client, userId, id))) added++
-  }
-  if (g.pushOff) {
-    try {
-      const { error } = await client.from('ktff_follow_settings')
-        .upsert({ user_id: userId, push_on: false }, { onConflict: 'user_id', ignoreDuplicates: true })
-      if (error) keep = true
-    } catch { keep = true }
-  }
-  if (keep) return { done: false, added }
-  try { await storage.removeItem(GUEST_KEY) } catch {}
-  return { done: true, added }
-}
-
 // A follow is consent for match notifications only (Berke, 2026-12-12): with no profile token, the Expo token goes to the
 // person's own ktff_follow_settings row and nowhere else. Never profiles, savePushToken or set_guest_push, so duty, Friday and
 // admin pushes stay off for someone who said "Şimdi değil". `lang` is the full English language name. The native pieces and the
@@ -135,6 +74,25 @@ export async function registerFollowPushToken(userId, lang, { Notifications, Pla
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId })
     if (!token) return false
-    return (await save(token, userId, lang)) === true
+    const resolved = typeof lang === 'function' ? ((await lang()) || 'English') : lang
+    return (await save(token, userId, resolved)) === true
+  } catch { return false }
+}
+
+// Sign-out clears the match-only token and keeps the follows on the account, so the next sign-in registers it again without
+// opening Canlı Skor: when the account has a follow, its push switch is on (no row = on) and notifications are already
+// allowed, the same registration ensureFollowPush runs. Never asks for permission, never touches the profile token or
+// "Şimdi değil". true = saved; every failure is silent (false).
+export async function registerFollowTokenForAccount(client, userId, lang, deps) {
+  try {
+    const [tm, mt, st] = await Promise.all([
+      client.from('ktff_team_follows').select('team_id').eq('user_id', userId).limit(1),
+      client.from('ktff_match_follows').select('match_id').eq('user_id', userId).limit(1),
+      client.from('ktff_follow_settings').select('push_on').eq('user_id', userId).maybeSingle(),
+    ])
+    if (tm.error || mt.error || st.error) return false
+    if (!(tm.data || []).length && !(mt.data || []).length) return false
+    if (st.data?.push_on === false) return false
+    return await registerFollowPushToken(userId, lang, deps)
   } catch { return false }
 }

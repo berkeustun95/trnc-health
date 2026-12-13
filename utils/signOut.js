@@ -5,7 +5,6 @@
 // the scope literals below: this file holds the only local and the only global auth.signOut.
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
-import { GUEST_KEY } from './ktffFollow'
 
 const TOKEN_KEY = 'ada_registered_push_token'
 // The Canlı Skor follow-only token (ktff_follow_settings) is kept apart from TOKEN_KEY on purpose: TOKEN_KEY is the token the
@@ -39,30 +38,17 @@ export async function savePushToken(token, userId) {
 }
 
 // Canlı Skor follow-only token (Berke, 2026-12-12: a follow is consent for match notifications only). Own ktff_follow_settings
-// row, guests and accounts alike; never profiles or set_guest_push. Same order as savePushToken: flag, session identity
-// (the live session must be this user), remember, flag again, write. A guest's pushes-off choice, still only on the phone,
-// rides on the write that CREATES the row (claimGuestFollows' ignore-duplicates step would otherwise find it and skip).
-// true = saved.
+// row, signed-in accounts (guests cannot follow); never profiles or set_guest_push. Same order as savePushToken: flag, session identity
+// (the live session must be this user), remember, flag again, write. true = saved.
 export async function saveFollowPushToken(token, userId, lang) {
   if (signingOut) return false
   const { data: { session } } = await supabase.auth.getSession()
   if (!session || session.user?.id !== userId) return false
-  let carryPushOff = false
-  if (!isGuest(session)) {
-    try {
-      const raw = await AsyncStorage.getItem(GUEST_KEY)
-      if (raw && JSON.parse(raw)?.pushOff === true) {
-        const { data, error } = await supabase.from('ktff_follow_settings').select('user_id').eq('user_id', userId).maybeSingle()
-        carryPushOff = !error && !data
-      }
-    } catch {}
-  }
   if (signingOut) return false
   rememberedFollowToken = token
   try { await AsyncStorage.setItem(FOLLOW_TOKEN_KEY, token) } catch {}
   if (signingOut) return false
   const row = { user_id: userId, push_token: token, push_lang: lang }
-  if (carryPushOff) row.push_on = false
   const { error } = await supabase.from('ktff_follow_settings').upsert(row, { onConflict: 'user_id' })
   return !error
 }
@@ -125,8 +111,8 @@ function boxed(work) {
   return Promise.race([Promise.resolve().then(work).catch(() => {}), timeout]).finally(() => clearTimeout(timer))
 }
 
-// The follow-only token (guest rows and accounts): this phone's token only on a local sign-out, every device on a global one.
-// Without it a signed-out phone would keep getting the account's match pushes, and a guest row abandoned at sign-in would
+// The follow-only token (accounts; a guest row can only be an old one from before following needed an account): this phone's token only on a local sign-out, every device on a global one.
+// Without it a signed-out phone would keep getting the account's match pushes, and an old guest row abandoned at sign-in would
 // hold the same token as the new account's (every result twice).
 async function clearFollowToken(session, onlyThisDevice) {
   let query = supabase.from('ktff_follow_settings').update({ push_token: null }).eq('user_id', session.user.id)

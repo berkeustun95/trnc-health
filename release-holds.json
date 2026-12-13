@@ -733,6 +733,14 @@
       "since": "2026-12-13",
       "cleared": false,
       "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 775,
+      "commit": "2e92c2ffb4d7c390b8c05d6a61471de5c43405a7",
+      "what": "Canlı Skor: following needs an account (app half): a guest's star or bell opens the sign-in sheet, sign-up returns to the same league, week and tab, Takip invites guests to sign in, the guest mirror and claim code is removed, a signed-in launch re-registers the match-only token (dark behind KTFF_FOLLOW_LIVE)",
+      "since": "2026-12-13",
+      "cleared": false,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

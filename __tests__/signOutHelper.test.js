@@ -417,16 +417,11 @@ describe('follow-only push token (ktff_follow_settings)', () => {
     expect(mockState.records).toEqual([])
   })
 
-  test('a guest who switched pushes off: the token write that creates the row carries push_on false; an existing row is left alone', async () => {
+  test('the old guest device key no longer changes the token write (a guest cannot follow, nothing is carried over)', async () => {
     mockStore['ada.ktffGuestFollows.v1'] = JSON.stringify({ teams: [], matches: [1], pushOff: true })
-    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
-    expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish', push_on: false })
-    mockState.settingsRow = { push_on: true }
     await H.saveFollowPushToken(FT, 'u1', 'Turkish')
     expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish' })
     delete mockStore['ada.ktffGuestFollows.v1']
-    mockState.settingsRow = null
-    await H.saveFollowPushToken(FT, 'u1', 'Turkish')
-    expect(mockState.last.patch).toEqual({ user_id: 'u1', push_token: FT, push_lang: 'Turkish' })
   })
+
 })

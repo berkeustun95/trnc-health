@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
-  addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, mirrorGuestFollows, followErrorKind, MAX_TEAMS, MAX_MATCHES,
+  addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, followErrorKind, MAX_TEAMS, MAX_MATCHES,
 } from '../utils/ktffFollow'
 import { colors, type, radii, press, spacing, TAP, listBottomPad, contrastRatio, readableOn } from '../constants/theme'
 import { t, dateLocale } from '../constants/i18n'
@@ -25,6 +25,8 @@ import Snackbar from '../components/Snackbar'
 // a re-query, not a subscription. Every API-derived string is rendered as plain <Text>.
 
 const LEAGUES = [1, 2]
+const OPEN_TABS = ['fixtures', 'standings', 'following']
+const tabOf = openAt => (OPEN_TABS.includes(openAt?.tab) ? openAt.tab : 'fixtures')   // a push tap carries no tab
 const LEAGUE_FALLBACK = { 1: 'lsLeagueSuper', 2: 'lsLeagueFirst' }
 const HEX = /^#[0-9A-Fa-f]{6}$/
 const OUR_LOGOS = `${(process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '')}/storage/v1/object/public/team-logos/`
@@ -321,6 +323,12 @@ function RemoveBtn({ label, onPress }) {
 }
 
 // The Takip tab: the one push switch, then the teams and matches you follow, each with its own remove button.
+// A guest reads Takip as an invitation: following needs an account, so the button opens the same sign-in sheet as a star does.
+function GuestFollowInvite({ lang, onSignIn }) {
+  return <EmptyState icon="star-outline" category="explore" title={t('lsFollowGuestTitle', lang)} message={t('lsFollowGuestBody', lang)}
+    action={{ label: t('lsFollowGuestCta', lang), onPress: onSignIn, wrap: true }} />
+}
+
 function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
   const byId = new Map(fx.map(m => [m.match_id, m]))
   const matches = matchIds.map(id => ({ id, m: byId.get(id) || null }))
@@ -409,13 +417,15 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
   )
 }
 
-export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpenAtConsumed, onAskPush, onEnsurePush }) {
+export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpenAtConsumed, onAskPush, onEnsurePush, onRequireAccount }) {
   const userId = session?.user?.id ?? null
   // Every follow control hangs on this one value: false = the screen is exactly what it was before the feature.
   const follow = KTFF_FOLLOW && !!userId
+  // A guest sees the stars and bells but cannot follow: a tap opens the sign-in sheet, and no follow read or write runs for them.
   const guest = isGuest(session)
+  const canFollow = follow && !guest
   const startAt = follow && openAt && LEAGUES.includes(openAt.leagueId) ? openAt : null
-  const [tab, setTab] = useState('fixtures')
+  const [tab, setTab] = useState(startAt ? tabOf(startAt) : 'fixtures')
   const [leagueId, setLeagueId] = useState(startAt ? startAt.leagueId : 1)
   const [weekSel, setWeekSel] = useState(startAt ? startAt.week : null)
   const [leagues, setLeagues] = useState([])
@@ -463,11 +473,11 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   useEffect(() => { setLoading(true); load() }, [load])
   useAppActive(load)
 
-  // A follow push (or a parked tap) opens a league + week: fixtures tab, that league, that week. The load falls back to the
+  // A follow push opens a league + week on the fixtures tab; the guest sign-in return also carries its tab. Same league, same week. The load falls back to the
   // current week when the week is gone. Consumed at once so reopening the screen from Home never replays it.
   useEffect(() => {
     if (!openAt?.at) return
-    if (follow && LEAGUES.includes(openAt.leagueId)) { setTab('fixtures'); setLeagueId(openAt.leagueId); setWeekSel(openAt.week) }
+    if (follow && LEAGUES.includes(openAt.leagueId)) { setTab(tabOf(openAt)); setLeagueId(openAt.leagueId); setWeekSel(openAt.week) }
     onOpenAtConsumed?.()
   }, [openAt?.at])
 
@@ -497,18 +507,19 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     AsyncStorage.getItem(FOLLOW_HINT_KEY).then(v => { if (alive) setHintGone(v === '1') }).catch(() => {})
     return () => { alive = false }
   }, [follow])
-  const closeHint = () => { setHintGone(true); AsyncStorage.setItem(FOLLOW_HINT_KEY, '1').catch(() => {}) }
+  // A guest's close is for this visit only: the flag is per phone, so writing it would hide the hint from the account they create next.
+  const closeHint = () => { setHintGone(true); if (!guest) AsyncStorage.setItem(FOLLOW_HINT_KEY, '1').catch(() => {}) }
   const busy = useRef(new Set())
   const asked = useRef(false)
   const say = msg => setToast({ msg, k: Date.now() })
 
   // Notifications allowed is not enough: the result push needs a token for THIS account, either the profile's (every other push
   // reads it) or the follow-only one in ktff_follow_settings (a follow is consent for match notifications only, so it never
-  // touches "Şimdi değil"). Read both own rows (a guest may); missing + allowed → register the follow-only token now, on a follow,
+  // touches "Şimdi değil"). Read both own rows; missing + allowed → register the follow-only token now, on a follow,
   // a screen open, app-active or Takip. The read after it is the proof the save worked: a failed save leaves tokenOk false, and
   // the next app-active / Takip open tries again. A failed read is unknown, never "missing".
   const syncToken = useCallback(async (force) => {
-    if (!follow || !ensureRef.current || syncing.current) return
+    if (!canFollow || !ensureRef.current || syncing.current) return
     if (!force && (!hasFollows.current || !pushOnRef.current)) return
     syncing.current = true
     const has = async () => {
@@ -531,10 +542,10 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       }
       if (ok !== null) setTokenOk(ok)
     } catch {} finally { syncing.current = false }
-  }, [follow, userId])
+  }, [canFollow, userId])
 
   const loadFollows = useCallback(async () => {
-    if (!follow) return
+    if (!canFollow) return
     const req = ++followReq.current
     try {
       const [tm, mt, st] = await Promise.all([
@@ -568,17 +579,11 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     } catch {
       if (req === followReq.current) setFollowLoad('error')
     }
-  }, [follow, userId, syncToken])
+  }, [canFollow, userId, syncToken])
   useEffect(() => { loadFollows() }, [loadFollows])
   useEffect(() => { if (tab === 'following') syncToken() }, [tab, syncToken])
   useAppActive(loadFollows)
   useEffect(() => { if (followLoad === 'ok') hasFollows.current = teams.length > 0 || matchIds.length > 0 }, [followLoad, teams, matchIds])
-
-  // The guest's follows are mirrored on the phone so they can be copied to the account at sign-in (utils/ktffFollow.js).
-  useEffect(() => {
-    if (!follow || followLoad !== 'ok') return
-    mirrorGuestFollows(AsyncStorage, guest, { teams, matches: matchIds, pushOff: !pushOn })
-  }, [follow, followLoad, guest, teams, matchIds, pushOn])
 
   const teamIds = new Set(teams.map(x => x.team_id))
   const matchSet = new Set(matchIds)
@@ -629,7 +634,9 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     const err = await removeMatchFollow(supabase, userId, id)
     if (err) { setMatchIds(l => (l.includes(id) ? l : [...l, id])); failFollow(err, true) }
   })()
+  const askAccount = () => onRequireAccount?.('lsFollowGuestGate', { leagueId, week, tab })
   const onStar = (r, name) => {
+    if (guest) return askAccount()
     if (teamIds.has(r.team_id)) { say(fill(t('lsUnfollowedTeamToast', lang), { team: name })); return removeTeam(r.team_id) }
     return guarded(`t${r.team_id}`, async () => {
       const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
@@ -642,6 +649,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     })()
   }
   const onBell = (m, { matchOn, viaTeam, started }) => {
+    if (guest) return askAccount()
     if (matchOn) return removeMatch(m.match_id)
     if (viaTeam) return say(fill(t('lsFollowedViaTeam', lang), { team: viaTeam }))
     return guarded(`m${m.match_id}`, async () => {
@@ -680,7 +688,8 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: listBottomPad(insets) }, loading && !refreshing && !onFollowTab && s.dim]}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.onPrimary} colors={[colors.primary]} onRefresh={() => { setRefreshing(true); load(); if (onFollowTab) loadFollows() }} />}>
         {onFollowTab || shownTab === 'following' ? (
-          followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
+          guest ? <GuestFollowInvite lang={lang} onSignIn={askAccount} />
+            : followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
             : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
             : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
                 switchBusy={switchBusy} notifOk={notifOk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}

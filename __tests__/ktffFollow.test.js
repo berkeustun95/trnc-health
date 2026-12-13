@@ -1,14 +1,9 @@
-// Canlı Skor follow, the pure half (utils/ktffFollow.js): error mapping, the guest mirror and the sign-in copy.
+// Canlı Skor follow, the pure half (utils/ktffFollow.js): error mapping, the writes and the re-registration at sign-in.
 // The client and the storage are fakes; what is asserted is what each request carries, not a server.
-const {
-  GUEST_KEY, followErrorKind, mirrorGuestFollows, claimGuestFollows, addTeamFollow, addMatchFollow, saveFollowPush,
-} = require('../utils/ktffFollow')
+const ktff = require('../utils/ktffFollow')
+const { followErrorKind, addTeamFollow, addMatchFollow, saveFollowPush, registerFollowTokenForAccount, LEGACY_GUEST_KEY } = ktff
 
 const USER = 'u-own'
-function fakeStorage(initial) {
-  const m = new Map(initial == null ? [] : [[GUEST_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial)]])
-  return { m, getItem: async k => (m.has(k) ? m.get(k) : null), setItem: async (k, v) => { m.set(k, v) }, removeItem: async k => { m.delete(k) } }
-}
 // answer(table, row) -> { error } | undefined | throws
 function fakeClient(answer = () => undefined) {
   const calls = []
@@ -22,7 +17,6 @@ function fakeClient(answer = () => undefined) {
     }),
   }
 }
-const guestSet = { teams: [{ team_id: 5, league_id: 1 }, { team_id: 9, league_id: 2 }], matches: [100, 101], pushOff: false }
 
 describe('followErrorKind', () => {
   test.each([
@@ -61,87 +55,160 @@ describe('adds are ignore-duplicates upserts (authenticated has no UPDATE grant)
   })
 })
 
-describe('mirrorGuestFollows', () => {
-  test('writes the set while the session is a guest', async () => {
-    const st = fakeStorage()
-    await mirrorGuestFollows(st, true, { teams: [{ team_id: 5, league_id: 1, team_name: 'x' }], matches: [100], pushOff: true })
-    expect(JSON.parse(st.m.get(GUEST_KEY))).toEqual({ teams: [{ team_id: 5, league_id: 1 }], matches: [100], pushOff: true })
+
+describe('a guest cannot follow: the copy-at-sign-in code is gone (2026-12-13)', () => {
+  test('no claim, no mirror, no guest-key reader is exported any more', () => {
+    for (const name of ['claimGuestFollows', 'mirrorGuestFollows', 'readGuest', 'GUEST_KEY']) expect(ktff[name]).toBeUndefined()
   })
-  test('never writes for a signed-in account (or an unknown session)', async () => {
-    for (const guest of [false, undefined, null]) {
-      const st = fakeStorage()
-      await mirrorGuestFollows(st, guest, { teams: [{ team_id: 5, league_id: 1 }], matches: [1], pushOff: false })
-      expect(st.m.size).toBe(0)
-    }
-  })
-  test('an empty set removes the key', async () => {
-    const st = fakeStorage(guestSet)
-    await mirrorGuestFollows(st, true, { teams: [], matches: [], pushOff: false })
-    expect(st.m.has(GUEST_KEY)).toBe(false)
-  })
-  test('the key name is the versioned one', () => { expect(GUEST_KEY).toBe('ada.ktffGuestFollows.v1') })
+  test('the old device key survives only as the one name App removes', () => { expect(LEGACY_GUEST_KEY).toBe('ada.ktffGuestFollows.v1') })
 })
 
-describe('claimGuestFollows', () => {
-  test('re-adds each row with the account id, ignore-duplicates, one row per request, then removes the key', async () => {
-    const st = fakeStorage(guestSet), c = fakeClient()
-    const r = await claimGuestFollows(c, st, USER)
-    expect(r).toEqual({ done: true, added: 4 })
-    expect(c.calls).toHaveLength(4)
-    for (const call of c.calls) {
-      expect(call.row.user_id).toBe(USER)
-      expect(call.opts.ignoreDuplicates).toBe(true)
-      expect(Object.keys(call.row).filter(k => k !== 'user_id')).toHaveLength(call.table === 'ktff_team_follows' ? 2 : 1)
+describe('registerFollowTokenForAccount (sign-out clears the token, sign-in puts it back)', () => {
+  // Fake reads: select().eq().limit() and select().eq().maybeSingle() both end in a thenable.
+  function readClient({ teams = [], matches = [], settings = null, error = null } = {}) {
+    const reads = []
+    const answer = table => {
+      if (error && error.table === table) return { data: null, error: error.err }
+      if (table === 'ktff_team_follows') return { data: teams, error: null }
+      if (table === 'ktff_match_follows') return { data: matches, error: null }
+      return { data: settings, error: null }
     }
-    expect(st.m.has(GUEST_KEY)).toBe(false)
-  })
-  test('a refused row (KF001-KF006) is skipped and the rest still land; the key is removed', async () => {
-    for (const code of ['KF001', 'KF002', 'KF003', 'KF004', 'KF005', 'KF006']) {
-      const st = fakeStorage(guestSet)
-      const c = fakeClient((table, row) => (row.match_id === 100 || row.team_id === 5 ? { code } : undefined))
-      const r = await claimGuestFollows(c, st, USER)
-      expect(c.calls).toHaveLength(4)
-      expect(r).toEqual({ done: true, added: 2 })
-      expect(st.m.has(GUEST_KEY)).toBe(false)
+    return {
+      reads,
+      from: table => {
+        reads.push(table)
+        const q = { select: () => q, eq: () => q, limit: () => q, maybeSingle: () => q, then: res => res(answer(table)) }
+        return q
+      },
     }
+  }
+  function deps(status = 'granted') {
+    const Notifications = {
+      getPermissionsAsync: jest.fn(async () => ({ status })),
+      requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+      getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[acct]' })),
+      setNotificationChannelAsync: jest.fn(async () => {}),
+      AndroidImportance: { MAX: 5 },
+    }
+    return { Notifications, Platform: { OS: 'ios' }, projectId: 'p', save: jest.fn(async () => true) }
+  }
+  const T = [{ team_id: 5 }]
+
+  test('an account with a team follow, push on (no row = on) and notifications granted registers, with its own id and language', async () => {
+    const d = deps()
+    expect(await registerFollowTokenForAccount(readClient({ teams: T }), USER, 'Turkish', d)).toBe(true)
+    expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'Turkish')
   })
-  test('a network or unknown error keeps the key for the next session, and the others are still tried', async () => {
-    const st = fakeStorage(guestSet)
-    const c = fakeClient((table, row) => { if (row.match_id === 101) throw new Error('Network request failed') })
-    const r = await claimGuestFollows(c, st, USER)
-    expect(r.done).toBe(false)
-    expect(c.calls).toHaveLength(4)
-    expect(st.m.has(GUEST_KEY)).toBe(true)
-    const st2 = fakeStorage(guestSet)
-    await claimGuestFollows(fakeClient(() => ({ code: '42501' })), st2, USER)
-    expect(st2.m.has(GUEST_KEY)).toBe(true)
+  test('a match follow alone is enough, and an explicit push_on true too', async () => {
+    const d = deps()
+    expect(await registerFollowTokenForAccount(readClient({ matches: [{ match_id: 1 }], settings: { push_on: true } }), USER, 'English', d)).toBe(true)
+    expect(d.save).toHaveBeenCalledTimes(1)
   })
-  test('pushOff is carried with ignore-duplicates, so an account\'s own choice is never overwritten', async () => {
-    const st = fakeStorage({ ...guestSet, pushOff: true }), c = fakeClient()
-    await claimGuestFollows(c, st, USER)
-    const s = c.calls.filter(x => x.table === 'ktff_follow_settings')
-    expect(s).toHaveLength(1)
-    expect(s[0].row).toEqual({ user_id: USER, push_on: false })
-    expect(s[0].opts).toEqual({ onConflict: 'user_id', ignoreDuplicates: true })
+  test.each([
+    ['no follows', {}, 'granted'],
+    ['push switched off', { teams: T, settings: { push_on: false } }, 'granted'],
+    ['notifications not granted', { teams: T }, 'denied'],
+    ['notifications undetermined', { teams: T }, 'undetermined'],
+  ])('%s: no token is fetched or saved, and permission is never asked', async (_n, rows, status) => {
+    const d = deps(status)
+    expect(await registerFollowTokenForAccount(readClient(rows), USER, 'English', d)).toBe(false)
+    expect(d.save).not.toHaveBeenCalled()
+    expect(d.Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled()
+    expect(d.Notifications.requestPermissionsAsync).not.toHaveBeenCalled()
   })
-  test('pushOff false writes no settings row at all', async () => {
-    const c = fakeClient()
-    await claimGuestFollows(c, fakeStorage(guestSet), USER)
-    expect(c.calls.some(x => x.table === 'ktff_follow_settings')).toBe(false)
+  test('a failed read or a throwing client is silent and registers nothing', async () => {
+    const d = deps()
+    expect(await registerFollowTokenForAccount(readClient({ teams: T, error: { table: 'ktff_follow_settings', err: { code: '500' } } }), USER, 'English', d)).toBe(false)
+    expect(await registerFollowTokenForAccount({ from: () => { throw new Error('offline') } }, USER, 'English', d)).toBe(false)
+    expect(d.save).not.toHaveBeenCalled()
   })
-  test('nothing stored, no user, or garbage: no request and no crash', async () => {
-    const c = fakeClient()
-    expect((await claimGuestFollows(c, fakeStorage(), USER)).done).toBe(false)
-    expect((await claimGuestFollows(c, fakeStorage(guestSet), null)).done).toBe(false)
-    expect((await claimGuestFollows(c, fakeStorage('{not json'), USER)).done).toBe(false)
-    expect((await claimGuestFollows(c, fakeStorage({ teams: 'x', matches: [0, -1, 'a', 1.5] }), USER)).added).toBe(0)
-    expect(c.calls).toHaveLength(0)
+})
+
+// 2026-12-13: a guest's follows copied at sign-in got created_at = the sign-in time, so a result scored in between never went to
+// the account (the "no old results" rule). Signing in must write no follow row at all.
+describe('signing in makes no follow writes', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
+
+  test('App.js calls no follow writer and touches no follow table', () => {
+    for (const name of ['claimGuestFollows', 'mirrorGuestFollows', 'addTeamFollow', 'addMatchFollow']) {
+      expect({ name, found: app.includes(name) }).toEqual({ name, found: false })
+    }
+    expect(app.match(/from\(\s*['"]ktff_(team|match)_follows['"]\s*\)/g)).toBeNull()
   })
-  test('caps what it replays at 10 teams and 30 matches', async () => {
-    const teams = Array.from({ length: 14 }, (_, i) => ({ team_id: i + 1, league_id: 1 }))
-    const matches = Array.from({ length: 40 }, (_, i) => i + 1)
-    const c = fakeClient()
-    await claimGuestFollows(c, fakeStorage({ teams, matches, pushOff: false }), USER)
-    expect(c.calls).toHaveLength(40)
+
+  test('the sign-in re-registration only reads the follow tables, even with an old guest key on the phone', async () => {
+    const ops = []
+    const client = {
+      from: table => {
+        const q = {}
+        for (const m of ['select', 'eq', 'limit', 'maybeSingle', 'insert', 'upsert', 'update', 'delete']) {
+          q[m] = () => { ops.push({ table, m }); return q }
+        }
+        q.then = res => res({ data: table === 'ktff_follow_settings' ? null : [{ team_id: 5 }], error: null })
+        return q
+      },
+    }
+    const d = {
+      Notifications: {
+        getPermissionsAsync: async () => ({ status: 'granted' }),
+        getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[acct]' }),
+        setNotificationChannelAsync: async () => {}, AndroidImportance: { MAX: 5 },
+      },
+      Platform: { OS: 'android' }, projectId: 'p', save: jest.fn(async () => true),
+    }
+    expect(await registerFollowTokenForAccount(client, USER, 'Turkish', d)).toBe(true)
+    const writes = ops.filter(o => ['insert', 'upsert', 'update', 'delete'].includes(o.m))
+    expect(writes).toEqual([])
+    expect(ops.some(o => o.m === 'select')).toBe(true)
+  })
+})
+
+// Security should-fix, 2026-12-13: on a cold start the session can arrive before App has read @trnc_lang, while its language ref
+// still holds 'English'. The language must be resolved when the token is saved, not when the sign-in effect fires.
+describe('the sign-in re-registration saves the language read at save time', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
+  function client() {
+    return {
+      from: table => {
+        const q = { select: () => q, eq: () => q, limit: () => q, maybeSingle: () => q }
+        q.then = res => res({ data: table === 'ktff_follow_settings' ? null : [{ team_id: 5 }], error: null })
+        return q
+      },
+    }
+  }
+  function deps() {
+    return {
+      Notifications: {
+        getPermissionsAsync: async () => ({ status: 'granted' }),
+        getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[acct]' }),
+        setNotificationChannelAsync: async () => {}, AndroidImportance: { MAX: 5 },
+      },
+      Platform: { OS: 'android' }, projectId: 'p', save: jest.fn(async () => true),
+    }
+  }
+
+  test('a Turkish account on a cold start gets its token saved with Turkish, not English', async () => {
+    let stored = null
+    const getLang = jest.fn(async () => stored || 'English')
+    const d = deps()
+    d.Notifications.getExpoPushTokenAsync = async () => { stored = 'Turkish'; return { data: 'ExponentPushToken[acct]' } }
+    expect(await registerFollowTokenForAccount(client(), USER, getLang, d)).toBe(true)
+    expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'Turkish')
+  })
+  test('no saved language falls back to English', async () => {
+    const d = deps()
+    expect(await registerFollowTokenForAccount(client(), USER, async () => null, d)).toBe(true)
+    expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'English')
+  })
+  test('App passes a resolver that reads @trnc_lang, not the language ref as it is when the effect fires', () => {
+    const end = app.indexOf('registerFollowTokenForAccount(supabase') + 300
+    const call = app.slice(app.lastIndexOf('useEffect(', app.indexOf('registerFollowTokenForAccount(supabase')), end)
+    expect(call).not.toMatch(/session\.user\.id,\s*deviceLangRef\.current/)
+    expect(call).toMatch(/getItem\('@trnc_lang'\)/)
+    expect(call).toMatch(/registerFollowTokenForAccount\(supabase, session\.user\.id, savedLang,/)
   })
 })

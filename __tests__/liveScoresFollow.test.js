@@ -635,3 +635,84 @@ describe('follow hint in Fikstür', () => {
     expect(screen.queryByText(t('lsFollowHint', L))).toBeNull()
   })
 })
+
+// 2026-12-13: following needs an account. A guest reads everything and sees the stars and bells, but a tap only asks for an
+// account, and no follow table is read or written for them.
+describe('guest: following needs an account', () => {
+  const guest = { user: { id: 'g-uid', is_anonymous: true } }
+  const followCalls = () => mockDb.calls.filter(c => /^ktff_(team|match)_follows$|^ktff_follow_settings$|^profiles$/.test(c.table))
+
+  test('a star tap asks for an account with the place to come back to, and writes nothing', async () => {
+    const onRequireAccount = jest.fn()
+    await mount({ session: guest, onRequireAccount })
+    await openStandings()
+    await fireEvent.press(screen.getByLabelText('Follow Alpha'))
+    expect(onRequireAccount).toHaveBeenCalledTimes(1)
+    expect(onRequireAccount).toHaveBeenCalledWith('lsFollowGuestGate', { leagueId: 1, week: 2, tab: 'standings' })
+    expect(writes('ktff_team_follows')).toHaveLength(0)
+    expect(screen.queryByLabelText('Stop following Alpha')).toBeNull()
+  })
+
+  test('a guest closing the follow hint does not write the per-phone flag; an account does', async () => {
+    await mount({ session: guest })
+    await fireEvent.press(await screen.findByLabelText(t('lsFollowHintCloseA11y', L)))
+    await waitFor(() => expect(screen.queryByText(t('lsFollowHint', L))).toBeNull())
+    expect(await AsyncStorage.getItem(HINT_KEY)).toBeNull()
+  })
+
+  test('a bell tap does the same on the fixtures tab', async () => {
+    const onRequireAccount = jest.fn()
+    await mount({ session: guest, onRequireAccount })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    expect(onRequireAccount).toHaveBeenCalledWith('lsFollowGuestGate', { leagueId: 1, week: 2, tab: 'fixtures' })
+    expect(writes('ktff_match_follows')).toHaveLength(0)
+    expect(screen.queryByLabelText('Stop following the match Alpha – Beta')).toBeNull()
+  })
+
+  test('the stars and bells still render, and nothing follow-related is read or registered on open', async () => {
+    const onEnsurePush = jest.fn()
+    await mount({ session: guest, onEnsurePush })
+    expect(screen.getAllByLabelText(/^Follow the match/)).toHaveLength(2)
+    await openStandings()
+    expect(screen.getByLabelText('Follow Alpha')).toBeTruthy()
+    expect(followCalls()).toHaveLength(0)
+    expect(onEnsurePush).not.toHaveBeenCalled()
+  })
+
+  test('the Takip tab is an invitation whose button opens the same gate, with no follow reads', async () => {
+    const onRequireAccount = jest.fn()
+    await mount({ session: guest, onRequireAccount })
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    expect(await screen.findByText(t('lsFollowGuestTitle', L))).toBeTruthy()
+    expect(screen.getByText(t('lsFollowGuestBody', L))).toBeTruthy()
+    expect(screen.queryByText(t('lsFollowPushTitle', L))).toBeNull()
+    await fireEvent.press(screen.getByText(t('lsFollowGuestCta', L)))
+    expect(onRequireAccount).toHaveBeenCalledWith('lsFollowGuestGate', expect.objectContaining({ leagueId: 1, tab: 'following' }))
+    expect(followCalls()).toHaveLength(0)
+  })
+
+  test('a signed-in account is unchanged: the star writes and the gate is never asked', async () => {
+    const onRequireAccount = jest.fn()
+    await mount({ onRequireAccount })
+    await openStandings()
+    await fireEvent.press(screen.getByLabelText('Follow Alpha'))
+    await waitFor(() => expect(writes('ktff_team_follows')).toHaveLength(1))
+    expect(onRequireAccount).not.toHaveBeenCalled()
+  })
+})
+
+describe('openAt carries the tab (the sign-in return); a push tap has none and still opens the fixtures', () => {
+  test('tab standings opens the standings of that league', async () => {
+    await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session} openAt={{ leagueId: 1, week: 2, tab: 'standings', at: 1 }} onOpenAtConsumed={() => {}} />)
+    expect(await screen.findByLabelText('1. Alpha, 10 Pts')).toBeTruthy()
+  })
+  test('tab following opens Takip', async () => {
+    await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session} openAt={{ leagueId: 2, week: 3, tab: 'following', at: 1 }} onOpenAtConsumed={() => {}} />)
+    expect(await screen.findByText(t('lsFollowPushTitle', L))).toBeTruthy()
+  })
+  test('no tab: the fixtures, as a push tap always did', async () => {
+    await render(<LiveScoresScreen lang={L} onBack={() => {}} session={session} openAt={{ leagueId: 2, week: 3, at: 1 }} onOpenAtConsumed={() => {}} />)
+    expect(await screen.findByText('Week 3')).toBeTruthy()
+    expect(screen.getByLabelText('Omega 15:00, Sigma')).toBeTruthy()
+  })
+})
