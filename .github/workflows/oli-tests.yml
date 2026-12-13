@@ -41,13 +41,13 @@ jobs:
   # Every database test (scripts/test-*-sql.mjs, PGlite, in memory) so a PR that breaks a migration, a verify_schema token or
   # a policy proof fails here at once. No secrets, no network beyond npm, no production access. Sharded only for speed.
   sql-tests:
-    name: sql-tests (shard ${{ matrix.shard }}/4)
+    name: sql-tests (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          files=$(ls scripts/test-*-sql.mjs | awk -v s="$SHARD" '(NR-1)%4==s-1')
+          files=$(ls scripts/test-*-sql.mjs | awk -v s="$SHARD" '(NR-1)%8==s-1')
           [ -n "$files" ] || { echo "no SQL tests in shard $SHARD"; exit 1; }
           failed=""
           for f in $files; do
