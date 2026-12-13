@@ -449,13 +449,16 @@ BEGIN
     END IF;
     -- fabricated content, one row per table (the questions twice: the second is the auto-hide subject)
     INSERT INTO public.facilities (id, name, type, provider_id) VALUES (v_fac, 'Zz hidelock selftest', 'pharmacy', uP);
-    INSERT INTO public.reviews (id, customer_id, facility_id, appointment_id, rating, comment) VALUES (v_rev, uC, v_fac, NULL, 5, 'Zz hidelock selftest review');
+    INSERT INTO public.reviews (id, customer_id, facility_id, rating, comment) VALUES (v_rev, uC, v_fac, 5, 'Zz hidelock selftest review');
     INSERT INTO public.questions (id, facility_id, customer_id, body) VALUES (v_q, v_fac, uC, 'Zz hidelock selftest question');
     INSERT INTO public.questions (id, facility_id, customer_id, body) VALUES (v_q2, v_fac, uC, 'Zz hidelock selftest second question');
     INSERT INTO public.answers (id, question_id, provider_id, body) VALUES (v_ans, v_q, uP, 'Zz hidelock selftest answer');
     INSERT INTO public.places (id, category, name, region, status, submitted_by) VALUES (v_plc, 'museum', 'Zz hidelock selftest place', 'nicosia', 'active', uC);
     INSERT INTO public.conversations (id, initiator_id, recipient_id) VALUES (v_conv, uC, uD);
+    -- msg_20_age_rule asks may_initiate_by_age(), which answers false to a session with no caller (20261164): insert the message with the sender's claims
+    PERFORM set_config('request.jwt.claims', cl_c, true);
     INSERT INTO public.messages (id, conversation_id, sender_id, sender_display_name, body) VALUES (v_msg, v_conv, uC, 'x', 'Zz hidelock selftest message');
+    PERFORM set_config('request.jwt.claims', '', true);
     INSERT INTO public.vehicles (id, intent, source, owner_id, make, model, year, km, fuel, gearbox, body_type, colour, steering, price, currency, region, contact_phone, status)
       VALUES (v_veh, 'sale', 'private', uC, 'Zz', 'Hidelock', 2015, 100000, 'petrol', 'manual', 'sedan', 'white', 'right', 1000, 'GBP', 'nicosia', '+10000000001', 'active');
     -- the listing guard reads the CALLER (auth.uid()): insert it with the seller's claims
@@ -816,7 +819,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261286_hidden_fields_lock.sql', 'f1f2591a7f5a8e88c8bbeb1c06c91661baa685188daaf1fe1c9cf19277ba4692')
+VALUES ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
