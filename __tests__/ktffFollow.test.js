@@ -123,3 +123,44 @@ describe('registerFollowTokenForAccount (sign-out clears the token, sign-in puts
     expect(d.save).not.toHaveBeenCalled()
   })
 })
+
+// 2026-12-13: a guest's follows copied at sign-in got created_at = the sign-in time, so a result scored in between never went to
+// the account (the "no old results" rule). Signing in must write no follow row at all.
+describe('signing in makes no follow writes', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
+
+  test('App.js calls no follow writer and touches no follow table', () => {
+    for (const name of ['claimGuestFollows', 'mirrorGuestFollows', 'addTeamFollow', 'addMatchFollow']) {
+      expect({ name, found: app.includes(name) }).toEqual({ name, found: false })
+    }
+    expect(app.match(/from\(\s*['"]ktff_(team|match)_follows['"]\s*\)/g)).toBeNull()
+  })
+
+  test('the sign-in re-registration only reads the follow tables, even with an old guest key on the phone', async () => {
+    const ops = []
+    const client = {
+      from: table => {
+        const q = {}
+        for (const m of ['select', 'eq', 'limit', 'maybeSingle', 'insert', 'upsert', 'update', 'delete']) {
+          q[m] = () => { ops.push({ table, m }); return q }
+        }
+        q.then = res => res({ data: table === 'ktff_follow_settings' ? null : [{ team_id: 5 }], error: null })
+        return q
+      },
+    }
+    const d = {
+      Notifications: {
+        getPermissionsAsync: async () => ({ status: 'granted' }),
+        getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[acct]' }),
+        setNotificationChannelAsync: async () => {}, AndroidImportance: { MAX: 5 },
+      },
+      Platform: { OS: 'android' }, projectId: 'p', save: jest.fn(async () => true),
+    }
+    expect(await registerFollowTokenForAccount(client, USER, 'Turkish', d)).toBe(true)
+    const writes = ops.filter(o => ['insert', 'upsert', 'update', 'delete'].includes(o.m))
+    expect(writes).toEqual([])
+    expect(ops.some(o => o.m === 'select')).toBe(true)
+  })
+})
