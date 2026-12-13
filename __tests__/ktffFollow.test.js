@@ -208,6 +208,7 @@ describe('the sign-in re-registration saves the language read at save time', () 
     const end = app.indexOf('registerFollowTokenForAccount(supabase') + 300
     const call = app.slice(app.lastIndexOf('useEffect(', app.indexOf('registerFollowTokenForAccount(supabase')), end)
     expect(call).not.toMatch(/session\.user\.id,\s*deviceLangRef\.current/)
-    expect(call).toMatch(/@trnc_lang/)
+    expect(call).toMatch(/getItem\('@trnc_lang'\)/)
+    expect(call).toMatch(/registerFollowTokenForAccount\(supabase, session\.user\.id, savedLang,/)
   })
 })
