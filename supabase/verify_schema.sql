@@ -2854,14 +2854,14 @@ WITH report AS (
     -- 1273-END
     -- 1275-BEGIN
     -- 20261275 Canlı Skor follow: red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). No notifications writer (push only): the 1066_notification_type writer count is NOT changed.
-    -- Guests ARE allowed (Berke 2026-12-10): the three follow tables' nine policies are own-row, TO authenticated, and carry NO is_anonymous_session clause; sends + runs have zero policies and no app grant.
-    UNION ALL SELECT '20261275_ktff_follow','ktff_{team_follows,match_follows,follow_settings,follow_sends,follow_runs}: RLS on all five; exactly nine own-row policies TO authenticated (settings: select/insert/update; follows: select/insert/delete), none naming is_anonymous_session, anon or public; sends + runs 0 policies and no anon / authenticated privilege (table or column); no PUBLIC; authenticated has no UPDATE on the follow tables and no DELETE on settings; service_role reads the follow tables and uses the ledger and runs',
+    -- Guests WERE allowed (Berke 2026-12-10); 20261285 (Berke, 2026-12-13) retires that half: the 'no is_anonymous_session clause' condition below is owned by the 20261285 token now (ONE COUNT, ONE OWNER). This token keeps the nine names / commands / roles, own-row auth.uid(), grants and the service-only tables. Sends + runs have zero policies and no app grant.
+    UNION ALL SELECT '20261275_ktff_follow','ktff_{team_follows,match_follows,follow_settings,follow_sends,follow_runs}: RLS on all five; exactly nine own-row policies TO authenticated (settings: select/insert/update; follows: select/insert/delete), none naming anon or public (the guest clause on the four write policies belongs to the 20261285 token); sends + runs 0 policies and no anon / authenticated privilege (table or column); no PUBLIC; authenticated has no UPDATE on the follow tables and no DELETE on settings; service_role reads the follow tables and uses the ledger and runs',
       COALESCE((SELECT count(*) = 5 AND bool_and(c.relrowsecurity)
                   FROM pg_class c WHERE c.oid IN (to_regclass('public.ktff_team_follows'), to_regclass('public.ktff_match_follows'), to_regclass('public.ktff_follow_settings'), to_regclass('public.ktff_follow_sends'), to_regclass('public.ktff_follow_runs'))), false)
       AND COALESCE((SELECT string_agg(tablename || '.' || policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ',' ORDER BY tablename COLLATE "C", policyname COLLATE "C")
                       FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings', 'ktff_follow_sends', 'ktff_follow_runs'))
                    = 'ktff_follow_settings.ktff_follow_settings_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_follow_settings.ktff_follow_settings_select_own:SELECT:PERMISSIVE:{authenticated},ktff_follow_settings.ktff_follow_settings_update_own:UPDATE:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_delete_own:DELETE:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_match_follows.ktff_match_follows_select_own:SELECT:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_delete_own:DELETE:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_insert_own:INSERT:PERMISSIVE:{authenticated},ktff_team_follows.ktff_team_follows_select_own:SELECT:PERMISSIVE:{authenticated}', false)
-      AND COALESCE((SELECT bool_and(position('auth.uid()' IN coalesce(qual, with_check)) > 0 AND position('is_anonymous_session' IN coalesce(qual, with_check)) = 0)
+      AND COALESCE((SELECT bool_and(position('auth.uid()' IN coalesce(qual, with_check)) > 0)
                       FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')), false)
       AND COALESCE((SELECT bool_and(has_table_privilege('authenticated', c.oid, 'SELECT,INSERT')
                        AND NOT has_table_privilege('authenticated', c.oid, 'TRUNCATE,REFERENCES,TRIGGER')
@@ -3002,6 +3002,31 @@ WITH report AS (
       AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                        WHERE p.oid = to_regprocedure('public.data_jobs_overview(timestamptz)') AND a.privilege_type = 'EXECUTE' AND a.grantee IS DISTINCT FROM p.proowner)
     -- 1283-END
+    -- 1285-BEGIN
+    -- 20261285 Canlı Skor follow needs an account (Berke, 2026-12-13): red until applied, never an error (to_regclass / catalogs / COALESCE). No notifications writer: the 1066_notification_type writer count is NOT changed.
+    -- ONE COUNT, ONE OWNER: the 20261275 token above no longer asserts "no is_anonymous_session clause" (retired there); the policy NAMES / commands / roles it asserts are unchanged. The 20261283 settings token counts 3 settings policies, still true.
+    UNION ALL SELECT '20261285_ktff_follow_accounts_only','ktff follow policies: each of the three tables carries exactly 3 policies; the four write policies (team + match INSERT, settings INSERT + UPDATE, WITH CHECK and USING for UPDATE) carry auth.uid() AND is_anonymous_session; the five SELECT / DELETE policies do not; none reaches anon or public',
+      (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_team_follows') = 3
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_match_follows') = 3
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ktff_follow_settings') = 3
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')
+             AND policyname IN ('ktff_team_follows_insert_own', 'ktff_match_follows_insert_own', 'ktff_follow_settings_insert_own', 'ktff_follow_settings_update_own')
+             AND cmd IN ('INSERT', 'UPDATE') AND permissive = 'PERMISSIVE' AND roles = ARRAY['authenticated']::name[]
+             AND position('auth.uid()' IN coalesce(with_check, '')) > 0 AND position('is_anonymous_session' IN coalesce(with_check, '')) > 0
+             AND (cmd = 'INSERT' OR (position('auth.uid()' IN coalesce(qual, '')) > 0 AND position('is_anonymous_session' IN coalesce(qual, '')) > 0))) = 4
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')
+             AND policyname NOT IN ('ktff_team_follows_insert_own', 'ktff_match_follows_insert_own', 'ktff_follow_settings_insert_own', 'ktff_follow_settings_update_own')
+             AND position('is_anonymous_session' IN coalesce(qual, '') || coalesce(with_check, '')) > 0)
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('ktff_team_follows', 'ktff_match_follows', 'ktff_follow_settings')
+             AND ('anon' = ANY (roles::text[]) OR 'public' = ANY (roles::text[])))
+    UNION ALL SELECT '20261285_ktff_follow_accounts_only','no guest row (auth.users.is_anonymous) remains in ktff_team_follows, ktff_match_follows, ktff_follow_settings or ktff_follow_no_token (boolean only; the send ledger is deliberately left alone)',
+      COALESCE(CASE WHEN to_regclass('public.ktff_team_follows') IS NULL OR to_regclass('public.ktff_match_follows') IS NULL OR to_regclass('public.ktff_follow_settings') IS NULL OR to_regclass('public.ktff_follow_no_token') IS NULL THEN false ELSE
+        (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_team_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_match_follows t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_follow_settings t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+        AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_follow_no_token t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
+      END, false)
+    -- 1285-END
     -- 1276-BEGIN
     -- 20261276 Data jobs: event-reminders and purge-event-going join the registry. Red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE).
     -- ONE COUNT, ONE OWNER: nothing here counts data_jobs rows (no earlier token does); the 20261273 overview token above still reads its own arms and is NOT bumped.
