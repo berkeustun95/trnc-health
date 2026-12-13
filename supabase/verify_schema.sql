@@ -1365,6 +1365,15 @@ WITH report AS (
     ('20261279_admin_profile_delete_guard','guard_admin_profile_delete'),
     -- 20261284: the ban-field guard on profiles (BEFORE UPDATE OF ugc_banned_until; the H token pins its shape, its INVOKER function and its order). Not in C or G: the function lives in private and no client holds EXECUTE (the H token asserts that); registered ahead of the apply; red until it runs.
     ('20261284_ban_field_lock','guard_ban_via_rpc'),
+    -- 20261286: the hidden-fields guard on 8 tables (BEFORE UPDATE OF hidden_at, hidden_reason; the H tokens pin the shape, the INVOKER function and that each fires first). One row per table (names are unique per table); registered ahead of the apply; red until it runs.
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_reviews'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_questions'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_answers'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_messages'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_facilities'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_places'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_vehicles'),
+    ('20261286_hidden_fields_lock','a_hidden_via_rpc_marketplace_listings'),
     -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_team_follow_guard'),
@@ -5920,9 +5929,10 @@ WITH report AS (
     -- (5) FIRING ORDER, pinned as one string. Triggers of a kind fire ALPHABETICALLY, so
     -- the numeric prefixes are a decision and not decoration — and a rename that reorders
     -- them creates no missing object for section D to find.
-    UNION ALL SELECT '1029_student_messaging','the five messages triggers, in the firing order the prefixes declare',
+    -- ► 20261286 narrowed this token to the msg_ triggers (AND tgname LIKE 'msg\_%'): it added a sixth trigger on messages, a_hidden_via_rpc_messages, which sorts BEFORE all of them on purpose and is owned by the 20261286 tokens; the five msg_ keep exactly the order pinned here.
+    UNION ALL SELECT '1029_student_messaging','the five msg_ messages triggers, in the firing order the prefixes declare',
       (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger
-        WHERE tgrelid = to_regclass('public.messages') AND NOT tgisinternal)
+        WHERE tgrelid = to_regclass('public.messages') AND NOT tgisinternal AND tgname LIKE 'msg\_%')
       = 'msg_10_stamp_sender,msg_20_age_rule,msg_30_ugc_screen,msg_40_immutable,msg_50_touch_conversation'
     -- (6) Screening REUSES check_ugc_on_insert with the 'body' argument. No new matcher:
     -- the function reads to_jsonb(NEW) ->> TG_ARGV[0], which is why a table it has never
@@ -9248,6 +9258,80 @@ WITH report AS (
                        AND p.prosrc ILIKE '%ugc_banned_until%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?profiles"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\mugc_banned_until\M|[^;]*\mugc_banned_until\s*=)|\mdo\s+update\s+set\s+[^;]*\mugc_banned_until\s*=|\mexecute\M[^;]*\mugc_banned_until\M|\mnew\.ugc_banned_until\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.ugc_banned_until\s*='
                        AND (NOT p.prosecdef OR pg_get_userbyid(p.proowner) IN ('authenticated', 'anon')))
     -- 1284-T2-END
+  -- 20261286: hidden_at / hidden_reason on 8 tables are changed only by admin_moderate_report, admin_set_listing_hidden and auto_hide_reported_content, never by a direct API write. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
+  -- One count, one owner: the 1029 token that pinned the messages triggers as one string is narrowed to the msg_ ones in this same change (the new trigger on messages is not one of its five); no other token counts the BEFORE UPDATE triggers of these 8 tables.
+  -- PLACEMENT: these four tokens sit BEFORE the 20261281 token on purpose: its harness slices from its token to the first ") z", so anything after it would be read as part of its predicate.
+  -- Token 1: private.guard_hidden_via_rpc is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role or PUBLIC, the code shapes (current_user, never session_user; both columns compared with IS DISTINCT FROM; HIDE_VIA_RPC).
+  UNION ALL SELECT '20261286_hidden_fields_lock','hidden-fields guard: private.guard_hidden_via_rpc is SECURITY INVOKER (a DEFINER one never fires), owner postgres, search_path empty, no EXECUTE for any client role; refuses a CHANGE of hidden_at or hidden_reason by authenticated / anon with HIDE_VIA_RPC, current_user not session_user',
+    -- 1286-T1-BEGIN
+    COALESCE((SELECT count(*) = 1 AND bool_and(NOT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'trigger'::regtype
+                    AND pg_get_functiondef(p.oid) LIKE '%NEW.hidden_at IS DISTINCT FROM OLD.hidden_at%'
+                    AND pg_get_functiondef(p.oid) LIKE '%NEW.hidden_reason IS DISTINCT FROM OLD.hidden_reason%'
+                    AND pg_get_functiondef(p.oid) LIKE '%current_user IN (''authenticated'', ''anon'')%'
+                    AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''HIDE_VIA_RPC''%'
+                    AND pg_get_functiondef(p.oid) NOT LIKE '%session_user%'
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('private.guard_hidden_via_rpc()')), false)
+    -- 1286-T1-END
+  -- Token 2: exactly one trigger per table named a_hidden_via_rpc_<table> (8 tables), enabled, BEFORE UPDATE OF hidden_at, hidden_reason FOR EACH ROW running the guard, and NO other BEFORE UPDATE row trigger of that table sorts before it (byte order, as the server fires them): it answers first, ahead of every legacy guard.
+  UNION ALL SELECT '20261286_hidden_fields_lock','the 8 triggers a_hidden_via_rpc_<table> (reviews, questions, answers, messages, facilities, places, vehicles, marketplace_listings): enabled, BEFORE UPDATE OF hidden_at, hidden_reason FOR EACH ROW running the guard, and none of the other BEFORE UPDATE triggers of the table fires before it',
+    -- 1286-T2-BEGIN
+    COALESCE((SELECT count(*) = 8 AND count(DISTINCT c.relname) = 8 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) <> 0 AND (t.tgtype & 2) <> 0 AND (t.tgtype & 16) <> 0 AND (t.tgtype & 4) = 0 AND (t.tgtype & 8) = 0
+                    AND t.tgname = 'a_hidden_via_rpc_' || c.relname
+                    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE UPDATE OF hidden_at, hidden_reason ON public.' || c.relname || ' FOR EACH ROW EXECUTE FUNCTION private.guard_hidden_via_rpc()%'
+                    AND NOT EXISTS (SELECT 1 FROM pg_trigger o WHERE o.tgrelid = t.tgrelid AND NOT o.tgisinternal AND (o.tgtype & 1) = 1 AND (o.tgtype & 2) = 2 AND (o.tgtype & 16) = 16
+                                       AND o.tgname::text COLLATE "C" < t.tgname::text COLLATE "C"))
+                FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+               WHERE t.tgfoid = to_regprocedure('private.guard_hidden_via_rpc()') AND NOT t.tgisinternal
+                 AND c.oid = ANY (ARRAY[to_regclass('public.reviews'), to_regclass('public.questions'), to_regclass('public.answers'), to_regclass('public.messages'), to_regclass('public.facilities'), to_regclass('public.places'), to_regclass('public.vehicles'), to_regclass('public.marketplace_listings')])), false)
+    -- 1286-T2-END
+  -- Token 3: the functions and procedures whose source ASSIGNS hidden_at / hidden_reason of these 8 tables are EXACTLY six (3 UPDATE-type DEFINER writers: admin_moderate_report, admin_set_listing_hidden, auto_hide_reported_content; 3 INSERT-time NEW assigners: check_ugc_on_insert, marketplace_listing_insert_guard, vehicles_guard), every one SECURITY DEFINER with a non-client owner except vehicles_guard (INVOKER, INSERT branch only); and no BEFORE UPDATE trigger of the 8 tables runs a NEW-assigning function except vehicles_guard (it would change the value after the guard looked).
+  -- The shape is run on prosrc (the body only; pg_get_functiondef would carry comments): UPDATE [ONLY] [public.]<table> [[AS] alias] SET .. hidden_x = .. (the SET list stops at WHERE), the tuple form, ON CONFLICT DO UPDATE SET, a dynamic EXECUTE naming them, NEW.hidden_x := or = (the = form only at the start of a statement, so a comparison never matches). Same regex as the v_w constant in the migration.
+  -- A DEFINER writer runs as its owner, so guard_hidden_via_rpc (current_user IN authenticated / anon) never sees it: a seventh one is a seventh door past the guard and must be reviewed, then added here. Derived (a sorted set, not a count); the label prints the actual set. Names only, no user data. RED UNTIL 20261286 is applied.
+  UNION ALL SELECT '20261286_hidden_fields_lock','the functions that write hidden_at / hidden_reason of the 8 tables are exactly the six (3 DEFINER updaters, 2 DEFINER insert-time blankers, vehicles_guard INVOKER on INSERT only); actual: '
+      || COALESCE((SELECT string_agg(n.nspname || '.' || p.proname || CASE WHEN p.prosecdef THEN ' [DEFINER]' ELSE ' [INVOKER]' END, ', ' ORDER BY n.nspname || '.' || p.proname)
+                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+                      AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                      AND p.prosrc ILIKE '%hidden_%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?(reviews|questions|answers|messages|facilities|places|vehicles|marketplace_listings)"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\m(hidden_at|hidden_reason)\M|((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=)|\mdo\s+update\s+set\s+((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=|\mexecute\M[^;]*\m(hidden_at|hidden_reason)\M|\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*='), 'none'),
+    -- 1286-T3-BEGIN
+    COALESCE((SELECT array_agg(n.nspname || '.' || p.proname ORDER BY n.nspname || '.' || p.proname)
+                FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND p.prokind IN ('f', 'p')
+                 AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                 AND p.prosrc ILIKE '%hidden_%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?(reviews|questions|answers|messages|facilities|places|vehicles|marketplace_listings)"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\m(hidden_at|hidden_reason)\M|((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=)|\mdo\s+update\s+set\s+((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=|\mexecute\M[^;]*\m(hidden_at|hidden_reason)\M|\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*=')
+      IS NOT DISTINCT FROM ARRAY['public.admin_moderate_report', 'public.admin_set_listing_hidden', 'public.auto_hide_reported_content', 'public.check_ugc_on_insert', 'public.marketplace_listing_insert_guard', 'public.vehicles_guard']::text[], false)
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                     WHERE p.prokind IN ('f', 'p') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+                       AND p.prolang IN (SELECT l.oid FROM pg_language l WHERE l.lanname IN ('plpgsql', 'sql'))
+                       AND p.prosrc ILIKE '%hidden_%' AND p.prosrc ~* '\mupdate\s+(only\s+)?(public\.)?"?(reviews|questions|answers|messages|facilities|places|vehicles|marketplace_listings)"?(\s+(as\s+)?\w+)?\s+set\s+(\(\s*[^)]*\m(hidden_at|hidden_reason)\M|((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=)|\mdo\s+update\s+set\s+((?!\mwhere\M)[^;])*\m(hidden_at|hidden_reason)\s*=|\mexecute\M[^;]*\m(hidden_at|hidden_reason)\M|\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*='
+                       AND (NOT p.prosecdef OR pg_get_userbyid(p.proowner) IN ('authenticated', 'anon'))
+                       AND n.nspname || '.' || p.proname IS DISTINCT FROM 'public.vehicles_guard')
+    AND NOT EXISTS (SELECT 1 FROM pg_trigger t2 JOIN pg_class c ON c.oid = t2.tgrelid JOIN pg_proc p ON p.oid = t2.tgfoid
+                     WHERE c.oid = ANY (ARRAY[to_regclass('public.reviews'), to_regclass('public.questions'), to_regclass('public.answers'), to_regclass('public.messages'), to_regclass('public.facilities'), to_regclass('public.places'), to_regclass('public.vehicles'), to_regclass('public.marketplace_listings')]) AND NOT t2.tgisinternal AND (t2.tgtype & 2) = 2 AND (t2.tgtype & 16) = 16
+                       AND p.prosrc ~* '\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*='
+                       AND NOT (c.relname = 'vehicles' AND p.oid = to_regprocedure('public.vehicles_guard()')))
+    -- 1286-T3-END
+  -- Token 4: admin_set_listing_hidden is still SECURITY DEFINER, owner postgres, void, two arguments, EXECUTE for authenticated and not anon, and its body keeps the gate (ADMIN_ONLY) before the UPDATE, the trusted-marketplace on / off pair, NO_SUCH_LISTING, coalesce(hidden_at, now()), and now writes the audit row AFTER the UPDATE (listing_hide / listing_restore, target listing, detail {"hidden": ...}).
+  -- Reading: pg_get_functiondef (anchors are code SHAPES; the file's own comments are not part of the body).
+  UNION ALL SELECT '20261286_hidden_fields_lock','admin_set_listing_hidden: DEFINER, postgres, void, search_path empty, authenticated only; gate before UPDATE before the private.admin_audit row (listing_hide / listing_restore, target listing, no PII); ADMIN_ONLY, NO_SUCH_LISTING, the trusted-marketplace on / off pair and coalesce(hidden_at, now()) kept',
+    -- 1286-T4-BEGIN
+    COALESCE((SELECT count(*) = 1 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=""'] AND p.prorettype = 'void'::regtype AND p.pronargs = 2
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                    AND position('IF NOT public.is_admin() THEN' IN pg_get_functiondef(p.oid)) > 0
+                    AND position('RAISE EXCEPTION ''ADMIN_ONLY''' IN pg_get_functiondef(p.oid)) > position('IF NOT public.is_admin() THEN' IN pg_get_functiondef(p.oid))
+                    AND position('UPDATE public.marketplace_listings' IN pg_get_functiondef(p.oid)) > position('RAISE EXCEPTION ''ADMIN_ONLY''' IN pg_get_functiondef(p.oid))
+                    AND position('INSERT INTO private.admin_audit' IN pg_get_functiondef(p.oid)) > position('UPDATE public.marketplace_listings' IN pg_get_functiondef(p.oid))
+                    AND pg_get_functiondef(p.oid) LIKE '%''listing_hide''%' AND pg_get_functiondef(p.oid) LIKE '%''listing_restore''%'
+                    AND pg_get_functiondef(p.oid) LIKE '%''listing'', p_listing_id::text%'
+                    AND pg_get_functiondef(p.oid) LIKE '%jsonb_build_object(''hidden'', p_hidden)%'
+                    AND pg_get_functiondef(p.oid) LIKE '%RAISE EXCEPTION ''NO_SUCH_LISTING''%'
+                    AND pg_get_functiondef(p.oid) LIKE '%coalesce(hidden_at, pg_catalog.now())%'
+                    AND pg_get_functiondef(p.oid) LIKE '%set_config(''app.trusted_marketplace'', ''on'', true)%'
+                    AND pg_get_functiondef(p.oid) LIKE '%set_config(''app.trusted_marketplace'', ''off'', true)%')
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_listing_hidden(uuid,boolean)')), false)
+    -- 1286-T4-END
   -- 20261281: delete_own_account() refuses the LAST admin (LAST_ADMIN, P0001). Behaviour-only CREATE OR REPLACE, so no named object appears: this token is the owner. Registered ahead of the apply; RED UNTIL IT RUNS. No notification writer: the 1066_notification_type writer count is NOT changed.
   -- pg_get_functiondef returns the comments too, so every anchor is a code SHAPE (a call with its argument, a quoted RAISE), never a bare word. Each negative is paired with a positive: 'still ends at auth.users' is the positive of 'no FROM appointments' (1004_appointments_removal keeps its own copy of that pair; this one adds the guard).
   -- Reading: pg_get_functiondef + pg_proc (proconfig renders as {"search_path=public, auth"}). The guard must come BEFORE the first DELETE FROM, or a refused admin would already have lost rows.
