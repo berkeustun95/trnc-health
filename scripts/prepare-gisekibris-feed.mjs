@@ -73,7 +73,9 @@ const CATEGORY = {
   'Plaj Partisi':        'nightlife',
   'Konser':              'music',
   'Hotel Konseri':       'music',
+  'Canlı Müzik':         'music',      // Berke 2026-12-13 (#419; also covers #2 'CANLI MÜZİK')
   'Sahne':               'arts',
+  'Eğitim':              'arts',       // Berke 2026-12-13 (#661): hands-on workshops so far; flag a real course/seminar to Berke
   'Spor':                'sports',
 }
 
@@ -292,6 +294,10 @@ if (selftest) {
   t("'Hotel Konseri'",                CATEGORY_FOLDED.get(trFold('Hotel Konseri')), 'music')
   t("'Spor' (live feed, 2026-09-30)", CATEGORY_FOLDED.get(trFold('Spor')), 'sports')
   t("'SPOR' upper",                  CATEGORY_FOLDED.get(trFold('SPOR')), 'sports')
+  t("'Canlı Müzik' (live feed, #419)", CATEGORY_FOLDED.get(trFold('Canlı Müzik')), 'music')
+  t("'CANLI MÜZİK' upper (#2)",       CATEGORY_FOLDED.get(trFold('CANLI MÜZİK')), 'music')
+  t("'Eğitim' (live feed, #661)",     CATEGORY_FOLDED.get(trFold('Eğitim')), 'arts')
+  t("'EĞİTİM' upper",                 CATEGORY_FOLDED.get(trFold('EĞİTİM')), 'arts')
   t('unknown stays unmapped',         CATEGORY_FOLDED.get(trFold('Tiyatro Gecesi')), undefined)
 
   // The trap itself: a naive lowercase leaves a combining dot and must NOT match.
