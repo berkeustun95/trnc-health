@@ -9312,6 +9312,15 @@ WITH report AS (
                      WHERE c.oid = ANY (ARRAY[to_regclass('public.reviews'), to_regclass('public.questions'), to_regclass('public.answers'), to_regclass('public.messages'), to_regclass('public.facilities'), to_regclass('public.places'), to_regclass('public.vehicles'), to_regclass('public.marketplace_listings')]) AND NOT t2.tgisinternal AND (t2.tgtype & 2) = 2 AND (t2.tgtype & 16) = 16
                        AND p.prosrc ~* '\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*='
                        AND NOT (c.relname = 'vehicles' AND p.oid = to_regprocedure('public.vehicles_guard()')))
+    AND COALESCE((SELECT (SELECT count(*) FROM regexp_matches(p.prosrc, '\mnew\.hidden_at\s*:=', 'gi')) = 1
+                    AND (SELECT count(*) FROM regexp_matches(p.prosrc, '\mnew\.hidden_reason\s*:=', 'gi')) = 1
+                    AND (SELECT count(*) FROM regexp_matches(p.prosrc, '\mnew\.(hidden_at|hidden_reason)\s*:=|(^|;|\mthen|\melse|\mbegin|\mloop)\s*new\.(hidden_at|hidden_reason)\s*=', 'gi')) = 2
+                    AND position('IF TG_OP = ''INSERT'' THEN' IN p.prosrc) > 0
+                    AND position('NEW.hidden_at := NULL' IN p.prosrc) > position('IF TG_OP = ''INSERT'' THEN' IN p.prosrc)
+                    AND position('NEW.hidden_reason := NULL' IN p.prosrc) > position('IF TG_OP = ''INSERT'' THEN' IN p.prosrc)
+                    AND position('ELSIF is_admin() THEN' IN p.prosrc) > position('NEW.hidden_at := NULL' IN p.prosrc)
+                    AND position('ELSIF is_admin() THEN' IN p.prosrc) > position('NEW.hidden_reason := NULL' IN p.prosrc)
+                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.vehicles_guard()')), false)
     -- 1286-T3-END
   -- Token 4: admin_set_listing_hidden is still SECURITY DEFINER, owner postgres, void, two arguments, EXECUTE for authenticated and not anon, and its body keeps the gate (ADMIN_ONLY) before the UPDATE, the trusted-marketplace on / off pair, NO_SUCH_LISTING, coalesce(hidden_at, now()), and now writes the audit row AFTER the UPDATE (listing_hide / listing_restore, target listing, detail {"hidden": ...}).
   -- Reading: pg_get_functiondef (anchors are code SHAPES; the file's own comments are not part of the body).

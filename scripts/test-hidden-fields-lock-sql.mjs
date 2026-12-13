@@ -520,6 +520,14 @@ await sys(`CREATE FUNCTION public.invoker_writer(p_id uuid) RETURNS void LANGUAG
 t('NEGATIVE: a SECURITY INVOKER (aliased UPDATE) writer makes token 3 read false', await tok(T3), false)
 await sys(`DROP FUNCTION public.invoker_writer(uuid)`)
 t('POSITIVE again: with the planted functions gone token 3 reads true', await tok(T3), true)
+{
+  const orig = await q(`SELECT pg_get_functiondef('public.vehicles_guard()'::regprocedure) d`)
+  const bad = grab('20261165_vehicles.sql', 'vehicles_guard').replace(/\n  ELSE\n/, '\n  ELSE\n    NEW.hidden_at := NULL;\n')
+  await sys(bad)
+  t('NEGATIVE: vehicles_guard with an extra NEW.hidden_at := NULL in the owner branch makes token 3 read false', await tok(T3), false)
+  await sys(orig[0].d)
+  t('POSITIVE again: the real vehicles_guard restored, token 3 reads true', await tok(T3), true)
+}
 await sys(`CREATE TRIGGER zz_assign BEFORE UPDATE ON public.answers FOR EACH ROW EXECUTE FUNCTION public.check_ugc_on_insert('body')`)
 t('NEGATIVE: a BEFORE UPDATE trigger running a NEW-assigning function makes token 3 read false', await tok(T3), false)
 await sys(`DROP TRIGGER zz_assign ON public.answers`)
@@ -566,7 +574,12 @@ await refuses('an UPDATE trigger on marketplace_listings without a search_path o
   'REFUSING: an UPDATE trigger on marketplace_listings has no search_path of its own')
 await refuses('vehicles_guard assigning hidden_at outside its INSERT branch refuses the apply',
   x => x.sys(`CREATE OR REPLACE FUNCTION public.vehicles_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$ BEGIN IF TG_OP = 'UPDATE' THEN NEW.hidden_at := NULL; END IF; RETURN NEW; END $$`),
-  'REFUSING: vehicles_guard no longer assigns hidden_at only inside its INSERT branch')
+  'REFUSING: vehicles_guard no longer assigns hidden_at / hidden_reason exactly once each, only inside its INSERT branch')
+const VG = grab('20261165_vehicles.sql', 'vehicles_guard')
+const VG_BAD = VG.replace(/\n  ELSE\n/, '\n  ELSE\n    NEW.hidden_at := NULL;\n')
+if (VG_BAD === VG) throw new Error('red-first variant of vehicles_guard did not change')
+await refuses('vehicles_guard with a second NEW.hidden_at := NULL in the owner UPDATE branch refuses the apply (the first, INSERT-branch one is still there)',
+  x => x.sys(VG_BAD), 'REFUSING: vehicles_guard no longer assigns hidden_at / hidden_reason exactly once each')
 const DW = `CREATE FUNCTION public.definer_writer(p_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN UPDATE public.reviews SET hidden_at = NULL WHERE id = p_id; END $$`
 await refuses('a SEVENTH postgres-owned DEFINER writer refuses the apply (the writer set must be exactly the six)', x => x.sys(DW), 'REFUSING: the functions that write hidden_at / hidden_reason are not exactly the six')
 {

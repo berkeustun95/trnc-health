@@ -135,6 +135,7 @@ DECLARE
   v_pos0  int;
   v_pos1  int;
   v_pos2  int;
+  v_pos3  int;
   -- the writer shapes, run on prosrc (the body only). UPDATE [ONLY] [public.]<table> [[AS] alias] SET .. hidden_x = .. (the SET list stops at WHERE) or the tuple form,
   -- ON CONFLICT ... DO UPDATE SET hidden_x = ..., dynamic SQL (EXECUTE ... naming hidden_x), NEW.hidden_x := ... (or = ... at the start of a statement; a comparison never matches).
   -- Same text as the H token in verify_schema.sql (20261286 writer set).
@@ -232,9 +233,15 @@ BEGIN
   IF v_ws IS NOT NULL THEN
     v_pos0 := position('IF TG_OP = ''INSERT'' THEN' IN v_ws);
     v_pos1 := position('NEW.hidden_at := NULL' IN v_ws);
+    v_pos3 := position('NEW.hidden_reason := NULL' IN v_ws);
     v_pos2 := position('ELSIF is_admin() THEN' IN v_ws);
-    IF v_pos0 = 0 OR v_pos1 = 0 OR v_pos2 = 0 OR NOT (v_pos0 < v_pos1 AND v_pos1 < v_pos2) THEN
-      RAISE EXCEPTION 'REFUSING: vehicles_guard no longer assigns hidden_at only inside its INSERT branch. Nothing applied.';
+    -- exactly ONE assignment of each column, no other writer shape (v_nw) at all, and both between the INSERT branch's start and the admin branch's start
+    IF (SELECT count(*) FROM regexp_matches(v_ws, '\mnew\.hidden_at\s*:=', 'gi')) <> 1
+       OR (SELECT count(*) FROM regexp_matches(v_ws, '\mnew\.hidden_reason\s*:=', 'gi')) <> 1
+       OR (SELECT count(*) FROM regexp_matches(v_ws, v_nw, 'gi')) <> 2
+       OR v_pos0 = 0 OR v_pos1 = 0 OR v_pos3 = 0 OR v_pos2 = 0
+       OR NOT (v_pos0 < v_pos1 AND v_pos1 < v_pos2 AND v_pos0 < v_pos3 AND v_pos3 < v_pos2) THEN
+      RAISE EXCEPTION 'REFUSING: vehicles_guard no longer assigns hidden_at / hidden_reason exactly once each, only inside its INSERT branch. Nothing applied.';
     END IF;
   END IF;
 
@@ -575,7 +582,7 @@ BEGIN
     -- ── the listing: ONE report hides it (auto-hide), then both RPCs ──
     v_vis := format(v_visq, 'marketplace_listings', v_lst);
     v_hid := format(v_hidq, 'marketplace_listings', v_lst, 'auto_reports');
-    v_steps := v_steps || ARRAY['listing: ONE report by a customer hides it (auto_hide_reported_content: DEFINER, current_user postgres, passes the guard)', cl_d, 'postgres',
+    v_steps := v_steps || ARRAY['listing: ONE report by a customer hides it (auto_hide_reported_content: DEFINER, current_user postgres, passes the guard; the reporter inserts as authenticated)', cl_d, 'authenticated',
       format('INSERT INTO public.content_reports (id, reporter_id, content_type, content_id, reason) VALUES (%L, %L, %L, %L, %L)', v_rl1, uD, 'listing', v_lst, 'prohibited_item'), 'ROWS:1'];
     v_steps := v_steps || ARRAY['listing: ... it reads hidden with the reason auto_reports', '', 'postgres', v_hid, 'OK'];
     v_steps := v_steps || ARRAY['listing: REFUSED: the owner unhides it directly (no column grant: a privilege refusal)', cl_c, 'authenticated', format(v_unhide, 'marketplace_listings', v_lst), 'PERM|HIDE_VIA_RPC'];
@@ -809,7 +816,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261286_hidden_fields_lock.sql', 'd36b3a982e9cc761b24d9b8dbbfbcb4030d041160fea89e574bae81f426b33c7')
+VALUES ('20261286_hidden_fields_lock.sql', 'f1f2591a7f5a8e88c8bbeb1c06c91661baa685188daaf1fe1c9cf19277ba4692')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
