@@ -83,7 +83,7 @@ const d1 = await defs(db), m1 = await meta(db)
 // verify_schema tokens, sliced: 1134 block, 1132 block, 1125 block.
 const VS = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
 const i34 = VS.indexOf('    -- ── 1134: per-dish options'), i32 = VS.indexOf('    -- ── 1132: server-marked TEST orders'),
-  i25 = VS.indexOf('    -- ── 1125: WhatsApp order proof.'), i19 = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: exactly 2")
+  i25 = VS.indexOf('    -- ── 1125: WhatsApp order proof.'), i19 = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read'")
 if (i34 < 0 || i32 < i34 || i25 < i32 || i19 < i25) throw new Error('verify_schema 1134 / 1132 / 1125 token anchors missing')
 const tokq = (s) => `SELECT migration, object, ok FROM (SELECT ''::text migration, ''::text object, false ok WHERE false\n${s}) z`
 // Later migrations' tokens can sit inside these sections (20261133 in 1132's, 20261178 in 1125's). Postgres resolves every

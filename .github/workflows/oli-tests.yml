@@ -37,3 +37,35 @@ jobs:
         run: node scripts/check-sync-novest-auth.mjs
       - name: push functions caller gate (offline guard)
         run: node scripts/check-push-fn-auth.mjs
+
+  # Every database test (scripts/test-*-sql.mjs, PGlite, in memory) so a PR that breaks a migration, a verify_schema token or
+  # a policy proof fails here at once. No secrets, no network beyond npm, no production access. Sharded only for speed.
+  sql-tests:
+    name: sql-tests (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run this shard's SQL tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          files=$(ls scripts/test-*-sql.mjs | awk -v s="$SHARD" '(NR-1)%4==s-1')
+          [ -n "$files" ] || { echo "no SQL tests in shard $SHARD"; exit 1; }
+          failed=""
+          for f in $files; do
+            echo "::group::$f"
+            if node "$f"; then echo "PASS $f"; else echo "FAIL $f"; failed="$failed $f"; fi
+            echo "::endgroup::"
+          done
+          echo "shard $SHARD ran $(echo $files | wc -w) test files"
+          if [ -n "$failed" ]; then echo "FAILED:"; for f in $failed; do echo "  $f"; done; exit 1; fi

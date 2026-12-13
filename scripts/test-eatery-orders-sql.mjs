@@ -63,7 +63,7 @@ const db = await fx()
 // The verify_schema.sql tokens for 1125 (sliced from the real file): they must not ERROR before the apply (red/false is
 // fine) and must all be true after it.
 const VS = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
-const ti = VS.indexOf("    -- ── 1125: WhatsApp order proof."), tj = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: exactly 2")
+const ti = VS.indexOf("    -- ── 1125: WhatsApp order proof."), tj = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read'")
 if (ti < 0 || tj < ti) throw new Error('verify_schema 1125 token anchors missing')
 // Later migrations' tokens can sit inside the 1125 section (20261178 does). Postgres resolves every relation a query names
 // before it runs, so keep only 1125's own UNION ALL rows as TEXT and print what was dropped.

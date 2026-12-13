@@ -110,14 +110,15 @@ await tokens(db, '1144 tokens AFTER 1144', T43, true)
 // The OLDER tokens that read create_eatery_order / its COMMENT must still be green on a post-1144 database (the sibling probes stop at 1134).
 {
   const i34 = VS.indexOf('    -- ── 1134: per-dish options'), i32 = VS.indexOf('    -- ── 1132: server-marked TEST orders'),
-    i25 = VS.indexOf('    -- ── 1125: WhatsApp order proof.'), i19 = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read','eatery_partners: exactly 2")
+    i25 = VS.indexOf('    -- ── 1125: WhatsApp order proof.'), i19 = VS.indexOf("    UNION ALL SELECT '1119_eatery_preview_read'")
   if (i34 < 0 || i32 < i34 || i25 < i32 || i19 < i25) throw new Error('verify_schema 1134 / 1132 / 1125 token anchors missing')
   const old = async (label, s) => {
     const rows = (await db.query(tokq(s))).rows
     t(`verify_schema ${label} AFTER 1144: ${rows.length} tokens, all true`, [rows.length > 0, rows.every(r => r.ok === true)], [true, true])
     if (rows.some(r => r.ok !== true)) console.log(rows.filter(r => r.ok !== true).map(r => '      ' + r.object.slice(0, 110)).join('\n'))
   }
-  await old('1134 tokens', VS.slice(i34, i32)); await old('1132 tokens', VS.slice(i32, i25)); await old('1125 tokens', VS.slice(i25, i19))
+  await old('1134 tokens', VS.slice(i34, i32)); await old('1132 tokens', VS.slice(i32, i25)); // 20261178's places token sits inside this section: keep only 1125's own rows (a foreign relation errors the whole query).
+  await old('1125 tokens', VS.slice(i25, i19).split(/\n(?=    UNION ALL SELECT ')/).filter(p => !p.startsWith('    UNION ALL SELECT ') || p.startsWith("    UNION ALL SELECT '20261125_eatery_orders'")).join('\n') + '\n')
 }
 t('crunchy-express is whatsapp, and it is the only partner', await q(db, `SELECT slug, order_method FROM public.eatery_partners ORDER BY slug`), [{ slug: 'crunchy-express', order_method: 'whatsapp' }])
 t('column: text, NOT NULL, no default', await q(db, `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='eatery_partners' AND column_name='order_method'`),

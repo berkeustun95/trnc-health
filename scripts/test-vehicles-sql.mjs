@@ -413,9 +413,10 @@ console.log('Araçlar S1 + S3 — real files, in release order')
   console.log(`\nverify_schema tokens of this release (${tokens.length})`)
   const { d } = await ready()
   const fresh = await freshDb(FIXTURE())
+  // The newline before ')' matters: a token may END in a `-- ...:supersede` line comment (20261165's does), which would swallow the paren.
   for (const tk of tokens) {
-    const after = await as(d, 'postgres', `SELECT (${tk.expr}) AS ok`)
-    const before = await as(fresh, 'postgres', `SELECT (${tk.expr}) AS ok`)
+    const after = await as(d, 'postgres', `SELECT (${tk.expr}\n) AS ok`)
+    const before = await as(fresh, 'postgres', `SELECT (${tk.expr}\n) AS ok`)
     t(`green after the release — ${tk.label}`, after.ok ? after.rows[0].ok : after.msg, true)
     t(`  …and not before it`, before.ok ? before.rows[0].ok === true : false, false)
   }

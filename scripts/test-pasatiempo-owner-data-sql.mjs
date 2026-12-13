@@ -90,7 +90,9 @@ console.log('verify_schema.sql 1159 / 1160 tokens (sliced from the file)')
   const VS = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
   const va = VS.indexOf("    UNION ALL SELECT '20261159_"), vb = VS.indexOf('    -- ── 1158: Pasatiempo seed.', va)
   if (va < 0 || vb < va) { bad++; console.log('  ✗ token anchors missing') }
-  const TOK = `SELECT x.ok FROM (SELECT ''::text, ''::text, true WHERE false\n${VS.slice(va, vb)}) x(t, c, ok)`
+  // Only this release's own rows: later migrations' tokens (20261161_admin_user_counts) sit inside the same section.
+  const own = VS.slice(va, vb).split(/\n(?=    UNION ALL SELECT ')/).filter(p => /^    UNION ALL SELECT '(20261159|20261160)_/.test(p))
+  const TOK = `SELECT x.ok FROM (SELECT ''::text, ''::text, true WHERE false\n${own.join('\n')}\n) x(t, c, ok)`
   const tok = async d => (await q(d, TOK)).map(r => r.ok)
   const d = await after1158()
   t('before 1159/1160: 2 tokens, vacuously true', await tok(d), [true, true])
