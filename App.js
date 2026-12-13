@@ -1918,7 +1918,9 @@ export default function App() {
     if (!KTFF_FOLLOW || !session || isGuest(session)) return
     AsyncStorage.removeItem(LEGACY_GUEST_KEY).catch(() => {})
     if (!Device.isDevice) return
-    registerFollowTokenForAccount(supabase, session.user.id, deviceLangRef.current,
+    // Language read when the token is saved: on a cold start the session can beat the @trnc_lang read into deviceLangRef.
+    const savedLang = async () => (await AsyncStorage.getItem('@trnc_lang').catch(() => null)) || deviceLangRef.current
+    registerFollowTokenForAccount(supabase, session.user.id, savedLang,
       { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken }).catch(() => {})
   }, [session?.user?.id])
 

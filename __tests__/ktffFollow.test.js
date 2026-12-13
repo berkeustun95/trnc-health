@@ -164,3 +164,50 @@ describe('signing in makes no follow writes', () => {
     expect(ops.some(o => o.m === 'select')).toBe(true)
   })
 })
+
+// Security should-fix, 2026-12-13: on a cold start the session can arrive before App has read @trnc_lang, while its language ref
+// still holds 'English'. The language must be resolved when the token is saved, not when the sign-in effect fires.
+describe('the sign-in re-registration saves the language read at save time', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
+  function client() {
+    return {
+      from: table => {
+        const q = { select: () => q, eq: () => q, limit: () => q, maybeSingle: () => q }
+        q.then = res => res({ data: table === 'ktff_follow_settings' ? null : [{ team_id: 5 }], error: null })
+        return q
+      },
+    }
+  }
+  function deps() {
+    return {
+      Notifications: {
+        getPermissionsAsync: async () => ({ status: 'granted' }),
+        getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[acct]' }),
+        setNotificationChannelAsync: async () => {}, AndroidImportance: { MAX: 5 },
+      },
+      Platform: { OS: 'android' }, projectId: 'p', save: jest.fn(async () => true),
+    }
+  }
+
+  test('a Turkish account on a cold start gets its token saved with Turkish, not English', async () => {
+    let stored = null
+    const getLang = jest.fn(async () => stored || 'English')
+    const d = deps()
+    d.Notifications.getExpoPushTokenAsync = async () => { stored = 'Turkish'; return { data: 'ExponentPushToken[acct]' } }
+    expect(await registerFollowTokenForAccount(client(), USER, getLang, d)).toBe(true)
+    expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'Turkish')
+  })
+  test('no saved language falls back to English', async () => {
+    const d = deps()
+    expect(await registerFollowTokenForAccount(client(), USER, async () => null, d)).toBe(true)
+    expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'English')
+  })
+  test('App passes a resolver that reads @trnc_lang, not the language ref as it is when the effect fires', () => {
+    const end = app.indexOf('registerFollowTokenForAccount(supabase') + 300
+    const call = app.slice(app.lastIndexOf('useEffect(', app.indexOf('registerFollowTokenForAccount(supabase')), end)
+    expect(call).not.toMatch(/session\.user\.id,\s*deviceLangRef\.current/)
+    expect(call).toMatch(/@trnc_lang/)
+  })
+})

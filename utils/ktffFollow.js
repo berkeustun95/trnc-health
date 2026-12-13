@@ -74,7 +74,8 @@ export async function registerFollowPushToken(userId, lang, { Notifications, Pla
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId })
     if (!token) return false
-    return (await save(token, userId, lang)) === true
+    const resolved = typeof lang === 'function' ? ((await lang()) || 'English') : lang
+    return (await save(token, userId, resolved)) === true
   } catch { return false }
 }
 
