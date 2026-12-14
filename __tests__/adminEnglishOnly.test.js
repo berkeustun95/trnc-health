@@ -234,17 +234,20 @@ check('Broadcast tab: test switch and the push result line (sent, partial, dupli
 
 check('Duty tab: swap sheet test switch and the swap result line', async () => {
   mockTables.duty_list = [{ id: 'd1', name: 'Alpha Pharmacy', address: 'Main St', phone: null, region: 'Famagusta', open_from: '09:00', open_until: '18:00' }]
-  mockTables.facilities = [{ id: 'f1', name: 'Beta Pharmacy' }]
+  mockRpc.admin_duty_swap_candidates = { data: [{ name: 'Beta Pharmacy', address: 'Side St', phone: '0392 000 00 00', last_duty_date: null, has_coords: false }], error: null }
+  mockRpc.admin_swap_duty = { data: { ok: true, swap_id: 's1', old_name: 'Alpha Pharmacy', coords_missing: true, row: { id: 'd1', duty_date: '2026-12-14', region: 'Famagusta', name: 'Beta Pharmacy', address: 'Side St', phone: '0392 000 00 00', open_from: '09:00', open_until: '18:00' } }, error: null }
   await mount()
   await openTab('Duty')
   await fireEvent.press(await screen.findByText('Swap'))
   await screen.findByText('Replace pharmacy')
   expect(seen()).toContain(E('adminPushTestSwitch'))
   noTurkish()
-  const beta = screen.getAllByText('Beta Pharmacy')
-  await fireEvent.press(beta[beta.length - 1])
+  await fireEvent.press(await screen.findByText('Beta Pharmacy'))
+  expect(seen()).toContain(E('adminSwapNoPin'))
+  noTurkish()
   await fireEvent.press(screen.getByText('Confirm'))
   await waitFor(() => expect(seen()).toContain(E('adminPushTestUsed')))
+  expect(seen()).toContain(E('adminSwapCoordsMissing').replace('{name}', 'Beta Pharmacy'))
   noTurkish()
 })
 
