@@ -1,5 +1,5 @@
 // deno test supabase/functions/admin-push/send_test.ts
-import { handle, parseAllowlist, parseRequest, type Deps, type Profile } from './send.ts'
+import { handle, parseAllowlist, parseRequest, SWAP_FRESH_MS, type Deps, type Profile } from './send.ts'
 import { DUTY_SWAP } from './strings.mjs'
 
 const eq = (a: unknown, b: unknown, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`) }
@@ -16,6 +16,7 @@ function rig(o: {
   profiles?: Profile[]; role?: 'customer' | 'provider' | null; secret?: string | null; claim?: 'claimed' | 'duplicate' | 'error'
   duty?: { name: string; duty_date: string } | null; dutyError?: boolean; profilesError?: boolean; notifFail?: boolean
   stored?: string | null; expo?: (n: number) => Response; failBatches?: number
+  swap?: { new_name: string; admin_id: string; created_at: string } | null; swapError?: boolean; now?: () => number
 } = {}): Rig {
   const r: Rig = { d: null as unknown as Deps, log: [], claims: [], finishes: [], notifs: [], pushes: [], reads: [], trace: [] }
   const profiles = o.profiles ?? []
@@ -25,6 +26,12 @@ function rig(o: {
     async claim(row) { r.trace.push('claim'); r.claims.push(row); return o.claim ?? 'claimed' },
     async storedOutcome() { r.trace.push('stored'); return o.stored ?? null },
     async finish(_id, f) { r.trace.push('finish'); r.finishes.push(f) },
+    async latestSwap() {
+      r.trace.push('swap')
+      const name = o.duty === undefined ? 'Aphrodite Eczanesi' : o.duty?.name ?? ''
+      const data = o.swap === undefined ? { new_name: name, admin_id: ADMIN, created_at: new Date(Date.now() - 60_000).toISOString() } : o.swap
+      return { data: o.swapError === true ? null : data, error: o.swapError === true }
+    },
     async dutyEntry() { r.trace.push('duty'); return { data: o.duty === undefined ? { name: 'Aphrodite Eczanesi', duty_date: '2026-11-20' } : o.duty, error: o.dutyError === true } },
     profilePage: (role) => (after) => {
       r.trace.push('profiles'); r.reads.push(String(role))
@@ -35,6 +42,7 @@ function rig(o: {
     async insertNotifications(rows) { r.trace.push('notif'); r.notifs.push(...rows); return o.notifFail !== true },
     async getLastSignIn() { return null },
     sleep: () => Promise.resolve(),
+    now: o.now,
     async fetchFn(_u, init) {
       r.trace.push('push'); const b = JSON.parse(String(init.body)); r.pushes.push(b)
       if (o.expo) return o.expo(b.length)
@@ -205,4 +213,59 @@ Deno.test('a thrown dependency -> 500 server_error, ledger closed, no leak; ledg
   const res2 = await handle(bcReq({ test: false }), ADMIN, r2.d)
   const f = JSON.stringify(r2.finishes); ok(!/Hello|World|ExponentPushToken/.test(f) && !f.includes(uid(1)), 'ledger fields hold no text, token or id')
   noLeak(res2); noLeak(res)
+})
+
+Deno.test('duty swap must be verified: no swap row, stale, other admin, name mismatch, bad timestamp -> 409, nothing sent', async () => {
+  const profiles = [prof(1, 'English')]
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const cases: [string, { new_name: string; admin_id: string; created_at: string } | null][] = [
+    ['no swap row at all', null],
+    ['swap older than 15 minutes', { new_name: 'Aphrodite Eczanesi', admin_id: ADMIN, created_at: ago(SWAP_FRESH_MS + 60_000) }],
+    ['swap by another admin', { new_name: 'Aphrodite Eczanesi', admin_id: uid(77), created_at: ago(60_000) }],
+    ['swap whose new name is not the row name', { new_name: 'Akdeniz Eczanesi', admin_id: ADMIN, created_at: ago(60_000) }],
+    ['unreadable timestamp', { new_name: 'Aphrodite Eczanesi', admin_id: ADMIN, created_at: 'nonsense' }],
+    ['timestamp far in the future', { new_name: 'Aphrodite Eczanesi', admin_id: ADMIN, created_at: ago(-10 * 60_000) }],
+  ]
+  for (const [label, swap] of cases) {
+    const r = rig({ profiles, swap })
+    const res = await handle(dutyReq(), ADMIN, r.d)
+    eq([res.status, res.body], [409, { ok: false, error: 'duty_swap_not_verified' }], label)
+    eq(r.trace, ['claim', 'duty', 'swap', 'finish'], label + ': claimed, then refused before any recipient read')
+    eq(r.finishes[0], { outcome: 'swap_not_verified' }, label)
+    eq([r.notifs.length, r.pushes.length], [0, 0], label + ': nothing sent')
+    noLeak(res)
+  }
+  // a second call with the same id stays a duplicate: the refused request id is spent
+  const spent = rig({ claim: 'duplicate', stored: 'swap_not_verified', profiles })
+  eq((await handle(dutyReq(), ADMIN, spent.d)).body.previous, 'swap_not_verified')
+  eq(spent.trace, ['claim', 'stored'])
+})
+
+Deno.test('duty swap read error -> 500 server_error, ledger closed, nothing sent', async () => {
+  const r = rig({ swapError: true, profiles: [prof(1, 'English')] })
+  const res = await handle(dutyReq(), ADMIN, r.d)
+  eq([res.status, res.body], [500, { ok: false, error: 'server_error' }])
+  eq(r.trace, ['claim', 'duty', 'swap', 'finish']); eq(r.finishes[0], { outcome: 'swap_read_failed' })
+  eq(r.notifs.length + r.pushes.length, 0)
+})
+
+Deno.test('duty swap verified (positive control): fresh swap by this admin for the current name sends; boundaries', async () => {
+  const profiles = [prof(1, 'English'), prof(2, 'Turkish')]
+  const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+  const at = (ms: number) => new Date(NOW - ms).toISOString()
+  const withSwap = (swap: { new_name: string; admin_id: string; created_at: string }) => rig({ profiles, swap, now: () => NOW })
+  // exactly 15 minutes old still counts; one second more does not
+  const edge = withSwap({ new_name: 'Aphrodite Eczanesi', admin_id: ADMIN, created_at: at(SWAP_FRESH_MS) })
+  const res = await handle(dutyReq(), ADMIN, edge.d)
+  eq([res.status, res.body.outcome, res.body.recipients], [200, 'sent', 2])
+  eq(edge.trace.slice(0, 4), ['claim', 'duty', 'swap', 'profiles'])
+  eq(edge.notifs.length, 2); ok(edge.pushes.length > 0, 'pushed')
+  const late = withSwap({ new_name: 'Aphrodite Eczanesi', admin_id: ADMIN, created_at: at(SWAP_FRESH_MS + 1000) })
+  eq((await handle(dutyReq(), ADMIN, late.d)).status, 409)
+  // the admin id compares case-insensitively; the broadcast kind never reads the swap log
+  const upper = withSwap({ new_name: 'Aphrodite Eczanesi', admin_id: ADMIN.toUpperCase(), created_at: at(1000) })
+  eq((await handle(dutyReq(), ADMIN, upper.d)).status, 200)
+  const bc = rig({ profiles, swap: null })
+  eq((await handle(bcReq(), ADMIN, bc.d)).status, 200); ok(!bc.trace.includes('swap'), 'broadcast does not read swaps')
+  noLeak(res)
 })
