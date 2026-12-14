@@ -59,6 +59,13 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: false, error: caller.error }), { status: caller.status, headers: { 'Content-Type': 'application/json' } })
   }
   const input = await req.json().catch(() => null)
+  // Stopgap (Berke, 2026-12-14): the Duty tab's direct duty_list UPDATE is blocked by RLS (0 rows, no error), so this
+  // push would announce the OLD pharmacy as the new one (two live sends did, 10:06/10:08). Refused until the
+  // admin swap RPC ships; the client shows the code. Broadcast is untouched. No ledger row is written.
+  if (input?.kind === 'duty_swap') {
+    console.error('admin-push: duty_swap_disabled')
+    return new Response(JSON.stringify({ ok: false, error: 'duty_swap_disabled' }), { status: 410, headers: { 'Content-Type': 'application/json' } })
+  }
   const result = await handle(input, caller.id, deps)
   return new Response(JSON.stringify(result.body), { status: result.status, headers: { 'Content-Type': 'application/json' } })
 })
