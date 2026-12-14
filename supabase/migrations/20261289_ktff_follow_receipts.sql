@@ -25,7 +25,8 @@
 -- data_jobs: one row for the job (runner cron_http, kind health, sort 66, not switchable).
 --
 -- UNTOUCHED, and proved so at the end: cron ktff-follow-push, cron purge-ktff-follows, ktff_follow_due_at(timestamptz), ktff_follow_due(), and
--- the one-push-per-match ledger ktff_follow_sends (definition, policies, grants, rows).
+-- the one-push-per-match ledger ktff_follow_sends (definition, policies, grants; NOT its rows: the sender and the purge write rows on
+-- their own schedule, so a row hash could roll back a correct apply. This file has no DML on that table, and the SQL test asserts it).
 -- Nothing here writes a count, a user id or a ticket id into a NOTICE (public Actions logs). Rollback at the bottom.
 
 SET ROLE postgres;
@@ -47,14 +48,18 @@ DECLARE
       (SELECT string_agg(pg_get_triggerdef(t.oid), ',' ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.ktff_follow_sends') AND NOT t.tgisinternal),
       (SELECT c.relrowsecurity::text || c.relforcerowsecurity::text || coalesce(c.relacl::text, '-') || coalesce(obj_description(c.oid, 'pg_class'), '-') FROM pg_class c WHERE c.oid = to_regclass('public.ktff_follow_sends')),
       (SELECT string_agg(p.policyname || ':' || p.cmd || ':' || p.permissive || ':' || p.roles::text || ':' || coalesce(p.qual, '') || ':' || coalesce(p.with_check, ''), ',' ORDER BY p.policyname)
-         FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'ktff_follow_sends'),
-      (SELECT md5(coalesce(string_agg(s.user_id::text || '/' || s.match_id::text || '/' || s.kind, ',' ORDER BY s.user_id, s.match_id, s.kind), '')) FROM public.ktff_follow_sends s)))
+         FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'ktff_follow_sends')))
   $snap$;
   v_fp   text;
 BEGIN
   IF to_regclass('public.ktff_follow_runs') IS NULL OR to_regclass('public.ktff_follow_sends') IS NULL OR to_regclass('public.data_jobs') IS NULL
      OR to_regprocedure('public.ktff_follow_due_at(timestamp with time zone)') IS NULL OR to_regprocedure('public.ktff_follow_due()') IS NULL THEN
     RAISE EXCEPTION 'REFUSING: ktff_follow_runs / ktff_follow_sends / data_jobs / ktff_follow_due_at / ktff_follow_due is missing. Nothing applied.';
+  END IF;
+
+  IF (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_outcome_check') IS NULL
+     OR (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = to_regclass('public.data_job_runs') AND c.conname = 'data_job_runs_outcome_check') NOT LIKE '%''warning''%' THEN
+    RAISE EXCEPTION 'REFUSING: 20261283 (Data jobs warning grade) is not applied. Nothing applied.';
   END IF;
 
   SELECT count(*) INTO v_n FROM information_schema.columns
@@ -255,7 +260,7 @@ BEGIN
   END IF;
   EXECUTE current_setting('r289.snap_sql') INTO v_fp;
   IF v_fp IS DISTINCT FROM current_setting('r289.sends') THEN
-    RAISE EXCEPTION 'ktff_follow_sends changed (definition, policies, grants or rows)';
+    RAISE EXCEPTION 'ktff_follow_sends changed (definition, policies or grants)';
   END IF;
 
   -- data_jobs coverage: exactly one row owns the new job; every cron job has exactly one owner row
@@ -364,7 +369,7 @@ $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261289_ktff_follow_receipts.sql', '648e09243b4d2c9e0cf85f480bc212dc48a9b59a5623f2902a42c139b5aee1ff')
+VALUES ('20261289_ktff_follow_receipts.sql', 'd859b920b5889efa856045d49b9f925a4db5e529445d55546daf3a7384ef0f80')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

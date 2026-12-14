@@ -164,8 +164,7 @@ const SENDS_SNAP = `SELECT md5(concat_ws('|',
   (SELECT string_agg(conname || pg_get_constraintdef(oid), ',' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'public.ktff_follow_sends'::regclass),
   (SELECT string_agg(indexdef, ',' ORDER BY indexname) FROM pg_indexes WHERE tablename = 'ktff_follow_sends'),
   (SELECT relrowsecurity::text || coalesce(relacl::text, '-') || coalesce(obj_description(oid, 'pg_class'), '-') FROM pg_class WHERE oid = 'public.ktff_follow_sends'::regclass),
-  (SELECT count(*)::text FROM pg_policies WHERE tablename = 'ktff_follow_sends'),
-  (SELECT string_agg(user_id::text || match_id || kind, ',' ORDER BY user_id, match_id, kind) FROM public.ktff_follow_sends))) AS m`
+  (SELECT count(*)::text FROM pg_policies WHERE tablename = 'ktff_follow_sends'))) AS m`
 
 console.log('── 20261289 applied on top of the Data jobs files + 20261275 + 20261283: the file\'s own assertions + probes')
 const db = await build()
@@ -210,7 +209,7 @@ t('ktff-follow-push job, purge job, ktff_follow_due_at and ktff_follow_due uncha
    (await q(`SELECT md5(concat_ws('|', schedule, command, active::text, username)) m FROM cron.job WHERE jobname='purge-ktff-follows'`))[0].m === before.purge,
    (await q(`SELECT md5(pg_get_functiondef('public.ktff_follow_due_at(timestamptz)'::regprocedure)) m`))[0].m === before.dueAt,
    (await q(`SELECT md5(pg_get_functiondef('public.ktff_follow_due()'::regprocedure)) m`))[0].m === before.due], [true, true, true, true])
-t('ktff_follow_sends (columns, constraints, indexes, grants, comment, policy count, rows) unchanged', (await q(SENDS_SNAP))[0].m === before.sends, true)
+t('ktff_follow_sends (columns, constraints, indexes, grants, comment, policy count) unchanged', (await q(SENDS_SNAP))[0].m === before.sends, true)
 t('data_jobs: one row added, shape as intended',
   [(await q(`SELECT count(*)::int n FROM data_jobs`))[0].n - before.jobs, (await q(`SELECT runner, kind, cron_jobnames, schedule_note, switchable, paused, expected_every, sort FROM data_jobs WHERE key='ktff-follow-receipts'`))],
   [1, [{ runner: 'cron_http', kind: 'health', cron_jobnames: ['ktff-follow-receipts'], schedule_note: null, switchable: false, paused: false, expected_every: null, sort: 66 }]])
@@ -383,7 +382,20 @@ await mutant('ktff-follow-push job touched in the same file', `SELECT cron.sched
 await mutant('purge job touched in the same file', `SELECT cron.schedule('ktff-follow-receipts'`, `SELECT cron.unschedule('purge-ktff-follows');\nSELECT cron.schedule('purge-ktff-follows', '19 3 * * *', 'SELECT 1');\nSELECT cron.schedule('ktff-follow-receipts'`, 'the purge-ktff-follows job changed')
 await mutant('ktff_follow_due_at redefined in the same file', `-- ── gate ──`, `CREATE OR REPLACE FUNCTION public.ktff_follow_due_at(p_now timestamptz) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT false $f$;\n-- ── gate ──`, 'ktff_follow_due_at changed')
 await mutant('ktff_follow_sends granted to authenticated in the same file', `-- ── gate ──`, `GRANT SELECT ON public.ktff_follow_sends TO authenticated;\n-- ── gate ──`, 'ktff_follow_sends changed')
-await mutant('a ledger row deleted in the same file', `-- ── gate ──`, `DELETE FROM public.ktff_follow_sends;\n-- ── gate ──`, 'ktff_follow_sends changed')
+{
+  const noDml = sql => !/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+(ONLY\s+)?(public\.)?ktff_follow_sends\b/i.test(sql.replace(/--[^\n]*/g, ''))
+  t('static: the migration text (comments stripped) has no INSERT/UPDATE/DELETE/TRUNCATE on ktff_follow_sends', noDml(RCPT_SQL), true)
+  t('static check red-first: a DELETE on the ledger is noticed', noDml(RCPT_SQL.replace('-- ── gate ──', 'DELETE FROM public.ktff_follow_sends;\n-- ── gate ──')), false)
+  t('static check red-first: an UPDATE on the ledger is noticed', noDml(RCPT_SQL.replace('-- ── gate ──', 'UPDATE ktff_follow_sends SET kind = kind;\n-- ── gate ──')), false)
+}
+{
+  const d = await build()
+  const def = (await d.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'data_job_runs_outcome_check'`)).rows[0].d
+  assert.ok(def.includes("'warning'"), 'positive control: 20261283 is applied in the base')
+  await d.exec(`ALTER TABLE public.data_job_runs DROP CONSTRAINT data_job_runs_outcome_check; ALTER TABLE public.data_job_runs ADD CONSTRAINT data_job_runs_outcome_check CHECK (outcome IN ('running','ok','failed','skipped_paused'))`)
+  const r = await run(d, nonotify(RCPT_SQL))
+  t('red-first: outcome CHECK without warning (20261283 missing) is refused', [r.ok, (r.msg || '').includes('20261283 (Data jobs warning grade) is not applied. Nothing applied.')], [false, true])
+}
 await mutant('a policy added to ktff_follow_sends in the same file', `-- ── gate ──`, `CREATE POLICY zz_open ON public.ktff_follow_sends FOR SELECT TO authenticated USING (true);\n-- ── gate ──`, 'ktff_follow_sends changed')
 
 console.log(fail ? `\n${fail} FAILED` : '\nall checks passed')

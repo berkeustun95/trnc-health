@@ -385,7 +385,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261285_ktff_follow_accounts_only.sql', '92fda1efb29d98168e493da9b4bae5c8c7d0a98322083031decbc0cc525e0033'),
   ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491'),
   ('20261287_duty_2026_12_14_lefkosa_akdeniz.sql', '738e686ff5861b036201cc046a096ca37152bc56de7c2b6094a52161fc06eebb'),
-  ('20261289_ktff_follow_receipts.sql', '648e09243b4d2c9e0cf85f480bc212dc48a9b59a5623f2902a42c139b5aee1ff')
+  ('20261289_ktff_follow_receipts.sql', 'd859b920b5889efa856045d49b9f925a4db5e529445d55546daf3a7384ef0f80')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
