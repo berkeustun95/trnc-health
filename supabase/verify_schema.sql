@@ -51,6 +51,8 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels'),
     -- admin-push send-once ledger (20261217): registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends'),
+    -- admin duty swap audit log (20261288): registered ahead of the apply; red until it runs.
+    ('20261288_admin_swap_duty','duty_swaps'),
     -- Araçlar car listings (20261165): registered ahead of the apply; red until it runs.
     ('20261165_vehicles','vehicle_sources'),
     ('20261165_vehicles','dealers'),
@@ -414,6 +416,15 @@ WITH report AS (
     ('20261217_admin_push_sends','admin_push_sends','push_ok'),
     ('20261217_admin_push_sends','admin_push_sends','push_errors'),
     ('20261217_admin_push_sends','admin_push_sends','error_kinds'),
+    -- 20261288: the duty swap log's 8 columns; registered ahead of the apply; red until it runs.
+    ('20261288_admin_swap_duty','duty_swaps','id'),
+    ('20261288_admin_swap_duty','duty_swaps','duty_list_id'),
+    ('20261288_admin_swap_duty','duty_swaps','duty_date'),
+    ('20261288_admin_swap_duty','duty_swaps','region'),
+    ('20261288_admin_swap_duty','duty_swaps','old_name'),
+    ('20261288_admin_swap_duty','duty_swaps','new_name'),
+    ('20261288_admin_swap_duty','duty_swaps','admin_id'),
+    ('20261288_admin_swap_duty','duty_swaps','created_at'),
     -- 20261165: the columns the read policies, the guard and the report flow depend on (column count in H).
     ('20261165_vehicles','vehicles','status'),
     ('20261165_vehicles','vehicles','expires_at'),
@@ -1219,6 +1230,9 @@ WITH report AS (
     ('20261194_eatery_order_status_partner','eatery_order_set_status'),
     -- 20261197: registered ahead of the apply; red until it runs.
     ('20261197_eatery_pin_attempts_reset','admin_reset_eatery_pin_attempts'),
+    -- 20261288: registered ahead of the apply; red until it runs. Grants and bodies are the 1288 H tokens'.
+    ('20261288_admin_swap_duty','admin_swap_duty'),
+    ('20261288_admin_swap_duty','admin_duty_swap_candidates'),
     -- 20261198: registered ahead of the apply; red until it runs.
     ('20261198_eatery_order_status_slice3','eatery_partner_device_revoke'),
     -- 20261201: registered ahead of the apply; red until it runs.
@@ -1547,6 +1561,8 @@ WITH report AS (
     ('20261217_admin_push_sends','admin_push_sends_pkey'),
     ('20261217_admin_push_sends','admin_push_sends_kind_check'),
     ('20261217_admin_push_sends','admin_push_sends_error_kinds_check'),
+    -- 20261288: the duty swap log; no FK on duty_list_id (roster reloads) or admin_id (account deletion). Registered ahead of the apply; red until it runs.
+    ('20261288_admin_swap_duty','duty_swaps_pkey'),
     -- 20261165: Araçlar. Who owns a listing follows its source; prices follow intent; a source goes live only checked.
     ('20261165_vehicles','vehicles_ownership_check'),
     ('20261165_vehicles','vehicles_price_check'),
@@ -2125,6 +2141,8 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_fixtures_scored_at_idx'),
     ('20261275_ktff_follow','ktff_team_follows_team_idx'),
     ('20261275_ktff_follow','ktff_match_follows_match_idx'),
+    -- 20261288: the swap log's latest-swap lookup (admin-push); registered ahead of the apply; red until it runs.
+    ('20261288_admin_swap_duty','duty_swaps_row_created_idx'),
     ('20261275_ktff_follow','ktff_follow_sends_sent_idx'),
     ('20261275_ktff_follow','ktff_follow_runs_started_idx'),
     ('20261283_ktff_follow_no_token','ktff_follow_no_token_noted_idx'),
@@ -2427,6 +2445,9 @@ WITH report AS (
     ('20261194_eatery_order_status_partner','eatery_order_set_status'),
     -- 1197. Missing = the admin "clear lock" button answers a permission error.
     ('20261197_eatery_pin_attempts_reset','admin_reset_eatery_pin_attempts'),
+    -- 1288. Missing = the admin swap screen answers a permission error and the duty list cannot be corrected.
+    ('20261288_admin_swap_duty','admin_swap_duty'),
+    ('20261288_admin_swap_duty','admin_duty_swap_candidates'),
     -- 1198. Missing = "Bu cihazı unut" still clears the cookie but the phone keeps its slot of the 5-device cap.
     ('20261198_eatery_order_status_slice3','eatery_partner_device_revoke'),
     -- 1201. Missing = a guest's "Allow notifications" saves nothing (the role includes every guest; the body refuses non-guests).
@@ -3524,6 +3545,54 @@ WITH report AS (
       AND COALESCE((SELECT count(*) = 13 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.admin_push_sends') AND a.attnum > 0 AND NOT a.attisdropped), false)
       AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE 'PRIMARY KEY (request_id)%' FROM pg_constraint WHERE conrelid = to_regclass('public.admin_push_sends') AND conname = 'admin_push_sends_pkey'), false)
       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.admin_push_sends') AND contype = 'f')
+    -- 20261288: the admin duty swap. Registered ahead of the apply; red until it runs. duty_list stays SELECT-only (no UPDATE policy, on purpose:
+    --   the RPC is the only write path); this file adds no notification writer (1066_notification_type count unchanged).
+    UNION ALL SELECT '20261288_admin_swap_duty','duty_swaps: RLS on, 0 policies, no anon/authenticated privilege (table or column, no PUBLIC), service_role SELECT, 8 columns, id primary key, no foreign key',
+      COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.duty_swaps')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'duty_swaps') = 0
+      AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('authenticated', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_any_column_privilege('anon', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_any_column_privilege('authenticated', to_regclass('public.duty_swaps'), 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT EXISTS (SELECT 1 FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.duty_swaps') AND a.grantee = 0)
+               AND has_table_privilege('service_role', to_regclass('public.duty_swaps'), 'SELECT'), false)
+      AND COALESCE((SELECT count(*) = 8 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.duty_swaps') AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE 'PRIMARY KEY (id)%' FROM pg_constraint WHERE conrelid = to_regclass('public.duty_swaps') AND conname = 'duty_swaps_pkey'), false)
+      AND to_regclass('public.duty_swaps') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.duty_swaps') AND contype = 'f')
+    UNION ALL SELECT '20261288_admin_swap_duty','admin_swap_duty(uuid,text): one overload, DEFINER, VOLATILE, owner postgres, search_path public, pg_temp; authenticated EXECUTE, no anon / PUBLIC; admin + non-guest gate (42501 not_admin) first; per-date advisory lock, row FOR UPDATE; the seven refusal codes; updates only name, address, phone; logs to duty_swaps',
+      COALESCE((SELECT p.prosecdef AND p.provolatile = 'v' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                       AND EXISTS (SELECT 1 FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND r.rolname = 'authenticated')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR r.rolname = 'anon'))
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_swap_duty(uuid,text)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'admin_swap_duty') = 1
+      AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin()%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%USING ERRCODE = ''42501''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%pg_advisory_xact_lock(hashtext(''duty_swap:'' || v_date::text))%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%FROM public.duty_list d WHERE d.id = p_duty_list_id FOR UPDATE%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%UPDATE public.duty_list d SET name = v_src.name, address = v_src.address, phone = v_src.phone%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%INSERT INTO public.duty_swaps (duty_list_id, duty_date, region, old_name, new_name, admin_id)%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''bad_request''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''not_found''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''same_pharmacy''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''already_on_duty''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''wrong_region''%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''no_roster_phone''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) LIKE '%''error'', ''unknown_pharmacy''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) NOT LIKE '%INTO public.notifications%' AND pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)')) NOT LIKE '%INTO notifications%'
+           AND position('UPDATE public.duty_list' IN pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)'))) < position('INSERT INTO public.duty_swaps' IN pg_get_functiondef(to_regprocedure('public.admin_swap_duty(uuid,text)'))), false)
+    UNION ALL SELECT '20261288_admin_swap_duty','admin_duty_swap_candidates(uuid): one overload, DEFINER, STABLE, owner postgres, search_path public, pg_temp; authenticated EXECUTE, no anon / PUBLIC; admin + non-guest gate first; read-only (no INSERT / UPDATE / DELETE); excludes names already on duty that date',
+      COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND pg_get_userbyid(p.proowner) = 'postgres'
+                       AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                       AND EXISTS (SELECT 1 FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND r.rolname = 'authenticated')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR r.rolname = 'anon'))
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_duty_swap_candidates(uuid)')), false)
+      AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'admin_duty_swap_candidates') = 1
+      AND COALESCE(pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) LIKE '%auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin()%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) LIKE '%USING ERRCODE = ''42501''%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) LIKE '%NOT EXISTS (SELECT 1 FROM on_day od WHERE%'
+           AND pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) NOT LIKE '%INSERT INTO%' AND pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) NOT LIKE '%UPDATE public.%' AND pg_get_functiondef(to_regprocedure('public.admin_duty_swap_candidates(uuid)')) NOT LIKE '%DELETE FROM%', false)
+    UNION ALL SELECT '20261288_admin_swap_duty','duty_list: RLS on and exactly ONE policy, a SELECT (no UPDATE / INSERT / DELETE / ALL): the swap RPC is the only write path',
+      COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.duty_list')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'duty_list') = 1
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'duty_list' AND cmd IS DISTINCT FROM 'SELECT')
     -- 1218-BEGIN
     -- 20261218: the two admin alert pushes are English. Registered ahead of the apply; red until it runs (the accepted
     --   "registered ahead of the apply" pattern). It OWNS the text half that the 20261211 and 20261196 tokens used to assert

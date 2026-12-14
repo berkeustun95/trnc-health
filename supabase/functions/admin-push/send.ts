@@ -4,6 +4,11 @@
 // SEND ONCE: the request id is claimed in admin_push_sends BEFORE any recipient is read or written; a repeat of the same
 // id sends nothing, and a claim that cannot be written sends nothing. A crash after the claim means that id never sends
 // again: a missed push is recoverable, a double push to everyone is not. Every Expo group of 25 is sent exactly once (push.ts).
+//
+// DUTY SWAP IS VERIFIED (20261288): a duty_swap push is sent only if admin_swap_duty() logged a swap of THIS row, made by
+// THIS admin, at most SWAP_FRESH_MS ago, whose new_name is the row's current name. The roster has no UPDATE policy, so an
+// app that still does a direct UPDATE changes nothing; without this check the push would announce the unchanged name.
+// Refused (409 duty_swap_not_verified, outcome swap_not_verified) after the claim, so the request id is spent.
 // Nothing here logs or returns a user id, token, title/body, the allowlist or an Expo message: codes only.
 import { readAllById, profileReadKinds, type PageFetcher } from '../send-duty-notification/page.ts'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
@@ -12,6 +17,8 @@ import { dutySwapText } from './strings.mjs'
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const MAX_TITLE = 100
 export const MAX_BODY = 300
+export const SWAP_FRESH_MS = 15 * 60 * 1000
+const SWAP_SKEW_MS = 60 * 1000
 const MAX_ERROR_KINDS = 20
 
 export type Profile = { id: string; push_token: string | null; preferred_language: string | null }
@@ -26,6 +33,7 @@ export interface Deps {
   storedOutcome(requestId: string): Promise<string | null>
   finish(requestId: string, fields: Record<string, unknown>): Promise<void>
   dutyEntry(id: string): Promise<{ data: { name: string; duty_date: string } | null; error: boolean }>
+  latestSwap(dutyListId: string): Promise<{ data: { new_name: string; admin_id: string; created_at: string } | null; error: boolean }>
   profilePage(role: 'customer' | 'provider' | null): PageFetcher<Profile>
   insertNotifications(rows: { user_id: string; title: string; body: string; type: string }[]): Promise<boolean>
   getLastSignIn(id: string): Promise<string | null | undefined>
@@ -107,6 +115,12 @@ export async function handle(input: unknown, adminId: string, d: Deps): Promise<
       if (e.error) { d.log('duty_read_failed'); return await stop('duty_read_failed', out(500, { ok: false, error: 'server_error' })) }
       if (!e.data) return await stop('duty_entry_not_found', out(404, { ok: false, error: 'duty_entry_not_found' }))
       const { name, duty_date } = e.data
+      const sw = await d.latestSwap(req.duty_list_id)
+      if (sw.error) { d.log('swap_read_failed'); return await stop('swap_read_failed', out(500, { ok: false, error: 'server_error' })) }
+      const age = sw.data ? (d.now ?? Date.now)() - Date.parse(sw.data.created_at) : NaN
+      const verified = !!sw.data && sw.data.admin_id.toLowerCase() === adminId.toLowerCase() && sw.data.new_name === name
+        && age <= SWAP_FRESH_MS && age >= -SWAP_SKEW_MS
+      if (!verified) return await stop('swap_not_verified', out(409, { ok: false, error: 'duty_swap_not_verified' }))
       role = 'customer'
       textFor = (lang) => {
         const s = dutySwapText(lang || 'English')

@@ -5,6 +5,8 @@
 // 'admin' (read with the service key, never a claim); the service key itself is refused. verify_jwt stays true.
 // The gate is the first statement of the handler: a refused call reads nothing and writes no ledger row.
 // Send-once ledger: admin_push_sends (20261217), service role only; separate from duty_push_runs on purpose.
+// A duty_swap push also needs a fresh duty_swaps row (20261288, written only by admin_swap_duty) by the same admin for the
+// row's current name, else 409 duty_swap_not_verified: the request shape is unchanged, an old client that never swapped is refused.
 // Test mode (test: true): recipients = audience ∩ the ADMIN_PUSH_TEST_USER_IDS secret. Logs: codes only.
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -32,6 +34,11 @@ const deps: Deps = {
   },
   async dutyEntry(id) {
     const { data, error } = await service.from('duty_list').select('name, duty_date').eq('id', id).maybeSingle()
+    return { data: error ? null : data, error: !!error }
+  },
+  async latestSwap(id) {
+    const { data, error } = await service.from('duty_swaps').select('new_name, admin_id, created_at')
+      .eq('duty_list_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle()
     return { data: error ? null : data, error: !!error }
   },
   profilePage: (role) => (after) => {
