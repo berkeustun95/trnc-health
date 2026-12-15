@@ -195,7 +195,23 @@ WITH report AS (
     ('20261229_dovec_projects','dovec_leads'),
     ('20261229_dovec_projects','dovec_project_coords'),
     -- Döveç health watchdog (20261241): what it announced last time; registered ahead of the apply; red until it runs.
-    ('20261241_dovec_health_watchdog','dovec_health_alert_state')
+    ('20261241_dovec_health_watchdog','dovec_health_alert_state'),
+    -- Events organiser (20261290): the 15 organiser tables (RLS on all, H tokens carry the policies and grants); registered ahead of the apply; red until it runs.
+    ('20261290_events_organiser','app_public_config'),
+    ('20261290_events_organiser','event_admin_settings'),
+    ('20261290_events_organiser','event_alert_state'),
+    ('20261290_events_organiser','event_cancel_notices'),
+    ('20261290_events_organiser','event_deleted_tombstones'),
+    ('20261290_events_organiser','event_photo_moves'),
+    ('20261290_events_organiser','event_review_log'),
+    ('20261290_events_organiser','event_submissions'),
+    ('20261290_events_organiser','event_testers'),
+    ('20261290_events_organiser','place_event_terms'),
+    ('20261290_events_organiser','place_event_terms_log'),
+    ('20261290_events_organiser','place_link_attempts'),
+    ('20261290_events_organiser','place_link_codes'),
+    ('20261290_events_organiser','place_link_requests'),
+    ('20261290_events_organiser','place_members')
   ) e(m,o)
 
   UNION ALL
@@ -924,8 +940,142 @@ WITH report AS (
     ('20261241_dovec_health_watchdog','dovec_health_alert_state','alerted_at'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state','last_failure_at'),
     -- 20261247: one-off closure date for a partner (admin sets today or clears it); registered ahead of the apply; red until it runs.
-    ('20261247_eatery_hours','eatery_partners','closed_on')
-
+    ('20261247_eatery_hours','eatery_partners','closed_on'),
+    -- Events organiser (20261290): 17 new events columns, 4 new profiles columns and every column of the 15 new tables (derived from the applied migration, never remembered); red until it runs.
+    ('20261290_events_organiser','app_public_config','key'),
+    ('20261290_events_organiser','app_public_config','updated_at'),
+    ('20261290_events_organiser','app_public_config','value'),
+    ('20261290_events_organiser','event_admin_settings','daily_brake'),
+    ('20261290_events_organiser','event_admin_settings','default_monthly'),
+    ('20261290_events_organiser','event_admin_settings','id'),
+    ('20261290_events_organiser','event_admin_settings','nightlife_gate'),
+    ('20261290_events_organiser','event_admin_settings','summary_times'),
+    ('20261290_events_organiser','event_admin_settings','updated_at'),
+    ('20261290_events_organiser','event_admin_settings','write_mode'),
+    ('20261290_events_organiser','event_alert_state','id'),
+    ('20261290_events_organiser','event_alert_state','last_headsup_on'),
+    ('20261290_events_organiser','event_alert_state','last_summary_at'),
+    ('20261290_events_organiser','event_alert_state','last_summary_key'),
+    ('20261290_events_organiser','event_cancel_notices','id'),
+    ('20261290_events_organiser','event_cancel_notices','queued_at'),
+    ('20261290_events_organiser','event_cancel_notices','recipient'),
+    ('20261290_events_organiser','event_cancel_notices','sent_at'),
+    ('20261290_events_organiser','event_cancel_notices','start_date'),
+    ('20261290_events_organiser','event_cancel_notices','title'),
+    ('20261290_events_organiser','event_deleted_tombstones','deleted_at'),
+    ('20261290_events_organiser','event_deleted_tombstones','id'),
+    ('20261290_events_organiser','event_deleted_tombstones','owner_id'),
+    ('20261290_events_organiser','event_photo_moves','direction'),
+    ('20261290_events_organiser','event_photo_moves','done_at'),
+    ('20261290_events_organiser','event_photo_moves','event_id'),
+    ('20261290_events_organiser','event_photo_moves','id'),
+    ('20261290_events_organiser','event_photo_moves','queued_at'),
+    ('20261290_events_organiser','event_photo_moves','reason'),
+    ('20261290_events_organiser','event_review_log','action'),
+    ('20261290_events_organiser','event_review_log','actor'),
+    ('20261290_events_organiser','event_review_log','at'),
+    ('20261290_events_organiser','event_review_log','detail'),
+    ('20261290_events_organiser','event_review_log','event_id'),
+    ('20261290_events_organiser','event_review_log','id'),
+    ('20261290_events_organiser','event_review_log','submission_id'),
+    ('20261290_events_organiser','event_submissions','author_id'),
+    ('20261290_events_organiser','event_submissions','category'),
+    ('20261290_events_organiser','event_submissions','copied_from'),
+    ('20261290_events_organiser','event_submissions','created_at'),
+    ('20261290_events_organiser','event_submissions','description'),
+    ('20261290_events_organiser','event_submissions','end_date'),
+    ('20261290_events_organiser','event_submissions','event_id'),
+    ('20261290_events_organiser','event_submissions','first_submitted_at'),
+    ('20261290_events_organiser','event_submissions','first_submitted_by'),
+    ('20261290_events_organiser','event_submissions','fix_items'),
+    ('20261290_events_organiser','event_submissions','fixed_other'),
+    ('20261290_events_organiser','event_submissions','id'),
+    ('20261290_events_organiser','event_submissions','is_free'),
+    ('20261290_events_organiser','event_submissions','kept_urls'),
+    ('20261290_events_organiser','event_submissions','kind'),
+    ('20261290_events_organiser','event_submissions','last_touched_at'),
+    ('20261290_events_organiser','event_submissions','latitude'),
+    ('20261290_events_organiser','event_submissions','longitude'),
+    ('20261290_events_organiser','event_submissions','organizer_name'),
+    ('20261290_events_organiser','event_submissions','owner_place_id'),
+    ('20261290_events_organiser','event_submissions','place_id'),
+    ('20261290_events_organiser','event_submissions','poster_crop'),
+    ('20261290_events_organiser','event_submissions','prev_fix_items'),
+    ('20261290_events_organiser','event_submissions','price_amount'),
+    ('20261290_events_organiser','event_submissions','price_currency'),
+    ('20261290_events_organiser','event_submissions','private_object_ids'),
+    ('20261290_events_organiser','event_submissions','private_paths'),
+    ('20261290_events_organiser','event_submissions','reviewed_at'),
+    ('20261290_events_organiser','event_submissions','start_date'),
+    ('20261290_events_organiser','event_submissions','state'),
+    ('20261290_events_organiser','event_submissions','submitted_at'),
+    ('20261290_events_organiser','event_submissions','summarised_at'),
+    ('20261290_events_organiser','event_submissions','ticket_url'),
+    ('20261290_events_organiser','event_submissions','title'),
+    ('20261290_events_organiser','event_submissions','urgent_alerted_at'),
+    ('20261290_events_organiser','event_submissions','venue_hint'),
+    ('20261290_events_organiser','event_submissions','venue_name'),
+    ('20261290_events_organiser','event_submissions','warned_at'),
+    ('20261290_events_organiser','event_testers','added_at'),
+    ('20261290_events_organiser','event_testers','added_by'),
+    ('20261290_events_organiser','event_testers','user_id'),
+    ('20261290_events_organiser','events','hidden_at'),
+    ('20261290_events_organiser','events','hidden_reason'),
+    ('20261290_events_organiser','events','hide_count'),
+    ('20261290_events_organiser','events','is_free'),
+    ('20261290_events_organiser','events','is_nightlife'),
+    ('20261290_events_organiser','events','is_test'),
+    ('20261290_events_organiser','events','nightlife_override'),
+    ('20261290_events_organiser','events','owner_place_id'),
+    ('20261290_events_organiser','events','place_id'),
+    ('20261290_events_organiser','events','poster_crop'),
+    ('20261290_events_organiser','events','price_amount'),
+    ('20261290_events_organiser','events','price_currency'),
+    ('20261290_events_organiser','events','removed_by_admin'),
+    ('20261290_events_organiser','events','reports_alerted_at'),
+    ('20261290_events_organiser','events','restore_count'),
+    ('20261290_events_organiser','events','restored_at'),
+    ('20261290_events_organiser','events','venue_hint'),
+    ('20261290_events_organiser','place_event_terms_log','changed_at'),
+    ('20261290_events_organiser','place_event_terms_log','changed_by'),
+    ('20261290_events_organiser','place_event_terms_log','field'),
+    ('20261290_events_organiser','place_event_terms_log','id'),
+    ('20261290_events_organiser','place_event_terms_log','new_value'),
+    ('20261290_events_organiser','place_event_terms_log','old_value'),
+    ('20261290_events_organiser','place_event_terms_log','place_id'),
+    ('20261290_events_organiser','place_event_terms','is_partner'),
+    ('20261290_events_organiser','place_event_terms','monthly_limit'),
+    ('20261290_events_organiser','place_event_terms','place_id'),
+    ('20261290_events_organiser','place_event_terms','updated_at'),
+    ('20261290_events_organiser','place_link_attempts','at'),
+    ('20261290_events_organiser','place_link_attempts','id'),
+    ('20261290_events_organiser','place_link_attempts','user_id'),
+    ('20261290_events_organiser','place_link_codes','code_hash'),
+    ('20261290_events_organiser','place_link_codes','created_at'),
+    ('20261290_events_organiser','place_link_codes','created_by'),
+    ('20261290_events_organiser','place_link_codes','expires_at'),
+    ('20261290_events_organiser','place_link_codes','id'),
+    ('20261290_events_organiser','place_link_codes','place_id'),
+    ('20261290_events_organiser','place_link_codes','revoked_at'),
+    ('20261290_events_organiser','place_link_codes','used_at'),
+    ('20261290_events_organiser','place_link_codes','used_by'),
+    ('20261290_events_organiser','place_link_requests','created_at'),
+    ('20261290_events_organiser','place_link_requests','decided_at'),
+    ('20261290_events_organiser','place_link_requests','decided_by'),
+    ('20261290_events_organiser','place_link_requests','id'),
+    ('20261290_events_organiser','place_link_requests','place_id'),
+    ('20261290_events_organiser','place_link_requests','short_code'),
+    ('20261290_events_organiser','place_link_requests','status'),
+    ('20261290_events_organiser','place_link_requests','user_id'),
+    ('20261290_events_organiser','place_members','created_at'),
+    ('20261290_events_organiser','place_members','linked_by'),
+    ('20261290_events_organiser','place_members','linked_via'),
+    ('20261290_events_organiser','place_members','place_id'),
+    ('20261290_events_organiser','place_members','user_id'),
+    ('20261290_events_organiser','profiles','nightlife_confirmed_at'),
+    ('20261290_events_organiser','profiles','organiser_terms_at'),
+    ('20261290_events_organiser','profiles','organiser_terms_version'),
+    ('20261290_events_organiser','profiles','organizer_display_name')
   ) e(m,t,c)
 
   UNION ALL
@@ -1274,7 +1424,53 @@ WITH report AS (
     ('20261271_admin_partner_switch','admin_undo_partner_off'),
     -- Admin redesign slice 0 file c (20261272): global search and atomic report moderation (G + H tokens carry their grants and gates); registered ahead of the apply; red until it runs.
     ('20261272_admin_search_moderation','admin_global_search'),
-    ('20261272_admin_search_moderation','admin_moderate_report')
+    ('20261272_admin_search_moderation','admin_moderate_report'),
+    -- Events organiser (20261290): the public organiser, admin, helper and timer functions (G + H tokens carry grants and gates); red until it runs.
+    ('20261290_events_organiser','accept_organiser_terms'),
+    ('20261290_events_organiser','admin_add_event_tester'),
+    ('20261290_events_organiser','admin_create_venue_place'),
+    ('20261290_events_organiser','admin_delete_event'),
+    ('20261290_events_organiser','admin_event_delete_count'),
+    ('20261290_events_organiser','admin_event_review_queue'),
+    ('20261290_events_organiser','admin_event_settings'),
+    ('20261290_events_organiser','admin_find_event_tester'),
+    ('20261290_events_organiser','admin_link_place'),
+    ('20261290_events_organiser','admin_move_place'),
+    ('20261290_events_organiser','admin_place_link_requests'),
+    ('20261290_events_organiser','admin_remove_event_tester'),
+    ('20261290_events_organiser','admin_unlink_place'),
+    ('20261290_events_organiser','approve_event_submission'),
+    ('20261290_events_organiser','can_see_nightlife'),
+    ('20261290_events_organiser','cancel_my_event'),
+    ('20261290_events_organiser','confirm_nightlife_age'),
+    ('20261290_events_organiser','copy_event'),
+    ('20261290_events_organiser','create_place_link_code'),
+    ('20261290_events_organiser','decide_place_link_request'),
+    ('20261290_events_organiser','delete_my_draft'),
+    ('20261290_events_organiser','event_draft_heads_up'),
+    ('20261290_events_organiser','event_joinable'),
+    ('20261290_events_organiser','event_link_status'),
+    ('20261290_events_organiser','event_review_alerts'),
+    ('20261290_events_organiser','event_submission_path_ok'),
+    ('20261290_events_organiser','i_am_event_tester'),
+    ('20261290_events_organiser','my_event_access'),
+    ('20261290_events_organiser','my_event_submissions'),
+    ('20261290_events_organiser','my_places'),
+    ('20261290_events_organiser','redeem_place_link_code'),
+    ('20261290_events_organiser','remove_event'),
+    ('20261290_events_organiser','request_event_fix'),
+    ('20261290_events_organiser','request_place_link'),
+    ('20261290_events_organiser','restore_hidden_event'),
+    ('20261290_events_organiser','save_event_draft'),
+    ('20261290_events_organiser','set_ada_whatsapp'),
+    ('20261290_events_organiser','set_event_admin_settings'),
+    ('20261290_events_organiser','set_nightlife_override'),
+    ('20261290_events_organiser','set_organizer_name'),
+    ('20261290_events_organiser','set_place_terms'),
+    ('20261290_events_organiser','start_event_edit'),
+    ('20261290_events_organiser','submit_event'),
+    ('20261290_events_organiser','unlink_my_place'),
+    ('20261290_events_organiser','withdraw_event_submission')
   ) e(m,o)
 
   UNION ALL
@@ -1387,7 +1583,13 @@ WITH report AS (
     -- 20261275: scored_at on ktff_fixtures (BEFORE INSERT OR UPDATE) and the two BEFORE INSERT guards on the follow tables; registered ahead of the apply; red until it runs.
     ('20261275_ktff_follow','set_ktff_scored_at'),
     ('20261275_ktff_follow','ktff_team_follow_guard'),
-    ('20261275_ktff_follow','ktff_match_follow_guard')
+    ('20261275_ktff_follow','ktff_match_follow_guard'),
+    -- Events organiser (20261290): nightlife mark, delete-time cleanup, place re-mark, RPC-only stamp guard and the report guard; red until it runs.
+    ('20261290_events_organiser','a_event_report_guard'),
+    ('20261290_events_organiser','a_organiser_stamps_via_rpc'),
+    ('20261290_events_organiser','events_before_delete'),
+    ('20261290_events_organiser','events_set_nightlife'),
+    ('20261290_events_organiser','places_after_category')
   ) e(m,o)
 
   UNION ALL
@@ -2121,8 +2323,44 @@ WITH report AS (
     ('20261229_dovec_projects','dovec_project_coords_status_check'),
     ('20261229_dovec_projects','dovec_project_coords_matched_check'),
     ('20261235_dovec_privacy_url','dovec_settings_privacy_url_tr_check'),
-    ('20261235_dovec_privacy_url','dovec_settings_privacy_url_en_check')
-
+    ('20261235_dovec_privacy_url','dovec_settings_privacy_url_en_check'),
+    -- Events organiser (20261290): CHECK constraints of the new tables and columns; red until it runs.
+    ('20261290_events_organiser','app_public_config_key_check'),
+    ('20261290_events_organiser','event_admin_settings_brake_check'),
+    ('20261290_events_organiser','event_admin_settings_gate_check'),
+    ('20261290_events_organiser','event_admin_settings_monthly_check'),
+    ('20261290_events_organiser','event_admin_settings_one_row'),
+    ('20261290_events_organiser','event_admin_settings_times_check'),
+    ('20261290_events_organiser','event_admin_settings_write_mode_check'),
+    ('20261290_events_organiser','event_alert_state_one_row'),
+    ('20261290_events_organiser','event_photo_moves_direction_check'),
+    ('20261290_events_organiser','event_photo_moves_reason_check'),
+    ('20261290_events_organiser','event_review_log_detail_check'),
+    ('20261290_events_organiser','event_submissions_category_check'),
+    ('20261290_events_organiser','event_submissions_crop_check'),
+    ('20261290_events_organiser','event_submissions_currency_check'),
+    ('20261290_events_organiser','event_submissions_description_check'),
+    ('20261290_events_organiser','event_submissions_edit_target_check'),
+    ('20261290_events_organiser','event_submissions_fix_items_check'),
+    ('20261290_events_organiser','event_submissions_kind_check'),
+    ('20261290_events_organiser','event_submissions_organizer_name_check'),
+    ('20261290_events_organiser','event_submissions_photos_check'),
+    ('20261290_events_organiser','event_submissions_price_check'),
+    ('20261290_events_organiser','event_submissions_state_check'),
+    ('20261290_events_organiser','event_submissions_ticket_check'),
+    ('20261290_events_organiser','event_submissions_title_check'),
+    ('20261290_events_organiser','event_submissions_venue_hint_check'),
+    ('20261290_events_organiser','event_submissions_venue_name_check'),
+    ('20261290_events_organiser','events_poster_crop_check'),
+    ('20261290_events_organiser','events_price_amount_check'),
+    ('20261290_events_organiser','events_price_currency_check'),
+    ('20261290_events_organiser','events_venue_hint_check'),
+    ('20261290_events_organiser','place_event_terms_limit_check'),
+    ('20261290_events_organiser','place_link_codes_hash_check'),
+    ('20261290_events_organiser','place_link_requests_code_check'),
+    ('20261290_events_organiser','place_link_requests_status_check'),
+    ('20261290_events_organiser','place_members_via_check'),
+    ('20261290_events_organiser','profiles_organizer_display_name_check')
   ) e(m,o)
 
   UNION ALL
@@ -2291,8 +2529,44 @@ WITH report AS (
     -- 20261203: serves the 90-day purge of onboarding_events (the 1051 shape). Registered ahead of the apply.
     ('20261203_onboarding_events_retention','idx_onboarding_events_created_at'),
     -- 20261205: serves 'last run of a job' and the 90-day purge. Registered ahead of the apply.
-    ('20261205_data_jobs','idx_data_job_runs_job_started')
-
+    ('20261205_data_jobs','idx_data_job_runs_job_started'),
+    -- Events organiser (20261290): indexes of the new tables; red until it runs.
+    ('20261290_events_organiser','app_public_config_pkey'),
+    ('20261290_events_organiser','content_reports_event_idx'),
+    ('20261290_events_organiser','event_admin_settings_pkey'),
+    ('20261290_events_organiser','event_alert_state_pkey'),
+    ('20261290_events_organiser','event_cancel_notices_due_idx'),
+    ('20261290_events_organiser','event_cancel_notices_pkey'),
+    ('20261290_events_organiser','event_deleted_tombstones_pkey'),
+    ('20261290_events_organiser','event_photo_moves_due_idx'),
+    ('20261290_events_organiser','event_photo_moves_pkey'),
+    ('20261290_events_organiser','event_review_log_event_idx'),
+    ('20261290_events_organiser','event_review_log_pkey'),
+    ('20261290_events_organiser','event_submissions_allowance_idx'),
+    ('20261290_events_organiser','event_submissions_author_idx'),
+    ('20261290_events_organiser','event_submissions_event_idx'),
+    ('20261290_events_organiser','event_submissions_one_open_edit'),
+    ('20261290_events_organiser','event_submissions_pkey'),
+    ('20261290_events_organiser','event_submissions_place_idx'),
+    ('20261290_events_organiser','event_submissions_queue_idx'),
+    ('20261290_events_organiser','event_testers_pkey'),
+    ('20261290_events_organiser','events_hidden_idx'),
+    ('20261290_events_organiser','events_organiser_idx'),
+    ('20261290_events_organiser','events_owner_place_idx'),
+    ('20261290_events_organiser','events_place_idx'),
+    ('20261290_events_organiser','place_event_terms_log_pkey'),
+    ('20261290_events_organiser','place_event_terms_pkey'),
+    ('20261290_events_organiser','place_link_attempts_pkey'),
+    ('20261290_events_organiser','place_link_attempts_user_idx'),
+    ('20261290_events_organiser','place_link_codes_hash_idx'),
+    ('20261290_events_organiser','place_link_codes_one_live'),
+    ('20261290_events_organiser','place_link_codes_pkey'),
+    ('20261290_events_organiser','place_link_requests_one_open'),
+    ('20261290_events_organiser','place_link_requests_pkey'),
+    ('20261290_events_organiser','place_link_requests_place_idx'),
+    ('20261290_events_organiser','place_members_one_per_place'),
+    ('20261290_events_organiser','place_members_pkey'),
+    ('20261290_events_organiser','place_members_user_idx')
   ) e(m,o)
 
   UNION ALL
@@ -2468,7 +2742,51 @@ WITH report AS (
     ('20261271_admin_partner_switch','admin_undo_partner_off'),
     -- 20261272: EXECUTE for authenticated only on both admin functions (the H token asserts anon / PUBLIC / service_role have none); red until it runs.
     ('20261272_admin_search_moderation','admin_global_search'),
-    ('20261272_admin_search_moderation','admin_moderate_report')
+    ('20261272_admin_search_moderation','admin_moderate_report'),
+    -- Events organiser (20261290): EXECUTE for authenticated on the organiser, admin and helper RPCs (the H token asserts anon / PUBLIC / service_role per function); red until it runs.
+    ('20261290_events_organiser','accept_organiser_terms'),
+    ('20261290_events_organiser','admin_add_event_tester'),
+    ('20261290_events_organiser','admin_create_venue_place'),
+    ('20261290_events_organiser','admin_delete_event'),
+    ('20261290_events_organiser','admin_event_delete_count'),
+    ('20261290_events_organiser','admin_event_review_queue'),
+    ('20261290_events_organiser','admin_event_settings'),
+    ('20261290_events_organiser','admin_find_event_tester'),
+    ('20261290_events_organiser','admin_link_place'),
+    ('20261290_events_organiser','admin_move_place'),
+    ('20261290_events_organiser','admin_place_link_requests'),
+    ('20261290_events_organiser','admin_remove_event_tester'),
+    ('20261290_events_organiser','admin_unlink_place'),
+    ('20261290_events_organiser','approve_event_submission'),
+    ('20261290_events_organiser','can_see_nightlife'),
+    ('20261290_events_organiser','cancel_my_event'),
+    ('20261290_events_organiser','confirm_nightlife_age'),
+    ('20261290_events_organiser','copy_event'),
+    ('20261290_events_organiser','create_place_link_code'),
+    ('20261290_events_organiser','decide_place_link_request'),
+    ('20261290_events_organiser','delete_my_draft'),
+    ('20261290_events_organiser','event_joinable'),
+    ('20261290_events_organiser','event_link_status'),
+    ('20261290_events_organiser','event_submission_path_ok'),
+    ('20261290_events_organiser','i_am_event_tester'),
+    ('20261290_events_organiser','my_event_access'),
+    ('20261290_events_organiser','my_event_submissions'),
+    ('20261290_events_organiser','my_places'),
+    ('20261290_events_organiser','redeem_place_link_code'),
+    ('20261290_events_organiser','remove_event'),
+    ('20261290_events_organiser','request_event_fix'),
+    ('20261290_events_organiser','request_place_link'),
+    ('20261290_events_organiser','restore_hidden_event'),
+    ('20261290_events_organiser','save_event_draft'),
+    ('20261290_events_organiser','set_ada_whatsapp'),
+    ('20261290_events_organiser','set_event_admin_settings'),
+    ('20261290_events_organiser','set_nightlife_override'),
+    ('20261290_events_organiser','set_organizer_name'),
+    ('20261290_events_organiser','set_place_terms'),
+    ('20261290_events_organiser','start_event_edit'),
+    ('20261290_events_organiser','submit_event'),
+    ('20261290_events_organiser','unlink_my_place'),
+    ('20261290_events_organiser','withdraw_event_submission')
   ) e(m,o)
 
   UNION ALL
@@ -3952,7 +4270,9 @@ WITH report AS (
                    = 'event_going_delete_own:DELETE:PERMISSIVE:{authenticated},event_going_insert_own:INSERT:PERMISSIVE:{authenticated},event_going_select_own:SELECT:PERMISSIVE:{authenticated}', false)
       AND COALESCE((SELECT bool_and(position('is_anonymous_session' IN coalesce(qual, with_check)) > 0 AND position('auth.uid()' IN coalesce(qual, with_check)) > 0)
                       FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going'), false)
-      AND COALESCE((SELECT with_check LIKE '%approved%' AND with_check LIKE '%start_date%'
+      -- 20261290 moves the approved / start_date test behind public.event_joinable (adds hidden / test / nightlife), so the insert policy names the helper once it applies.
+      AND COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN with_check LIKE '%event_joinable%'
+                                ELSE with_check LIKE '%approved%' AND with_check LIKE '%start_date%' END
                       FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going' AND policyname = 'event_going_insert_own'), false)
       AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_reminder_sends', 'event_reminder_runs')) = 0
       AND COALESCE((SELECT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,DELETE')
@@ -4681,11 +5001,12 @@ WITH report AS (
     --   place_photos_admin_insert (47 stays 47), so the name list carries BOTH names and the 20261264 / 20261265 tokens own which one must exist. Red until it applies.
     -- ► 47 → 43 WHILE 20261268 (the undo of 20261264) is recorded and 20261264 is not: the six policies of 20261264 are gone and the old event-images pair is back
     --   (hence its two names below; 20261264 (c) owns their absence while it is applied). Derived from the ledger, so a second apply of 20261264 returns it to 47.
-    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (43 while 20261268 undoes 20261264), all named, none unknown, none missing',
+    -- ► 20261290 adds 5 policies (event_submissions_insert / _select / _delete / _admin_move, event_images_admin_unpublish): 47 becomes 52 (43 becomes 48 while 20261268 undoes 20261264) once it is in the ledger.
+    UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (+5 from 20261290; 43 while 20261268 undoes 20261264), all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
+        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
       AND (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 ELSE 47 END
+        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
       AND (SELECT count(*) FROM pg_policies
              WHERE schemaname='storage' AND tablename='objects'
                AND policyname NOT IN (
@@ -4707,7 +5028,8 @@ WITH report AS (
                  'estate_agent_documents_admin_read',
                  'property_images_delete','property_images_public','provider_credentials_admin_read',
                  'provider_documents_admin_read','public read event images',
-                 'authenticated upload event images','organizer delete own event images')) = 0
+                 'authenticated upload event images','organizer delete own event images',
+                 'event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 0
     UNION ALL SELECT '1041_avatars_drop_dashboard_policies','exactly 4 policies reach avatars, none bucket-unscoped, the dashboard pair is gone',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE'
@@ -5797,7 +6119,9 @@ WITH report AS (
               LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') AS m
         WHERE c.conrelid = to_regclass('public.content_reports')
           AND c.conname = 'content_reports_content_type_check')
-      = ARRAY['answer','facility','listing','message','place','profile','question','review','vehicle']
+      = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN ARRAY['answer','event','facility','listing','message','place','profile','question','review','vehicle']
+             ELSE ARRAY['answer','facility','listing','message','place','profile','question','review','vehicle'] END
+    -- ► BUMPED FROM 9 TO 10 BY 20261290 ('event', Events organiser), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 8 TO 9 BY 20261183 ('listing', Bandabuliya), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 7 TO 8 BY 20261166 ('vehicle'), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 6 TO 7 BY 20261029, in the same commit that widened the CHECK. The
@@ -7741,8 +8065,9 @@ WITH report AS (
     --     search_path '' and so writes `public.notifications`: the anchors accept the qualified spelling too.
     --     Eleven since 20261257 added rental_close_months (the daily Araç Kiralama close: when it created monthly rows it inserts one admin_alert notice per
     --     admin, "<N> rental firms' monthly numbers are ready"; sets type, 4-column INSERT with the public. qualifier). Berke, 2026-11-13 rule.
-    UNION ALL SELECT '1066_notification_type','11 notification writers, all eleven set type, none uses the 3-column INSERT',
-      COALESCE((SELECT count(*) = 11
+    -- ► BUMPED FROM 11 TO 13 BY 20261290: event_review_alerts and event_draft_heads_up are two NEW public functions that insert into notifications (admin review alerts, organiser draft heads-up), each with the 4-column INSERT inline; red until it applies.
+    UNION ALL SELECT '1066_notification_type','13 notification writers (11 before 20261290), all set type, none uses the 3-column INSERT',
+      COALESCE((SELECT count(*) = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 13 ELSE 11 END
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -8862,14 +9187,19 @@ WITH report AS (
     AND NOT COALESCE(has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT'), true)
     AND COALESCE((SELECT count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
                                            AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')
-                                           AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT')) = 24
-                         AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped) = 25
+                                           AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))
+                               = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 31 ELSE 24 END
+                         AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped)
+                               = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 42 ELSE 25 END
                     FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events')), false)
-    AND COALESCE(pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%ev_guard_write v2 (20261264)%'
+    -- 20261290 replaces the guard with v3 (marker 'ev_guard_write v3 (20261290)'; its own H token owns the v3 rules), so the v2 body shapes hold only until it applies.
+    AND CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')
+             THEN COALESCE(pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%ev_guard_write v3 (20261290)%', false)
+             ELSE COALESCE(pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%ev_guard_write v2 (20261264)%'
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.status := ''pending'';%'
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%OLD.status = ''cancelled''%'
              AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.source IS DISTINCT FROM OLD.source%'
-             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at%', false)
+             AND pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) LIKE '%NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at%', false) END
   -- 20261264 (b): admin_event_organizers is DEFINER with a pinned path, gated on is_admin(), EXECUTE for authenticated only (anon and PUBLIC revoked BY NAME:
   -- a new function is born with anon in its ACL).
   -- The only functions that mention organizer_id are that one and the guard (derived, so a new leak shows). RED UNTIL IT RUNS.
@@ -8883,7 +9213,10 @@ WITH report AS (
     AND COALESCE((SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname)
                     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
-                  = 'public.admin_event_organizers, public.ev_guard_write', false)
+                  = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')
+                         -- 20261290 adds the organiser functions that legitimately read organizer_id (derived from the harness after applying it, never a remembered list)
+                         THEN 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
+                         ELSE 'public.admin_event_organizers, public.ev_guard_write' END, false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
   UNION ALL SELECT '20261264_events_photos_security','buckets: event-images public, no size/mime limit, admin-only writes; place-submissions + photo-quarantine PRIVATE; place-submissions policies exact; none reaches photo-quarantine',
@@ -9461,6 +9794,110 @@ WITH report AS (
                 THEN 'UNREGISTERED CRON JOB ← FIX'
               ELSE 'OK' END
   -- 1276-Q1-END
+  -- 20261290-BEGIN
+  -- ── 20261290 Events organiser. Registered ahead of the apply; RED UNTIL IT RUNS, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). ──
+  -- Writer count: two NEW public functions insert into notifications (event_review_alerts, event_draft_heads_up), so the 1066_notification_type writer count goes 11 -> 13 in this same file.
+  -- Rows: the lists A-G above carry the existence of every object; the tokens below carry the shapes and the access.
+  UNION ALL SELECT '20261290_events_organiser','events: 42 columns, 31 readable by anon + authenticated, the 11 private ones (organizer_id, owner_place_id, hidden_*, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin, is_test, nightlife_override) readable by nobody with an app key; no table-level SELECT',
+    COALESCE((SELECT count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped) = 42
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
+                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')
+                                       AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT')) = 31
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
+                                       AND a.attname IN ('organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','nightlife_override')
+                                       AND (has_column_privilege('anon', a.attrelid, a.attname, 'SELECT') OR has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))) = 0
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped AND a.attname IN ('place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','last_seen_at')
+                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')) = 8
+                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events')), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT'), true)
+    AND NOT COALESCE(has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT'), true)
+  -- events policies: exactly 7 (the owner write policy is gone; the nightlife filter is RESTRICTIVE SELECT); triggers: the guard (INSERT OR UPDATE OR DELETE), the nightlife mark, the delete-time cleanup.
+  UNION ALL SELECT '20261290_events_organiser','events: policies exactly {admin manage all events, events_hide_nightlife (RESTRICTIVE SELECT), events_insert_admin_only, no_anon_{delete,insert,update}_events (RESTRICTIVE), read approved events}; no owner write policy; guard BEFORE INSERT OR DELETE OR UPDATE + events_set_nightlife + events_before_delete',
+    COALESCE((SELECT string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname)
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
+              = 'admin manage all events:PERMISSIVE:ALL, events_hide_nightlife:RESTRICTIVE:SELECT, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, read approved events:PERMISSIVE:SELECT', false)
+    AND COALESCE((SELECT string_agg(tgname, ', ' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND NOT tgisinternal)
+              = 'ev_guard_write, events_before_delete, events_set_nightlife', false)
+    AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR DELETE OR UPDATE%' FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND tgname = 'ev_guard_write'), false)
+  -- ev_guard_write v3: INVOKER, empty search path, the marker; the organiser-only fields are RPC-only (the importer role and postgres pass, a non-admin never writes).
+  UNION ALL SELECT '20261290_events_organiser','ev_guard_write v3: SECURITY INVOKER, search_path empty, marker, refuses a non-admin, names the RPC-only fields (hidden_at, removed_by_admin, is_test, owner_place_id, nightlife_override)',
+    COALESCE((SELECT NOT p.prosecdef AND 'search_path=""' = ANY (p.proconfig)
+                     AND p.prosrc LIKE '%ev_guard_write v3 (20261290)%'
+                     AND p.prosrc LIKE '%service_role%'
+                     AND p.prosrc LIKE '%hidden_at%' AND p.prosrc LIKE '%removed_by_admin%' AND p.prosrc LIKE '%is_test%'
+                     AND p.prosrc LIKE '%owner_place_id%' AND p.prosrc LIKE '%nightlife_override%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')), false)
+  -- The 15 new tables: RLS on, no client write grant anywhere, anon reads nothing except the one public-config view table, authenticated reads only the policy-gated ones.
+  UNION ALL SELECT '20261290_events_organiser','the 15 organiser tables: RLS on, exactly 5 policies (admin SELECT on submissions and the review log, own-row SELECT on place_members and place_link_requests, public SELECT on app_public_config), no INSERT / UPDATE / DELETE / TRUNCATE for anon or authenticated, no PUBLIC grant',
+    COALESCE((SELECT count(*) = 15 AND bool_and(c.relrowsecurity)
+                 AND bool_and(NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE'))
+                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                 AND bool_and(CASE WHEN c.relname = 'app_public_config' THEN true ELSE NOT has_table_privilege('anon', c.oid, 'SELECT') END)
+                FROM pg_class c WHERE c.oid IN (SELECT to_regclass('public.' || t) FROM unnest(ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
+                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
+                       'event_deleted_tombstones','event_photo_moves','event_alert_state']) t)), false)
+    AND COALESCE((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
+                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
+                       'event_deleted_tombstones','event_photo_moves','event_alert_state')) = 5, false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log',
+                       'event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state')), false)
+  -- Functions: every public function this file added is callable by authenticated and NOT by PUBLIC; anon only for the three helpers the share and sign-in screens need; the two timers service_role only; the private ones nobody.
+  UNION ALL SELECT '20261290_events_organiser','organiser functions: no PUBLIC grant; anon EXECUTE only on can_see_nightlife / i_am_event_tester / event_link_status; the two timers service_role only; every private helper has no API-role EXECUTE',
+    COALESCE((SELECT count(*) = 45
+                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
+                 AND bool_and(CASE WHEN p.proname IN ('can_see_nightlife','i_am_event_tester','event_link_status') THEN has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                                   WHEN p.proname IN ('event_review_alerts','event_draft_heads_up') THEN NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+                                   ELSE NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE') END)
+                FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event',
+                  'withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link',
+                  'unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','approve_event_submission','request_event_fix','remove_event',
+                  'restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place',
+                  'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
+                  'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
+                  'admin_delete_event','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
+    AND COALESCE((SELECT count(*) = 24 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
+                  'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
+                  'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
+                  'reassign_place_rows','log_event_review','link_place','push_one'])), false)
+  -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
+  UNION ALL SELECT '20261290_events_organiser','8 replaced bodies carry "-- organiser (20261290)"; auto_hide_reported_content has the marked event branch (3 distinct reporters since restored_at); the replaced RPCs apply the nightlife filter',
+    COALESCE((SELECT count(*) = 8 AND bool_and(p.prosrc LIKE '%-- organiser (20261290)%')
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.event_public_card(uuid)'), to_regprocedure('public.event_going_count(uuid)'), to_regprocedure('public.event_going_counts(uuid[])'),
+                   to_regprocedure('public.my_event_plans()'), to_regprocedure('public.explore_category_counts()'),
+                   to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)'),
+                   to_regprocedure('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'), to_regprocedure('public.auto_hide_reported_content()'))), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%-- organiser (20261290) event branch: begin%' AND p.prosrc LIKE '%-- organiser (20261290) event branch: end%'
+                     AND p.prosrc ~ 'UPDATE events SET hidden_at = now\(\), hidden_reason = ''auto_reports'', hide_count'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_hide_reported_content()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%can_see_nightlife%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_public_card(uuid)')), false)
+  -- Storage: the submissions bucket is PRIVATE; the file adds exactly 5 storage.objects policies and none names a place / marketplace bucket (20261265 counts those).
+  UNION ALL SELECT '20261290_events_organiser','storage: event-submissions bucket PRIVATE (5 MB, jpeg/png/webp); the 5 event_submissions_* / event_images_admin_unpublish policies exist and name no place, marketplace or quarantine bucket',
+    COALESCE((SELECT NOT public AND file_size_limit = 5242880 FROM storage.buckets WHERE id = 'event-submissions'), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 5
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')
+           AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(place-photos|place-submissions|marketplace-photos|photo-quarantine)') = 0
+  -- CHECKs widened: notifications admits event_draft, content_reports admits event (the 1026 token pins the full list).
+  UNION ALL SELECT '20261290_events_organiser','notifications_type_check admits event_draft and still admin_alert; content_reports_content_type_check admits event',
+    COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event_draft''%' AND pg_get_constraintdef(oid) LIKE '%''admin_alert''%'
+                FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = to_regclass('public.notifications')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event''%'
+                FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = to_regclass('public.content_reports')), false)
+  -- Go-live is a separate migration: the settings table has exactly one row and the CHECKs keep write_mode in (off, testers, all) and nightlife_gate in (off, testers, on); the RPC refuses 'all' and 'on'.
+  UNION ALL SELECT '20261290_events_organiser','settings: one row, write_mode / nightlife_gate CHECKed, set_event_admin_settings refuses the two go-live values (GO_LIVE_IS_A_MIGRATION); event_alert_state has one row',
+    COALESCE((SELECT count(*) = 1 FROM public.event_admin_settings), false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.event_alert_state), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
+  -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
+  UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 7 * * *): one active cron job each, one data_jobs row each, both calling their service_role-only function',
+    COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)
+              = 'event-draft-heads-up 0 7 * * *, event-review-alerts */5 * * * *', false)
+    AND COALESCE((SELECT count(*) = 2 FROM public.data_jobs WHERE key IN ('event-review-alerts', 'event-draft-heads-up')), false)
+    AND COALESCE((SELECT count(*) = 2 FROM cron.job WHERE (jobname = 'event-review-alerts' AND command LIKE '%event_review_alerts()%') OR (jobname = 'event-draft-heads-up' AND command LIKE '%event_draft_heads_up()%')), false)
+  -- 20261290-END
+
 
   UNION ALL
   -- ── I. RLS ENABLED — DERIVED over every table in `public`, not a name list ─
@@ -9605,7 +10042,10 @@ FROM (VALUES
   -- Araç Kiralama Slice 2 (20261257): closes the finished months daily at 00:20 UTC; exact schedule + command are the 20261257 row below.
   ('20261257_rental_monthly','rental-monthly-close'),
   -- Admin redesign slice 0 (20261270): 12-month retention on private.admin_audit, 03:47 UTC daily; exact schedule + command are the 20261270 row below.
-  ('20261270_admin_users_audit_lock','purge-admin-audit')
+  ('20261270_admin_users_audit_lock','purge-admin-audit'),
+  -- Events organiser (20261290): admin review alerts every 5 minutes and the daily organiser draft heads-up at 07:00 UTC (10:00 Famagusta); exact schedule + command are the 20261290 rows below.
+  ('20261290_events_organiser','event-review-alerts'),
+  ('20261290_events_organiser','event-draft-heads-up')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
@@ -9982,6 +10422,25 @@ SELECT '20261289_ktff_follow_receipts', 'ktff-follow-receipts: exactly one job, 
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
             ELSE 'ktff-follow-receipts IS NOT THE ACTIVE JOB AT 28,58 * * * * WITH THE NULL-OUT, THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261289)' END
+UNION ALL
+-- ─── 20261290: event-review-alerts (every 5 min) and event-draft-heads-up (daily 07:00 UTC) call their service_role-only functions inside the pg_cron session; no inline key ───
+SELECT '20261290_events_organiser', 'event-review-alerts: exactly one job, active, schedule */5 * * * *, calls public.event_review_alerts(), no key in the command',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-review-alerts') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-review-alerts' AND active
+                    AND schedule = '*/5 * * * *'
+                    AND command LIKE '%public.event_review_alerts()%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-review-alerts IS NOT THE ACTIVE JOB AT */5 * * * * CALLING public.event_review_alerts() ← FIX (20261290)' END
+UNION ALL
+SELECT '20261290_events_organiser', 'event-draft-heads-up: exactly one job, active, schedule 0 7 * * *, calls public.event_draft_heads_up(), no key in the command',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-draft-heads-up') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-draft-heads-up' AND active
+                    AND schedule = '0 7 * * *'
+                    AND command LIKE '%public.event_draft_heads_up()%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-draft-heads-up IS NOT THE ACTIVE JOB AT 0 7 * * * CALLING public.event_draft_heads_up() ← FIX (20261290)' END
 ORDER BY status ASC, migration;
 
 

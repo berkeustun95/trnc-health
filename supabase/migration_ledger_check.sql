@@ -386,7 +386,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491'),
   ('20261287_duty_2026_12_14_lefkosa_akdeniz.sql', '738e686ff5861b036201cc046a096ca37152bc56de7c2b6094a52161fc06eebb'),
   ('20261289_ktff_follow_receipts.sql', 'd859b920b5889efa856045d49b9f925a4db5e529445d55546daf3a7384ef0f80'),
-  ('20261290_events_organiser.sql', '6658c74bdb0561d47fe2a0a109de178db9029396a5bc7fa64ad7269a4db8b6d4'),
+  ('20261290_events_organiser.sql', 'a58c5af8a8d8f79f8de895e75ad6a028b81ac0951e1032676b191cea66966a6f'),
   ('20261291_undo_events_organiser.sql', '91ee024ae569d960df594c21897d0276739d17bc1ef5254e95c084551fd7ab33')
 )
 SELECT * FROM (

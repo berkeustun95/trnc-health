@@ -533,7 +533,7 @@ GRANT SELECT ON public.event_review_log TO service_role;
 
 -- notifications.type gains event_draft (the draft heads-up), the live values kept in order, as 20261183 / 20261242 did.
 -- drift:extend-check notifications_type_check event_draft
-DO $nt$
+DO $$
 DECLARE v_def text; v_vals text[];
 BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'public.notifications'::regclass;
@@ -545,7 +545,7 @@ BEGIN
                    'ADD CONSTRAINT notifications_type_check CHECK (type IN (%s))',
                    (SELECT string_agg(quote_literal(v), ', ' ORDER BY n) FROM unnest(v_vals || 'event_draft'::text) WITH ORDINALITY AS u(v, n)));
   END IF;
-END $nt$;
+END $$;
 
 -- content_reports accepts 'event'
 ALTER TABLE public.content_reports DROP CONSTRAINT IF EXISTS content_reports_content_type_check;
@@ -2555,7 +2555,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', '6658c74bdb0561d47fe2a0a109de178db9029396a5bc7fa64ad7269a4db8b6d4')
+VALUES ('20261290_events_organiser.sql', 'a58c5af8a8d8f79f8de895e75ad6a028b81ac0951e1032676b191cea66966a6f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
