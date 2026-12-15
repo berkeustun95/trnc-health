@@ -9,7 +9,9 @@
 -- Data only. Refuses unless the row is still rejected with the exact reason 20261292 wrote, so it never overrides a later decision.
 -- The other two events and every other row stay as they are. Same effect as Admin → Events → rejected → Approve.
 -- If the partner has not listed it again, send-event-reminders still treats it as off sale: a person with it in their plans who has not
--- had that push yet can get it (once per person and event), and the normal day-before reminder stays off.
+-- had that push yet can get it (once per person and event). The day-before reminder stays off, but the three-hours-before reminder is
+-- sent, and the event can appear in the weekend digest again.
+-- Refuses if a trigger on events could notify someone (the trigger set may have grown since 20261292).
 -- WHO CAN READ / WRITE WHAT: unchanged.
 
 SET ROLE postgres;
@@ -22,10 +24,17 @@ LOCK TABLE public.events IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE
+  v_bad    text;
   v_rows   int;
   v_before text;
   v_after  text;
 BEGIN
+  SELECT string_agg(t.tgname, ', ' ORDER BY t.tgname) INTO v_bad
+    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+   WHERE t.tgrelid = 'public.events'::regclass AND NOT t.tgisinternal
+     AND (p.prosrc = '' OR p.prosrc ~* '(into\s+(public\.)?notifications|net\.http_|pg_notify|notify_)');
+  IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'a trigger on events could notify someone (%); nothing was changed', v_bad; END IF;
+
   SELECT md5(string_agg(x::text, '|' ORDER BY x.id)) INTO v_before FROM public.events x WHERE x.id <> '0f162cc6-e417-4d62-b2ca-6e0bd156c5b0';
 
   UPDATE public.events SET status = 'approved', rejection_reason = NULL
@@ -52,7 +61,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261293_undo_events_gise_hide_yusuf_19dec.sql', 'db4596756adca125c6865a60cfe5bc6a8708f6f1f9290f1fbce650cf1258d0db')
+VALUES ('20261293_undo_events_gise_hide_yusuf_19dec.sql', '6fa0d9b0035813267c59eaa55d9d41c67f521d36ba144667609da7873b059f6f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

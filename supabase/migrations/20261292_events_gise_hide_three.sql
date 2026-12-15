@@ -24,11 +24,15 @@
 --   1. Each id must be exactly one gisekibris row with the expected external_id and start_date. Otherwise RAISE.
 --   2. SKIPPED with a NOTICE: an event that is no longer 'approved' (decided by hand meanwhile), or whose last_seen_at moved since
 --      15 Dec 2026 (the partner lists it again). One skipped event does not hold back the others; if all are skipped, RAISE.
---   3. No trigger on events may call a function that writes notifications or calls out over HTTP (names printed).
+--      A NOTICE does not reach the workflow log, so after the apply the three rows are read back: a skipped one still shows in the app.
+--   3. The triggers on events must be exactly ev_guard_write (read live on 7 Dec 2026), which notifies nobody.
 --   4. Every row of events outside the changed ids is identical before and after (the table is locked against writers).
+--   5. RAISE if this change would lift the reminder job's off-sale cap (see NO PUSH).
 --
--- NO PUSH: the only push job that reads events (send-event-reminders) selects status approved / cancelled, so a rejected event is out
--- of its reach. People's saved plans are kept in event_going (the purge works on dates only) and return with an undo.
+-- NO PUSH about these three: the push jobs that read events (send-event-reminders, send-weekend-digest) select by status, so a rejected
+-- event is out of their reach. NO PUSH about OTHER events either: send-event-reminders holds back every off-sale push while more than 5
+-- upcoming events, or more than 25% of the upcoming partner events, are off sale (window.ts offSaleCapped). Hiding three can end that
+-- state and release pushes about unrelated events, so guard 5 refuses if the cap is on before and off after. People's saved plans are kept in event_going (the purge works on dates only) and return with an undo.
 --
 -- WHO CAN READ / WRITE WHAT: unchanged. The file runs as postgres; app users read status = 'approved' rows only.
 
@@ -47,20 +51,22 @@ DECLARE
   e        record;
   v_done   uuid[] := '{}';
   v_names  text;
-  v_bad    text;
+  v_capped boolean;
   v_rows   int;
   v_before text;
   v_after  text;
 BEGIN
-  SELECT string_agg(t.tgname, ', ' ORDER BY t.tgname),
-         string_agg(t.tgname, ', ' ORDER BY t.tgname) FILTER (WHERE p.prosrc ~* '(notifications|http_post|http_request|pg_notify)')
-    INTO v_names, v_bad
-    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-   WHERE t.tgrelid = 'public.events'::regclass AND NOT t.tgisinternal;
-  RAISE NOTICE 'triggers on events: %', coalesce(v_names, '<none>');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'a trigger on events can notify someone (%); nothing was changed', v_bad;
+  SELECT string_agg(t.tgname, ', ' ORDER BY t.tgname) INTO v_names
+    FROM pg_trigger t WHERE t.tgrelid = 'public.events'::regclass AND NOT t.tgisinternal;
+  IF v_names IS DISTINCT FROM 'ev_guard_write' THEN
+    RAISE EXCEPTION 'the triggers on events are not exactly ev_guard_write but: %; nothing was changed', coalesce(v_names, '<none>');
   END IF;
+
+  -- The reminder job's cap, as in window.ts: more than 5 off-sale events, or more than 25% of the upcoming approved partner events.
+  SELECT c.q > 5 OR (c.u > 0 AND c.q > 0.25 * c.u) INTO v_capped FROM (
+    SELECT count(*) FILTER (WHERE x.status IN ('approved', 'cancelled') AND private.event_off_sale(x)) AS q,
+           count(*) FILTER (WHERE x.status = 'approved' AND x.source = 'gisekibris') AS u
+      FROM public.events x WHERE x.start_date > now()) c;
 
   FOR r IN
     SELECT * FROM (VALUES
@@ -113,6 +119,14 @@ BEGIN
     RAISE EXCEPTION 'end state: not every hidden event reads rejected with the reason';
   END IF;
 
+  IF v_capped AND NOT (
+    SELECT c.q > 5 OR (c.u > 0 AND c.q > 0.25 * c.u) FROM (
+      SELECT count(*) FILTER (WHERE x.status IN ('approved', 'cancelled') AND private.event_off_sale(x)) AS q,
+             count(*) FILTER (WHERE x.status = 'approved' AND x.source = 'gisekibris') AS u
+        FROM public.events x WHERE x.start_date > now()) c) THEN
+    RAISE EXCEPTION 'this would lift the off-sale push cap and could push people about other events; nothing was changed';
+  END IF;
+
   SELECT md5(string_agg(x::text, '|' ORDER BY x.id)) INTO v_after
     FROM public.events x WHERE x.id NOT IN ('0f162cc6-e417-4d62-b2ca-6e0bd156c5b0', 'fc57de56-2271-473f-b51f-5ca18d2427ea', '1a876a2d-447b-423d-99b9-5a08e3ccf12d');
   IF v_after IS DISTINCT FROM v_before THEN RAISE EXCEPTION 'an event outside the three changed; nothing was kept'; END IF;
@@ -129,7 +143,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261292_events_gise_hide_three.sql', '75992ecbd2de732201a1be7dbfa6ce3aa86c3f98fba1e4e67c65a3132ad52868')
+VALUES ('20261292_events_gise_hide_three.sql', '0e1815bdadb24bfb61677a4a017e323caae0c475fae70ee5dcbd47eac1fbbb51')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

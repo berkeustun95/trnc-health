@@ -19,6 +19,11 @@ CREATE TABLE public.events (id uuid PRIMARY KEY, external_id text UNIQUE, source
   status text NOT NULL, rejection_reason text, last_seen_at timestamptz, updated_at timestamptz DEFAULT '2026-12-01');
 CREATE FUNCTION public.ev_guard_write() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END $f$;
 CREATE TRIGGER ev_guard_write BEFORE INSERT OR UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.ev_guard_write();
+CREATE SCHEMA private;
+-- the body of 20261261
+CREATE FUNCTION private.event_off_sale(e public.events) RETURNS boolean LANGUAGE sql STABLE AS $f$
+  SELECT e.status = 'cancelled' OR COALESCE(e.source = 'gisekibris'
+     AND e.last_seen_at < (SELECT max(x.last_seen_at) FROM public.events x WHERE x.source = 'gisekibris') - interval '20 hours', false) $f$;
 INSERT INTO public.events (id, external_id, source, title, start_date, status, last_seen_at) VALUES
  ('${Y}', 'gk-Xz2PcM8zcsO4M9GmZFCb', 'gisekibris', 'Y 19', '2026-12-19 18:00+00', 'approved', '2026-11-18 13:04:17.174+00'),
  ('${O}', 'gk-cmwdvwt1f0090echd1lqr4l6b', 'gisekibris', 'O 19', '2026-12-19 18:00+00', 'approved', '2026-12-12 04:16:41.494+00'),
@@ -39,10 +44,14 @@ const mutant = (name, from, to) => {
   if (!SQL.includes(from)) throw new Error(`${name}: anchor missing`)
   const p = join(dir, name.replace(/\W+/g, '_') + '.sql'); writeFileSync(p, SQL.replace(from, () => to)); return p
 }
-const fresh = (extra = '') => freshDb(FIXTURE + extra)
+const others = (n, seen, tag) => `INSERT INTO public.events (id, external_id, source, title, start_date, status, last_seen_at)
+  SELECT gen_random_uuid(), '${tag}' || g, 'gisekibris', '${tag}' || g, now() + interval '20 days', 'approved', ${seen} FROM generate_series(1, ${n}) g;`
+const STALE = `now() - interval '5 days'`
+// 40 more events the feed still lists, so three stale ones are far from the push cap, as in production
+const fresh = (extra = '') => freshDb(FIXTURE + others(40, 'now()', 'f') + extra)
 const rows = async (d) => JSON.stringify((await d.query('SELECT * FROM public.events ORDER BY id')).rows)
 const hidden = async (d) => (await d.query(`SELECT title FROM public.events WHERE status = 'rejected' AND rejection_reason = $1 ORDER BY title`, [REASON])).rows.map(r => r.title)
-const visible = async (d) => (await d.query(`SELECT title FROM public.events WHERE status = 'approved' ORDER BY title`)).rows.map(r => r.title)
+const visible = async (d) => (await d.query(`SELECT title FROM public.events WHERE status = 'approved' AND title NOT LIKE 'f%' ORDER BY title`)).rows.map(r => r.title)
 const refused = async (name, d, p, msg) => {
   const before = await rows(d), r = await applyFile(d, p)
   await d.exec('ROLLBACK; RESET ROLE;')
@@ -75,7 +84,18 @@ t('  and stays cancelled', (await cancelled.query(`SELECT status FROM public.eve
 await refused('a moved date', await fresh(`UPDATE public.events SET start_date = start_date + interval '1 day' WHERE id = '${M}';`), HIDE, 'is not the expected gisekibris row')
 await refused('a protected date missing', await fresh(`DELETE FROM public.events WHERE title = 'O 26';`), HIDE, 'must stay is not as expected')
 await refused('a trigger that notifies', await fresh(`CREATE FUNCTION public.n() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO notifications DEFAULT VALUES; RETURN NEW; END $f$;
-  CREATE TRIGGER zz AFTER UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.n();`), HIDE, 'can notify someone (zz)')
+  CREATE TRIGGER zz AFTER UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.n();`), HIDE, 'not exactly ev_guard_write')
+const undoTrig = await fresh(`CREATE FUNCTION public.n() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.notifications DEFAULT VALUES; RETURN NEW; END $f$;`)
+await applyFile(undoTrig, HIDE)
+await undoTrig.exec(`CREATE TRIGGER zz AFTER UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.n();`)
+await refused('undo with a trigger that notifies', undoTrig, path(UNDO[Y]), 'could notify someone (zz)')
+
+console.log('the off-sale push cap (n = other upcoming events; stale or fresh)')
+await refused('3 other stale events (6 → 3)', await fresh(others(3, STALE, 's')), HIDE, 'lift the off-sale push cap')
+t('2 other stale events (5 → 2, never capped): applies', (await applyFile(await fresh(others(2, STALE, 's')), HIDE)).ok, true)
+t('6 other stale events (9 → 6, still capped): applies', (await applyFile(await fresh(others(6, STALE, 's')), HIDE)).ok, true)
+await refused('a small feed (4 of 14 → 1 of 11)',
+  await freshDb(FIXTURE + others(7, 'now()', 'f') + others(1, STALE, 's')), HIDE, 'lift the off-sale push cap')
 const other = await fresh(`UPDATE public.events SET status = 'rejected', rejection_reason = 'another reason' WHERE id = '${Y}';`)
 await refused('undo of a rejection made for another reason', other, path(UNDO[Y]), 'nothing to undo')
 

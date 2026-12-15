@@ -386,10 +386,10 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491'),
   ('20261287_duty_2026_12_14_lefkosa_akdeniz.sql', '738e686ff5861b036201cc046a096ca37152bc56de7c2b6094a52161fc06eebb'),
   ('20261289_ktff_follow_receipts.sql', 'd859b920b5889efa856045d49b9f925a4db5e529445d55546daf3a7384ef0f80'),
-  ('20261292_events_gise_hide_three.sql', '75992ecbd2de732201a1be7dbfa6ce3aa86c3f98fba1e4e67c65a3132ad52868'),
-  ('20261293_undo_events_gise_hide_yusuf_19dec.sql', 'db4596756adca125c6865a60cfe5bc6a8708f6f1f9290f1fbce650cf1258d0db'),
-  ('20261294_undo_events_gise_hide_oguzhan_19dec.sql', '645db11b51d56f4df63ff613ccac71831f2c9f181b1ef7600882384d47f9c7e6'),
-  ('20261295_undo_events_gise_hide_maskeliler_23dec.sql', 'ed12115c5ad9208b09291e5de8c95c1b9327563228396950fcddb65f821a83c7')
+  ('20261292_events_gise_hide_three.sql', '0e1815bdadb24bfb61677a4a017e323caae0c475fae70ee5dcbd47eac1fbbb51'),
+  ('20261293_undo_events_gise_hide_yusuf_19dec.sql', '6fa0d9b0035813267c59eaa55d9d41c67f521d36ba144667609da7873b059f6f'),
+  ('20261294_undo_events_gise_hide_oguzhan_19dec.sql', '73d6d81662269ceb864280f0a9c34416fcd61553ad7ca2ef81808ddf96b4d272'),
+  ('20261295_undo_events_gise_hide_maskeliler_23dec.sql', '8c093600715ac121876981bc6a2a45df6823990cc9b7fa7263e169381ded61c7')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
