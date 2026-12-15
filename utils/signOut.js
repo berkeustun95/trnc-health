@@ -73,6 +73,27 @@ export async function saveFollowPushLang(userId, lang) {
   await supabase.from('ktff_follow_settings').update({ push_lang: lang }).eq('user_id', userId).not('push_token', 'is', null)
 }
 
+// A yes to Canlı Skor's question is for match notifications only. If this phone's address is still on the profile from before
+// notifications were switched off, that yes would bring every other ADA push back, so it is taken off the profile. Only this phone's
+// address (another phone on the account keeps its own), customer and admin accounts only. true = nothing of this phone is left there.
+export async function keepMatchPushOnly(token, userId) {
+  if (signingOut) return false
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session || isGuest(session) || session.user?.id !== userId) return false
+  if (!token) return true
+  try {
+    const who = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+    if (who.error || !who.data?.role) return false
+    if (!canGetMatchPush(who.data.role)) return true
+    if (signingOut) return false
+    const { error } = await supabase.from('profiles').update({ push_token: null }).eq('id', userId).eq('push_token', token)
+    if (error) return false
+  } catch { return false }
+  if (rememberedToken === token) rememberedToken = null
+  try { if ((await AsyncStorage.getItem(TOKEN_KEY)) === token) await AsyncStorage.removeItem(TOKEN_KEY) } catch {}
+  return true
+}
+
 // A partner account keeps no match-only token (syncFollowTokenForAccount, utils/ktffFollow.js): clears this one column on the
 // account's own row, whichever phone saved it. Follows, switch, language and the profile token stay as they are.
 export async function clearPartnerFollowToken(userId) {
@@ -93,6 +114,12 @@ export async function clearPartnerFollowToken(userId) {
 export async function registeredPushToken() {
   if (rememberedToken) return rememberedToken
   try { return await AsyncStorage.getItem(TOKEN_KEY) } catch { return null }
+}
+
+// The match-only address this device registered (null if none).
+export async function registeredFollowPushToken() {
+  if (rememberedFollowToken) return rememberedFollowToken
+  try { return await AsyncStorage.getItem(FOLLOW_TOKEN_KEY) } catch { return null }
 }
 
 // Guest: the RPC also sets preferred_language, which the duty push reads. RPC errors are silent; the next

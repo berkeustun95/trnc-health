@@ -39,6 +39,7 @@ import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
 import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } from './utils/ktffFollow'
+import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -136,7 +137,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, endGuestSessionThen } from './utils/signOut'
+import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -589,6 +590,9 @@ export default function App() {
   // Bumped by the notifications inbox's "Bildirimleri aç" (a tap → the explanation shows again).
   const [pushRetry, setPushRetry] = useState(0)
   const pushPrimerVariant = useRef(null)
+  const pushRetryRef = useRef(0)
+  pushRetryRef.current = pushRetry
+  const matchOnlyAtRetry = useRef(null)   // the pushRetry value at which Canlı Skor's question was asked: no general registration until a new tap
   const enableLocation = useCallback(async () => {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
     const r = await requestWithPrimer('location')
@@ -678,7 +682,10 @@ export default function App() {
   const dutyOfferRef = useRef(null)
   // The same value as state, for the inbox's "Bildirimleri aç" row (OS granted but 'later' still stored).
   const [dutyOffer, setDutyOffer] = useState(null)
-  function rememberDutyOffer(value) { dutyOfferRef.current = value; setDutyOffer(value) }
+  function rememberDutyOffer(value) {
+    if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null   // duty alerts turned on: the match-only hold is over
+    dutyOfferRef.current = value; setDutyOffer(value)
+  }
   // Whose row `profile` is: on a session switch without a sign-out the previous row is still held until the
   // new one loads, and Screen 2's routing must not decide on it.
   const [profileUid, setProfileUid] = useState(null)
@@ -1171,12 +1178,46 @@ export default function App() {
     setShowEvents(true)
   }
   // First star or bell in Canlı Skor: the reminder and result pushes need notifications, so ask once if they are not on yet.
-  // Same path as askPushAfterGoing; a denial leaves the follow saved.
+  // A yes is for match notifications only (utils/matchPushPrompt.js), so this never touches pushRetry, whose effect registers the
+  // phone for every ADA push. A denial leaves the follow saved. true = allowed just now.
   async function askPushAfterFollow() {
-    try {
-      const { status } = await Notifications.getPermissionsAsync()
-      if (status !== 'granted') { pushPrimerVariant.current = 'ktffFollow'; setPushRetry(n => n + 1) }
-    } catch {}
+    const holdOffer = offerHold(AsyncStorage, { get: () => dutyOfferRef.current, set: rememberDutyOffer })
+    return askMatchPushOnly({
+      getStatus: async () => (await Notifications.getPermissionsAsync()).status,
+      hold: async () => {
+        const before = matchOnlyAtRetry.current
+        const undoOffer = await holdOffer()
+        matchOnlyAtRetry.current = pushRetryRef.current
+        return async () => { matchOnlyAtRetry.current = before; await undoOffer() }
+      },
+      clearOld: async () => {
+        const userId = sessionRef.current?.user?.id
+        if (!userId) return false
+        if (!Device.isDevice) return true   // a simulator never has an address
+        return clearOldAddress({
+          readProfile: async () => {
+            const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
+            if (error) throw error
+            return data?.push_token
+          },
+          remembered: registeredPushToken,
+          real: async () => (await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })).data,
+          clear: token => keepMatchPushOnly(token, userId),
+        })
+      },
+      request: () => requestWithPrimer('notifications', { variant: 'ktffFollow' }),
+      register: async () => {
+        const sess = sessionRef.current
+        if (!sess || !Device.isDevice) return
+        await registerFollowPushToken(sess.user.id, deviceLangRef.current, {
+          Notifications, Platform, projectId: PUSH_PROJECT_ID,
+          save: async (token, userId, language) => {
+            await keepMatchPushOnly(token, userId).catch(() => {})   // again: a registration still running when the phone asked may have put it back
+            return saveFollowPushToken(token, userId, language)
+          },
+        })
+      },
+    })
   }
   // Canlı Skor, notifications allowed but no push token on file: the follow-only token goes to ktff_follow_settings. A follow is
   // consent for match notifications only, so this never touches the profile, KEY_DUTY_OFFER or "Şimdi değil". Not allowed =
@@ -1931,6 +1972,8 @@ export default function App() {
     // "Bildirimleri aç") keeps its primer.
     if (!session) return
     if (pushRetry === 0 && onbPending !== null) return
+    // Allowed through Canlı Skor's question: match notifications only, until a new tap asks for the rest.
+    if (matchOnlyAtRetry.current === pushRetry) return
     // "Şimdi değil" on Screen 2: a launch never registers (Android <= 12 reports granted by default); the way
     // back is a tap (the second offer, the inbox row). 'denied' + granted = allowed later in Settings: registers.
     if (pushRetry === 0 && !launchMayRegisterPush(dutyOfferRef.current)) return
