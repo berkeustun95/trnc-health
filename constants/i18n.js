@@ -22131,7 +22131,7 @@ const translations = {
     policyUpdatedBody: "Sie können Ihre Bestellung aus Essen & Trinken jetzt in der App verfolgen. Das Restaurant aktualisiert den Status, und wenn Sie Benachrichtigungen einschalten, informieren wir Sie, sobald er sich ändert.",
     policyUpdatedBodyV20261119: "Wir haben unsere Datenschutzerklärung und die Nutzungsbedingungen aktualisiert. Sie können sie jederzeit lesen.",
     policyUpdatedBodyV20261206: "Wir haben unsere Datenschutzerklärung aktualisiert. Sie umfasst jetzt „Ich gehe hin“ bei Veranstaltungen. Sie können sie jederzeit lesen.",
-    policyUpdatedBodyV20261215: "Wir haben unsere Datenschutzerklärung aktualisiert. Sie umfasst jetzt auch, wenn Sie im Liveticker Teams und Spielen folgen. Sie können sie jederzeit lesen.",
+    policyUpdatedBodyV20261215: "Wir haben unsere Datenschutzerklärung aktualisiert. Sie umfasst jetzt auch das Folgen von Teams und Spielen im Liveticker. Sie können sie jederzeit lesen.",
     policyUpdatedRead: "Erklärung lesen",
     policyUpdatedOk: "Verstanden",
     updateTitle: "Neue Version verfügbar",
