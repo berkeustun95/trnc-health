@@ -38,7 +38,7 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
-import { registerFollowPushToken, registerFollowTokenForAccount, LEGACY_GUEST_KEY } from './utils/ktffFollow'
+import { registerFollowPushToken, syncFollowTokenForAccount, canGetMatchPush, LEGACY_GUEST_KEY } from './utils/ktffFollow'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -136,7 +136,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, endGuestSessionThen } from './utils/signOut'
+import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -1269,7 +1269,7 @@ export default function App() {
     AsyncStorage.setItem('@trnc_lang', langKey).catch(() => {})
     // Guests cannot update their row; the device copy above is their store, and a registered push token is
     // re-sent with the new language (set_guest_push also sets preferred_language, which the duty push reads).
-    if (KTFF_FOLLOW && !isGuest(session)) saveFollowPushLang(session.user.id, langKey).catch(() => {})
+    if (KTFF_FOLLOW && !isGuest(session) && canGetMatchPush(profile?.role)) saveFollowPushLang(session.user.id, langKey).catch(() => {})
     if (isGuest(session)) { await saveGuestPushLang(session.user.id, langKey).catch(() => {}); return }
     await supabase.from('profiles').update({ preferred_language: langKey }).eq('id', session.user.id)
   }
@@ -1913,15 +1913,15 @@ export default function App() {
 
   // Following needs an account. The old guest mirror key goes once on a signed-in launch. Sign-out clears the match-only token
   // and keeps the follows, so a returning account registers it again here, without opening Canlı Skor (permission already
-  // granted only, never a prompt; failures are silent).
+  // granted only, never a prompt; failures are silent). A partner account registers nothing and a saved token is cleared.
   useEffect(() => {
     if (!KTFF_FOLLOW || !session || isGuest(session)) return
     AsyncStorage.removeItem(LEGACY_GUEST_KEY).catch(() => {})
     if (!Device.isDevice) return
     // Language read when the token is saved: on a cold start the session can beat the @trnc_lang read into deviceLangRef.
     const savedLang = async () => (await AsyncStorage.getItem('@trnc_lang').catch(() => null)) || deviceLangRef.current
-    registerFollowTokenForAccount(supabase, session.user.id, savedLang,
-      { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken }).catch(() => {})
+    syncFollowTokenForAccount(supabase, session.user.id, savedLang,
+      { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken, clear: clearPartnerFollowToken }).catch(() => {})
   }, [session?.user?.id])
 
   useEffect(() => {

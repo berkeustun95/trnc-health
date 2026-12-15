@@ -62,6 +62,19 @@ export async function saveFollowPushLang(userId, lang) {
   await supabase.from('ktff_follow_settings').update({ push_lang: lang }).eq('user_id', userId).not('push_token', 'is', null)
 }
 
+// A partner account keeps no match-only token (syncFollowTokenForAccount, utils/ktffFollow.js): clears this one column on the
+// account's own row, whichever phone saved it. Follows, switch, language and the profile token stay as they are.
+export async function clearPartnerFollowToken(userId) {
+  if (signingOut) return
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session || session.user?.id !== userId) return
+  if (signingOut) return
+  const { error } = await supabase.from('ktff_follow_settings').update({ push_token: null }).eq('user_id', userId).not('push_token', 'is', null)
+  if (error) return
+  rememberedFollowToken = null
+  try { await AsyncStorage.removeItem(FOLLOW_TOKEN_KEY) } catch {}
+}
+
 // The token this device registered for the signed-in account (null if none). Read-only; the order-status card compares it to
 // the profile's push_token to know whether status pushes already reach this phone (20261194 falls back to that token).
 export async function registeredPushToken() {
