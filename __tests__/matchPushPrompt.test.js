@@ -117,6 +117,14 @@ describe('the question', () => {
     expect(KEY_DUTY_OFFER in mockStore).toBe(false)
   })
 
+  test('the saving after a yes never answers: the ask still ends, and the next one is not blocked', async () => {
+    const { deps } = setup()
+    deps.register = jest.fn(() => new Promise(() => {}))
+    expect(await askMatchPushOnly({ ...deps, waitMs: 20 })).toBe(true)
+    const next = setup()
+    expect(await askMatchPushOnly(next.deps)).toBe(true)
+  })
+
   test('the ask throws: put back', async () => {
     const { deps, ref } = setup({ offer: OFFER_DENIED })
     deps.request.mockRejectedValueOnce(new Error('native'))
@@ -189,8 +197,19 @@ describe('clearOldAddress: what comes off the profile before the phone asks', ()
     ['the phone address never arrives', { remembered: async () => null, real: () => new Promise(() => {}) }],
     ['the phone address is empty', { remembered: async () => null, real: async () => null }],
     ['the clear fails', { clear: async () => false }],
+    ['the profile read never answers', { readProfile: () => new Promise(() => {}) }],
+    ['the remembered address never answers', { remembered: () => new Promise(() => {}) }],
+    ['the clear never answers', { clear: () => new Promise(() => {}) }],
   ])('%s: not ready, so nobody is asked', async (_, over) => {
     expect(await go(over).run()).toBe(false)
+  })
+  test('an answer after the limit clears nothing: the phone was not asked', async () => {
+    let answer
+    const { d, run } = go({ readProfile: () => new Promise(r => { answer = r }) })
+    expect(await run()).toBe(false)
+    answer(T)
+    await new Promise(r => setTimeout(r, 5))
+    expect(d.clear).not.toHaveBeenCalled()
   })
 })
 

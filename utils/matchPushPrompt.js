@@ -1,6 +1,7 @@
 // Canlı Skor's notification question (Berke, 2026-12-15, option A): a yes turns on match notifications only, never the duty alert,
 // the Friday note or any other push. Pure steps, no React Native imports; App.js passes the native pieces in.
 import { KEY_DUTY_OFFER, OFFER_LATER } from './onboardingState'
+import { withTimeout } from './withTimeout'
 
 // Once the phone allows notifications, the next launch registers it for every ADA push unless the stored duty answer is "later"
 // (launchMayRegisterPush). So "later" is stored first and the old answer is put back on a no. "later" also keeps the ways in: the
@@ -29,7 +30,7 @@ export async function askMatchPushOnly(deps) {
   try { return await ask(deps) } finally { asking = false }
 }
 
-async function ask({ getStatus, hold, clearOld, request, register }) {
+async function ask({ getStatus, hold, clearOld, request, register, waitMs = 15000 }) {
   try { if ((await getStatus()) === 'granted') return false } catch { return null }
   let undo
   try { undo = await hold() } catch { return null }
@@ -38,23 +39,25 @@ async function ask({ getStatus, hold, clearOld, request, register }) {
   let granted = false
   if (ready) { try { granted = (await request()).status === 'granted' } catch {} }
   if (!granted) { try { await undo() } catch {}; return ready ? false : null }
-  try { await register() } catch {}
+  try { await withTimeout(() => register(), waitMs) } catch {}   // a slow save finishes on its own, and the screen checks again
   return true
 }
 
 // Takes this phone's address off the profile; another phone's stays. The remembered address answers it without a call. Phones that
 // registered before addresses were remembered, and reinstalls, have none, so the real one is fetched and compared. Anything unknown
-// or too slow = false = not asked.
+// = false = not asked. One limit covers every step: a hung request never settles on Android, and the question would stay open.
 export async function clearOldAddress({ readProfile, remembered, real, clear, waitMs = 8000 }) {
-  let timer
   try {
-    const onProfile = await readProfile()
-    if (!onProfile) return true
-    if (onProfile !== await remembered()) {
-      const mine = await Promise.race([real(), new Promise(r => { timer = setTimeout(() => r(null), waitMs) })])
-      if (!mine) return false
-      if (mine !== onProfile) return true
-    }
-    return (await clear(onProfile)) === true
-  } catch { return false } finally { clearTimeout(timer) }
+    return await withTimeout(async signal => {
+      const onProfile = await readProfile()
+      if (!onProfile) return true
+      if (onProfile !== await remembered()) {
+        const mine = await real()
+        if (!mine) return false
+        if (mine !== onProfile) return true
+      }
+      if (signal.aborted) return false
+      return (await clear(onProfile)) === true
+    }, waitMs)
+  } catch { return false }
 }
