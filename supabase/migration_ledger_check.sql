@@ -386,8 +386,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261286_hidden_fields_lock.sql', 'f7e8bdfb8c2c4b2c2071f245e7b33dc6aad8a610f773f4e7ba6265fc952be491'),
   ('20261287_duty_2026_12_14_lefkosa_akdeniz.sql', '738e686ff5861b036201cc046a096ca37152bc56de7c2b6094a52161fc06eebb'),
   ('20261289_ktff_follow_receipts.sql', 'd859b920b5889efa856045d49b9f925a4db5e529445d55546daf3a7384ef0f80'),
-  ('20261290_events_organiser.sql', 'ecdc41a085d69229ad1e790f804696a93abeb5dccc9ea9dafd2322eb82d88e5d'),
-  ('20261291_undo_events_organiser.sql', '8db64c437afe0addd34fff4503c72fd3a1e709133a237b9c035984d8e64b6ba8')
+  ('20261290_events_organiser.sql', '33cd5dad96018eaf385b6e8216f4b52d2f7019866bb4094bf33501ff6fa9ba6e'),
+  ('20261291_undo_events_organiser.sql', '2bbb891a80d3a9c6c49312936820979a24a6a2ef4b7dffdcd828c3d183ea8935')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

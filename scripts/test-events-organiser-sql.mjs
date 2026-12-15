@@ -1849,6 +1849,20 @@ await fix('R5-1b2. an eTag lost in the admin move also refuses (fails closed); a
 }, ['PHOTO_CHANGED', 1],
   ["photos, private_object_ids, private_object_etags, performers, music_genre\n  ON public.event_submissions FOR EACH ROW", "photos, private_object_ids, performers, music_genre\n  ON public.event_submissions FOR EACH ROW"])
 
+await fix('R5-1c2. the review queue returns the recorded eTags in photo order for an admin; a customer still gets ADMIN_ONLY', async d => {
+  await open(d)
+  const id = await draft(d, 'u5')
+  const p0 = await photo(d, U5, id, 0), p1 = await photo(d, U5, id, 1)
+  await q(d, 'pg', `UPDATE storage.objects SET metadata = '{"eTag":"\\"e0\\""}'::jsonb WHERE name = '${p0}'`)
+  await q(d, 'pg', `UPDATE storage.objects SET metadata = '{"eTag":"\\"e1\\""}'::jsonb WHERE name = '${p1}'`)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', ${J1({ photos: [p1, p0] })})`)
+  await rpc(d, 'u5', `public.submit_event('${id}')`)
+  const row = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === id)
+  const c = await q(d, 'u5', 'SELECT public.admin_event_review_queue()')
+  return [row.private_object_etags, row.photos.length, c.ok ? 'READ' : c.msg]
+}, [['"e1"', '"e0"'], 2, 'ADMIN_ONLY'],
+  ["'photos', to_jsonb(s.photos), 'private_object_etags', to_jsonb(s.private_object_etags), 'version'", "'photos', to_jsonb(s.photos), 'private_object_etags', '[]'::jsonb, 'version'"])
+
 await fix('R5-1c. no upload while Storage reports a signed-URL, resumable (tus) or S3 operation (any case); an ordinary upload and an unset setting pass', async d => {
   await open(d)
   const id = await draft(d, 'u5'); const out = []; let n = 0

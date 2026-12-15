@@ -60,6 +60,10 @@
 --   that has the recorded id AND the recorded eTag (the same id with another eTag: PHOTO_CHANGED, nothing published). A missing, empty or
 --   multipart eTag (it contains '-': it would not survive the admin's move) makes the send answer PHOTO_UNREADABLE. event_submission_path_ok
 --   refuses the INSERT while storage.operation names a sign, tus or s3 upload: the eTag is the lock, this only closes the door earlier.
+--   WHAT THE eTAG PROVES: that the published file equals the file that was SENT, not the one the admin looked at (a file overwritten and put
+--   back would pass). The admin screen must therefore compare the eTag of the bytes it displayed with private_object_etags (returned by
+--   admin_event_review_queue, same order as the private photos in photos) BEFORE approving, and move the files back out of event-images
+--   when approve refuses.
 --   TO BE CONFIRMED WITH THE FIRST TESTER EVENT: an admin move keeps the eTag; if it does not, approve refuses (PHOTO_CHANGED: fails closed,
 --   nothing goes live wrongly).
 --
@@ -1807,6 +1811,7 @@ AS $f$ INSERT INTO public.event_review_log (event_id, submission_id, actor, acti
 
 -- approve: the photos must already be at the public path (the admin client moved them), as the SAME files that were uploaded (the recorded
 -- object id AND eTag: PHOTO_CHANGED when the id is the same but the content is not), in the organiser's order. p_version is the version the admin looked at (admin_event_review_queue): a changed submission is refused, so nothing
+-- unreviewed goes live. The eTag proves published = SENT, not = what the admin saw: the admin screen compares the eTag of the bytes it displayed with private_object_etags (review queue) before approving, and moves the files back out of event-images when this refuses.
 -- unreviewed goes live. The field / blocked-word / Tarif / start checks run again here (a start that has passed meanwhile included).
 CREATE OR REPLACE FUNCTION public.approve_event_submission(p_id uuid, p_version integer)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
@@ -1982,7 +1987,7 @@ BEGIN
              'place_category', pl.category,
              'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
              'performers', to_jsonb(s.performers), 'music_genre', s.music_genre,
-             'photos', to_jsonb(s.photos), 'version', s.version, 'submitted_at', s.submitted_at,
+             'photos', to_jsonb(s.photos), 'private_object_etags', to_jsonb(s.private_object_etags), 'version', s.version, 'submitted_at', s.submitted_at,
              'partner', coalesce(t.is_partner, false), 'starts_within_24h', s.start_date < now() + interval '24 hours',
              'banned', coalesce((SELECT p.ugc_banned_until > now() FROM public.profiles p WHERE p.id = s.author_id), false),
              'venue_linked_elsewhere', (s.place_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = s.place_id AND m.user_id IS DISTINCT FROM s.author_id)),
@@ -3286,7 +3291,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', 'ecdc41a085d69229ad1e790f804696a93abeb5dccc9ea9dafd2322eb82d88e5d')
+VALUES ('20261290_events_organiser.sql', '33cd5dad96018eaf385b6e8216f4b52d2f7019866bb4094bf33501ff6fa9ba6e')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

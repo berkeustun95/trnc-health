@@ -44,7 +44,7 @@
 --   stay as places.
 -- WHO CAN READ / WRITE WHAT AFTER IT: exactly as after 20261264 and before 20261290 (see that file's header). 20261290 applies again afterwards
 --   (and can be undone again; the ledger workflow "ledger:undo-of" records a second undo only if its row was cleared, as for 20261268).
--- HOW: gh workflow run supabase-migrate -f file=20261291_undo_events_organiser.sql (dry); -f apply=true only after Berke's go.
+-- HOW: gh workflow run supabase-migrate -f file=20261291_undo_events_organiser.sql (dry); -f apply=true only after Berke's go. Never in the same run as 20261290: it would take it straight back out; dispatch each file on its own.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 SET ROLE postgres;
@@ -601,7 +601,7 @@ DELETE FROM public.schema_migrations_applied WHERE filename = '20261290_events_o
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261291_undo_events_organiser.sql', '8db64c437afe0addd34fff4503c72fd3a1e709133a237b9c035984d8e64b6ba8')
+VALUES ('20261291_undo_events_organiser.sql', '2bbb891a80d3a9c6c49312936820979a24a6a2ef4b7dffdcd828c3d183ea8935')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
