@@ -651,5 +651,82 @@ console.log('\n11. the replaced report trigger: every other branch is byte-ident
   const mk = async () => { const x = await freshDb(FIXTURE); for (const f of BASE) await applyFile(x, dir(f)); return x }
 }
 
+
+console.log('\n12. the undo: apply, undo, compare the catalog, then 20261268 runs again')
+const snapshot = async d => {
+  const one_ = async sql => (await q(d, 'pg', sql)).rows.map(r => Object.values(r).join('|'))
+  return {
+    eventsCols: await one_(`SELECT a.attname||':'||format_type(a.atttypid,a.atttypmod)||':'||a.attnotnull||':'||coalesce(pg_get_expr(d.adbin,d.adrelid),'') FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid='public.events'::regclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attname`),
+    eventsColPrivs: await one_(`SELECT a.attname||':'||has_column_privilege('anon','public.events',a.attname,'SELECT')||has_column_privilege('authenticated','public.events',a.attname,'SELECT') FROM pg_attribute a WHERE a.attrelid='public.events'::regclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY 1`),
+    policies: await one_(`SELECT schemaname||'.'||tablename||'|'||policyname||'|'||permissive||'|'||cmd||'|'||roles::text||'|'||coalesce(qual,'')||'|'||coalesce(with_check,'') FROM pg_policies WHERE tablename IN ('events','event_going','places','content_reports') OR (schemaname='storage' AND tablename='objects' AND coalesce(qual,'')||coalesce(with_check,'') LIKE '%event%') ORDER BY 1`),
+    triggers: await one_(`SELECT tgrelid::regclass||'|'||tgname||'|'||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('events','places','profiles','content_reports','public.events','public.places','public.profiles','public.content_reports') ORDER BY 1`),
+    bodies: await one_(`SELECT p.oid::regprocedure::text||'|'||md5(p.prosrc)||'|'||p.prosecdef||'|'||coalesce(p.proconfig::text,'')||'|'||coalesce(p.proacl::text,'') FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1`),
+    evGuardDef: await one_(`SELECT md5(pg_get_functiondef('public.ev_guard_write()'::regprocedure))`),
+    checks: await one_(`SELECT conrelid::regclass||'|'||conname||'|'||pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid IN ('public.content_reports'::regclass,'public.notifications'::regclass,'public.events'::regclass,'public.profiles'::regclass) AND contype IN ('c','f') ORDER BY 1`),
+    tables: await one_(`SELECT relname||'|'||relrowsecurity FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' ORDER BY 1`),
+    profileCols: await one_(`SELECT attname FROM pg_attribute WHERE attrelid='public.profiles'::regclass AND attnum>0 AND NOT attisdropped ORDER BY 1`),
+    cron: await one_(`SELECT jobname FROM cron.job ORDER BY 1`),
+    jobs: await one_(`SELECT key FROM public.data_jobs ORDER BY 1`),
+    indexes: await one_(`SELECT tablename||'|'||indexname FROM pg_indexes WHERE schemaname='public' AND tablename IN ('events','profiles','content_reports') ORDER BY 1`),
+  }
+}
+{
+  const d = await fresh(false)
+  const before = await snapshot(d)
+  tm('20261290 applies', await applyFile(d, dir(MIG)), true)
+  const mid = await snapshot(d)
+  t('...and the catalog really changed (the snapshot sees the migration)', Object.keys(before).filter(k => JSON.stringify(before[k]) !== JSON.stringify(mid[k])).length >= 8, true)
+  tm('20261268 REFUSES while 20261290 is applied (ev_guard_write is v3, not 20261264\'s)', await applyFile(d, dir(UNDO_PHOTOS)), false, 'REFUSING')
+  // refusals
+  const dd = await fresh(); await open(dd)
+  const id = await draft(dd, 'u5')
+  tm('undo refuses while a submission exists', await applyFile(dd, dir(UNDO)), false, 'REFUSING')
+  await q(dd, 'pg', `DELETE FROM public.event_submissions`)
+  await q(dd, 'pg', `CREATE OR REPLACE FUNCTION public.event_going_count(p_event uuid) RETURNS integer LANGUAGE sql AS $f$ SELECT 1 $f$`)
+  tm('undo refuses when a replaced body was changed after 20261290', await applyFile(dd, dir(UNDO)), false, 'REFUSING')
+  const dn = await fresh(false)
+  tm('undo refuses when 20261290 is not applied', await applyFile(dn, dir(UNDO)), false, 'REFUSING')
+  // the real thing
+  const r = await applyFile(d, dir(UNDO))
+  tm('undo applies on a clean 20261290 state', r, true)
+  const after = await snapshot(d)
+  for (const k of Object.keys(before)) t(`snapshot "${k}" after the undo = before the migration`, JSON.stringify(after[k]) === JSON.stringify(before[k]) ? 'equal' : { before: before[k].filter(x => !after[k].includes(x)).slice(0, 3), after: after[k].filter(x => !before[k].includes(x)).slice(0, 3) }, 'equal')
+  t('the ledger row of 20261290 is gone', await one(d, 'pg', `SELECT count(*)::int FROM public.schema_migrations_applied WHERE filename='${MIG}'`), 0)
+  tm('then 20261268 (undo of 20261264 + 20261266) passes its preflight and applies', await applyFile(d, dir(UNDO_PHOTOS)), true)
+  const d2 = await fresh(false)
+  await applyFile(d2, dir(MIG)); await applyFile(d2, dir(UNDO))
+  tm('round trip: 20261290 applies again after its undo', await applyFile(d2, dir(MIG)), true)
+}
+
+
+console.log('\n13. seen red: each key in-file check and guard fails when deliberately broken')
+{
+  const run = async (name, from, to, want, file = MIG) => {
+    const d = await freshDb(FIXTURE)
+    for (const f of BASE) await applyFile(d, dir(f))
+    const r = await applyFile(d, mutant(file, from, to))
+    tm(`red: ${name}`, r, false, want)
+  }
+  await run('an admin RPC left executable by anon is caught by the in-file ACL walk', "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', r.sig);", "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', r.sig);", 'must be authenticated-only')
+  await run('RLS not enabled on a new table is caught', "EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);", "IF t <> 'place_link_codes' THEN EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t); END IF;", 'RLS is not on for place_link_codes')
+  await run('the nightlife trigger not setting the mark is caught by the importer check', "NEW.is_nightlife := private.compute_is_nightlife(NEW.category, NEW.place_id, NEW.location, NEW.nightlife_override);", "NEW.is_nightlife := false;", 'importer row has no nightlife mark')
+  await run('a private events column granted to the app keys is caught', "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife) ON public.events TO anon, authenticated;", "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, hidden_at, is_test) ON public.events TO anon, authenticated;", 'anon reads the wrong events columns')
+  {
+    const d = await freshDb(FIXTURE)
+    for (const f of BASE) await applyFile(d, dir(f))
+    const r = await applyFile(d, mutant(MIG, "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason"))
+    await q(d, 'pg', `INSERT INTO public.events (id, organizer_name, title, start_date, status, source) VALUES ('a0000000-0000-4000-8000-000000000009','o','t',now()+interval '2 days','pending','manual')`)
+    const w = await q(d, 'admin', `UPDATE public.events SET hidden_at = now() WHERE id='a0000000-0000-4000-8000-000000000009'`)
+    t('red: with the hidden_at clause removed from the guard an admin direct hide goes through (so section 2 "refused (RPC only)" would have failed)', [r.ok, w.ok], [true, true])
+  }
+  await run('a changed old body in the preflight pin (wrong md5) refuses', "'a8e36815e1faa887fe98b7957812287c'", "'00000000000000000000000000000000'", 'REFUSING')
+  // the undo's own checks
+  {
+    const d = await fresh()
+    const r = await applyFile(d, mutant(UNDO, "'d6d3cb25c4c0cc4d62892d1260ba5641'", "'ffffffffffffffffffffffffffffffff'"))
+    tm('red: the undo refuses when its restored ev_guard md5 is not the expected one', r, false, 'ev_guard_write is not')
+  }
+}
+
 console.log(`\n${nOk} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

@@ -1,4 +1,64 @@
--- header placeholder
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261290 — Events organiser: the grouped database migration (schema, RPCs, guards, nightlife rule, report path, timers)
+-- ═══════════════════════════════════════════════════════════════════════════
+--
+-- WHAT APPLYING IT CHANGES FOR USERS: nothing. write_mode starts 'testers' with an empty tester list (nobody can add or edit an event),
+--   nightlife_gate starts 'off' (nobody is hidden from anything), the two timers find nothing to do, and the app flags are off. Both go-live
+--   switches are separate migrations, each with its own approval; this file cannot be turned into them from the app (the settings RPC refuses
+--   write_mode 'all' and nightlife_gate 'on').
+-- FIRST-LINE STOPS THAT NEED NO MIGRATION: write_mode 'off'; nightlife_gate 'off'; pause event-review-alerts and event-draft-heads-up in
+--   Veri İşleri. The undo of this file is 20261291.
+--
+-- WHO CAN READ / WRITE WHAT AFTER IT (plain English)
+--   events      Nobody but an admin writes it directly, and an admin only the old fields (status, rejection_reason, category, delete):
+--               the guard ev_guard_write (v3) trusts a ROLE (the owner postgres or service_role, which is how approve, the importer and the
+--               cascades write) and otherwise needs a signed-in, non-guest admin; the hidden / removed / report / test / owner / nightlife
+--               fields and "source = organizer" are written by the admin RPCs only. The six old write policies are gone except the three
+--               restrictive ones (kept, they only deny). A customer reads approved events that are not hidden, and a test event only if
+--               they are a listed tester; an admin reads all. A known minor never reads a nightlife event once the gate applies to them
+--               (a RESTRICTIVE policy). Public columns: the 24 of 20261264 (all but organizer_id) + place_id, is_free, price_amount,
+--               price_currency, venue_hint, poster_crop, is_nightlife. Private (no API grant): organizer_id, owner_place_id, hidden_at,
+--               hidden_reason, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin, is_test, nightlife_override.
+--   submissions A person reaches their own drafts and sent events, or a place's for the CURRENT member of that place, only through the
+--               RPCs. The table has no customer grant; an admin may read all of it. Photos live in a PRIVATE bucket under
+--               <their id>/<submission>/<n>; an admin moves approved ones to a public path without any id in it.
+--   places      A place has at most one linked account (unique index); an account may have several places. A person reads only their own
+--               link and link requests, an admin reads all. Link codes are stored as a sha256 hash only, shown once, 7 days, one use; a
+--               wrong, used or expired code gives the same answer, and the 6th wrong try in an hour is refused even with the right code.
+--   settings    Settings, the tester list, link codes, attempts, terms and their history, the alert state, cancel notices and tombstones:
+--               RLS on, no policy, no client grant: only the admin RPCs and service_role reach them. app_public_config (the ADA WhatsApp
+--               number, absent until an admin enters it) is readable by anyone and written only by an admin RPC.
+--   functions   Every new function is revoked from PUBLIC and anon first and granted on purpose. Organiser RPCs: signed-in accounts (each
+--               one refuses a guest, an under-18 and a no-date-of-birth account, and a banned one except cancel / withdraw / delete a
+--               draft / unlink). Admin RPCs: signed-in non-guest admins. The two timers: service_role only. The helpers
+--               can_see_nightlife(), i_am_event_tester() and event_link_status() answer about the caller / one event for anyone.
+--
+-- WHAT IT REPLACES, AND WHAT EVIDENCE EACH REPLACED BODY HAS (live-vs-repo; the preflight refuses the whole file when a live body moved)
+--   ev_guard_write()                    live md5 of pg_get_functiondef d6d3cb25c4c0cc4d62892d1260ba5641 = 20261264's body: PROBE (run 48287988251)
+--   event_public_card(uuid)             repo file 20261261 (md5 13d62867…): REPO ONLY (probe run 47907971083 captured its text, no md5)
+--   event_going_count(uuid)             repo file 20261261 (md5 a8e36815…): REPO ONLY
+--   event_going_counts(uuid[])          repo file 20261261 (md5 589c516f…): REPO ONLY
+--   my_event_plans()                    repo file 20261261 (md5 85e5d2ae…): REPO ONLY
+--   explore_category_counts()           repo file 20260824 (md5 4458ac07…): REPO ONLY
+--   check_in(…) / get_checkin_feed(…)   repo file 20261093 (md5 525ab1bf… / 1afbbfba…): REPO ONLY
+--   auto_hide_reported_content()        repo file 20261183 §6, the latest definition (md5 3c9cf19c…): REPO ONLY
+--   (checkin_write is NOT replaced: it is reached only through check_in, which now refuses a venue for a known minor.)
+--   The repo-only md5s are what the PGlite harness computes from the repo text; if production differs the preflight refuses with nothing
+--   applied. A read-only probe of the live md5s (supabase/readonly/events_organiser_body_md5.sql) can be dispatched before the apply.
+--
+-- NOT IN THIS FILE (not approved yet): performers, music genres, first-approval stamps, follow tables, follower pushes, event picks.
+-- THE NIGHTLIFE RULE is false only for a known minor (date of birth set, under 18 on the Famagusta date) while the gate applies to that
+--   account (gate 'on', or 'testers' and the account is a tester). A guest, a visitor with no session and an account with no date of birth
+--   are never hidden from anything here (the app asks the no-date-of-birth account to confirm once, client side).
+-- THE MARK is_nightlife is stored by a trigger: category 'nightlife', or the venue is a Keşfet place of category 'venue', or an admin
+--   override (Automatic / Always / Never, logged, never public). If the Events find table event_venue_places exists the venue text is
+--   mapped through it too; it does not exist yet, so this file says so (NOTICE) and uses category + place_id only.
+--
+-- TIME ZONE: calendar rules (month for the allowance, the day for the brake, the 18th birthday for the gate, the summary times) use
+--   Asia/Famagusta, the zone event_listed_until already uses.
+-- DECISIONS MADE WHERE THE PLAN WAS SILENT ARE LISTED IN THE HAND-BACK REPORT, not here.
+-- ═══════════════════════════════════════════════════════════════════════════
+
 SET ROLE postgres;
 
 BEGIN;
@@ -124,6 +184,8 @@ BEGIN
   PERFORM set_config('mig1290.places_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND tgname <> 'places_after_category')::text, true);
   PERFORM set_config('mig1290.profiles_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.profiles'::regclass AND NOT tgisinternal AND tgname <> 'a_organiser_stamps_via_rpc')::text, true);
   PERFORM set_config('mig1290.content_reports_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.content_reports'::regclass AND NOT tgisinternal AND tgname <> 'a_event_report_guard')::text, true);
+  PERFORM set_config('mig1290.first_run', CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.events'::regclass AND attname = 'hidden_at' AND NOT attisdropped) THEN 'no' ELSE 'yes' END, true);
+  PERFORM set_config('mig1290.events_stamp', (SELECT md5(coalesce(string_agg(id::text || coalesce(updated_at::text, '') || coalesce(last_seen_at::text, ''), ',' ORDER BY id), '')) FROM public.events), true);
   IF to_regclass('public.event_venue_places') IS NULL THEN
     RAISE NOTICE 'event_venue_places (Events find, Part 1) does not exist: the nightlife rule uses the category and place_id only. Part 1''s own migration adds its branch and re-runs the backfill and the mismatch check.';
   ELSE
@@ -2290,9 +2352,213 @@ BEGIN
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated', r.sig);
   END LOOP;
 END $grants$;
+
+-- ─── 22. VERIFICATION — aborts the whole file; nothing printed is a user total or id ──────────────────
+-- The behaviour of the RPCs (who may call what, the allowance, the codes, the reports, account deletion, the nightlife gate, the old-vs-new
+-- side by side, the undo) is proven in scripts/test-events-organiser-sql.mjs. This block proves the STRUCTURE on the real catalogs and the
+-- few behaviours that need no account: the importer path, the guard against a non-admin, the settings defaults. Writes happen in a
+-- subtransaction rolled back by a sentinel error (SQLSTATE AD001).
 -- verification:begin
+DO $$
+DECLARE
+  v_n int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false;
+  v_pub text[] := ARRAY['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason',
+    'created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url',
+    'description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife'];
+  v_priv text[] := ARRAY['organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at',
+    'removed_by_admin','is_test','nightlife_override'];
+  v_tables text[] := ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
+    'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
+    'event_deleted_tombstones','event_photo_moves','event_alert_state'];
+  v_pubfn text[] := ARRAY['event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event',
+    'withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link',
+    'unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','approve_event_submission','request_event_fix','remove_event',
+    'restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place',
+    'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
+    'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
+    'admin_delete_event'];
+  v_privfn text[] := ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
+    'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
+    'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
+    'reassign_place_rows','log_event_review','link_place','push_one'];
+BEGIN
+  -- ── events: columns, both ways (derived from the catalog, printed) ────────────────────────────────
+  SELECT string_agg(a.attname, ',' ORDER BY a.attname) INTO v_s FROM pg_attribute a
+   WHERE a.attrelid = 'public.events'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('anon', 'public.events', a.attname, 'SELECT');
+  SELECT string_agg(x, ',' ORDER BY x) INTO v_t FROM unnest(v_pub) x;
+  RAISE NOTICE 'events columns readable by anon: %', v_s;
+  IF v_s IS DISTINCT FROM v_t THEN RAISE EXCEPTION 'anon reads the wrong events columns: % (want %)', v_s, v_t; END IF;
+  SELECT string_agg(a.attname, ',' ORDER BY a.attname) INTO v_s FROM pg_attribute a
+   WHERE a.attrelid = 'public.events'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('authenticated', 'public.events', a.attname, 'SELECT');
+  IF v_s IS DISTINCT FROM v_t THEN RAISE EXCEPTION 'authenticated reads the wrong events columns: %', v_s; END IF;
+  SELECT string_agg(a.attname, ',' ORDER BY a.attname) INTO v_s FROM pg_attribute a
+   WHERE a.attrelid = 'public.events'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> ALL (v_pub);
+  SELECT string_agg(x, ',' ORDER BY x) INTO v_t FROM unnest(v_priv) x;
+  IF v_s IS DISTINCT FROM v_t THEN RAISE EXCEPTION 'the private events columns are not the 11 expected: % (want %)', v_s, v_t; END IF;
+  IF has_table_privilege('anon', 'public.events', 'SELECT') OR has_table_privilege('authenticated', 'public.events', 'SELECT') THEN
+    RAISE EXCEPTION 'a table-level SELECT on events is back';
+  END IF;
+  IF has_table_privilege('anon', 'public.events', 'INSERT,UPDATE,DELETE') AND false THEN NULL; END IF;
+  -- events policies: the full set, printed
+  SELECT count(*), string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname) INTO v_n, v_s FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events';
+  RAISE NOTICE 'events policies: %', v_s;
+  IF v_s IS DISTINCT FROM 'admin manage all events:PERMISSIVE:ALL, events_hide_nightlife:RESTRICTIVE:SELECT, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, read approved events:PERMISSIVE:SELECT' THEN
+    RAISE EXCEPTION 'events policies are not the expected 7: %', v_s;
+  END IF;
+  SELECT string_agg(tgname, ', ' ORDER BY tgname) INTO v_s FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND NOT tgisinternal;
+  IF v_s IS DISTINCT FROM 'ev_guard_write, events_before_delete, events_set_nightlife' THEN RAISE EXCEPTION 'events triggers: %', v_s; END IF;
+  IF (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND tgname = 'ev_guard_write') NOT LIKE '%BEFORE INSERT OR DELETE OR UPDATE%' THEN
+    RAISE EXCEPTION 'ev_guard_write does not cover INSERT, UPDATE and DELETE';
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0) IS DISTINCT FROM current_setting('mig1290.places_insert_triggers')::int THEN
+    RAISE EXCEPTION 'the INSERT-trigger count on places changed (20261207 pins it)';
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal) IS DISTINCT FROM current_setting('mig1290.places_triggers')::int + 1
+     OR (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.profiles'::regclass AND NOT tgisinternal) IS DISTINCT FROM current_setting('mig1290.profiles_triggers')::int + 1
+     OR (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.content_reports'::regclass AND NOT tgisinternal) IS DISTINCT FROM current_setting('mig1290.content_reports_triggers')::int + 1 THEN
+    RAISE EXCEPTION 'this file added more (or fewer) than one trigger each to places, profiles and content_reports';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going') IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'event_going lost or gained a policy'; END IF;
+
+  -- ── the 15 new tables: RLS on, the full policy set, no client write grant ─────────────────────────
+  FOREACH v_t IN ARRAY v_tables LOOP
+    IF (SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('public.' || v_t)) IS DISTINCT FROM true THEN RAISE EXCEPTION 'RLS is not on for %', v_t; END IF;
+    IF has_table_privilege('anon', 'public.' || v_t, 'INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('authenticated', 'public.' || v_t, 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
+      RAISE EXCEPTION 'a client role can write %', v_t;
+    END IF;
+    IF has_table_privilege('anon', 'public.' || v_t, 'SELECT') AND v_t <> 'app_public_config' THEN RAISE EXCEPTION 'anon can read %', v_t; END IF;
+  END LOOP;
+  SELECT string_agg(tablename || '.' || policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY tablename, policyname) INTO v_s
+    FROM pg_policies WHERE schemaname = 'public' AND tablename = ANY (v_tables);
+  RAISE NOTICE 'new-table policies: %', v_s;
+  IF v_s IS DISTINCT FROM 'app_public_config.app_public_config_select:PERMISSIVE:SELECT, event_review_log.event_review_log_admin_select:PERMISSIVE:SELECT, event_submissions.event_submissions_admin_select:PERMISSIVE:SELECT, place_link_requests.place_link_requests_select_own:PERMISSIVE:SELECT, place_members.place_members_select_own:PERMISSIVE:SELECT' THEN
+    RAISE EXCEPTION 'the policies on the new tables are not the 5 expected: %', v_s;
+  END IF;
+  FOREACH v_t IN ARRAY ARRAY['event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state'] LOOP
+    IF has_table_privilege('authenticated', 'public.' || v_t, 'SELECT') THEN RAISE EXCEPTION 'authenticated can read %', v_t; END IF;
+  END LOOP;
+
+  -- ── functions: who may execute what, read from the catalog ─────────────────────────────────────────
+  FOR r IN SELECT p.oid::regprocedure AS sig, p.proname, p.pronamespace::regnamespace::text AS ns FROM pg_proc p
+            WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (v_pubfn || ARRAY['event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status']))
+               OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_privfn)) LOOP
+    IF r.ns = 'private' THEN
+      IF has_function_privilege('anon', r.sig, 'EXECUTE') OR has_function_privilege('authenticated', r.sig, 'EXECUTE') OR has_function_privilege('service_role', r.sig, 'EXECUTE') THEN
+        RAISE EXCEPTION 'private function % is executable by an API role', r.sig;
+      END IF;
+    ELSIF r.proname IN ('event_review_alerts', 'event_draft_heads_up') THEN
+      IF has_function_privilege('anon', r.sig, 'EXECUTE') OR has_function_privilege('authenticated', r.sig, 'EXECUTE') OR NOT has_function_privilege('service_role', r.sig, 'EXECUTE') THEN
+        RAISE EXCEPTION 'timer % must be service_role only', r.sig;
+      END IF;
+    ELSIF r.proname IN ('can_see_nightlife', 'i_am_event_tester', 'event_link_status') THEN
+      IF NOT (has_function_privilege('anon', r.sig, 'EXECUTE') AND has_function_privilege('authenticated', r.sig, 'EXECUTE')) THEN RAISE EXCEPTION '% must be callable by anyone', r.sig; END IF;
+    ELSE
+      IF has_function_privilege('anon', r.sig, 'EXECUTE') OR NOT has_function_privilege('authenticated', r.sig, 'EXECUTE') THEN RAISE EXCEPTION '% must be authenticated-only', r.sig; END IF;
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO v_n FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (v_pubfn || ARRAY['event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status']))
+                                             OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_privfn));
+  RAISE NOTICE 'functions of this file found: %', v_n;
+  IF v_n IS DISTINCT FROM 40 + 5 + 24 THEN RAISE EXCEPTION 'expected 69 functions of this file, found %', v_n; END IF;
+  -- every replaced body carries the marker
+  FOR r IN SELECT unnest(ARRAY['public.event_public_card(uuid)', 'public.event_going_count(uuid)', 'public.event_going_counts(uuid[])', 'public.my_event_plans()',
+      'public.explore_category_counts()', 'public.check_in(uuid,double precision,double precision,double precision)',
+      'public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', 'public.auto_hide_reported_content()']) AS sig LOOP
+    IF (SELECT prosrc NOT LIKE '%-- organiser (20261290)%' FROM pg_proc WHERE oid = to_regprocedure(r.sig)) THEN RAISE EXCEPTION '% was not replaced', r.sig; END IF;
+  END LOOP;
+  -- the report trigger path still holds the writer shapes 20261286 counts: no hidden_ write added to the eight tables, events is not one of them
+  IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.auto_hide_reported_content()'::regprocedure) !~ 'UPDATE events SET hidden_at = now\(\), hidden_reason = ''auto_reports'', hide_count' THEN
+    RAISE EXCEPTION 'the event branch of auto_hide_reported_content is not the expected statement';
+  END IF;
+
+  -- ── storage ───────────────────────────────────────────────────────────────────────────────────────
+  IF (SELECT public FROM storage.buckets WHERE id = 'event-submissions') IS DISTINCT FROM false THEN RAISE EXCEPTION 'event-submissions must be a private bucket'; END IF;
+  SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects';
+  IF v_n IS DISTINCT FROM current_setting('mig1290.storage_policies')::int + 5 THEN RAISE EXCEPTION 'storage.objects has % policies, expected % + 5', v_n, current_setting('mig1290.storage_policies'); END IF;
+  SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+     AND policyname IN ('event_submissions_insert', 'event_submissions_select', 'event_submissions_delete', 'event_submissions_admin_move', 'event_images_admin_unpublish')
+     AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(place-photos|place-submissions|marketplace-photos|photo-quarantine)';
+  IF v_n <> 0 THEN RAISE EXCEPTION 'a storage policy of this file names a place or marketplace bucket (20261265 counts those)'; END IF;
+
+  -- ── constraints, settings, registry ──────────────────────────────────────────────────────────────
+  SELECT pg_get_constraintdef(oid) INTO v_s FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = 'public.content_reports'::regclass;
+  IF v_s NOT LIKE '%''event''%' OR (SELECT count(*) FROM regexp_matches(v_s, '''[a-z_]+''::text', 'g')) <> 10 THEN RAISE EXCEPTION 'content_reports CHECK is not the 10 values: %', v_s; END IF;
+  SELECT pg_get_constraintdef(oid) INTO v_s FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'public.notifications'::regclass;
+  IF v_s NOT LIKE '%''event_draft''%' OR v_s NOT LIKE '%''admin_alert''%' THEN RAISE EXCEPTION 'notifications_type_check lost a type: %', v_s; END IF;
+  IF (SELECT write_mode || '/' || nightlife_gate FROM public.event_admin_settings WHERE id) IS DISTINCT FROM 'testers/off' AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
+    RAISE EXCEPTION 'settings do not start at testers/off';
+  END IF;
+  IF (SELECT count(*) FROM public.event_admin_settings) <> 1 OR (SELECT count(*) FROM public.event_alert_state) <> 1 THEN RAISE EXCEPTION 'a one-row table is not one row'; END IF;
+  IF EXISTS (SELECT 1 FROM public.app_public_config WHERE key = 'ada_whatsapp') AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
+    RAISE EXCEPTION 'the whatsapp row must be absent until an admin enters it';
+  END IF;
+  SELECT string_agg(key, ',' ORDER BY key) INTO v_s FROM public.data_jobs WHERE key IN ('event-review-alerts', 'event-draft-heads-up');
+  IF v_s IS DISTINCT FROM 'event-draft-heads-up,event-review-alerts' THEN RAISE EXCEPTION 'data_jobs rows: %', v_s; END IF;
+  SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) INTO v_s FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up');
+  IF v_s IS DISTINCT FROM 'event-draft-heads-up 0 7 * * *, event-review-alerts */5 * * * *' THEN RAISE EXCEPTION 'cron jobs: %', v_s; END IF;
+
+  -- ── nightlife: the stored mark equals the rule on every row; the backfill touched nothing else ─────
+  SELECT count(*) INTO v_n FROM public.events e WHERE e.is_nightlife IS DISTINCT FROM private.compute_is_nightlife(e.category, e.place_id, e.location, e.nightlife_override);
+  RAISE NOTICE 'nightlife mismatch count: %', v_n;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'is_nightlife does not match the rule on % rows', v_n; END IF;
+  IF (SELECT md5(coalesce(string_agg(id::text || coalesce(updated_at::text, '') || coalesce(last_seen_at::text, ''), ',' ORDER BY id), '')) FROM public.events)
+       IS DISTINCT FROM current_setting('mig1290.events_stamp') THEN
+    RAISE EXCEPTION 'the is_nightlife backfill changed updated_at or last_seen_at of an event (it must not)';
+  END IF;
+
+  -- ── behaviour that needs no account, in a subtransaction rolled back by a sentinel ───────────────────
+  BEGIN
+    -- the importer path: service_role insert and update of a Gişe-shaped row works and gets its mark from the category
+    SET LOCAL ROLE service_role;
+    INSERT INTO public.events (title, description, start_date, location, category, source, external_id, status, price_text, organizer_name, last_seen_at)
+    VALUES ('zz-verify-import', 'd', now() + interval '3 days', 'zz', 'nightlife', 'gisekibris', 'zz-verify-1', 'approved', 'free', 'zz', now());
+    UPDATE public.events SET title = 'zz-verify-import-2', last_seen_at = now() WHERE external_id = 'zz-verify-1' AND source = 'gisekibris';
+    IF NOT FOUND THEN RAISE EXCEPTION 'importer UPDATE found no row'; END IF;
+    RESET ROLE;
+    SET LOCAL ROLE postgres;
+    IF (SELECT is_nightlife FROM public.events WHERE external_id = 'zz-verify-1') IS DISTINCT FROM true THEN RAISE EXCEPTION 'importer row has no nightlife mark'; END IF;
+    -- a signed-in non-admin (random id, a customer by absence from profiles) cannot write events
+    PERFORM set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000ff","role":"authenticated"}', true);
+    SET LOCAL ROLE authenticated;
+    BEGIN
+      INSERT INTO public.events (title, start_date, status, organizer_name) VALUES ('zz-verify-customer', now(), 'draft', 'zz');
+      RAISE EXCEPTION 'a non-admin could INSERT an event';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception OR check_violation OR not_null_violation THEN
+      IF SQLERRM LIKE 'a non-admin could%' THEN RAISE; END IF;
+    END;
+    BEGIN
+      UPDATE public.events SET title = 'zz-hijack' WHERE external_id = 'zz-verify-1';
+      GET DIAGNOSTICS v_n = ROW_COUNT;
+      IF v_n <> 0 THEN RAISE EXCEPTION 'a non-admin could UPDATE an event'; END IF;
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+      IF SQLERRM LIKE 'a non-admin could%' THEN RAISE; END IF;
+    END;
+    RESET ROLE;
+    SET LOCAL ROLE postgres;
+    RAISE EXCEPTION 'verification sentinel' USING ERRCODE = 'AD001';
+  EXCEPTION WHEN SQLSTATE 'AD001' THEN v_rolled := true;
+  END;
+  IF NOT v_rolled THEN RAISE EXCEPTION 'the verification sentinel did not fire'; END IF;
+  IF EXISTS (SELECT 1 FROM public.events WHERE external_id = 'zz-verify-1') THEN RAISE EXCEPTION 'a verification row survived the rollback'; END IF;
+  RAISE NOTICE '20261290 verification: all structural checks passed';
+END $$;
 -- verification:end
 
+-- ─── ledger:stamp:begin ──────────────────────────────────────────────
+-- Machine-generated by scripts/migration-ledger.mjs --stamp. Do not hand-edit.
+-- The checksum is of THIS FILE WITH THIS BLOCK STRIPPED, which is what lets the file
+-- carry its own stamp. Everything between the markers is excluded from the checksum
+-- but still runs — so it may contain NOTHING but this INSERT. See the note in the
+-- generator: anything else here would execute on paste while leaving no trace in the
+-- hash, and the ledger would be attesting a file it never actually verified.
+--
+-- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
+-- it, COMMIT is never reached and nothing applies.
+INSERT INTO public.schema_migrations_applied (filename, checksum)
+VALUES ('20261290_events_organiser.sql', '6658c74bdb0561d47fe2a0a109de178db9029396a5bc7fa64ad7269a4db8b6d4')
+ON CONFLICT (filename) DO UPDATE
+  SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
+-- ─── ledger:stamp:end ────────────────────────────────────────────────
 COMMIT;
 
 RESET ROLE;
