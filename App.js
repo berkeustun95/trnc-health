@@ -137,7 +137,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, endGuestSessionThen } from './utils/signOut'
+import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -590,6 +590,8 @@ export default function App() {
   // Bumped by the notifications inbox's "Bildirimleri aç" (a tap → the explanation shows again).
   const [pushRetry, setPushRetry] = useState(0)
   const pushPrimerVariant = useRef(null)
+  const pushRetryRef = useRef(0)
+  pushRetryRef.current = pushRetry
   const matchOnlyAtRetry = useRef(null)   // the pushRetry value at which Canlı Skor's question was asked: no general registration until a new tap
   const enableLocation = useCallback(async () => {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
@@ -680,7 +682,10 @@ export default function App() {
   const dutyOfferRef = useRef(null)
   // The same value as state, for the inbox's "Bildirimleri aç" row (OS granted but 'later' still stored).
   const [dutyOffer, setDutyOffer] = useState(null)
-  function rememberDutyOffer(value) { dutyOfferRef.current = value; setDutyOffer(value) }
+  function rememberDutyOffer(value) {
+    if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null   // duty alerts turned on: the match-only hold is over
+    dutyOfferRef.current = value; setDutyOffer(value)
+  }
   // Whose row `profile` is: on a session switch without a sign-out the previous row is still held until the
   // new one loads, and Screen 2's routing must not decide on it.
   const [profileUid, setProfileUid] = useState(null)
@@ -1182,9 +1187,10 @@ export default function App() {
       hold: async () => {
         const before = matchOnlyAtRetry.current
         const undoOffer = await holdOffer()
-        matchOnlyAtRetry.current = pushRetry
+        matchOnlyAtRetry.current = pushRetryRef.current
         return async () => { matchOnlyAtRetry.current = before; await undoOffer() }
       },
+      clearOld: async () => keepMatchPushOnly(await registeredPushToken(), sessionRef.current?.user?.id),
       request: () => requestWithPrimer('notifications', { variant: 'ktffFollow' }),
       register: async () => {
         const sess = sessionRef.current
@@ -1192,7 +1198,7 @@ export default function App() {
         await registerFollowPushToken(sess.user.id, deviceLangRef.current, {
           Notifications, Platform, projectId: PUSH_PROJECT_ID,
           save: async (token, userId, language) => {
-            await keepMatchPushOnly(token, userId).catch(() => {})
+            await keepMatchPushOnly(token, userId).catch(() => {})   // again with the real address: after a reinstall this phone remembers none
             return saveFollowPushToken(token, userId, language)
           },
         })

@@ -18,8 +18,10 @@ export function offerHold(storage, offer) {
   }
 }
 
-// true = this question turned match notifications on. Already allowed: nothing to ask or change. Held BEFORE asking, so the app being
-// closed on the phone's dialog ends match-only; an answer that cannot be stored is not asked for.
+// true = this question turned match notifications on; false = already allowed, or a no; null = could not be prepared, so not asked.
+// Both safety steps run BEFORE the phone asks, so the app being closed on its dialog, or going offline after the yes, stays match-only:
+// "later" is stored (hold), and an address left on the profile from before notifications were switched off comes off it (clearOld).
+// That costs a "no" nothing: the phone receives nothing while notifications are off, and a launch registers it again once they are on.
 let asking = false   // a second ask while one is open would take the held "later" for the old answer
 export async function askMatchPushOnly(deps) {
   if (asking) return false
@@ -27,13 +29,15 @@ export async function askMatchPushOnly(deps) {
   try { return await ask(deps) } finally { asking = false }
 }
 
-async function ask({ getStatus, hold, request, register }) {
-  try { if ((await getStatus()) === 'granted') return false } catch { return false }
+async function ask({ getStatus, hold, clearOld, request, register }) {
+  try { if ((await getStatus()) === 'granted') return false } catch { return null }
   let undo
-  try { undo = await hold() } catch { return false }
+  try { undo = await hold() } catch { return null }
+  let ready = false
+  try { ready = (await clearOld()) === true } catch {}
   let granted = false
-  try { granted = (await request()).status === 'granted' } catch {}
-  if (!granted) { try { await undo() } catch {}; return false }
+  if (ready) { try { granted = (await request()).status === 'granted' } catch {} }
+  if (!granted) { try { await undo() } catch {}; return ready ? false : null }
   try { await register() } catch {}
   return true
 }

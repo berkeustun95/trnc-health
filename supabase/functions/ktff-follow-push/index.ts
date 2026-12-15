@@ -264,11 +264,10 @@ serve(async (req) => {
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
-  // The match-only token (ktff_follow_settings, 20261283): read only for people whose profile has no token. A failed read is a failed run, like the
+  // The match-only token (ktff_follow_settings, 20261283): read for everyone due: it comes before the profile token (reachOf). A failed read is a failed run, like the
   // profile read, so nobody is wrongly counted as unreachable.
   const settingsTok = new Map<string, SettingsToken>()
-  for (const ids of chunks([...profiles.values()].filter(p => !p.push_token).map(p => p.id).concat(
-    [...new Set(planned.candidates.map(c => c.userId))].filter(id => !profiles.has(id))), 100)) {
+  for (const ids of chunks([...new Set(planned.candidates.map(c => c.userId))], 100)) {
     const { data, error } = await supabase.from('ktff_follow_settings').select('user_id, push_token, push_lang').in('user_id', ids).not('push_token', 'is', null).limit(100)
     if (error) {
       await finish('profiles_query_failed', 'profiles_query_failed')
@@ -276,7 +275,7 @@ serve(async (req) => {
     }
     for (const r of (data ?? []) as SettingsToken[]) settingsTok.set(r.user_id, r)
   }
-  // From here a person is a Profile whose token / language are the effective ones (profile first, then the match-only token).
+  // From here a person is a Profile whose token / language are the effective ones (the match-only token first, then the profile's; language: profile first).
   const people = new Map<string, Profile>()
   for (const id of new Set(planned.candidates.map(c => c.userId))) {
     const r = reachOf(profiles.get(id), settingsTok.get(id))

@@ -218,13 +218,13 @@ export function bundle(claimed: Candidate[], fixtures: Map<number, FixtureRow>):
 
 // ── who can be reached, and with which token (20261283) ─────────────────────────────────────────────────────────
 // A follower is reachable with profiles.push_token OR their own ktff_follow_settings.push_token (the match-only token of a person who said
-// "Şimdi değil" to notifications). The profile token wins when both exist; an empty string is no token. Language: profile first, then the
+// "Şimdi değil" to notifications). The match-only token wins when both exist: it is the phone that asked for match pushes, and every signed-in launch with a follow saves it again; an empty string is no token. Language: profile first, then the
 // settings language, else null (messages.ts picks its fallback). Duty, Friday, event reminders and admin push never see the settings token.
 export interface ProfileReach { push_token: string | null; preferred_language: string | null }
 export interface SettingsReach { push_token: string | null; push_lang: string | null }
 export function reachOf(profile: ProfileReach | undefined, settings: SettingsReach | undefined): { token: string | null; lang: string | null } {
   return {
-    token: profile?.push_token || settings?.push_token || null,
+    token: settings?.push_token || profile?.push_token || null,
     lang: profile?.preferred_language || settings?.push_lang || null,
   }
 }

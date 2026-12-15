@@ -1,6 +1,6 @@
 // Canlı Skor's notification question turns on match notifications only (Berke, 2026-12-15, option A): not the duty alert, the
 // Friday note or any other push, now or at a later launch. utils/matchPushPrompt.js holds the steps, App.js the wiring.
-const mockState = { session: { user: { id: 'u1', is_anonymous: false } }, role: 'customer', profileToken: null, writes: [] }
+const mockState = { session: { user: { id: 'u1', is_anonymous: false } }, role: 'customer', profileToken: null, writes: [], fail: null }
 const mockStore = {}
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
@@ -18,6 +18,7 @@ jest.mock('../lib/supabase', () => ({
     from: jest.fn(table => {
       const q = { eq: {}, patch: null }
       const run = () => {
+        if (mockState.fail === (q.patch ? 'write' : 'read')) return { data: null, error: { code: 'NET' } }
         if (!q.patch) return { data: table === 'profiles' ? { role: mockState.role } : null, error: null }
         mockState.writes.push({ table, patch: q.patch, eq: q.eq })
         if (table === 'profiles' && q.eq.id === 'u1' && q.eq.push_token === mockState.profileToken) mockState.profileToken = q.patch.push_token
@@ -44,13 +45,14 @@ const { askMatchPushOnly, offerHold } = require('../utils/matchPushPrompt')
 const { KEY_DUTY_OFFER, OFFER_GRANTED, OFFER_DENIED, OFFER_LATER, launchMayRegisterPush } = require('../utils/onboardingState')
 const T = 'ExponentPushToken[this-phone]'
 
-const setup = ({ before = 'undetermined', answer = 'granted', offer = null } = {}) => {
+const setup = ({ before = 'undetermined', answer = 'granted', offer = null, cleared = true } = {}) => {
   const log = []
   const ref = { current: offer }
   if (offer) mockStore[KEY_DUTY_OFFER] = offer
   const hold = offerHold(AsyncStorage, { get: () => ref.current, set: v => { ref.current = v } })
   const deps = {
     getStatus: async () => before,
+    clearOld: jest.fn(async () => { log.push('clear'); return cleared }),
     hold: async () => { log.push('hold'); return hold() },
     request: jest.fn(async () => { log.push(`ask:${ref.current}:${mockStore[KEY_DUTY_OFFER]}`); return { status: answer } }),
     register: jest.fn(async () => { log.push('register') }),
@@ -60,7 +62,7 @@ const setup = ({ before = 'undetermined', answer = 'granted', offer = null } = {
 
 beforeEach(() => {
   Object.keys(mockStore).forEach(k => delete mockStore[k])
-  Object.assign(mockState, { session: { user: { id: 'u1', is_anonymous: false } }, role: 'customer', profileToken: null, writes: [] })
+  Object.assign(mockState, { session: { user: { id: 'u1', is_anonymous: false } }, role: 'customer', profileToken: null, writes: [], fail: null })
   AsyncStorage.setItem.mockClear()
 })
 
@@ -71,7 +73,7 @@ describe('the question', () => {
     expect(deps.register).toHaveBeenCalledTimes(1)
     expect(launchMayRegisterPush(ref.current)).toBe(false)
     expect(launchMayRegisterPush(mockStore[KEY_DUTY_OFFER])).toBe(false)
-    expect(log).toEqual(['hold', `ask:${OFFER_LATER}:${OFFER_LATER}`, 'register'])   // held BEFORE the phone asks: a kill in between stays match-only
+    expect(log).toEqual(['hold', 'clear', `ask:${OFFER_LATER}:${OFFER_LATER}`, 'register'])   // both BEFORE the phone asks: a kill in between stays match-only
   })
 
   test.each([null, OFFER_DENIED, OFFER_GRANTED, OFFER_LATER])('no, earlier duty answer %s: everything is put back', async offer => {
@@ -90,10 +92,18 @@ describe('the question', () => {
     expect(AsyncStorage.setItem).not.toHaveBeenCalled()
   })
 
+  test('the old address cannot be taken off the profile: the phone is not asked, and the screen is told (null)', async () => {
+    const { deps, ref } = setup({ offer: OFFER_GRANTED, cleared: false })
+    expect(await askMatchPushOnly(deps)).toBeNull()
+    expect(deps.request).not.toHaveBeenCalled()
+    expect(ref.current).toBe(OFFER_GRANTED)
+    expect(mockStore[KEY_DUTY_OFFER]).toBe(OFFER_GRANTED)
+  })
+
   test('the answer cannot be stored: the phone is not asked', async () => {
     const { deps, ref } = setup()
     AsyncStorage.setItem.mockRejectedValueOnce(new Error('disk'))
-    expect(await askMatchPushOnly(deps)).toBe(false)
+    expect(await askMatchPushOnly(deps)).toBeNull()
     expect(deps.request).not.toHaveBeenCalled()
     expect(ref.current).toBeNull()
   })
@@ -118,18 +128,26 @@ describe('the question', () => {
 describe('an address this phone saved earlier for the other notifications', () => {
   test('same phone (notifications were switched off in Settings): it is cleared, so the yes does not bring duty alerts back', async () => {
     mockState.profileToken = T
-    await H.keepMatchPushOnly(T, 'u1')
+    expect(await H.keepMatchPushOnly(T, 'u1')).toBe(true)
     expect(mockState.writes).toEqual([{ table: 'profiles', patch: { push_token: null }, eq: { id: 'u1', push_token: T } }])
     expect(mockState.profileToken).toBeNull()
   })
   test('another phone on the same account keeps its notifications', async () => {
     mockState.profileToken = 'ExponentPushToken[other-phone]'
-    await H.keepMatchPushOnly(T, 'u1')
+    expect(await H.keepMatchPushOnly(T, 'u1')).toBe(true)
     expect(mockState.profileToken).toBe('ExponentPushToken[other-phone]')
   })
   test.each(['provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider'])('%s: nothing is written', async role => {
     mockState.role = role; mockState.profileToken = T
-    await H.keepMatchPushOnly(T, 'u1')
+    expect(await H.keepMatchPushOnly(T, 'u1')).toBe(true)
+    expect(mockState.writes).toEqual([])
+  })
+  test.each(['read', 'write'])('a failed %s answers false, so nobody is asked on a half-done clear', async fail => {
+    mockState.profileToken = T; mockState.fail = fail
+    expect(await H.keepMatchPushOnly(T, 'u1')).toBe(false)
+  })
+  test('this phone never saved an address: nothing to clear, nothing is written', async () => {
+    expect(await H.keepMatchPushOnly(null, 'u1')).toBe(true)
     expect(mockState.writes).toEqual([])
   })
   test('another user or no session: nothing is written', async () => {
@@ -148,12 +166,18 @@ describe('App.js wiring', () => {
     expect(fn).toContain('askMatchPushOnly(')
     expect(fn).toContain("requestWithPrimer('notifications', { variant: 'ktffFollow' })")
     expect(fn).toContain('keepMatchPushOnly(')
+    expect(fn).toMatch(/clearOld: async \(\) => .*keepMatchPushOnly\(await registeredPushToken\(\)/)
+    expect(fn).toMatch(/hold: async[\s\S]*matchOnlyAtRetry\.current = pushRetryRef\.current[\s\S]*clearOld:/)
     expect(fn).not.toMatch(/setPushRetry|savePushToken\(|OFFER_GRANTED/)
   })
   test('while it is held the general effect does not register, and a later tap still does', () => {
     const fx = cut('    // Guests hold a token too', '  }, [session, pushRetry, onbPending])')
     expect(fx.indexOf('if (matchOnlyAtRetry.current === pushRetry) return')).toBeGreaterThan(0)
     expect(fx.indexOf('if (matchOnlyAtRetry.current === pushRetry) return')).toBeLessThan(fx.indexOf('registerPushToken()'))
+  })
+  test('turning on duty alerts anywhere ends the hold, so signing out and in registers them again', () => {
+    const fn = cut('  function rememberDutyOffer(value)', '\n  }')
+    expect(fn).toContain('if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null')
   })
   test('the Gidiyorum question is unchanged', () => {
     const fn = cut('async function askPushAfterGoing()', '  // The Friday digest')

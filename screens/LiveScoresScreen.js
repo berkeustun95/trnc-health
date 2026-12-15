@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
+import { registeredPushToken } from '../utils/signOut'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
   addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, followErrorKind, MAX_TEAMS, MAX_MATCHES,
@@ -527,7 +528,8 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
         supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle(),
         supabase.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle(),
       ])
-      if (p.data?.push_token || s.data?.push_token) return true
+      // The profile's address counts only when it is this phone's: another phone's would get the match pushes instead.
+      if (s.data?.push_token || (p.data?.push_token && p.data.push_token === await registeredPushToken())) return true
       return p.error || s.error ? null : false
     }
     try {
@@ -607,12 +609,15 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   }
   // The answer is for match notifications only (App's askPushAfterFollow); a yes shows here at once.
   const askPush = async () => {
-    if ((await onAskPush?.()) === true) { setNotifOk(true); syncToken(true) }
+    const answer = await onAskPush?.()
+    if (answer === true) { setNotifOk(true); syncToken(true) }
+    else if (answer === null) say(t('lsFollowError', lang))
   }
   const onFixNotif = async () => {
     try {
       const p = await require('expo-notifications').getPermissionsAsync()
-      if (p.status === 'undetermined' && onAskPush) { await askPush(); return }
+      // Android 13+ says "denied" for a phone that was never asked; only canAskAgain tells whether it still can be.
+      if (p.status !== 'granted' && p.canAskAgain !== false && onAskPush) { await askPush(); return }
     } catch {}
     Linking.openSettings().catch(() => {})
   }

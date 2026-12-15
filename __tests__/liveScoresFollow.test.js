@@ -5,13 +5,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { t } from '../constants/i18n'
 
 const mockFlag = { on: true }
-const mockState = { perm: 'granted' }
+const mockState = { perm: 'granted', canAsk: null }
 const mockDb = {}
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
 const mockNotif = {
-  getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm, canAskAgain: mockState.perm !== 'denied' })),
+  getPermissionsAsync: jest.fn(async () => ({ status: mockState.perm, canAskAgain: mockState.canAsk ?? mockState.perm !== 'denied' })),
   getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[follow]' })),
   setNotificationChannelAsync: jest.fn(async () => {}),
   AndroidImportance: { MAX: 5 },
@@ -94,6 +94,7 @@ const row = (team_id, team_tr, rank) => ({ league_id: 1, team_id, team_tr, rank,
 const HINT_KEY = '@ada_ktff_follow_hint_dismissed'
 const reset = () => {
   AsyncStorage.clear()
+  AsyncStorage.setItem('ada_registered_push_token', 'ExponentPushToken[ok]')   // the profile's address is this phone's
   mockFlag.on = true; mockState.perm = 'granted'
   Object.assign(mockDb, {
     calls: [], fail: {}, token: 'ExponentPushToken[ok]', teams: [], matches: [], settings: null, leagues: [lg(1), lg(2)],
@@ -366,6 +367,31 @@ describe('flag on', () => {
     expect(!!screen.queryByText(t('lsFollowNotifOff', L))).toBe(warned)
   })
 
+  test.each([[true, 1, 0], [false, 0, 1]])('Takip button while notifications are "denied", phone can still ask: %s', async (canAsk, asks, opens) => {
+    const { Linking } = require('react-native')
+    const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue()
+    mockState.perm = 'denied'; mockState.canAsk = canAsk
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onAskPush = jest.fn(async () => false)
+    try {
+      await mount({ onAskPush })
+      await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+      const row = await screen.findByText(t('lsFollowNotifOff', L))
+      expect(row).toBeTruthy()
+      await fireEvent.press(screen.getByText(t('lsFollowOpenSettings', L)))
+      await waitFor(() => expect(onAskPush.mock.calls.length + open.mock.calls.length).toBe(1))
+      expect([onAskPush.mock.calls.length, open.mock.calls.length]).toEqual([asks, opens])
+    } finally { mockState.canAsk = null; open.mockRestore() }
+  })
+
+  test('the profile holds ANOTHER phone\'s address: this phone registers its own for match pushes', async () => {
+    mockDb.token = 'ExponentPushToken[other-phone]'
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalled())
+  })
+
   test('notifications already on: no ask', async () => {
     const onAskPush = jest.fn()
     await mount({ onAskPush })
@@ -376,7 +402,7 @@ describe('flag on', () => {
 
   test('notifications allowed but no token saved: a follow registers one', async () => {
     mockDb.token = null
-    const onEnsurePush = jest.fn(async () => { mockDb.token = 'ExponentPushToken[new]' })
+    const onEnsurePush = jest.fn(async () => { mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
@@ -397,7 +423,7 @@ describe('flag on', () => {
   test('no token: Takip says so, and the button registers and clears the warning', async () => {
     mockDb.token = null
     let works = false
-    const onEnsurePush = jest.fn(async () => { if (works) mockDb.token = 'ExponentPushToken[new]' })
+    const onEnsurePush = jest.fn(async () => { if (works) mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
@@ -411,7 +437,7 @@ describe('flag on', () => {
   test('bad network: a failed save keeps the warning, and the next Takip open retries', async () => {
     mockDb.token = null
     let works = false
-    const onEnsurePush = jest.fn(async () => { if (works) mockDb.token = 'ExponentPushToken[new]' })
+    const onEnsurePush = jest.fn(async () => { if (works) mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
