@@ -85,6 +85,7 @@ beforeEach(() => {
   mockDb.ktff_team_follows = [{ user_id: USER, team_id: 5, league_id: 1 }]
   mockDb.ktff_match_follows = [{ user_id: USER, match_id: 9 }]
   mockDb.ktff_follow_settings = []
+  mockDb.profiles = [{ id: USER, role: 'customer' }]
   signIn()
 })
 
