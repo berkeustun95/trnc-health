@@ -17,8 +17,15 @@
 --               restrictive ones (kept, they only deny). A customer reads approved events that are not hidden, and a test event only if
 --               they are a listed tester; an admin reads all. A known minor never reads a nightlife event once the gate applies to them
 --               (a RESTRICTIVE policy). Public columns: the 24 of 20261264 (all but organizer_id) + place_id, is_free, price_amount,
---               price_currency, venue_hint, poster_crop, is_nightlife. Private (no API grant): organizer_id, owner_place_id, hidden_at,
---               hidden_reason, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin, is_test, nightlife_override.
+--               price_currency, venue_hint, poster_crop, is_nightlife, performers, music_genre. Private (no API grant): organizer_id,
+--               owner_place_id, hidden_at, hidden_reason, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin,
+--               is_test, nightlife_override, first_approved_at, notify_followers (notify_followers does nothing yet and has no writer here;
+--               it is false so that a later push job can never reach people about an event whose organiser was not asked).
+--   genres      event_music_genres (a lookup table): anyone, signed in or not, reads ALL rows, switched-off ones too (an old event still needs its
+--               label; the app filters is_active for the picker). Nobody writes it from the app: no client grant, no write policy. An admin adds,
+--               edits or switches off a genre through admin_save_music_genre (one row, no database change), and sets the genre of an event that
+--               did not come from an organiser through admin_set_event_genre. performers and music_genre of an organiser event change through
+--               the review RPCs only (a direct admin write of them is refused, like the hidden and test fields).
 --   submissions A person reaches their own drafts and sent events, or a place's for the CURRENT member of that place, only through the
 --               RPCs. The table has no customer grant; an admin may read all of it. Photos live in a PRIVATE bucket under
 --               <their id>/<submission>/<n>; an admin moves approved ones to a public path without any id in it.
@@ -50,7 +57,10 @@
 --   The repo-only md5s are what the PGlite harness computes from the repo text; if production differs the apply's preflight refuses with nothing
 --   applied.
 --
--- NOT IN THIS FILE (not approved yet): performers, music genres, first-approval stamps, follow tables, follower pushes, event picks.
+-- NOT IN THIS FILE (not approved yet): event picks, follow tables, follower push jobs, screens.
+-- THE 13 SEEDED GENRES: The Turkish labels are the approved wording; the eight non-Turkish label sets (English, German, French, Spanish, Russian, Greek,
+--   Arabic, Persian) are DRAFTS, not yet approved, and can be changed through admin_save_music_genre without a migration. The seed never
+--   overwrites a later change (ON CONFLICT DO NOTHING).
 -- THE NIGHTLIFE RULE is false only for a known minor (date of birth set, under 18 on the Famagusta date) while the gate applies to that
 --   account (gate 'on', or 'testers' and the account is a tester). A guest, a visitor with no session and an account with no date of birth
 --   are never hidden from anything here (the app asks the no-date-of-birth account to confirm once, client side).
@@ -103,10 +113,10 @@ BEGIN
     RAISE EXCEPTION 'REFUSING: public.events is not owned by postgres (the guard trusts the owner role). Nothing applied.';
   END IF;
 
-  -- events: 25 columns (or the 42 of a re-run), the known 7 policies, the one trigger
+  -- events: 25 columns (or the 46 of a re-run), the known 7 policies, the one trigger
   SELECT count(*) INTO v_n FROM pg_attribute WHERE attrelid = 'public.events'::regclass AND attnum > 0 AND NOT attisdropped;
-  IF v_n NOT IN (25, 42) THEN
-    RAISE EXCEPTION 'REFUSING: public.events has % columns, expected 25 (or 42 on a re-run). The column grants below would be wrong. Nothing applied.', v_n;
+  IF v_n NOT IN (25, 46) THEN
+    RAISE EXCEPTION 'REFUSING: public.events has % columns, expected 25 (or 46 on a re-run). The column grants below would be wrong. Nothing applied.', v_n;
   END IF;
   SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events';
   IF v_n NOT IN (6, 7) THEN
@@ -202,7 +212,40 @@ BEGIN
   END IF;
 END $pre$;
 
--- ─── 1. events: new columns ───────────────────────────────────────────────────────────────────────
+-- ─── 1. Music genres (a lookup table, so adding or removing a genre is one row, not a migration), then the events columns ──────────
+-- labels hold EXACTLY the nine full English language names (the LANGUAGES keys), never an ISO code. is_active defaults to false (a new
+-- genre is unpublished); the seed below sets true on purpose. Keys are never deleted or renamed: the foreign keys have no ON DELETE action.
+CREATE TABLE IF NOT EXISTS public.event_music_genres (
+  key        text        NOT NULL,
+  sort_order integer     NOT NULL,
+  is_active  boolean     NOT NULL DEFAULT false,
+  labels     jsonb       NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_music_genres_pkey PRIMARY KEY (key),
+  CONSTRAINT event_music_genres_key_check CHECK (key ~ '^[a-z][a-z0-9_]{1,39}$'),
+  CONSTRAINT event_music_genres_labels_check CHECK (jsonb_typeof(labels) = 'object'
+    AND labels ?& ARRAY['Turkish', 'English', 'German', 'French', 'Spanish', 'Russian', 'Greek', 'Arabic', 'Persian']
+    AND labels - ARRAY['Turkish', 'English', 'German', 'French', 'Spanish', 'Russian', 'Greek', 'Arabic', 'Persian'] = '{}'::jsonb)
+);
+COMMENT ON TABLE public.event_music_genres IS
+  'Music genre lookup for events and submissions. Anyone reads ALL rows (switched-off ones too: an old event still needs its label); nobody writes from the app (no client grant, no write policy): an admin uses admin_save_music_genre. labels = exactly the nine full English language names. Keys are never deleted or renamed. 20261290.';
+INSERT INTO public.event_music_genres (key, sort_order, is_active, labels) VALUES
+  ('turkish_pop', 10, true, '{"Turkish":"Türkçe pop","English":"Turkish pop","German":"Türkischer Pop","French":"Pop turque","Spanish":"Pop turco","Russian":"Турецкий поп","Greek":"Τουρκική ποπ","Arabic":"بوب تركي","Persian":"پاپ ترکی"}'::jsonb),
+  ('foreign_pop', 20, true, '{"Turkish":"Yabancı pop","English":"International pop","German":"Internationaler Pop","French":"Pop internationale","Spanish":"Pop internacional","Russian":"Зарубежный поп","Greek":"Διεθνής ποπ","Arabic":"بوب عالمي","Persian":"پاپ خارجی"}'::jsonb),
+  ('rock', 30, true, '{"Turkish":"Rock","English":"Rock","German":"Rock","French":"Rock","Spanish":"Rock","Russian":"Рок","Greek":"Ροκ","Arabic":"روك","Persian":"راک"}'::jsonb),
+  ('electronic', 40, true, '{"Turkish":"Elektronik","English":"Electronic","German":"Elektronische Musik","French":"Électro","Spanish":"Electrónica","Russian":"Электроника","Greek":"Ηλεκτρονική","Arabic":"موسيقى إلكترونية","Persian":"الکترونیک"}'::jsonb),
+  ('hiphop_rnb', 50, true, '{"Turkish":"Hip-hop / R&B","English":"Hip-hop / R&B","German":"Hip-Hop / R&B","French":"Hip-hop / R&B","Spanish":"Hip-hop / R&B","Russian":"Хип-хоп / R&B","Greek":"Χιπ χοπ / R&B","Arabic":"هيب هوب / آر أند بي","Persian":"هیپ‌هاپ / آر اند بی"}'::jsonb),
+  ('latin', 60, true, '{"Turkish":"Latin","English":"Latin","German":"Latin","French":"Musique latine","Spanish":"Música latina","Russian":"Латино","Greek":"Λάτιν","Arabic":"لاتيني","Persian":"لاتین"}'::jsonb),
+  ('jazz_blues', 70, true, '{"Turkish":"Caz / blues","English":"Jazz / blues","German":"Jazz / Blues","French":"Jazz / blues","Spanish":"Jazz / blues","Russian":"Джаз / блюз","Greek":"Τζαζ / μπλουζ","Arabic":"جاز / بلوز","Persian":"جز / بلوز"}'::jsonb),
+  ('folk', 80, true, '{"Turkish":"Halk müziği","English":"Folk music","German":"Volksmusik","French":"Musique folklorique","Spanish":"Música folclórica","Russian":"Народная музыка","Greek":"Παραδοσιακή μουσική","Arabic":"موسيقى شعبية","Persian":"موسیقی محلی"}'::jsonb),
+  ('fasil_art_music', 90, true, '{"Turkish":"Fasıl / Türk sanat müziği","English":"Fasıl / Turkish art music","German":"Fasıl / Türkische Kunstmusik","French":"Fasıl / musique d’art turque","Spanish":"Fasıl / música culta turca","Russian":"Фасыл / турецкая классическая музыка","Greek":"Φασίλ / τουρκική έντεχνη μουσική","Arabic":"فاصل / موسيقى فنية تركية","Persian":"فاصیل / موسیقی هنری ترکی"}'::jsonb),
+  ('arabesk', 100, true, '{"Turkish":"Arabesk","English":"Arabesk","German":"Arabesk","French":"Arabesk","Spanish":"Arabesk","Russian":"Арабеск","Greek":"Αραμπέσκ","Arabic":"أرابيسك","Persian":"عربسک"}'::jsonb),
+  ('classical', 110, true, '{"Turkish":"Klasik müzik","English":"Classical","German":"Klassik","French":"Musique classique","Spanish":"Música clásica","Russian":"Классическая музыка","Greek":"Κλασική μουσική","Arabic":"موسيقى كلاسيكية","Persian":"موسیقی کلاسیک"}'::jsonb),
+  ('acoustic', 120, true, '{"Turkish":"Akustik","English":"Acoustic","German":"Akustik","French":"Acoustique","Spanish":"Acústica","Russian":"Акустика","Greek":"Ακουστική","Arabic":"أكوستيك","Persian":"آکوستیک"}'::jsonb),
+  ('mixed', 130, true, '{"Turkish":"Karışık","English":"Mixed","German":"Gemischt","French":"Varié","Spanish":"Variada","Russian":"Микс","Greek":"Διάφορα","Arabic":"متنوع","Persian":"ترکیبی"}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
+-- ─── 1b. events: new columns ──────────────────────────────────────────────────────────────────────
 ALTER TABLE public.events
   ADD COLUMN IF NOT EXISTS place_id            uuid REFERENCES public.places (id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS owner_place_id      uuid REFERENCES public.places (id) ON DELETE SET NULL,
@@ -220,7 +263,15 @@ ALTER TABLE public.events
   ADD COLUMN IF NOT EXISTS removed_by_admin    boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS is_test             boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS is_nightlife        boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS nightlife_override  boolean;
+  ADD COLUMN IF NOT EXISTS nightlife_override  boolean,
+  ADD COLUMN IF NOT EXISTS performers          text[]  NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS music_genre         text    REFERENCES public.event_music_genres (key),
+  ADD COLUMN IF NOT EXISTS first_approved_at   timestamptz,
+  ADD COLUMN IF NOT EXISTS notify_followers    boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.events.notify_followers IS 'does nothing yet; false so that a later push job can never reach people about an event whose organiser was not asked. No writer in 20261290.';
+COMMENT ON COLUMN public.events.first_approved_at IS 'Set once by approve_event_submission when a NEW organiser event is first approved; an edit approval never touches it. Gişe rows and rows from before stay NULL. Private. 20261290.';
+ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_performers_check;
+ALTER TABLE public.events ADD CONSTRAINT events_performers_check CHECK (cardinality(performers) <= 10);
 ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_price_amount_check;
 ALTER TABLE public.events ADD CONSTRAINT events_price_amount_check CHECK (price_amount IS NULL OR (price_amount >= 0 AND price_amount < 10000000));
 ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_price_currency_check;
@@ -233,11 +284,12 @@ CREATE INDEX IF NOT EXISTS events_place_idx ON public.events (place_id) WHERE pl
 CREATE INDEX IF NOT EXISTS events_owner_place_idx ON public.events (owner_place_id) WHERE owner_place_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_organiser_idx ON public.events (organizer_id) WHERE source = 'organizer';
 CREATE INDEX IF NOT EXISTS events_hidden_idx ON public.events (hidden_at) WHERE hidden_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_music_genre_idx ON public.events (music_genre) WHERE music_genre IS NOT NULL;
 CREATE INDEX IF NOT EXISTS content_reports_event_idx ON public.content_reports (content_id, created_at) WHERE content_type = 'event';
 
--- column privileges: the table-level SELECT is already gone (20261264). Seven of the new columns are public; the other ten
+-- column privileges: the table-level SELECT is already gone (20261264). Nine of the new columns are public; the other twelve
 -- (and organizer_id) stay private. service_role and the owner read everything.
-GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife) ON public.events TO anon, authenticated;
+GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, performers, music_genre) ON public.events TO anon, authenticated;
 
 -- ─── 2. profiles: four stamps, written only by RPCs ───────────────────────────────────────────────
 ALTER TABLE public.profiles
@@ -313,6 +365,8 @@ CREATE TABLE IF NOT EXISTS public.event_submissions (
   ticket_url         text,
   organizer_name     text,
   poster_crop        jsonb,
+  performers         text[]      NOT NULL DEFAULT '{}',
+  music_genre        text        REFERENCES public.event_music_genres (key),
   photos             text[]      NOT NULL DEFAULT '{}',
   private_object_ids uuid[]      NOT NULL DEFAULT '{}',
   version            integer     NOT NULL DEFAULT 1,
@@ -343,6 +397,7 @@ CREATE TABLE IF NOT EXISTS public.event_submissions (
   CONSTRAINT event_submissions_organizer_name_check CHECK (organizer_name IS NULL OR char_length(organizer_name) <= 60),
   CONSTRAINT event_submissions_crop_check CHECK (poster_crop IS NULL OR jsonb_typeof(poster_crop) = 'object'),
   CONSTRAINT event_submissions_fix_items_check CHECK (jsonb_typeof(fix_items) = 'array' AND jsonb_typeof(prev_fix_items) = 'array'),
+  CONSTRAINT event_submissions_performers_check CHECK (cardinality(performers) <= 10),
   CONSTRAINT event_submissions_photos_check CHECK (cardinality(photos) <= 6 AND cardinality(private_object_ids) <= 6),
   CONSTRAINT event_submissions_version_check CHECK (version >= 1)
 );
@@ -502,7 +557,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['event_admin_settings', 'event_testers', 'app_public_config', 'event_submissions', 'place_members', 'place_link_codes',
                            'place_link_attempts', 'place_link_requests', 'place_event_terms', 'place_event_terms_log', 'event_review_log',
-                           'event_cancel_notices', 'event_deleted_tombstones', 'event_photo_moves', 'event_alert_state'] LOOP
+                           'event_cancel_notices', 'event_deleted_tombstones', 'event_photo_moves', 'event_alert_state', 'event_music_genres'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
   END LOOP;
@@ -531,6 +586,12 @@ GRANT SELECT ON public.event_review_log TO authenticated;
 DROP POLICY IF EXISTS "app_public_config_select" ON public.app_public_config;
 CREATE POLICY "app_public_config_select" ON public.app_public_config FOR SELECT TO anon, authenticated USING (true);
 GRANT SELECT ON public.app_public_config TO anon, authenticated;
+
+-- Genres: anyone (signed in or not) reads ALL rows, switched-off ones too; no client write grant and no write policy.
+DROP POLICY IF EXISTS "event_music_genres_select" ON public.event_music_genres;
+CREATE POLICY "event_music_genres_select" ON public.event_music_genres FOR SELECT TO anon, authenticated USING (true);
+GRANT SELECT ON public.event_music_genres TO anon, authenticated;
+GRANT SELECT ON public.event_music_genres TO service_role;
 
 -- service_role (Edge Functions): the maintenance and reminder functions read and drain the queues.
 GRANT SELECT, UPDATE, DELETE ON public.event_submissions TO service_role;
@@ -689,6 +750,8 @@ AS $f$
     WHEN 'organiser'   THEN coalesce(s.organizer_name, '')
     WHEN 'poster'      THEN coalesce(s.photos[1], '') || '|' || coalesce(s.poster_crop::text, '')
     WHEN 'photos'      THEN array_to_string(s.photos, ',')
+    WHEN 'performers'  THEN to_jsonb(s.performers)::text
+    WHEN 'genre'       THEN coalesce(s.music_genre, '')
     ELSE '' END)
 $f$;
 
@@ -736,7 +799,8 @@ $f$;
 -- ─── 10. ev_guard_write v3: trust the ROLE, fail closed ───────────────────────────────────────────
 -- Allowed without more questions: the table owner and service_role (migrations, cron, DEFINER functions owned by postgres, the Gişe importer;
 -- FK cascades run as the owner, so account deletion passes). Everyone else is an API session and must be a real (non-guest) admin; even
--- then the fields only the RPCs may write are refused. No GUC, no claim: a customer who sets any setting still gets refused.
+-- then the fields only the RPCs may write are refused (hidden / removed / report / test / owner / nightlife, and performers, music_genre,
+-- first_approved_at, notify_followers). No GUC, no claim: a customer who sets any setting still gets refused.
 -- SECURITY INVOKER on purpose (current_user must be the caller), search_path empty and every name qualified.
 CREATE OR REPLACE FUNCTION public.ev_guard_write()
  RETURNS trigger
@@ -760,8 +824,9 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.hidden_at IS NOT NULL OR NEW.hidden_reason IS NOT NULL OR NEW.restored_at IS NOT NULL OR NEW.hide_count <> 0 OR NEW.restore_count <> 0
        OR NEW.reports_alerted_at IS NOT NULL OR NEW.removed_by_admin OR NEW.is_test OR NEW.is_nightlife OR NEW.nightlife_override IS NOT NULL
-       OR NEW.owner_place_id IS NOT NULL THEN
-      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
+       OR NEW.owner_place_id IS NOT NULL OR cardinality(NEW.performers) <> 0 OR NEW.music_genre IS NOT NULL OR NEW.first_approved_at IS NOT NULL
+       OR NEW.notify_followers THEN
+      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife / performer / genre / follower fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
     END IF;
   ELSE
     IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason IS DISTINCT FROM OLD.hidden_reason
@@ -769,8 +834,10 @@ BEGIN
        OR NEW.restore_count IS DISTINCT FROM OLD.restore_count OR NEW.reports_alerted_at IS DISTINCT FROM OLD.reports_alerted_at
        OR NEW.removed_by_admin IS DISTINCT FROM OLD.removed_by_admin OR NEW.is_test IS DISTINCT FROM OLD.is_test
        OR NEW.is_nightlife IS DISTINCT FROM OLD.is_nightlife OR NEW.nightlife_override IS DISTINCT FROM OLD.nightlife_override
-       OR NEW.owner_place_id IS DISTINCT FROM OLD.owner_place_id OR NEW.organizer_id IS DISTINCT FROM OLD.organizer_id THEN
-      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
+       OR NEW.owner_place_id IS DISTINCT FROM OLD.owner_place_id OR NEW.organizer_id IS DISTINCT FROM OLD.organizer_id
+       OR NEW.performers IS DISTINCT FROM OLD.performers OR NEW.music_genre IS DISTINCT FROM OLD.music_genre
+       OR NEW.first_approved_at IS DISTINCT FROM OLD.first_approved_at OR NEW.notify_followers IS DISTINCT FROM OLD.notify_followers THEN
+      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife / performer / genre / follower fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
     END IF;
   END IF;
   RETURN NEW;
@@ -1028,8 +1095,10 @@ $f$;
 
 -- THE ONE place the field, blocked-word, Tarif and start-time checks live. submit_event returns its result; a save in state pending and
 -- the admin's approve raise it (message = its code, detail = the result), so nothing can reach "live" or stay "pending" unchecked.
--- NULL = nothing to complain about.
-CREATE OR REPLACE FUNCTION private.submission_problems(s public.event_submissions, p_uid uuid, p_place uuid)
+-- NULL = nothing to complain about. p_choosing: the organiser is CHOOSING the genre in this very step (the send, or a pending save that changes it):
+-- only then is a switched-off genre refused (GENRE_INACTIVE). An edit that keeps the live event's genre is waived, and the admin's approve never
+-- passes true (a genre that was valid when the event was sent must not leave the admin stuck).
+CREATE OR REPLACE FUNCTION private.submission_problems(s public.event_submissions, p_uid uuid, p_place uuid, p_choosing boolean DEFAULT false)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $f$
 DECLARE v_missing text[] := '{}'; v_name text := private.submission_organiser_name(s, p_uid, p_place);
@@ -1045,11 +1114,29 @@ BEGIN
   IF cardinality(v_missing) > 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FIELDS', 'missing', to_jsonb(v_missing));
   END IF;
-  IF public.contains_blocked_term(concat_ws(' ', s.title, s.description, s.venue_name, s.venue_hint, v_name)) THEN
+  IF EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE char_length(n) < 2 OR char_length(n) > 60) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PERFORMER_LENGTH');
+  END IF;
+  -- the word filter reads each performer on its own, never the names joined into one text
+  IF public.contains_blocked_term(concat_ws(' ', s.title, s.description, s.venue_name, s.venue_hint, v_name))
+     OR EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE public.contains_blocked_term(n)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'BLOCKED');
   END IF;
   IF private.hint_has_contact(s.venue_hint) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'HINT_CONTACT');
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE private.hint_has_contact(n)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PERFORMER_CONTACT');
+  END IF;
+  IF s.music_genre IS NOT NULL THEN
+    IF s.category IS DISTINCT FROM 'music' AND s.category IS DISTINCT FROM 'nightlife' THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'GENRE_CATEGORY');
+    END IF;
+    IF p_choosing
+       AND NOT EXISTS (SELECT 1 FROM public.event_music_genres g WHERE g.key = s.music_genre AND g.is_active)
+       AND NOT (s.kind = 'edit' AND s.music_genre IS NOT DISTINCT FROM (SELECT e.music_genre FROM public.events e WHERE e.id = s.event_id)) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'GENRE_INACTIVE');
+    END IF;
   END IF;
   RETURN NULL;
 END
@@ -1067,13 +1154,13 @@ $f$;
 DROP TRIGGER IF EXISTS event_submissions_version ON public.event_submissions;
 CREATE TRIGGER event_submissions_version
   BEFORE UPDATE OF title, description, category, start_date, end_date, place_id, venue_name, latitude, longitude, venue_hint, is_free, price_amount,
-                   price_currency, ticket_url, organizer_name, poster_crop, photos
+                   price_currency, ticket_url, organizer_name, poster_crop, photos, performers, music_genre
   ON public.event_submissions FOR EACH ROW
   WHEN ((OLD.title, OLD.description, OLD.category, OLD.start_date, OLD.end_date, OLD.place_id, OLD.venue_name, OLD.latitude, OLD.longitude, OLD.venue_hint,
-         OLD.is_free, OLD.price_amount, OLD.price_currency, OLD.ticket_url, OLD.organizer_name, OLD.poster_crop, OLD.photos)
+         OLD.is_free, OLD.price_amount, OLD.price_currency, OLD.ticket_url, OLD.organizer_name, OLD.poster_crop, OLD.photos, OLD.performers, OLD.music_genre)
         IS DISTINCT FROM
         (NEW.title, NEW.description, NEW.category, NEW.start_date, NEW.end_date, NEW.place_id, NEW.venue_name, NEW.latitude, NEW.longitude, NEW.venue_hint,
-         NEW.is_free, NEW.price_amount, NEW.price_currency, NEW.ticket_url, NEW.organizer_name, NEW.poster_crop, NEW.photos))
+         NEW.is_free, NEW.price_amount, NEW.price_currency, NEW.ticket_url, NEW.organizer_name, NEW.poster_crop, NEW.photos, NEW.performers, NEW.music_genre))
   EXECUTE FUNCTION private.event_submission_version();
 
 -- ── my_event_access: is the server switch open for this account? ('none' | 'open')
@@ -1092,6 +1179,9 @@ $f$;
 -- ── save_event_draft(id or null, fields): a draft is created or updated; nothing is sent. `photos` is ONE ordered list (first = poster).
 -- In state pending a save runs the same checks as submit_event and is refused, nothing saved, when one fails (the exception message is the
 -- code, the detail is the result); photos are locked while pending. `fixed_other` (the "Diğer" tick) is accepted only in needs_fix.
+-- `performers`: a JSON array of strings (null = none); each is trimmed, blank ones are dropped, the order is kept; more than 10, a non-string
+-- item or a name over 60 characters is BAD_FIELDS. `music_genre`: a key of event_music_genres (an unknown key is BAD_FIELDS through the foreign
+-- key). A save does not judge the category rule: a draft may be half filled.
 CREATE OR REPLACE FUNCTION public.save_event_draft(p_id uuid, p_fields jsonb)
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$
@@ -1101,13 +1191,27 @@ DECLARE
   v_owner uuid;
   v_photos boolean;
   v_prob jsonb;
+  v_perf text[];
+  v_old_genre text;
 BEGIN
   IF p_fields IS NULL OR jsonb_typeof(p_fields) <> 'object' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
   IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_fields) k
               WHERE k NOT IN ('title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
                               'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop',
-                              'photos', 'owner_place_id', 'fixed_other')) THEN
+                              'photos', 'owner_place_id', 'fixed_other', 'performers', 'music_genre')) THEN
     RAISE EXCEPTION 'BAD_FIELDS';
+  END IF;
+  IF p_fields ? 'performers' THEN
+    IF jsonb_typeof(p_fields -> 'performers') = 'null' THEN
+      v_perf := '{}'::text[];
+    ELSIF jsonb_typeof(p_fields -> 'performers') <> 'array'
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_fields -> 'performers') x WHERE jsonb_typeof(x) <> 'string') THEN
+      RAISE EXCEPTION 'BAD_FIELDS';
+    ELSE
+      SELECT coalesce(array_agg(q.n ORDER BY q.o), '{}'::text[]) INTO v_perf
+        FROM (SELECT btrim(x #>> '{}') AS n, o FROM jsonb_array_elements(p_fields -> 'performers') WITH ORDINALITY a(x, o)) q WHERE q.n <> '';
+      IF cardinality(v_perf) > 10 OR EXISTS (SELECT 1 FROM unnest(v_perf) n WHERE char_length(n) > 60) THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+    END IF;
   END IF;
   v_photos := p_fields ? 'photos';
   IF p_id IS NULL THEN
@@ -1123,6 +1227,7 @@ BEGIN
     IF p_fields ? 'fixed_other' AND s.state IS DISTINCT FROM 'needs_fix' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
     IF p_fields ? 'owner_place_id' AND nullif(p_fields ->> 'owner_place_id', '')::uuid IS DISTINCT FROM s.owner_place_id THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
   END IF;
+  v_old_genre := s.music_genre;
   BEGIN
     UPDATE public.event_submissions u SET
       title          = CASE WHEN p_fields ? 'title'          THEN nullif(btrim(p_fields ->> 'title'), '')          ELSE u.title END,
@@ -1141,6 +1246,8 @@ BEGIN
       ticket_url     = CASE WHEN p_fields ? 'ticket_url'     THEN nullif(btrim(p_fields ->> 'ticket_url'), '')     ELSE u.ticket_url END,
       organizer_name = CASE WHEN p_fields ? 'organizer_name' THEN nullif(btrim(p_fields ->> 'organizer_name'), '') ELSE u.organizer_name END,
       poster_crop    = CASE WHEN p_fields ? 'poster_crop'    THEN CASE WHEN jsonb_typeof(p_fields -> 'poster_crop') = 'null' THEN NULL ELSE p_fields -> 'poster_crop' END ELSE u.poster_crop END,
+      performers     = CASE WHEN p_fields ? 'performers'     THEN v_perf ELSE u.performers END,
+      music_genre    = CASE WHEN p_fields ? 'music_genre'    THEN nullif(btrim(p_fields ->> 'music_genre'), '') ELSE u.music_genre END,
       photos         = CASE WHEN v_photos THEN coalesce((SELECT array_agg(x ORDER BY o) FROM jsonb_array_elements_text(p_fields -> 'photos') WITH ORDINALITY a(x, o)), '{}'::text[]) ELSE u.photos END,
       private_object_ids = CASE WHEN v_photos THEN '{}'::uuid[] ELSE u.private_object_ids END,
       fixed_other    = CASE WHEN p_fields ? 'fixed_other'    THEN coalesce((p_fields ->> 'fixed_other')::boolean, false) ELSE u.fixed_other END,
@@ -1153,7 +1260,8 @@ BEGIN
   END;
   IF v_photos THEN PERFORM private.validate_submission_photos(s); END IF;
   IF s.state = 'pending' THEN
-    v_prob := private.submission_problems(s, v_uid, s.owner_place_id);
+    -- a switched-off genre is refused only when THIS save changes the genre (the organiser is choosing it now)
+    v_prob := private.submission_problems(s, v_uid, s.owner_place_id, s.music_genre IS DISTINCT FROM v_old_genre);
     IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;
   END IF;
   RETURN s.id;
@@ -1189,7 +1297,7 @@ BEGIN
   IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;
 
   v_name := private.submission_organiser_name(s, v_uid, v_place);
-  v_prob := private.submission_problems(s, v_uid, v_place);
+  v_prob := private.submission_problems(s, v_uid, v_place, true);
   IF v_prob IS NOT NULL THEN RETURN v_prob; END IF;
 
   -- photos: well formed, each private file exists, and its storage id is recorded (approve needs the SAME file at the public path)
@@ -1259,10 +1367,10 @@ BEGIN
   IF FOUND THEN RETURN v_id; END IF;
   INSERT INTO public.event_submissions (author_id, kind, state, event_id, owner_place_id, title, description, category, start_date, end_date, place_id,
                                         venue_name, latitude, longitude, venue_hint, is_free, price_amount, price_currency, ticket_url,
-                                        organizer_name, poster_crop, photos)
+                                        organizer_name, poster_crop, performers, music_genre, photos)
   VALUES (v_uid, 'edit', 'draft', e.id, e.owner_place_id, e.title, e.description, e.category, e.start_date, e.end_date, e.place_id,
           left(e.location, 120), e.latitude, e.longitude, e.venue_hint, e.is_free, e.price_amount, e.price_currency, e.ticket_url,
-          e.organizer_name, e.poster_crop,
+          e.organizer_name, e.poster_crop, e.performers, e.music_genre,
           coalesce((SELECT array_agg(x ORDER BY o) FROM unnest(e.images) WITH ORDINALITY u(x, o) WHERE private.photo_is_kept(x)), '{}'::text[]))
   RETURNING id INTO v_id;
   RETURN v_id;
@@ -1315,6 +1423,7 @@ END
 $f$;
 
 -- ── copy_event: a new draft with everything except the date. SQL cannot copy files: the photos of the source are returned for the client.
+-- A switched-off genre is not carried over (music_genre stays empty in the copy: a removed genre is not used for new events).
 CREATE OR REPLACE FUNCTION public.copy_event(p_source uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$
@@ -1331,9 +1440,10 @@ BEGIN
   IF FOUND AND private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN
     v_owner := CASE WHEN s.owner_place_id IS NOT NULL AND private.is_place_member(v_uid, s.owner_place_id) THEN s.owner_place_id END;
     INSERT INTO public.event_submissions (author_id, kind, state, copied_from, owner_place_id, title, description, category, place_id, venue_name, latitude, longitude,
-                                          venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop)
+                                          venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop, performers, music_genre)
     VALUES (v_uid, 'new', 'draft', s.id, v_owner, s.title, s.description, s.category, s.place_id, s.venue_name, s.latitude, s.longitude,
-            s.venue_hint, s.is_free, s.price_amount, s.price_currency, s.ticket_url, s.organizer_name, s.poster_crop)
+            s.venue_hint, s.is_free, s.price_amount, s.price_currency, s.ticket_url, s.organizer_name, s.poster_crop, s.performers,
+            (SELECT g.key FROM public.event_music_genres g WHERE g.key = s.music_genre AND g.is_active))
     RETURNING id INTO v_new;
     IF s.event_id IS NOT NULL THEN
       SELECT * INTO e FROM public.events WHERE id = s.event_id;
@@ -1353,9 +1463,10 @@ BEGIN
   IF NOT FOUND OR NOT private.row_accessible(v_uid, e.owner_place_id, e.organizer_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
   v_owner := CASE WHEN e.owner_place_id IS NOT NULL AND private.is_place_member(v_uid, e.owner_place_id) THEN e.owner_place_id END;
   INSERT INTO public.event_submissions (author_id, kind, state, copied_from, owner_place_id, title, description, category, place_id, venue_name, latitude, longitude,
-                                        venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop)
+                                        venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop, performers, music_genre)
   VALUES (v_uid, 'new', 'draft', e.id, v_owner, e.title, e.description, e.category, e.place_id, left(e.location, 120), e.latitude, e.longitude,
-          e.venue_hint, e.is_free, e.price_amount, e.price_currency, e.ticket_url, e.organizer_name, e.poster_crop)
+          e.venue_hint, e.is_free, e.price_amount, e.price_currency, e.ticket_url, e.organizer_name, e.poster_crop, e.performers,
+          (SELECT g.key FROM public.event_music_genres g WHERE g.key = e.music_genre AND g.is_active))
   RETURNING id INTO v_new;
   SELECT coalesce(jsonb_agg(jsonb_build_object('bucket', 'event-images', 'path', substr(u, char_length(v_base) + 1)) ORDER BY o), '[]'::jsonb) INTO v_photos
     FROM unnest(coalesce(e.images, '{}'::text[])) WITH ORDINALITY x(u, o) WHERE u LIKE v_base || '%';
@@ -1376,7 +1487,7 @@ BEGIN
              'description', s.description, 'category', s.category, 'start_date', s.start_date, 'end_date', s.end_date, 'place_id', s.place_id,
              'venue_name', s.venue_name, 'latitude', s.latitude, 'longitude', s.longitude, 'venue_hint', s.venue_hint, 'is_free', s.is_free,
              'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
-             'poster_crop', s.poster_crop, 'photos', to_jsonb(s.photos), 'version', s.version,
+             'poster_crop', s.poster_crop, 'performers', to_jsonb(s.performers), 'music_genre', s.music_genre, 'photos', to_jsonb(s.photos), 'version', s.version,
              'owner_place_id', s.owner_place_id, 'fix_items', s.fix_items, 'last_touched_at', s.last_touched_at, 'first_submitted_at', s.first_submitted_at,
              'copied_from', s.copied_from, 'admin_note', (SELECT l.detail ->> 'note' FROM public.event_review_log l WHERE l.submission_id = s.id AND l.action IN ('fix', 'remove') ORDER BY l.id DESC LIMIT 1)) AS j
       FROM public.event_submissions s
@@ -1391,7 +1502,7 @@ BEGIN
              'title', e.title, 'description', e.description, 'category', e.category, 'start_date', e.start_date, 'end_date', e.end_date, 'place_id', e.place_id,
              'venue_name', e.location, 'latitude', e.latitude, 'longitude', e.longitude, 'venue_hint', e.venue_hint, 'is_free', e.is_free,
              'price_amount', e.price_amount, 'price_currency', e.price_currency, 'ticket_url', e.ticket_url, 'organizer_name', e.organizer_name,
-             'poster_crop', e.poster_crop, 'images', to_jsonb(e.images), 'owner_place_id', e.owner_place_id,
+             'poster_crop', e.poster_crop, 'performers', to_jsonb(e.performers), 'music_genre', e.music_genre, 'images', to_jsonb(e.images), 'owner_place_id', e.owner_place_id,
              'going', (SELECT public.event_going_count(e.id)),
              'edit_submission_id', (SELECT s2.id FROM public.event_submissions s2 WHERE s2.event_id = e.id AND s2.kind = 'edit' AND s2.state IN ('draft', 'pending', 'needs_fix')),
              'admin_note', CASE WHEN e.removed_by_admin THEN (SELECT l.detail ->> 'note' FROM public.event_review_log l WHERE l.event_id = e.id AND l.action = 'remove' ORDER BY l.id DESC LIMIT 1) END)
@@ -1587,7 +1698,7 @@ BEGIN
   IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_PENDING'; END IF;
   IF p_version IS DISTINCT FROM s.version THEN RAISE EXCEPTION 'CHANGED_SINCE_REVIEW'; END IF;
   PERFORM private.validate_submission_photos(s);
-  v_prob := private.submission_problems(s, s.author_id, s.owner_place_id);
+  v_prob := private.submission_problems(s, s.author_id, s.owner_place_id, false);
   IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;
   FOREACH v_item IN ARRAY s.photos LOOP
     IF private.photo_is_kept(v_item) THEN
@@ -1612,16 +1723,18 @@ BEGIN
   SELECT st.write_mode INTO v_mode FROM public.event_admin_settings st WHERE st.id;
   IF s.kind = 'new' THEN
     INSERT INTO public.events (organizer_id, organizer_name, title, description, images, start_date, end_date, location, latitude, longitude, category,
-                               status, source, place_id, owner_place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, ticket_url, is_test)
+                               status, source, place_id, owner_place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, ticket_url, is_test,
+                               performers, music_genre, first_approved_at)
     VALUES (s.author_id, s.organizer_name, s.title, s.description, v_images, s.start_date, s.end_date, v_loc, v_lat, v_lng, s.category,
             'approved', 'organizer', s.place_id, s.owner_place_id, s.is_free, s.price_amount, s.price_currency, s.venue_hint, s.poster_crop, s.ticket_url,
-            v_mode IS DISTINCT FROM 'all')
+            v_mode IS DISTINCT FROM 'all', s.performers, s.music_genre, now())
     RETURNING id INTO v_event;
   ELSE
     v_event := s.event_id;
     UPDATE public.events SET organizer_name = s.organizer_name, title = s.title, description = s.description, images = v_images, start_date = s.start_date,
            end_date = s.end_date, location = v_loc, latitude = v_lat, longitude = v_lng, category = s.category, place_id = s.place_id, is_free = s.is_free,
-           price_amount = s.price_amount, price_currency = s.price_currency, venue_hint = s.venue_hint, poster_crop = s.poster_crop, ticket_url = s.ticket_url
+           price_amount = s.price_amount, price_currency = s.price_currency, venue_hint = s.venue_hint, poster_crop = s.poster_crop, ticket_url = s.ticket_url,
+           performers = s.performers, music_genre = s.music_genre
      WHERE id = s.event_id AND status = 'approved' AND source = 'organizer' AND hidden_at IS NULL;
     IF NOT FOUND THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
   END IF;
@@ -1648,7 +1761,7 @@ BEGIN
   IF p_version IS DISTINCT FROM s.version THEN RAISE EXCEPTION 'CHANGED_SINCE_REVIEW'; END IF;
   FOR v_item IN SELECT x FROM jsonb_array_elements(p_items) x LOOP
     v_field := v_item ->> 'field';
-    IF v_field IS NULL OR v_field NOT IN ('title', 'description', 'category', 'start', 'venue', 'hint', 'price', 'ticket', 'organiser', 'poster', 'photos', 'other')
+    IF v_field IS NULL OR v_field NOT IN ('title', 'description', 'category', 'start', 'venue', 'hint', 'price', 'ticket', 'organiser', 'poster', 'photos', 'performers', 'genre', 'other')
        OR coalesce(v_item ->> 'reason_key', '') !~ '^[a-z_]{2,40}$' OR char_length(coalesce(v_item ->> 'note', '')) > 300 THEN
       RAISE EXCEPTION 'BAD_ITEMS';
     END IF;
@@ -1736,6 +1849,7 @@ BEGIN
              'description', s.description, 'category', s.category, 'start_date', s.start_date, 'end_date', s.end_date, 'place_id', s.place_id,
              'venue_name', s.venue_name, 'latitude', s.latitude, 'longitude', s.longitude, 'venue_hint', s.venue_hint, 'is_free', s.is_free,
              'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
+             'performers', to_jsonb(s.performers), 'music_genre', s.music_genre,
              'photos', to_jsonb(s.photos), 'version', s.version, 'submitted_at', s.submitted_at,
              'partner', coalesce(t.is_partner, false), 'starts_within_24h', s.start_date < now() + interval '24 hours',
              'banned', coalesce((SELECT p.ugc_banned_until > now() FROM public.profiles p WHERE p.id = s.author_id), false),
@@ -1744,7 +1858,8 @@ BEGIN
                                               AND lower(e.title) = lower(s.title) AND e.start_date = s.start_date),
              'live', CASE WHEN s.kind = 'edit' THEN (SELECT jsonb_build_object('title', e.title, 'description', e.description, 'category', e.category,
                          'start_date', e.start_date, 'end_date', e.end_date, 'venue_name', e.location, 'venue_hint', e.venue_hint, 'is_free', e.is_free,
-                         'price_amount', e.price_amount, 'price_currency', e.price_currency, 'ticket_url', e.ticket_url, 'images', to_jsonb(e.images))
+                         'price_amount', e.price_amount, 'price_currency', e.price_currency, 'ticket_url', e.ticket_url, 'images', to_jsonb(e.images),
+                         'performers', to_jsonb(e.performers), 'music_genre', e.music_genre)
                          FROM public.events e WHERE e.id = s.event_id) END) AS j
       FROM public.event_submissions s
       LEFT JOIN public.place_event_terms t ON t.place_id = coalesce(s.owner_place_id, s.place_id)
@@ -2022,6 +2137,52 @@ BEGIN
   UPDATE public.events SET nightlife_override = p_value WHERE id = p_event_id;
   PERFORM private.log_event_review(p_event_id, NULL, v_admin, 'nightlife_override',
             jsonb_build_object('old', coalesce(v_old::text, 'auto'), 'new', coalesce(p_value::text, 'auto')));
+END
+$f$;
+
+-- ── Genres: one row through this function adds, edits or switches off a genre (no database change). Nobody deletes or renames a key. The key,
+-- the label set (EXACTLY the nine full English language names, each a non-blank string of at most 40 characters) and the sort order are
+-- checked; the history keeps the key and is_active only.
+CREATE OR REPLACE FUNCTION public.admin_save_music_genre(p_key text, p_sort_order integer, p_is_active boolean, p_labels jsonb)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_admin uuid := private.admin_gate();
+  v_langs text[] := ARRAY['Turkish', 'English', 'German', 'French', 'Spanish', 'Russian', 'Greek', 'Arabic', 'Persian'];
+  v_l text; v_txt text; v_clean jsonb := '{}'::jsonb;
+BEGIN
+  IF p_key IS NULL OR p_key !~ '^[a-z][a-z0-9_]{1,39}$' OR p_sort_order IS NULL OR p_is_active IS NULL
+     OR p_labels IS NULL OR jsonb_typeof(p_labels) <> 'object' OR NOT (p_labels ?& v_langs) OR (p_labels - v_langs) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'BAD_FIELDS';
+  END IF;
+  FOREACH v_l IN ARRAY v_langs LOOP
+    IF jsonb_typeof(p_labels -> v_l) <> 'string' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+    v_txt := btrim(p_labels ->> v_l);
+    IF char_length(v_txt) = 0 OR char_length(v_txt) > 40 THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+    v_clean := v_clean || jsonb_build_object(v_l, v_txt);
+  END LOOP;
+  INSERT INTO public.event_music_genres (key, sort_order, is_active, labels) VALUES (p_key, p_sort_order, p_is_active, v_clean)
+  ON CONFLICT (key) DO UPDATE SET sort_order = excluded.sort_order, is_active = excluded.is_active, labels = excluded.labels, updated_at = now();
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'genre_save', jsonb_build_object('key', p_key, 'is_active', p_is_active));
+END
+$f$;
+
+-- The genre of an event that did NOT come from an organiser (a Gişe event): an organiser event changes through review. NULL clears it;
+-- otherwise the event's category must be music or nightlife and the key active, else BAD_GENRE. Old and new key are logged.
+CREATE OR REPLACE FUNCTION public.admin_set_event_genre(p_event_id uuid, p_genre text)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); e public.events%ROWTYPE;
+BEGIN
+  SELECT * INTO e FROM public.events WHERE id = p_event_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF e.source IS NOT DISTINCT FROM 'organizer' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  IF p_genre IS NOT NULL AND (e.category IS NULL OR e.category NOT IN ('music', 'nightlife')
+       OR NOT EXISTS (SELECT 1 FROM public.event_music_genres g WHERE g.key = p_genre AND g.is_active)) THEN
+    RAISE EXCEPTION 'BAD_GENRE';
+  END IF;
+  UPDATE public.events SET music_genre = p_genre WHERE id = e.id;
+  PERFORM private.log_event_review(e.id, NULL, v_admin, 'genre', jsonb_build_object('old', e.music_genre, 'new', p_genre));
 END
 $f$;
 
@@ -2455,7 +2616,7 @@ BEGIN
           ('German',  'Dein Entwurf wird bald gelöscht', 'Dein Entwurf %s wird in 3 Tagen gelöscht. Öffne ihn, wenn du weitermachen möchtest.', '%s deiner Entwürfe werden in 3 Tagen gelöscht. Öffne sie, wenn du weitermachen möchtest.', 'Veranstaltung ohne Titel'),
           ('French',  'Ton brouillon sera bientôt supprimé', 'Ton brouillon %s sera supprimé dans 3 jours. Ouvre-le si tu veux continuer.', '%s de tes brouillons seront supprimés dans 3 jours. Ouvre-les si tu veux continuer.', 'Événement sans titre'),
           ('Spanish', 'Tu borrador se eliminará pronto', 'Tu borrador %s se eliminará en 3 días. Ábrelo si quieres seguir.', '%s de tus borradores se eliminarán en 3 días. Ábrelos si quieres seguir.', 'Evento sin título'),
-          ('Russian', 'Твой черновик скоро будет удалён', 'Черновик %s будет удалён через 3 дня. Открой его, если хочешь продолжить.', '%s твоих черновиков будут удалены через 3 дня. Открой их, если хочешь продолжить.', 'Мероприятие без названия'),
+          ('Russian', 'Твой черновик скоро будет удалён', 'Черновик %s будет удалён через 3 дня. Открой его, если хочешь продолжить.', 'Через 3 дня будут удалены черновики: %s. Открой их, если хочешь продолжить.', 'Мероприятие без названия'),
           ('Greek',   'Το προσχέδιό σου θα διαγραφεί σύντομα', 'Το προσχέδιο %s θα διαγραφεί σε 3 ημέρες. Άνοιξέ το αν θέλεις να συνεχίσεις.', '%s από τα προσχέδιά σου θα διαγραφούν σε 3 ημέρες. Άνοιξέ τα αν θέλεις να συνεχίσεις.', 'Εκδήλωση χωρίς τίτλο'),
           ('Arabic',  'سيتم حذف مسودتك قريبًا', 'سيتم حذف مسودة %s خلال 3 أيام. افتحها إذا أردت المتابعة.', 'سيتم حذف %s من مسوداتك خلال 3 أيام. افتحها إذا أردت المتابعة.', 'فعالية بدون عنوان'),
           ('Persian', 'پیش‌نویس تو به‌زودی حذف می‌شود', 'پیش‌نویس %s تا ۳ روز دیگر حذف می‌شود. اگر می‌خواهی ادامه بدهی، بازش کن.', '%s مورد از پیش‌نویس‌هایت تا ۳ روز دیگر حذف می‌شوند. اگر می‌خواهی ادامه بدهی، بازشان کن.', 'رویداد بدون عنوان')
@@ -2529,7 +2690,7 @@ BEGIN
                 'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests',
                 'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester',
                 'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event',
-                'admin_hidden_events', 'admin_event_flags']) LOOP
+                'admin_hidden_events', 'admin_event_flags', 'admin_save_music_genre', 'admin_set_event_genre']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', r.sig);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.sig);
   END LOOP;
@@ -2552,19 +2713,19 @@ DECLARE
   v_n int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false; v_names text[];
   v_pub text[] := ARRAY['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason',
     'created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url',
-    'description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife'];
+    'description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','performers','music_genre'];
   v_priv text[] := ARRAY['organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at',
-    'removed_by_admin','is_test','nightlife_override'];
+    'removed_by_admin','is_test','nightlife_override','first_approved_at','notify_followers'];
   v_tables text[] := ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
     'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
-    'event_deleted_tombstones','event_photo_moves','event_alert_state'];
+    'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres'];
   v_pubfn text[] := ARRAY['event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event',
     'withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link',
     'unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','approve_event_submission','request_event_fix','remove_event',
     'restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place',
     'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
     'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
-    'admin_delete_event','admin_hidden_events','admin_event_flags'];
+    'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre'];
   v_privfn text[] := ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
     'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
     'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
@@ -2583,7 +2744,7 @@ BEGIN
   SELECT string_agg(a.attname, ',' ORDER BY a.attname) INTO v_s FROM pg_attribute a
    WHERE a.attrelid = 'public.events'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> ALL (v_pub);
   SELECT string_agg(x, ',' ORDER BY x) INTO v_t FROM unnest(v_priv) x;
-  IF v_s IS DISTINCT FROM v_t THEN RAISE EXCEPTION 'the private events columns are not the 11 expected: % (want %)', v_s, v_t; END IF;
+  IF v_s IS DISTINCT FROM v_t THEN RAISE EXCEPTION 'the private events columns are not the 13 expected: % (want %)', v_s, v_t; END IF;
   IF has_table_privilege('anon', 'public.events', 'SELECT') OR has_table_privilege('authenticated', 'public.events', 'SELECT') THEN
     RAISE EXCEPTION 'a table-level SELECT on events is back';
   END IF;
@@ -2621,23 +2782,36 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going') IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'event_going lost or gained a policy'; END IF;
 
-  -- ── the 15 new tables: RLS on, the full policy set, no client write grant ─────────────────────────
+  -- ── the 16 new tables: RLS on, the full policy set, no client write grant ─────────────────────────
   FOREACH v_t IN ARRAY v_tables LOOP
     IF (SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('public.' || v_t)) IS DISTINCT FROM true THEN RAISE EXCEPTION 'RLS is not on for %', v_t; END IF;
     IF has_table_privilege('anon', 'public.' || v_t, 'INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('authenticated', 'public.' || v_t, 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
       RAISE EXCEPTION 'a client role can write %', v_t;
     END IF;
-    IF has_table_privilege('anon', 'public.' || v_t, 'SELECT') AND v_t <> 'app_public_config' THEN RAISE EXCEPTION 'anon can read %', v_t; END IF;
+    IF has_table_privilege('anon', 'public.' || v_t, 'SELECT') AND v_t NOT IN ('app_public_config', 'event_music_genres') THEN RAISE EXCEPTION 'anon can read %', v_t; END IF;
   END LOOP;
   SELECT string_agg(tablename || '.' || policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY tablename, policyname) INTO v_s
     FROM pg_policies WHERE schemaname = 'public' AND tablename = ANY (v_tables);
   RAISE NOTICE 'new-table policies: %', v_s;
-  IF v_s IS DISTINCT FROM 'app_public_config.app_public_config_select:PERMISSIVE:SELECT, event_review_log.event_review_log_admin_select:PERMISSIVE:SELECT, event_submissions.event_submissions_admin_select:PERMISSIVE:SELECT, place_link_requests.place_link_requests_select_own:PERMISSIVE:SELECT, place_members.place_members_select_own:PERMISSIVE:SELECT' THEN
-    RAISE EXCEPTION 'the policies on the new tables are not the 5 expected: %', v_s;
+  IF v_s IS DISTINCT FROM 'app_public_config.app_public_config_select:PERMISSIVE:SELECT, event_music_genres.event_music_genres_select:PERMISSIVE:SELECT, event_review_log.event_review_log_admin_select:PERMISSIVE:SELECT, event_submissions.event_submissions_admin_select:PERMISSIVE:SELECT, place_link_requests.place_link_requests_select_own:PERMISSIVE:SELECT, place_members.place_members_select_own:PERMISSIVE:SELECT' THEN
+    RAISE EXCEPTION 'the policies on the new tables are not the 6 expected: %', v_s;
   END IF;
   FOREACH v_t IN ARRAY ARRAY['event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state'] LOOP
     IF has_table_privilege('authenticated', 'public.' || v_t, 'SELECT') THEN RAISE EXCEPTION 'authenticated can read %', v_t; END IF;
   END LOOP;
+
+  -- ── genres: on the first run exactly the 13 seeded ones, all active, each label set exactly the nine language names; nobody writes from the app
+  IF current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' AND (SELECT count(*) FROM public.event_music_genres WHERE is_active) IS DISTINCT FROM 13 THEN
+    RAISE EXCEPTION 'the 13 seeded genres are not there and active';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.event_music_genres g WHERE NOT (g.labels ?& ARRAY['Turkish','English','German','French','Spanish','Russian','Greek','Arabic','Persian'])
+             OR g.labels - ARRAY['Turkish','English','German','French','Spanish','Russian','Greek','Arabic','Persian'] <> '{}'::jsonb) THEN
+    RAISE EXCEPTION 'a genre label set is not exactly the nine language names';
+  END IF;
+  IF has_table_privilege('anon', 'public.event_music_genres', 'SELECT') IS DISTINCT FROM true OR has_table_privilege('authenticated', 'public.event_music_genres', 'SELECT') IS DISTINCT FROM true
+     OR NOT has_table_privilege('service_role', 'public.event_music_genres', 'SELECT') THEN
+    RAISE EXCEPTION 'the genre table must be readable by anon, authenticated and service_role';
+  END IF;
 
   -- ── functions: who may execute what, read from the catalog ─────────────────────────────────────────
   FOR r IN SELECT p.oid::regprocedure AS sig, p.proname, p.pronamespace::regnamespace::text AS ns FROM pg_proc p
@@ -2660,7 +2834,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (v_pubfn || ARRAY['event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status']))
                                              OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_privfn));
   RAISE NOTICE 'functions of this file found: %', v_n;
-  IF v_n IS DISTINCT FROM 42 + 5 + 29 THEN RAISE EXCEPTION 'expected 76 functions of this file, found %', v_n; END IF;
+  IF v_n IS DISTINCT FROM 44 + 5 + 29 THEN RAISE EXCEPTION 'expected 78 functions of this file, found %', v_n; END IF;
   -- every replaced body carries the marker
   FOR r IN SELECT unnest(ARRAY['public.event_public_card(uuid)', 'public.event_going_count(uuid)', 'public.event_going_counts(uuid[])', 'public.my_event_plans()',
       'public.explore_category_counts()', 'public.check_in(uuid,double precision,double precision,double precision)',
@@ -2789,7 +2963,8 @@ BEGIN
     format('SELECT public.admin_link_place(%L, %L)', v_nil, v_nil), format('SELECT public.admin_unlink_place(%L)', v_nil),
     format('SELECT public.set_place_terms(%L, true, 1, false)', v_nil), 'SELECT public.set_event_admin_settings(NULL, NULL, NULL, NULL, NULL)',
     format('SELECT public.admin_delete_event(%L, ''zz reason'')', v_nil), format('SELECT public.set_nightlife_override(%L, true)', v_nil),
-    'SELECT public.admin_event_settings()'];
+    'SELECT public.admin_event_settings()', format('SELECT public.admin_set_event_genre(%L, NULL)', v_nil),
+    'SELECT public.admin_save_music_genre(''zz_selftest'', 1, false, ''{}''::jsonb)'];
 
   BEGIN
     PERFORM set_config('request.jwt.claims', '', true);
@@ -2821,6 +2996,10 @@ BEGIN
         UNION ALL SELECT 'guest-admin UPDATE on events', cl_gadm, 'authenticated', format('UPDATE public.events SET status = ''rejected'' WHERE id = %L', v_ev1), 'refuse', ''
         UNION ALL SELECT 'admin direct hide is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET hidden_at = now() WHERE id = %L', v_ev1), 'refuse', 'RPC'
         UNION ALL SELECT 'admin direct is_test is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET is_test = true WHERE id = %L', v_ev1), 'refuse', 'RPC'
+        UNION ALL SELECT 'admin direct performers is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET performers = ARRAY[''zz''] WHERE id = %L', v_ev1), 'refuse', 'RPC'
+        UNION ALL SELECT 'admin direct genre is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET music_genre = ''rock'' WHERE id = %L', v_ev1), 'refuse', 'RPC'
+        UNION ALL SELECT 'admin direct notify_followers is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET notify_followers = true WHERE id = %L', v_ev1), 'refuse', 'RPC'
+        UNION ALL SELECT 'admin direct first_approved_at is RPC only', cl_adm, 'authenticated', format('UPDATE public.events SET first_approved_at = now() WHERE id = %L', v_ev1), 'refuse', 'RPC'
         UNION ALL SELECT 'POSITIVE: admin direct status change (AdminScreen)', cl_adm, 'authenticated', format('UPDATE public.events SET status = ''approved'' WHERE id = %L', v_ev1), 'allow', ''
         UNION ALL SELECT 'POSITIVE: admin direct category change', cl_adm, 'authenticated', format('UPDATE public.events SET category = ''arts'' WHERE id = %L', v_ev1), 'allow', ''
         UNION ALL SELECT 'POSITIVE: admin direct rejection', cl_adm, 'authenticated', format('UPDATE public.events SET status = ''rejected'', rejection_reason = ''zz'' WHERE id = %L', v_ev1), 'allow', ''
@@ -2854,6 +3033,12 @@ BEGIN
         UNION ALL SELECT 'POSITIVE an admin reads submission rows', cl_adm, 'authenticated', 'SELECT count(*) >= 1 FROM public.event_submissions', 'true', ''
         UNION ALL SELECT 'cancel notices unreadable as a customer', cl_a, 'authenticated', 'SELECT count(*) FROM public.event_cancel_notices', 'refuse', ''
         UNION ALL SELECT 'POSITIVE cancel notices readable as service_role', '', 'service_role', 'SELECT count(*) FROM public.event_cancel_notices', 'allow', ''
+        -- the genre table: anyone reads every row; nobody writes it from the app
+        UNION ALL SELECT 'genres: a customer cannot INSERT', cl_a, 'authenticated', 'INSERT INTO public.event_music_genres (key, sort_order, labels) VALUES (''zz_selftest'', 1, ''{}''::jsonb)', 'refuse', ''
+        UNION ALL SELECT 'genres: a customer cannot UPDATE', cl_a, 'authenticated', 'UPDATE public.event_music_genres SET is_active = false', 'refuse', ''
+        UNION ALL SELECT 'genres: an ADMIN cannot write the table directly either', cl_adm, 'authenticated', 'UPDATE public.event_music_genres SET is_active = false', 'refuse', ''
+        UNION ALL SELECT 'POSITIVE genres: anon reads rows', '', 'anon', 'SELECT count(*) >= 1 FROM public.event_music_genres', 'true', ''
+        UNION ALL SELECT 'POSITIVE genres: a customer reads rows', cl_a, 'authenticated', 'SELECT count(*) >= 1 FROM public.event_music_genres', 'true', ''
       ) c
     LOOP
       PERFORM set_config('app.trusted_events', 'on', true);
@@ -2932,7 +3117,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', '4b346bc290b7258a463de949788ab2b87262331aabfc97b5decec808757a95b8')
+VALUES ('20261290_events_organiser.sql', 'bcccf2e7e3c69cf3a1efc757052087fd290f76922d3418cca27cbd731096d070')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -94,7 +94,7 @@ console.log('1. apply, re-run, preflight')
   for (const f of BASE) await applyFile(d, dir(f))
   tm('applies', await applyFile(d, dir(MIG)), true)
   tm('re-run is safe', await applyFile(d, dir(MIG)), true)
-  t('events columns after (25 + 17)', await one(d, 'pg', `SELECT count(*) FROM pg_attribute WHERE attrelid='public.events'::regclass AND attnum>0 AND NOT attisdropped`), 42)
+  t('events columns after (25 + 21)', await one(d, 'pg', `SELECT count(*) FROM pg_attribute WHERE attrelid='public.events'::regclass AND attnum>0 AND NOT attisdropped`), 46)
 }
 {
   const d = await freshDb(FIXTURE)
@@ -117,15 +117,15 @@ console.log('1. apply, re-run, preflight')
 
 
 console.log('\n2. columns, policies, the guard')
-const PUB = ['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason','created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url','description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife']
-const PRIV = ['organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','nightlife_override']
+const PUB = ['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason','created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url','description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','performers','music_genre']
+const PRIV = ['organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','nightlife_override','first_approved_at','notify_followers']
 const d2 = await fresh()
 {
   const cols = (await q(d2, 'pg', `SELECT attname FROM pg_attribute WHERE attrelid='public.events'::regclass AND attnum>0 AND NOT attisdropped`)).rows.map(r => r.attname)
   const anonCan = (await q(d2, 'pg', `SELECT attname FROM pg_attribute WHERE attrelid='public.events'::regclass AND attnum>0 AND NOT attisdropped AND has_column_privilege('anon','public.events',attname,'SELECT')`)).rows.map(r => r.attname)
   const authCan = (await q(d2, 'pg', `SELECT attname FROM pg_attribute WHERE attrelid='public.events'::regclass AND attnum>0 AND NOT attisdropped AND has_column_privilege('authenticated','public.events',attname,'SELECT')`)).rows.map(r => r.attname)
   t('every events column is classified (public or private), none missing or extra', [...cols].sort(), [...PUB, ...PRIV].sort())
-  t('anon reads exactly the 31 public columns', [anonCan.length, [...anonCan].sort()], [31, [...PUB].sort()])
+  t('anon reads exactly the 33 public columns', [anonCan.length, [...anonCan].sort()], [33, [...PUB].sort()])
   t('authenticated reads the same list as anon', authCan.sort(), anonCan.sort())
   t('no private column is readable by anon or authenticated', PRIV.filter(c => anonCan.includes(c) || authCan.includes(c)), [])
   t('positive control: a public column is readable', anonCan.includes('is_nightlife') && anonCan.includes('place_id'), true)
@@ -581,7 +581,7 @@ console.log('\n9. guests, admin gates, photos, decisions, settings, ACLs')
   console.log('   ACL (anon/authenticated/service_role):', acl.map(r => `${r.proname}:${+r.a}${+r.u}${+r.s}`).join(' '))
   t('no organiser or admin RPC is callable by anon (service_role always can); the two timers by service_role only; the 3 helpers by anyone', acl.map(r => `${r.proname}:${+r.a}${+r.u}${+r.s}`), ['admin_delete_event:011', 'approve_event_submission:011', 'can_see_nightlife:111', 'event_draft_heads_up:001', 'event_link_status:111', 'event_review_alerts:001', 'save_event_draft:011', 'set_event_admin_settings:011'].map(x => x))
   t('private helpers: nobody (authenticated, anon, service_role) can execute them', await one(d, 'pg', `SELECT count(*)::int FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname IN ('admin_gate','organiser_gate','log_event_review','link_place','push_one','random_code') AND (has_function_privilege('authenticated',p.oid,'EXECUTE') OR has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE'))`), 0)
-  t('every new table has RLS on, and no client can write any of them', (await q(d, 'pg', `SELECT c.relname, c.relrowsecurity, has_table_privilege('anon', c.oid,'INSERT,UPDATE,DELETE') a, has_table_privilege('authenticated', c.oid,'INSERT,UPDATE,DELETE') u FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state')`)).rows.filter(r => !r.relrowsecurity || r.a || r.u).length, 0)
+  t('every new table has RLS on, and no client can write any of them', (await q(d, 'pg', `SELECT c.relname, c.relrowsecurity, has_table_privilege('anon', c.oid,'INSERT,UPDATE,DELETE') a, has_table_privilege('authenticated', c.oid,'INSERT,UPDATE,DELETE') u FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres')`)).rows.filter(r => !r.relrowsecurity || r.a || r.u).length, 0)
 }
 
 
@@ -713,7 +713,7 @@ console.log('\n13. seen red: each key in-file check and guard fails when deliber
   await run('an admin RPC left executable by anon is caught by the in-file ACL walk', "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', r.sig);", "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', r.sig);", 'must be authenticated-only')
   await run('RLS not enabled on a new table is caught', "EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);", "IF t <> 'place_link_codes' THEN EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t); END IF;", 'RLS is not on for place_link_codes')
   await run('the nightlife trigger not setting the mark is caught by the importer check', "NEW.is_nightlife := private.compute_is_nightlife(NEW.category, NEW.place_id, NEW.location, NEW.nightlife_override);", "NEW.is_nightlife := false;", 'importer row has no nightlife mark')
-  await run('a private events column granted to the app keys is caught', "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife) ON public.events TO anon, authenticated;", "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, hidden_at, is_test) ON public.events TO anon, authenticated;", 'anon reads the wrong events columns')
+  await run('a private events column granted to the app keys is caught', "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, performers, music_genre) ON public.events TO anon, authenticated;", "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, performers, music_genre, hidden_at, is_test) ON public.events TO anon, authenticated;", 'anon reads the wrong events columns')
   await run('with the hidden_at clause removed from the guard an admin direct hide goes through: the in-file account check refuses the apply', "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason", 'ORGANISER_SELFTEST')
   await run('a changed old body in the preflight pin (wrong md5) refuses', "'a8e36815e1faa887fe98b7957812287c'", "'00000000000000000000000000000000'", 'REFUSING')
   // the undo's own checks
@@ -754,7 +754,7 @@ await fix('1. fixed_other: accepted in needs_fix only; the "Diğer" tick lets a 
   const dr = await draft(d, 'u6'); const bad = await q(d, 'u6', `SELECT public.save_event_draft('${dr}', '{"fixed_other": true}')`)
   const bad2 = await q(d, 'u6', `SELECT public.save_event_draft(NULL, '{"fixed_other": true}')`)
   return [a.code, tick.ok, b.ok, bad.ok ? 'accepted' : bad.msg, bad2.ok ? 'accepted' : bad2.msg]
-}, ['FIX_INCOMPLETE', true, true, 'BAD_FIELDS', 'BAD_FIELDS'], ["'photos', 'owner_place_id', 'fixed_other')) THEN", "'photos', 'owner_place_id')) THEN"])
+}, ['FIX_INCOMPLETE', true, true, 'BAD_FIELDS', 'BAD_FIELDS'], ["'photos', 'owner_place_id', 'fixed_other', 'performers', 'music_genre')) THEN", "'photos', 'owner_place_id', 'performers', 'music_genre')) THEN"])
 
 await fix('2a. version: a decision on a version the admin did not review is refused (approve, fix request, remove); the current version passes', async d => {
   await open(d)
@@ -785,7 +785,7 @@ await fix('2b. a save in state pending runs the submit checks (refused, nothing 
   const ap = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${await ver(d, id)})`)
   return [empty.msg, t1, blocked.msg, hint.msg, past.msg, okSave.ok, ap.msg]
 }, ['FIELDS', 'Fixture night', 'BLOCKED', 'HINT_CONTACT', 'FIELDS', true, 'FIELDS'],
-  ["    v_prob := private.submission_problems(s, v_uid, s.owner_place_id);\n    IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;\n  END IF;\n  RETURN s.id;", "  END IF;\n  RETURN s.id;"])
+  ["    v_prob := private.submission_problems(s, v_uid, s.owner_place_id, s.music_genre IS DISTINCT FROM v_old_genre);\n    IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;\n  END IF;\n  RETURN s.id;", "  END IF;\n  RETURN s.id;"])
 
 await fix('3. photo order: ONE ordered list; a new poster can come first on an edit; my list, the queue and the live images follow it', async d => {
   await open(d)
@@ -1032,6 +1032,364 @@ console.log('\n15. the in-file account checks bite: each deliberate break is ref
   await run('the guard lets an admin hide an event directly', "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason")
   await run('a customer can write events directly (guard trusts everyone)', "IF current_user IN ('postgres', 'service_role') THEN", "IF true THEN")
   await run('deleting an importer event queues a cancel notice', "IF OLD.source IS NOT DISTINCT FROM 'organizer' THEN\n    IF OLD.status = 'approved'", "IF true THEN\n    IF OLD.status = 'approved'")
+}
+
+// ═════ round 3: genres (A), the four event columns (B), submissions (C), the Russian text (D) ═════
+console.log('\n16. genres (A): the lookup table, who reads, who writes, the admin function')
+const LANG9 = ['Turkish', 'English', 'German', 'French', 'Spanish', 'Russian', 'Greek', 'Arabic', 'Persian']
+const GENRES = ['turkish_pop', 'foreign_pop', 'rock', 'electronic', 'hiphop_rnb', 'latin', 'jazz_blues', 'folk', 'fasil_art_music', 'arabesk', 'classical', 'acoustic', 'mixed']
+const labs = (x = 'x', over = {}) => JSON.stringify({ ...Object.fromEntries(LANG9.map(l => [l, `${x} ${l}`])), ...over })
+const saveGenre = (d, who, key, sort, active, labels) => q(d, who, `SELECT public.admin_save_music_genre('${key}', ${sort}, ${active}, '${sq(labels)}'::jsonb)`)
+await fix('A1. the seed: the 13 genres in the brief order, sort_order 10..130, all active, the first one labelled "Türkçe pop" (Turkish) / "Turkish pop" (English)', async d => {
+  const r = (await q(d, 'pg', `SELECT key, sort_order, is_active FROM public.event_music_genres ORDER BY sort_order`)).rows
+  return [r.map(x => x.key), r.map(x => x.sort_order), r.every(x => x.is_active), await one(d, 'pg', `SELECT labels->>'Turkish' || '/' || (labels->>'English') FROM public.event_music_genres WHERE key='turkish_pop'`)]
+}, [GENRES, GENRES.map((_, i) => (i + 1) * 10), true, 'Türkçe pop/Turkish pop'], ["('folk', 80, true,", "('folk', 5, true,"])
+{
+  const d = await fresh(); await open(d)
+  t('A2. every seeded label set is EXACTLY the nine full English language names, every label a short non-blank string', await one(d, 'pg', `SELECT count(*)::int FROM public.event_music_genres g WHERE g.labels ?& ARRAY['${LANG9.join("','")}'] AND g.labels - ARRAY['${LANG9.join("','")}'] = '{}'::jsonb AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(g.labels) e WHERE char_length(btrim(e.value)) NOT BETWEEN 1 AND 40)`), 13)
+  const ins = (key, labels, extra = '') => q(d, 'pg', `INSERT INTO public.event_music_genres (key, sort_order, labels) VALUES ('${key}', 1, '${sq(labels)}'::jsonb) ${extra}`)
+  tm('A2. the CHECK refuses an ISO-code key in the labels', await ins('zz_iso', labs('x', { tr: 'x' })), false, 'event_music_genres_labels_check')
+  tm('A2. ...and a label set with only ISO codes', await ins('zz_iso2', JSON.stringify({ tr: 'a', en: 'b' })), false, 'event_music_genres_labels_check')
+  tm('A2. ...and a missing language', await ins('zz_miss', JSON.stringify(Object.fromEntries(LANG9.slice(1).map(l => [l, 'x'])))), false, 'event_music_genres_labels_check')
+  tm('A2. ...and labels that are not an object', await ins('zz_arr', '[]'), false, 'event_music_genres_labels_check')
+  for (const k of ['Rock', 'r', '1rock', 'rock-pop', 'a'.repeat(41)]) tm(`A2. the key CHECK refuses "${k.slice(0, 12)}"`, await ins(k, labs()), false, 'event_music_genres_key_check')
+  tm('A2. positive control: a valid key and a valid label set insert', await ins('zz_ok_one', labs()), true)
+  t('A2. a new genre is born unpublished (is_active default false)', await one(d, 'pg', `SELECT is_active FROM public.event_music_genres WHERE key='zz_ok_one'`), false)
+  t('A2. the foreign keys have no ON DELETE action (a key in use cannot be deleted)', await one(d, 'pg', `SELECT count(*)::int FROM pg_constraint WHERE contype='f' AND confrelid='public.event_music_genres'::regclass AND confdeltype='a' AND confupdtype='a'`), 2)
+  // switched off: still read by everybody (an old event needs its label)
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key='latin'`)
+  for (const who of ['anon', 'guest', 'cust', 'u5', 'admin', 'svc']) {
+    t(`A3. ${who} reads ALL genre rows, the switched-off one included`, [await one(d, who, `SELECT count(*)::int FROM public.event_music_genres`), await one(d, who, `SELECT is_active FROM public.event_music_genres WHERE key='latin'`)], [14, false])
+  }
+  for (const who of ['anon', 'guest', 'cust', 'admin', 'guestadmin']) {
+    tm(`A4. ${who} cannot INSERT a genre`, await q(d, who, `INSERT INTO public.event_music_genres (key, sort_order, labels) VALUES ('zz_new', 1, '${sq(labs())}'::jsonb)`), false)
+    tm(`A4. ${who} cannot UPDATE a genre`, await q(d, who, `UPDATE public.event_music_genres SET is_active = false WHERE key='rock'`), false)
+    tm(`A4. ${who} cannot DELETE a genre`, await q(d, who, `DELETE FROM public.event_music_genres WHERE key='rock'`), false)
+  }
+  t('A4. ...and nothing changed', await one(d, 'pg', `SELECT count(*)::int FROM public.event_music_genres WHERE key='rock' AND is_active`), 1)
+  t('A4. no client role holds a write privilege on the table (catalog)', await one(d, 'pg', `SELECT (has_table_privilege('anon','public.event_music_genres','INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('authenticated','public.event_music_genres','INSERT,UPDATE,DELETE,TRUNCATE'))::text||':'||(SELECT count(*) FROM pg_policies WHERE tablename='event_music_genres')`), 'false:1')
+  t('A4. positive control: the owner role can write (the denials are the roles, not a broken table)', (await q(d, 'pg', `UPDATE public.event_music_genres SET sort_order = sort_order WHERE key='rock'`)).ok, true)
+  // the admin function
+  tm('A5. a customer cannot call admin_save_music_genre', await saveGenre(d, 'u5', 'zz_cust', 1, true, labs()), false, 'ADMIN_ONLY')
+  tm('A5. a guest cannot', await saveGenre(d, 'guest', 'zz_cust', 1, true, labs()), false, 'ADMIN_ONLY')
+  tm('A5. a guest carrying the admin id cannot', await saveGenre(d, 'guestadmin', 'zz_cust', 1, true, labs()), false, 'ADMIN_ONLY')
+  tm('A5. anon cannot (no EXECUTE)', await saveGenre(d, 'anon', 'zz_cust', 1, true, labs()), false)
+  tm('A5. a customer cannot call admin_set_event_genre either', await q(d, 'u5', `SELECT public.admin_set_event_genre('99999999-9999-4999-8999-999999999999', NULL)`), false, 'ADMIN_ONLY')
+  tm('A5. a guest-admin cannot call admin_set_event_genre', await q(d, 'guestadmin', `SELECT public.admin_set_event_genre('99999999-9999-4999-8999-999999999999', NULL)`), false, 'ADMIN_ONLY')
+  const BADS = [['key with a capital', 'Reggae', labs()], ['key too short', 'r', labs()], ['key with a dash', 're-gae', labs()], ['an ISO label key', 'zz_iso', labs('x', { tr: 'x' })],
+    ['a label set missing Persian', 'zz_m', JSON.stringify(Object.fromEntries(LANG9.slice(0, 8).map(l => [l, 'x'])))], ['a blank label', 'zz_b', labs('x', { German: '   ' })],
+    ['a 41-character label', 'zz_l', labs('x', { Greek: 'y'.repeat(41) })], ['a non-string label', 'zz_n', labs('x', { Arabic: 5 })], ['labels not an object', 'zz_o', '"text"']]
+  for (const [what, key, l] of BADS) tm(`A5. BAD_FIELDS: ${what}`, await saveGenre(d, 'admin', key, 1, true, l), false, 'BAD_FIELDS')
+  tm('A5. BAD_FIELDS: no sort order', await q(d, 'admin', `SELECT public.admin_save_music_genre('zz_s', NULL, true, '${sq(labs())}'::jsonb)`), false, 'BAD_FIELDS')
+  tm('A5. BAD_FIELDS: no is_active', await q(d, 'admin', `SELECT public.admin_save_music_genre('zz_s', 1, NULL, '${sq(labs())}'::jsonb)`), false, 'BAD_FIELDS')
+  t('A5. ...none of those wrote a row', await one(d, 'pg', `SELECT count(*)::int FROM public.event_music_genres WHERE key LIKE 'zz\\_%' AND key <> 'zz_ok_one'`), 0)
+  tm('A5. positive control: a 40-character label is fine', await saveGenre(d, 'admin', 'reggae', 140, true, labs('x', { French: 'z'.repeat(40) })), true)
+  t('A5. the new genre is there, trimmed and active; the history holds the key and is_active only', [await one(d, 'pg', `SELECT is_active FROM public.event_music_genres WHERE key='reggae'`), (await q(d, 'pg', `SELECT detail FROM public.event_review_log WHERE action='genre_save' ORDER BY id DESC LIMIT 1`)).rows[0].detail], [true, { key: 'reggae', is_active: true }])
+  await saveGenre(d, 'admin', 'reggae', 141, false, labs('y'))
+  t('A5. the same key again updates the row (an upsert); there is no delete function', [await one(d, 'pg', `SELECT sort_order||':'||is_active||':'||(labels->>'Turkish') FROM public.event_music_genres WHERE key='reggae'`), await one(d, 'pg', `SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname ILIKE '%genre%' AND proname ILIKE '%delete%'`)], ['141:false:y Turkish', 0])
+  // a re-run of the migration never overwrites an admin's later change
+  await saveGenre(d, 'admin', 'rock', 30, false, labs('mine'))
+  tm('A6. the migration runs again', await applyFile(d, dir(MIG)), true)
+  t('A6. ...the admin\'s later change to a seeded genre is still there (ON CONFLICT DO NOTHING)', await one(d, 'pg', `SELECT is_active||':'||(labels->>'Turkish') FROM public.event_music_genres WHERE key='rock'`), 'false:mine Turkish')
+}
+await fix('A7. adding a 14th genre through the admin function and sending an event with it needs no DDL; a genre that does not exist is refused', async d => {
+  await open(d)
+  const ddl = async () => JSON.stringify([
+    (await q(d, 'pg', `SELECT conrelid::regclass||'|'||conname||'|'||pg_get_constraintdef(oid) x FROM pg_constraint WHERE conrelid IN ('public.events'::regclass,'public.event_submissions'::regclass,'public.event_music_genres'::regclass) ORDER BY 1`)).rows,
+    (await q(d, 'pg', `SELECT attrelid::regclass||'|'||attname||'|'||format_type(atttypid, atttypmod) x FROM pg_attribute WHERE attrelid IN ('public.events'::regclass,'public.event_submissions'::regclass,'public.event_music_genres'::regclass) AND attnum > 0 AND NOT attisdropped ORDER BY 1`)).rows,
+    (await q(d, 'pg', `SELECT md5(string_agg(pg_get_functiondef(p.oid), '' ORDER BY p.oid::regprocedure::text)) m FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)`)).rows,
+    (await q(d, 'pg', `SELECT indexdef x FROM pg_indexes WHERE tablename IN ('events','event_submissions','event_music_genres') ORDER BY 1`)).rows])
+  const before = await ddl()
+  const unknown = await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"music_genre":"reggae"}')`)
+  await saveGenre(d, 'admin', 'reggae', 140, true, labs('r'))
+  const id = await draft(d, 'u5', { music_genre: 'reggae' }); const s = await send(d, 'u5', id)
+  const ev = await approve(d, id)
+  return [unknown.ok ? 'accepted' : unknown.msg, s.ok, await one(d, 'pg', `SELECT music_genre FROM public.events WHERE id='${ev.event_id}'`), (await ddl()) === before]
+}, ['BAD_FIELDS', true, 'reggae', true], ["    v_clean := v_clean || jsonb_build_object(v_l, v_txt);\n  END LOOP;\n  INSERT INTO public.event_music_genres", "    v_clean := v_clean || jsonb_build_object(v_l, v_txt);\n  END LOOP;\n  ALTER TABLE public.events ADD COLUMN IF NOT EXISTS zz_ddl int;\n  INSERT INTO public.event_music_genres"])
+
+console.log('\n17. the four event columns (B): public, private, written only by approve and the RPCs')
+{
+  const d = await fresh(); await open(d)
+  const gis = (await q(d, 'pg', `INSERT INTO public.events (title,start_date,status,source,external_id,organizer_name,category,last_seen_at) VALUES ('Gişe music',${FUT(5)},'approved','gisekibris','gB1','Gişe','music',now()) RETURNING id`)).rows[0].id
+  t('B1. an existing / Gişe row has performers {} , no genre, no first approval, notify_followers false', (await q(d, 'pg', `SELECT performers::text p, music_genre g, first_approved_at f, notify_followers n FROM public.events WHERE id='${gis}'`)).rows[0], { p: '{}', g: null, f: null, n: false })
+  const id = await draft(d, 'u5', { performers: ['  Ada Duo ', '', 'Kemal'], music_genre: 'rock' }); await send(d, 'u5', id)
+  const ev = (await approve(d, id)).event_id
+  t('B2. approve of a NEW event sets first_approved_at (now) and carries performers and genre', (await q(d, 'pg', `SELECT performers::text p, music_genre g, (first_approved_at > now() - interval '1 minute' AND first_approved_at <= now()) f, notify_followers n FROM public.events WHERE id='${ev}'`)).rows[0], { p: '{"Ada Duo",Kemal}', g: 'rock', f: true, n: false })
+  await q(d, 'pg', `UPDATE public.events SET first_approved_at = '2020-01-01T00:00:00Z' WHERE id='${ev}'`)
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"title":"Edited night","performers":["Only One"],"music_genre":"jazz_blues"}')`)
+  await rpc(d, 'u5', `public.submit_event('${ed}')`); await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  t('B2. approve of an EDIT never touches first_approved_at, and carries the new performers and genre', (await q(d, 'pg', `SELECT title, performers::text p, music_genre g, first_approved_at::date::text f FROM public.events WHERE id='${ev}'`)).rows[0], { title: 'Edited night', p: '{"Only One"}', g: 'jazz_blues', f: '2020-01-01' })
+  t('B3. no function writes notify_followers (no writer at all in the file)', await one(d, 'pg', `SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.prosrc ~* 'notify_followers'`), 'ev_guard_write')
+  tm('B3. save_event_draft does not accept notify_followers', await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"notify_followers":true}')`), false, 'BAD_FIELDS')
+  tm('B3. ...nor first_approved_at', await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"first_approved_at":"2020-01-01"}')`), false, 'BAD_FIELDS')
+  t('B3. the column comment says it does nothing yet', await one(d, 'pg', `SELECT col_description('public.events'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid='public.events'::regclass AND attname='notify_followers')) LIKE 'does nothing yet; false so that a later push job can never reach people about an event whose organiser was not asked%'`), true)
+  // the guard: the four are RPC-only for a direct admin write
+  const adm = (sql) => q(d, 'admin', sql)
+  tm('B4. admin direct UPDATE of performers is refused', await adm(`UPDATE public.events SET performers = ARRAY['x'] WHERE id='${gis}'`), false, 'RPC')
+  tm('B4. ...of music_genre', await adm(`UPDATE public.events SET music_genre = 'rock' WHERE id='${gis}'`), false, 'RPC')
+  tm('B4. ...of first_approved_at', await adm(`UPDATE public.events SET first_approved_at = now() WHERE id='${gis}'`), false, 'RPC')
+  tm('B4. ...of notify_followers', await adm(`UPDATE public.events SET notify_followers = true WHERE id='${gis}'`), false, 'RPC')
+  const base = `INSERT INTO public.events (organizer_name, title, start_date, status, source)`
+  tm('B4. admin direct INSERT with performers is refused', await adm(`INSERT INTO public.events (organizer_name, title, start_date, status, performers) VALUES ('o','t',now(),'approved',ARRAY['x'])`), false, 'RPC')
+  tm('B4. ...with a genre', await adm(`INSERT INTO public.events (organizer_name, title, start_date, status, music_genre) VALUES ('o','t',now(),'approved','rock')`), false, 'RPC')
+  tm('B4. ...with first_approved_at', await adm(`INSERT INTO public.events (organizer_name, title, start_date, status, first_approved_at) VALUES ('o','t',now(),'approved',now())`), false, 'RPC')
+  tm('B4. ...with notify_followers', await adm(`INSERT INTO public.events (organizer_name, title, start_date, status, notify_followers) VALUES ('o','t',now(),'approved',true)`), false, 'RPC')
+  t('B4. a customer\'s write changes nothing (no policy lets them update events; the row keeps its value)', [(await q(d, 'u5', `UPDATE public.events SET performers = ARRAY['x'] WHERE id='${gis}'`)).ok, await one(d, 'pg', `SELECT performers::text FROM public.events WHERE id='${gis}'`)].slice(1), ['{}'])
+  tm('B4. POSITIVE: admin direct INSERT with the defaults still works', await adm(`INSERT INTO public.events (organizer_name, title, start_date, status) VALUES ('o','t',now(),'pending')`), true)
+  tm('B4. POSITIVE: admin direct status / category update still works', await adm(`UPDATE public.events SET category = 'arts', status = 'approved' WHERE id='${gis}'`), true)
+  tm('B4. POSITIVE: an update that leaves the four as they are passes (the app saves whole rows)', await adm(`UPDATE public.events SET performers = performers, music_genre = music_genre, title = 'Gişe music 2' WHERE id='${gis}'`), true)
+  tm('B4. POSITIVE: service_role may write them (migrations / cron / DEFINER owner path)', await q(d, 'svc', `UPDATE public.events SET performers = ARRAY['x'] WHERE id='${gis}'`), true)
+  // the importer
+  const imp = readFileSync(new URL('./import-gisekibris-events.mjs', import.meta.url), 'utf8')
+  const FOUR = ['performers', 'music_genre', 'first_approved_at', 'notify_followers']
+  const importerKeys = text => { const a = text.slice(text.indexOf('function toRow('), text.indexOf('// Columns compared to decide')); const m = text.slice(text.indexOf('const MUTABLE = ['), text.indexOf(']', text.indexOf('const MUTABLE = ['))); return FOUR.filter(n => a.includes(n + ':') || m.includes(`'${n}'`)) }
+  t('B5. none of the four names is in the Gişe importer\'s toRow keys or MUTABLE (the importer file is not edited)', importerKeys(imp), [])
+  t('B5. ...red once: the same check on a copy of the importer that names music_genre in MUTABLE', importerKeys(imp.replace("'ticket_url',\n]", "'ticket_url', 'music_genre',\n]")), ['music_genre'])
+  const mutable = [...imp.slice(imp.indexOf('const MUTABLE = ['), imp.indexOf(']', imp.indexOf('const MUTABLE = [')) ).matchAll(/'([a-z_0-9]+)'/g)].map(m => m[1])
+  await q(d, 'pg', `CREATE UNIQUE INDEX IF NOT EXISTS events_ext_only ON public.events (external_id)`)
+  const up = (title, cat) => `INSERT INTO public.events (external_id, source, title, organizer_name, location, category, start_date, end_date, description, source_image_url, ticket_url, status, updated_at)
+     VALUES ('gB1', 'gisekibris', '${title}', 'Gişe', 'x', '${cat}', ${FUT(5)}, NULL, 'd', 'https://x.invalid/i.jpg', NULL, 'approved', now())
+     ON CONFLICT (external_id) DO UPDATE SET ${mutable.filter(c => !['latitude', 'longitude', 'description_i18n'].includes(c)).map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`
+  await q(d, 'pg', `UPDATE public.events SET category = 'music' WHERE id='${gis}'`)
+  await rpc(d, 'admin', `public.admin_set_event_genre('${gis}', 'rock')`)
+  const rep = await q(d, 'svc', up('Gişe music 3', 'sports'))
+  t('B5. the importer\'s upsert as service_role over a Gişe row with an admin-set genre, also changing its category to sports: succeeds, the genre is kept', [rep.ok ? 'ok' : rep.msg, await one(d, 'pg', `SELECT category||':'||music_genre FROM public.events WHERE id='${gis}'`)], ['ok', 'sports:rock'])
+  // admin_set_event_genre
+  const g2 = (await q(d, 'pg', `INSERT INTO public.events (title,start_date,status,source,external_id,organizer_name,category,last_seen_at) VALUES ('Gişe night',${FUT(5)},'approved','gisekibris','gB2','Gişe','nightlife',now()) RETURNING id`)).rows[0].id
+  const g3 = (await q(d, 'pg', `INSERT INTO public.events (title,start_date,status,source,external_id,organizer_name,category,last_seen_at) VALUES ('Gişe sports',${FUT(5)},'approved','gisekibris','gB3','Gişe','sports',now()) RETURNING id`)).rows[0].id
+  const setg = (who, id_, g) => q(d, who, `SELECT public.admin_set_event_genre('${id_}', ${g === null ? 'NULL' : `'${g}'`})`)
+  tm('B6. admin sets an active genre on a nightlife event', await setg('admin', g2, 'electronic'), true)
+  t('B6. ...stored, and the history holds old and new', [await one(d, 'pg', `SELECT music_genre FROM public.events WHERE id='${g2}'`), JSON.stringify(Object.entries((await q(d, 'pg', `SELECT detail FROM public.event_review_log WHERE action='genre' AND event_id='${g2}'`)).rows[0].detail).sort())], ['electronic', JSON.stringify([['new', 'electronic'], ['old', null]])])
+  tm('B6. NULL clears it', await setg('admin', g2, null), true)
+  t('B6. ...cleared', await one(d, 'pg', `SELECT music_genre IS NULL FROM public.events WHERE id='${g2}'`), true)
+  tm('B6. BAD_GENRE: the category is sports', await setg('admin', g3, 'rock'), false, 'BAD_GENRE')
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key='folk'`)
+  tm('B6. BAD_GENRE: a switched-off key', await setg('admin', g2, 'folk'), false, 'BAD_GENRE')
+  tm('B6. BAD_GENRE: an unknown key', await setg('admin', g2, 'zz_nothing'), false, 'BAD_GENRE')
+  tm('B6. NOT_EDITABLE: an organiser event (it changes through review)', await setg('admin', ev, 'rock'), false, 'NOT_EDITABLE')
+  tm('B6. NOT_FOUND: no such event', await setg('admin', '99999999-9999-4999-8999-999999999999', 'rock'), false, 'NOT_FOUND')
+  tm('B6. a customer is refused (the admin was not)', await setg('u5', g2, 'rock'), false, 'ADMIN_ONLY')
+  tm('B6. a guest-admin is refused', await setg('guestadmin', g2, 'rock'), false, 'ADMIN_ONLY')
+}
+await fix('B7. approve of a NEW event stamps first_approved_at, an edit does not; the stamp is private', async d => {
+  await open(d)
+  const id = await draft(d, 'u5'); await send(d, 'u5', id); const ev = (await approve(d, id)).event_id
+  const s1 = await one(d, 'pg', `SELECT first_approved_at IS NOT NULL FROM public.events WHERE id='${ev}'`)
+  await q(d, 'pg', `UPDATE public.events SET first_approved_at = '2020-01-01T00:00:00Z' WHERE id='${ev}'`)
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`); await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"title":"Again"}')`); await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  return [s1, await one(d, 'pg', `SELECT first_approved_at::date::text FROM public.events WHERE id='${ev}'`), (await q(d, 'u5', `SELECT first_approved_at FROM public.events`)).ok, (await q(d, 'anon', `SELECT notify_followers FROM public.events`)).ok]
+}, [true, '2020-01-01', false, false], ["           performers = s.performers, music_genre = s.music_genre\n     WHERE id = s.event_id", "           performers = s.performers, music_genre = s.music_genre, first_approved_at = now()\n     WHERE id = s.event_id"])
+await fix('B8. the guard refuses a direct admin write of the four fields (and passes the importer path)', async d => {
+  await open(d)
+  const gis = (await q(d, 'pg', `INSERT INTO public.events (title,start_date,status,source,external_id,organizer_name) VALUES ('g',${FUT(3)},'approved','gisekibris','gB9','Gişe') RETURNING id`)).rows[0].id
+  const r = []
+  for (const set of ["performers = ARRAY['x']", "music_genre = 'rock'", 'first_approved_at = now()', 'notify_followers = true']) r.push((await q(d, 'admin', `UPDATE public.events SET ${set} WHERE id='${gis}'`)).ok)
+  r.push((await q(d, 'svc', `UPDATE public.events SET title = 'importer' WHERE id='${gis}'`)).ok)
+  return r
+}, [false, false, false, false, true], ["       OR NEW.performers IS DISTINCT FROM OLD.performers OR NEW.music_genre IS DISTINCT FROM OLD.music_genre\n", "       OR false OR NEW.music_genre IS DISTINCT FROM OLD.music_genre\n"])
+
+console.log('\n18. submissions (C): performers and genre')
+const PERF = async (d, who, p, id_ = 'NULL') => q(d, who, `SELECT public.save_event_draft(${id_ === 'NULL' ? 'NULL' : `'${id_}'`}, '${sq(JSON.stringify(p))}'::jsonb)`)
+await fix('C1. save_event_draft: performers are trimmed, blanks dropped, order kept; null = none; more than 10, a non-string, a name over 60, a non-array are BAD_FIELDS (10 and 60 are fine); an unknown genre is BAD_FIELDS', async d => {
+  await open(d)
+  const id = await rpc(d, 'u5', `public.save_event_draft(NULL, '{"performers":["  Zed ","","  ","Amy","  Bob"]}')`)
+  const got = async () => (await q(d, 'pg', `SELECT performers::text p FROM public.event_submissions WHERE id='${id}'`)).rows[0].p
+  const a = await got()
+  await PERF(d, 'u5', { performers: null }, id); const b = await got()
+  const ten = await PERF(d, 'u5', { performers: Array.from({ length: 10 }, (_, i) => `Name ${i}`) }, id)
+  const eleven = await PERF(d, 'u5', { performers: Array.from({ length: 11 }, (_, i) => `Name ${i}`) }, id)
+  const long60 = await PERF(d, 'u5', { performers: ['x'.repeat(60)] }, id)
+  const long61 = await PERF(d, 'u5', { performers: ['x'.repeat(61)] }, id)
+  const num = await PERF(d, 'u5', { performers: ['ok', 5] }, id)
+  const obj = await PERF(d, 'u5', { performers: 'Amy' }, id)
+  const unk = await PERF(d, 'u5', { music_genre: 'zz_nope' }, id)
+  const known = await PERF(d, 'u5', { music_genre: 'rock', category: 'sports' }, id)
+  return [a, b, ten.ok, eleven.msg, long60.ok, long61.msg, num.msg, obj.msg, unk.msg, known.ok]
+}, ['{Zed,Amy,Bob}', '{}', true, 'BAD_FIELDS', true, 'BAD_FIELDS', 'BAD_FIELDS', 'BAD_FIELDS', 'BAD_FIELDS', true],
+  ["      IF cardinality(v_perf) > 10 OR EXISTS (SELECT 1 FROM unnest(v_perf) n WHERE char_length(n) > 60) THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;", "      IF cardinality(v_perf) > 10 THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;"])
+await fix('C2. the shared check (submit): a performer under 2 or over 60 characters, a contact in a name, a blocked word PER NAME (not across names), a genre outside music / nightlife, a switched-off genre', async d => {
+  await open(d)
+  const tryIt = async extra => { const id = await draft(d, 'u5', extra); return (await send(d, 'u5', id)) }
+  const code = r => r.ok ? 'ok' : r.code
+  const out = []
+  out.push(code(await tryIt({ performers: ['A'] })))
+  out.push(code(await tryIt({ performers: ['Ada Duo', 'DJ Mark'] })))
+  out.push(code(await tryIt({ performers: ['call 0533 123 45 67'] })))
+  out.push(code(await tryIt({ performers: ['follow @someone'] })))
+  out.push(code(await tryIt({ performers: ['the blockedword band'] })))
+  out.push(code(await tryIt({ performers: ['blocked', 'word'] })))
+  out.push(code(await tryIt({ music_genre: 'rock', category: 'sports' })))
+  out.push(code(await tryIt({ music_genre: 'rock', category: 'nightlife' })))
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = 'latin'`)
+  out.push(code(await tryIt({ music_genre: 'latin' })))
+  out.push(code(await tryIt({ music_genre: 'rock' })))
+  return out
+}, ['PERFORMER_LENGTH', 'ok', 'PERFORMER_CONTACT', 'PERFORMER_CONTACT', 'BLOCKED', 'ok', 'GENRE_CATEGORY', 'ok', 'GENRE_INACTIVE', 'ok'],
+  ["  IF EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE char_length(n) < 2 OR char_length(n) > 60) THEN", "  IF EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE char_length(n) > 60) THEN"])
+await fix('C2b. ...each of the other four rules is seen red too (contact, blocked, genre category, genre inactive)', async d => {
+  await open(d)
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = 'latin'`)
+  const code = async extra => { const r = await send(d, 'u5', await draft(d, 'u5', extra)); return r.ok ? 'ok' : r.code }
+  return [await code({ performers: ['call 0533 123 45 67'] }), await code({ performers: ['the blockedword band'] }), await code({ music_genre: 'rock', category: 'sports' }), await code({ music_genre: 'latin' })]
+}, ['PERFORMER_CONTACT', 'BLOCKED', 'GENRE_CATEGORY', 'GENRE_INACTIVE'], ["  IF EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE private.hint_has_contact(n)) THEN", "  IF false THEN"])
+await fix('C2c. ...blocked word per name', async d => { await open(d); const r = await send(d, 'u5', await draft(d, 'u5', { performers: ['the blockedword band'] })); return r.ok ? 'ok' : r.code }, 'BLOCKED', ["     OR EXISTS (SELECT 1 FROM unnest(s.performers) n WHERE public.contains_blocked_term(n)) THEN", "     OR false THEN"])
+await fix('C2d. ...genre category', async d => { await open(d); const r = await send(d, 'u5', await draft(d, 'u5', { music_genre: 'rock', category: 'sports' })); return r.ok ? 'ok' : r.code }, 'GENRE_CATEGORY', ["    IF s.category IS DISTINCT FROM 'music' AND s.category IS DISTINCT FROM 'nightlife' THEN", "    IF false THEN"])
+await fix('C2e. ...genre inactive', async d => { await open(d); await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = 'latin'`); const r = await send(d, 'u5', await draft(d, 'u5', { music_genre: 'latin' })); return r.ok ? 'ok' : r.code }, 'GENRE_INACTIVE', ["    IF p_choosing\n       AND NOT EXISTS", "    IF false AND p_choosing\n       AND NOT EXISTS"])
+await fix('C3. GENRE_INACTIVE is judged where the organiser CHOOSES: send, and a pending save that changes the genre; an edit keeping the live genre is waived; approve never refuses for it', async d => {
+  await open(d)
+  const off = k => q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = '${k}'`)
+  const out = []
+  // a live event with genre latin; latin is switched off afterwards
+  const a = await draft(d, 'u5', { music_genre: 'latin' }); await send(d, 'u5', a); const ev = (await approve(d, a)).event_id
+  await off('latin')
+  out.push(await one(d, 'pg', `SELECT music_genre FROM public.events WHERE id='${ev}'`))
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  out.push(await one(d, 'pg', `SELECT music_genre FROM public.event_submissions WHERE id='${ed}'`))
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"title":"Edit, same genre"}')`)
+  const es = await rpc(d, 'u5', `public.submit_event('${ed}')`); out.push(es.ok)
+  const ea = await q(d, 'admin', `SELECT public.approve_event_submission('${ed}', ${await ver(d, ed)})`); out.push(ea.ok)
+  out.push(await one(d, 'pg', `SELECT music_genre||':'||title FROM public.events WHERE id='${ev}'`))
+  // an edit that CHANGES the genre to a switched-off one is refused at send
+  const ed2 = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  await off('rock')
+  await rpc(d, 'u5', `public.save_event_draft('${ed2}', '{"music_genre":"rock"}')`)
+  const es2 = await rpc(d, 'u5', `public.submit_event('${ed2}')`); out.push(es2.code)
+  await rpc(d, 'u5', `public.save_event_draft('${ed2}', '{"music_genre":"folk"}')`)
+  out.push((await rpc(d, 'u5', `public.submit_event('${ed2}')`)).ok)
+  // a pending save
+  const p = await draft(d, 'u6', { music_genre: 'jazz_blues' }); await send(d, 'u6', p)
+  await off('jazz_blues')
+  const keep = await q(d, 'u6', `SELECT public.save_event_draft('${p}', '{"title":"Other field, genre unchanged"}')`); out.push(keep.ok)
+  const sw = await q(d, 'u6', `SELECT public.save_event_draft('${p}', '{"music_genre":"latin"}')`); out.push(sw.ok ? 'accepted' : sw.msg)
+  out.push(await one(d, 'pg', `SELECT music_genre FROM public.event_submissions WHERE id='${p}'`))
+  const ok2 = await q(d, 'u6', `SELECT public.save_event_draft('${p}', '{"music_genre":"electronic"}')`); out.push(ok2.ok)
+  // approve never refuses for it: sent while active, switched off before the admin looks
+  const q2 = await draft(d, 'u7', { music_genre: 'classical' }); await send(d, 'u7', q2)
+  await off('classical')
+  await publish(d)
+  const ap = await q(d, 'admin', `SELECT public.approve_event_submission('${q2}', ${await ver(d, q2)})`); out.push(ap.ok)
+  return out
+}, ['latin', 'latin', true, true, 'latin:Edit, same genre', 'GENRE_INACTIVE', true, true, 'GENRE_INACTIVE', 'jazz_blues', true, true],
+  ["       AND NOT (s.kind = 'edit' AND s.music_genre IS NOT DISTINCT FROM (SELECT e.music_genre FROM public.events e WHERE e.id = s.event_id)) THEN", "       AND false THEN"])
+await fix('C3b. ...a pending save that changes the genre to a switched-off one is refused (nothing saved); the other fields keep saving', async d => {
+  await open(d)
+  const p = await draft(d, 'u6', { music_genre: 'jazz_blues' }); await send(d, 'u6', p)
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key IN ('jazz_blues', 'latin')`)
+  const sw = await q(d, 'u6', `SELECT public.save_event_draft('${p}', '{"music_genre":"latin"}')`)
+  return [sw.ok ? 'accepted' : sw.msg, await one(d, 'pg', `SELECT music_genre FROM public.event_submissions WHERE id='${p}'`)]
+}, ['GENRE_INACTIVE', 'jazz_blues'], ["s.music_genre IS DISTINCT FROM v_old_genre);", "false);"])
+await fix('C4. copy_event: a switched-off genre is not carried over, everything else is; the copy can be sent (both branches: from a submission and from a live event)', async d => {
+  await open(d)
+  const a = await draft(d, 'u5', { performers: ['Ada Duo'], music_genre: 'latin', description: 'about', venue_hint: 'Dereboyu 2. kat' }); await send(d, 'u5', a); const ev = (await approve(d, a)).event_id
+  const row = id_ => q(d, 'pg', `SELECT performers::text p, music_genre g, description, venue_hint, start_date IS NULL no_date, end_date IS NULL no_end FROM public.event_submissions WHERE id='${id_}'`).then(r => r.rows[0])
+  const c1 = (await rpc(d, 'u5', `public.copy_event('${a}')`)).submission_id, c2 = (await rpc(d, 'u5', `public.copy_event('${ev}')`)).submission_id
+  const r1 = await row(c1), r2 = await row(c2)
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = 'latin'`)
+  const c3 = (await rpc(d, 'u5', `public.copy_event('${a}')`)).submission_id, c4 = (await rpc(d, 'u5', `public.copy_event('${ev}')`)).submission_id
+  const r3 = await row(c3), r4 = await row(c4)
+  await rpc(d, 'u5', `public.save_event_draft('${c3}', '${sq(JSON.stringify({ start_date: new Date(Date.now() + 9 * 864e5).toISOString() }))}'::jsonb)`)
+  const sent = await send(d, 'u5', c3)
+  return [r1.g, r2.g, r1.p, r2.p, r1.no_date && r1.no_end && r2.no_date && r2.no_end, r3.g, r4.g, r3.p, r4.description, r4.venue_hint, sent.ok]
+}, ['latin', 'latin', '{"Ada Duo"}', '{"Ada Duo"}', true, null, null, '{"Ada Duo"}', 'about', 'Dereboyu 2. kat', true],
+  ["(SELECT g.key FROM public.event_music_genres g WHERE g.key = s.music_genre AND g.is_active))", "s.music_genre)"])
+await fix('C4b. ...the live-event branch too', async d => {
+  await open(d)
+  const a = await draft(d, 'u5', { music_genre: 'latin' }); await send(d, 'u5', a); const ev = (await approve(d, a)).event_id
+  await q(d, 'pg', `UPDATE public.event_music_genres SET is_active = false WHERE key = 'latin'`)
+  const c = (await rpc(d, 'u5', `public.copy_event('${ev}')`)).submission_id
+  return await one(d, 'pg', `SELECT music_genre IS NULL FROM public.event_submissions WHERE id='${c}'`)
+}, true, ["(SELECT g.key FROM public.event_music_genres g WHERE g.key = e.music_genre AND g.is_active))", "e.music_genre)"])
+await fix('C5. performers + genre travel through start_event_edit, my_event_submissions (both branches), the review queue incl. the live object, approve (new and edit)', async d => {
+  await open(d)
+  const a = await draft(d, 'u5', { performers: ['Ada Duo', 'Kemal'], music_genre: 'rock' }); await send(d, 'u5', a)
+  const mine1 = (await rpc(d, 'u5', 'public.my_event_submissions()')).find(x => x.id === a)
+  const q1 = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === a)
+  const ev = (await approve(d, a)).event_id
+  const mine2 = (await rpc(d, 'u5', 'public.my_event_submissions()')).find(x => x.id === ev)
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  const edRow = (await q(d, 'pg', `SELECT performers::text p, music_genre g FROM public.event_submissions WHERE id='${ed}'`)).rows[0]
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"performers":["Solo"],"music_genre":"folk"}')`); await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  const q2 = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === ed)
+  await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  const live = (await q(d, 'pg', `SELECT performers::text p, music_genre g FROM public.events WHERE id='${ev}'`)).rows[0]
+  return [mine1.performers, mine1.music_genre, q1.performers, q1.music_genre, mine2.performers, mine2.music_genre, edRow, q2.performers, q2.music_genre, q2.live.performers, q2.live.music_genre, live]
+}, [['Ada Duo', 'Kemal'], 'rock', ['Ada Duo', 'Kemal'], 'rock', ['Ada Duo', 'Kemal'], 'rock', { p: '{"Ada Duo",Kemal}', g: 'rock' }, ['Solo'], 'folk', ['Ada Duo', 'Kemal'], 'rock', { p: '{Solo}', g: 'folk' }],
+  ["'performers', to_jsonb(e.performers), 'music_genre', e.music_genre)", "'music_genre', e.music_genre)"])
+await fix('C6. the fix request names performers and genre; the hash follows them (change = fixed, unchanged = FIX_INCOMPLETE, change-back = not fixed)', async d => {
+  await open(d)
+  const f = await draft(d, 'u6', { performers: ['Ada Duo'], music_genre: 'rock' }); await send(d, 'u6', f)
+  const fx = await q(d, 'admin', `SELECT public.request_event_fix('${f}', '[{"field":"performers","reason_key":"unclear"},{"field":"genre","reason_key":"unclear"}]'::jsonb, ${await ver(d, f)})`)
+  const r0 = await rpc(d, 'u6', `public.submit_event('${f}')`)
+  await rpc(d, 'u6', `public.save_event_draft('${f}', '{"performers":["Other Band"]}')`)
+  const r1 = await rpc(d, 'u6', `public.submit_event('${f}')`)
+  await rpc(d, 'u6', `public.save_event_draft('${f}', '{"music_genre":"folk"}')`)
+  const r2 = await rpc(d, 'u6', `public.submit_event('${f}')`)
+  const g = await draft(d, 'u7', { performers: ['Ada Duo'] }); await send(d, 'u7', g)
+  await rpc(d, 'admin', `public.request_event_fix('${g}', '[{"field":"performers","reason_key":"unclear"}]'::jsonb, ${await ver(d, g)})`)
+  await rpc(d, 'u7', `public.save_event_draft('${g}', '{"performers":["Changed"]}')`); await rpc(d, 'u7', `public.save_event_draft('${g}', '{"performers":["Ada Duo"]}')`)
+  const back = await rpc(d, 'u7', `public.submit_event('${g}')`)
+  return [fx.ok ? 'ok' : fx.msg, r0.unfixed, r1.unfixed, r2.ok, back.unfixed]
+}, ['ok', ['performers', 'genre'], ['genre'], true, ['performers']],
+  ["    WHEN 'performers'  THEN to_jsonb(s.performers)::text\n", "    WHEN 'performers'  THEN ''\n"])
+await fix('C7. the version moves on a change of performers or genre, not on a no-op save', async d => {
+  await open(d)
+  const id = await draft(d, 'u5', { performers: ['Ada Duo'] })
+  const v0 = await ver(d, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '{"performers":["Ada Duo"]}')`); const v1 = await ver(d, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '{"performers":["Ada Duo","Kemal"]}')`); const v2 = await ver(d, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '{"music_genre":"rock"}')`); const v3 = await ver(d, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '{"music_genre":"rock"}')`); const v4 = await ver(d, id)
+  return [v1 - v0, v2 - v1, v3 - v2, v4 - v3]
+}, [0, 1, 1, 0], ["NEW.photos, NEW.performers, NEW.music_genre))\n  EXECUTE", "NEW.photos, OLD.performers, OLD.music_genre))\n  EXECUTE"])
+await fix('C8. a pending save runs the shared check: a contact in a performer name is refused, nothing saved', async d => {
+  await open(d)
+  const id = await draft(d, 'u5', { performers: ['Ada Duo'] }); await send(d, 'u5', id)
+  const bad = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"performers":["call 0533 123 45 67"]}')`)
+  const ok = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"performers":["Kemal"]}')`)
+  return [bad.msg, ok.ok, await one(d, 'pg', `SELECT performers::text FROM public.event_submissions WHERE id='${id}'`)]
+}, ['PERFORMER_CONTACT', true, '{Kemal}'], ["    v_prob := private.submission_problems(s, v_uid, s.owner_place_id, s.music_genre IS DISTINCT FROM v_old_genre);", "    v_prob := NULL;"])
+
+console.log('\n19. end_date follows the whole path (save, send, pending save, queue, approve, edit, live diff, copy, listed-until)')
+await fix('19. end_date: save -> submit check (end <= start is "end") -> pending save -> queue -> approve -> events -> start_event_edit -> changed -> queue live diff -> approve -> events changed -> copy (dates NOT copied) and event_listed_until follows it', async d => {
+  await open(d)
+  const s0 = Date.now() + 5 * 864e5, iso = ms => new Date(ms).toISOString()
+  const id = await draft(d, 'u5', { start_date: iso(s0), end_date: iso(s0 - 36e5) })
+  const early = await rpc(d, 'u5', `public.submit_event('${id}')`)
+  const p = await photo(d, U5, id); await rpc(d, 'u5', `public.save_event_draft('${id}', '${sq(JSON.stringify({ photos: [p] }))}'::jsonb)`)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '${sq(JSON.stringify({ end_date: iso(s0 + 3 * 36e5) }))}'::jsonb)`)
+  const sent = await rpc(d, 'u5', `public.submit_event('${id}')`)
+  const bad = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '${sq(JSON.stringify({ end_date: iso(s0 - 36e5) }))}'::jsonb)`)
+  const queue = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === id)
+  const ev = (await approve(d, id)).event_id
+  const row = () => q(d, 'pg', `SELECT end_date, public.event_listed_until(e) lu FROM public.events e WHERE id='${ev}'`).then(r => r.rows[0])
+  const r1 = await row()
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  const edEnd = await one(d, 'pg', `SELECT end_date FROM public.event_submissions WHERE id='${ed}'`)
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '${sq(JSON.stringify({ end_date: iso(s0 + 6 * 36e5) }))}'::jsonb)`); await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  const q2 = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === ed)
+  await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  const r2 = await row()
+  const cp = (await rpc(d, 'u5', `public.copy_event('${ev}')`)).submission_id
+  const cpd = (await q(d, 'pg', `SELECT start_date, end_date FROM public.event_submissions WHERE id='${cp}'`)).rows[0]
+  const ms = x => new Date(x).getTime()
+  return [early.code + ':' + (early.missing || []).includes('end'), sent.ok, bad.msg, ms(queue.end_date) === s0 + 3 * 36e5, ms(r1.end_date) === s0 + 3 * 36e5, ms(r1.lu) === s0 + 3 * 36e5,
+          ms(edEnd) === s0 + 3 * 36e5, ms(q2.live.end_date) === s0 + 3 * 36e5, ms(q2.end_date) === s0 + 6 * 36e5, ms(r2.end_date) === s0 + 6 * 36e5, ms(r2.lu) === s0 + 6 * 36e5, cpd.start_date, cpd.end_date]
+}, ['FIELDS:true', true, 'FIELDS', true, true, true, true, true, true, true, true, null, null],
+  ["           end_date = s.end_date, location = v_loc, latitude = v_lat, longitude = v_lng, category = s.category, place_id = s.place_id, is_free = s.is_free,", "           end_date = end_date, location = v_loc, latitude = v_lat, longitude = v_lng, category = s.category, place_id = s.place_id, is_free = s.is_free,"])
+
+console.log('\n20. the Russian heads-up (D): a count-neutral sentence')
+{
+  const d = await fresh(); await open(d); await settings(d, `write_mode = 'all'`)
+  await q(d, 'pg', `UPDATE public.profiles SET preferred_language = 'Russian' WHERE id IN ('${U5}','${U6}','${U7}')`)
+  for (const [u, n] of [[U5, 2], [U6, 3], [U7, 5]]) for (let i = 0; i < n; i++) await q(d, 'pg', `INSERT INTO public.event_submissions (author_id, kind, state, title, last_touched_at) VALUES ('${u}','new','draft','zz ${i}', now() - interval '28 days')`)
+  const H11 = `(date_trunc('day', now() AT TIME ZONE 'Asia/Famagusta') + interval '11 hours 5 minutes') AT TIME ZONE 'Asia/Famagusta'`
+  t('D. three Russian people with 2, 3 and 5 drafts each get one message', await one(d, 'pg', `SELECT private.event_draft_heads_up_at(${H11})`), 3)
+  const bodies = (await q(d, 'pg', `SELECT user_id, body FROM public.notifications WHERE type='event_draft'`)).rows
+  const by = u => bodies.find(r => r.user_id === u).body
+  t('D. the sentence does not change with the number (2, 3 and 5 all read the same shape)', [by(U5), by(U6), by(U7)], ['Через 3 дня будут удалены черновики: 2. Открой их, если хочешь продолжить.', 'Через 3 дня будут удалены черновики: 3. Открой их, если хочешь продолжить.', 'Через 3 дня будут удалены черновики: 5. Открой их, если хочешь продолжить.'])
+  t('D. the old plural-wrong wording is gone from the file', readFileSync(dir(MIG), 'utf8').includes('твоих черновиков будут удалены'), false)
 }
 
 console.log(`\n${nOk} ok, ${bad} bad`)
