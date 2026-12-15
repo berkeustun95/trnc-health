@@ -242,6 +242,17 @@ export function firstSendPerToken(items: { token: string; kind: 'reminder' | 're
   })
 }
 
+// ── customer and admin accounts only (Berke, 2026-12-15) ────────────────────────────────────────────────────────
+// Someone who followed as a customer and later became a partner account cannot open Canlı Skor to unfollow, so the sender skips them: no push,
+// no claim, no no-token marker, no correction. An unknown or missing role is skipped too. Same rule in the app: canGetMatchPush, utils/ktffFollow.js.
+export const MATCH_PUSH_ROLES = ['customer', 'admin']
+export const canGetMatchPush = (role: string | null | undefined): boolean => role != null && MATCH_PUSH_ROLES.includes(role)
+interface FollowRows { teamFollows: TeamFollow[]; matchFollows: MatchFollow[]; ledger: LedgerRow[] }
+export function skipOtherRoles(rows: FollowRows, roles: Map<string, string | null>): FollowRows {
+  const ok = (r: { user_id: string }) => canGetMatchPush(roles.get(r.user_id))
+  return { teamFollows: rows.teamFollows.filter(ok), matchFollows: rows.matchFollows.filter(ok), ledger: rows.ledger.filter(ok) }
+}
+
 // ── people with no push token (20261283) ────────────────────────────────────────────────────────────────────────
 export interface NoTokenMark { userId: string; matchId: number; kind: 'reminder' | 'result' }
 export interface TokenSplit { reachable: Candidate[]; noTokenUsers: string[]; marks: NoTokenMark[] }

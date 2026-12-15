@@ -93,6 +93,6 @@ test('the follow-token effect runs for a signed-in account only, on a real devic
   expect(fx).toContain('!KTFF_FOLLOW || !session || isGuest(session)')
   expect(fx).toContain('AsyncStorage.removeItem(LEGACY_GUEST_KEY)')
   expect(fx).toContain('!Device.isDevice')
-  expect(fx).toContain('registerFollowTokenForAccount(supabase, session.user.id')
+  expect(fx).toContain('syncFollowTokenForAccount(supabase, session.user.id')
   expect(fx).toContain('[session?.user?.id]')
 })

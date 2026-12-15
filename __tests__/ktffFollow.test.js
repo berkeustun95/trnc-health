@@ -205,10 +205,10 @@ describe('the sign-in re-registration saves the language read at save time', () 
     expect(d.save).toHaveBeenCalledWith('ExponentPushToken[acct]', USER, 'English')
   })
   test('App passes a resolver that reads @trnc_lang, not the language ref as it is when the effect fires', () => {
-    const end = app.indexOf('registerFollowTokenForAccount(supabase') + 300
-    const call = app.slice(app.lastIndexOf('useEffect(', app.indexOf('registerFollowTokenForAccount(supabase')), end)
+    const end = app.indexOf('syncFollowTokenForAccount(supabase') + 300
+    const call = app.slice(app.lastIndexOf('useEffect(', app.indexOf('syncFollowTokenForAccount(supabase')), end)
     expect(call).not.toMatch(/session\.user\.id,\s*deviceLangRef\.current/)
     expect(call).toMatch(/getItem\('@trnc_lang'\)/)
-    expect(call).toMatch(/registerFollowTokenForAccount\(supabase, session\.user\.id, savedLang,/)
+    expect(call).toMatch(/syncFollowTokenForAccount\(supabase, session\.user\.id, savedLang,/)
   })
 })

@@ -96,3 +96,21 @@ export async function registerFollowTokenForAccount(client, userId, lang, deps) 
     return await registerFollowPushToken(userId, lang, deps)
   } catch { return false }
 }
+
+// Match pushes are for customer and admin accounts (Berke, 2026-12-15). Same rule on the server: MATCH_PUSH_ROLES in
+// supabase/functions/ktff-follow-push/plan.ts.
+export const canGetMatchPush = role => role === 'customer' || role === 'admin'
+
+// Signed-in launch. A partner account (someone who followed as a customer before the role changed) cannot open Canlı Skor, and
+// partner sign-out clears no token, so its saved match-only address is cleared here and never registered again. That is the only
+// write, and only when an address is saved. The role is read fresh, not from app state; an unreadable role changes nothing.
+export async function syncFollowTokenForAccount(client, userId, lang, { clear, ...deps }) {
+  try {
+    const { data, error } = await client.from('profiles').select('role').eq('id', userId).maybeSingle()
+    if (error || !data?.role) return false
+    if (canGetMatchPush(data.role)) return await registerFollowTokenForAccount(client, userId, lang, deps)
+    const st = await client.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle()
+    if (!st.error && st.data?.push_token) await clear(userId)
+    return false
+  } catch { return false }
+}
