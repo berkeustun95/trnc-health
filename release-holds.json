@@ -757,6 +757,14 @@
       "since": "2026-12-13",
       "cleared": false,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 795,
+      "commit": "9b59033029a52a1e4d195e000748da724b8cb8ca",
+      "what": "Privacy policy for Canlı Skor follow (teams and matches, match-only push address, sending records, legal basis, retention) and push delivery via Expo, Apple and Google; LEGAL_VERSION 2026-12-15 + policy-updated notice in 9 languages. docs/ publishes on merge, web/ by web:deploy, in-app copy by OTA",
+      "since": "2026-12-15",
+      "cleared": false,
+      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
