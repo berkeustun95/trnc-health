@@ -5133,7 +5133,7 @@ const translations = {
     policyUpdatedBody: "Artık Yeme & İçme siparişinizi uygulamadan takip edebilirsiniz. Restoran sipariş durumunu günceller; bildirimleri açarsanız durum değiştiğinde size haber veririz.",
     policyUpdatedBodyV20261119: "Gizlilik Politikamızı ve Kullanım Koşullarımızı güncelledik. Dilediğin zaman okuyabilirsin.",
     policyUpdatedBodyV20261206: "Gizlilik Politikamızı güncelledik. Artık etkinliklerdeki “Gidiyorum” özelliğini de kapsıyor. Dilediğin zaman okuyabilirsin.",
-    policyUpdatedBodyV20261215: "Gizlilik Politikamızı güncelledik. Artık Canlı Skor'da takım ve maç takibini de kapsıyor. Dilediğiniz zaman okuyabilirsiniz.",
+    policyUpdatedBodyV20261215: "Gizlilik Politikamızı güncelledik. Artık Canlı Skor'da takım ve maç takibini de kapsıyor. Dilediğin zaman okuyabilirsin.",
     policyUpdatedRead: "Politikayı oku",
     policyUpdatedOk: "Anladım",
     updateTitle: "Yeni sürüm mevcut",
