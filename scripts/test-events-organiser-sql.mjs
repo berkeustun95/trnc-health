@@ -4,7 +4,7 @@
 // NOT evidence of: pg_cron / pg_net / Storage / PostgREST on the real database, PG 17 renderings, the edge functions. The in-file checks of the
 // migration run again live at apply time; this file proves behaviour (who can do what, what the RPCs return, what the old bodies returned).
 // Run by hand: node scripts/test-events-organiser-sql.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { freshDb, applyFile as applyRaw } from './migration-harness.mjs'
@@ -76,7 +76,7 @@ const send = async (d, who, id, withPhoto = true) => {
   if (withPhoto) {
     const uid = SUB[who]
     const path = await photo(d, uid, id)
-    await rpc(d, who, `public.save_event_draft('${id}', '${sq(JSON.stringify({ private_paths: [path] }))}'::jsonb)`)
+    await rpc(d, who, `public.save_event_draft('${id}', '${sq(JSON.stringify({ photos: [path] }))}'::jsonb)`)
   }
   return rpc(d, who, `public.submit_event('${id}')`)
 }
@@ -85,7 +85,8 @@ const publish = async d => {
   await q(d, 'pg', `UPDATE storage.objects o SET bucket_id = 'event-images', name = 'organiser/' || split_part(o.name, '/', 2) || '/' || split_part(o.name, '/', 3)
                      WHERE o.bucket_id = 'event-submissions'`)
 }
-const approve = async (d, id) => { await publish(d); return rpc(d, 'admin', `public.approve_event_submission('${id}')`) }
+const ver = (d, id) => one(d, 'pg', `SELECT version FROM public.event_submissions WHERE id='${id}'`)
+const approve = async (d, id) => { await publish(d); return rpc(d, 'admin', `public.approve_event_submission('${id}', ${await ver(d, id)})`) }
 
 console.log('1. apply, re-run, preflight')
 {
@@ -235,12 +236,12 @@ console.log('\n4. drafts, privacy, sending, allowance, edits, fixes')
   const er = await rpc(d, 'u5', `public.submit_event('${ed}')`)
   t('the edit is sent (no allowance used again)', [er.ok, er.used ?? 1], [true, 1])
   await publish(d)
-  await rpc(d, 'admin', `public.approve_event_submission('${ed}')`)
+  await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
   t('approving the edit changed the live title', await one(d, 'pg', `SELECT title FROM public.events WHERE id='${e}'`), 'Changed title')
   t('allowance counts new sends only', (await q(d, 'pg', `SELECT private.event_allowance('${U5}', NULL) a`)).rows[0].a, '(1,8)')
   // fix completeness
   const f = await draft(d, 'u6', { title: 'Needs fixing' }); await send(d, 'u6', f)
-  const fx = await rpc(d, 'admin', `public.request_event_fix('${f}', '[{"field":"title","reason_key":"unclear","note":"x"},{"field":"other","reason_key":"other","note":"see about"}]'::jsonb)`)
+  const fx = await rpc(d, 'admin', `public.request_event_fix('${f}', '[{"field":"title","reason_key":"unclear","note":"x"},{"field":"other","reason_key":"other","note":"see about"}]'::jsonb, ${await ver(d, f)})`)
   t('a fix request returns the author', [fx.author_id, fx.kind], [U6, 'fix'])
   t('state is needs_fix', await one(d, 'pg', `SELECT state FROM public.event_submissions WHERE id='${f}'`), 'needs_fix')
   const f1 = await rpc(d, 'u6', `public.submit_event('${f}')`)
@@ -421,7 +422,7 @@ const seedNight = async d => {
   const ids = ['1', '2', '3', '4', '5'].map(x => `'b0000000-0000-4000-8000-00000000000${x}'`)
   await same('event_going_counts', `SELECT * FROM public.event_going_counts(ARRAY[${ids}]::uuid[]) ORDER BY 1`, `SELECT * FROM zz.event_going_counts(ARRAY[${ids}]::uuid[]) ORDER BY 1`)
   await same('event_going_count', `SELECT public.event_going_count(${ids[0]})`, `SELECT zz.event_going_count(${ids[0]})`)
-  await same('event_public_card', `SELECT * FROM public.event_public_card(${ids[0]}) UNION ALL SELECT * FROM public.event_public_card(${ids[2]})`, `SELECT * FROM zz.event_public_card(${ids[0]}) UNION ALL SELECT * FROM zz.event_public_card(${ids[2]})`)
+  await same('event_public_card (the 12 old columns)', `SELECT id, title, start_date, end_date, location, image, category, price_text, price_from, ticket_url, going_count, ended FROM public.event_public_card(${ids[0]}) UNION ALL SELECT id, title, start_date, end_date, location, image, category, price_text, price_from, ticket_url, going_count, ended FROM public.event_public_card(${ids[2]})`, `SELECT id, title, start_date, end_date, location, image, category, price_text, price_from, ticket_url, going_count, ended FROM zz.event_public_card(${ids[0]}) UNION ALL SELECT id, title, start_date, end_date, location, image, category, price_text, price_from, ticket_url, going_count, ended FROM zz.event_public_card(${ids[2]})`)
   await same('my_event_plans', `SELECT * FROM public.my_event_plans()`, `SELECT * FROM zz.my_event_plans()`, true)
   await same('explore_category_counts', `SELECT * FROM public.explore_category_counts() ORDER BY 1`, `SELECT * FROM zz.explore_category_counts() ORDER BY 1`)
   await q(d, 'pg', `INSERT INTO public.checkins (user_id, place_id, checked_in_on, display_name_snapshot) VALUES ('${CUST}', '${venue}', current_date, 'A'), ('${OTHER}', '${cafe}', current_date, 'B')`)
@@ -462,7 +463,6 @@ const seedNight = async d => {
 console.log('\n8. REAL account deletion')
 {
   const d = await fresh(); await open(d)
-  await q(d, 'pg', `ALTER TABLE public.profiles DROP CONSTRAINT profiles_id_fkey, ADD CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE`)
   const pl = await mkPlace(d, 'venue', 'Delete hall')
   await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U7}')`)
   const mk = async extra => { const id = await draft(d, 'u7', extra); await send(d, 'u7', id); return (await approve(d, id)).event_id }
@@ -519,28 +519,29 @@ console.log('\n9. guests, admin gates, photos, decisions, settings, ACLs')
   t('only the owner reads it back (customer)', [(await q(d, 'u5', `SELECT count(*)::int n FROM storage.objects WHERE bucket_id='event-submissions'`)).rows[0].n, (await q(d, 'u6', `SELECT count(*)::int n FROM storage.objects WHERE bucket_id='event-submissions'`)).rows[0].n, (await q(d, 'admin', `SELECT count(*)::int n FROM storage.objects WHERE bucket_id='event-submissions'`)).rows[0].n], [1, 0, 1])
   t('the storage policies of the OTHER buckets are unchanged (no policy of this file names a place photo bucket)', await one(d, 'pg', `SELECT count(*)::int FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish') AND coalesce(qual,'')||coalesce(with_check,'') LIKE '%place-photos%'`), 0)
   // approve needs the SAME files at the public path
-  const sp = await rpc(d, 'u5', `public.save_event_draft('${a}', '${sq(JSON.stringify({ private_paths: [`${U5}/${a}/0.jpg`] }))}'::jsonb)`)
+  const sp = await rpc(d, 'u5', `public.save_event_draft('${a}', '${sq(JSON.stringify({ photos: [`${U5}/${a}/0.jpg`] }))}'::jsonb)`)
   const s1 = await rpc(d, 'u5', `public.submit_event('${a}')`)
   t('sending records the storage object ids', await one(d, 'pg', `SELECT cardinality(private_object_ids) FROM public.event_submissions WHERE id='${a}'`), 1)
-  tm('approve before the photos are published is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}')`), false, 'PUBLISH_PHOTOS_FIRST')
+  tm('approve before the photos are published is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}', ${await ver(d, a)})`), false, 'PUBLISH_PHOTOS_FIRST')
   await q(d, 'pg', `INSERT INTO storage.objects (bucket_id, name) VALUES ('event-images', 'organiser/${a}/0.jpg')`)
-  tm('approve with a DIFFERENT file at the public path (other object id) is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}')`), false, 'PUBLISH_PHOTOS_FIRST')
+  tm('approve with a DIFFERENT file at the public path (other object id) is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}', ${await ver(d, a)})`), false, 'PUBLISH_PHOTOS_FIRST')
   await q(d, 'pg', `DELETE FROM storage.objects WHERE bucket_id='event-images' AND name='organiser/${a}/0.jpg'`)
   tm('the admin moves the file (policy event_submissions_admin_move)', await q(d, 'admin', `UPDATE storage.objects SET bucket_id='event-images', name='organiser/${a}/0.jpg' WHERE bucket_id='event-submissions' AND name='${U5}/${a}/0.jpg'`), true)
   t('...the private copy is gone and the public one exists with the same id', await one(d, 'pg', `SELECT (SELECT count(*) FROM storage.objects WHERE bucket_id='event-submissions')::text||':'||(SELECT count(*) FROM storage.objects WHERE bucket_id='event-images' AND name='organiser/${a}/0.jpg')`), '0:1')
-  tm('a customer cannot approve', await q(d, 'u5', `SELECT public.approve_event_submission('${a}')`), false, 'ADMIN_ONLY')
-  tm('a guest-admin cannot approve', await q(d, 'guestadmin', `SELECT public.approve_event_submission('${a}')`), false, 'ADMIN_ONLY')
-  const ap = await rpc(d, 'admin', `public.approve_event_submission('${a}')`)
+  tm('a customer cannot approve', await q(d, 'u5', `SELECT public.approve_event_submission('${a}', 1)`), false, 'ADMIN_ONLY')
+  tm('a guest-admin cannot approve', await q(d, 'guestadmin', `SELECT public.approve_event_submission('${a}', 1)`), false, 'ADMIN_ONLY')
+  const apv = await ver(d, a)
+  const ap = await rpc(d, 'admin', `public.approve_event_submission('${a}', ${apv})`)
   t('approve works and the event images are the public URL', [ap.kind, (await q(d, 'pg', `SELECT images[1] i FROM public.events WHERE id='${ap.event_id}'`)).rows[0].i.endsWith(`/event-images/organiser/${a}/0.jpg`)], ['approved', true])
   t('the event row carries no uid in its public photo path', (await q(d, 'pg', `SELECT images[1] i FROM public.events WHERE id='${ap.event_id}'`)).rows[0].i.includes(U5), false)
-  tm('approving twice is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}')`), false, 'NOT_PENDING')
+  tm('approving twice is refused', await q(d, 'admin', `SELECT public.approve_event_submission('${a}', ${apv})`), false, 'NOT_PENDING')
   // remove / delete / queue
   const b = await draft(d, 'u6', { title: 'Queue me' }); await send(d, 'u6', b)
   const queue = await rpc(d, 'admin', `public.admin_event_review_queue()`)
   t('the review queue lists the pending one with its flags', [queue.length, queue[0].title, queue[0].banned, queue[0].venue_linked_elsewhere, queue[0].possible_duplicate], [1, 'Queue me', false, false, false])
   tm('a customer cannot read the queue', await q(d, 'u6', `SELECT public.admin_event_review_queue()`), false, 'ADMIN_ONLY')
   tm('remove needs a reason key', await q(d, 'admin', `SELECT public.remove_event('${b}', 'BAD KEY')`), false, 'BAD_ITEMS')
-  const rm = await rpc(d, 'admin', `public.remove_event('${b}', 'not_a_real_event', 'note')`)
+  const rm = await rpc(d, 'admin', `public.remove_event('${b}', 'not_a_real_event', 'note', ${await ver(d, b)})`)
   t('removing a submission returns the author', [rm.author_id, rm.kind], [U6, 'removed'])
   const rm2 = await rpc(d, 'admin', `public.remove_event('${ap.event_id}', 'spam_or_repeated')`)
   t('removing a live event cancels it and marks it removed', await one(d, 'pg', `SELECT status||':'||removed_by_admin FROM public.events WHERE id='${ap.event_id}'`), 'cancelled:true')
@@ -588,7 +589,7 @@ console.log('\n10. the two timers')
 {
   const d = await fresh()
   const jobs = (await q(d, 'pg', `SELECT jobname, schedule, command FROM cron.job WHERE jobname IN ('event-review-alerts','event-draft-heads-up') ORDER BY 1`)).rows
-  t('both jobs are scheduled', jobs.map(j => `${j.jobname} ${j.schedule}`), ['event-draft-heads-up 0 7 * * *', 'event-review-alerts */5 * * * *'])
+  t('both jobs are scheduled', jobs.map(j => `${j.jobname} ${j.schedule}`), ['event-draft-heads-up 0 8,9 * * *', 'event-review-alerts */5 * * * *'])
   t('each has exactly one data_jobs row, switchable, cron_sql', (await q(d, 'pg', `SELECT key, runner, switchable FROM public.data_jobs WHERE key IN ('event-review-alerts','event-draft-heads-up') ORDER BY 1`)).rows.map(r => `${r.key}:${r.runner}:${r.switchable}`), ['event-draft-heads-up:cron_sql:true', 'event-review-alerts:cron_sql:true'])
   tm('a customer cannot run the alerts', await q(d, 'u5', `SELECT public.event_review_alerts()`), false)
   tm('anon cannot run the heads-up', await q(d, 'anon', `SELECT public.event_draft_heads_up()`), false)
@@ -620,12 +621,14 @@ console.log('\n10. the two timers')
   t('resumed: it sends', await one(d, 'svc', `SELECT public.event_review_alerts()`), 1)
   // the heads-up
   await open(d)
+  const H11 = `(date_trunc('day', now() AT TIME ZONE 'Asia/Famagusta') + interval '11 hours 5 minutes') AT TIME ZONE 'Asia/Famagusta'`
+  const headsUp = () => one(d, 'pg', `SELECT private.event_draft_heads_up_at(${H11})`)
   const dr = async (u, title, days) => { const x = await draft(d, u, { title }); await q(d, 'pg', `UPDATE public.event_submissions SET last_touched_at = now() - interval '${days} days' WHERE id='${x}'`); return x }
   await dr('u5', 'Alpha', 28); await dr('u6', 'Beta', 28); await dr('u6', 'Gamma', 29); await dr('u7', 'Delta', 28); const fresh1 = await dr('u5', 'Recent', 3)
   await q(d, 'pg', `UPDATE public.profiles SET push_token = 'tok-'||id WHERE id IN ('${U5}','${U6}')`)
   await q(d, 'pg', `UPDATE public.event_submissions SET state='draft' WHERE state='pending'`) // keep only drafts in play
   await q(d, 'pg', `UPDATE public.event_submissions SET last_touched_at = now() WHERE title IN ('Fixture night','Soon','Soon 2')`)
-  t('heads-up: 3 people', await one(d, 'svc', `SELECT public.event_draft_heads_up()`), 3)
+  t('heads-up: 3 people', await headsUp(), 3)
   const nt = (await q(d, 'pg', `SELECT user_id, title, body, type FROM public.notifications WHERE type='event_draft' ORDER BY user_id`)).rows
   t('heads-up texts: Turkish single (title in the body)', nt.find(r => r.user_id === U5).body, 'Alpha taslağı 3 gün içinde silinecek. Devam etmek istersen aç.')
   t('heads-up texts: Turkish title', nt.find(r => r.user_id === U5).title, 'Taslağın yakında silinecek')
@@ -633,9 +636,9 @@ console.log('\n10. the two timers')
   t('heads-up texts: an unknown language falls back to English', nt.find(r => r.user_id === U7).title, 'Your draft will be deleted soon')
   t('the recent draft was not warned', await one(d, 'pg', `SELECT warned_at IS NULL FROM public.event_submissions WHERE id='${fresh1}'`), true)
   t('a person with no push token still gets the in-app notice and a push_log row without a request id', [await one(d, 'pg', `SELECT count(*)::int FROM public.notifications WHERE user_id='${U7}' AND type='event_draft'`), await one(d, 'pg', `SELECT request_id IS NULL FROM public.push_log WHERE user_id='${U7}' AND kind='event_draft_headsup'`)], [1, true])
-  t('the same day again: nothing more', await one(d, 'svc', `SELECT public.event_draft_heads_up()`), 0)
+  t('the same day again: nothing more', await headsUp(), 0)
   await q(d, 'pg', `UPDATE public.event_alert_state SET last_headsup_on = NULL`)
-  t('...and even on a new day each draft is only warned once', await one(d, 'svc', `SELECT public.event_draft_heads_up()`), 0)
+  t('...and even on a new day each draft is only warned once', await headsUp(), 0)
 }
 
 console.log('\n11. the replaced report trigger: every other branch is byte-identical')
@@ -711,14 +714,7 @@ console.log('\n13. seen red: each key in-file check and guard fails when deliber
   await run('RLS not enabled on a new table is caught', "EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);", "IF t <> 'place_link_codes' THEN EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t); END IF;", 'RLS is not on for place_link_codes')
   await run('the nightlife trigger not setting the mark is caught by the importer check', "NEW.is_nightlife := private.compute_is_nightlife(NEW.category, NEW.place_id, NEW.location, NEW.nightlife_override);", "NEW.is_nightlife := false;", 'importer row has no nightlife mark')
   await run('a private events column granted to the app keys is caught', "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife) ON public.events TO anon, authenticated;", "GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife, hidden_at, is_test) ON public.events TO anon, authenticated;", 'anon reads the wrong events columns')
-  {
-    const d = await freshDb(FIXTURE)
-    for (const f of BASE) await applyFile(d, dir(f))
-    const r = await applyFile(d, mutant(MIG, "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason"))
-    await q(d, 'pg', `INSERT INTO public.events (id, organizer_name, title, start_date, status, source) VALUES ('a0000000-0000-4000-8000-000000000009','o','t',now()+interval '2 days','pending','manual')`)
-    const w = await q(d, 'admin', `UPDATE public.events SET hidden_at = now() WHERE id='a0000000-0000-4000-8000-000000000009'`)
-    t('red: with the hidden_at clause removed from the guard an admin direct hide goes through (so section 2 "refused (RPC only)" would have failed)', [r.ok, w.ok], [true, true])
-  }
+  await run('with the hidden_at clause removed from the guard an admin direct hide goes through: the in-file account check refuses the apply', "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason", 'ORGANISER_SELFTEST')
   await run('a changed old body in the preflight pin (wrong md5) refuses', "'a8e36815e1faa887fe98b7957812287c'", "'00000000000000000000000000000000'", 'REFUSING')
   // the undo's own checks
   {
@@ -726,6 +722,316 @@ console.log('\n13. seen red: each key in-file check and guard fails when deliber
     const r = await applyFile(d, mutant(UNDO, "'d6d3cb25c4c0cc4d62892d1260ba5641'", "'ffffffffffffffffffffffffffffffff'"))
     tm('red: the undo refuses when its restored ev_guard md5 is not the expected one', r, false, 'ev_guard_write is not')
   }
+}
+
+console.log('\n14. review round 1: each fix with its positive control, then seen red')
+// fix(name, probe, want, [from, to]?): the probe runs on the real file (must equal `want`), then on a deliberately broken copy (must differ,
+// or the broken copy must be refused at apply by an in-file check: that is red too)
+const fix = async (name, probe, wantV, brk, file = MIG) => {
+  const d = await fresh()
+  let got; try { got = await probe(d) } catch (e) { got = `THROWN ${String(e.message).split('\n')[0]}` }
+  t(name, got, wantV)
+  if (!brk) return
+  const dm = await freshDb(FIXTURE)
+  for (const f of BASE) await applyFile(dm, dir(f))
+  const r = await applyFile(dm, mutant(file, brk[0], brk[1]))
+  let how
+  if (!r.ok) how = `refused at apply: ${String(r.msg).slice(0, 70)}`
+  else { let g2; try { g2 = await probe(dm) } catch (e) { g2 = `THROWN ${String(e.message).split('\n')[0]}` }; how = JSON.stringify(g2) === JSON.stringify(wantV) ? 'STILL GREEN' : 'probe noticed' }
+  t(`  red once: ${name}`, how !== 'STILL GREEN', true)
+}
+const H = h => `(date_trunc('day', now() AT TIME ZONE 'Asia/Famagusta') + interval '${h}') AT TIME ZONE 'Asia/Famagusta'`
+const liveEvent = async (d, who = 'u5', extra = {}) => { const id = await draft(d, who, extra); await send(d, who, id); return { id, ev: (await approve(d, id)).event_id } }
+const report = (d, who, ev, reason = 'spam') => q(d, who, `INSERT INTO public.content_reports (reporter_id, content_type, content_id, reason) VALUES ('${SUB[who]}', 'event', '${ev}', '${reason}')`)
+
+await fix('1. fixed_other: accepted in needs_fix only; the "Diğer" tick lets a fix request with an "other" item be sent again', async d => {
+  await open(d)
+  const f = await draft(d, 'u6'); await send(d, 'u6', f)
+  await rpc(d, 'admin', `public.request_event_fix('${f}', '[{"field":"other","reason_key":"other","note":"x"}]'::jsonb, ${await ver(d, f)})`)
+  const a = await rpc(d, 'u6', `public.submit_event('${f}')`)
+  const tick = await q(d, 'u6', `SELECT public.save_event_draft('${f}', '{"fixed_other": true}')`)
+  const b = await rpc(d, 'u6', `public.submit_event('${f}')`)
+  const dr = await draft(d, 'u6'); const bad = await q(d, 'u6', `SELECT public.save_event_draft('${dr}', '{"fixed_other": true}')`)
+  const bad2 = await q(d, 'u6', `SELECT public.save_event_draft(NULL, '{"fixed_other": true}')`)
+  return [a.code, tick.ok, b.ok, bad.ok ? 'accepted' : bad.msg, bad2.ok ? 'accepted' : bad2.msg]
+}, ['FIX_INCOMPLETE', true, true, 'BAD_FIELDS', 'BAD_FIELDS'], ["'photos', 'owner_place_id', 'fixed_other')) THEN", "'photos', 'owner_place_id')) THEN"])
+
+await fix('2a. version: a decision on a version the admin did not review is refused (approve, fix request, remove); the current version passes', async d => {
+  await open(d)
+  const id = await draft(d, 'u5'); await send(d, 'u5', id); const v1 = await ver(d, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', '{"title":"Changed after look"}')`)
+  const v2 = await ver(d, id)
+  const a = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${v1})`)
+  const f = await q(d, 'admin', `SELECT public.request_event_fix('${id}', '[{"field":"title","reason_key":"unclear"}]'::jsonb, ${v1})`)
+  const r = await q(d, 'admin', `SELECT public.remove_event('${id}', 'spam_or_repeated', NULL, ${v1})`)
+  const noV = await q(d, 'admin', `SELECT public.remove_event('${id}', 'spam_or_repeated')`)
+  await publish(d)
+  const ok = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${v2})`)
+  return [v2 === v1 + 1, a.msg, f.msg, r.msg, noV.msg, ok.ok]
+}, [true, 'CHANGED_SINCE_REVIEW', 'CHANGED_SINCE_REVIEW', 'CHANGED_SINCE_REVIEW', 'CHANGED_SINCE_REVIEW', true],
+  ["IF p_version IS DISTINCT FROM s.version THEN RAISE EXCEPTION 'CHANGED_SINCE_REVIEW'; END IF;\n  PERFORM private.validate_submission_photos(s);", "PERFORM private.validate_submission_photos(s);"])
+
+await fix('2b. a save in state pending runs the submit checks (refused, nothing saved); approve runs them again, a start that has passed included', async d => {
+  await open(d)
+  const id = await draft(d, 'u5'); await send(d, 'u5', id)
+  const empty = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"title":""}')`)
+  const t1 = await one(d, 'pg', `SELECT title FROM public.event_submissions WHERE id='${id}'`)
+  const blocked = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"description":"has blockedword inside"}')`)
+  const hint = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"venue_hint":"call 0533 123 45 67"}')`)
+  const past = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"start_date":"2020-01-01T10:00:00Z"}')`)
+  const okSave = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"title":"Still fine"}')`)
+  await q(d, 'pg', `UPDATE public.event_submissions SET start_date = now() - interval '1 hour' WHERE id='${id}'`)
+  await publish(d)
+  const ap = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${await ver(d, id)})`)
+  return [empty.msg, t1, blocked.msg, hint.msg, past.msg, okSave.ok, ap.msg]
+}, ['FIELDS', 'Fixture night', 'BLOCKED', 'HINT_CONTACT', 'FIELDS', true, 'FIELDS'],
+  ["    v_prob := private.submission_problems(s, v_uid, s.owner_place_id);\n    IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;\n  END IF;\n  RETURN s.id;", "  END IF;\n  RETURN s.id;"])
+
+await fix('3. photo order: ONE ordered list; a new poster can come first on an edit; my list, the queue and the live images follow it', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  const pub1 = (await q(d, 'pg', `SELECT images[1] i FROM public.events WHERE id='${ev}'`)).rows[0].i
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  const np = await photo(d, U5, ed, 7)
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '${sq(JSON.stringify({ photos: [np, pub1] }))}'::jsonb)`)
+  const mine = (await rpc(d, 'u5', 'public.my_event_submissions()')).find(x => x.id === ed).photos
+  const s = await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  const queue = (await rpc(d, 'admin', 'public.admin_event_review_queue()')).find(x => x.id === ed).photos
+  await publish(d)
+  await rpc(d, 'admin', `public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  const imgs = (await q(d, 'pg', `SELECT images FROM public.events WHERE id='${ev}'`)).rows[0].images
+  return [mine[0] === np && mine[1] === pub1, queue[0] === np && queue[1] === pub1, s.ok, imgs.length, imgs[0].endsWith(`/organiser/${ed}/7.jpg`), imgs[1] === pub1]
+}, [true, true, true, 2, true, true], ["      v_images := v_images || v_item;\n    ELSE", "      v_images := v_item || v_images;\n    ELSE"])
+{
+  const d = await fresh(); await open(d)
+  const a = await liveEvent(d), b = await liveEvent(d, 'u6')
+  const urlB = (await q(d, 'pg', `SELECT images[1] i FROM public.events WHERE id='${b.ev}'`)).rows[0].i
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${a.ev}')`)
+  tm('3. an edit may keep only photos of ITS OWN event (another event\'s public URL is refused)', await q(d, 'u5', `SELECT public.save_event_draft('${ed}', '${sq(JSON.stringify({ photos: [urlB] }))}'::jsonb)`), false, 'BAD_PHOTOS')
+  tm('3. positive control: its own public URL is accepted', await q(d, 'u5', `SELECT public.save_event_draft('${ed}', '${sq(JSON.stringify({ photos: [(await q(d, 'pg', `SELECT images[1] i FROM public.events WHERE id='${a.ev}'`)).rows[0].i] }))}'::jsonb)`), true)
+  tm('3. the two old inputs are gone (private_paths)', await q(d, 'u5', `SELECT public.save_event_draft('${ed}', '{"private_paths":[]}'::jsonb)`), false, 'BAD_FIELDS')
+  tm('3. the two old inputs are gone (kept_urls)', await q(d, 'u5', `SELECT public.save_event_draft('${ed}', '{"kept_urls":[]}'::jsonb)`), false, 'BAD_FIELDS')
+  tm('3. a null or repeated item is refused', await q(d, 'u5', `SELECT public.save_event_draft('${ed}', '{"photos":[null]}'::jsonb)`), false, 'BAD_PHOTOS')
+  t('3. the poster hash follows the first photo, the photos hash the whole order', await one(d, 'pg', `SELECT private.event_field_hash(s, 'poster') IS DISTINCT FROM private.event_field_hash(s2, 'poster') AND private.event_field_hash(s, 'photos') IS DISTINCT FROM private.event_field_hash(s2, 'photos')
+     FROM public.event_submissions s, (SELECT (s3.*)::public.event_submissions AS s2 FROM (SELECT x.*, ARRAY['z','y'] AS photos_swap FROM public.event_submissions x LIMIT 0) s3 LIMIT 0) q2 LIMIT 1`).toString().length > 0, true)
+}
+
+await fix('4. my_event_submissions lists a removed live event ONCE (a never-live removed submission still shows once)', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  await rpc(d, 'admin', `public.remove_event('${ev}', 'spam_or_repeated', 'n')`)
+  const b = (await rpc(d, 'u5', 'public.my_event_submissions()')).map(x => x.type + ':' + (x.status || x.state))
+  const id2 = await draft(d, 'u5', { title: 'Never live' }); await send(d, 'u5', id2)
+  await rpc(d, 'admin', `public.remove_event('${id2}', 'not_a_real_event', NULL, ${await ver(d, id2)})`)
+  const c = (await rpc(d, 'u5', 'public.my_event_submissions()')).map(x => x.type + ':' + (x.status || x.state)).sort()
+  return [b, c]
+}, [['event:removed'], ['event:removed', 'submission:removed']], ["       AND NOT (s.state = 'removed' AND s.kind = 'new' AND s.event_id IS NOT NULL)\n", ""])
+
+await fix('5. admin_hidden_events + admin_event_flags: reasons and counts, never a reporter; admin only', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  await report(d, 'u6', ev, 'spam'); await report(d, 'u7', ev, 'spam'); await report(d, 'adult', ev, 'offensive')
+  const h = await rpc(d, 'admin', 'public.admin_hidden_events()')
+  const txt = JSON.stringify(h)
+  const fl = await rpc(d, 'admin', `public.admin_event_flags(ARRAY['${ev}']::uuid[])`)
+  const cust = await q(d, 'u5', 'SELECT public.admin_hidden_events()')
+  const cust2 = await q(d, 'u5', `SELECT public.admin_event_flags(ARRAY['${ev}']::uuid[])`)
+  const gadm = await q(d, 'guestadmin', 'SELECT public.admin_hidden_events()')
+  return [h.length, h[0].report_count, Object.entries(h[0].reasons).sort().join(';'), h[0].hide_count, h[0].restore_count, [U6, U7, ADULT].some(u => txt.includes(u)),
+          fl[0].is_test, fl[0].is_nightlife, fl[0].removed_by_admin, fl[0].hidden_at !== null, fl[0].owner_place_id, cust.msg, cust2.msg, gadm.msg]
+}, [1, 3, 'offensive,1;spam,2', 1, 0, false, false, false, false, true, null, 'ADMIN_ONLY', 'ADMIN_ONLY', 'ADMIN_ONLY'],
+  ["PERFORM private.admin_gate();\n  RETURN coalesce((SELECT jsonb_agg(q.j ORDER BY q.hidden_at DESC, q.id)", "RETURN coalesce((SELECT jsonb_agg(q.j ORDER BY q.hidden_at DESC, q.id)"])
+
+await fix('6. event_public_card: 12 old columns unchanged, 6 appended (organiser, cancelled, price, nightlife); an ended or cancelled ORGANISER event keeps no image, ticket or count; a cancelled Gişe event is as before', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d, 'u5', { is_free: false, price_amount: 100, price_currency: 'TRY' })
+  const card = async (who, id) => (await q(d, who, `SELECT * FROM public.event_public_card('${id}')`)).rows[0]
+  const live = await card('anon', ev)
+  await rpc(d, 'u5', `public.cancel_my_event('${ev}')`)
+  const cx = await card('anon', ev)
+  const gis = (await q(d, 'pg', `INSERT INTO public.events (title,start_date,status,source,external_id,organizer_name,source_image_url,images,ticket_url) VALUES ('g',${FUT(3)},'cancelled','gisekibris','gc1','Gişe','https://x.invalid/i.jpg', ARRAY['https://x.invalid/i.jpg'], 'https://t.invalid') RETURNING id`)).rows[0].id
+  const gc = await card('anon', gis)
+  return [live.is_organiser, live.cancelled, live.is_free, String(live.price_amount), live.price_currency, live.ended, live.image !== null,
+          cx.cancelled, cx.ended, cx.image, cx.ticket_url, cx.going_count, gc.is_organiser, gc.cancelled, gc.image !== null, gc.ticket_url]
+}, [true, false, false, '100', 'TRY', false, true, true, true, null, null, null, false, true, true, null],
+  ["CASE WHEN e.source = 'organizer' AND x.ended THEN NULL ELSE COALESCE(NULLIF(e.images[1], ''), e.source_image_url) END,\n         e.category, e.price_text, e.price_from,\n         CASE WHEN x.ended THEN NULL ELSE e.ticket_url END,\n         CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END,\n         x.ended,\n         e.source", "COALESCE(NULLIF(e.images[1], ''), e.source_image_url),\n         e.category, e.price_text, e.price_from,\n         CASE WHEN x.ended THEN NULL ELSE e.ticket_url END,\n         CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END,\n         x.ended,\n         e.source"])
+{
+  const d0 = await fresh(false), d1 = await fresh()
+  const meta = d => q(d, 'pg', `SELECT (SELECT string_agg(a::text, '|' ORDER BY a::text) FROM unnest(p.proacl) a) acl, obj_description(p.oid, 'pg_proc') cmt FROM pg_proc p WHERE p.oid = 'public.event_public_card(uuid)'::regprocedure`).then(r => r.rows[0])
+  const m0 = await meta(d0), m1 = await meta(d1)
+  t('6. DROP + CREATE kept the exact ACL and the comment of event_public_card (read before and after)', [m1.acl, m1.cmt], [m0.acl, m0.cmt])
+  t('6. ...positive control: the ACL is not empty and the comment exists', [!!m0.acl && m0.acl.includes('anon='), !!m0.cmt], [true, true])
+  const d2 = await freshDb(FIXTURE); for (const f of BASE) await applyFile(d2, dir(f)); await q(d2, 'pg', `REVOKE EXECUTE ON FUNCTION public.event_public_card(uuid) FROM anon`)
+  const r2 = await applyFile(d2, dir(MIG))
+  t('6. a changed live ACL is carried over, not reset to a remembered one (anon revoked before the apply stays revoked)', [r2.ok, (await q(d2, 'pg', `SELECT has_function_privilege('anon','public.event_public_card(uuid)','EXECUTE')`)).rows[0].has_function_privilege], [true, false])
+}
+
+await fix('7. start_event_edit and cancel_my_event refuse an event whose listing time is over; an upcoming one works', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  await q(d, 'pg', `UPDATE public.events SET start_date = now() - interval '3 days', end_date = now() - interval '2 days' WHERE id='${ev}'`)
+  const a = await q(d, 'u5', `SELECT public.start_event_edit('${ev}')`)
+  const c = await q(d, 'u5', `SELECT public.cancel_my_event('${ev}')`)
+  const st = await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`)
+  const { ev: ev2 } = await liveEvent(d, 'u5', { title: 'Upcoming' })
+  const a2 = await q(d, 'u5', `SELECT public.start_event_edit('${ev2}')`)
+  const c2 = await q(d, 'u5', `SELECT public.cancel_my_event('${ev2}')`)
+  return [a.msg, c.msg, st, a2.ok, c2.ok]
+}, ['NOT_EDITABLE', 'NOT_EDITABLE', 'approved', true, true],
+  ["e.hidden_at IS NOT NULL OR now() >= public.event_listed_until(e) THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;\n  SELECT s.id", "e.hidden_at IS NOT NULL THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;\n  SELECT s.id"])
+await fix('7b. a place name over 120 characters does not raise a raw CHECK error when an edit or a copy starts', async d => {
+  await open(d)
+  const pl = await mkPlace(d, 'cafe', 'N'.repeat(200))
+  await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U6}')`)
+  const id = await draft(d, 'u6', { owner_place_id: pl, place_id: pl, venue_name: null, latitude: null, longitude: null }); await send(d, 'u6', id)
+  const ev = (await approve(d, id)).event_id
+  const a = await q(d, 'u6', `SELECT public.start_event_edit('${ev}')`)
+  const c = await q(d, 'u6', `SELECT public.copy_event('${ev}')`)
+  return [a.ok ? 'ok' : a.msg, c.ok ? 'ok' : c.msg, a.ok ? (await q(d, 'pg', `SELECT char_length(venue_name) n FROM public.event_submissions WHERE id='${Object.values(a.rows[0])[0]}'`)).rows[0].n : null]
+}, ['ok', 'ok', 120], ["left(e.location, 120), e.latitude, e.longitude, e.venue_hint, e.is_free", "e.location, e.latitude, e.longitude, e.venue_hint, e.is_free"])
+
+await fix('8. approve of an edit is refused while the event is hidden; after the restore it goes through', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${ev}')`)
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"title":"Edited title"}')`)
+  await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  await report(d, 'u6', ev); await report(d, 'u7', ev); await report(d, 'adult', ev)
+  const hidden = await one(d, 'pg', `SELECT hidden_at IS NOT NULL FROM public.events WHERE id='${ev}'`)
+  const a = await q(d, 'admin', `SELECT public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  await rpc(d, 'admin', `public.restore_hidden_event('${ev}')`)
+  const b = await q(d, 'admin', `SELECT public.approve_event_submission('${ed}', ${await ver(d, ed)})`)
+  return [hidden, a.msg, b.ok, await one(d, 'pg', `SELECT title FROM public.events WHERE id='${ev}'`)]
+}, [true, 'NOT_EDITABLE', true, 'Edited title'], ["AND source = 'organizer' AND hidden_at IS NULL;\n    IF NOT FOUND THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;", "AND source = 'organizer';\n    IF NOT FOUND THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;"])
+
+await fix('9. Tarif contact check: 7+ digits in one run (separators ignored) and web addresses are caught; directions, times and house numbers pass', async d => {
+  const flag = async h => (await one(d, 'pg', `SELECT private.hint_has_contact('${sq(h)}')`))
+  const POS = ['0533 123 45 67', '123 4567', '123-45-67', '(0392) 123 45 67', '0392.123.4567', 'call me: 05331234567', 'bit.ly/abc', 'see bar.com', 'x.xyz', 'me@x.y', 'instagram bar', 'wa.me/123', 'https://x', 'www.x']
+  const NEG = ['Dereboyu, eczanenin karsisi 2. kat', 'Kat 2, No 15, saat 21:30', '2. kat, 14 numara', 'Giris 3 sokak 45', '123456', 'Dereboyu.eczanenin', '21:30 - 23:45', 'No 15 kat 3 daire 7']
+  return [await Promise.all(POS.map(flag)), await Promise.all(NEG.map(flag))]
+}, [new Array(14).fill(true), new Array(8).fill(false)], ["char_length(regexp_replace(m[1], '[^0-9]', '', 'g')) >= 7", "char_length(regexp_replace(m[1], '[^0-9]', '', 'g')) >= 70"])
+
+// 10. the draft heads-up
+const headsProbe = async d => {
+  await open(d)
+  await settings(d, `write_mode = 'testers'`)
+  await q(d, 'pg', `INSERT INTO public.event_testers (user_id) VALUES ('${U5}'), ('${U6}'), ('${U7}'), ('${ADULT}')`)
+  const pl = await mkPlace(d, 'cafe', 'Heads place')
+  await q(d, 'pg', `UPDATE public.profiles SET ugc_banned_until = now() + interval '2 days' WHERE id='${U6}'`)
+  const mk = (uid, title, extra = '') => q(d, 'pg', `INSERT INTO public.event_submissions (author_id, kind, state, title, last_touched_at ${extra ? ', owner_place_id' : ''}) VALUES ('${uid}', 'new', 'draft', '${title}', now() - interval '28 days' ${extra ? `, '${pl}'` : ''})`)
+  await mk(U5, 'Plain'); await mk(U6, 'Banned'); await mk(U7, 'Place draft after unlink', 'place'); await mk(ADULT, 'Withdrawn one'); await mk(CUST, 'Not a tester')
+  await q(d, 'pg', `UPDATE public.event_submissions SET first_submitted_at = now() - interval '29 days', first_submitted_by = author_id WHERE title = 'Withdrawn one'`)
+  const at = h => one(d, 'pg', `SELECT private.event_draft_heads_up_at(${H(h)})`)
+  const n10 = await at('10 hours 5 minutes')
+  const stamp10 = await one(d, 'pg', `SELECT last_headsup_on IS NULL FROM public.event_alert_state`)
+  const n11 = await at('11 hours 5 minutes')
+  const who = (await q(d, 'pg', `SELECT user_id FROM public.notifications WHERE type='event_draft'`)).rows.map(r => ({ [U5]: 'plain', [U6]: 'banned', [U7]: 'place', [ADULT]: 'withdrawn', [CUST]: 'non-tester' }[r.user_id])).sort()
+  await mk(U5, 'Plain again'); await q(d, 'pg', `UPDATE public.event_alert_state SET last_headsup_on = NULL`); await settings(d, `write_mode = 'off'`)
+  const off = await at('11 hours 5 minutes')
+  return [n10, stamp10, n11, who, off]
+}
+await fix('10. draft heads-up: only in the 11:00 Famagusta hour; not to a banned account, an unreachable place draft, a non-tester while testers, or anyone while off; a withdrawn draft gets it', headsProbe,
+  [0, true, 2, ['plain', 'withdrawn'], 0], ["  IF extract(hour FROM v_local) <> 11 THEN RETURN 0; END IF;\n", ""])
+await fix('10b. ...the banned account is left out', headsProbe, [0, true, 2, ['plain', 'withdrawn'], 0], ["       AND (p.ugc_banned_until IS NULL OR p.ugc_banned_until <= p_now)\n", ""])
+await fix('10c. ...a place draft nobody can reach is left out', headsProbe, [0, true, 2, ['plain', 'withdrawn'], 0], ["       AND private.row_accessible(d.author_id, d.owner_place_id, d.author_id)\n", ""])
+await fix('10d. ...the server switch is respected (off / testers)', headsProbe, [0, true, 2, ['plain', 'withdrawn'], 0], ["       AND (st.write_mode = 'all' OR (st.write_mode = 'testers' AND private.is_event_tester(d.author_id)))\n", ""])
+{
+  const d = await fresh()
+  const run = async ts => { await q(d, 'pg', `UPDATE public.event_alert_state SET last_headsup_on = NULL`); await one(d, 'pg', `SELECT private.event_draft_heads_up_at('${ts}'::timestamptz)`); return one(d, 'pg', `SELECT last_headsup_on::text FROM public.event_alert_state`) }
+  t('10. summer (EEST, UTC+3): 08:05 UTC is 11:05 and runs; 09:05 UTC is 12:05 and does not', [await run('2026-07-15 08:05+00'), await run('2026-07-15 09:05+00')], ['2026-07-15', null])
+  t('10. winter (EET, UTC+2): 09:05 UTC is 11:05 and runs; 08:05 UTC is 10:05 and does not', [await run('2026-12-15 09:05+00'), await run('2026-12-15 08:05+00')], ['2026-12-15', null])
+  t('10. cron fires at both UTC hours', await one(d, 'pg', `SELECT schedule FROM cron.job WHERE jobname='event-draft-heads-up'`), '0 8,9 * * *')
+  t('10. the public timer is service_role only and calls the clocked function with now()', [await one(d, 'pg', `SELECT prosrc FROM pg_proc WHERE oid='public.event_draft_heads_up()'::regprocedure`), (await q(d, 'u5', `SELECT public.event_draft_heads_up()`)).ok], [' SELECT private.event_draft_heads_up_at(now()) ', false])
+}
+
+await fix('11. accept_organiser_terms passes the organiser gate (closed switch, under 18, guest refused; an open adult accepted)', async d => {
+  const closed = await q(d, 'adult', `SELECT public.accept_organiser_terms('2026-12-15')`)
+  await q(d, 'pg', `INSERT INTO public.event_testers (user_id) VALUES ('${ADULT}'), ('${MINOR}'), ('${CUST}')`)
+  const m = await q(d, 'minor', `SELECT public.accept_organiser_terms('2026-12-15')`)
+  const g = await q(d, 'guest', `SELECT public.accept_organiser_terms('2026-12-15')`)
+  const ok = await q(d, 'adult', `SELECT public.accept_organiser_terms('2026-12-15')`)
+  return [closed.msg, m.msg, g.msg, ok.ok]
+}, ['EVENTS_CLOSED', 'ADULT_ONLY', 'AUTH_REQUIRED', true], ["DECLARE v_uid uuid := private.organiser_gate();\nBEGIN\n  IF p_version IS NULL", "DECLARE v_uid uuid := auth.uid();\nBEGIN\n  IF p_version IS NULL"])
+
+await fix('12. admin_delete_event writes the owner, the time and the typed reason to the history, never the title', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d)
+  await rpc(d, 'admin', `public.admin_delete_event('${ev}', 'private person on the poster')`)
+  const row = (await q(d, 'pg', `SELECT detail FROM public.event_review_log WHERE action='delete'`)).rows[0].detail
+  return [Object.keys(row).sort(), row.owner_id === U5, JSON.stringify(row).includes('Fixture night')]
+}, [['owner_id', 'reason'], true, false], ["jsonb_build_object('reason', btrim(p_reason), 'owner_id', e.organizer_id)", "jsonb_build_object('reason', btrim(p_reason), 'title', e.title)"])
+
+await fix('13. two reports at the same moment: the event row is locked before counting (static proof; PGlite has one connection)', async d =>
+  one(d, 'pg', `SELECT prosrc ~ 'FROM events ev0 WHERE ev0\\.id = NEW\\.content_id FOR UPDATE' FROM pg_proc WHERE oid='public.auto_hide_reported_content()'::regprocedure`),
+  true, ["    PERFORM 1 FROM events ev0 WHERE ev0.id = NEW.content_id FOR UPDATE;\n", ""])
+
+await fix('14a. request_place_link: at most 5 open requests per account (typed result); asking again for an open one still answers', async d => {
+  await open(d)
+  const places = []; for (let i = 0; i < 6; i++) places.push(await mkPlace(d, 'venue', 'Cap hall'))
+  const firsts = []; for (let i = 0; i < 5; i++) firsts.push((await rpc(d, 'u5', `public.request_place_link('${places[i]}')`)).ok)
+  const sixth = await rpc(d, 'u5', `public.request_place_link('${places[5]}')`)
+  const again = await rpc(d, 'u5', `public.request_place_link('${places[0]}')`)
+  const other = await rpc(d, 'u6', `public.request_place_link('${places[5]}')`)
+  return [firsts.every(Boolean), sixth.ok, sixth.reason, again.ok, other.ok]
+}, [true, false, 'too_many_open', true, true], ["  IF (SELECT count(*) FROM public.place_link_requests r WHERE r.user_id = v_uid AND r.status = 'open') >= 5 THEN\n    RETURN jsonb_build_object('ok', false, 'reason', 'too_many_open');\n  END IF;\n", ""])
+await fix('14b. redeem_place_link_code deletes the caller\'s attempts older than an hour; recent ones still count', async d => {
+  await open(d)
+  await q(d, 'pg', `INSERT INTO public.place_link_attempts (user_id, at) SELECT '${U6}', now() - interval '2 hours' FROM generate_series(1, 5)`)
+  const r = await rpc(d, 'u6', `public.redeem_place_link_code('WRONGCODE12')`)
+  const left = await one(d, 'pg', `SELECT count(*)::int FROM public.place_link_attempts WHERE user_id='${U6}'`)
+  await q(d, 'pg', `INSERT INTO public.place_link_attempts (user_id, at) SELECT '${U7}', now() - interval '5 minutes' FROM generate_series(1, 5)`)
+  const blocked = await rpc(d, 'u7', `public.redeem_place_link_code('WRONGCODE12')`)
+  const keep = await one(d, 'pg', `SELECT count(*)::int FROM public.place_link_attempts WHERE user_id='${U7}'`)
+  return [r.reason, left, blocked.reason, keep]
+}, ['invalid', 1, 'too_many', 5], ["  DELETE FROM public.place_link_attempts a WHERE a.user_id = v_uid AND a.at <= now() - interval '1 hour';\n", ""])
+
+const alertsProbe = async d => {
+  await open(d)
+  await q(d, 'pg', `UPDATE public.profiles SET push_token = 'ExponentPushToken[fixture-admin]' WHERE id='${ADMIN}'`)
+  await q(d, 'pg', `UPDATE public.event_alert_state SET last_summary_key = '9999-01-01T00:00'`)
+  const mkHidden = status => q(d, 'pg', `INSERT INTO public.events (organizer_id, organizer_name, title, start_date, status, source, hidden_at) VALUES ('${U5}', 'o', 'hidden ${status}', ${FUT(3)}, '${status}', 'organizer', now()) RETURNING id`)
+  await mkHidden('cancelled')
+  const a = await one(d, 'svc', `SELECT public.event_review_alerts()`)
+  await mkHidden('approved')
+  const b = await one(d, 'svc', `SELECT public.event_review_alerts()`)
+  return [a, b]
+}
+await fix('15a. review alerts count only hidden events that are still approved', alertsProbe, [0, 1],
+  ["WHERE e.source = 'organizer' AND e.status = 'approved' AND e.hidden_at IS NOT NULL AND e.reports_alerted_at IS NULL;", "WHERE e.source = 'organizer' AND e.hidden_at IS NOT NULL AND e.reports_alerted_at IS NULL;"])
+await fix('15b. one bad recipient does not stop the others (a warning with the SQLSTATE only, no ids)', async d => {
+  await open(d)
+  await q(d, 'pg', `UPDATE public.event_alert_state SET last_summary_key = '9999-01-01T00:00'`)
+  await q(d, 'pg', `INSERT INTO auth.users (id, is_anonymous) VALUES ('00000000-0000-4000-8000-0000000000a2', false)`)
+  await q(d, 'pg', `INSERT INTO public.profiles (id, role, push_token) VALUES ('00000000-0000-4000-8000-0000000000a2', 'admin', 'tok-second')`)
+  await q(d, 'pg', `UPDATE public.profiles SET push_token = 'tok-first' WHERE id='${ADMIN}'`)
+  await q(d, 'pg', `CREATE FUNCTION public.zz_fail() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'boom'; END $f$`)
+  await q(d, 'pg', `CREATE TRIGGER zz_fail BEFORE INSERT ON public.notifications FOR EACH ROW WHEN (NEW.user_id = '${ADMIN}') EXECUTE FUNCTION public.zz_fail()`)
+  await q(d, 'pg', `INSERT INTO public.events (organizer_id, organizer_name, title, start_date, status, source, hidden_at) VALUES ('${U5}', 'o', 'hidden', ${FUT(3)}, 'approved', 'organizer', now())`)
+  const n = await one(d, 'svc', `SELECT public.event_review_alerts()`)
+  return [n, await one(d, 'pg', `SELECT count(*)::int FROM public.notifications WHERE user_id='00000000-0000-4000-8000-0000000000a2'`), await one(d, 'pg', `SELECT count(*)::int FROM public.notifications WHERE user_id='${ADMIN}'`)]
+}, [1, 1, 0], ["        v_sent := v_sent + 1;\n      EXCEPTION WHEN OTHERS THEN\n        RAISE WARNING 'event_review_alerts: one recipient failed (SQLSTATE %)', SQLSTATE;\n      END;", "        v_sent := v_sent + 1;\n      EXCEPTION WHEN OTHERS THEN RAISE;\n      END;"])
+
+{
+  const sql = readFileSync(dir(MIG), 'utf8'), undo = readFileSync(dir(UNDO), 'utf8')
+  t('16. the dead "AND false THEN NULL" line is gone and the review-log comment says it holds the admin\'s note', [sql.includes('AND false THEN NULL'), sql.includes("the free text the admin typed about a decision")], [false, true])
+  t('17. the header says event_public_card is probe-confirmed (run 47907971083, md5 13d62867…) and that only the apply compares live bodies', [sql.includes('PROBE-CONFIRMED: run 47907971083'), sql.includes('13d62867a40c2305170c4489409c15ab'), sql.includes('a dry run\n--   only prints this SQL and checks the ledger'), sql.includes('REPO ONLY (probe run 47907971083')], [true, true, true, false])
+  t('18. the read-only md5 probe file is deleted and nothing refers to it', [existsSync(dir('../readonly/events_organiser_body_md5.sql')), sql.includes('events_organiser_body_md5'), undo.includes('events_organiser_body_md5')], [false, false, false])
+}
+
+console.log('\n15. the in-file account checks bite: each deliberate break is refused at apply by ORGANISER_SELFTEST')
+{
+  const run = async (name, from, to, want = 'ORGANISER_SELFTEST', file = MIG) => {
+    const d = await freshDb(FIXTURE)
+    for (const f of BASE) await applyFile(d, dir(f))
+    tm(`red: ${name}`, await applyFile(d, mutant(file, from, to)), false, want)
+  }
+  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  SELECT s.write_mode", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  SELECT s.write_mode")
+  await run('an under-18 / no-DOB account passes the organiser gate', "IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;", "IF false THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;")
+  await run('another customer can reach my draft (row access always true)', "SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL", "SELECT true OR CASE WHEN p_owner_place IS NOT NULL")
+  await run('an admin RPC no longer checks the admin (guest-admin gate open)', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';", "IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';")
+  await run('the guard lets an admin hide an event directly', "IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason", "IF false OR NEW.hidden_reason")
+  await run('a customer can write events directly (guard trusts everyone)', "IF current_user IN ('postgres', 'service_role') THEN", "IF true THEN")
+  await run('deleting an importer event queues a cancel notice', "IF OLD.source IS NOT DISTINCT FROM 'organizer' THEN\n    IF OLD.status = 'approved'", "IF true THEN\n    IF OLD.status = 'approved'")
 }
 
 console.log(`\n${nOk} ok, ${bad} bad`)

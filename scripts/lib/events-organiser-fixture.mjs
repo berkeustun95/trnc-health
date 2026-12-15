@@ -50,6 +50,8 @@ GRANT SELECT (id, organizer_name, title, description, images, start_date, end_da
   created_at, category, ticket_url, latitude, longitude, price_from, price_text, source, external_id, updated_at, source_image_url, description_i18n, last_seen_at) ON public.events TO anon, authenticated;
 -- live: events.organizer_id REFERENCES profiles(id) ON DELETE CASCADE (nullable); the events-photos fixture builds the table without FKs
 ALTER TABLE public.events ADD CONSTRAINT events_organizer_id_fkey FOREIGN KEY (organizer_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+-- live: profiles.id REFERENCES auth.users(id) ON DELETE CASCADE (account deletion runs on it; the 20261290 self-test deletes a fabricated account)
+ALTER TABLE public.profiles DROP CONSTRAINT profiles_id_fkey, ADD CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
 UPDATE public.profiles SET display_name = 'Admin' WHERE id = '${ADMIN}';
 INSERT INTO auth.users (id, is_anonymous) VALUES ('${U5}', false), ('${U6}', false), ('${U7}', false), ('${MINOR}', false), ('${NODOB}', false), ('${ADULT}', false);
 UPDATE auth.users SET email = 'five@fixture.invalid' WHERE id = '${U5}';
@@ -98,7 +100,7 @@ REVOKE ALL ON FUNCTION public.data_job_paused(text) FROM PUBLIC, anon, authentic
 GRANT EXECUTE ON FUNCTION public.data_job_paused(text) TO service_role;
 
 CREATE SCHEMA cron;
-CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text, username text DEFAULT 'postgres');
+CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text, username text DEFAULT 'postgres', active boolean NOT NULL DEFAULT true);
 CREATE FUNCTION cron.schedule(jn text, sch text, cmd text) RETURNS bigint LANGUAGE sql AS $f$
   INSERT INTO cron.job (jobname, schedule, command) VALUES (jn, sch, cmd) RETURNING jobid $f$;
 CREATE FUNCTION cron.unschedule(jn text) RETURNS boolean LANGUAGE sql AS $f$ DELETE FROM cron.job WHERE jobname = jn RETURNING true $f$;
