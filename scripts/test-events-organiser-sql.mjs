@@ -1027,7 +1027,7 @@ console.log('\n15. the in-file account checks bite: each deliberate break is ref
     for (const f of BASE) await applyFile(d, dir(f))
     tm(`red: ${name}`, await applyFile(d, mutant(file, from, to)), false, want)
   }
-  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  SELECT s.write_mode", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  SELECT s.write_mode")
+  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF NOT p_ignore_switch THEN", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF NOT p_ignore_switch THEN")
   await run('an under-18 / no-DOB account passes the organiser gate', "IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;", "IF false THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;")
   await run('another customer can reach my draft (row access always true)', "SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL", "SELECT true OR CASE WHEN p_owner_place IS NOT NULL")
   await run('an admin RPC no longer checks the admin (guest-admin gate open)', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';", "IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';")
@@ -2010,6 +2010,101 @@ await fix('R5-6. the limit of 50 open drafts counts only drafts the person can s
   t('R5-1d. the header names the photo lock, the eTag-after-move check to confirm with the first tester event, the 200-file cap and the venue copy', need.map(x => head.includes(x)), need.map(() => true))
   t('  red once: the same checks on a header without them', need.map(x => head.split(x).join('').includes(x)), need.map(() => false))
 }
+
+console.log('\n24. the emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16)')
+const snap = d => one(d, 'pg', `SELECT md5(concat_ws('|',
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.event_submissions x),
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.events x),
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.profiles x),
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.place_id, x.user_id), '') FROM public.place_members x),
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.place_link_requests x),
+  (SELECT count(*) FROM public.place_link_attempts),
+  (SELECT count(*) FROM public.event_photo_moves), (SELECT count(*) FROM public.event_going)))`)
+{
+  const d = await fresh(); await open(d)
+  const fns = (await q(d, 'pg', `SELECT p.proname, (p.prosrc ~ 'organiser_gate\\(\\s*(true|false)\\s*,\\s*true\\s*\\)') AS skips FROM pg_proc p
+                                  WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'organiser_gate\\(' ORDER BY p.proname`)).rows
+  const skipping = fns.filter(f => f.skips).map(f => f.proname), gated = fns.filter(f => !f.skips).map(f => f.proname)
+  console.log(`  gated: ${gated.join(', ')}; skipping the switch: ${skipping.join(', ')}`)
+  t('24. only cancel_my_event skips the server switch (read from the function bodies)', skipping, ['cancel_my_event'])
+  t('24. ...positive control: 11 other functions use the gate (the list below is derived from them)', gated.length, 11)
+
+  const pl = await mkPlace(d, 'cafe', 'Stop hall')
+  const { ev } = await liveEvent(d, 'u5')
+  const { ev: ev2 } = await liveEvent(d, 'u6', { title: 'Banned owner night' })
+  const dr = await draft(d, 'u5', { title: 'Draft one' })
+  const pend = await draft(d, 'u5', { title: 'Pending one' }); await send(d, 'u5', pend)
+  const delme = await draft(d, 'u5', { title: 'Delete me' })
+  await q(d, 'pg', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${U6}', '${ev}'), ('${U7}', '${ev}'), ('${U5}', '${ev2}')`)
+  const calls = {
+    save_event_draft: `public.save_event_draft('${dr}', '{"title":"Changed"}'::jsonb)`, submit_event: `public.submit_event('${dr}')`,
+    start_event_edit: `public.start_event_edit('${ev}')`, withdraw_event_submission: `public.withdraw_event_submission('${pend}')`,
+    delete_my_draft: `public.delete_my_draft('${delme}')`, copy_event: `public.copy_event('${dr}')`,
+    redeem_place_link_code: `public.redeem_place_link_code('ABCDEFGHJK')`, request_place_link: `public.request_place_link('${pl}')`,
+    unlink_my_place: `public.unlink_my_place('${pl}')`, set_organizer_name: `public.set_organizer_name('Zz Name')`,
+    accept_organiser_terms: `public.accept_organiser_terms('2026-12-15')`,
+  }
+  t('24. every gated function has a call below (a new one fails here until it is added)', gated.filter(n => !calls[n]), [])
+
+  await settings(d, "write_mode = 'off'")
+  t('24. off: the organiser area reads closed (my_event_access none)', await rpc(d, 'u5', `public.my_event_access()`), 'none')
+  const seen = (await rpc(d, 'u5', `public.my_event_submissions()`)).filter(x => x.type === 'event')
+  t('24. off: the organiser can still READ their live event, (the app needs it for the cancel button; the going count shows only from 3 people, by design)', [seen.length, seen[0]?.status, seen[0]?.going], [1, 'live', null])
+  const before = await snap(d)
+  for (const n of gated) {
+    const r = await q(d, 'u5', `SELECT ${calls[n]}`)
+    tm(`24. off: ${n} is refused`, r, false, 'EVENTS_CLOSED')
+  }
+  t('24. off: ...and the refused writes changed nothing (digest of submissions, events, profiles, members, link rows, moves, going)', await snap(d), before)
+
+  // who still cannot cancel (positive control: the owner can, below)
+  tm('24. off: another customer cannot cancel it (not theirs)', await q(d, 'u7', `SELECT public.cancel_my_event('${ev}')`), false, 'NOT_FOUND')
+  tm('24. off: a guest session on the owner id cannot cancel it', await q(d, 'guest', `SELECT public.cancel_my_event('${ev}')`), false)
+  tm('24. off: a guest session is refused as AUTH_REQUIRED', await q(d, 'guest', `SELECT public.cancel_my_event('${ev}')`), false, 'AUTH_REQUIRED')
+  tm('24. off: signed out cannot cancel it', await q(d, 'anon', `SELECT public.cancel_my_event('${ev}')`), false)
+  tm('24. off: a minor cannot cancel it', await q(d, 'minor', `SELECT public.cancel_my_event('${ev}')`), false, 'ADULT_ONLY')
+  tm('24. off: an account with no date of birth cannot cancel it', await q(d, 'nodob', `SELECT public.cancel_my_event('${ev}')`), false, 'ADULT_ONLY')
+  t('24. off: ...and the event is still live after every refusal', await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`), 'approved')
+
+  const gone0 = await one(d, 'pg', `SELECT count(*)::int FROM public.event_photo_moves WHERE event_id='${ev}' AND reason='cancelled'`)
+  tm('24. off: the owner cancels their own live event', await q(d, 'u5', `SELECT public.cancel_my_event('${ev}')`), true)
+  t('24. off: ...status is cancelled', await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`), 'cancelled')
+  t('24. off: ...the photo move is queued (to_private, cancelled)', [gone0, await one(d, 'pg', `SELECT count(*)::int FROM public.event_photo_moves WHERE event_id='${ev}' AND direction='to_private' AND reason='cancelled'`)], [0, 1])
+  t('24. off: ...the people going are still there for the push to find', await one(d, 'pg', `SELECT string_agg(user_id::text, ',' ORDER BY user_id) FROM public.event_going WHERE event_id='${ev}'`), [U6, U7].sort().join(','))
+  t('24. off: ...and the push would pick it up: the event is cancelled and in the future (what send-event-reminders queries)', await one(d, 'pg', `SELECT count(*)::int FROM public.events WHERE id='${ev}' AND status='cancelled' AND start_date > now()`), 1)
+  tm('24. off: cancelling twice is refused (NOT_EDITABLE)', await q(d, 'u5', `SELECT public.cancel_my_event('${ev}')`), false, 'NOT_EDITABLE')
+
+  await q(d, 'pg', `UPDATE public.profiles SET ugc_banned_until = now() + interval '3 days' WHERE id = '${U6}'`)
+  tm('24. off: a banned owner can still cancel (and cannot save: positive control)', await q(d, 'u6', `SELECT public.save_event_draft(NULL, '{"title":"abc"}')`), false, 'EVENTS_CLOSED')
+  tm('24. off: ...the banned owner cancels', await q(d, 'u6', `SELECT public.cancel_my_event('${ev2}')`), true)
+  t('24. off: ...cancelled, and the person going is kept', [await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev2}'`), await one(d, 'pg', `SELECT count(*)::int FROM public.event_going WHERE event_id='${ev2}'`)], ['cancelled', 1])
+}
+
+{
+  const d = await fresh(); await open(d)
+  const { ev } = await liveEvent(d, 'u5', { title: 'Testers night' })
+  const { ev: evB } = await liveEvent(d, 'u5', { title: 'All mode night' })
+  await settings(d, "write_mode = 'testers'")
+  t('24. testers: the owner is not a tester (my_event_access none)', await rpc(d, 'u5', `public.my_event_access()`), 'none')
+  tm('24. testers: a non-tester owner cannot edit', await q(d, 'u5', `SELECT public.start_event_edit('${ev}')`), false, 'EVENTS_CLOSED')
+  tm('24. testers: ...cannot add', await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"abc"}')`), false, 'EVENTS_CLOSED')
+  tm('24. testers: ...but can cancel', await q(d, 'u5', `SELECT public.cancel_my_event('${ev}')`), true)
+  t('24. testers: ...cancelled', await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`), 'cancelled')
+  await open(d)
+  tm('24. all: edit still works', await q(d, 'u5', `SELECT public.start_event_edit('${evB}')`), true)
+  tm('24. all: add still works', await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"abc"}')`), true)
+  tm('24. all: cancel still works', await q(d, 'u5', `SELECT public.cancel_my_event('${evB}')`), true)
+}
+
+await fix('24r. red-first: with the switch off the owner cancels their live event (the old gate refused it with EVENTS_CLOSED), and save is still refused', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d, 'u5')
+  await settings(d, "write_mode = 'off'")
+  const save = await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"abc"}')`)
+  const c = await q(d, 'u5', `SELECT public.cancel_my_event('${ev}')`)
+  return [save.ok ? 'saved' : save.msg, c.ok ? 'cancelled' : c.msg, await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`)]
+}, ['EVENTS_CLOSED', 'cancelled', 'cancelled'],
+  ["private.organiser_gate(true, true); e public.events", "private.organiser_gate(true); e public.events"])
 
 console.log(`\n${nOk} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

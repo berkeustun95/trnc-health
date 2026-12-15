@@ -8,6 +8,11 @@
 --   write_mode 'all' and nightlife_gate 'on').
 -- FIRST-LINE STOPS THAT NEED NO MIGRATION: write_mode 'off'; nightlife_gate 'off'; pause event-review-alerts and event-draft-heads-up in
 --   Veri İşleri. The undo of this file is 20261291.
+--   write_mode 'off' STOPS adding and editing, NOT cancelling (Berke, 2026-12-16): an organiser can still cancel their own live event while the
+--   switch is off, in any mode, and the people going get the cancelled push as normal (the reminder job never reads write_mode). The one
+--   exception is cancel_my_event, which passes private.organiser_gate(true, true); every other organiser write calls the gate without the
+--   second argument and is refused with EVENTS_CLOSED. All other cancel checks stay: signed-in non-guest, 18+, own or linked-place event,
+--   approved and not over; a banned account may cancel.
 --
 -- WHO CAN READ / WRITE WHAT AFTER IT (plain English)
 --   events      Nobody but an admin writes it directly, and an admin only the old fields (status, rejection_reason, category, delete) of a
@@ -738,15 +743,19 @@ END
 $f$;
 
 -- The gate every organiser write passes: a real (non-guest) account, the server switch open for it, 18+ by date of birth, not banned.
-CREATE OR REPLACE FUNCTION private.organiser_gate(p_allow_banned boolean DEFAULT false)
+-- p_ignore_switch (default false) skips ONLY the server-switch check: the one caller that passes it is cancel_my_event (Berke, 2026-12-16:
+-- the emergency stop blocks adding and editing, never cancelling). A new organiser function gets the switch unless it names this argument.
+CREATE OR REPLACE FUNCTION private.organiser_gate(p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false)
  RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $f$
 DECLARE v_uid uuid := auth.uid(); v_mode text; v_ban timestamptz;
 BEGIN
   IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
-  SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
-  IF v_mode IS DISTINCT FROM 'all' AND NOT (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(v_uid)) THEN
-    RAISE EXCEPTION 'EVENTS_CLOSED';
+  IF NOT p_ignore_switch THEN
+    SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
+    IF v_mode IS DISTINCT FROM 'all' AND NOT (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(v_uid)) THEN
+      RAISE EXCEPTION 'EVENTS_CLOSED';
+    END IF;
   END IF;
   IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;
   IF NOT p_allow_banned THEN
@@ -1080,7 +1089,7 @@ CREATE POLICY "event_images_admin_unpublish" ON storage.objects FOR UPDATE TO au
   USING (bucket_id = 'event-images' AND name LIKE 'organiser/%' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()))
   WITH CHECK (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
 
--- ─── 17. Organiser RPCs (SECURITY DEFINER, pinned search_path). Every write passes private.organiser_gate() ───
+-- ─── 17. Organiser RPCs (SECURITY DEFINER, pinned search_path). Every write passes private.organiser_gate(); only cancel_my_event skips the server switch ───
 -- Typed refusals are exception messages: AUTH_REQUIRED, EVENTS_CLOSED, ADULT_ONLY, BANNED, NOT_FOUND, NOT_EDITABLE, BAD_FIELDS, BAD_PHOTOS,
 -- PHOTOS_LOCKED, NOT_YOURS. A rule the UI must show (missing fields, past start, blocked word, limit, brake, unfixed items) is a RESULT:
 -- {ok:false, code, ...}, so nothing is rolled back that should be kept.
@@ -1496,12 +1505,14 @@ BEGIN
 END
 $f$;
 
--- ── cancel_my_event: the organiser cancels a live event (still allowed while banned), not one that has already ended. Status 'cancelled' is
+-- ── cancel_my_event: the organiser cancels a live event (still allowed while banned, and while write_mode is 'off': the emergency stop blocks
+-- adding and editing, never cancelling), not one that has already ended. Status 'cancelled' is
 -- what send-event-reminders already reacts to, so NO cancel notice is queued here (the BEFORE DELETE trigger queues them for a delete only).
+-- The people going keep their event_going rows (nothing is deleted here), which is what the push reads.
 CREATE OR REPLACE FUNCTION public.cancel_my_event(p_event_id uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$
-DECLARE v_uid uuid := private.organiser_gate(true); e public.events%ROWTYPE;
+DECLARE v_uid uuid := private.organiser_gate(true, true); e public.events%ROWTYPE;
 BEGIN
   SELECT * INTO e FROM public.events WHERE id = p_event_id FOR UPDATE;
   IF NOT FOUND OR e.source IS DISTINCT FROM 'organizer' OR NOT private.row_accessible(v_uid, e.owner_place_id, e.organizer_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
@@ -3039,6 +3050,11 @@ BEGIN
   IF (SELECT write_mode || '/' || nightlife_gate FROM public.event_admin_settings WHERE id) IS DISTINCT FROM 'testers/off' AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION 'settings do not start at testers/off';
   END IF;
+  -- the emergency stop blocks adding and editing, never cancelling: exactly one function skips the server switch, and it is cancel_my_event
+  SELECT string_agg(p.proname, ',' ORDER BY p.proname) INTO v_s FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'organiser_gate\(\s*(true|false)\s*,\s*true\s*\)';
+  RAISE NOTICE 'functions that skip the server switch: %', v_s;
+  IF v_s IS DISTINCT FROM 'cancel_my_event' THEN RAISE EXCEPTION 'the server switch is skipped by: % (want cancel_my_event only)', v_s; END IF;
   IF (SELECT count(*) FROM public.event_admin_settings) <> 1 OR (SELECT count(*) FROM public.event_alert_state) <> 1 THEN RAISE EXCEPTION 'a one-row table is not one row'; END IF;
   IF EXISTS (SELECT 1 FROM public.app_public_config WHERE key = 'ada_whatsapp') AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION 'the whatsapp row must be absent until an admin enters it';
@@ -3291,7 +3307,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', '33cd5dad96018eaf385b6e8216f4b52d2f7019866bb4094bf33501ff6fa9ba6e')
+VALUES ('20261290_events_organiser.sql', 'c1a5537cba7722b96ec3aaa5ac085b0272631ca68fd32900a0bfff4cc23ca880')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

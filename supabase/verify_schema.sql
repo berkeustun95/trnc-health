@@ -9955,6 +9955,11 @@ WITH report AS (
     AND COALESCE(CASE WHEN to_regclass('public.event_alert_state') IS NOT NULL
                       THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_alert_state', false, true, '')))[1]::text = '1' END, false)
     AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
+  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16): the gate has the narrow second argument and exactly one public function (cancel_my_event) skips the switch.
+  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean) has p_ignore_switch; only cancel_my_event passes it (write_mode off still cancels, never adds or edits)',
+    COALESCE((SELECT p.prosrc LIKE '%p_ignore_switch%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
+    AND COALESCE((SELECT string_agg(p.proname, ',' ORDER BY p.proname) = 'cancel_my_event'
+                    FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'organiser_gate\(\s*(true|false)\s*,\s*true\s*\)'), false)
   -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
   UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 8,9 * * *: runs only in the 11:00 Famagusta hour): one active cron job each, one data_jobs row each, both calling their service_role-only function',
     COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)
