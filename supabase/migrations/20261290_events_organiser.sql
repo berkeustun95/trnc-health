@@ -33,8 +33,12 @@
 --               <their id>/<submission>/<n>; an admin moves approved ones to a public path without any id in it. An upload is accepted only as
 --               <their id>/<submission>/<1 to 4 digits>.<jpg|jpeg|png|webp> and only while the folder holds fewer than 12 files; a person may delete
 --               a file only while the submission is a draft or needs a fix (never a pending, live, hidden, removed or cancelled one); an admin always
---               may. A person holds at most 50 open drafts (draft or needs_fix): the 51st save, copy or edit is refused (TOO_MANY_DRAFTS).
---               A venue chosen from Keşfet counts only while that place is active and not hidden.
+--               may. An account's own folder holds at most 200 private files in all (approved photos have moved out), and no upload is accepted
+--               while Storage reports a signed-URL, resumable (tus) or S3 upload (those finish as super user, outside RLS: see PHOTO LOCK). A person holds at most 50 open drafts (draft or needs_fix): the 51st save, copy or edit is refused (TOO_MANY_DRAFTS).
+--               A venue chosen from Keşfet counts only while that place is active and not hidden; its name and point are COPIED into the
+--               submission at every send (and at a save while pending), and the admin publishes exactly the copy the review showed, never the
+--               place's live text. A draft counts toward the limit of 50 only for a person who can still reach it (an ex-member of a place is
+--               not blocked by the place's drafts).
 --               remove_event's photos are moved by the admin client before the call (plan 3.8a).
 --   places      A place has at most one linked account (unique index); an account may have several places. A person reads only their own
 --               link and link requests, an admin reads all, but nobody with an app key reads WHO linked or decided (place_members.linked_by,
@@ -49,6 +53,15 @@
 --               one refuses a guest, an under-18 and a no-date-of-birth account, and a banned one except cancel / withdraw / delete a
 --               draft / unlink). Admin RPCs: signed-in non-guest admins. The two timers: service_role only. The helpers
 --               can_see_nightlife(), i_am_event_tester() and event_link_status() answer about the caller / one event for anyone.
+--
+-- PHOTO LOCK. A signed upload URL (or a resumable / S3 upload) that was started while a submission was a draft is finished by Storage as super
+--   user: RLS does not apply and an upsert keeps the object id, so a file could be swapped after the review. The send therefore records the eTag
+--   of each private file next to its id (event_submissions.private_object_etags, same order); approve_event_submission publishes only the object
+--   that has the recorded id AND the recorded eTag (the same id with another eTag: PHOTO_CHANGED, nothing published). A missing, empty or
+--   multipart eTag (it contains '-': it would not survive the admin's move) makes the send answer PHOTO_UNREADABLE. event_submission_path_ok
+--   refuses the INSERT while storage.operation names a sign, tus or s3 upload: the eTag is the lock, this only closes the door earlier.
+--   TO BE CONFIRMED WITH THE FIRST TESTER EVENT: an admin move keeps the eTag; if it does not, approve refuses (PHOTO_CHANGED: fails closed,
+--   nothing goes live wrongly).
 --
 -- WHAT IT REPLACES, AND WHAT EVIDENCE EACH REPLACED BODY HAS (live-vs-repo). The preflight compares each live body's md5(prosrc) with the one
 --   this file was written against and refuses the whole file, nothing applied, when one moved. That comparison runs only in the APPLY: a dry run
@@ -119,6 +132,9 @@ BEGIN
       RAISE EXCEPTION 'REFUSING: % is not recorded in the ledger. Nothing applied.', r.f;
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'storage.objects'::regclass AND attname = 'metadata' AND attnum > 0 AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'REFUSING: storage.objects has no metadata column (the photo eTag lock reads it). Nothing applied.';
+  END IF;
   IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.events'::regclass) IS DISTINCT FROM 'postgres' THEN
     RAISE EXCEPTION 'REFUSING: public.events is not owned by postgres (the guard trusts the owner role). Nothing applied.';
   END IF;
@@ -379,6 +395,7 @@ CREATE TABLE IF NOT EXISTS public.event_submissions (
   music_genre        text        REFERENCES public.event_music_genres (key),
   photos             text[]      NOT NULL DEFAULT '{}',
   private_object_ids uuid[]      NOT NULL DEFAULT '{}',
+  private_object_etags text[]    NOT NULL DEFAULT '{}',
   version            integer     NOT NULL DEFAULT 1,
   first_submitted_at timestamptz,
   first_submitted_by uuid,
@@ -411,6 +428,7 @@ CREATE TABLE IF NOT EXISTS public.event_submissions (
   CONSTRAINT event_submissions_fix_items_check CHECK (jsonb_typeof(fix_items) = 'array' AND jsonb_typeof(prev_fix_items) = 'array'),
   CONSTRAINT event_submissions_performers_check CHECK (cardinality(performers) <= 10),
   CONSTRAINT event_submissions_photos_check CHECK (cardinality(photos) <= 6 AND cardinality(private_object_ids) <= 6),
+  CONSTRAINT event_submissions_etags_check CHECK (cardinality(private_object_etags) = cardinality(private_object_ids)),
   CONSTRAINT event_submissions_version_check CHECK (version >= 1)
 );
 CREATE INDEX IF NOT EXISTS event_submissions_author_idx ON public.event_submissions (author_id, state);
@@ -692,6 +710,14 @@ AS $f$
   SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL THEN private.is_place_member(p_uid, p_owner_place) ELSE p_author IS NOT DISTINCT FROM p_uid END
 $f$;
 
+-- The person a decision about a submission is for, and the organiser of the event it makes: for a place-owned row the place's CURRENT member (NULL
+-- when the place has none: nobody to tell, the admin client sends no push); for any other row the author. Never an ex-member.
+CREATE OR REPLACE FUNCTION private.notice_recipient(p_owner_place uuid, p_author uuid)
+ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+  SELECT CASE WHEN p_owner_place IS NOT NULL THEN (SELECT m.user_id FROM public.place_members m WHERE m.place_id = p_owner_place LIMIT 1) ELSE p_author END
+$f$;
+
 CREATE OR REPLACE FUNCTION private.event_images_base()
  RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO ''
 AS $f$ SELECT 'https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/event-images/'::text $f$;
@@ -748,7 +774,8 @@ BEGIN
 END
 $f$;
 
--- What a fix request stores per field and submit compares: a hash of the field's current value (change-back = not fixed).
+-- What a fix request stores per field and submit compares: a hash of the field's current value (change-back = not fixed). A venue chosen from
+-- Keşfet is its place id alone: the copied name and point follow the place on every send, so a renamed place is not a "fixed" venue.
 CREATE OR REPLACE FUNCTION private.event_field_hash(s public.event_submissions, p_field text)
  RETURNS text LANGUAGE sql STABLE SET search_path TO ''
 AS $f$
@@ -757,7 +784,8 @@ AS $f$
     WHEN 'description' THEN coalesce(s.description, '')
     WHEN 'category'    THEN coalesce(s.category, '')
     WHEN 'start'       THEN coalesce(s.start_date::text, '') || '|' || coalesce(s.end_date::text, '')
-    WHEN 'venue'       THEN concat_ws('|', s.place_id::text, s.venue_name, s.latitude::text, s.longitude::text)
+    WHEN 'venue'       THEN CASE WHEN s.place_id IS NOT NULL THEN s.place_id::text
+                                 ELSE concat_ws('|', s.place_id::text, s.venue_name, s.latitude::text, s.longitude::text) END
     WHEN 'hint'        THEN coalesce(s.venue_hint, '')
     WHEN 'price'       THEN concat_ws('|', s.is_free::text, s.price_amount::text, s.price_currency)
     WHEN 'ticket'      THEN coalesce(s.ticket_url, '')
@@ -790,8 +818,11 @@ $f$;
 
 -- storage: may the caller reach this event-submissions object (path <uid>/<submission>/<file>)? Read the helper's mode.
 --   read:   whoever reaches the submission.
---   insert: a draft / needs_fix submission, into the caller's own folder, as <1 to 4 digits>.<jpg|jpeg|png|webp>, while the folder holds fewer than
---           12 files (two uploads at the very same moment can overshoot that by a few: the limit bounds the folder, it does not meter it).
+--   insert: a draft / needs_fix submission, into the caller's own folder, as <1 to 4 digits>.<jpg|jpeg|png|webp>, while the submission's folder holds
+--           fewer than 12 files and the caller's own folder fewer than 200 (private files only: approved photos have moved out). Two uploads at
+--           the very same moment can overshoot a limit by a few: the limits bound the folder, they do not meter it. Never while Storage reports a
+--           signed-URL, resumable (tus) or S3 upload: those finish as super user and keep an existing object's id, so the recorded eTag is the lock
+--           (submit_event / approve_event_submission); this only closes the door earlier.
 --   delete: only while the submission is a draft or needs a fix: the files of a pending, live, hidden, removed or cancelled event are evidence an
 --           organiser cannot remove (an admin can).
 CREATE OR REPLACE FUNCTION public.event_submission_path_ok(p_name text, p_mode text)
@@ -812,8 +843,11 @@ BEGIN
     WHEN 'insert' THEN v_state IN ('draft', 'needs_fix') AND (storage.foldername(p_name))[1] = auth.uid()::text
                        AND (storage.foldername(p_name))[2] = v_sub::text
                        AND p_name ~ '^[^/]+/[^/]+/[0-9]{1,4}\.(jpg|jpeg|png|webp)$'
+                       AND coalesce(current_setting('storage.operation', true), '') !~* '(sign|tus|s3)'
                        AND (SELECT count(*) FROM storage.objects o WHERE o.bucket_id = 'event-submissions'
                                                                      AND o.name LIKE auth.uid()::text || '/' || v_sub::text || '/%') < 12
+                       AND (SELECT count(*) FROM storage.objects o WHERE o.bucket_id = 'event-submissions'
+                                                                     AND o.name LIKE auth.uid()::text || '/%') < 200
     WHEN 'delete' THEN v_state IN ('draft', 'needs_fix')
     ELSE false END;
 END
@@ -825,7 +859,8 @@ $f$;
 -- then the fields only the RPCs may write are refused (hidden / removed / report / test / owner / nightlife, and performers, music_genre,
 -- first_approved_at, notify_followers). On a row whose OLD.source is 'organizer' an admin may not change status or rejection_reason either: the
 -- decisions go through remove_event / restore_hidden_event / the organiser's cancel (an AdminScreen Approve would bring a removed event back);
--- category and DELETE stay allowed, and a Gişe or manual row keeps its old direct status changes. No GUC, no claim: a customer who sets any
+-- category and DELETE stay allowed, and a Gişe or manual row keeps its old direct status changes. Its source cannot be changed either (changing
+-- it would open the status door). No GUC, no claim: a customer who sets any
 -- setting still gets refused.
 -- SECURITY INVOKER on purpose (current_user must be the caller), search_path empty and every name qualified.
 CREATE OR REPLACE FUNCTION public.ev_guard_write()
@@ -849,8 +884,8 @@ BEGIN
   END IF;
   IF TG_OP = 'UPDATE' THEN
     IF OLD.source IS NOT DISTINCT FROM 'organizer'
-       AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason) THEN
-      RAISE EXCEPTION 'events: the status and rejection_reason of an organiser event are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
+       AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason OR NEW.source IS DISTINCT FROM OLD.source) THEN
+      RAISE EXCEPTION 'events: the status, rejection_reason and source of an organiser event are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
     END IF;
   END IF;
   IF TG_OP = 'INSERT' THEN
@@ -1181,7 +1216,7 @@ END
 $f$;
 
 -- version: +1 on every change of what a reviewer reads (the admin decisions name the version they looked at). The recorded storage object ids
--- (private_object_ids, written by the send) are part of it: deleting a file and uploading another at the SAME path changes no path, only the id,
+-- (private_object_ids and private_object_etags, written by the send) are part of it: deleting a file and uploading another at the SAME path changes no path, only the id,
 -- so a resend raises the version and an approval of the version the admin looked at is refused. (A plain first send raises it once too: the
 -- review queue shows the version after the send, so that costs nothing.)
 CREATE OR REPLACE FUNCTION private.event_submission_version()
@@ -1195,13 +1230,13 @@ $f$;
 DROP TRIGGER IF EXISTS event_submissions_version ON public.event_submissions;
 CREATE TRIGGER event_submissions_version
   BEFORE UPDATE OF title, description, category, start_date, end_date, place_id, venue_name, latitude, longitude, venue_hint, is_free, price_amount,
-                   price_currency, ticket_url, organizer_name, poster_crop, photos, private_object_ids, performers, music_genre
+                   price_currency, ticket_url, organizer_name, poster_crop, photos, private_object_ids, private_object_etags, performers, music_genre
   ON public.event_submissions FOR EACH ROW
   WHEN ((OLD.title, OLD.description, OLD.category, OLD.start_date, OLD.end_date, OLD.place_id, OLD.venue_name, OLD.latitude, OLD.longitude, OLD.venue_hint,
-         OLD.is_free, OLD.price_amount, OLD.price_currency, OLD.ticket_url, OLD.organizer_name, OLD.poster_crop, OLD.photos, OLD.private_object_ids, OLD.performers, OLD.music_genre)
+         OLD.is_free, OLD.price_amount, OLD.price_currency, OLD.ticket_url, OLD.organizer_name, OLD.poster_crop, OLD.photos, OLD.private_object_ids, OLD.private_object_etags, OLD.performers, OLD.music_genre)
         IS DISTINCT FROM
         (NEW.title, NEW.description, NEW.category, NEW.start_date, NEW.end_date, NEW.place_id, NEW.venue_name, NEW.latitude, NEW.longitude, NEW.venue_hint,
-         NEW.is_free, NEW.price_amount, NEW.price_currency, NEW.ticket_url, NEW.organizer_name, NEW.poster_crop, NEW.photos, NEW.private_object_ids, NEW.performers, NEW.music_genre))
+         NEW.is_free, NEW.price_amount, NEW.price_currency, NEW.ticket_url, NEW.organizer_name, NEW.poster_crop, NEW.photos, NEW.private_object_ids, NEW.private_object_etags, NEW.performers, NEW.music_genre))
   EXECUTE FUNCTION private.event_submission_version();
 
 -- ── my_event_access: is the server switch open for this account? ('none' | 'open')
@@ -1217,14 +1252,16 @@ BEGIN
 END
 $f$;
 
--- At most 50 open drafts (draft or needs_fix) per author: a new draft, a copy and a new edit each refuse the 51st with TOO_MANY_DRAFTS. The profile row
+-- At most 50 open drafts (draft or needs_fix) per author that the author can still reach (an ex-member's drafts of a place they left do not count
+-- against them): a new draft, a copy and a new edit each refuse the 51st with TOO_MANY_DRAFTS. The profile row
 -- is locked first (the same lock submit_event takes after its submission), so two parallel calls cannot both see 49 and both pass.
 CREATE OR REPLACE FUNCTION private.assert_draft_room(p_uid uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $f$
 BEGIN
   PERFORM 1 FROM public.profiles p WHERE p.id = p_uid FOR UPDATE;
-  IF (SELECT count(*) FROM public.event_submissions s WHERE s.author_id = p_uid AND s.state IN ('draft', 'needs_fix')) >= 50 THEN
+  IF (SELECT count(*) FROM public.event_submissions s WHERE s.author_id = p_uid AND s.state IN ('draft', 'needs_fix')
+                                                                      AND private.row_accessible(p_uid, s.owner_place_id, s.author_id)) >= 50 THEN
     RAISE EXCEPTION 'TOO_MANY_DRAFTS';
   END IF;
 END
@@ -1305,6 +1342,7 @@ BEGIN
       music_genre    = CASE WHEN p_fields ? 'music_genre'    THEN nullif(btrim(p_fields ->> 'music_genre'), '') ELSE u.music_genre END,
       photos         = CASE WHEN v_photos THEN coalesce((SELECT array_agg(x ORDER BY o) FROM jsonb_array_elements_text(p_fields -> 'photos') WITH ORDINALITY a(x, o)), '{}'::text[]) ELSE u.photos END,
       private_object_ids = CASE WHEN v_photos THEN '{}'::uuid[] ELSE u.private_object_ids END,
+      private_object_etags = CASE WHEN v_photos THEN '{}'::text[] ELSE u.private_object_etags END,
       fixed_other    = CASE WHEN p_fields ? 'fixed_other'    THEN coalesce((p_fields ->> 'fixed_other')::boolean, false) ELSE u.fixed_other END,
       last_touched_at = now(), warned_at = NULL
     WHERE u.id = s.id
@@ -1315,6 +1353,12 @@ BEGIN
   END;
   IF v_photos THEN PERFORM private.validate_submission_photos(s); END IF;
   IF s.state = 'pending' THEN
+    -- a Keşfet venue is its place's own name and point as of NOW: copied before the checks so the word filter reads the real name and the version moves
+    IF s.place_id IS NOT NULL THEN
+      UPDATE public.event_submissions u SET venue_name = left(pl.name, 120), latitude = pl.latitude::numeric, longitude = pl.longitude::numeric
+        FROM public.places pl WHERE u.id = s.id AND pl.id = s.place_id AND pl.status = 'active' AND pl.hidden_at IS NULL;
+      IF FOUND THEN SELECT * INTO s FROM public.event_submissions WHERE id = s.id; END IF;
+    END IF;
     -- a switched-off genre is refused only when THIS save changes the genre (the organiser is choosing it now)
     v_prob := private.submission_problems(s, v_uid, s.owner_place_id, s.music_genre IS DISTINCT FROM v_old_genre);
     IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;
@@ -1336,7 +1380,10 @@ DECLARE
   v_item jsonb;
   v_unfixed text[] := '{}';
   v_oids uuid[] := '{}';
+  v_etags text[] := '{}';
   v_oid uuid;
+  v_etag text;
+  v_pname text; v_plat numeric; v_plng numeric;
   v_path text;
   v_used int; v_lim int; v_brake int; v_today_n int;
   v_first boolean;
@@ -1351,17 +1398,28 @@ BEGIN
   IF s.kind = 'new' AND v_place IS NULL AND s.place_id IS NOT NULL AND private.is_place_member(v_uid, s.place_id) THEN v_place := s.place_id; END IF;
   IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;
 
+  -- a Keşfet venue is its place's own name and point as of this send (the admin publishes exactly this copy); copied BEFORE the checks so the
+  -- word filter reads the real name. A place that is not active and visible is left alone: the venue check below names it.
+  IF s.place_id IS NOT NULL THEN
+    SELECT left(pl.name, 120), pl.latitude::numeric, pl.longitude::numeric INTO v_pname, v_plat, v_plng
+      FROM public.places pl WHERE pl.id = s.place_id AND pl.status = 'active' AND pl.hidden_at IS NULL;
+    IF FOUND THEN s.venue_name := v_pname; s.latitude := v_plat; s.longitude := v_plng; END IF;
+  END IF;
+
   v_name := private.submission_organiser_name(s, v_uid, v_place);
   v_prob := private.submission_problems(s, v_uid, v_place, true);
   IF v_prob IS NOT NULL THEN RETURN v_prob; END IF;
 
-  -- photos: well formed, each private file exists, and its storage id is recorded (approve needs the SAME file at the public path)
+  -- photos: well formed, each private file exists, and its storage id AND eTag are recorded (approve needs the SAME file at the public path)
   PERFORM private.validate_submission_photos(s);
   FOREACH v_path IN ARRAY s.photos LOOP
     IF private.photo_is_kept(v_path) THEN CONTINUE; END IF;
-    SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = 'event-submissions' AND o.name = v_path;
+    SELECT o.id, o.metadata ->> 'eTag' INTO v_oid, v_etag FROM storage.objects o WHERE o.bucket_id = 'event-submissions' AND o.name = v_path;
     IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'PHOTO_MISSING'); END IF;
+    -- a multipart eTag ('-') would not survive the admin's move: refuse it now rather than at approve
+    IF v_etag IS NULL OR v_etag = '' OR position('-' IN v_etag) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'PHOTO_UNREADABLE'); END IF;
     v_oids := v_oids || v_oid;
+    v_etags := v_etags || v_etag;
   END LOOP;
 
   -- a fix request: every item must be fixed (a changed value; "other" by its tick). Change-back = not fixed.
@@ -1396,7 +1454,8 @@ BEGIN
          owner_place_id = CASE WHEN v_first THEN v_place ELSE u.owner_place_id END,
          first_submitted_at = CASE WHEN v_first THEN now() ELSE u.first_submitted_at END,
          first_submitted_by = CASE WHEN v_first THEN v_uid ELSE u.first_submitted_by END,
-         organizer_name = v_name, private_object_ids = v_oids,
+         organizer_name = v_name, private_object_ids = v_oids, private_object_etags = v_etags,
+         venue_name = s.venue_name, latitude = s.latitude, longitude = s.longitude,
          prev_fix_items = CASE WHEN jsonb_array_length(u.fix_items) > 0 THEN u.fix_items ELSE u.prev_fix_items END,
          fix_items = '[]'::jsonb, fixed_other = false, urgent_alerted_at = NULL, summarised_at = NULL
    WHERE u.id = s.id;
@@ -1738,15 +1797,16 @@ END
 $f$;
 
 -- ─── 18. Admin RPCs (admin_gate: a real admin session, never a guest; typed errors; a history row) ─────
--- The three that decide about a submission RETURN the author's id and a kind, so the admin client sends the push with its existing
--- notifyUser pattern (utils/adminNotify.js): this file writes no organiser notification.
+-- The three that decide about a submission RETURN the person to tell as author_id and a kind, so the admin client sends the push with its existing
+-- notifyUser pattern (utils/adminNotify.js): this file writes no organiser notification. For a place-owned row that person is the place's CURRENT
+-- member (never an ex-member); author_id NULL = nobody to tell (the place has no member now): the admin client sends no push.
 
 CREATE OR REPLACE FUNCTION private.log_event_review(p_event uuid, p_sub uuid, p_actor uuid, p_action text, p_detail jsonb)
  RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO ''
 AS $f$ INSERT INTO public.event_review_log (event_id, submission_id, actor, action, detail) VALUES (p_event, p_sub, p_actor, p_action, coalesce(p_detail, '{}'::jsonb)) $f$;
 
--- approve: the photos must already be at the public path (the admin client moved them), as the SAME files that were uploaded, in the
--- organiser's order. p_version is the version the admin looked at (admin_event_review_queue): a changed submission is refused, so nothing
+-- approve: the photos must already be at the public path (the admin client moved them), as the SAME files that were uploaded (the recorded
+-- object id AND eTag: PHOTO_CHANGED when the id is the same but the content is not), in the organiser's order. p_version is the version the admin looked at (admin_event_review_queue): a changed submission is refused, so nothing
 -- unreviewed goes live. The field / blocked-word / Tarif / start checks run again here (a start that has passed meanwhile included).
 CREATE OR REPLACE FUNCTION public.approve_event_submission(p_id uuid, p_version integer)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
@@ -1759,15 +1819,18 @@ DECLARE
   v_pub text;
   v_k int := 0;
   v_mode text;
-  v_pl public.places%ROWTYPE;
-  v_loc text; v_lat numeric; v_lng numeric;
+  v_oid uuid; v_etag text;
   v_event uuid;
   v_prob jsonb;
+  v_who uuid;
 BEGIN
   SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
   IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_PENDING'; END IF;
   IF p_version IS DISTINCT FROM s.version THEN RAISE EXCEPTION 'CHANGED_SINCE_REVIEW'; END IF;
+  -- the place row is locked before its member is read (unlink locks it first too), so an unlink cannot slip between the read and the insert
+  IF s.owner_place_id IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = s.owner_place_id FOR UPDATE; END IF;
+  v_who := private.notice_recipient(s.owner_place_id, s.author_id);
   PERFORM private.validate_submission_photos(s);
   v_prob := private.submission_problems(s, s.author_id, s.owner_place_id, false);
   IF v_prob IS NOT NULL THEN RAISE EXCEPTION '%', v_prob ->> 'code' USING DETAIL = v_prob::text; END IF;
@@ -1777,33 +1840,30 @@ BEGIN
     ELSE
       v_k := v_k + 1;
       v_pub := 'organiser/' || s.id::text || '/' || regexp_replace(v_item, '^.*/', '');
-      IF NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'event-images' AND o.name = v_pub AND o.id = s.private_object_ids[v_k])
+      SELECT o.id, o.metadata ->> 'eTag' INTO v_oid, v_etag FROM storage.objects o WHERE o.bucket_id = 'event-images' AND o.name = v_pub;
+      IF v_oid IS DISTINCT FROM s.private_object_ids[v_k]
          OR EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'event-submissions' AND o.name = v_item) THEN
         RAISE EXCEPTION 'PUBLISH_PHOTOS_FIRST';
       END IF;
+      -- the same object id with other content: a file swapped after the review (a move keeps the eTag, never storage.objects.version)
+      IF v_etag IS NULL OR v_etag = '' OR v_etag IS DISTINCT FROM s.private_object_etags[v_k] THEN RAISE EXCEPTION 'PHOTO_CHANGED'; END IF;
       v_images := v_images || (private.event_images_base() || v_pub);
     END IF;
   END LOOP;
   IF v_k IS DISTINCT FROM coalesce(cardinality(s.private_object_ids), 0) THEN RAISE EXCEPTION 'PUBLISH_PHOTOS_FIRST'; END IF;
-  IF s.place_id IS NOT NULL THEN
-    SELECT * INTO v_pl FROM public.places WHERE id = s.place_id;
-    v_loc := v_pl.name; v_lat := v_pl.latitude; v_lng := v_pl.longitude;
-  ELSE
-    v_loc := s.venue_name; v_lat := s.latitude; v_lng := s.longitude;
-  END IF;
   SELECT st.write_mode INTO v_mode FROM public.event_admin_settings st WHERE st.id;
   IF s.kind = 'new' THEN
     INSERT INTO public.events (organizer_id, organizer_name, title, description, images, start_date, end_date, location, latitude, longitude, category,
                                status, source, place_id, owner_place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, ticket_url, is_test,
                                performers, music_genre, first_approved_at)
-    VALUES (s.author_id, s.organizer_name, s.title, s.description, v_images, s.start_date, s.end_date, v_loc, v_lat, v_lng, s.category,
+    VALUES (v_who, s.organizer_name, s.title, s.description, v_images, s.start_date, s.end_date, s.venue_name, s.latitude, s.longitude, s.category,
             'approved', 'organizer', s.place_id, s.owner_place_id, s.is_free, s.price_amount, s.price_currency, s.venue_hint, s.poster_crop, s.ticket_url,
             v_mode IS DISTINCT FROM 'all', s.performers, s.music_genre, now())
     RETURNING id INTO v_event;
   ELSE
     v_event := s.event_id;
     UPDATE public.events SET organizer_name = s.organizer_name, title = s.title, description = s.description, images = v_images, start_date = s.start_date,
-           end_date = s.end_date, location = v_loc, latitude = v_lat, longitude = v_lng, category = s.category, place_id = s.place_id, is_free = s.is_free,
+           end_date = s.end_date, location = s.venue_name, latitude = s.latitude, longitude = s.longitude, category = s.category, place_id = s.place_id, is_free = s.is_free,
            price_amount = s.price_amount, price_currency = s.price_currency, venue_hint = s.venue_hint, poster_crop = s.poster_crop, ticket_url = s.ticket_url,
            performers = s.performers, music_genre = s.music_genre
      WHERE id = s.event_id AND status = 'approved' AND source = 'organizer' AND hidden_at IS NULL;
@@ -1811,7 +1871,7 @@ BEGIN
   END IF;
   UPDATE public.event_submissions SET state = 'approved', event_id = v_event, reviewed_at = now(), last_touched_at = now() WHERE id = s.id;
   PERFORM private.log_event_review(v_event, s.id, v_admin, 'approve', jsonb_build_object('kind', s.kind));
-  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'approved', 'event_id', v_event, 'title', s.title);
+  RETURN jsonb_build_object('author_id', v_who, 'kind', 'approved', 'event_id', v_event, 'title', s.title);
 END
 $f$;
 
@@ -1845,7 +1905,7 @@ BEGIN
             jsonb_build_object('fields', (SELECT jsonb_agg(i ->> 'field') FROM jsonb_array_elements(v_out) i),
                                'reasons', (SELECT jsonb_agg(i ->> 'reason_key') FROM jsonb_array_elements(v_out) i),
                                'note', (SELECT i ->> 'note' FROM jsonb_array_elements(v_out) i WHERE i ->> 'note' IS NOT NULL LIMIT 1)));
-  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'fix', 'n', jsonb_array_length(v_out), 'title', s.title);
+  RETURN jsonb_build_object('author_id', private.notice_recipient(s.owner_place_id, s.author_id), 'kind', 'fix', 'n', jsonb_array_length(v_out), 'title', s.title);
 END
 $f$;
 
@@ -1876,7 +1936,7 @@ BEGIN
   IF p_version IS DISTINCT FROM s.version THEN RAISE EXCEPTION 'CHANGED_SINCE_REVIEW'; END IF;
   UPDATE public.event_submissions SET state = 'removed', reviewed_at = now(), last_touched_at = now() WHERE id = s.id;
   PERFORM private.log_event_review(s.event_id, s.id, v_admin, 'remove', jsonb_build_object('reason', p_reason, 'note', nullif(p_note, '')));
-  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'removed', 'title', s.title);
+  RETURN jsonb_build_object('author_id', private.notice_recipient(s.owner_place_id, s.author_id), 'kind', 'removed', 'title', s.title);
 END
 $f$;
 
@@ -1919,7 +1979,7 @@ BEGIN
            jsonb_build_object('id', s.id, 'kind', s.kind, 'state', s.state, 'event_id', s.event_id, 'author_id', s.author_id, 'title', s.title,
              'description', s.description, 'category', s.category, 'start_date', s.start_date, 'end_date', s.end_date, 'place_id', s.place_id,
              'venue_name', s.venue_name, 'latitude', s.latitude, 'longitude', s.longitude, 'venue_hint', s.venue_hint, 'is_free', s.is_free,
-             'place_name', pl.name, 'place_latitude', pl.latitude, 'place_longitude', pl.longitude, 'place_category', pl.category,
+             'place_category', pl.category,
              'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
              'performers', to_jsonb(s.performers), 'music_genre', s.music_genre,
              'photos', to_jsonb(s.photos), 'version', s.version, 'submitted_at', s.submitted_at,
@@ -2752,7 +2812,7 @@ BEGIN
                 'can_see_nightlife', 'compute_is_nightlife', 'is_place_member', 'row_accessible', 'event_images_base', 'admin_gate', 'organiser_gate',
                 'event_allowance', 'event_field_hash', 'events_set_nightlife', 'places_after_category', 'events_before_delete', 'guard_organiser_stamps',
                 'guard_event_report', 'reassign_place_rows', 'log_event_review', 'link_place', 'push_one', 'photo_is_kept', 'submission_organiser_name',
-                'submission_problems', 'event_submission_version', 'event_draft_heads_up_at', 'assert_draft_room', 'release_place_events']) LOOP
+                'submission_problems', 'event_submission_version', 'event_draft_heads_up_at', 'assert_draft_room', 'release_place_events', 'notice_recipient']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', r.sig);
   END LOOP;
   -- signed-in RPCs (guests are `authenticated` too: each of them refuses a guest inside); the admin ones check is_admin() inside
@@ -2805,7 +2865,7 @@ DECLARE
     'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
     'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
     'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems',
-    'event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events'];
+    'event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'];
 BEGIN
   -- ── events: columns, both ways (derived from the catalog, printed) ────────────────────────────────
   SELECT string_agg(a.attname, ',' ORDER BY a.attname) INTO v_s FROM pg_attribute a
@@ -2920,7 +2980,25 @@ BEGIN
   SELECT count(*) INTO v_n FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (v_pubfn || ARRAY['event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status']))
                                              OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_privfn));
   RAISE NOTICE 'functions of this file found: %', v_n;
-  IF v_n IS DISTINCT FROM 44 + 5 + 31 THEN RAISE EXCEPTION 'expected 80 functions of this file, found %', v_n; END IF;
+  IF v_n IS DISTINCT FROM 44 + 5 + 32 THEN RAISE EXCEPTION 'expected 81 functions of this file, found %', v_n; END IF;
+  -- the photo lock, the venue copy, the notice recipient and the source guard are in the installed bodies (shapes, anchored to code)
+  IF (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.event_submissions'::regclass AND conname = 'event_submissions_etags_check') <> 1
+     OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.event_submissions'::regclass AND attname = 'private_object_etags' AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'event_submissions: private_object_etags or its cardinality CHECK is missing';
+  END IF;
+  IF (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')) !~ 'o\.metadata ->> ''eTag'' INTO v_oid, v_etag'
+     OR (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')) !~ 'RAISE EXCEPTION ''PHOTO_CHANGED'''
+     OR (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')) ~ 'FROM public\.places WHERE id = s\.place_id'
+     OR (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')) !~ 'private\.notice_recipient\(s\.owner_place_id, s\.author_id\)' THEN
+    RAISE EXCEPTION 'approve_event_submission is not the round-5 body (eTag check, stored venue, notice recipient)';
+  END IF;
+  IF (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')) !~ 'current_setting\(''storage\.operation'', true\)'
+     OR (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')) !~ '\|\| ''/%''\) < 200' THEN
+    RAISE EXCEPTION 'event_submission_path_ok lost the signed-upload door or the 200-file cap';
+  END IF;
+  IF (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')) !~ 'NEW\.source IS DISTINCT FROM OLD\.source' THEN
+    RAISE EXCEPTION 'ev_guard_write does not refuse a source change on an organiser row';
+  END IF;
   -- every replaced body carries the marker
   FOR r IN SELECT unnest(ARRAY['public.event_public_card(uuid)', 'public.event_going_count(uuid)', 'public.event_going_counts(uuid[])', 'public.my_event_plans()',
       'public.explore_category_counts()', 'public.check_in(uuid,double precision,double precision,double precision)',
@@ -3208,7 +3286,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', 'c88bdd7d1ceb59274e53c6426c2e3b8bbb7ef0712cf6c397069c31b050725f5d')
+VALUES ('20261290_events_organiser.sql', 'ecdc41a085d69229ad1e790f804696a93abeb5dccc9ea9dafd2322eb82d88e5d')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

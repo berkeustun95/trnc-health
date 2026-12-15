@@ -31,6 +31,15 @@ export const OLD = {
 
 export const EXTRA = `
 CREATE SCHEMA IF NOT EXISTS private;
+-- live storage.objects carries metadata jsonb (the eTag Storage computes) and version; the harness has no Storage, so a trigger gives every inserted
+-- object an eTag the way Storage would (a test that needs none or a multipart one sets metadata explicitly afterwards)
+ALTER TABLE storage.objects ADD COLUMN metadata jsonb, ADD COLUMN version text;
+CREATE FUNCTION storage.fixture_etag() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF NEW.metadata IS NULL THEN NEW.metadata := jsonb_build_object('eTag', '"' || md5(random()::text || clock_timestamp()::text) || '"'); END IF;
+  RETURN NEW;
+END $f$;
+CREATE TRIGGER fixture_etag BEFORE INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION storage.fixture_etag();
 ALTER TABLE auth.users ADD COLUMN email text;
 ALTER TABLE public.profiles
   ADD COLUMN date_of_birth date, ADD COLUMN display_name text, ADD COLUMN push_token text, ADD COLUMN preferred_language text,

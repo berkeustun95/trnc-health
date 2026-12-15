@@ -1009,6 +1009,7 @@ WITH report AS (
     ('20261290_events_organiser','event_submissions','prev_fix_items'),
     ('20261290_events_organiser','event_submissions','price_amount'),
     ('20261290_events_organiser','event_submissions','price_currency'),
+    ('20261290_events_organiser','event_submissions','private_object_etags'),
     ('20261290_events_organiser','event_submissions','private_object_ids'),
     ('20261290_events_organiser','event_submissions','performers'),
     ('20261290_events_organiser','event_submissions','photos'),
@@ -2366,6 +2367,7 @@ WITH report AS (
     ('20261290_events_organiser','event_submissions_fix_items_check'),
     ('20261290_events_organiser','event_submissions_kind_check'),
     ('20261290_events_organiser','event_submissions_organizer_name_check'),
+    ('20261290_events_organiser','event_submissions_etags_check'),
     ('20261290_events_organiser','event_submissions_photos_check'),
     ('20261290_events_organiser','event_submissions_price_check'),
     ('20261290_events_organiser','event_submissions_state_check'),
@@ -9857,10 +9859,28 @@ WITH report AS (
                      AND p.prosrc LIKE '%hidden_at%' AND p.prosrc LIKE '%removed_by_admin%' AND p.prosrc LIKE '%is_test%'
                      AND p.prosrc LIKE '%owner_place_id%' AND p.prosrc LIKE '%nightlife_override%'
                      AND p.prosrc LIKE '%performers%' AND p.prosrc LIKE '%music_genre%' AND p.prosrc LIKE '%first_approved_at%' AND p.prosrc LIKE '%notify_followers%'
-                     -- a row that came from an organiser: its status and rejection_reason are RPC-only even for an admin (the Gişe / manual rows keep the old direct status change)
-                     AND p.prosrc LIKE '%OLD.source IS NOT DISTINCT FROM ''organizer''%' AND p.prosrc LIKE '%NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason%'
+                     -- a row that came from an organiser: its status, rejection_reason and source are RPC-only even for an admin (the Gişe / manual rows keep the old direct status change)
+                     AND p.prosrc LIKE '%OLD.source IS NOT DISTINCT FROM ''organizer''%' AND p.prosrc LIKE '%NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason OR NEW.source IS DISTINCT FROM OLD.source%'
                      AND p.prosrc LIKE '%of an organiser event are written by the admin RPCs only%'
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')), false)
+  -- Round 5: the photo lock (the recorded eTag, the closed signed-upload door, the 200-file cap), the venue copy, the notice recipient and the reachable-drafts limit, each read from the installed bodies.
+  UNION ALL SELECT '20261290_events_organiser','photo lock: private_object_etags beside private_object_ids with an equal-length CHECK; submit records the eTag (PHOTO_UNREADABLE), approve needs the recorded id AND eTag (PHOTO_CHANGED) and publishes the stored venue copy; the upload rule closes sign / tus / s3 and caps a folder at 200; the venue fix hash is the place id; the draft room counts reachable drafts; the notice recipient is the place''s current member',
+    COALESCE((SELECT count(*) = 1 FROM pg_constraint WHERE conrelid = to_regclass('public.event_submissions') AND conname = 'event_submissions_etags_check'
+                     AND pg_get_constraintdef(oid) LIKE '%private_object_etags%' AND pg_get_constraintdef(oid) LIKE '%private_object_ids%'), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%RAISE EXCEPTION ''PHOTO_CHANGED''%'
+                     AND p.prosrc LIKE '%private.notice_recipient(s.owner_place_id, s.author_id)%' AND p.prosrc NOT LIKE '%FROM public.places WHERE id = s.place_id%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%PHOTO_UNREADABLE%' AND p.prosrc LIKE '%private_object_etags = v_etags%'
+                     AND p.prosrc LIKE '%s.venue_name := v_pname%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.submit_event(uuid)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%current_setting(''storage.operation'', true)%' AND p.prosrc LIKE '%) < 200%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.row_accessible(p_uid, s.owner_place_id, s.author_id)) >= 50%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.assert_draft_room(uuid)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''venue''       THEN CASE WHEN s.place_id IS NOT NULL THEN s.place_id::text%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_field_hash(public.event_submissions,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%m.place_id = p_owner_place%' AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.notice_recipient(uuid,uuid)')), false)
   -- The 16 new tables (15 + the genre list): RLS on, no client write grant anywhere, anon reads nothing except the one public-config view table, authenticated reads only the policy-gated ones.
   UNION ALL SELECT '20261290_events_organiser','the 16 organiser tables: RLS on, exactly 6 policies (admin SELECT on submissions and the review log, own-row SELECT on place_members and place_link_requests, public SELECT on app_public_config and on event_music_genres), no INSERT / UPDATE / DELETE / TRUNCATE for anon or authenticated, no PUBLIC grant',
     COALESCE((SELECT count(*) = 16 AND bool_and(c.relrowsecurity)
@@ -9897,11 +9917,11 @@ WITH report AS (
                   'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
                   'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
                   'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
-    AND COALESCE((SELECT count(*) = 31 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+    AND COALESCE((SELECT count(*) = 32 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
                 FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
                   'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
                   'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
-                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events'])), false)
+                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])), false)
   -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
   UNION ALL SELECT '20261290_events_organiser','8 replaced bodies carry "-- organiser (20261290)"; auto_hide_reported_content has the marked event branch (3 distinct reporters since restored_at); the replaced RPCs apply the nightlife filter',
     COALESCE((SELECT count(*) = 8 AND bool_and(p.prosrc LIKE '%-- organiser (20261290)%')
@@ -9968,7 +9988,7 @@ WITH report AS (
     ELSE (
       NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']))
       AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife','i_am_event_tester','event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event','withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link','unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','event_link_status','approve_event_submission','request_event_fix','remove_event','restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place','admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings','set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override','admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up']))
-                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events'])))
+                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])))
       AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = ANY (ARRAY['a_event_report_guard','a_organiser_stamps_via_rpc','event_submissions_version','events_before_delete','events_set_nightlife','places_after_category']))
       AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (schemaname = 'public' AND policyname IN ('events_hide_nightlife','places_hide_nightlife','event_music_genres_select'))
                                                    OR (schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')))
