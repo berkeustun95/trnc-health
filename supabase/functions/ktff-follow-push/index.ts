@@ -25,6 +25,7 @@ import {
   combinedReminderMessage, combinedResultMessage, reminderMessage, resultMessage, type Message,
 } from './messages.ts'
 import { afterFilter } from './keyset.ts'
+import { storeTicketIds } from './ticket-ids.ts'
 import {
   bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, noTokenWarn, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
   type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
@@ -352,5 +353,10 @@ serve(async (req) => {
   counts.push_ok = sent.ok
   const outcome = pushOutcome(messages.length, sent.groupsAccepted, sent.groupsFailed)
   await finish(outcome, outcome === 'push_failed' ? 'push_failed' : outcome === 'partial' ? 'partial' : null)
+  // 20261289: the ok ticket ids go on the run row in their own update, after the finish (the lookup key of ktff-follow-receipts; a failure only logs a fixed code).
+  if (runId != null) {
+    const id = runId
+    await storeTicketIds((patch) => supabase.from('ktff_follow_runs').update(patch).eq('id', id), sent.okTicketIds, (code) => console.error(code))
+  }
   return new Response(JSON.stringify({ ok: outcome !== 'push_failed', caller, outcome }), { status: outcome === 'push_failed' ? 502 : 200, headers: { 'Content-Type': 'application/json' } })
 })

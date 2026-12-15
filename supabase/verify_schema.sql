@@ -835,6 +835,14 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_runs','error_kinds'),
     -- 20261283: the no-token count on a run, and the marker table's columns; red until applied.
     ('20261283_ktff_follow_no_token','ktff_follow_runs','no_token'),
+    -- 20261289: receipt columns on the Canlı Skor run row; registered ahead of the apply; red until it runs.
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','ticket_ids'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipts_checked_at'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipt_tickets'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipt_ok'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipt_errors'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipt_missing'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs','receipt_kinds'),
     ('20261283_ktff_follow_no_token','ktff_follow_no_token','user_id'),
     ('20261283_ktff_follow_no_token','ktff_follow_no_token','match_id'),
     ('20261283_ktff_follow_no_token','ktff_follow_no_token','kind'),
@@ -1242,6 +1250,8 @@ WITH report AS (
     ('20261253_daily_health_item_names','data_job_item_name'),
     -- 20261251: the receipts cron's due-gate; service_role/owner only, so there is deliberately NO G row - the H token owns the grants.
     ('20261251_duty_push_receipts','duty_push_receipts_due'),
+    -- 20261289: the ktff receipts cron's due-gate; service_role/owner only, so NO G row - the H token owns the grants. Red until it runs.
+    ('20261289_ktff_follow_receipts','ktff_follow_receipts_due'),
     -- 20261241 Döveç health watchdog and the status-stamp trigger function; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_watchdog'),
     ('20261241_dovec_health_watchdog','dovec_leads_stamp_status'),
@@ -2048,6 +2058,11 @@ WITH report AS (
     ('20261275_ktff_follow','ktff_follow_runs_counts_check'),
     ('20261275_ktff_follow','ktff_follow_runs_error_kinds_check'),
     ('20261275_ktff_follow','ktff_follow_runs_finished_check'),
+    -- 20261289: the four receipt CHECKs on ktff_follow_runs; red until it runs.
+    ('20261289_ktff_follow_receipts','ktff_follow_runs_ticket_ids_check'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs_receipt_counts_check'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs_receipt_kinds_check'),
+    ('20261289_ktff_follow_receipts','ktff_follow_runs_receipt_checked_check'),
     ('20261275_ktff_follow','data_job_runs_detail_check'),
     -- 20261283: the marker table's key, cascading foreign key and kind CHECK (the H token asserts the cascade); red until applied.
     ('20261283_ktff_follow_no_token','ktff_follow_no_token_pkey'),
@@ -3036,6 +3051,37 @@ WITH report AS (
         AND (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.ktff_follow_no_token t JOIN auth.users u ON u.id = t.user_id WHERE u.is_anonymous IS TRUE', false, true, '')))[1]::text = '0'
       END, false)
     -- 1285-END
+    -- 1289-BEGIN
+    -- 20261289 Canlı Skor follow push receipts: registered ahead of the apply; RED UNTIL IT RUNS, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). No notifications writer: the 1066_notification_type writer count is NOT changed.
+    -- ONE COUNT, ONE OWNER: no token counts the ktff_follow_runs columns in total (the 20261275 / 20261283 rows name columns one by one), so nothing is retired. Posture is unchanged (the 20261275 token keeps RLS, zero policies and no client privilege on the table).
+    UNION ALL SELECT '20261289_ktff_follow_receipts','ktff_follow_runs: 7 receipt columns, 4 receipt CHECKs, comments (not shown on the phone / secret key), ktff_follow_receipts_due STABLE SQL INVOKER search_path empty owner postgres, 15 min wait, not client-callable (anon, authenticated, PUBLIC), no client privilege on ticket_ids',
+      COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.ktff_follow_runs') AND a.attnum > 0 AND NOT a.attisdropped
+                  AND a.attname IN ('ticket_ids','receipts_checked_at','receipt_tickets','receipt_ok','receipt_errors','receipt_missing','receipt_kinds')) = 7, false)
+      AND COALESCE((SELECT count(*) FROM pg_constraint WHERE conrelid = to_regclass('public.ktff_follow_runs')
+                      AND conname IN ('ktff_follow_runs_ticket_ids_check','ktff_follow_runs_receipt_counts_check','ktff_follow_runs_receipt_kinds_check','ktff_follow_runs_receipt_checked_check')) = 4, false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%10000%' AND pg_get_constraintdef(oid) LIKE '%finished_at IS NOT NULL%' FROM pg_constraint WHERE conrelid = to_regclass('public.ktff_follow_runs') AND conname = 'ktff_follow_runs_ticket_ids_check'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%receipt_ok + receipt_errors%' AND pg_get_constraintdef(oid) LIKE '%receipt_missing) = receipt_tickets%' FROM pg_constraint WHERE conrelid = to_regclass('public.ktff_follow_runs') AND conname = 'ktff_follow_runs_receipt_checked_check'), false)
+      AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.ktff_follow_runs') AND a.attname IN ('receipt_ok','receipt_errors')
+                      AND col_description(a.attrelid, a.attnum) LIKE '%not shown on the phone%') = 2, false)
+      AND COALESCE((SELECT col_description(a.attrelid, a.attnum) LIKE '%24 h lookup key%' AND col_description(a.attrelid, a.attnum) LIKE '%secret%' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.ktff_follow_runs') AND a.attname = 'ticket_ids'), false)
+      AND COALESCE((SELECT p.provolatile = 's' AND NOT p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner) = 'postgres'
+                           AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
+                           AND p.prosrc LIKE '%ticket_ids IS NOT NULL%' AND p.prosrc LIKE '%receipts_checked_at IS NULL%' AND p.prosrc LIKE '%interval ''15 minutes''%'
+                           AND p.prosrc LIKE '%public.ktff_follow_runs%'
+                      FROM pg_proc p WHERE p.oid = to_regprocedure('public.ktff_follow_receipts_due(timestamptz)')), false)
+      AND COALESCE(NOT has_function_privilege('anon', to_regprocedure('public.ktff_follow_receipts_due(timestamptz)'), 'EXECUTE')
+               AND NOT has_function_privilege('authenticated', to_regprocedure('public.ktff_follow_receipts_due(timestamptz)'), 'EXECUTE')
+               AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public.ktff_follow_receipts_due(timestamptz)') AND a.grantee = 0)
+               AND has_function_privilege('postgres', to_regprocedure('public.ktff_follow_receipts_due(timestamptz)'), 'EXECUTE'), false)
+      AND COALESCE(NOT has_column_privilege('anon', to_regclass('public.ktff_follow_runs'), 'ticket_ids', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_column_privilege('authenticated', to_regclass('public.ktff_follow_runs'), 'ticket_ids', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND has_column_privilege('service_role', to_regclass('public.ktff_follow_runs'), 'ticket_ids', 'SELECT')
+               AND has_column_privilege('service_role', to_regclass('public.ktff_follow_runs'), 'ticket_ids', 'UPDATE'), false)
+    UNION ALL SELECT '20261289_ktff_follow_receipts','data_jobs: ktff-follow-receipts (cron_http, health, sort 66, not switchable, not paused, expected_every NULL); exactly one row covers the cron job',
+      COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['ktff-follow-receipts']), false)
+      AND COALESCE((SELECT runner = 'cron_http' AND kind = 'health' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['ktff-follow-receipts'] AND schedule_note IS NULL AND expected_every IS NULL AND sort = 66
+                      FROM public.data_jobs WHERE key = 'ktff-follow-receipts'), false)
+    -- 1289-END
     -- 1276-BEGIN
     -- 20261276 Data jobs: event-reminders and purge-event-going join the registry. Red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE).
     -- ONE COUNT, ONE OWNER: nothing here counts data_jobs rows (no earlier token does); the 20261273 overview token above still reads its own arms and is NOT bumped.
@@ -9921,6 +9967,21 @@ SELECT '20261283_ktff_follow_no_token', 'purge-ktff-follows also deletes ktff_fo
                     AND command LIKE '%DELETE FROM public.ktff_follow_no_token WHERE noted_at < now() - interval ''30 days''%') = 1
               THEN 'OK'
             ELSE 'purge-ktff-follows DOES NOT DELETE ktff_follow_no_token MARKERS OLDER THAN 30 DAYS ← FIX (20261283)' END
+UNION ALL
+-- ─── 20261289: ktff-follow-receipts at 28,58 * * * *: 24 h null-out of ticket ids, then the gate; Vault lookup, 60 s timeout, no inline key ───
+-- Owns this job's schedule and command. Red until the file is applied.
+SELECT '20261289_ktff_follow_receipts', 'ktff-follow-receipts: exactly one job, active, schedule 28,58 * * * *, 24 h null-out + gate + Vault lookup + timeout_milliseconds := 60000, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'ktff-follow-receipts') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'ktff-follow-receipts' AND active
+                    AND schedule = '28,58 * * * *'
+                    AND command LIKE '%SET ticket_ids = NULL%' AND command LIKE '%interval ''24 hours''%'
+                    AND command LIKE '%WHERE public.ktff_follow_receipts_due()%'
+                    AND command LIKE '%/functions/v1/ktff-follow-receipts%'
+                    AND command LIKE '%timeout_milliseconds := 60000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'ktff-follow-receipts IS NOT THE ACTIVE JOB AT 28,58 * * * * WITH THE NULL-OUT, THE GATE, THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261289)' END
 ORDER BY status ASC, migration;
 
 
