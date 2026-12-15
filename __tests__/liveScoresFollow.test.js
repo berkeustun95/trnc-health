@@ -113,6 +113,9 @@ const mount = async (props = {}) => {
   return r
 }
 const openStandings = async () => { await fireEvent.press(screen.getByText(t('lsTabStandings', L))); await screen.findByLabelText('1. Alpha, 10 Pts') }
+const FOLLOW_KEY = 'ada_registered_follow_push_token'
+// What a successful save leaves: this phone's address on the settings row, and remembered on the phone.
+const saveHere = () => { mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' }; AsyncStorage.setItem(FOLLOW_KEY, 'ExponentPushToken[new]') }
 const writes = table => mockDb.calls.filter(c => c.table === table && c.op !== 'select')
 
 beforeEach(reset)
@@ -378,7 +381,7 @@ describe('flag on', () => {
       await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
       const row = await screen.findByText(t('lsFollowNotifOff', L))
       expect(row).toBeTruthy()
-      await fireEvent.press(screen.getByText(t('lsFollowOpenSettings', L)))
+      await fireEvent.press(screen.getByText(t(canAsk ? 'permNotifTurnOn' : 'lsFollowOpenSettings', L)))
       await waitFor(() => expect(onAskPush.mock.calls.length + open.mock.calls.length).toBe(1))
       expect([onAskPush.mock.calls.length, open.mock.calls.length]).toEqual([asks, opens])
     } finally { mockState.canAsk = null; open.mockRestore() }
@@ -392,6 +395,24 @@ describe('flag on', () => {
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalled())
   })
 
+  test('the match address on file is an OLD phone\'s: this phone registers its own', async () => {
+    mockDb.token = null
+    mockDb.settings = { push_on: true, push_token: 'ExponentPushToken[old-phone]' }
+    mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
+    const onEnsurePush = jest.fn()
+    await mount({ onEnsurePush })
+    await waitFor(() => expect(onEnsurePush).toHaveBeenCalled())
+  })
+
+  test('the question could not be prepared: the follow stays saved and the message is about notifications, not about saving', async () => {
+    mockState.perm = 'undetermined'
+    await mount({ onAskPush: jest.fn(async () => null) })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    expect(await screen.findByText(t('lsFollowNoToken', L))).toBeTruthy()
+    expect(screen.queryByText(t('lsFollowError', L))).toBeNull()
+    expect(writes('ktff_match_follows')).toHaveLength(1)
+  })
+
   test('notifications already on: no ask', async () => {
     const onAskPush = jest.fn()
     await mount({ onAskPush })
@@ -402,7 +423,7 @@ describe('flag on', () => {
 
   test('notifications allowed but no token saved: a follow registers one', async () => {
     mockDb.token = null
-    const onEnsurePush = jest.fn(async () => { mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
+    const onEnsurePush = jest.fn(async () => { saveHere() })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
@@ -423,7 +444,7 @@ describe('flag on', () => {
   test('no token: Takip says so, and the button registers and clears the warning', async () => {
     mockDb.token = null
     let works = false
-    const onEnsurePush = jest.fn(async () => { if (works) mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
+    const onEnsurePush = jest.fn(async () => { if (works) saveHere() })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
@@ -437,7 +458,7 @@ describe('flag on', () => {
   test('bad network: a failed save keeps the warning, and the next Takip open retries', async () => {
     mockDb.token = null
     let works = false
-    const onEnsurePush = jest.fn(async () => { if (works) mockDb.settings = { ...(mockDb.settings || {}), push_token: 'ExponentPushToken[new]' } })
+    const onEnsurePush = jest.fn(async () => { if (works) saveHere() })
     await mount({ onEnsurePush })
     await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
     await waitFor(() => expect(onEnsurePush).toHaveBeenCalledTimes(1))
@@ -514,6 +535,7 @@ describe('flag on', () => {
   test('only the follow-settings token exists: no warning, no registration', async () => {
     mockDb.token = null
     mockDb.settings = { push_on: true, push_token: 'ExponentPushToken[follow]' }
+    await AsyncStorage.setItem(FOLLOW_KEY, 'ExponentPushToken[follow]')
     mockDb.teams = [{ team_id: 10, league_id: 1, team_name: 'Alpha' }]
     const onEnsurePush = followEnsure()
     await mount({ onEnsurePush })

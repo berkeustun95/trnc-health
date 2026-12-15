@@ -39,7 +39,7 @@ import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
 import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } from './utils/ktffFollow'
-import { askMatchPushOnly, offerHold } from './utils/matchPushPrompt'
+import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
@@ -1190,7 +1190,21 @@ export default function App() {
         matchOnlyAtRetry.current = pushRetryRef.current
         return async () => { matchOnlyAtRetry.current = before; await undoOffer() }
       },
-      clearOld: async () => keepMatchPushOnly(await registeredPushToken(), sessionRef.current?.user?.id),
+      clearOld: async () => {
+        const userId = sessionRef.current?.user?.id
+        if (!userId) return false
+        if (!Device.isDevice) return true   // a simulator never has an address
+        return clearOldAddress({
+          readProfile: async () => {
+            const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
+            if (error) throw error
+            return data?.push_token
+          },
+          remembered: registeredPushToken,
+          real: async () => (await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })).data,
+          clear: token => keepMatchPushOnly(token, userId),
+        })
+      },
       request: () => requestWithPrimer('notifications', { variant: 'ktffFollow' }),
       register: async () => {
         const sess = sessionRef.current
@@ -1198,7 +1212,7 @@ export default function App() {
         await registerFollowPushToken(sess.user.id, deviceLangRef.current, {
           Notifications, Platform, projectId: PUSH_PROJECT_ID,
           save: async (token, userId, language) => {
-            await keepMatchPushOnly(token, userId).catch(() => {})   // again with the real address: after a reinstall this phone remembers none
+            await keepMatchPushOnly(token, userId).catch(() => {})   // again: a registration still running when the phone asked may have put it back
             return saveFollowPushToken(token, userId, language)
           },
         })

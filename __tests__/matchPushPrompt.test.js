@@ -41,7 +41,7 @@ const fs = require('fs')
 const path = require('path')
 const AsyncStorage = require('@react-native-async-storage/async-storage').default
 const H = require('../utils/signOut')
-const { askMatchPushOnly, offerHold } = require('../utils/matchPushPrompt')
+const { askMatchPushOnly, offerHold, clearOldAddress } = require('../utils/matchPushPrompt')
 const { KEY_DUTY_OFFER, OFFER_GRANTED, OFFER_DENIED, OFFER_LATER, launchMayRegisterPush } = require('../utils/onboardingState')
 const T = 'ExponentPushToken[this-phone]'
 
@@ -158,6 +158,42 @@ describe('an address this phone saved earlier for the other notifications', () =
   })
 })
 
+describe('clearOldAddress: what comes off the profile before the phone asks', () => {
+  const go = (over = {}) => {
+    const d = { readProfile: jest.fn(async () => T), remembered: jest.fn(async () => T), real: jest.fn(async () => T), clear: jest.fn(async () => true), waitMs: 20, ...over }
+    return { d, run: () => clearOldAddress(d) }
+  }
+  test('no address on the profile: ready, nothing else happens', async () => {
+    const { d, run } = go({ readProfile: async () => null })
+    expect(await run()).toBe(true)
+    expect(d.real).not.toHaveBeenCalled(); expect(d.clear).not.toHaveBeenCalled()
+  })
+  test('the remembered address: cleared without asking Expo', async () => {
+    const { d, run } = go()
+    expect(await run()).toBe(true)
+    expect(d.clear).toHaveBeenCalledWith(T); expect(d.real).not.toHaveBeenCalled()
+  })
+  test('not remembered, but it IS this phone (saved before addresses were remembered, or a reinstall): cleared', async () => {
+    const { d, run } = go({ remembered: async () => null })
+    expect(await run()).toBe(true)
+    expect(d.clear).toHaveBeenCalledWith(T)
+  })
+  test('another phone: left alone', async () => {
+    const { d, run } = go({ remembered: async () => null, real: async () => 'ExponentPushToken[mine]' })
+    expect(await run()).toBe(true)
+    expect(d.clear).not.toHaveBeenCalled()
+  })
+  test.each([
+    ['the profile read fails', { readProfile: async () => { throw new Error('net') } }],
+    ['the phone address cannot be read', { remembered: async () => null, real: async () => { throw new Error('net') } }],
+    ['the phone address never arrives', { remembered: async () => null, real: () => new Promise(() => {}) }],
+    ['the phone address is empty', { remembered: async () => null, real: async () => null }],
+    ['the clear fails', { clear: async () => false }],
+  ])('%s: not ready, so nobody is asked', async (_, over) => {
+    expect(await go(over).run()).toBe(false)
+  })
+})
+
 describe('App.js wiring', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8')
   const cut = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error(`anchor: ${a}`); return app.slice(i, j) }
@@ -166,7 +202,7 @@ describe('App.js wiring', () => {
     expect(fn).toContain('askMatchPushOnly(')
     expect(fn).toContain("requestWithPrimer('notifications', { variant: 'ktffFollow' })")
     expect(fn).toContain('keepMatchPushOnly(')
-    expect(fn).toMatch(/clearOld: async \(\) => .*keepMatchPushOnly\(await registeredPushToken\(\)/)
+    expect(fn).toMatch(/clearOld: [\s\S]*clearOldAddress\(\{[\s\S]*remembered: registeredPushToken[\s\S]*keepMatchPushOnly\(token/)
     expect(fn).toMatch(/hold: async[\s\S]*matchOnlyAtRetry\.current = pushRetryRef\.current[\s\S]*clearOld:/)
     expect(fn).not.toMatch(/setPushRetry|savePushToken\(|OFFER_GRANTED/)
   })

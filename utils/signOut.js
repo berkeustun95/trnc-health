@@ -116,6 +116,12 @@ export async function registeredPushToken() {
   try { return await AsyncStorage.getItem(TOKEN_KEY) } catch { return null }
 }
 
+// The match-only address this device registered (null if none).
+export async function registeredFollowPushToken() {
+  if (rememberedFollowToken) return rememberedFollowToken
+  try { return await AsyncStorage.getItem(FOLLOW_TOKEN_KEY) } catch { return null }
+}
+
 // Guest: the RPC also sets preferred_language, which the duty push reads. RPC errors are silent; the next
 // launch's silent registration (permission already granted) retries.
 export async function saveGuestPushToken(token, userId, lang) {

@@ -41,3 +41,20 @@ async function ask({ getStatus, hold, clearOld, request, register }) {
   try { await register() } catch {}
   return true
 }
+
+// Takes this phone's address off the profile; another phone's stays. The remembered address answers it without a call. Phones that
+// registered before addresses were remembered, and reinstalls, have none, so the real one is fetched and compared. Anything unknown
+// or too slow = false = not asked.
+export async function clearOldAddress({ readProfile, remembered, real, clear, waitMs = 8000 }) {
+  let timer
+  try {
+    const onProfile = await readProfile()
+    if (!onProfile) return true
+    if (onProfile !== await remembered()) {
+      const mine = await Promise.race([real(), new Promise(r => { timer = setTimeout(() => r(null), waitMs) })])
+      if (!mine) return false
+      if (mine !== onProfile) return true
+    }
+    return (await clear(onProfile)) === true
+  } catch { return false } finally { clearTimeout(timer) }
+}
