@@ -708,7 +708,7 @@
       "what": "Canlı Skor follow: match pushes for customer and admin accounts only. A partner account's saved match-only push address is cleared on launch and never registered again (one column, only when saved); ktff-follow-push skips other roles. Dark behind KTFF_FOLLOW_LIVE",
       "since": "2026-12-15",
       "cleared": false,
-      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     },
     {
       "pr": 773,

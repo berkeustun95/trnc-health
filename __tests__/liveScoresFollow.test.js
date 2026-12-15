@@ -27,7 +27,7 @@ jest.mock('../lib/supabase', () => {
     if (fail) return { data: null, error: fail }
     if (q.table === 'profiles') {
       if (d.fail['profiles:select']) return { data: null, error: d.fail['profiles:select'] }
-      return { data: d.token ? { push_token: d.token } : { push_token: null }, error: null }
+      return { data: { push_token: d.token || null, role: 'customer' }, error: null }
     }
     if (q.table === 'ktff_leagues') return { data: d.leagues, error: null }
     if (q.table === 'ktff_fixtures') {
