@@ -1392,5 +1392,101 @@ console.log('\n20. the Russian heads-up (D): a count-neutral sentence')
   t('D. the old plural-wrong wording is gone from the file', readFileSync(dir(MIG), 'utf8').includes('твоих черновиков будут удалены'), false)
 }
 
+console.log('\n21. nightlife inventory: with the gate OFF every site answers exactly as it did before 20261290 (two databases, the same rows); each has a gate-ON control')
+const NIGHT_SITES = []
+{
+  const oldDb = await fresh(false), newDb = await fresh()
+  const T3 = new Date(Date.now() + 3 * 864e5).toISOString()
+  const VEN = 'a0000000-0000-4000-8000-000000000001', CAF = 'a0000000-0000-4000-8000-000000000002'
+  const E = n => `b0000000-0000-4000-8000-00000000000${n}`
+  const seed = async (d, isNew) => {
+    await q(d, 'pg', `INSERT INTO public.places (id, name, category, status, latitude, longitude) VALUES ('${VEN}', 'Night hall', 'venue', 'active', 35.1, 33.4), ('${CAF}', 'Day cafe', 'cafe', 'active', 35.2, 33.5)`)
+    const rows = [[1, 'nightlife by category', 'nightlife', null], [2, 'at a venue place', 'music', VEN], [3, 'plain concert', 'music', CAF], [4, 'forced night', 'music', null], [5, 'forced not night', 'nightlife', null]]
+    for (const [n, title, cat, place] of rows)
+      await q(d, 'pg', `INSERT INTO public.events (id, organizer_name, title, start_date, status, source, category, location${isNew ? ', place_id' : ''}) VALUES ('${E(n)}', 'o', '${title}', '${T3}', 'approved', 'manual', '${cat}', 'x'${isNew ? `, ${place ? `'${place}'` : 'NULL'}` : ''})`)
+    for (const u of [CUST, OTHER, U5, U6]) for (const e of [1, 2, 3]) await q(d, 'pg', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${u}', '${E(e)}')`)
+    await q(d, 'pg', `UPDATE public.profiles SET checkins_public = true, display_name = coalesce(display_name, 'n')`)
+    await q(d, 'pg', `INSERT INTO public.checkins (user_id, place_id, checked_in_on, display_name_snapshot) VALUES ('${CUST}', '${VEN}', current_date - 1, 'A'), ('${OTHER}', '${CAF}', current_date - 1, 'B')`)
+  }
+  await seed(oldDb, false); await seed(newDb, true)
+  await q(newDb, 'pg', `UPDATE public.events SET nightlife_override = true WHERE id = '${E(4)}'`)
+  await q(newDb, 'pg', `UPDATE public.events SET nightlife_override = false WHERE id = '${E(5)}'`)
+  t('the two databases hold the same 5 events and the same going rows', [(await q(oldDb, 'pg', `SELECT count(*)::int n FROM public.events`)).rows[0].n, (await q(newDb, 'pg', `SELECT count(*)::int n FROM public.events`)).rows[0].n, await one(newDb, 'pg', `SELECT count(*)::int FROM public.events WHERE is_nightlife`)], [5, 5, 3])
+  const norm = r => JSON.stringify(r.ok ? r.rows : r.msg)
+  const ROLES = ['anon', 'minor', 'nodob', 'guest', 'adult']
+  const same = async (site, test, sqlNew, sqlOld = sqlNew, roles = ROLES) => {
+    NIGHT_SITES.push([site, test])
+    for (const who of roles) t(`${test} as ${who}: gate off = the answer before 20261290`, norm(await q(newDb, who, sqlNew)), norm(await q(oldDb, who, sqlOld)))
+  }
+  const ids = [1, 2, 3, 4, 5].map(n => `'${E(n)}'`)
+  await same('policy events_hide_nightlife', 'N1 events SELECT (all rows)', `SELECT id, title FROM public.events ORDER BY id`)
+  await same('policy places_hide_nightlife', 'N2 places SELECT (venue and cafe)', `SELECT id, name FROM public.places ORDER BY id`)
+  await same('event_going_count', 'N4 event_going_count', `SELECT public.event_going_count('${E(1)}') v`, undefined, ['anon', 'minor', 'guest', 'adult'])
+  await same('event_going_counts', 'N5 event_going_counts', `SELECT * FROM public.event_going_counts(ARRAY[${ids}]::uuid[]) ORDER BY 1`)
+  await same('my_event_plans', 'N6 my_event_plans', `SELECT event_id, title, ended, off_sale FROM public.my_event_plans() ORDER BY 1`, undefined, ['minor', 'guest', 'adult'])
+  await same('event_public_card', 'N7 event_public_card (the 12 old columns)', `SELECT id, title, start_date, end_date, location, image, category, price_text, price_from, ticket_url, going_count, ended FROM public.event_public_card('${E(1)}')`)
+  await same('explore_category_counts', 'N8 explore_category_counts', `SELECT category, n FROM public.explore_category_counts() ORDER BY 1`)
+  await same('get_checkin_feed', 'N10 get_checkin_feed', `SELECT place_id FROM public.get_checkin_feed() ORDER BY 1`, undefined, ['minor', 'guest', 'adult'])
+  // N3: the insert policy + event_joinable: the same people can say "I'm going" on a nightlife event as before
+  NIGHT_SITES.push(['policy event_going_insert_own + event_joinable', 'N3 insert event_going on a nightlife event'])
+  for (const [who, uid] of [['minor', MINOR], ['adult', ADULT], ['nodob', NODOB], ['guest', CUST], ['anon', CUST]]) {
+    const ins = d => q(d, who, `INSERT INTO public.event_going (user_id, event_id) VALUES ('${uid}', '${E(4)}')`)
+    const a = await ins(newDb), b = await ins(oldDb)
+    t(`N3 going on a nightlife event as ${who}: gate off = the answer before 20261290 (${a.ok ? 'allowed' : 'refused'})`, a.ok, b.ok)
+    await q(newDb, 'pg', `DELETE FROM public.event_going WHERE event_id='${E(4)}'`); await q(oldDb, 'pg', `DELETE FROM public.event_going WHERE event_id='${E(4)}'`)
+  }
+  t('N3 positive control: the minor really could (the comparison above is not two refusals)', (await q(newDb, 'minor', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${MINOR}', '${E(4)}')`)).ok, true)
+  await q(newDb, 'pg', `DELETE FROM public.event_going WHERE event_id='${E(4)}'`)
+  t('N3 event_joinable itself: true for minor and adult on a nightlife event with the gate off', [await rpc(newDb, 'minor', `public.event_joinable('${E(1)}')`), await rpc(newDb, 'adult', `public.event_joinable('${E(1)}')`)], [true, true])
+  // N9: check in at a venue
+  NIGHT_SITES.push(['check_in', 'N9 check_in at a venue'])
+  for (const who of ['minor', 'adult', 'guest', 'anon']) {
+    const ci = d => q(d, who, `SELECT already FROM public.check_in('${VEN}', 35.1, 33.4, 10)`)
+    t(`N9 check in at the venue as ${who}: gate off = the answer before 20261290`, norm(await ci(newDb)), norm(await ci(oldDb)))
+  }
+  t('N9 positive control: the minor really checked in (the comparison is not two refusals)', (await q(newDb, 'pg', `SELECT count(*)::int n FROM public.checkins WHERE user_id = '${MINOR}' AND place_id = '${VEN}'`)).rows[0].n, 1)
+  // N11: event_link_status is new: with the gate off it says ok to everybody
+  NIGHT_SITES.push(['event_link_status', 'N11 event_link_status (new function)'])
+  for (const who of ['anon', 'minor', 'nodob', 'guest', 'adult']) t(`N11 event_link_status as ${who} on a nightlife event: gate off = ok`, await rpc(newDb, who, `public.event_link_status('${E(1)}')`), 'ok')
+
+  // ── the gate ON: the control for every site ─────────────────────────────────
+  await settings(newDb, "nightlife_gate = 'on'")
+  const n = async (who, sql) => (await q(newDb, who, sql))
+  const rows = async (who, sql) => (await n(who, sql)).rows ?? []
+  t('GATE ON N1: a known minor reads only the 2 non-nightlife events; an adult reads all 5', [(await rows('minor', `SELECT id FROM public.events`)).length, (await rows('adult', `SELECT id FROM public.events`)).length], [2, 5])
+  t('GATE ON N1: a guest and an account without a birth date are not hidden from anything (the confirm line is the client side)', [(await rows('guest', `SELECT id FROM public.events`)).length, (await rows('nodob', `SELECT id FROM public.events`)).length], [5, 5])
+  t('GATE ON N2: a minor does not see the venue place, an adult does, a guest does', [(await rows('minor', `SELECT id FROM public.places WHERE id='${VEN}'`)).length, (await rows('adult', `SELECT id FROM public.places WHERE id='${VEN}'`)).length, (await rows('guest', `SELECT id FROM public.places WHERE id='${VEN}'`)).length], [0, 1, 1])
+  tm('GATE ON N3: a minor cannot take "going" on a nightlife event', await n('minor', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${MINOR}', '${E(4)}')`), false)
+  tm('GATE ON N3 positive control: an adult can on the same event', await n('adult', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${ADULT}', '${E(4)}')`), true)
+  t('GATE ON N4: the going count is hidden from a minor and shown to an adult', [await rpc(newDb, 'minor', `public.event_going_count('${E(1)}')`), await rpc(newDb, 'adult', `public.event_going_count('${E(1)}')`)], [null, 4])
+  t('GATE ON N5: event_going_counts leaves the 2 nightlife events out for a minor (only the plain concert stays), not for an adult (all 3)', [(await rows('minor', `SELECT event_id FROM public.event_going_counts(ARRAY[${ids}]::uuid[])`)).length, (await rows('adult', `SELECT event_id FROM public.event_going_counts(ARRAY[${ids}]::uuid[])`)).length], [1, 3])
+  t('GATE ON N6: the minor\'s plans lose the nightlife ones, the adult\'s do not', [(await rows('minor', `SELECT 1 FROM public.my_event_plans()`)).length, (await rows('adult', `SELECT 1 FROM public.my_event_plans()`)).length], [0, 1])
+  t('GATE ON N7: the share card is empty for a minor, there for an adult', [(await rows('minor', `SELECT 1 FROM public.event_public_card('${E(1)}')`)).length, (await rows('adult', `SELECT 1 FROM public.event_public_card('${E(1)}')`)).length], [0, 1])
+  t('GATE ON N8: the explore tile list leaves out venue for a minor, not for an adult', [(await rows('minor', `SELECT category FROM public.explore_category_counts()`)).map(r => r.category).includes('venue'), (await rows('adult', `SELECT category FROM public.explore_category_counts()`)).map(r => r.category).includes('venue')], [false, true])
+  await q(newDb, 'pg', `DELETE FROM public.checkins WHERE user_id IN ('${MINOR}', '${ADULT}')`)
+  tm('GATE ON N9: a minor cannot check in at the venue', await n('minor', `SELECT * FROM public.check_in('${VEN}', 35.1, 33.4, 10)`), false, 'PLACE_NOT_FOUND')
+  tm('GATE ON N9 positive control: an adult can', await n('adult', `SELECT * FROM public.check_in('${VEN}', 35.1, 33.4, 10)`), true)
+  t('GATE ON N10: the feed shows a minor no venue row, an adult both venue rows (the seeded one and their own)', [(await rows('minor', `SELECT place_id FROM public.get_checkin_feed()`)).filter(r => r.place_id === VEN).length, (await rows('adult', `SELECT place_id FROM public.get_checkin_feed()`)).filter(r => r.place_id === VEN).length], [0, 2])
+  t('GATE ON N11: event_link_status says adult_only to the minor, ok to the adult, ok to a guest', [await rpc(newDb, 'minor', `public.event_link_status('${E(1)}')`), await rpc(newDb, 'adult', `public.event_link_status('${E(1)}')`), await rpc(newDb, 'guest', `public.event_link_status('${E(1)}')`)], ['adult_only', 'ok', 'ok'])
+}
+console.log('  red once: the nightlife proofs notice a break at the gate-OFF side (each probe is the same comparison, run on a mutant of 20261290)')
+{
+  const probe = sql => async d => {
+    await q(d, 'pg', `INSERT INTO public.places (id, name, category, status, latitude, longitude) VALUES ('a0000000-0000-4000-8000-000000000001', 'Night hall', 'venue', 'active', 35.1, 33.4)`)
+    await q(d, 'pg', `INSERT INTO public.events (id, organizer_name, title, start_date, status, source, category, location) VALUES ('b0000000-0000-4000-8000-000000000001', 'o', 'night', ${FUT(3)}, 'approved', 'manual', 'nightlife', 'x')`)
+    const r = await q(d, 'adult', sql); return r.ok ? r.rows[0].n : r.msg
+  }
+  await fix('N1 events policy: an adult reads the nightlife event with the gate off', probe(`SELECT count(*)::int n FROM public.events`), 1,
+    ['USING (NOT is_nightlife OR (select public.can_see_nightlife()));', 'USING (NOT is_nightlife);'])
+  await fix('N2 places policy: an adult reads the venue with the gate off', probe(`SELECT count(*)::int n FROM public.places WHERE id = 'a0000000-0000-4000-8000-000000000001'`), 1,
+    ["USING (category IS DISTINCT FROM 'venue' OR (select public.can_see_nightlife()));", "USING (category IS DISTINCT FROM 'venue');"])
+  await fix('N3 event_joinable: an adult may join the nightlife event with the gate off', async d => { await probe('SELECT 1 n')(d); return await rpc(d, 'adult', `public.event_joinable('b0000000-0000-4000-8000-000000000001')`) }, true,
+    ['AND (NOT e.is_nightlife OR private.can_see_nightlife(auth.uid())))\n$f$;', 'AND (NOT e.is_nightlife))\n$f$;'])
+  await fix('N11 event_link_status: ok for an adult with the gate off', async d => { await probe('SELECT 1 n')(d); return await rpc(d, 'adult', `public.event_link_status('b0000000-0000-4000-8000-000000000001')`) }, 'ok',
+    ["IF e.is_nightlife AND NOT private.can_see_nightlife(auth.uid()) THEN RETURN 'adult_only'; END IF;", "IF e.is_nightlife THEN RETURN 'adult_only'; END IF;"])
+}
+console.log('  nightlife site -> test name:')
+for (const [site, test] of NIGHT_SITES) console.log(`    ${site.padEnd(46)} -> ${test}`)
+
 console.log(`\n${nOk} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

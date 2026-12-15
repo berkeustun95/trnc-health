@@ -9,27 +9,40 @@
 -- FIRST-LINE STOPS THAT NEED NO MIGRATION (use these before this file): write_mode 'off' (nobody can add or edit an event), nightlife_gate
 --   'off' (nobody is hidden from anything), and pausing both timers from Veri İşleri (event-review-alerts, event-draft-heads-up).
 --
--- THE FILE REFUSES (nothing applied) unless all of these hold:
---   • 20261290 is in the ledger; every body this file puts back is currently 20261290's (carries its marker), so a later change is never
---     overwritten; ev_guard_write is 20261290's v3;
---   • no organiser data exists that the undo would destroy: no event_submissions row, no events row with source 'organizer', no place link or
---     link request, no content_reports row of type event, no notification of type event_draft. Clear them first (the go-live migration (a)
---     deletes the test rows; real organiser content is Berke's call, never an undo's side effect).
+-- THE FILE REFUSES (nothing applied, each with its own plain message that names the thing, never a total) unless ALL of these hold:
+--   1. 20261290 is in the ledger and its objects are there (otherwise: nothing to undo / partly undone);
+--   2. every body this file puts back is EXACTLY the one 20261290 installed: md5(prosrc) of each of the 8 replaced functions and of ev_guard_write
+--      v3 is compared with the constants below (scripts/test-events-organiser-undo-sql.mjs recomputes them from 20261290 itself, so they cannot
+--      drift; a later change to any of them is never overwritten, a body that merely carries a marker comment does not pass);
+--   3. no organiser data exists that the undo would destroy or strand, checked one by one:
+--        an event_submissions row; an events row with source 'organizer'; a place_members row; a place_link_requests row; a content_reports row
+--        of type event; a notifications row of type event_draft; an unsent event_cancel_notices row; a profile carrying any of the four organiser /
+--        nightlife stamps; an object in the event-submissions bucket; an object in event-images under organiser/;
+--   4. the two switches are not open: write_mode is not 'all' and nightlife_gate is not 'on' (set them back to testers / off first: an undo
+--      under a live organiser release would pull the feature out from under people and, with the gate on, show minors what it hid).
+--   Clear the data first (the go-live migration (a) deletes the test rows; real organiser content is Berke's call, never an undo's side effect).
 --
 -- WHAT IT PUTS BACK (md5 asserted, printed): the 8 function bodies 20261290 replaced (event_public_card by DROP + CREATE, its ACL and comment captured
---   first, restored and asserted; event_going_count, event_going_counts,
---   my_event_plans, explore_category_counts, check_in, get_checkin_feed, auto_hide_reported_content) exactly as the repo files that last defined
---   them have them, and ev_guard_write v2 (20261264, md5 of pg_get_functiondef d6d3cb25c4c0cc4d62892d1260ba5641, probed live in run 48287988251).
+--   first, restored and asserted; event_going_count, event_going_counts, my_event_plans, explore_category_counts, check_in, get_checkin_feed,
+--   auto_hide_reported_content) exactly as the repo files that last defined them have them, and ev_guard_write v2 (20261264, md5 of
+--   pg_get_functiondef d6d3cb25c4c0cc4d62892d1260ba5641, probed live in run 48287988251).
 --   The events policies go back to 20261264's state: "organizer manage own events" and "read approved events" as they were; the nightlife policies
 --   on events and places and every new policy are dropped; event_going_insert_own is 20261261's. The events trigger is BEFORE INSERT OR UPDATE
 --   again. content_reports_content_type_check has the 9 live values; notifications_type_check loses only event_draft.
 --   After this file, 20261268 (the undo of 20261264 and 20261266) can run again: its pre-flight and its own end-state checks are the 20261264 state.
--- WHAT IT REMOVES: the 15 tables of 20261290 (and with them the version trigger), the 17 events columns (their data), the 4 profiles columns, every function, trigger, policy and grant
---   of 20261290, the two cron jobs and their data_jobs rows, the storage policies of event-submissions and event-images unpublish.
--- WHAT IT CANNOT DO: delete Storage objects or the bucket row (the storage schema refuses direct deletes). The bucket event-submissions stays,
---   private, empty of policies (nobody but service_role can read it). Places created for venues stay as places. Settings, the tester list, place
---   terms and their history, link codes and the review history are LOST with their tables.
--- WHO CAN READ / WRITE WHAT AFTER IT: exactly as after 20261264 and before 20261290 (see that file's header).
+--   It works the same whether 20261265 is recorded or not (nothing here touches the place-photo policies).
+-- WHAT IT REMOVES: the 16 tables of 20261290 (the version trigger goes with event_submissions), the 21 events columns, the 4 profiles columns,
+--   every function, trigger, policy and grant of 20261290, the two cron jobs and their data_jobs rows, the storage policies of event-submissions and
+--   the event-images unpublish policy, and, LAST (nothing refers to it any more), the music genre list.
+-- WHAT IS LOST WITH IT (the file says so again as a NOTICE): the server settings and the tester list; the ADA WhatsApp number; the place terms and
+--   their history; link codes and link attempts; the review history; admin-set nightlife overrides and the stored nightlife marks; the genres
+--   an admin set on Gişe events and every performer / genre value on events; the whole genre list including label edits made after the seed;
+--   the cancel and tombstone queues.
+-- WHAT IT CANNOT DO: delete Storage objects or the bucket row (the storage schema refuses direct deletes; the bucket check above makes sure none
+--   are left). The bucket event-submissions stays, private, empty of policies (nobody but service_role can read it). Places created for venues
+--   stay as places.
+-- WHO CAN READ / WRITE WHAT AFTER IT: exactly as after 20261264 and before 20261290 (see that file's header). 20261290 applies again afterwards
+--   (and can be undone again; the ledger workflow "ledger:undo-of" records a second undo only if its row was cleared, as for 20261268).
 -- HOW: gh workflow run supabase-migrate -f file=20261291_undo_events_organiser.sql (dry); -f apply=true only after Berke's go.
 -- ═══════════════════════════════════════════════════════════════════════════
 
@@ -41,37 +54,69 @@ SET LOCAL lock_timeout = '5s';
 
 -- ─── 0. Pre-flight ────────────────────────────────────────────────────────────────────────────────
 DO $pre$
-DECLARE r record; v_n bigint;
+DECLARE r record; v_md5 text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN
     RAISE EXCEPTION 'REFUSING: 20261290_events_organiser.sql is not recorded in the ledger, there is nothing to undo. Nothing applied.';
   END IF;
-  IF to_regclass('public.event_submissions') IS NULL OR to_regprocedure('public.ev_guard_write()') IS NULL THEN
+  IF to_regclass('public.event_submissions') IS NULL OR to_regclass('public.event_music_genres') IS NULL OR to_regprocedure('public.ev_guard_write()') IS NULL THEN
     RAISE EXCEPTION 'REFUSING: 20261290 objects are missing (partly undone?). Nothing applied.';
   END IF;
-  FOR r IN SELECT * FROM (VALUES ('public.event_public_card(uuid)'),
-    ('public.event_going_count(uuid)'),
-    ('public.event_going_counts(uuid[])'),
-    ('public.my_event_plans()'),
-    ('public.explore_category_counts()'),
-    ('public.check_in(uuid,double precision,double precision,double precision)'),
-    ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'),
-    ('public.auto_hide_reported_content()')) AS x(sig) LOOP
+  -- md5(prosrc) of the bodies exactly as 20261290 installs them (pairs read by the test, which recomputes them from 20261290)
+  FOR r IN SELECT * FROM (VALUES
+    ('public.event_public_card(uuid)', '0f08bcd6560f9176190ca4e5563678be'),
+    ('public.event_going_count(uuid)', 'cad740e1687cbe10ffc5ee2a6a2b5bf3'),
+    ('public.event_going_counts(uuid[])', '481dfb89e6f0aa812af1cde0f749254a'),
+    ('public.my_event_plans()', 'bc2675d6948ef7660746eabda58ce8e8'),
+    ('public.explore_category_counts()', '4c6c7b5fbe17326d27718561d381bb4c'),
+    ('public.check_in(uuid,double precision,double precision,double precision)', '9e09e0286611d1c1c51c76c57c97ed90'),
+    ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', 'a1528b1666f2981645170bcaeb2c94fd'),
+    ('public.auto_hide_reported_content()', '0086880ee1dd279cc27ed29275904e37'),
+    ('public.ev_guard_write()', '7d285bc1687f645179996f39d139304f')) AS x(sig, want) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN RAISE EXCEPTION 'REFUSING: % is missing. Nothing applied.', r.sig; END IF;
-    IF (SELECT prosrc NOT LIKE '%-- organiser (20261290)%' FROM pg_proc WHERE oid = to_regprocedure(r.sig)) THEN
-      RAISE EXCEPTION 'REFUSING: % is not 20261290''s body (changed since, or already restored). Nothing applied.', r.sig;
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.sig);
+    IF v_md5 IS DISTINCT FROM r.want THEN
+      RAISE EXCEPTION 'REFUSING: % is not the body 20261290 installed (changed since, or already restored). Nothing applied.', r.sig;
     END IF;
   END LOOP;
-  IF pg_get_functiondef(to_regprocedure('public.ev_guard_write()')) NOT LIKE '%ev_guard_write v3 (20261290)%' THEN
-    RAISE EXCEPTION 'REFUSING: ev_guard_write is not 20261290''s v3. Nothing applied.';
+  IF EXISTS (SELECT 1 FROM public.event_submissions) THEN
+    RAISE EXCEPTION 'REFUSING: event submissions exist (drafts, pending or decided). The undo does not delete them. Nothing applied.';
   END IF;
-  SELECT (SELECT count(*) FROM public.event_submissions) + (SELECT count(*) FROM public.events WHERE source = 'organizer')
-       + (SELECT count(*) FROM public.place_members) + (SELECT count(*) FROM public.place_link_requests)
-       + (SELECT count(*) FROM public.content_reports WHERE content_type = 'event')
-       + (SELECT count(*) FROM public.notifications WHERE type = 'event_draft') INTO v_n;
-  IF v_n > 0 THEN
-    RAISE EXCEPTION 'REFUSING: organiser data exists (submissions, organiser events, place links or requests, event reports, draft notices). The undo does not delete it. Nothing applied.';
+  IF EXISTS (SELECT 1 FROM public.events WHERE source = 'organizer') THEN
+    RAISE EXCEPTION 'REFUSING: events with source organizer exist. The undo does not delete them. Nothing applied.';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.place_members) THEN
+    RAISE EXCEPTION 'REFUSING: place links (members) exist. The undo does not delete them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.place_link_requests) THEN
+    RAISE EXCEPTION 'REFUSING: place link requests exist. The undo does not delete them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.content_reports WHERE content_type = 'event') THEN
+    RAISE EXCEPTION 'REFUSING: reports on events exist. The undo does not delete them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.notifications WHERE type = 'event_draft') THEN
+    RAISE EXCEPTION 'REFUSING: draft-reminder notices (type event_draft) exist. The undo does not delete them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.event_cancel_notices WHERE sent_at IS NULL) THEN
+    RAISE EXCEPTION 'REFUSING: cancel notices that were not sent yet exist (people going to a deleted event). The undo does not drop them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE organizer_display_name IS NOT NULL OR nightlife_confirmed_at IS NOT NULL
+                                              OR organiser_terms_at IS NOT NULL OR organiser_terms_version IS NOT NULL) THEN
+    RAISE EXCEPTION 'REFUSING: profiles carry organiser or nightlife stamps (organiser name, terms, age confirmation). The undo does not wipe them. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'event-submissions') THEN
+    RAISE EXCEPTION 'REFUSING: files are still in the event-submissions bucket (the storage schema refuses deleting them from SQL). Remove them through the Storage API first. Nothing applied.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'event-images' AND name LIKE 'organiser/%') THEN
+    RAISE EXCEPTION 'REFUSING: published organiser photos are still in event-images under organiser/. Remove them through the Storage API first. Nothing applied.';
+  END IF;
+  IF (SELECT write_mode FROM public.event_admin_settings) IS NOT DISTINCT FROM 'all' THEN
+    RAISE EXCEPTION 'REFUSING: write_mode is all (organisers can write). Set it to off or testers first. Nothing applied.';
+  END IF;
+  IF (SELECT nightlife_gate FROM public.event_admin_settings) IS NOT DISTINCT FROM 'on' THEN
+    RAISE EXCEPTION 'REFUSING: nightlife_gate is on (minors are being kept from nightlife). Set it to off first. Nothing applied.';
+  END IF;
+  RAISE NOTICE 'LOST WITH THIS UNDO: server settings and tester list; the ADA WhatsApp number; place terms and their history; link codes and attempts; review history; admin nightlife overrides and stored marks; admin-set genres and every performer/genre value on events; the genre list with its label edits; cancel and tombstone queues. Kept: venue places, the private event-submissions bucket row.';
   -- event_public_card goes back by DROP + CREATE (20261290 appended six columns): its ACL and comment are captured now and asserted after
   PERFORM set_config('undo1291.card_grantees', coalesce((SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, ',' ORDER BY a.grantee)
       FROM pg_proc p, aclexplode(p.proacl) a WHERE p.oid = 'public.event_public_card(uuid)'::regprocedure AND a.grantee <> p.proowner AND a.privilege_type = 'EXECUTE'), ''), true);
@@ -392,7 +437,7 @@ DO $drop$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
-            WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife', 'i_am_event_tester', 'event_joinable', 'event_submission_path_ok', 'my_event_access', 'save_event_draft', 'submit_event', 'start_event_edit', 'cancel_my_event', 'withdraw_event_submission', 'delete_my_draft', 'copy_event', 'my_event_submissions', 'my_places', 'redeem_place_link_code', 'request_place_link', 'unlink_my_place', 'set_organizer_name', 'confirm_nightlife_age', 'accept_organiser_terms', 'event_link_status', 'approve_event_submission', 'request_event_fix', 'remove_event', 'restore_hidden_event', 'admin_event_delete_count', 'admin_event_review_queue', 'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests', 'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester', 'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event', 'admin_hidden_events', 'admin_event_flags', 'event_review_alerts', 'event_draft_heads_up']))
+            WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife', 'i_am_event_tester', 'event_joinable', 'event_submission_path_ok', 'my_event_access', 'save_event_draft', 'submit_event', 'start_event_edit', 'cancel_my_event', 'withdraw_event_submission', 'delete_my_draft', 'copy_event', 'my_event_submissions', 'my_places', 'redeem_place_link_code', 'request_place_link', 'unlink_my_place', 'set_organizer_name', 'confirm_nightlife_age', 'accept_organiser_terms', 'event_link_status', 'approve_event_submission', 'request_event_fix', 'remove_event', 'restore_hidden_event', 'admin_event_delete_count', 'admin_event_review_queue', 'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests', 'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester', 'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event', 'admin_hidden_events', 'admin_event_flags', 'admin_save_music_genre', 'admin_set_event_genre', 'event_review_alerts', 'event_draft_heads_up']))
                OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code', 'code_hash', 'hint_has_contact', 'validate_submission_photos', 'is_event_tester', 'nightlife_gate_applies', 'can_see_nightlife', 'compute_is_nightlife', 'is_place_member', 'row_accessible', 'event_images_base', 'admin_gate', 'organiser_gate', 'event_allowance', 'event_field_hash', 'events_set_nightlife', 'places_after_category', 'events_before_delete', 'guard_organiser_stamps', 'guard_event_report', 'reassign_place_rows', 'log_event_review', 'link_place', 'push_one', 'photo_is_kept', 'submission_organiser_name', 'submission_problems', 'event_submission_version', 'event_draft_heads_up_at'])) LOOP
     EXECUTE 'DROP FUNCTION ' || r.sig::text;
   END LOOP;
@@ -412,9 +457,11 @@ DROP TABLE IF EXISTS public.event_cancel_notices;
 DROP TABLE IF EXISTS public.event_deleted_tombstones;
 DROP TABLE IF EXISTS public.event_photo_moves;
 DROP TABLE IF EXISTS public.event_alert_state;
+-- (the genre list is dropped after the events columns below: events.music_genre points at it)
 
 DROP INDEX IF EXISTS public.events_organiser_idx;
 DROP INDEX IF EXISTS public.content_reports_event_idx;
+DROP INDEX IF EXISTS public.events_music_genre_idx;
 ALTER TABLE public.events DROP COLUMN IF EXISTS place_id,
   DROP COLUMN IF EXISTS owner_place_id,
   DROP COLUMN IF EXISTS is_free,
@@ -431,7 +478,12 @@ ALTER TABLE public.events DROP COLUMN IF EXISTS place_id,
   DROP COLUMN IF EXISTS removed_by_admin,
   DROP COLUMN IF EXISTS is_test,
   DROP COLUMN IF EXISTS is_nightlife,
-  DROP COLUMN IF EXISTS nightlife_override;
+  DROP COLUMN IF EXISTS nightlife_override,
+  DROP COLUMN IF EXISTS performers,
+  DROP COLUMN IF EXISTS music_genre,
+  DROP COLUMN IF EXISTS first_approved_at,
+  DROP COLUMN IF EXISTS notify_followers;
+DROP TABLE IF EXISTS public.event_music_genres;
 ALTER TABLE public.profiles DROP COLUMN IF EXISTS organizer_display_name,
   DROP COLUMN IF EXISTS nightlife_confirmed_at,
   DROP COLUMN IF EXISTS organiser_terms_at,
@@ -483,11 +535,24 @@ BEGIN
   IF v_n IS DISTINCT FROM 24 THEN RAISE EXCEPTION 'anon reads % events columns, expected the 24 of 20261264', v_n; END IF;
   SELECT string_agg(tgname, ', ' ORDER BY tgname) INTO v_s FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND NOT tgisinternal;
   IF v_s IS DISTINCT FROM 'ev_guard_write' THEN RAISE EXCEPTION 'triggers on events: %', v_s; END IF;
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife', 'i_am_event_tester', 'event_joinable', 'event_submission_path_ok', 'my_event_access', 'save_event_draft', 'submit_event', 'start_event_edit', 'cancel_my_event', 'withdraw_event_submission', 'delete_my_draft', 'copy_event', 'my_event_submissions', 'my_places', 'redeem_place_link_code', 'request_place_link', 'unlink_my_place', 'set_organizer_name', 'confirm_nightlife_age', 'accept_organiser_terms', 'event_link_status', 'approve_event_submission', 'request_event_fix', 'remove_event', 'restore_hidden_event', 'admin_event_delete_count', 'admin_event_review_queue', 'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests', 'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester', 'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event', 'admin_hidden_events', 'admin_event_flags', 'event_review_alerts', 'event_draft_heads_up']))
+  IF (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND tgname = 'ev_guard_write') NOT LIKE '%BEFORE INSERT OR UPDATE ON%' THEN
+    RAISE EXCEPTION 'ev_guard_write is not BEFORE INSERT OR UPDATE again';
+  END IF;
+  SELECT string_agg(c.relname || '.' || t.tgname, ', ' ORDER BY c.relname, t.tgname) INTO v_s FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+   WHERE t.tgname IN ('places_after_category', 'a_organiser_stamps_via_rpc', 'a_event_report_guard', 'event_submissions_version', 'events_set_nightlife', 'events_before_delete');
+  IF v_s IS NOT NULL THEN RAISE EXCEPTION 'triggers of 20261290 remain: %', v_s; END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_nightlife') THEN RAISE EXCEPTION 'places_hide_nightlife remains'; END IF;
+  IF to_regclass('public.events_music_genre_idx') IS NOT NULL OR to_regclass('public.events_organiser_idx') IS NOT NULL OR to_regclass('public.content_reports_event_idx') IS NOT NULL THEN
+    RAISE EXCEPTION 'an index of 20261290 remains';
+  END IF;
+  IF (SELECT public FROM storage.buckets WHERE id = 'event-submissions') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'the event-submissions bucket row must stay and be private';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife', 'i_am_event_tester', 'event_joinable', 'event_submission_path_ok', 'my_event_access', 'save_event_draft', 'submit_event', 'start_event_edit', 'cancel_my_event', 'withdraw_event_submission', 'delete_my_draft', 'copy_event', 'my_event_submissions', 'my_places', 'redeem_place_link_code', 'request_place_link', 'unlink_my_place', 'set_organizer_name', 'confirm_nightlife_age', 'accept_organiser_terms', 'event_link_status', 'approve_event_submission', 'request_event_fix', 'remove_event', 'restore_hidden_event', 'admin_event_delete_count', 'admin_event_review_queue', 'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests', 'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester', 'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event', 'admin_hidden_events', 'admin_event_flags', 'admin_save_music_genre', 'admin_set_event_genre', 'event_review_alerts', 'event_draft_heads_up']))
                                          OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code', 'code_hash', 'hint_has_contact', 'validate_submission_photos', 'is_event_tester', 'nightlife_gate_applies', 'can_see_nightlife', 'compute_is_nightlife', 'is_place_member', 'row_accessible', 'event_images_base', 'admin_gate', 'organiser_gate', 'event_allowance', 'event_field_hash', 'events_set_nightlife', 'places_after_category', 'events_before_delete', 'guard_organiser_stamps', 'guard_event_report', 'reassign_place_rows', 'log_event_review', 'link_place', 'push_one', 'photo_is_kept', 'submission_organiser_name', 'submission_problems', 'event_submission_version', 'event_draft_heads_up_at']))) THEN
     RAISE EXCEPTION 'a 20261290 function is still there';
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings', 'event_testers', 'app_public_config', 'event_submissions', 'place_members', 'place_link_codes', 'place_link_attempts', 'place_link_requests', 'place_event_terms', 'place_event_terms_log', 'event_review_log', 'event_cancel_notices', 'event_deleted_tombstones', 'event_photo_moves', 'event_alert_state'])) THEN RAISE EXCEPTION 'a 20261290 table is still there'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings', 'event_testers', 'app_public_config', 'event_submissions', 'place_members', 'place_link_codes', 'place_link_attempts', 'place_link_requests', 'place_event_terms', 'place_event_terms_log', 'event_review_log', 'event_cancel_notices', 'event_deleted_tombstones', 'event_photo_moves', 'event_alert_state', 'event_music_genres'])) THEN RAISE EXCEPTION 'a 20261290 table is still there'; END IF;
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up')) THEN RAISE EXCEPTION 'a 20261290 cron job is still there'; END IF;
   IF EXISTS (SELECT 1 FROM public.data_jobs WHERE key IN ('event-review-alerts', 'event-draft-heads-up')) THEN RAISE EXCEPTION 'a 20261290 data_jobs row is still there'; END IF;
   SELECT string_agg(policyname, ', ' ORDER BY policyname) INTO v_s FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
@@ -518,7 +583,7 @@ DELETE FROM public.schema_migrations_applied WHERE filename = '20261290_events_o
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261291_undo_events_organiser.sql', '6812edfb94a1b75051e01eb7e15c23ca37d7c0e231dd3c83487cf0864e5dad45')
+VALUES ('20261291_undo_events_organiser.sql', '93ee2653cd75cc0de492d97dd98ca3e5ad779d0270d4f78f3f7459c8ebf9f34d')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
