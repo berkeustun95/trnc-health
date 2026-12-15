@@ -32,7 +32,7 @@ BEGIN
   SELECT string_agg(t.tgname, ', ' ORDER BY t.tgname) INTO v_bad
     FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
    WHERE t.tgrelid = 'public.events'::regclass AND NOT t.tgisinternal
-     AND (p.prosrc = '' OR p.prosrc ~* '(into\s+(public\.)?notifications|net\.http_|pg_notify|notify_)');
+     AND (p.prosrc = '' OR p.prosrc ~* '(into\s+(public\.)?notifications|net\.http_|pg_notify|notify_\w+\s*\()');
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'a trigger on events could notify someone (%); nothing was changed', v_bad; END IF;
 
   SELECT md5(string_agg(x::text, '|' ORDER BY x.id)) INTO v_before FROM public.events x WHERE x.id <> '0f162cc6-e417-4d62-b2ca-6e0bd156c5b0';
@@ -61,7 +61,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261293_undo_events_gise_hide_yusuf_19dec.sql', '6fa0d9b0035813267c59eaa55d9d41c67f521d36ba144667609da7873b059f6f')
+VALUES ('20261293_undo_events_gise_hide_yusuf_19dec.sql', 'abd12c652c9e85c356ac8df74c288586bb62d9945d70a8a66a5f8378ef438fcb')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

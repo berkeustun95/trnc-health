@@ -89,6 +89,17 @@ const undoTrig = await fresh(`CREATE FUNCTION public.n() RETURNS trigger LANGUAG
 await applyFile(undoTrig, HIDE)
 await undoTrig.exec(`CREATE TRIGGER zz AFTER UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.n();`)
 await refused('undo with a trigger that notifies', undoTrig, path(UNDO[Y]), 'could notify someone (zz)')
+for (const id of [Y, O, M]) {
+  const d = await fresh()
+  await applyFile(d, HIDE)
+  await d.exec(`CREATE OR REPLACE FUNCTION public.ev_guard_write() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM notify_admins('x'); RETURN NEW; END $f$;`)
+  await refused(`${UNDO[id].slice(0, 8)} with a trigger that calls notify_admins()`, d, path(UNDO[id]), 'could notify someone (ev_guard_write)')
+  // the organiser migration's guard compares a column named notify_followers: that notifies nobody and must not block an undo
+  await d.exec(`ALTER TABLE public.events ADD COLUMN notify_followers boolean;
+    CREATE OR REPLACE FUNCTION public.ev_guard_write() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+    IF false AND (NEW.notify_followers IS DISTINCT FROM OLD.notify_followers) THEN RAISE EXCEPTION 'x'; END IF; RETURN NEW; END $f$;`)
+  t(`${UNDO[id].slice(0, 8)} with a guard that names the column notify_followers: applies`, await applyFile(d, path(UNDO[id])), { ok: true, msg: null })
+}
 
 console.log('the off-sale push cap (n = other upcoming events; stale or fresh)')
 await refused('3 other stale events (6 → 3)', await fresh(others(3, STALE, 's')), HIDE, 'lift the off-sale push cap')
