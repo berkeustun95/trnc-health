@@ -1,0 +1,2300 @@
+-- header placeholder
+SET ROLE postgres;
+
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
+-- ─── 0. Pre-flight: the database this file was written against ─────────────────────────────────────
+-- Everything this file replaces is pinned to the body it was written against. A body that moved since (md5 of prosrc, or of
+-- pg_get_functiondef for ev_guard_write) refuses the whole file with nothing applied. A re-run is accepted: a replaced body that
+-- already carries this file's marker comment passes.
+DO $pre$
+DECLARE
+  v_n int; v_def text; v_vals text[]; v_md5 text; r record;
+BEGIN
+  IF to_regclass('public.events') IS NULL OR to_regclass('public.places') IS NULL OR to_regclass('public.profiles') IS NULL
+     OR to_regclass('public.content_reports') IS NULL OR to_regclass('public.event_going') IS NULL
+     OR to_regclass('public.notifications') IS NULL OR to_regclass('public.push_log') IS NULL
+     OR to_regclass('public.data_jobs') IS NULL OR to_regclass('public.schema_migrations_applied') IS NULL
+     OR to_regclass('storage.buckets') IS NULL OR to_regclass('auth.users') IS NULL OR to_regnamespace('private') IS NULL THEN
+    RAISE EXCEPTION 'REFUSING: a table or schema this file needs is missing. Nothing applied.';
+  END IF;
+  IF to_regprocedure('public.is_admin()') IS NULL OR to_regprocedure('public.is_anonymous_session()') IS NULL
+     OR to_regprocedure('public.i_am_adult()') IS NULL OR to_regprocedure('private.is_adult_on(date,date)') IS NULL
+     OR to_regprocedure('public.contains_blocked_term(text)') IS NULL OR to_regprocedure('public.data_job_paused(text)') IS NULL
+     OR to_regprocedure('public.event_listed_until(public.events)') IS NULL OR to_regprocedure('private.event_off_sale(public.events)') IS NULL THEN
+    RAISE EXCEPTION 'REFUSING: a function this file needs is missing. Nothing applied.';
+  END IF;
+  IF to_regprocedure('cron.schedule(text,text,text)') IS NULL OR to_regclass('cron.job') IS NULL
+     OR NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'net' AND p.proname = 'http_post') THEN
+    RAISE EXCEPTION 'REFUSING: pg_cron or pg_net is missing. Nothing applied.';
+  END IF;
+  FOR r IN SELECT unnest(ARRAY['20261261_event_going.sql', '20261264_events_photos_security.sql', '20261266_place_photo_changes.sql']) AS f LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = r.f) THEN
+      RAISE EXCEPTION 'REFUSING: % is not recorded in the ledger. Nothing applied.', r.f;
+    END IF;
+  END LOOP;
+  IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.events'::regclass) IS DISTINCT FROM 'postgres' THEN
+    RAISE EXCEPTION 'REFUSING: public.events is not owned by postgres (the guard trusts the owner role). Nothing applied.';
+  END IF;
+
+  -- events: 25 columns (or the 42 of a re-run), the known 7 policies, the one trigger
+  SELECT count(*) INTO v_n FROM pg_attribute WHERE attrelid = 'public.events'::regclass AND attnum > 0 AND NOT attisdropped;
+  IF v_n NOT IN (25, 42) THEN
+    RAISE EXCEPTION 'REFUSING: public.events has % columns, expected 25 (or 42 on a re-run). The column grants below would be wrong. Nothing applied.', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events';
+  IF v_n NOT IN (6, 7) THEN
+    RAISE EXCEPTION 'REFUSING: events has % policies, this file was written against the known 7 (or its own 7 on a re-run). Nothing applied.', v_n;
+  END IF;
+  IF (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.events'::regclass) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'REFUSING: RLS is not enabled on events. Nothing applied.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.events'::regclass AND attname = 'hidden_at' AND NOT attisdropped) THEN
+    -- first run: the exact 7 policies, with the two quals this file replaces
+    IF (SELECT string_agg(policyname, ', ' ORDER BY policyname COLLATE "C") FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
+         IS DISTINCT FROM 'admin manage all events, events_insert_admin_only, no_anon_delete_events, no_anon_insert_events, no_anon_update_events, organizer manage own events, read approved events' THEN
+      RAISE EXCEPTION 'REFUSING: the events policy set is not the known 7. Nothing applied.';
+    END IF;
+    IF (SELECT qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events' AND policyname = 'read approved events') IS DISTINCT FROM '(status = ''approved''::text)'
+       OR (SELECT qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events' AND policyname = 'organizer manage own events') IS DISTINCT FROM '(organizer_id = auth.uid())' THEN
+      RAISE EXCEPTION 'REFUSING: "read approved events" / "organizer manage own events" are not the policies this file replaces. Nothing applied.';
+    END IF;
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND NOT tgisinternal AND tgname NOT IN ('ev_guard_write', 'events_set_nightlife', 'events_before_delete')) <> 0
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.events'::regclass AND tgname = 'ev_guard_write' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'REFUSING: the triggers on events are not the one this file was written against. Nothing applied.';
+  END IF;
+
+  -- content_reports: the live CHECK holds exactly the 9 values (or those + event on a re-run)
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+   WHERE conname = 'content_reports_content_type_check' AND conrelid = 'public.content_reports'::regclass;
+  IF v_def IS NULL THEN RAISE EXCEPTION 'REFUSING: content_reports_content_type_check is missing. Nothing applied.'; END IF;
+  SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals FROM regexp_matches(v_def, '''([a-z_]+)''::text', 'g') AS r(m);
+  IF v_vals IS DISTINCT FROM ARRAY['answer', 'facility', 'listing', 'message', 'place', 'profile', 'question', 'review', 'vehicle']
+     AND v_vals IS DISTINCT FROM ARRAY['answer', 'event', 'facility', 'listing', 'message', 'place', 'profile', 'question', 'review', 'vehicle'] THEN
+    RAISE EXCEPTION 'REFUSING: content_reports_content_type_check is not the 9 live values: %. Nothing applied.', v_vals;
+  END IF;
+  -- notifications.type: a plain value list that admits admin_alert
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'public.notifications'::regclass;
+  IF v_def IS NULL OR v_def !~ '^CHECK \(\(type = ANY \(ARRAY\[''[a-z_]+''::text(, ''[a-z_]+''::text)*\]\)\)\)$' OR v_def NOT LIKE '%''admin_alert''%' THEN
+    RAISE EXCEPTION 'REFUSING: notifications_type_check is not a plain value list admitting admin_alert: %. Nothing applied.', v_def;
+  END IF;
+  -- columns the code below reads
+  IF (SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.profiles'::regclass AND NOT attisdropped
+        AND attname IN ('id', 'role', 'date_of_birth', 'display_name', 'push_token', 'preferred_language', 'ugc_banned_until', 'full_name')) <> 8
+     OR (SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.places'::regclass AND NOT attisdropped
+        AND attname IN ('id', 'category', 'name', 'region', 'latitude', 'longitude', 'status', 'provider_id', 'submitted_by')) <> 9
+     OR (SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.data_jobs'::regclass AND NOT attisdropped AND attname = 'records_expected_from') <> 1 THEN
+    RAISE EXCEPTION 'REFUSING: profiles / places / data_jobs lack a column this file reads. Nothing applied.';
+  END IF;
+
+  -- every body this file replaces, as it was written against (md5 of prosrc; ev_guard_write by pg_get_functiondef, probed live)
+  FOR r IN SELECT * FROM (VALUES
+      ('public.event_public_card(uuid)',            '13d62867a40c2305170c4489409c15ab'),
+      ('public.event_going_count(uuid)',            'a8e36815e1faa887fe98b7957812287c'),
+      ('public.event_going_counts(uuid[])',         '589c516f8b74d8afb150c72756c0437f'),
+      ('public.my_event_plans()',                   '85e5d2ae60bd27f8a7924270e7cdda10'),
+      ('public.explore_category_counts()',          '4458ac075496704d09906ff9f5914df1'),
+      ('public.check_in(uuid,double precision,double precision,double precision)', '525ab1bf5421dcf5aeb2ab2e3408c3a0'),
+      ('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)', '5d4ae51ca6b607b5f25d91a2e079316c'),
+      ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', '1afbbfba3f7b0ed477b8c6d00f66a0a5'),
+      ('public.auto_hide_reported_content()',       '3c9cf19cbf51d97048202bd90bcbe3fe')
+    ) AS x(sig, want) LOOP
+    IF to_regprocedure(r.sig) IS NULL THEN RAISE EXCEPTION 'REFUSING: % is missing. Nothing applied.', r.sig; END IF;
+    SELECT md5(prosrc), prosrc LIKE '%-- organiser (20261290)%' INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.sig);
+    IF v_md5 IS DISTINCT FROM r.want AND v_def IS DISTINCT FROM 'true' THEN
+      RAISE EXCEPTION 'REFUSING: the live body of % (md5 %) is not the one this file was written against. Re-derive from the live definition. Nothing applied.', r.sig, v_md5;
+    END IF;
+  END LOOP;
+  v_def := pg_get_functiondef(to_regprocedure('public.ev_guard_write()'));
+  IF md5(v_def) IS DISTINCT FROM 'd6d3cb25c4c0cc4d62892d1260ba5641' AND v_def NOT LIKE '%ev_guard_write v3 (20261290)%' THEN
+    RAISE EXCEPTION 'REFUSING: live ev_guard_write (md5 %) is neither 20261264''s body (probed live, run 48287988251) nor this file''s. Nothing applied.', md5(v_def);
+  END IF;
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going') IS DISTINCT FROM 3
+     OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going' AND policyname = 'event_going_insert_own' AND cmd = 'INSERT') THEN
+    RAISE EXCEPTION 'REFUSING: event_going is not the 3 policies of 20261261. Nothing applied.';
+  END IF;
+
+  -- numbers the end-of-file assertions compare against, derived now
+  PERFORM set_config('mig1290.storage_policies', (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+      AND policyname NOT IN ('event_submissions_insert', 'event_submissions_select', 'event_submissions_delete', 'event_submissions_admin_move', 'event_images_admin_unpublish'))::text, true);
+  PERFORM set_config('mig1290.places_insert_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND (tgtype & 4) <> 0)::text, true);
+  PERFORM set_config('mig1290.places_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.places'::regclass AND NOT tgisinternal AND tgname <> 'places_after_category')::text, true);
+  PERFORM set_config('mig1290.profiles_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.profiles'::regclass AND NOT tgisinternal AND tgname <> 'a_organiser_stamps_via_rpc')::text, true);
+  PERFORM set_config('mig1290.content_reports_triggers', (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.content_reports'::regclass AND NOT tgisinternal AND tgname <> 'a_event_report_guard')::text, true);
+  IF to_regclass('public.event_venue_places') IS NULL THEN
+    RAISE NOTICE 'event_venue_places (Events find, Part 1) does not exist: the nightlife rule uses the category and place_id only. Part 1''s own migration adds its branch and re-runs the backfill and the mismatch check.';
+  ELSE
+    RAISE NOTICE 'event_venue_places exists: the nightlife rule also reads it (event location text = venue text, place category venue).';
+  END IF;
+END $pre$;
+
+-- ─── 1. events: new columns ───────────────────────────────────────────────────────────────────────
+ALTER TABLE public.events
+  ADD COLUMN IF NOT EXISTS place_id            uuid REFERENCES public.places (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS owner_place_id      uuid REFERENCES public.places (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS is_free             boolean,
+  ADD COLUMN IF NOT EXISTS price_amount        numeric,
+  ADD COLUMN IF NOT EXISTS price_currency      text,
+  ADD COLUMN IF NOT EXISTS venue_hint          text,
+  ADD COLUMN IF NOT EXISTS poster_crop         jsonb,
+  ADD COLUMN IF NOT EXISTS hidden_at           timestamptz,
+  ADD COLUMN IF NOT EXISTS hidden_reason       text,
+  ADD COLUMN IF NOT EXISTS restored_at         timestamptz,
+  ADD COLUMN IF NOT EXISTS hide_count          integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS restore_count       integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS reports_alerted_at  timestamptz,
+  ADD COLUMN IF NOT EXISTS removed_by_admin    boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_test             boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_nightlife        boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS nightlife_override  boolean;
+ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_price_amount_check;
+ALTER TABLE public.events ADD CONSTRAINT events_price_amount_check CHECK (price_amount IS NULL OR (price_amount >= 0 AND price_amount < 10000000));
+ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_price_currency_check;
+ALTER TABLE public.events ADD CONSTRAINT events_price_currency_check CHECK (price_currency IS NULL OR price_currency IN ('TRY', 'GBP', 'EUR'));
+ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_venue_hint_check;
+ALTER TABLE public.events ADD CONSTRAINT events_venue_hint_check CHECK (venue_hint IS NULL OR char_length(venue_hint) <= 80);
+ALTER TABLE public.events DROP CONSTRAINT IF EXISTS events_poster_crop_check;
+ALTER TABLE public.events ADD CONSTRAINT events_poster_crop_check CHECK (poster_crop IS NULL OR jsonb_typeof(poster_crop) = 'object');
+CREATE INDEX IF NOT EXISTS events_place_idx ON public.events (place_id) WHERE place_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_owner_place_idx ON public.events (owner_place_id) WHERE owner_place_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_organiser_idx ON public.events (organizer_id) WHERE source = 'organizer';
+CREATE INDEX IF NOT EXISTS events_hidden_idx ON public.events (hidden_at) WHERE hidden_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS content_reports_event_idx ON public.content_reports (content_id, created_at) WHERE content_type = 'event';
+
+-- column privileges: the table-level SELECT is already gone (20261264). Seven of the new columns are public; the other ten
+-- (and organizer_id) stay private. service_role and the owner read everything.
+GRANT SELECT (place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, is_nightlife) ON public.events TO anon, authenticated;
+
+-- ─── 2. profiles: four stamps, written only by RPCs ───────────────────────────────────────────────
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS organizer_display_name text,
+  ADD COLUMN IF NOT EXISTS nightlife_confirmed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS organiser_terms_at     timestamptz,
+  ADD COLUMN IF NOT EXISTS organiser_terms_version text;
+ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_organizer_display_name_check;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_organizer_display_name_check
+  CHECK (organizer_display_name IS NULL OR char_length(organizer_display_name) BETWEEN 2 AND 60);
+
+-- ─── 3. Settings, testers, public config ──────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.event_admin_settings (
+  id              boolean     NOT NULL DEFAULT true,
+  write_mode      text        NOT NULL DEFAULT 'testers',
+  nightlife_gate  text        NOT NULL DEFAULT 'off',
+  daily_brake     integer     NOT NULL DEFAULT 5,
+  default_monthly integer     NOT NULL DEFAULT 8,
+  summary_times   text[]      NOT NULL DEFAULT ARRAY['09:00', '13:00', '18:00'],
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_admin_settings_pkey PRIMARY KEY (id),
+  CONSTRAINT event_admin_settings_one_row CHECK (id),
+  CONSTRAINT event_admin_settings_write_mode_check CHECK (write_mode IN ('off', 'testers', 'all')),
+  CONSTRAINT event_admin_settings_gate_check CHECK (nightlife_gate IN ('off', 'testers', 'on')),
+  CONSTRAINT event_admin_settings_brake_check CHECK (daily_brake BETWEEN 1 AND 50),
+  CONSTRAINT event_admin_settings_monthly_check CHECK (default_monthly BETWEEN 0 AND 500),
+  CONSTRAINT event_admin_settings_times_check CHECK (cardinality(summary_times) BETWEEN 1 AND 6
+                                                     AND array_position(summary_times, NULL) IS NULL)
+);
+INSERT INTO public.event_admin_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+COMMENT ON TABLE public.event_admin_settings IS
+  'One row. write_mode off|testers|all (starts testers), nightlife_gate off|testers|on (starts off), daily brake, default monthly allowance, summary times (Famagusta HH:MM). RLS on, no policy, no client grant: read and written only by the admin RPCs. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.event_testers (
+  user_id  uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  added_by uuid,
+  added_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_testers_pkey PRIMARY KEY (user_id)
+);
+COMMENT ON TABLE public.event_testers IS 'Accounts that may add events while write_mode = testers, and that the nightlife gate applies to while nightlife_gate = testers. RLS on, no policy, no client grant. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.app_public_config (
+  key        text        NOT NULL,
+  value      text        NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT app_public_config_pkey PRIMARY KEY (key),
+  CONSTRAINT app_public_config_key_check CHECK (key ~ '^[a-z0-9_]{1,40}$')
+);
+COMMENT ON TABLE public.app_public_config IS 'Public key/value config the app reads (anon + authenticated SELECT; written only by an admin RPC). Row ada_whatsapp (E.164) is absent until an admin enters it. 20261290.';
+
+-- ─── 4. event_submissions: drafts, new events and edits ───────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.event_submissions (
+  id                 uuid        NOT NULL DEFAULT gen_random_uuid(),
+  author_id          uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  kind               text        NOT NULL,
+  state              text        NOT NULL DEFAULT 'draft',
+  event_id           uuid        REFERENCES public.events (id) ON DELETE CASCADE,
+  copied_from        uuid,
+  owner_place_id     uuid        REFERENCES public.places (id) ON DELETE SET NULL,
+  title              text,
+  description        text,
+  category           text,
+  start_date         timestamptz,
+  end_date           timestamptz,
+  place_id           uuid        REFERENCES public.places (id) ON DELETE SET NULL,
+  venue_name         text,
+  latitude           numeric,
+  longitude          numeric,
+  venue_hint         text,
+  is_free            boolean,
+  price_amount       numeric,
+  price_currency     text,
+  ticket_url         text,
+  organizer_name     text,
+  poster_crop        jsonb,
+  private_paths      text[]      NOT NULL DEFAULT '{}',
+  private_object_ids uuid[]      NOT NULL DEFAULT '{}',
+  kept_urls          text[]      NOT NULL DEFAULT '{}',
+  first_submitted_at timestamptz,
+  first_submitted_by uuid,
+  last_touched_at    timestamptz NOT NULL DEFAULT now(),
+  submitted_at       timestamptz,
+  warned_at          timestamptz,
+  fix_items          jsonb       NOT NULL DEFAULT '[]'::jsonb,
+  prev_fix_items     jsonb       NOT NULL DEFAULT '[]'::jsonb,
+  fixed_other        boolean     NOT NULL DEFAULT false,
+  summarised_at      timestamptz,
+  urgent_alerted_at  timestamptz,
+  reviewed_at        timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_submissions_pkey PRIMARY KEY (id),
+  CONSTRAINT event_submissions_kind_check CHECK (kind IN ('new', 'edit')),
+  CONSTRAINT event_submissions_state_check CHECK (state IN ('draft', 'pending', 'needs_fix', 'removed', 'approved')),
+  CONSTRAINT event_submissions_edit_target_check CHECK (kind = 'new' OR event_id IS NOT NULL),
+  CONSTRAINT event_submissions_title_check CHECK (title IS NULL OR char_length(title) <= 120),
+  CONSTRAINT event_submissions_description_check CHECK (description IS NULL OR char_length(description) <= 500),
+  CONSTRAINT event_submissions_category_check CHECK (category IS NULL OR category IN ('music', 'nightlife', 'sports', 'arts', 'family', 'other')),
+  CONSTRAINT event_submissions_venue_hint_check CHECK (venue_hint IS NULL OR char_length(venue_hint) <= 80),
+  CONSTRAINT event_submissions_venue_name_check CHECK (venue_name IS NULL OR char_length(venue_name) <= 120),
+  CONSTRAINT event_submissions_price_check CHECK (price_amount IS NULL OR (price_amount >= 0 AND price_amount < 10000000)),
+  CONSTRAINT event_submissions_currency_check CHECK (price_currency IS NULL OR price_currency IN ('TRY', 'GBP', 'EUR')),
+  CONSTRAINT event_submissions_ticket_check CHECK (ticket_url IS NULL OR (ticket_url ~* '^https://' AND char_length(ticket_url) <= 500)),
+  CONSTRAINT event_submissions_organizer_name_check CHECK (organizer_name IS NULL OR char_length(organizer_name) <= 60),
+  CONSTRAINT event_submissions_crop_check CHECK (poster_crop IS NULL OR jsonb_typeof(poster_crop) = 'object'),
+  CONSTRAINT event_submissions_fix_items_check CHECK (jsonb_typeof(fix_items) = 'array' AND jsonb_typeof(prev_fix_items) = 'array'),
+  CONSTRAINT event_submissions_photos_check CHECK (cardinality(private_paths) + cardinality(kept_urls) <= 6
+                                                   AND (cardinality(private_object_ids) = 0 OR cardinality(private_object_ids) = cardinality(private_paths)))
+);
+CREATE INDEX IF NOT EXISTS event_submissions_author_idx ON public.event_submissions (author_id, state);
+CREATE INDEX IF NOT EXISTS event_submissions_place_idx ON public.event_submissions (owner_place_id, state) WHERE owner_place_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS event_submissions_queue_idx ON public.event_submissions (state, submitted_at);
+CREATE INDEX IF NOT EXISTS event_submissions_event_idx ON public.event_submissions (event_id) WHERE event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS event_submissions_allowance_idx ON public.event_submissions (first_submitted_by, first_submitted_at) WHERE kind = 'new';
+CREATE UNIQUE INDEX IF NOT EXISTS event_submissions_one_open_edit ON public.event_submissions (event_id)
+  WHERE kind = 'edit' AND state IN ('draft', 'pending', 'needs_fix');
+COMMENT ON TABLE public.event_submissions IS
+  'Organiser drafts, new events and edits of live events. Written only by the organiser/admin RPCs (SECURITY DEFINER); customers have no policy and no grant (reads go through my_event_submissions). Only an admin SELECT policy. Approved content is copied to events by approve_event_submission. 20261290.';
+
+-- ─── 5. Places: members, codes, attempts, requests, terms ─────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.place_members (
+  place_id   uuid        NOT NULL REFERENCES public.places (id) ON DELETE CASCADE,
+  user_id    uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  linked_via text        NOT NULL,
+  linked_by  uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT place_members_pkey PRIMARY KEY (place_id, user_id),
+  CONSTRAINT place_members_via_check CHECK (linked_via IN ('code', 'admin', 'request'))
+);
+-- ONE account per place. Dropping this index later is the whole change to allow several.
+CREATE UNIQUE INDEX IF NOT EXISTS place_members_one_per_place ON public.place_members (place_id);
+CREATE INDEX IF NOT EXISTS place_members_user_idx ON public.place_members (user_id);
+COMMENT ON TABLE public.place_members IS 'Which account runs which Keşfet place (İşletmem). One account per place (unique index), an account may have several places. A person reads only their own rows; an admin reads all; written only by RPCs. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.place_link_codes (
+  id         uuid        NOT NULL DEFAULT gen_random_uuid(),
+  place_id   uuid        NOT NULL REFERENCES public.places (id) ON DELETE CASCADE,
+  code_hash  text        NOT NULL,
+  created_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '7 days',
+  used_at    timestamptz,
+  used_by    uuid,
+  revoked_at timestamptz,
+  CONSTRAINT place_link_codes_pkey PRIMARY KEY (id),
+  CONSTRAINT place_link_codes_hash_check CHECK (code_hash ~ '^[0-9a-f]{64}$')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS place_link_codes_hash_idx ON public.place_link_codes (code_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS place_link_codes_one_live ON public.place_link_codes (place_id) WHERE used_at IS NULL AND revoked_at IS NULL;
+COMMENT ON TABLE public.place_link_codes IS 'Link codes as sha256 hex of the upper-cased code only (the code is returned once, never stored). 7 days, single use, one live code per place. RLS on, no policy, no grant: reached only by the DEFINER RPCs. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.place_link_attempts (
+  id      bigint      GENERATED ALWAYS AS IDENTITY,
+  user_id uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT place_link_attempts_pkey PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS place_link_attempts_user_idx ON public.place_link_attempts (user_id, at);
+COMMENT ON TABLE public.place_link_attempts IS 'One row per WRONG link-code attempt (the refusal is a typed result, not a raise, so the row survives). 5 per hour per account. RLS on, no policy, no grant. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.place_link_requests (
+  id         uuid        NOT NULL DEFAULT gen_random_uuid(),
+  user_id    uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  place_id   uuid        NOT NULL REFERENCES public.places (id) ON DELETE CASCADE,
+  short_code text        NOT NULL,
+  status     text        NOT NULL DEFAULT 'open',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz,
+  decided_by uuid,
+  CONSTRAINT place_link_requests_pkey PRIMARY KEY (id),
+  CONSTRAINT place_link_requests_status_check CHECK (status IN ('open', 'approved', 'rejected')),
+  CONSTRAINT place_link_requests_code_check CHECK (short_code ~ '^[A-Z2-9]{8}$')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS place_link_requests_one_open ON public.place_link_requests (user_id, place_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS place_link_requests_place_idx ON public.place_link_requests (place_id, status);
+COMMENT ON TABLE public.place_link_requests IS 'WhatsApp-proof link requests (short code + status only: no phone, no message). A person reads their own rows, an admin all; written only by RPCs. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.place_event_terms (
+  place_id      uuid        NOT NULL REFERENCES public.places (id) ON DELETE CASCADE,
+  is_partner    boolean     NOT NULL DEFAULT false,
+  monthly_limit integer,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT place_event_terms_pkey PRIMARY KEY (place_id),
+  CONSTRAINT place_event_terms_limit_check CHECK (monthly_limit IS NULL OR monthly_limit BETWEEN 0 AND 500)
+);
+COMMENT ON TABLE public.place_event_terms IS 'Per-place event terms set by an admin. No row = the default monthly number. monthly_limit NULL = no limit. RLS on, no policy, no client grant (admin RPCs only). 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.place_event_terms_log (
+  id         bigint      GENERATED ALWAYS AS IDENTITY,
+  place_id   uuid        NOT NULL,
+  changed_by uuid,
+  changed_at timestamptz NOT NULL DEFAULT now(),
+  field      text        NOT NULL,
+  old_value  text,
+  new_value  text,
+  CONSTRAINT place_event_terms_log_pkey PRIMARY KEY (id)
+);
+COMMENT ON TABLE public.place_event_terms_log IS 'Who changed which place term, when, from what to what. No FK on purpose (a place or admin deletion must not rewrite history). RLS on, no policy, no client grant. 20261290.';
+
+-- ─── 6. Review history, cancel notices, photo-move queue, alert state ─────────────────────────────
+CREATE TABLE IF NOT EXISTS public.event_review_log (
+  id            bigint      GENERATED ALWAYS AS IDENTITY,
+  event_id      uuid,
+  submission_id uuid,
+  actor         uuid,
+  action        text        NOT NULL,
+  detail        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  at            timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_review_log_pkey PRIMARY KEY (id),
+  CONSTRAINT event_review_log_detail_check CHECK (jsonb_typeof(detail) = 'object')
+);
+CREATE INDEX IF NOT EXISTS event_review_log_event_idx ON public.event_review_log (event_id, at);
+COMMENT ON TABLE public.event_review_log IS 'Admin history of event decisions (approve, fix request, remove, restore, nightlife override). No FK on purpose; detail holds codes and keys, never free text about a person. Admin SELECT only. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.event_cancel_notices (
+  id         bigint      GENERATED ALWAYS AS IDENTITY,
+  recipient  uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  title      text        NOT NULL,
+  start_date timestamptz NOT NULL,
+  queued_at  timestamptz NOT NULL DEFAULT now(),
+  sent_at    timestamptz,
+  CONSTRAINT event_cancel_notices_pkey PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS event_cancel_notices_due_idx ON public.event_cancel_notices (recipient) WHERE sent_at IS NULL;
+COMMENT ON TABLE public.event_cancel_notices IS 'Cancel notices for people going to a deleted organiser event: recipient, event title and start only (no event id, no token). Queued by the BEFORE DELETE trigger on events; drained by send-event-reminders. RLS on, no policy, service_role only. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.event_deleted_tombstones (
+  id         bigint      GENERATED ALWAYS AS IDENTITY,
+  owner_id   uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  deleted_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_deleted_tombstones_pkey PRIMARY KEY (id)
+);
+COMMENT ON TABLE public.event_deleted_tombstones IS 'One line per organiser event an admin deleted: owner and time only, no event content. Cleared after 30 days by event-maintenance. RLS on, no policy, service_role only. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.event_photo_moves (
+  id        bigint      GENERATED ALWAYS AS IDENTITY,
+  event_id  uuid        NOT NULL,
+  direction text        NOT NULL,
+  reason    text        NOT NULL,
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  done_at   timestamptz,
+  CONSTRAINT event_photo_moves_pkey PRIMARY KEY (id),
+  CONSTRAINT event_photo_moves_direction_check CHECK (direction IN ('to_private', 'to_public')),
+  CONSTRAINT event_photo_moves_reason_check CHECK (reason IN ('hidden', 'cancelled', 'restored'))
+);
+CREATE INDEX IF NOT EXISTS event_photo_moves_due_idx ON public.event_photo_moves (queued_at) WHERE done_at IS NULL;
+COMMENT ON TABLE public.event_photo_moves IS 'Queue of photo moves between event-images and event-submissions for events hidden by reports, cancelled by the organiser, or restored. SQL cannot move files: the event-maintenance function drains it (ended events are found by that function). RLS on, no policy, service_role only. 20261290.';
+
+CREATE TABLE IF NOT EXISTS public.event_alert_state (
+  id               boolean     NOT NULL DEFAULT true,
+  last_summary_at  timestamptz,
+  last_summary_key text,
+  last_headsup_on  date,
+  CONSTRAINT event_alert_state_pkey PRIMARY KEY (id),
+  CONSTRAINT event_alert_state_one_row CHECK (id)
+);
+INSERT INTO public.event_alert_state (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+COMMENT ON TABLE public.event_alert_state IS 'One row: when the review summaries and the draft heads-up last ran (so a slot fires once). RLS on, no policy, no grant. 20261290.';
+
+-- ─── 7. RLS and grants on every new table ─────────────────────────────────────────────────────────
+DO $rls$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['event_admin_settings', 'event_testers', 'app_public_config', 'event_submissions', 'place_members', 'place_link_codes',
+                           'place_link_attempts', 'place_link_requests', 'place_event_terms', 'place_event_terms_log', 'event_review_log',
+                           'event_cancel_notices', 'event_deleted_tombstones', 'event_photo_moves', 'event_alert_state'] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
+  END LOOP;
+END $rls$;
+
+DROP POLICY IF EXISTS "event_submissions_admin_select" ON public.event_submissions;
+CREATE POLICY "event_submissions_admin_select" ON public.event_submissions FOR SELECT TO authenticated
+  USING (NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
+GRANT SELECT ON public.event_submissions TO authenticated;
+
+DROP POLICY IF EXISTS "place_members_select_own" ON public.place_members;
+CREATE POLICY "place_members_select_own" ON public.place_members FOR SELECT TO authenticated
+  USING (NOT (select public.is_anonymous_session()) AND (user_id = (select auth.uid()) OR (select public.is_admin())));
+GRANT SELECT ON public.place_members TO authenticated;
+
+DROP POLICY IF EXISTS "place_link_requests_select_own" ON public.place_link_requests;
+CREATE POLICY "place_link_requests_select_own" ON public.place_link_requests FOR SELECT TO authenticated
+  USING (NOT (select public.is_anonymous_session()) AND (user_id = (select auth.uid()) OR (select public.is_admin())));
+GRANT SELECT ON public.place_link_requests TO authenticated;
+
+DROP POLICY IF EXISTS "event_review_log_admin_select" ON public.event_review_log;
+CREATE POLICY "event_review_log_admin_select" ON public.event_review_log FOR SELECT TO authenticated
+  USING (NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
+GRANT SELECT ON public.event_review_log TO authenticated;
+
+DROP POLICY IF EXISTS "app_public_config_select" ON public.app_public_config;
+CREATE POLICY "app_public_config_select" ON public.app_public_config FOR SELECT TO anon, authenticated USING (true);
+GRANT SELECT ON public.app_public_config TO anon, authenticated;
+
+-- service_role (Edge Functions): the maintenance and reminder functions read and drain the queues.
+GRANT SELECT, UPDATE, DELETE ON public.event_submissions TO service_role;
+GRANT SELECT ON public.place_members, public.event_testers, public.event_admin_settings TO service_role;
+GRANT SELECT, UPDATE, DELETE ON public.event_cancel_notices, public.event_photo_moves TO service_role;
+GRANT SELECT, DELETE ON public.event_deleted_tombstones TO service_role;
+GRANT SELECT, INSERT, UPDATE ON public.event_alert_state TO service_role;
+GRANT SELECT ON public.event_review_log TO service_role;
+
+-- notifications.type gains event_draft (the draft heads-up), the live values kept in order, as 20261183 / 20261242 did.
+-- drift:extend-check notifications_type_check event_draft
+DO $nt$
+DECLARE v_def text; v_vals text[];
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'public.notifications'::regclass;
+  SELECT array_agg(m[1] ORDER BY n) INTO v_vals FROM regexp_matches(v_def, '''([a-z_]+)''::text', 'g') WITH ORDINALITY AS r(m, n);
+  IF 'event_draft' = ANY (v_vals) THEN
+    RAISE NOTICE 'notifications_type_check already allows event_draft: unchanged';
+  ELSE
+    EXECUTE format('ALTER TABLE public.notifications DROP CONSTRAINT notifications_type_check, '
+                   'ADD CONSTRAINT notifications_type_check CHECK (type IN (%s))',
+                   (SELECT string_agg(quote_literal(v), ', ' ORDER BY n) FROM unnest(v_vals || 'event_draft'::text) WITH ORDINALITY AS u(v, n)));
+  END IF;
+END $nt$;
+
+-- content_reports accepts 'event'
+ALTER TABLE public.content_reports DROP CONSTRAINT IF EXISTS content_reports_content_type_check;
+ALTER TABLE public.content_reports ADD CONSTRAINT content_reports_content_type_check
+  CHECK (content_type = ANY (ARRAY['answer'::text, 'event'::text, 'facility'::text, 'listing'::text, 'message'::text,
+                                   'place'::text, 'profile'::text, 'question'::text, 'review'::text, 'vehicle'::text]));
+
+-- ─── 8. Private helpers (no client can call them; the DEFINER functions below do) ─────────────────
+-- Time zone: every calendar rule here is Asia/Famagusta, the same zone event_listed_until uses (EET / EEST).
+CREATE OR REPLACE FUNCTION private.is_event_tester(p_uid uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$ SELECT p_uid IS NOT NULL AND EXISTS (SELECT 1 FROM public.event_testers t WHERE t.user_id = p_uid) $f$;
+
+CREATE OR REPLACE FUNCTION private.nightlife_gate_applies(p_uid uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+  SELECT coalesce((SELECT CASE s.nightlife_gate WHEN 'on' THEN true WHEN 'testers' THEN private.is_event_tester(p_uid) ELSE false END
+                     FROM public.event_admin_settings s WHERE s.id), false)
+$f$;
+
+-- False ONLY for a known minor (date of birth set and under 18, Famagusta date) while the gate applies to that person. No date of
+-- birth, a guest, no session, an adult, or the gate off: true. The 18 itself lives in private.is_adult_on (20261164).
+CREATE OR REPLACE FUNCTION private.can_see_nightlife(p_uid uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+  SELECT NOT coalesce(p_uid IS NOT NULL
+                      AND private.nightlife_gate_applies(p_uid)
+                      AND EXISTS (SELECT 1 FROM public.profiles p
+                                   WHERE p.id = p_uid AND p.date_of_birth IS NOT NULL
+                                     AND NOT private.is_adult_on(p.date_of_birth, (now() AT TIME ZONE 'Asia/Famagusta')::date)), false)
+$f$;
+
+-- The nightlife mark: override first, then category, then a venue place (and, when Events find Part 1 exists, a venue text mapped to one).
+CREATE OR REPLACE FUNCTION private.compute_is_nightlife(p_category text, p_place_id uuid, p_location text, p_override boolean)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE v boolean;
+BEGIN
+  IF p_override IS NOT NULL THEN RETURN p_override; END IF;
+  IF p_category IS NOT DISTINCT FROM 'nightlife' THEN RETURN true; END IF;
+  IF p_place_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.places p WHERE p.id = p_place_id AND p.category = 'venue') THEN RETURN true; END IF;
+  IF p_location IS NOT NULL AND to_regclass('public.event_venue_places') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.event_venue_places v JOIN public.places p ON p.id = v.place_id WHERE v.venue = $1 AND p.category = ''venue'')'
+      INTO v USING p_location;
+    IF coalesce(v, false) THEN RETURN true; END IF;
+  END IF;
+  RETURN false;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION private.is_place_member(p_uid uuid, p_place uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$ SELECT p_uid IS NOT NULL AND p_place IS NOT NULL AND EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = p_place AND m.user_id = p_uid) $f$;
+
+-- Who may reach a submission or an event of an organiser: for a place-owned row ONLY the current member of that place (the author
+-- who unlinked, or an account the place moved away from, is out); for any other row the author.
+CREATE OR REPLACE FUNCTION private.row_accessible(p_uid uuid, p_owner_place uuid, p_author uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+  SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL THEN private.is_place_member(p_uid, p_owner_place) ELSE p_author IS NOT DISTINCT FROM p_uid END
+$f$;
+
+CREATE OR REPLACE FUNCTION private.event_images_base()
+ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO ''
+AS $f$ SELECT 'https://jeihxnwqytnxtytgkzgf.supabase.co/storage/v1/object/public/event-images/'::text $f$;
+
+CREATE OR REPLACE FUNCTION private.admin_gate()
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN
+    RAISE EXCEPTION 'ADMIN_ONLY';
+  END IF;
+  RETURN auth.uid();
+END
+$f$;
+
+-- The gate every organiser write passes: a real (non-guest) account, the server switch open for it, 18+ by date of birth, not banned.
+CREATE OR REPLACE FUNCTION private.organiser_gate(p_allow_banned boolean DEFAULT false)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE v_uid uuid := auth.uid(); v_mode text; v_ban timestamptz;
+BEGIN
+  IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
+  SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
+  IF v_mode IS DISTINCT FROM 'all' AND NOT (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(v_uid)) THEN
+    RAISE EXCEPTION 'EVENTS_CLOSED';
+  END IF;
+  IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;
+  IF NOT p_allow_banned THEN
+    SELECT p.ugc_banned_until INTO v_ban FROM public.profiles p WHERE p.id = v_uid;
+    IF v_ban IS NOT NULL AND v_ban > now() THEN RAISE EXCEPTION 'BANNED'; END IF;
+  END IF;
+  RETURN v_uid;
+END
+$f$;
+
+-- Monthly allowance (3.4): used and limit for a place (members) or for an account (no place). limit NULL = no limit.
+CREATE OR REPLACE FUNCTION private.event_allowance(p_uid uuid, p_place uuid, OUT used integer, OUT lim integer)
+ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE v_m0 timestamp := date_trunc('month', now() AT TIME ZONE 'Asia/Famagusta');
+BEGIN
+  IF p_place IS NOT NULL THEN
+    SELECT CASE WHEN t.place_id IS NULL THEN s.default_monthly ELSE t.monthly_limit END INTO lim
+      FROM public.event_admin_settings s LEFT JOIN public.place_event_terms t ON t.place_id = p_place WHERE s.id;
+    SELECT count(*)::integer INTO used FROM public.event_submissions e
+     WHERE e.kind = 'new' AND e.owner_place_id = p_place AND e.state <> 'removed' AND e.first_submitted_at IS NOT NULL
+       AND (e.first_submitted_at AT TIME ZONE 'Asia/Famagusta') >= v_m0 AND (e.first_submitted_at AT TIME ZONE 'Asia/Famagusta') < v_m0 + interval '1 month';
+  ELSE
+    SELECT s.default_monthly INTO lim FROM public.event_admin_settings s WHERE s.id;
+    SELECT count(*)::integer INTO used FROM public.event_submissions e
+     WHERE e.kind = 'new' AND e.owner_place_id IS NULL AND e.first_submitted_by = p_uid AND e.state <> 'removed' AND e.first_submitted_at IS NOT NULL
+       AND (e.first_submitted_at AT TIME ZONE 'Asia/Famagusta') >= v_m0 AND (e.first_submitted_at AT TIME ZONE 'Asia/Famagusta') < v_m0 + interval '1 month';
+  END IF;
+END
+$f$;
+
+-- What a fix request stores per field and submit compares: a hash of the field's current value (change-back = not fixed).
+CREATE OR REPLACE FUNCTION private.event_field_hash(s public.event_submissions, p_field text)
+ RETURNS text LANGUAGE sql STABLE SET search_path TO ''
+AS $f$
+  SELECT md5(CASE p_field
+    WHEN 'title'       THEN coalesce(s.title, '')
+    WHEN 'description' THEN coalesce(s.description, '')
+    WHEN 'category'    THEN coalesce(s.category, '')
+    WHEN 'start'       THEN coalesce(s.start_date::text, '') || '|' || coalesce(s.end_date::text, '')
+    WHEN 'venue'       THEN concat_ws('|', s.place_id::text, s.venue_name, s.latitude::text, s.longitude::text)
+    WHEN 'hint'        THEN coalesce(s.venue_hint, '')
+    WHEN 'price'       THEN concat_ws('|', s.is_free::text, s.price_amount::text, s.price_currency)
+    WHEN 'ticket'      THEN coalesce(s.ticket_url, '')
+    WHEN 'organiser'   THEN coalesce(s.organizer_name, '')
+    WHEN 'poster'      THEN coalesce((s.kept_urls || s.private_paths)[1], '') || '|' || coalesce(s.poster_crop::text, '')
+    WHEN 'photos'      THEN array_to_string(s.kept_urls || s.private_paths, ',')
+    ELSE '' END)
+$f$;
+
+-- ─── 9. Public helpers about the CALLER only (so they are no oracle on anybody else) ──────────────
+CREATE OR REPLACE FUNCTION public.can_see_nightlife()
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$ SELECT private.can_see_nightlife(auth.uid()) $f$;
+
+CREATE OR REPLACE FUNCTION public.i_am_event_tester()
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$ SELECT private.is_event_tester(auth.uid()) $f$;
+
+-- going: may the caller take "I'm going" on this event? (approved, not started, not hidden, test events only for testers, nightlife)
+CREATE OR REPLACE FUNCTION public.event_joinable(p_event uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.events e
+                  WHERE e.id = p_event AND e.status = 'approved' AND e.start_date > now() AND e.hidden_at IS NULL
+                    AND (NOT e.is_test OR private.is_event_tester(auth.uid()))
+                    AND (NOT e.is_nightlife OR private.can_see_nightlife(auth.uid())))
+$f$;
+
+-- storage: may the caller reach this event-submissions object (path <uid>/<submission>/<file>)? Read the helper's mode.
+CREATE OR REPLACE FUNCTION public.event_submission_path_ok(p_name text, p_mode text)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_sub uuid; v_state text; v_author uuid; v_place uuid;
+BEGIN
+  IF auth.uid() IS NULL OR public.is_anonymous_session() THEN RETURN false; END IF;
+  BEGIN
+    v_sub := (storage.foldername(p_name))[2]::uuid;
+  EXCEPTION WHEN invalid_text_representation OR data_exception THEN
+    RETURN false;
+  END;
+  SELECT s.state, s.author_id, s.owner_place_id INTO v_state, v_author, v_place FROM public.event_submissions s WHERE s.id = v_sub;
+  IF NOT FOUND OR NOT private.row_accessible(auth.uid(), v_place, v_author) THEN RETURN false; END IF;
+  RETURN CASE p_mode
+    WHEN 'read'   THEN true
+    WHEN 'insert' THEN v_state IN ('draft', 'needs_fix') AND (storage.foldername(p_name))[1] = auth.uid()::text
+    WHEN 'delete' THEN v_state <> 'pending'
+    ELSE false END;
+END
+$f$;
+
+-- ─── 10. ev_guard_write v3: trust the ROLE, fail closed ───────────────────────────────────────────
+-- Allowed without more questions: the table owner and service_role (migrations, cron, DEFINER functions owned by postgres, the Gişe importer;
+-- FK cascades run as the owner, so account deletion passes). Everyone else is an API session and must be a real (non-guest) admin; even
+-- then the fields only the RPCs may write are refused. No GUC, no claim: a customer who sets any setting still gets refused.
+-- SECURITY INVOKER on purpose (current_user must be the caller), search_path empty and every name qualified.
+CREATE OR REPLACE FUNCTION public.ev_guard_write()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  -- ev_guard_write v3 (20261290)
+  IF current_user IN ('postgres', 'service_role') THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+  IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN
+    RAISE EXCEPTION 'events: direct writes are admin-only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  IF NEW.source IS NOT DISTINCT FROM 'organizer' AND (TG_OP = 'INSERT' OR OLD.source IS DISTINCT FROM 'organizer') THEN
+    RAISE EXCEPTION 'events: organiser events are created by approve_event_submission only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.hidden_at IS NOT NULL OR NEW.hidden_reason IS NOT NULL OR NEW.restored_at IS NOT NULL OR NEW.hide_count <> 0 OR NEW.restore_count <> 0
+       OR NEW.reports_alerted_at IS NOT NULL OR NEW.removed_by_admin OR NEW.is_test OR NEW.is_nightlife OR NEW.nightlife_override IS NOT NULL
+       OR NEW.owner_place_id IS NOT NULL THEN
+      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  ELSE
+    IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at OR NEW.hidden_reason IS DISTINCT FROM OLD.hidden_reason
+       OR NEW.restored_at IS DISTINCT FROM OLD.restored_at OR NEW.hide_count IS DISTINCT FROM OLD.hide_count
+       OR NEW.restore_count IS DISTINCT FROM OLD.restore_count OR NEW.reports_alerted_at IS DISTINCT FROM OLD.reports_alerted_at
+       OR NEW.removed_by_admin IS DISTINCT FROM OLD.removed_by_admin OR NEW.is_test IS DISTINCT FROM OLD.is_test
+       OR NEW.is_nightlife IS DISTINCT FROM OLD.is_nightlife OR NEW.nightlife_override IS DISTINCT FROM OLD.nightlife_override
+       OR NEW.owner_place_id IS DISTINCT FROM OLD.owner_place_id OR NEW.organizer_id IS DISTINCT FROM OLD.organizer_id THEN
+      RAISE EXCEPTION 'events: hidden / removed / report / test / owner / nightlife fields are written by the admin RPCs only' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DROP TRIGGER IF EXISTS ev_guard_write ON public.events;
+CREATE TRIGGER ev_guard_write BEFORE INSERT OR UPDATE OR DELETE ON public.events
+  FOR EACH ROW EXECUTE FUNCTION public.ev_guard_write();
+
+-- ─── 11. is_nightlife is stored, by trigger ───────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION private.events_set_nightlife()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  NEW.is_nightlife := private.compute_is_nightlife(NEW.category, NEW.place_id, NEW.location, NEW.nightlife_override);
+  RETURN NEW;
+END
+$f$;
+DROP TRIGGER IF EXISTS events_set_nightlife ON public.events;
+CREATE TRIGGER events_set_nightlife BEFORE INSERT OR UPDATE OF category, place_id, location, nightlife_override ON public.events
+  FOR EACH ROW EXECUTE FUNCTION private.events_set_nightlife();
+
+-- A place whose category changes re-marks its events. AFTER UPDATE OF category ONLY: the INSERT-trigger count on places is pinned (20261207).
+-- Only is_nightlife is written, so updated_at and last_seen_at are untouched.
+CREATE OR REPLACE FUNCTION private.places_after_category()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  UPDATE public.events e
+     SET is_nightlife = private.compute_is_nightlife(e.category, e.place_id, e.location, e.nightlife_override)
+   WHERE e.place_id = NEW.id
+     AND e.is_nightlife IS DISTINCT FROM private.compute_is_nightlife(e.category, e.place_id, e.location, e.nightlife_override);
+  RETURN NULL;
+END
+$f$;
+DROP TRIGGER IF EXISTS places_after_category ON public.places;
+CREATE TRIGGER places_after_category AFTER UPDATE OF category ON public.places
+  FOR EACH ROW WHEN (OLD.category IS DISTINCT FROM NEW.category) EXECUTE FUNCTION private.places_after_category();
+
+-- Backfill (no updated_at, no last_seen_at, no other column; ev_guard_write lets postgres through).
+UPDATE public.events e
+   SET is_nightlife = private.compute_is_nightlife(e.category, e.place_id, e.location, e.nightlife_override)
+ WHERE e.is_nightlife IS DISTINCT FROM private.compute_is_nightlife(e.category, e.place_id, e.location, e.nightlife_override);
+
+-- ─── 12. Deleting an organiser event: cancel notices for the others going, a tombstone for an admin delete ──
+CREATE OR REPLACE FUNCTION private.events_before_delete()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  IF OLD.source IS NOT DISTINCT FROM 'organizer' THEN
+    IF OLD.status = 'approved' AND OLD.start_date > now() THEN
+      INSERT INTO public.event_cancel_notices (recipient, title, start_date)
+      SELECT g.user_id, OLD.title, OLD.start_date
+        FROM public.event_going g
+       WHERE g.event_id = OLD.id AND g.user_id IS DISTINCT FROM OLD.organizer_id
+         AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = g.user_id);
+    END IF;
+    IF OLD.organizer_id IS NOT NULL AND auth.uid() IS NOT NULL AND public.is_admin() AND auth.uid() IS DISTINCT FROM OLD.organizer_id
+       AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = OLD.organizer_id) THEN
+      INSERT INTO public.event_deleted_tombstones (owner_id) VALUES (OLD.organizer_id);
+    END IF;
+  END IF;
+  RETURN OLD;
+END
+$f$;
+DROP TRIGGER IF EXISTS events_before_delete ON public.events;
+CREATE TRIGGER events_before_delete BEFORE DELETE ON public.events
+  FOR EACH ROW EXECUTE FUNCTION private.events_before_delete();
+
+-- ─── 13. profiles: the four stamps are written only by RPCs ───────────────────────────────────────
+-- INVOKER on purpose, like 20261284: a DEFINER trigger would see current_user = owner and never fire. A change from an API
+-- session (authenticated / anon, a guest included) is refused; the DEFINER RPCs (current_user postgres), cron, migrations and
+-- service_role pass. An unchanged value passes (the app saves the whole row).
+CREATE OR REPLACE FUNCTION private.guard_organiser_stamps()
+ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO ''
+AS $f$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.organizer_display_name IS NOT NULL OR NEW.nightlife_confirmed_at IS NOT NULL OR NEW.organiser_terms_at IS NOT NULL OR NEW.organiser_terms_version IS NOT NULL THEN
+        RAISE EXCEPTION 'ORGANISER_STAMP_VIA_RPC';
+      END IF;
+    ELSIF NEW.organizer_display_name IS DISTINCT FROM OLD.organizer_display_name OR NEW.nightlife_confirmed_at IS DISTINCT FROM OLD.nightlife_confirmed_at
+       OR NEW.organiser_terms_at IS DISTINCT FROM OLD.organiser_terms_at OR NEW.organiser_terms_version IS DISTINCT FROM OLD.organiser_terms_version THEN
+      RAISE EXCEPTION 'ORGANISER_STAMP_VIA_RPC';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$f$;
+DROP TRIGGER IF EXISTS a_organiser_stamps_via_rpc ON public.profiles;
+CREATE TRIGGER a_organiser_stamps_via_rpc BEFORE INSERT OR UPDATE OF organizer_display_name, nightlife_confirmed_at, organiser_terms_at, organiser_terms_version
+  ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.guard_organiser_stamps();
+
+-- ─── 14. Reports on events ────────────────────────────────────────────────────────────────────────
+-- BEFORE INSERT, type event only: a real account, an organiser event that is live, not the reporter's own. (One report per account is the
+-- existing UNIQUE (reporter_id, content_type, content_id).) DEFINER so it can read the event whatever RLS says.
+CREATE OR REPLACE FUNCTION private.guard_event_report()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE v_src text; v_status text; v_hidden timestamptz; v_org uuid; v_owner_place uuid; v_start timestamptz;
+BEGIN
+  IF NEW.content_type IS DISTINCT FROM 'event' THEN RETURN NEW; END IF;
+  IF auth.uid() IS NOT NULL AND public.is_anonymous_session() THEN RAISE EXCEPTION 'REPORT_NOT_ALLOWED'; END IF;
+  SELECT e.source, e.status, e.hidden_at, e.organizer_id, e.owner_place_id, e.start_date INTO v_src, v_status, v_hidden, v_org, v_owner_place, v_start
+    FROM public.events e WHERE e.id = NEW.content_id;
+  IF NOT FOUND OR v_src IS DISTINCT FROM 'organizer' OR v_status IS DISTINCT FROM 'approved' OR v_hidden IS NOT NULL THEN
+    RAISE EXCEPTION 'REPORT_NOT_ALLOWED';
+  END IF;
+  IF v_org IS NOT DISTINCT FROM NEW.reporter_id OR private.is_place_member(NEW.reporter_id, v_owner_place) THEN
+    RAISE EXCEPTION 'REPORT_NOT_ALLOWED';
+  END IF;
+  RETURN NEW;
+END
+$f$;
+DROP TRIGGER IF EXISTS a_event_report_guard ON public.content_reports;
+CREATE TRIGGER a_event_report_guard BEFORE INSERT ON public.content_reports
+  FOR EACH ROW WHEN (NEW.content_type = 'event') EXECUTE FUNCTION private.guard_event_report();
+
+-- ─── 15. Policies ─────────────────────────────────────────────────────────────────────────────────
+-- events: nobody but an admin writes through the API any more (the owner policy is gone; all writes of an organiser go through the RPCs).
+-- A person reads approved events that are not hidden by reports; a test event only if they are a tester; an admin reads everything.
+DROP POLICY IF EXISTS "organizer manage own events" ON public.events;
+DROP POLICY IF EXISTS "read approved events" ON public.events;
+CREATE POLICY "read approved events" ON public.events FOR SELECT TO authenticated
+  USING (status = 'approved' AND hidden_at IS NULL AND (NOT is_test OR (select public.i_am_event_tester())));
+-- Nightlife (RESTRICTIVE): a known minor never reads a nightlife event, once the gate applies to them. Helper wrapped in (select …) so it runs once per query.
+DROP POLICY IF EXISTS "events_hide_nightlife" ON public.events;
+CREATE POLICY "events_hide_nightlife" ON public.events AS RESTRICTIVE FOR SELECT TO authenticated, anon
+  USING (NOT is_nightlife OR (select public.can_see_nightlife()));
+DROP POLICY IF EXISTS "places_hide_nightlife" ON public.places;
+CREATE POLICY "places_hide_nightlife" ON public.places AS RESTRICTIVE FOR SELECT TO authenticated, anon
+  USING (category IS DISTINCT FROM 'venue' OR (select public.can_see_nightlife()));
+
+-- event_going: the same insert rule, now also hidden / test / nightlife (through a DEFINER helper: the events private columns are not readable by the caller)
+DROP POLICY IF EXISTS "event_going_insert_own" ON public.event_going;
+CREATE POLICY "event_going_insert_own" ON public.event_going
+  FOR INSERT TO authenticated
+  WITH CHECK (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()) AND public.event_joinable(event_going.event_id));
+
+-- ─── 16. Storage: the private bucket event-submissions, and the admin move in both directions ─────
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('event-submissions', 'event-submissions', false, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp'])
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+DROP POLICY IF EXISTS "event_submissions_insert" ON storage.objects;
+DROP POLICY IF EXISTS "event_submissions_select" ON storage.objects;
+DROP POLICY IF EXISTS "event_submissions_delete" ON storage.objects;
+DROP POLICY IF EXISTS "event_submissions_admin_move" ON storage.objects;
+DROP POLICY IF EXISTS "event_images_admin_unpublish" ON storage.objects;
+-- INSERT: only into the caller's own folder, for a submission they may reach that is still a draft / needs a fix.
+CREATE POLICY "event_submissions_insert" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session()) AND public.event_submission_path_ok(name, 'insert'));
+-- SELECT: whoever reaches the submission (author, or the CURRENT member of its place), or an admin.
+CREATE POLICY "event_submissions_select" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session())
+         AND (public.event_submission_path_ok(name, 'read') OR (select public.is_admin())));
+-- DELETE: the same people, but only while the submission is not waiting for review (admins always).
+CREATE POLICY "event_submissions_delete" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session())
+         AND (public.event_submission_path_ok(name, 'delete') OR (select public.is_admin())));
+-- UPDATE: an admin moves an object OUT of event-submissions INTO event-images (approve), and back out of event-images (remove / hide / restore).
+-- No owner UPDATE policy: a photo is never overwritten in place.
+CREATE POLICY "event_submissions_admin_move" ON storage.objects FOR UPDATE TO authenticated
+  USING (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()))
+  WITH CHECK (bucket_id = 'event-images' AND name LIKE 'organiser/%' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
+CREATE POLICY "event_images_admin_unpublish" ON storage.objects FOR UPDATE TO authenticated
+  USING (bucket_id = 'event-images' AND name LIKE 'organiser/%' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()))
+  WITH CHECK (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
+
+-- ─── 17. Organiser RPCs (SECURITY DEFINER, pinned search_path). Every write passes private.organiser_gate() ───
+-- Typed refusals are exception messages: AUTH_REQUIRED, EVENTS_CLOSED, ADULT_ONLY, BANNED, NOT_FOUND, NOT_EDITABLE, BAD_FIELDS, BAD_PHOTOS,
+-- PHOTOS_LOCKED, NOT_YOURS. A rule the UI must show (missing fields, past start, blocked word, limit, brake, unfixed items) is a RESULT:
+-- {ok:false, code, ...}, so nothing is rolled back that should be kept.
+
+CREATE OR REPLACE FUNCTION private.random_code(p_len integer)
+ RETURNS text LANGUAGE plpgsql VOLATILE SET search_path TO ''
+AS $f$
+DECLARE c constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; b bytea; r text := ''; i int; k int;
+BEGIN
+  WHILE length(r) < p_len LOOP
+    b := uuid_send(gen_random_uuid());
+    FOR i IN 0..15 LOOP
+      IF i IN (6, 8) THEN CONTINUE; END IF;
+      k := get_byte(b, i);
+      IF k < 248 THEN r := r || substr(c, (k % 31) + 1, 1); END IF;
+      EXIT WHEN length(r) >= p_len;
+    END LOOP;
+  END LOOP;
+  RETURN r;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION private.code_hash(p_code text)
+ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO ''
+AS $f$ SELECT encode(sha256(convert_to(upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')), 'UTF8')), 'hex') $f$;
+
+-- A venue hint ("Tarif") may not carry a link, an e-mail or a phone number.
+CREATE OR REPLACE FUNCTION private.hint_has_contact(p_hint text)
+ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO ''
+AS $f$ SELECT coalesce(p_hint ~* '(https?:|www\.|@|\.(com|net|org|cy|tr|info|me)\M)' OR p_hint ~ '(\+|00)?[0-9][0-9 ().-]{6,}[0-9]', false) $f$;
+
+-- The photos of a submission are well formed: private paths <uid>/<this submission>/<n>.<ext>, kept URLs belong to this very event.
+CREATE OR REPLACE FUNCTION private.validate_submission_photos(s public.event_submissions)
+ RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE v_item text; v_images text[];
+BEGIN
+  IF (SELECT count(DISTINCT x) FROM unnest(s.private_paths) x) IS DISTINCT FROM cardinality(s.private_paths)
+     OR (SELECT count(DISTINCT x) FROM unnest(s.kept_urls) x) IS DISTINCT FROM cardinality(s.kept_urls) THEN
+    RAISE EXCEPTION 'BAD_PHOTOS';
+  END IF;
+  FOREACH v_item IN ARRAY s.private_paths LOOP
+    IF v_item !~ ('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/' || s.id::text || '/[0-9]+\.(jpg|jpeg|png|webp)$') THEN
+      RAISE EXCEPTION 'BAD_PHOTOS';
+    END IF;
+  END LOOP;
+  IF cardinality(s.kept_urls) > 0 THEN
+    IF s.kind IS DISTINCT FROM 'edit' THEN RAISE EXCEPTION 'BAD_PHOTOS'; END IF;
+    SELECT e.images INTO v_images FROM public.events e WHERE e.id = s.event_id;
+    FOREACH v_item IN ARRAY s.kept_urls LOOP
+      IF v_images IS NULL OR NOT (v_item = ANY (v_images)) THEN RAISE EXCEPTION 'BAD_PHOTOS'; END IF;
+    END LOOP;
+  END IF;
+END
+$f$;
+
+-- ── my_event_access: is the server switch open for this account? ('none' | 'open')
+CREATE OR REPLACE FUNCTION public.my_event_access()
+ RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_mode text;
+BEGIN
+  IF auth.uid() IS NULL OR public.is_anonymous_session() THEN RETURN 'none'; END IF;
+  SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
+  IF v_mode IS NOT DISTINCT FROM 'all' OR (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(auth.uid())) THEN RETURN 'open'; END IF;
+  RETURN 'none';
+END
+$f$;
+
+-- ── save_event_draft(id or null, fields): a draft is created or updated; nothing is sent
+CREATE OR REPLACE FUNCTION public.save_event_draft(p_id uuid, p_fields jsonb)
+ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_uid uuid := private.organiser_gate();
+  s public.event_submissions%ROWTYPE;
+  v_owner uuid;
+  v_photos boolean;
+BEGIN
+  IF p_fields IS NULL OR jsonb_typeof(p_fields) <> 'object' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_fields) k
+              WHERE k NOT IN ('title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
+                              'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop',
+                              'private_paths', 'kept_urls', 'owner_place_id')) THEN
+    RAISE EXCEPTION 'BAD_FIELDS';
+  END IF;
+  v_photos := p_fields ? 'private_paths' OR p_fields ? 'kept_urls';
+  IF p_id IS NULL THEN
+    v_owner := nullif(p_fields ->> 'owner_place_id', '')::uuid;
+    IF v_owner IS NOT NULL AND NOT private.is_place_member(v_uid, v_owner) THEN RAISE EXCEPTION 'NOT_YOURS'; END IF;
+    INSERT INTO public.event_submissions (author_id, kind, state, owner_place_id) VALUES (v_uid, 'new', 'draft', v_owner) RETURNING * INTO s;
+  ELSE
+    SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+    IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+    IF s.state NOT IN ('draft', 'needs_fix', 'pending') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+    IF s.state = 'pending' AND v_photos THEN RAISE EXCEPTION 'PHOTOS_LOCKED'; END IF;
+    IF p_fields ? 'owner_place_id' AND nullif(p_fields ->> 'owner_place_id', '')::uuid IS DISTINCT FROM s.owner_place_id THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  END IF;
+  BEGIN
+    UPDATE public.event_submissions u SET
+      title          = CASE WHEN p_fields ? 'title'          THEN nullif(btrim(p_fields ->> 'title'), '')          ELSE u.title END,
+      description    = CASE WHEN p_fields ? 'description'    THEN nullif(btrim(p_fields ->> 'description'), '')    ELSE u.description END,
+      category       = CASE WHEN p_fields ? 'category'       THEN nullif(p_fields ->> 'category', '')              ELSE u.category END,
+      start_date     = CASE WHEN p_fields ? 'start_date'     THEN nullif(p_fields ->> 'start_date', '')::timestamptz ELSE u.start_date END,
+      end_date       = CASE WHEN p_fields ? 'end_date'       THEN nullif(p_fields ->> 'end_date', '')::timestamptz   ELSE u.end_date END,
+      place_id       = CASE WHEN p_fields ? 'place_id'       THEN nullif(p_fields ->> 'place_id', '')::uuid        ELSE u.place_id END,
+      venue_name     = CASE WHEN p_fields ? 'venue_name'     THEN nullif(btrim(p_fields ->> 'venue_name'), '')     ELSE u.venue_name END,
+      latitude       = CASE WHEN p_fields ? 'latitude'       THEN nullif(p_fields ->> 'latitude', '')::numeric     ELSE u.latitude END,
+      longitude      = CASE WHEN p_fields ? 'longitude'      THEN nullif(p_fields ->> 'longitude', '')::numeric    ELSE u.longitude END,
+      venue_hint     = CASE WHEN p_fields ? 'venue_hint'     THEN nullif(btrim(p_fields ->> 'venue_hint'), '')     ELSE u.venue_hint END,
+      is_free        = CASE WHEN p_fields ? 'is_free'        THEN nullif(p_fields ->> 'is_free', '')::boolean      ELSE u.is_free END,
+      price_amount   = CASE WHEN p_fields ? 'price_amount'   THEN nullif(p_fields ->> 'price_amount', '')::numeric ELSE u.price_amount END,
+      price_currency = CASE WHEN p_fields ? 'price_currency' THEN nullif(p_fields ->> 'price_currency', '')       ELSE u.price_currency END,
+      ticket_url     = CASE WHEN p_fields ? 'ticket_url'     THEN nullif(btrim(p_fields ->> 'ticket_url'), '')     ELSE u.ticket_url END,
+      organizer_name = CASE WHEN p_fields ? 'organizer_name' THEN nullif(btrim(p_fields ->> 'organizer_name'), '') ELSE u.organizer_name END,
+      poster_crop    = CASE WHEN p_fields ? 'poster_crop'    THEN CASE WHEN jsonb_typeof(p_fields -> 'poster_crop') = 'null' THEN NULL ELSE p_fields -> 'poster_crop' END ELSE u.poster_crop END,
+      private_paths  = CASE WHEN p_fields ? 'private_paths'  THEN coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(p_fields -> 'private_paths') x), '{}'::text[]) ELSE u.private_paths END,
+      kept_urls      = CASE WHEN p_fields ? 'kept_urls'      THEN coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(p_fields -> 'kept_urls') x), '{}'::text[]) ELSE u.kept_urls END,
+      private_object_ids = CASE WHEN v_photos THEN '{}'::uuid[] ELSE u.private_object_ids END,
+      last_touched_at = now(), warned_at = NULL
+    WHERE u.id = s.id
+    RETURNING * INTO s;
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR datetime_field_overflow OR check_violation
+                 OR invalid_datetime_format OR foreign_key_violation OR invalid_parameter_value THEN
+    RAISE EXCEPTION 'BAD_FIELDS';
+  END;
+  IF v_photos THEN PERFORM private.validate_submission_photos(s); END IF;
+  RETURN s.id;
+END
+$f$;
+
+-- ── submit_event: draft / needs_fix -> pending, once. The allowance is charged at the FIRST send of a new event only.
+CREATE OR REPLACE FUNCTION public.submit_event(p_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_uid uuid := private.organiser_gate();
+  s public.event_submissions%ROWTYPE;
+  v_missing text[] := '{}';
+  v_place uuid;
+  v_name text;
+  v_item jsonb;
+  v_unfixed text[] := '{}';
+  v_oids uuid[] := '{}';
+  v_oid uuid;
+  v_path text;
+  v_used int; v_lim int; v_brake int; v_today_n int;
+  v_first boolean;
+BEGIN
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state = 'pending' THEN RETURN jsonb_build_object('ok', true, 'state', 'pending', 'already', true); END IF;
+  IF s.state NOT IN ('draft', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  -- lock order: the submission (above), the account, the place
+  PERFORM 1 FROM public.profiles p WHERE p.id = v_uid FOR UPDATE;
+  v_place := s.owner_place_id;
+  IF s.kind = 'new' AND v_place IS NULL AND s.place_id IS NOT NULL AND private.is_place_member(v_uid, s.place_id) THEN v_place := s.place_id; END IF;
+  IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;
+
+  v_name := coalesce(s.organizer_name,
+                     CASE WHEN v_place IS NOT NULL THEN (SELECT pl.name FROM public.places pl WHERE pl.id = v_place) END,
+                     (SELECT p.organizer_display_name FROM public.profiles p WHERE p.id = v_uid));
+  IF s.title IS NULL OR char_length(btrim(s.title)) < 3 THEN v_missing := v_missing || 'title'::text; END IF;
+  IF s.start_date IS NULL THEN v_missing := v_missing || 'start'::text;
+  ELSIF s.start_date <= now() THEN v_missing := v_missing || 'start_past'::text; END IF;
+  IF s.end_date IS NOT NULL AND s.start_date IS NOT NULL AND s.end_date <= s.start_date THEN v_missing := v_missing || 'end'::text; END IF;
+  IF s.category IS NULL THEN v_missing := v_missing || 'category'::text; END IF;
+  IF s.place_id IS NULL AND (s.venue_name IS NULL OR s.latitude IS NULL OR s.longitude IS NULL) THEN v_missing := v_missing || 'venue'::text; END IF;
+  IF s.is_free IS NULL OR (s.is_free = false AND (s.price_amount IS NULL OR s.price_amount <= 0 OR s.price_currency IS NULL)) THEN v_missing := v_missing || 'price'::text; END IF;
+  IF v_name IS NULL OR char_length(btrim(v_name)) < 2 THEN v_missing := v_missing || 'organiser'::text; END IF;
+  IF cardinality(v_missing) > 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FIELDS', 'missing', to_jsonb(v_missing));
+  END IF;
+  IF public.contains_blocked_term(concat_ws(' ', s.title, s.description, s.venue_name, s.venue_hint, v_name)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'BLOCKED');
+  END IF;
+  IF private.hint_has_contact(s.venue_hint) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'HINT_CONTACT');
+  END IF;
+
+  -- photos: well formed, each private file exists, and its storage id is recorded (approve needs the SAME file at the public path)
+  PERFORM private.validate_submission_photos(s);
+  FOREACH v_path IN ARRAY s.private_paths LOOP
+    SELECT o.id INTO v_oid FROM storage.objects o WHERE o.bucket_id = 'event-submissions' AND o.name = v_path;
+    IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'PHOTO_MISSING'); END IF;
+    v_oids := v_oids || v_oid;
+  END LOOP;
+
+  -- a fix request: every item must be fixed (a changed value; "other" by its tick). Change-back = not fixed.
+  IF jsonb_array_length(s.fix_items) > 0 THEN
+    FOR v_item IN SELECT x FROM jsonb_array_elements(s.fix_items) x LOOP
+      IF v_item ->> 'field' = 'other' THEN
+        IF NOT s.fixed_other THEN v_unfixed := v_unfixed || 'other'::text; END IF;
+      ELSIF private.event_field_hash(s, v_item ->> 'field') IS NOT DISTINCT FROM (v_item ->> 'before_hash') THEN
+        v_unfixed := v_unfixed || (v_item ->> 'field');
+      END IF;
+    END LOOP;
+    IF cardinality(v_unfixed) > 0 THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'FIX_INCOMPLETE', 'unfixed', to_jsonb(v_unfixed));
+    END IF;
+  END IF;
+
+  v_first := s.kind = 'new' AND s.first_submitted_at IS NULL;
+  IF v_first THEN
+    SELECT st.daily_brake INTO v_brake FROM public.event_admin_settings st WHERE st.id;
+    SELECT count(*)::int INTO v_today_n FROM public.event_submissions e
+     WHERE e.kind = 'new' AND e.first_submitted_by = v_uid AND e.first_submitted_at IS NOT NULL
+       AND (e.first_submitted_at AT TIME ZONE 'Asia/Famagusta')::date = (now() AT TIME ZONE 'Asia/Famagusta')::date;
+    IF v_today_n >= v_brake THEN RETURN jsonb_build_object('ok', false, 'code', 'DAILY_BRAKE'); END IF;
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+    IF v_lim IS NOT NULL AND v_used >= v_lim THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);
+    END IF;
+  END IF;
+
+  UPDATE public.event_submissions u
+     SET state = 'pending', submitted_at = now(), last_touched_at = now(), warned_at = NULL,
+         owner_place_id = CASE WHEN v_first THEN v_place ELSE u.owner_place_id END,
+         first_submitted_at = CASE WHEN v_first THEN now() ELSE u.first_submitted_at END,
+         first_submitted_by = CASE WHEN v_first THEN v_uid ELSE u.first_submitted_by END,
+         organizer_name = v_name, private_object_ids = v_oids,
+         prev_fix_items = CASE WHEN jsonb_array_length(u.fix_items) > 0 THEN u.fix_items ELSE u.prev_fix_items END,
+         fix_items = '[]'::jsonb, fixed_other = false, urgent_alerted_at = NULL, summarised_at = NULL
+   WHERE u.id = s.id;
+  IF v_first THEN
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'state', 'pending', 'used', v_used, 'limit', v_lim);
+END
+$f$;
+
+-- ── start_event_edit: an edit of a LIVE event is a separate submission; the live version stays live until it is approved
+CREATE OR REPLACE FUNCTION public.start_event_edit(p_event_id uuid)
+ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(); e public.events%ROWTYPE; v_id uuid;
+BEGIN
+  SELECT * INTO e FROM public.events WHERE id = p_event_id FOR SHARE;
+  IF NOT FOUND OR e.source IS DISTINCT FROM 'organizer' OR NOT private.row_accessible(v_uid, e.owner_place_id, e.organizer_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF e.status IS DISTINCT FROM 'approved' OR e.hidden_at IS NOT NULL THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  SELECT s.id INTO v_id FROM public.event_submissions s WHERE s.event_id = e.id AND s.kind = 'edit' AND s.state IN ('draft', 'pending', 'needs_fix');
+  IF FOUND THEN RETURN v_id; END IF;
+  INSERT INTO public.event_submissions (author_id, kind, state, event_id, owner_place_id, title, description, category, start_date, end_date, place_id,
+                                        venue_name, latitude, longitude, venue_hint, is_free, price_amount, price_currency, ticket_url,
+                                        organizer_name, poster_crop, kept_urls)
+  VALUES (v_uid, 'edit', 'draft', e.id, e.owner_place_id, e.title, e.description, e.category, e.start_date, e.end_date, e.place_id,
+          e.location, e.latitude, e.longitude, e.venue_hint, e.is_free, e.price_amount, e.price_currency, e.ticket_url,
+          e.organizer_name, e.poster_crop, coalesce(e.images, '{}'::text[]))
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END
+$f$;
+
+-- ── cancel_my_event: the organiser cancels a live event (still allowed while banned). Status 'cancelled' is what send-event-reminders
+-- already reacts to, so NO cancel notice is queued here (the BEFORE DELETE trigger queues them for a delete only).
+CREATE OR REPLACE FUNCTION public.cancel_my_event(p_event_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(true); e public.events%ROWTYPE;
+BEGIN
+  SELECT * INTO e FROM public.events WHERE id = p_event_id FOR UPDATE;
+  IF NOT FOUND OR e.source IS DISTINCT FROM 'organizer' OR NOT private.row_accessible(v_uid, e.owner_place_id, e.organizer_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF e.status IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  UPDATE public.events SET status = 'cancelled' WHERE id = e.id;
+  IF e.hidden_at IS NULL THEN
+    INSERT INTO public.event_photo_moves (event_id, direction, reason) VALUES (e.id, 'to_private', 'cancelled');
+  END IF;
+  DELETE FROM public.event_submissions WHERE event_id = e.id AND kind = 'edit' AND state IN ('draft', 'pending', 'needs_fix');
+END
+$f$;
+
+-- ── withdraw_event_submission: pending -> draft (the first send stays counted)
+CREATE OR REPLACE FUNCTION public.withdraw_event_submission(p_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(true); s public.event_submissions%ROWTYPE;
+BEGIN
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL WHERE id = s.id;
+END
+$f$;
+
+-- ── delete_my_draft: only a draft that never counted (a sent-then-withdrawn one would give the slot back; it expires instead)
+CREATE OR REPLACE FUNCTION public.delete_my_draft(p_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(true); s public.event_submissions%ROWTYPE;
+BEGIN
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state NOT IN ('draft', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  IF s.kind = 'new' AND s.first_submitted_at IS NOT NULL THEN RAISE EXCEPTION 'COUNTS_ALREADY'; END IF;
+  DELETE FROM public.event_submissions WHERE id = s.id;
+END
+$f$;
+
+-- ── copy_event: a new draft with everything except the date. SQL cannot copy files: the photos of the source are returned for the client.
+CREATE OR REPLACE FUNCTION public.copy_event(p_source uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_uid uuid := private.organiser_gate();
+  s public.event_submissions%ROWTYPE;
+  e public.events%ROWTYPE;
+  v_new uuid;
+  v_photos jsonb := '[]'::jsonb;
+  v_owner uuid;
+  v_base text := private.event_images_base();
+BEGIN
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_source AND kind = 'new';
+  IF FOUND AND private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN
+    v_owner := CASE WHEN s.owner_place_id IS NOT NULL AND private.is_place_member(v_uid, s.owner_place_id) THEN s.owner_place_id END;
+    INSERT INTO public.event_submissions (author_id, kind, state, copied_from, owner_place_id, title, description, category, place_id, venue_name, latitude, longitude,
+                                          venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop)
+    VALUES (v_uid, 'new', 'draft', s.id, v_owner, s.title, s.description, s.category, s.place_id, s.venue_name, s.latitude, s.longitude,
+            s.venue_hint, s.is_free, s.price_amount, s.price_currency, s.ticket_url, s.organizer_name, s.poster_crop)
+    RETURNING id INTO v_new;
+    IF s.event_id IS NOT NULL THEN
+      SELECT * INTO e FROM public.events WHERE id = s.event_id;
+      IF FOUND THEN
+        SELECT coalesce(jsonb_agg(jsonb_build_object('bucket', 'event-images', 'path', substr(u, char_length(v_base) + 1))), '[]'::jsonb) INTO v_photos
+          FROM unnest(coalesce(e.images, '{}'::text[])) u WHERE u LIKE v_base || '%';
+      END IF;
+    END IF;
+    IF jsonb_array_length(v_photos) = 0 THEN
+      SELECT coalesce(jsonb_agg(jsonb_build_object('bucket', 'event-submissions', 'path', p)), '[]'::jsonb) INTO v_photos FROM unnest(s.private_paths) p;
+    END IF;
+    RETURN jsonb_build_object('submission_id', v_new, 'source_photos', v_photos);
+  END IF;
+  SELECT * INTO e FROM public.events WHERE id = p_source AND source = 'organizer';
+  IF NOT FOUND OR NOT private.row_accessible(v_uid, e.owner_place_id, e.organizer_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  v_owner := CASE WHEN e.owner_place_id IS NOT NULL AND private.is_place_member(v_uid, e.owner_place_id) THEN e.owner_place_id END;
+  INSERT INTO public.event_submissions (author_id, kind, state, copied_from, owner_place_id, title, description, category, place_id, venue_name, latitude, longitude,
+                                        venue_hint, is_free, price_amount, price_currency, ticket_url, organizer_name, poster_crop)
+  VALUES (v_uid, 'new', 'draft', e.id, v_owner, e.title, e.description, e.category, e.place_id, e.location, e.latitude, e.longitude,
+          e.venue_hint, e.is_free, e.price_amount, e.price_currency, e.ticket_url, e.organizer_name, e.poster_crop)
+  RETURNING id INTO v_new;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('bucket', 'event-images', 'path', substr(u, char_length(v_base) + 1))), '[]'::jsonb) INTO v_photos
+    FROM unnest(coalesce(e.images, '{}'::text[])) u WHERE u LIKE v_base || '%';
+  RETURN jsonb_build_object('submission_id', v_new, 'source_photos', v_photos);
+END
+$f$;
+
+-- ── my_event_submissions: the caller's own open submissions and live / past events (a place's, for its CURRENT member)
+CREATE OR REPLACE FUNCTION public.my_event_submissions()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := auth.uid(); v_out jsonb;
+BEGIN
+  IF v_uid IS NULL OR public.is_anonymous_session() THEN RETURN '[]'::jsonb; END IF;
+  SELECT coalesce(jsonb_agg(x.j ORDER BY x.sort_at DESC, x.id), '[]'::jsonb) INTO v_out FROM (
+    SELECT s.id, coalesce(s.start_date, s.created_at) AS sort_at,
+           jsonb_build_object('type', 'submission', 'id', s.id, 'kind', s.kind, 'state', s.state, 'event_id', s.event_id, 'title', s.title,
+             'description', s.description, 'category', s.category, 'start_date', s.start_date, 'end_date', s.end_date, 'place_id', s.place_id,
+             'venue_name', s.venue_name, 'latitude', s.latitude, 'longitude', s.longitude, 'venue_hint', s.venue_hint, 'is_free', s.is_free,
+             'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
+             'poster_crop', s.poster_crop, 'private_paths', to_jsonb(s.private_paths), 'kept_urls', to_jsonb(s.kept_urls),
+             'owner_place_id', s.owner_place_id, 'fix_items', s.fix_items, 'last_touched_at', s.last_touched_at, 'first_submitted_at', s.first_submitted_at,
+             'copied_from', s.copied_from, 'admin_note', (SELECT l.detail ->> 'note' FROM public.event_review_log l WHERE l.submission_id = s.id AND l.action IN ('fix', 'remove') ORDER BY l.id DESC LIMIT 1)) AS j
+      FROM public.event_submissions s
+     WHERE private.row_accessible(v_uid, s.owner_place_id, s.author_id) AND s.state IN ('draft', 'pending', 'needs_fix', 'removed')
+    UNION ALL
+    SELECT e.id, e.start_date,
+           jsonb_build_object('type', 'event', 'id', e.id,
+             'status', CASE WHEN e.removed_by_admin THEN 'removed' WHEN e.status = 'cancelled' THEN 'cancelled' WHEN e.hidden_at IS NOT NULL THEN 'hidden'
+                            WHEN now() >= public.event_listed_until(e) THEN 'past' ELSE 'live' END,
+             'title', e.title, 'description', e.description, 'category', e.category, 'start_date', e.start_date, 'end_date', e.end_date, 'place_id', e.place_id,
+             'venue_name', e.location, 'latitude', e.latitude, 'longitude', e.longitude, 'venue_hint', e.venue_hint, 'is_free', e.is_free,
+             'price_amount', e.price_amount, 'price_currency', e.price_currency, 'ticket_url', e.ticket_url, 'organizer_name', e.organizer_name,
+             'poster_crop', e.poster_crop, 'images', to_jsonb(e.images), 'owner_place_id', e.owner_place_id,
+             'going', (SELECT public.event_going_count(e.id)),
+             'edit_submission_id', (SELECT s2.id FROM public.event_submissions s2 WHERE s2.event_id = e.id AND s2.kind = 'edit' AND s2.state IN ('draft', 'pending', 'needs_fix')),
+             'admin_note', CASE WHEN e.removed_by_admin THEN (SELECT l.detail ->> 'note' FROM public.event_review_log l WHERE l.event_id = e.id AND l.action = 'remove' ORDER BY l.id DESC LIMIT 1) END)
+      FROM public.events e
+     WHERE e.source = 'organizer' AND e.organizer_id IS NOT NULL AND private.row_accessible(v_uid, e.owner_place_id, e.organizer_id)
+  ) x;
+  RETURN v_out;
+END
+$f$;
+
+-- ── my_places: the places the caller runs, with this month's allowance
+CREATE OR REPLACE FUNCTION public.my_places()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR public.is_anonymous_session() THEN RETURN '[]'::jsonb; END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('place_id', m.place_id, 'name', p.name,
+            'left', CASE WHEN a.lim IS NULL THEN NULL ELSE greatest(a.lim - a.used, 0) END, 'limit', a.lim, 'used', a.used) ORDER BY p.name)
+       FROM public.place_members m JOIN public.places p ON p.id = m.place_id
+       CROSS JOIN LATERAL private.event_allowance(v_uid, m.place_id) a
+      WHERE m.user_id = v_uid), '[]'::jsonb);
+END
+$f$;
+
+-- ── Linking a place ───────────────────────────────────────────────────────────────────────────────
+-- A place moves to a new member: its events and its open submissions follow. (Unlinking leaves them with the place: the row-access rule
+-- then lets nobody reach them until a new member is linked.)
+CREATE OR REPLACE FUNCTION private.reassign_place_rows(p_place uuid, p_user uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  UPDATE public.events SET organizer_id = p_user WHERE owner_place_id = p_place AND organizer_id IS DISTINCT FROM p_user;
+  UPDATE public.event_submissions SET author_id = p_user WHERE owner_place_id = p_place AND author_id IS DISTINCT FROM p_user AND state <> 'approved';
+END
+$f$;
+
+-- A refusal that must be COUNTED returns a typed result (a raise would roll the attempt row back). Wrong, used and expired answer the
+-- same ('invalid'). Five wrong attempts in the last hour refuse the sixth even with the right code (it is not even looked at). The
+-- hash is sha256 of the upper-cased code with everything but letters and digits removed, hex. One lock per account, so parallel
+-- guesses cannot pass the limit.
+CREATE OR REPLACE FUNCTION public.redeem_place_link_code(p_code text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(); v_norm text; v_c public.place_link_codes%ROWTYPE; v_n int; v_name text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('placelink:' || v_uid::text, 0));
+  SELECT count(*) INTO v_n FROM public.place_link_attempts a WHERE a.user_id = v_uid AND a.at > now() - interval '1 hour';
+  IF v_n >= 5 THEN RETURN jsonb_build_object('ok', false, 'reason', 'too_many'); END IF;
+  v_norm := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  IF char_length(v_norm) >= 10 THEN
+    SELECT * INTO v_c FROM public.place_link_codes c
+     WHERE c.code_hash = private.code_hash(v_norm) AND c.used_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > now() FOR UPDATE;
+  END IF;
+  IF v_c.id IS NULL THEN
+    INSERT INTO public.place_link_attempts (user_id) VALUES (v_uid);
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+  END IF;
+  PERFORM 1 FROM public.places pl WHERE pl.id = v_c.place_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = v_c.place_id) THEN
+    INSERT INTO public.place_link_attempts (user_id) VALUES (v_uid);
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+  END IF;
+  UPDATE public.place_link_codes SET used_at = now(), used_by = v_uid WHERE id = v_c.id;
+  INSERT INTO public.place_members (place_id, user_id, linked_via, linked_by) VALUES (v_c.place_id, v_uid, 'code', v_uid);
+  PERFORM private.reassign_place_rows(v_c.place_id, v_uid);
+  SELECT pl.name INTO v_name FROM public.places pl WHERE pl.id = v_c.place_id;
+  RETURN jsonb_build_object('ok', true, 'place_id', v_c.place_id, 'name', v_name);
+END
+$f$;
+
+-- WhatsApp proof: a short code the person sends from the place's own number; the admin approves in the admin screen. No phone, no message is stored.
+CREATE OR REPLACE FUNCTION public.request_place_link(p_place_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(); v_code text; v_i int := 0;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('placelink:' || v_uid::text, 0));
+  IF NOT EXISTS (SELECT 1 FROM public.places pl WHERE pl.id = p_place_id AND pl.status = 'active')
+     OR EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = p_place_id) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'unavailable');
+  END IF;
+  SELECT r.short_code INTO v_code FROM public.place_link_requests r WHERE r.user_id = v_uid AND r.place_id = p_place_id AND r.status = 'open';
+  IF FOUND THEN RETURN jsonb_build_object('ok', true, 'code', v_code); END IF;
+  LOOP
+    v_code := private.random_code(8);
+    BEGIN
+      INSERT INTO public.place_link_requests (user_id, place_id, short_code) VALUES (v_uid, p_place_id, v_code);
+      EXIT;
+    EXCEPTION WHEN unique_violation THEN
+      v_i := v_i + 1;
+      IF v_i > 5 THEN RAISE; END IF;
+    END;
+  END LOOP;
+  RETURN jsonb_build_object('ok', true, 'code', v_code);
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.unlink_my_place(p_place_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(true);
+BEGIN
+  DELETE FROM public.place_members WHERE place_id = p_place_id AND user_id = v_uid;
+END
+$f$;
+
+-- ── Profile stamps, by RPC only ───────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.set_organizer_name(p_name text)
+ RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := private.organiser_gate(); v_name text := btrim(coalesce(p_name, ''));
+BEGIN
+  IF char_length(v_name) NOT BETWEEN 2 AND 60 THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  IF public.contains_blocked_term(v_name) THEN RAISE EXCEPTION 'BLOCKED'; END IF;
+  UPDATE public.profiles SET organizer_display_name = v_name WHERE id = v_uid;
+  RETURN v_name;
+END
+$f$;
+
+-- Guests and anyone WITH a date of birth are refused: the one-time confirm is for accounts that have none.
+CREATE OR REPLACE FUNCTION public.confirm_nightlife_age()
+ RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := auth.uid(); v_at timestamptz;
+BEGIN
+  IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
+  IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = v_uid AND p.date_of_birth IS NOT NULL) THEN RAISE EXCEPTION 'HAS_DOB'; END IF;
+  UPDATE public.profiles SET nightlife_confirmed_at = coalesce(nightlife_confirmed_at, now()) WHERE id = v_uid RETURNING nightlife_confirmed_at INTO v_at;
+  RETURN v_at;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.accept_organiser_terms(p_version text)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
+  IF p_version IS NULL OR p_version !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  UPDATE public.profiles SET organiser_terms_at = now(), organiser_terms_version = p_version WHERE id = v_uid;
+END
+$f$;
+
+-- ── The share page's question: ok | adult_only | gone. Callable by anyone; answers about one event and the caller.
+CREATE OR REPLACE FUNCTION public.event_link_status(p_event_id uuid)
+ RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE e public.events%ROWTYPE;
+BEGIN
+  SELECT * INTO e FROM public.events WHERE id = p_event_id;
+  IF NOT FOUND OR e.status NOT IN ('approved', 'cancelled') OR e.hidden_at IS NOT NULL
+     OR (e.is_test AND NOT private.is_event_tester(auth.uid())) THEN
+    RETURN 'gone';
+  END IF;
+  IF e.is_nightlife AND NOT private.can_see_nightlife(auth.uid()) THEN RETURN 'adult_only'; END IF;
+  RETURN 'ok';
+END
+$f$;
+
+-- ─── 18. Admin RPCs (admin_gate: a real admin session, never a guest; typed errors; a history row) ─────
+-- The three that decide about a submission RETURN the author's id and a kind, so the admin client sends the push with its existing
+-- notifyUser pattern (utils/adminNotify.js): this file writes no organiser notification.
+
+CREATE OR REPLACE FUNCTION private.log_event_review(p_event uuid, p_sub uuid, p_actor uuid, p_action text, p_detail jsonb)
+ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO ''
+AS $f$ INSERT INTO public.event_review_log (event_id, submission_id, actor, action, detail) VALUES (p_event, p_sub, p_actor, p_action, coalesce(p_detail, '{}'::jsonb)) $f$;
+
+-- approve: the photos must already be at the public path (the admin client moved them), as the SAME files that were uploaded
+CREATE OR REPLACE FUNCTION public.approve_event_submission(p_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_admin uuid := private.admin_gate();
+  s public.event_submissions%ROWTYPE;
+  v_images text[];
+  v_pub text;
+  v_i int;
+  v_mode text;
+  v_pl public.places%ROWTYPE;
+  v_loc text; v_lat numeric; v_lng numeric;
+  v_event uuid;
+BEGIN
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_PENDING'; END IF;
+  PERFORM private.validate_submission_photos(s);
+  v_images := s.kept_urls;
+  FOR v_i IN 1..coalesce(cardinality(s.private_paths), 0) LOOP
+    v_pub := 'organiser/' || s.id::text || '/' || regexp_replace(s.private_paths[v_i], '^.*/', '');
+    IF NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'event-images' AND o.name = v_pub AND o.id = s.private_object_ids[v_i])
+       OR EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'event-submissions' AND o.name = s.private_paths[v_i]) THEN
+      RAISE EXCEPTION 'PUBLISH_PHOTOS_FIRST';
+    END IF;
+    v_images := v_images || (private.event_images_base() || v_pub);
+  END LOOP;
+  IF s.place_id IS NOT NULL THEN
+    SELECT * INTO v_pl FROM public.places WHERE id = s.place_id;
+    v_loc := v_pl.name; v_lat := v_pl.latitude; v_lng := v_pl.longitude;
+  ELSE
+    v_loc := s.venue_name; v_lat := s.latitude; v_lng := s.longitude;
+  END IF;
+  SELECT st.write_mode INTO v_mode FROM public.event_admin_settings st WHERE st.id;
+  IF s.kind = 'new' THEN
+    INSERT INTO public.events (organizer_id, organizer_name, title, description, images, start_date, end_date, location, latitude, longitude, category,
+                               status, source, place_id, owner_place_id, is_free, price_amount, price_currency, venue_hint, poster_crop, ticket_url, is_test)
+    VALUES (s.author_id, s.organizer_name, s.title, s.description, v_images, s.start_date, s.end_date, v_loc, v_lat, v_lng, s.category,
+            'approved', 'organizer', s.place_id, s.owner_place_id, s.is_free, s.price_amount, s.price_currency, s.venue_hint, s.poster_crop, s.ticket_url,
+            v_mode IS DISTINCT FROM 'all')
+    RETURNING id INTO v_event;
+  ELSE
+    v_event := s.event_id;
+    UPDATE public.events SET organizer_name = s.organizer_name, title = s.title, description = s.description, images = v_images, start_date = s.start_date,
+           end_date = s.end_date, location = v_loc, latitude = v_lat, longitude = v_lng, category = s.category, place_id = s.place_id, is_free = s.is_free,
+           price_amount = s.price_amount, price_currency = s.price_currency, venue_hint = s.venue_hint, poster_crop = s.poster_crop, ticket_url = s.ticket_url
+     WHERE id = s.event_id AND status = 'approved' AND source = 'organizer';
+    IF NOT FOUND THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  END IF;
+  UPDATE public.event_submissions SET state = 'approved', event_id = v_event, reviewed_at = now(), last_touched_at = now() WHERE id = s.id;
+  PERFORM private.log_event_review(v_event, s.id, v_admin, 'approve', jsonb_build_object('kind', s.kind));
+  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'approved', 'event_id', v_event, 'title', s.title);
+END
+$f$;
+
+-- request a fix: one or several items {field, reason_key, note}; each stores a hash of the current value so a change-back is not a fix
+CREATE OR REPLACE FUNCTION public.request_event_fix(p_id uuid, p_items jsonb)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_admin uuid := private.admin_gate();
+  s public.event_submissions%ROWTYPE;
+  v_item jsonb; v_out jsonb := '[]'::jsonb; v_field text;
+BEGIN
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) NOT BETWEEN 1 AND 8 THEN RAISE EXCEPTION 'BAD_ITEMS'; END IF;
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_PENDING'; END IF;
+  FOR v_item IN SELECT x FROM jsonb_array_elements(p_items) x LOOP
+    v_field := v_item ->> 'field';
+    IF v_field IS NULL OR v_field NOT IN ('title', 'description', 'category', 'start', 'venue', 'hint', 'price', 'ticket', 'organiser', 'poster', 'photos', 'other')
+       OR coalesce(v_item ->> 'reason_key', '') !~ '^[a-z_]{2,40}$' OR char_length(coalesce(v_item ->> 'note', '')) > 300 THEN
+      RAISE EXCEPTION 'BAD_ITEMS';
+    END IF;
+    v_out := v_out || jsonb_build_array(jsonb_build_object('field', v_field, 'reason_key', v_item ->> 'reason_key', 'note', nullif(v_item ->> 'note', ''),
+                                                           'before_hash', private.event_field_hash(s, v_field)));
+  END LOOP;
+  UPDATE public.event_submissions SET state = 'needs_fix', fix_items = v_out, fixed_other = false, reviewed_at = now(), last_touched_at = now(),
+         warned_at = NULL, urgent_alerted_at = NULL WHERE id = s.id;
+  PERFORM private.log_event_review(s.event_id, s.id, v_admin, 'fix',
+            jsonb_build_object('fields', (SELECT jsonb_agg(i ->> 'field') FROM jsonb_array_elements(v_out) i),
+                               'reasons', (SELECT jsonb_agg(i ->> 'reason_key') FROM jsonb_array_elements(v_out) i),
+                               'note', (SELECT i ->> 'note' FROM jsonb_array_elements(v_out) i WHERE i ->> 'note' IS NOT NULL LIMIT 1)));
+  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'fix', 'n', jsonb_array_length(v_out), 'title', s.title);
+END
+$f$;
+
+-- remove: a live organiser event (cancelled + removed_by_admin: send-event-reminders already reacts to the status) or a submission
+CREATE OR REPLACE FUNCTION public.remove_event(p_id uuid, p_reason text, p_note text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE
+  v_admin uuid := private.admin_gate();
+  e public.events%ROWTYPE; s public.event_submissions%ROWTYPE;
+BEGIN
+  IF p_reason IS NULL OR p_reason !~ '^[a-z_]{2,40}$' OR char_length(coalesce(p_note, '')) > 300 THEN RAISE EXCEPTION 'BAD_ITEMS'; END IF;
+  SELECT * INTO e FROM public.events WHERE id = p_id AND source = 'organizer' FOR UPDATE;
+  IF FOUND THEN
+    IF e.removed_by_admin THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+    UPDATE public.events SET status = 'cancelled', removed_by_admin = true WHERE id = e.id;
+    UPDATE public.event_submissions SET state = 'removed', reviewed_at = now() WHERE event_id = e.id AND kind = 'new';
+    DELETE FROM public.event_submissions WHERE event_id = e.id AND kind = 'edit' AND state IN ('draft', 'pending', 'needs_fix');
+    UPDATE public.content_reports SET status = 'actioned', resolved_at = now(), resolved_by = v_admin
+     WHERE content_type = 'event' AND content_id = e.id AND status = 'pending';
+    PERFORM private.log_event_review(e.id, NULL, v_admin, 'remove', jsonb_build_object('reason', p_reason, 'note', nullif(p_note, '')));
+    RETURN jsonb_build_object('author_id', e.organizer_id, 'kind', 'removed', 'title', e.title);
+  END IF;
+  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF s.state NOT IN ('pending', 'needs_fix', 'draft') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  UPDATE public.event_submissions SET state = 'removed', reviewed_at = now(), last_touched_at = now() WHERE id = s.id;
+  PERFORM private.log_event_review(s.event_id, s.id, v_admin, 'remove', jsonb_build_object('reason', p_reason, 'note', nullif(p_note, '')));
+  RETURN jsonb_build_object('author_id', s.author_id, 'kind', 'removed', 'title', s.title);
+END
+$f$;
+
+-- restore an event the reports hid: live again, the report count starts fresh (restored_at), the open reports are resolved
+CREATE OR REPLACE FUNCTION public.restore_hidden_event(p_event_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); e public.events%ROWTYPE;
+BEGIN
+  SELECT * INTO e FROM public.events WHERE id = p_event_id AND source = 'organizer' FOR UPDATE;
+  IF NOT FOUND OR e.hidden_at IS NULL OR e.removed_by_admin OR e.status IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
+  UPDATE public.events SET hidden_at = NULL, hidden_reason = NULL, restored_at = now(), restore_count = restore_count + 1 WHERE id = e.id;
+  UPDATE public.content_reports SET status = 'dismissed', resolved_at = now(), resolved_by = v_admin
+   WHERE content_type = 'event' AND content_id = e.id AND status = 'pending';
+  INSERT INTO public.event_photo_moves (event_id, direction, reason) VALUES (e.id, 'to_public', 'restored');
+  PERFORM private.log_event_review(e.id, NULL, v_admin, 'restore', '{}'::jsonb);
+END
+$f$;
+
+-- the number the admin's Delete confirm shows: people going, the organiser not counted
+CREATE OR REPLACE FUNCTION public.admin_event_delete_count(p_event_id uuid)
+ RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  RETURN (SELECT count(*)::integer FROM public.event_going g JOIN public.events e ON e.id = g.event_id
+           WHERE g.event_id = p_event_id AND g.user_id IS DISTINCT FROM e.organizer_id);
+END
+$f$;
+
+-- the review queue: oldest first, partner and under-24-hours first; flags the admin screen shows
+CREATE OR REPLACE FUNCTION public.admin_event_review_queue()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  RETURN coalesce((SELECT jsonb_agg(q.j ORDER BY q.urgent DESC, q.submitted_at) FROM (
+    SELECT s.submitted_at,
+           (s.start_date < now() + interval '24 hours' OR coalesce(t.is_partner, false)) AS urgent,
+           jsonb_build_object('id', s.id, 'kind', s.kind, 'state', s.state, 'event_id', s.event_id, 'author_id', s.author_id, 'title', s.title,
+             'description', s.description, 'category', s.category, 'start_date', s.start_date, 'end_date', s.end_date, 'place_id', s.place_id,
+             'venue_name', s.venue_name, 'latitude', s.latitude, 'longitude', s.longitude, 'venue_hint', s.venue_hint, 'is_free', s.is_free,
+             'price_amount', s.price_amount, 'price_currency', s.price_currency, 'ticket_url', s.ticket_url, 'organizer_name', s.organizer_name,
+             'private_paths', to_jsonb(s.private_paths), 'kept_urls', to_jsonb(s.kept_urls), 'submitted_at', s.submitted_at,
+             'partner', coalesce(t.is_partner, false), 'starts_within_24h', s.start_date < now() + interval '24 hours',
+             'banned', coalesce((SELECT p.ugc_banned_until > now() FROM public.profiles p WHERE p.id = s.author_id), false),
+             'venue_linked_elsewhere', (s.place_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = s.place_id AND m.user_id IS DISTINCT FROM s.author_id)),
+             'possible_duplicate', EXISTS (SELECT 1 FROM public.events e WHERE e.source = 'organizer' AND e.status = 'approved' AND e.id IS DISTINCT FROM s.event_id
+                                              AND lower(e.title) = lower(s.title) AND e.start_date = s.start_date),
+             'live', CASE WHEN s.kind = 'edit' THEN (SELECT jsonb_build_object('title', e.title, 'description', e.description, 'category', e.category,
+                         'start_date', e.start_date, 'end_date', e.end_date, 'venue_name', e.location, 'venue_hint', e.venue_hint, 'is_free', e.is_free,
+                         'price_amount', e.price_amount, 'price_currency', e.price_currency, 'ticket_url', e.ticket_url, 'images', to_jsonb(e.images))
+                         FROM public.events e WHERE e.id = s.event_id) END) AS j
+      FROM public.event_submissions s
+      LEFT JOIN public.place_event_terms t ON t.place_id = coalesce(s.owner_place_id, s.place_id)
+     WHERE s.state = 'pending') q), '[]'::jsonb);
+END
+$f$;
+
+-- ── Places: venue, link codes, link / move / unlink, WhatsApp requests, terms ─────────────────────
+CREATE OR REPLACE FUNCTION public.create_place_link_code(p_place_id uuid)
+ RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); v_code text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.places pl WHERE pl.id = p_place_id AND pl.status = 'active') THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = p_place_id) THEN RAISE EXCEPTION 'ALREADY_LINKED'; END IF;
+  UPDATE public.place_link_codes SET revoked_at = now() WHERE place_id = p_place_id AND used_at IS NULL AND revoked_at IS NULL;
+  v_code := private.random_code(12);
+  INSERT INTO public.place_link_codes (place_id, code_hash, created_by) VALUES (p_place_id, private.code_hash(v_code), v_admin);
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'place_code', jsonb_build_object('place_id', p_place_id));
+  RETURN v_code;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_create_venue_place(p_name text, p_lat numeric, p_lng numeric, p_region text, p_phone text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); v_id uuid; v_code text;
+BEGIN
+  IF p_name IS NULL OR char_length(btrim(p_name)) NOT BETWEEN 2 AND 120 OR p_lat NOT BETWEEN -90 AND 90 OR p_lng NOT BETWEEN -180 AND 180 THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  INSERT INTO public.places (category, name, region, latitude, longitude, phone, status, submitted_by)
+  VALUES ('venue', btrim(p_name), p_region, p_lat, p_lng, nullif(btrim(p_phone), ''), 'active', v_admin)
+  RETURNING id INTO v_id;
+  v_code := private.random_code(12);
+  INSERT INTO public.place_link_codes (place_id, code_hash, created_by) VALUES (v_id, private.code_hash(v_code), v_admin);
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'venue_created', jsonb_build_object('place_id', v_id));
+  RETURN jsonb_build_object('place_id', v_id, 'code', v_code);
+END
+$f$;
+
+-- link: one account per place; the place's events and open submissions follow the member
+CREATE OR REPLACE FUNCTION private.link_place(p_place uuid, p_user uuid, p_via text, p_by uuid, p_replace boolean)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+BEGIN
+  PERFORM 1 FROM public.places pl WHERE pl.id = p_place FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user AND u.is_anonymous IS NOT TRUE) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF p_replace THEN
+    DELETE FROM public.place_members WHERE place_id = p_place;
+  ELSIF EXISTS (SELECT 1 FROM public.place_members m WHERE m.place_id = p_place) THEN
+    RAISE EXCEPTION 'ALREADY_LINKED';
+  END IF;
+  INSERT INTO public.place_members (place_id, user_id, linked_via, linked_by) VALUES (p_place, p_user, p_via, p_by);
+  UPDATE public.place_link_codes SET revoked_at = now() WHERE place_id = p_place AND used_at IS NULL AND revoked_at IS NULL;
+  PERFORM private.reassign_place_rows(p_place, p_user);
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_link_place(p_place_id uuid, p_user_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate();
+BEGIN
+  PERFORM private.link_place(p_place_id, p_user_id, 'admin', v_admin, false);
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'place_link', jsonb_build_object('place_id', p_place_id));
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_move_place(p_place_id uuid, p_user_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate();
+BEGIN
+  PERFORM private.link_place(p_place_id, p_user_id, 'admin', v_admin, true);
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'place_move', jsonb_build_object('place_id', p_place_id));
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_unlink_place(p_place_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate();
+BEGIN
+  DELETE FROM public.place_members WHERE place_id = p_place_id;
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'place_unlink', jsonb_build_object('place_id', p_place_id));
+END
+$f$;
+
+-- the list the admin works from: open WhatsApp requests, with the place's public phone (to compare against the WhatsApp sender)
+CREATE OR REPLACE FUNCTION public.admin_place_link_requests()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', r.id, 'user_id', r.user_id, 'place_id', r.place_id, 'place_name', p.name, 'place_phone', p.phone,
+                                                       'short_code', r.short_code, 'created_at', r.created_at) ORDER BY r.created_at)
+                     FROM public.place_link_requests r JOIN public.places p ON p.id = r.place_id WHERE r.status = 'open'), '[]'::jsonb);
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.decide_place_link_request(p_id uuid, p_approve boolean)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); r public.place_link_requests%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM public.place_link_requests WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR r.status IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  IF p_approve THEN PERFORM private.link_place(r.place_id, r.user_id, 'request', v_admin, false); END IF;
+  UPDATE public.place_link_requests SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END, decided_at = now(), decided_by = v_admin WHERE id = r.id;
+  PERFORM private.log_event_review(NULL, NULL, v_admin, CASE WHEN p_approve THEN 'link_request_approved' ELSE 'link_request_rejected' END, jsonb_build_object('place_id', r.place_id));
+  RETURN jsonb_build_object('user_id', r.user_id, 'place_id', r.place_id, 'approved', p_approve);
+END
+$f$;
+
+-- terms: partner switch and the monthly number (or no limit); every change is logged (who, when, field, old, new)
+CREATE OR REPLACE FUNCTION public.set_place_terms(p_place_id uuid, p_is_partner boolean, p_monthly_limit integer, p_no_limit boolean)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); o public.place_event_terms%ROWTYPE; v_default int; v_new_limit int; v_old_limit text; v_old_partner boolean;
+BEGIN
+  IF p_is_partner IS NULL OR p_no_limit IS NULL OR (NOT p_no_limit AND (p_monthly_limit IS NULL OR p_monthly_limit NOT BETWEEN 0 AND 500)) THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.places pl WHERE pl.id = p_place_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  SELECT * INTO o FROM public.place_event_terms WHERE place_id = p_place_id FOR UPDATE;
+  SELECT st.default_monthly INTO v_default FROM public.event_admin_settings st WHERE st.id;
+  v_new_limit := CASE WHEN p_no_limit THEN NULL ELSE p_monthly_limit END;
+  v_old_partner := coalesce(o.is_partner, false);
+  v_old_limit := CASE WHEN o.place_id IS NULL THEN 'default:' || v_default ELSE coalesce(o.monthly_limit::text, 'none') END;
+  INSERT INTO public.place_event_terms (place_id, is_partner, monthly_limit) VALUES (p_place_id, p_is_partner, v_new_limit)
+  ON CONFLICT (place_id) DO UPDATE SET is_partner = excluded.is_partner, monthly_limit = excluded.monthly_limit, updated_at = now();
+  IF v_old_partner IS DISTINCT FROM p_is_partner THEN
+    INSERT INTO public.place_event_terms_log (place_id, changed_by, field, old_value, new_value) VALUES (p_place_id, v_admin, 'is_partner', v_old_partner::text, p_is_partner::text);
+  END IF;
+  IF v_old_limit IS DISTINCT FROM coalesce(v_new_limit::text, 'none') THEN
+    INSERT INTO public.place_event_terms_log (place_id, changed_by, field, old_value, new_value) VALUES (p_place_id, v_admin, 'monthly_limit', v_old_limit, coalesce(v_new_limit::text, 'none'));
+  END IF;
+  RETURN jsonb_build_object('place_id', p_place_id, 'is_partner', p_is_partner, 'monthly_limit', v_new_limit,
+                            'used', (SELECT a.used FROM private.event_allowance(NULL, p_place_id) a));
+END
+$f$;
+
+-- ── Settings, testers, WhatsApp number, nightlife override ────────────────────────────────────────
+-- Neither go-live switch can be thrown from here: write_mode 'all' and nightlife_gate 'on' are their own migrations, each with Berke's approval.
+CREATE OR REPLACE FUNCTION public.admin_event_settings()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  RETURN jsonb_build_object(
+    'settings', (SELECT to_jsonb(s) - 'id' FROM public.event_admin_settings s WHERE s.id),
+    'testers', coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', t.user_id, 'name', coalesce(p.full_name, p.display_name), 'added_at', t.added_at) ORDER BY t.added_at)
+                           FROM public.event_testers t LEFT JOIN public.profiles p ON p.id = t.user_id), '[]'::jsonb),
+    'whatsapp', (SELECT c.value FROM public.app_public_config c WHERE c.key = 'ada_whatsapp'),
+    'terms', coalesce((SELECT jsonb_agg(jsonb_build_object('place_id', t.place_id, 'name', p.name, 'is_partner', t.is_partner, 'monthly_limit', t.monthly_limit,
+                                                           'used', (SELECT a.used FROM private.event_allowance(NULL, t.place_id) a),
+                                                           'log', coalesce((SELECT jsonb_agg(jsonb_build_object('at', l.changed_at, 'field', l.field, 'old', l.old_value, 'new', l.new_value) ORDER BY l.id DESC)
+                                                                              FROM public.place_event_terms_log l WHERE l.place_id = t.place_id), '[]'::jsonb)) ORDER BY p.name)
+                        FROM public.place_event_terms t JOIN public.places p ON p.id = t.place_id), '[]'::jsonb),
+    'live_nightlife', (SELECT count(*) FROM public.events e WHERE e.is_nightlife AND e.status = 'approved' AND e.hidden_at IS NULL AND NOT e.is_test
+                          AND now() < public.event_listed_until(e)));
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.set_event_admin_settings(p_write_mode text DEFAULT NULL, p_nightlife_gate text DEFAULT NULL, p_daily_brake integer DEFAULT NULL,
+                                                           p_default_monthly integer DEFAULT NULL, p_summary_times text[] DEFAULT NULL)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); v_t text;
+BEGIN
+  IF p_write_mode IS NOT NULL AND p_write_mode NOT IN ('off', 'testers') THEN RAISE EXCEPTION 'GO_LIVE_IS_A_MIGRATION'; END IF;
+  IF p_nightlife_gate IS NOT NULL AND p_nightlife_gate NOT IN ('off', 'testers') THEN RAISE EXCEPTION 'GO_LIVE_IS_A_MIGRATION'; END IF;
+  IF p_summary_times IS NOT NULL THEN
+    FOREACH v_t IN ARRAY p_summary_times LOOP
+      IF v_t IS NULL OR v_t !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
+    END LOOP;
+  END IF;
+  UPDATE public.event_admin_settings SET
+    write_mode = coalesce(p_write_mode, write_mode), nightlife_gate = coalesce(p_nightlife_gate, nightlife_gate),
+    daily_brake = coalesce(p_daily_brake, daily_brake), default_monthly = coalesce(p_default_monthly, default_monthly),
+    summary_times = coalesce(p_summary_times, summary_times), updated_at = now()
+   WHERE id;
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'settings', jsonb_build_object('write_mode', p_write_mode, 'nightlife_gate', p_nightlife_gate));
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_find_event_tester(p_email text)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_id uuid;
+BEGIN
+  PERFORM private.admin_gate();
+  SELECT u.id INTO v_id FROM auth.users u WHERE lower(u.email) = lower(btrim(coalesce(p_email, ''))) AND u.is_anonymous IS NOT TRUE LIMIT 1;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  RETURN (SELECT jsonb_build_object('user_id', p.id, 'name', coalesce(p.full_name, p.display_name)) FROM public.profiles p WHERE p.id = v_id);
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_add_event_tester(p_user_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate();
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user_id AND u.is_anonymous IS NOT TRUE) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  INSERT INTO public.event_testers (user_id, added_by) VALUES (p_user_id, v_admin) ON CONFLICT (user_id) DO NOTHING;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.admin_remove_event_tester(p_user_id uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  DELETE FROM public.event_testers WHERE user_id = p_user_id;
+END
+$f$;
+
+CREATE OR REPLACE FUNCTION public.set_ada_whatsapp(p_number text)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+BEGIN
+  PERFORM private.admin_gate();
+  IF p_number IS NULL OR btrim(p_number) = '' THEN
+    DELETE FROM public.app_public_config WHERE key = 'ada_whatsapp';
+  ELSIF btrim(p_number) !~ '^\+[1-9][0-9]{7,14}$' THEN
+    RAISE EXCEPTION 'BAD_FIELDS';
+  ELSE
+    INSERT INTO public.app_public_config (key, value) VALUES ('ada_whatsapp', btrim(p_number))
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now();
+  END IF;
+END
+$f$;
+
+-- Automatic (NULL) / Always (true) / Never (false); logged, never public
+CREATE OR REPLACE FUNCTION public.set_nightlife_override(p_event_id uuid, p_value boolean)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); v_old boolean;
+BEGIN
+  SELECT e.nightlife_override INTO v_old FROM public.events e WHERE e.id = p_event_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  UPDATE public.events SET nightlife_override = p_value WHERE id = p_event_id;
+  PERFORM private.log_event_review(p_event_id, NULL, v_admin, 'nightlife_override',
+            jsonb_build_object('old', coalesce(v_old::text, 'auto'), 'new', coalesce(p_value::text, 'auto')));
+END
+$f$;
+
+-- Delete an organiser event at once (content that must go now). The reason goes in the admin-only history; the BEFORE DELETE trigger queues
+-- the cancel notices and the tombstone; photos are swept by event-maintenance (SQL cannot delete Storage files). The event row is gone, so
+-- it no longer counts in anyone's allowance.
+CREATE OR REPLACE FUNCTION public.admin_delete_event(p_event_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $f$
+DECLARE v_admin uuid := private.admin_gate(); e public.events%ROWTYPE;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) NOT BETWEEN 3 AND 300 THEN RAISE EXCEPTION 'REASON_REQUIRED'; END IF;
+  SELECT * INTO e FROM public.events WHERE id = p_event_id AND source = 'organizer' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  PERFORM private.log_event_review(NULL, NULL, v_admin, 'delete', jsonb_build_object('reason', btrim(p_reason), 'title', e.title));
+  DELETE FROM public.event_submissions WHERE event_id = e.id;
+  DELETE FROM public.events WHERE id = e.id;
+  RETURN jsonb_build_object('author_id', e.organizer_id, 'kind', 'deleted', 'title', e.title);
+END
+$f$;
+
+-- ─── 19. Replaced bodies: the nightlife rule and the new hidden / test rows, in the functions that read them ───────────────
+-- Each body is the live one (md5 pinned in the preflight) plus the marked lines. CREATE OR REPLACE keeps each function's ACL and comment.
+-- With nightlife_gate off, write_mode testers and no hidden or test event, every one of them returns what it returned before.
+-- The rule is "false only for a known minor while the gate applies"; a guest, a signed-out visitor and an adult always see everything.
+
+CREATE OR REPLACE FUNCTION public.event_going_count(p_event uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  -- organiser (20261290)
+  SELECT CASE WHEN c.n >= 3 THEN c.n::integer END
+    FROM (SELECT count(*) AS n
+            FROM public.event_going g
+            JOIN public.events e ON e.id = g.event_id
+           WHERE g.event_id = p_event AND e.status IN ('approved', 'cancelled')
+             AND e.hidden_at IS NULL
+             AND (NOT e.is_test OR public.i_am_event_tester())
+             AND (NOT e.is_nightlife OR public.can_see_nightlife())) c
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.event_going_counts(p_ids uuid[])
+RETURNS TABLE (event_id uuid, n integer)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  -- organiser (20261290)
+  SELECT g.event_id, count(*)::integer
+    FROM public.event_going g
+    JOIN public.events e ON e.id = g.event_id
+   WHERE g.event_id = ANY (p_ids[1:200]) AND e.status IN ('approved', 'cancelled')
+     AND e.hidden_at IS NULL
+     AND (NOT e.is_test OR public.i_am_event_tester())
+     AND (NOT e.is_nightlife OR public.can_see_nightlife())
+   GROUP BY g.event_id
+  HAVING count(*) >= 3
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.my_event_plans()
+RETURNS TABLE (
+  event_id uuid, title text, start_date timestamptz, end_date timestamptz, location text, image text,
+  latitude double precision, longitude double precision, ended boolean, off_sale boolean, going_since timestamptz
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  -- organiser (20261290)
+  SELECT e.id, e.title, e.start_date, e.end_date, e.location,
+         COALESCE(NULLIF(e.images[1], ''), e.source_image_url),
+         e.latitude::double precision, e.longitude::double precision,
+         (now() >= public.event_listed_until(e) OR private.event_off_sale(e)),
+         private.event_off_sale(e),
+         g.created_at
+    FROM public.event_going g
+    JOIN public.events e ON e.id = g.event_id
+   WHERE g.user_id = (select auth.uid())
+     AND NOT (select public.is_anonymous_session())
+     AND e.status IN ('approved', 'cancelled')
+     AND e.hidden_at IS NULL
+     AND (NOT e.is_test OR public.i_am_event_tester())
+     AND (NOT e.is_nightlife OR public.can_see_nightlife())
+   ORDER BY e.start_date, e.id
+$fn$;
+
+-- An organiser event that has ended or been cancelled keeps no public photo (the files go back to the private bucket), so its image is NULL.
+CREATE OR REPLACE FUNCTION public.event_public_card(p_id uuid)
+RETURNS TABLE (
+  id uuid, title text, start_date timestamptz, end_date timestamptz, location text, image text, category text,
+  price_text text, price_from numeric, ticket_url text, going_count integer, ended boolean
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  -- organiser (20261290)
+  SELECT e.id, e.title, e.start_date, e.end_date, e.location,
+         CASE WHEN e.source = 'organizer' AND x.ended THEN NULL ELSE COALESCE(NULLIF(e.images[1], ''), e.source_image_url) END,
+         e.category, e.price_text, e.price_from,
+         CASE WHEN x.ended THEN NULL ELSE e.ticket_url END,
+         CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END,
+         x.ended
+    FROM public.events e
+   CROSS JOIN LATERAL (SELECT (now() >= public.event_listed_until(e) OR private.event_off_sale(e)) AS ended) x
+   WHERE e.id = p_id AND e.status IN ('approved', 'cancelled')
+     AND e.hidden_at IS NULL
+     AND (NOT e.is_test OR public.i_am_event_tester())
+     AND (NOT e.is_nightlife OR public.can_see_nightlife())
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.explore_category_counts()
+RETURNS TABLE(category text, n bigint)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  -- organiser (20261290)
+  SELECT category, count(*) FROM places WHERE status = 'active' AND (category IS DISTINCT FROM 'venue' OR public.can_see_nightlife()) GROUP BY category;
+$$;
+
+-- check_in: a known minor cannot check in at a venue while the gate applies (the same answer as a place that does not exist).
+-- checkin_write is left as it is: it is reached only through check_in (all roles revoked) and carries no place category.
+CREATE OR REPLACE FUNCTION public.check_in(p_place_id uuid, p_lat double precision,
+                                           p_lng double precision, p_accuracy double precision)
+ RETURNS TABLE(checkin_id uuid, created_at timestamptz, already boolean)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_me    uuid := auth.uid();
+  v_prof  profiles%ROWTYPE;
+  v_place places%ROWTYPE;
+BEGIN
+  IF v_me IS NULL OR is_anonymous_session() THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+  v_prof := checkin_guard_person(v_me);
+
+  SELECT * INTO v_place FROM places
+   WHERE id = p_place_id AND status = 'active' AND hidden_at IS NULL
+     AND latitude IS NOT NULL AND longitude IS NOT NULL
+     -- organiser (20261290)
+     AND (category IS DISTINCT FROM 'venue' OR public.can_see_nightlife());
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_NOT_FOUND';
+  END IF;
+
+  RETURN QUERY SELECT * FROM checkin_write(v_me, v_prof.display_name, p_place_id, NULL,
+    v_place.latitude, v_place.longitude, p_lat, p_lng, p_accuracy);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.get_checkin_feed(
+  p_place_id        uuid        DEFAULT NULL,
+  p_before_at       timestamptz DEFAULT NULL,
+  p_before_id       uuid        DEFAULT NULL,
+  p_limit           integer     DEFAULT 20,
+  p_google_place_id text        DEFAULT NULL
+)
+ RETURNS TABLE(checkin_id uuid, created_at timestamptz, place_id uuid, place_name text,
+               place_name_i18n jsonb, place_category text, display_name text,
+               avatar_url text, is_mine boolean, google_place_id text)
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_me uuid := auth.uid();
+BEGIN
+  IF v_me IS NULL OR is_anonymous_session() THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+
+  RETURN QUERY
+  SELECT c.id, c.created_at, pl.id, pl.name, pl.name_i18n, pl.category,
+         c.display_name_snapshot, p.avatar_url, (c.user_id = v_me), c.google_place_id
+    FROM checkins c
+    JOIN profiles p ON p.id = c.user_id
+    LEFT JOIN places pl ON pl.id = c.place_id
+   WHERE (c.google_place_id IS NOT NULL OR (pl.status = 'active' AND pl.hidden_at IS NULL))
+     -- organiser (20261290)
+     AND (pl.id IS NULL OR pl.category IS DISTINCT FROM 'venue' OR public.can_see_nightlife())
+     AND (p_place_id IS NULL OR c.place_id = p_place_id)
+     AND (p_google_place_id IS NULL OR c.google_place_id = p_google_place_id)
+     AND (p_before_at IS NULL OR c.created_at < p_before_at
+          OR (c.created_at = p_before_at AND c.id < p_before_id))
+     AND (
+       c.user_id = v_me
+       OR (    p.checkins_public IS TRUE
+           AND p.display_name IS NOT NULL
+           AND (p.ugc_banned_until IS NULL OR p.ugc_banned_until <= now())
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+              WHERE (b.blocker_id = v_me AND b.blocked_id = c.user_id)
+                 OR (b.blocker_id = c.user_id AND b.blocked_id = v_me)))
+     )
+   ORDER BY c.created_at DESC, c.id DESC
+   LIMIT least(greatest(coalesce(p_limit, 20), 1), 50);
+END;
+$function$;
+
+-- auto_hide_reported_content: the 20261183 body with ONE added block (between the begin and end lines): three DIFFERENT people reporting an
+-- organiser event since it was last restored hide it. The listing branch before it and the 3-reporter count after it are untouched.
+CREATE OR REPLACE FUNCTION public.auto_hide_reported_content()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_count int;
+BEGIN
+  -- Dükkân (20261183): ONE report hides a listing (Berke 2026-11-07). Before the 3-reporter count.
+  IF NEW.content_type = 'listing' THEN
+    PERFORM set_config('app.trusted_marketplace', 'on', true);
+    UPDATE marketplace_listings SET hidden_at = now(), hidden_reason = 'auto_reports'
+     WHERE id = NEW.content_id AND hidden_at IS NULL;
+    PERFORM set_config('app.trusted_marketplace', 'off', true);
+    RETURN NEW;
+  END IF;
+  -- organiser (20261290) event branch: begin
+  IF NEW.content_type = 'event' THEN
+    SELECT count(DISTINCT cr.reporter_id) INTO v_count
+      FROM content_reports cr
+     WHERE cr.content_type = 'event' AND cr.content_id = NEW.content_id
+       AND cr.created_at > coalesce((SELECT ev.restored_at FROM events ev WHERE ev.id = NEW.content_id), '-infinity'::timestamptz);
+    IF v_count >= 3 THEN
+      UPDATE events SET hidden_at = now(), hidden_reason = 'auto_reports', hide_count = hide_count + 1
+       WHERE id = NEW.content_id AND hidden_at IS NULL AND source = 'organizer';
+      IF FOUND THEN
+        INSERT INTO event_photo_moves (event_id, direction, reason) VALUES (NEW.content_id, 'to_private', 'hidden');
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+  -- organiser (20261290) event branch: end
+  SELECT count(DISTINCT reporter_id) INTO v_count
+  FROM content_reports
+  WHERE content_type = NEW.content_type AND content_id = NEW.content_id;
+  IF v_count < 3 THEN RETURN NEW; END IF;
+  IF NEW.content_type = 'review' THEN
+    UPDATE reviews    SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  ELSIF NEW.content_type = 'question' THEN
+    UPDATE questions  SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  ELSIF NEW.content_type = 'answer' THEN
+    UPDATE answers    SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  ELSIF NEW.content_type = 'facility' THEN
+    UPDATE facilities SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  ELSIF NEW.content_type = 'place' THEN
+    UPDATE places     SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  ELSIF NEW.content_type = 'vehicle' THEN
+    UPDATE vehicles   SET hidden_at = now(), hidden_reason = 'auto_reports' WHERE id = NEW.content_id AND hidden_at IS NULL;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+-- ─── 20. The two timers ────────────────────────────────────────────────────────────────────────────
+-- Both are SECURITY DEFINER, EXECUTE for service_role only (pg_cron runs them as postgres), paused from the admin's Veri İşleri switch
+-- (public.data_job_paused), and send nothing (no http call, no row) when nothing is due. One bad recipient never stops the others.
+
+CREATE OR REPLACE FUNCTION private.push_one(p_token text, p_title text, p_body text, p_data jsonb)
+ RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $f$
+DECLARE req bigint;
+BEGIN
+  IF p_token IS NULL THEN RETURN NULL; END IF;
+  SELECT net.http_post(
+    url     := 'https://exp.host/--/api/v2/push/send',
+    body    := jsonb_build_object('to', p_token, 'title', p_title, 'body', p_body, 'sound', 'default', 'data', p_data),
+    headers := jsonb_build_object('Content-Type', 'application/json')) INTO req;
+  RETURN req;
+END
+$f$;
+
+-- Review alerts: urgent items at once (starts within 24 hours, a partner place, an event hidden by reports) and the summaries at the
+-- set times. While write_mode is not 'all', only admins on the tester list are told.
+CREATE OR REPLACE FUNCTION public.event_review_alerts()
+ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  s        public.event_admin_settings%ROWTYPE;
+  st       public.event_alert_state%ROWTYPE;
+  v_all    boolean;
+  v_urgent integer; v_hidden integer; v_pending integer;
+  v_slot   text; v_t text; v_now timestamp := now() AT TIME ZONE 'Asia/Famagusta';
+  r        record;
+  req      bigint;
+  n        integer := 0;
+  v_sent   integer;
+BEGIN
+  IF public.data_job_paused('event-review-alerts') THEN RETURN 0; END IF;
+  SELECT * INTO s FROM event_admin_settings WHERE id;
+  SELECT * INTO st FROM event_alert_state WHERE id FOR UPDATE;
+  v_all := s.write_mode = 'all';
+
+  SELECT count(*) INTO v_urgent FROM event_submissions q
+    LEFT JOIN place_event_terms t ON t.place_id = coalesce(q.owner_place_id, q.place_id)
+   WHERE q.state = 'pending' AND q.urgent_alerted_at IS NULL AND (q.start_date < now() + interval '24 hours' OR coalesce(t.is_partner, false));
+  SELECT count(*) INTO v_hidden FROM events e WHERE e.source = 'organizer' AND e.hidden_at IS NOT NULL AND e.reports_alerted_at IS NULL;
+
+  IF v_urgent + v_hidden > 0 THEN
+    v_sent := 0;
+    FOR r IN SELECT p.id, p.push_token FROM profiles p
+              WHERE p.role = 'admin' AND (v_all OR EXISTS (SELECT 1 FROM event_testers x WHERE x.user_id = p.id)) LOOP
+      BEGIN
+        INSERT INTO notifications (user_id, title, body, type)
+        VALUES (r.id, 'Etkinlikler', (v_urgent + v_hidden) || ' etkinlik acil bekliyor', 'admin_alert');
+        req := private.push_one(r.push_token, 'Etkinlikler', (v_urgent + v_hidden) || ' etkinlik acil bekliyor',
+                                jsonb_build_object('screen', 'admin', 'tab', 'events'));
+        INSERT INTO push_log (user_id, kind, request_id) VALUES (r.id, 'event_review_urgent', req);
+        v_sent := v_sent + 1;
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END;
+    END LOOP;
+    IF v_sent > 0 THEN
+      UPDATE event_submissions q SET urgent_alerted_at = now()
+       WHERE q.state = 'pending' AND q.urgent_alerted_at IS NULL
+         AND (q.start_date < now() + interval '24 hours'
+              OR coalesce((SELECT t.is_partner FROM place_event_terms t WHERE t.place_id = coalesce(q.owner_place_id, q.place_id)), false));
+      UPDATE events SET reports_alerted_at = now() WHERE source = 'organizer' AND hidden_at IS NOT NULL AND reports_alerted_at IS NULL;
+      n := n + v_sent;
+    END IF;
+  END IF;
+
+  -- summaries: the latest set time that has passed today fires once (its key is stored)
+  v_slot := NULL;
+  FOREACH v_t IN ARRAY s.summary_times LOOP
+    IF (v_now::date + v_t::time) <= v_now AND (v_slot IS NULL OR v_t > v_slot) THEN v_slot := v_t; END IF;
+  END LOOP;
+  IF v_slot IS NOT NULL AND coalesce(st.last_summary_key, '') < (v_now::date)::text || 'T' || v_slot THEN
+    SELECT count(*) INTO v_pending FROM event_submissions q WHERE q.state = 'pending' AND q.summarised_at IS NULL;
+    v_sent := 0;
+    IF v_pending > 0 THEN
+      FOR r IN SELECT p.id, p.push_token FROM profiles p
+                WHERE p.role = 'admin' AND (v_all OR EXISTS (SELECT 1 FROM event_testers x WHERE x.user_id = p.id)) LOOP
+        BEGIN
+          INSERT INTO notifications (user_id, title, body, type)
+          VALUES (r.id, 'Etkinlikler', v_pending || ' etkinlik onay bekliyor', 'admin_alert');
+          req := private.push_one(r.push_token, 'Etkinlikler', v_pending || ' etkinlik onay bekliyor',
+                                  jsonb_build_object('screen', 'admin', 'tab', 'events'));
+          INSERT INTO push_log (user_id, kind, request_id) VALUES (r.id, 'event_review_summary', req);
+          v_sent := v_sent + 1;
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+      END LOOP;
+      IF v_sent > 0 THEN
+        UPDATE event_submissions SET summarised_at = now() WHERE state = 'pending' AND summarised_at IS NULL;
+        n := n + v_sent;
+      END IF;
+    END IF;
+    IF v_pending = 0 OR v_sent > 0 THEN
+      UPDATE event_alert_state SET last_summary_key = (v_now::date)::text || 'T' || v_slot, last_summary_at = now() WHERE id;
+    END IF;
+  END IF;
+  RETURN n;
+END
+$function$;
+
+-- Draft heads-up: day 27 after the last touch, once per draft, one push per person (combined when several), in the person's language
+-- (full English names; English when the language is unknown).
+CREATE OR REPLACE FUNCTION public.event_draft_heads_up()
+ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  r record; tx record;
+  v_today date := (now() AT TIME ZONE 'Asia/Famagusta')::date;
+  v_title text; v_body text; v_name text; req bigint;
+  n integer := 0;
+BEGIN
+  IF public.data_job_paused('event-draft-heads-up') THEN RETURN 0; END IF;
+  IF (SELECT a.last_headsup_on FROM event_alert_state a WHERE a.id) IS NOT DISTINCT FROM v_today THEN RETURN 0; END IF;
+  FOR r IN
+    SELECT d.author_id, p.push_token, p.preferred_language, count(*)::integer AS n_drafts, min(d.title) AS one_title
+      FROM event_submissions d JOIN profiles p ON p.id = d.author_id
+     WHERE d.state = 'draft' AND d.warned_at IS NULL AND d.last_touched_at <= now() - interval '27 days'
+     GROUP BY d.author_id, p.push_token, p.preferred_language
+  LOOP
+    BEGIN
+      SELECT * INTO tx FROM (
+        SELECT 1 AS pri, x.* FROM (VALUES
+          ('English', 'Your draft will be deleted soon', 'Your draft %s will be deleted in 3 days. Open it if you want to keep going.', '%s of your drafts will be deleted in 3 days. Open them if you want to keep going.', 'Untitled event'),
+          ('Turkish', 'Taslağın yakında silinecek', '%s taslağı 3 gün içinde silinecek. Devam etmek istersen aç.', '%s taslağın 3 gün içinde silinecek. Devam etmek istersen aç.', 'Adsız etkinlik'),
+          ('German',  'Dein Entwurf wird bald gelöscht', 'Dein Entwurf %s wird in 3 Tagen gelöscht. Öffne ihn, wenn du weitermachen möchtest.', '%s deiner Entwürfe werden in 3 Tagen gelöscht. Öffne sie, wenn du weitermachen möchtest.', 'Veranstaltung ohne Titel'),
+          ('French',  'Ton brouillon sera bientôt supprimé', 'Ton brouillon %s sera supprimé dans 3 jours. Ouvre-le si tu veux continuer.', '%s de tes brouillons seront supprimés dans 3 jours. Ouvre-les si tu veux continuer.', 'Événement sans titre'),
+          ('Spanish', 'Tu borrador se eliminará pronto', 'Tu borrador %s se eliminará en 3 días. Ábrelo si quieres seguir.', '%s de tus borradores se eliminarán en 3 días. Ábrelos si quieres seguir.', 'Evento sin título'),
+          ('Russian', 'Твой черновик скоро будет удалён', 'Черновик %s будет удалён через 3 дня. Открой его, если хочешь продолжить.', '%s твоих черновиков будут удалены через 3 дня. Открой их, если хочешь продолжить.', 'Мероприятие без названия'),
+          ('Greek',   'Το προσχέδιό σου θα διαγραφεί σύντομα', 'Το προσχέδιο %s θα διαγραφεί σε 3 ημέρες. Άνοιξέ το αν θέλεις να συνεχίσεις.', '%s από τα προσχέδιά σου θα διαγραφούν σε 3 ημέρες. Άνοιξέ τα αν θέλεις να συνεχίσεις.', 'Εκδήλωση χωρίς τίτλο'),
+          ('Arabic',  'سيتم حذف مسودتك قريبًا', 'سيتم حذف مسودة %s خلال 3 أيام. افتحها إذا أردت المتابعة.', 'سيتم حذف %s من مسوداتك خلال 3 أيام. افتحها إذا أردت المتابعة.', 'فعالية بدون عنوان'),
+          ('Persian', 'پیش‌نویس تو به‌زودی حذف می‌شود', 'پیش‌نویس %s تا ۳ روز دیگر حذف می‌شود. اگر می‌خواهی ادامه بدهی، بازش کن.', '%s مورد از پیش‌نویس‌هایت تا ۳ روز دیگر حذف می‌شوند. اگر می‌خواهی ادامه بدهی، بازشان کن.', 'رویداد بدون عنوان')
+        ) AS x(lang, ttl, one, many, untitled)
+        WHERE x.lang = coalesce(r.preferred_language, 'English')
+        UNION ALL
+        SELECT 2, 'English', 'Your draft will be deleted soon', 'Your draft %s will be deleted in 3 days. Open it if you want to keep going.', '%s of your drafts will be deleted in 3 days. Open them if you want to keep going.', 'Untitled event'
+      ) q ORDER BY q.pri LIMIT 1;
+      v_title := tx.ttl;
+      v_name := coalesce(nullif(btrim(r.one_title), ''), tx.untitled);
+      v_body := CASE WHEN r.n_drafts = 1 THEN format(tx.one, v_name) ELSE format(tx.many, r.n_drafts) END;
+      INSERT INTO notifications (user_id, title, body, type) VALUES (r.author_id, v_title, v_body, 'event_draft');
+      req := private.push_one(r.push_token, v_title, v_body, jsonb_build_object('screen', 'events', 'view', 'mine'));
+      INSERT INTO push_log (user_id, kind, request_id) VALUES (r.author_id, 'event_draft_headsup', req);
+      UPDATE event_submissions SET warned_at = now()
+       WHERE author_id = r.author_id AND state = 'draft' AND warned_at IS NULL AND last_touched_at <= now() - interval '27 days';
+      n := n + 1;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  UPDATE event_alert_state SET last_headsup_on = v_today WHERE id;
+  RETURN n;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION private.push_one(text, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.event_review_alerts() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.event_draft_heads_up() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.event_review_alerts() TO service_role;
+GRANT EXECUTE ON FUNCTION public.event_draft_heads_up() TO service_role;
+
+INSERT INTO public.data_jobs (key, runner, kind, cron_jobnames, switchable, expected_every, sort) VALUES
+  ('event-review-alerts',  'cron_sql', 'reminder', ARRAY['event-review-alerts'],  true, interval '1 hour',   35),
+  ('event-draft-heads-up', 'cron_sql', 'reminder', ARRAY['event-draft-heads-up'], true, interval '36 hours', 36)
+ON CONFLICT (key) DO NOTHING;
+
+SELECT cron.unschedule('event-review-alerts')  WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'event-review-alerts');
+SELECT cron.unschedule('event-draft-heads-up') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'event-draft-heads-up');
+SELECT cron.schedule('event-review-alerts',  '*/5 * * * *', 'SELECT public.event_review_alerts();');
+SELECT cron.schedule('event-draft-heads-up', '0 7 * * *',   'SELECT public.event_draft_heads_up();');
+
+-- ─── 21. Function grants: nothing is callable by accident ─────────────────────────────────────────
+-- A new function is born with anon and authenticated in its ACL by name, so each one is revoked first and granted on purpose.
+DO $grants$
+DECLARE r record;
+BEGIN
+  -- private helpers and trigger functions: nobody calls them directly (the DEFINER functions and the triggers do)
+  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
+            WHERE p.pronamespace = 'private'::regnamespace
+              AND p.proname = ANY (ARRAY['random_code', 'code_hash', 'hint_has_contact', 'validate_submission_photos', 'is_event_tester', 'nightlife_gate_applies',
+                'can_see_nightlife', 'compute_is_nightlife', 'is_place_member', 'row_accessible', 'event_images_base', 'admin_gate', 'organiser_gate',
+                'event_allowance', 'event_field_hash', 'events_set_nightlife', 'places_after_category', 'events_before_delete', 'guard_organiser_stamps',
+                'guard_event_report', 'reassign_place_rows', 'log_event_review', 'link_place', 'push_one']) LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', r.sig);
+  END LOOP;
+  -- signed-in RPCs (guests are `authenticated` too: each of them refuses a guest inside); the admin ones check is_admin() inside
+  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
+            WHERE p.pronamespace = 'public'::regnamespace
+              AND p.proname = ANY (ARRAY['event_joinable', 'event_submission_path_ok', 'my_event_access', 'save_event_draft', 'submit_event', 'start_event_edit',
+                'cancel_my_event', 'withdraw_event_submission', 'delete_my_draft', 'copy_event', 'my_event_submissions', 'my_places', 'redeem_place_link_code',
+                'request_place_link', 'unlink_my_place', 'set_organizer_name', 'confirm_nightlife_age', 'accept_organiser_terms',
+                'approve_event_submission', 'request_event_fix', 'remove_event', 'restore_hidden_event', 'admin_event_delete_count', 'admin_event_review_queue',
+                'create_place_link_code', 'admin_create_venue_place', 'admin_link_place', 'admin_move_place', 'admin_unlink_place', 'admin_place_link_requests',
+                'decide_place_link_request', 'set_place_terms', 'admin_event_settings', 'set_event_admin_settings', 'admin_find_event_tester',
+                'admin_add_event_tester', 'admin_remove_event_tester', 'set_ada_whatsapp', 'set_nightlife_override', 'admin_delete_event']) LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', r.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.sig);
+  END LOOP;
+  -- answers about the caller only, also for a visitor with no account (policies and the share page call them)
+  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
+            WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife', 'i_am_event_tester', 'event_link_status']) LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', r.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated', r.sig);
+  END LOOP;
+END $grants$;
+-- verification:begin
+-- verification:end
+
+COMMIT;
+
+RESET ROLE;
+
+NOTIFY pgrst, 'reload schema';
