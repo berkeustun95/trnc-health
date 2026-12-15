@@ -1342,7 +1342,7 @@ await fix('C7. the version moves on a change of performers or genre, not on a no
   await rpc(d, 'u5', `public.save_event_draft('${id}', '{"music_genre":"rock"}')`); const v3 = await ver(d, id)
   await rpc(d, 'u5', `public.save_event_draft('${id}', '{"music_genre":"rock"}')`); const v4 = await ver(d, id)
   return [v1 - v0, v2 - v1, v3 - v2, v4 - v3]
-}, [0, 1, 1, 0], ["NEW.photos, NEW.performers, NEW.music_genre))\n  EXECUTE", "NEW.photos, OLD.performers, OLD.music_genre))\n  EXECUTE"])
+}, [0, 1, 1, 0], ["NEW.photos, NEW.private_object_ids, NEW.performers, NEW.music_genre))\n  EXECUTE", "NEW.photos, NEW.private_object_ids, OLD.performers, OLD.music_genre))\n  EXECUTE"])
 await fix('C8. a pending save runs the shared check: a contact in a performer name is refused, nothing saved', async d => {
   await open(d)
   const id = await draft(d, 'u5', { performers: ['Ada Duo'] }); await send(d, 'u5', id)
@@ -1388,7 +1388,7 @@ console.log('\n20. the Russian heads-up (D): a count-neutral sentence')
   t('D. three Russian people with 2, 3 and 5 drafts each get one message', await one(d, 'pg', `SELECT private.event_draft_heads_up_at(${H11})`), 3)
   const bodies = (await q(d, 'pg', `SELECT user_id, body FROM public.notifications WHERE type='event_draft'`)).rows
   const by = u => bodies.find(r => r.user_id === u).body
-  t('D. the sentence does not change with the number (2, 3 and 5 all read the same shape)', [by(U5), by(U6), by(U7)], ['Через 3 дня будут удалены черновики: 2. Открой их, если хочешь продолжить.', 'Через 3 дня будут удалены черновики: 3. Открой их, если хочешь продолжить.', 'Через 3 дня будут удалены черновики: 5. Открой их, если хочешь продолжить.'])
+  t('D. the sentence does not change with the number (2, 3 and 5 all read the same shape)', [by(U5), by(U6), by(U7)], ['Через 3 дня будут удалены ваши черновики (2). Откройте их, если хотите продолжить.', 'Через 3 дня будут удалены ваши черновики (3). Откройте их, если хотите продолжить.', 'Через 3 дня будут удалены ваши черновики (5). Откройте их, если хотите продолжить.'])
   t('D. the old plural-wrong wording is gone from the file', readFileSync(dir(MIG), 'utf8').includes('твоих черновиков будут удалены'), false)
 }
 
@@ -1487,6 +1487,304 @@ console.log('  red once: the nightlife proofs notice a break at the gate-OFF sid
 }
 console.log('  nightlife site -> test name:')
 for (const [site, test] of NIGHT_SITES) console.log(`    ${site.padEnd(46)} -> ${test}`)
+
+console.log('\n22. review round 4: each fix with its denial and positive control, then seen red once on a mutant')
+const J1 = o => `'${sq(JSON.stringify(o))}'::jsonb`
+const storageDel = (d, who, path) => q(d, who, `DELETE FROM storage.objects WHERE bucket_id='event-submissions' AND name='${path}' RETURNING 1`)
+const storageIns = (d, who, path) => q(d, who, `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('event-submissions', '${path}', '${SUB[who]}')`)
+
+await fix('R4-1. photo swap after review: the same path with another file raises the version, so the old version is refused and the new one passes', async d => {
+  await open(d)
+  const id = await draft(d, 'u5'); const path = await photo(d, U5, id)
+  await rpc(d, 'u5', `public.save_event_draft('${id}', ${J1({ photos: [path] })})`)
+  const s1 = await rpc(d, 'u5', `public.submit_event('${id}')`)
+  const seen = (await rpc(d, 'admin', `public.admin_event_review_queue()`)).find(x => x.id === id).version
+  await rpc(d, 'u5', `public.withdraw_event_submission('${id}')`)
+  const gone = (await storageDel(d, 'u5', path)).rows?.length
+  const up = await storageIns(d, 'u5', path)
+  const s2 = await rpc(d, 'u5', `public.submit_event('${id}')`)
+  const now = await ver(d, id)
+  await publish(d)
+  const old = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${seen})`)
+  const fresh = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${now})`)
+  return [s1.ok, gone, up.ok, s2.ok, now > seen, old.ok ? 'APPROVED' : old.msg, fresh.ok ? 'approved' : fresh.msg]
+}, [true, 1, true, true, true, 'CHANGED_SINCE_REVIEW', 'approved'],
+  ["OLD.photos, OLD.private_object_ids, OLD.performers", "OLD.photos, NEW.private_object_ids, OLD.performers"])
+
+await fix('R4-1b. an update of the recorded object ids ALONE (no other column in the statement) also raises the version; a no-op write of the same ids does not', async d => {
+  await open(d)
+  const id = await draft(d, 'u5'); const v0 = await ver(d, id)
+  await q(d, 'pg', `UPDATE public.event_submissions SET private_object_ids = ARRAY['11111111-1111-4111-8111-111111111111']::uuid[] WHERE id = '${id}'`); const v1 = await ver(d, id)
+  await q(d, 'pg', `UPDATE public.event_submissions SET private_object_ids = ARRAY['11111111-1111-4111-8111-111111111111']::uuid[] WHERE id = '${id}'`); const v2 = await ver(d, id)
+  return [v1 - v0, v2 - v1]
+}, [1, 0],
+  ["photos, private_object_ids, performers, music_genre\n  ON public.event_submissions FOR EACH ROW", "photos, performers, music_genre\n  ON public.event_submissions FOR EACH ROW"])
+
+await fix('R4-2a. venue place: an active place passes submit, a pending / hidden one is refused (submit, pending save, approve)', async d => {
+  await open(d)
+  const act = await mkPlace(d, 'cafe', 'Active hall')
+  const mkP = async (status, hidden) => (await q(d, 'pg', `INSERT INTO public.places (name, category, status, latitude, longitude, submitted_by, hidden_at) VALUES ('Own proposal ${++pn}', 'cafe', '${status}', 35.5, 33.9, '${U5}', ${hidden ? 'now()' : 'NULL'}) RETURNING id`)).rows[0].id
+  const pend = await mkP('pending', false), hid = await mkP('active', true), rej = await mkP('rejected', false)
+  const mk = place => draft(d, 'u5', { place_id: place, venue_name: null, latitude: null, longitude: null })
+  const sub = async place => { const id = await mk(place); const p = await photo(d, U5, id); await rpc(d, 'u5', `public.save_event_draft('${id}', ${J1({ photos: [p] })})`); return { id, r: await rpc(d, 'u5', `public.submit_event('${id}')`) } }
+  const a = await sub(act), p = await sub(pend), h = await sub(hid), r = await sub(rej)
+  // pending save: the place goes back to pending after the send
+  const a2 = await mk(act); const ap = await photo(d, U5, a2); await rpc(d, 'u5', `public.save_event_draft('${a2}', ${J1({ photos: [ap] })})`)
+  await rpc(d, 'u5', `public.submit_event('${a2}')`)
+  await q(d, 'pg', `UPDATE public.places SET status = 'pending' WHERE id = '${act}'`)
+  const ps = await q(d, 'u5', `SELECT public.save_event_draft('${a2}', '{"title":"Changed in pending"}')`)
+  // approve: the place was hidden after the send
+  await q(d, 'pg', `UPDATE public.places SET status = 'active' WHERE id = '${act}'`)
+  const a3 = await mk(act); const a3p = await photo(d, U5, a3); await rpc(d, 'u5', `public.save_event_draft('${a3}', ${J1({ photos: [a3p] })})`)
+  await rpc(d, 'u5', `public.submit_event('${a3}')`)
+  await q(d, 'pg', `UPDATE public.places SET hidden_at = now() WHERE id = '${act}'`)
+  await publish(d)
+  const ap3 = await q(d, 'admin', `SELECT public.approve_event_submission('${a3}', ${await ver(d, a3)})`)
+  await q(d, 'pg', `UPDATE public.places SET hidden_at = NULL WHERE id = '${act}'`)
+  const ap4 = await q(d, 'admin', `SELECT public.approve_event_submission('${a3}', ${await ver(d, a3)})`)
+  return [a.r.ok, p.r.code + ':' + (p.r.missing || []).join(), h.r.code + ':' + (h.r.missing || []).join(), r.r.code + ':' + (r.r.missing || []).join(),
+    ps.ok ? 'SAVED' : ps.msg, ap3.ok ? 'APPROVED' : ap3.msg, ap4.ok ? 'approved' : ap4.msg]
+}, [true, 'FIELDS:venue', 'FIELDS:venue', 'FIELDS:venue', 'FIELDS', 'FIELDS', 'approved'],
+  ["ELSIF NOT EXISTS (SELECT 1 FROM public.places pl WHERE pl.id = s.place_id AND pl.status = 'active' AND pl.hidden_at IS NULL) THEN", "ELSIF false THEN"])
+
+await fix('R4-2b. the review queue shows the linked place\'s real name, point and category (what the admin approves is what goes live)', async d => {
+  await open(d)
+  const act = await mkPlace(d, 'cafe', 'Queue cafe')
+  const id = await draft(d, 'u5', { place_id: act, venue_name: 'Typed other name', latitude: 10, longitude: 10 }); await send(d, 'u5', id)
+  const typed = await draft(d, 'u6', { title: 'Typed venue only' }); await send(d, 'u6', typed)
+  const qu = await rpc(d, 'admin', `public.admin_event_review_queue()`)
+  const row = qu.find(x => x.id === id), plain = qu.find(x => x.id === typed)
+  return [row.place_name.startsWith('Queue cafe'), row.place_latitude, row.place_longitude, row.place_category, row.venue_name, plain.place_name, plain.place_category]
+}, [true, 35.1, 33.4, 'cafe', 'Typed other name', null, null],
+  ["'place_name', pl.name, 'place_latitude', pl.latitude, 'place_longitude', pl.longitude, 'place_category', pl.category,", "'place_name', NULL::text, 'place_latitude', NULL::text, 'place_longitude', NULL::text, 'place_category', NULL::text,"])
+
+await fix('R4-3. ev_guard_write: an admin cannot change status or rejection_reason of an ORGANISER row directly (the RPC still does); Gişe / manual rows keep the old direct change; category and delete stay', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d, 'u5')
+  const man = (await q(d, 'pg', `INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'manual row', ${FUT(3)}, 'approved', 'manual') RETURNING id`)).rows[0].id
+  const a = await q(d, 'admin', `UPDATE public.events SET status = 'cancelled' WHERE id = '${ev}'`)
+  const b = await q(d, 'admin', `UPDATE public.events SET rejection_reason = 'zz' WHERE id = '${ev}'`)
+  const stillLive = await one(d, 'pg', `SELECT status || ':' || coalesce(rejection_reason, '-') FROM public.events WHERE id = '${ev}'`)
+  const c = await q(d, 'admin', `UPDATE public.events SET category = 'arts' WHERE id = '${ev}'`)
+  const cat = await one(d, 'pg', `SELECT category FROM public.events WHERE id = '${ev}'`)
+  const m = await q(d, 'admin', `UPDATE public.events SET status = 'rejected', rejection_reason = 'no' WHERE id = '${man}'`)
+  const manState = await one(d, 'pg', `SELECT status FROM public.events WHERE id = '${man}'`)
+  const rm = await q(d, 'admin', `SELECT public.remove_event('${ev}', 'spam_or_repeated')`)
+  const afterRm = await one(d, 'pg', `SELECT status FROM public.events WHERE id = '${ev}'`)
+  const dl = await q(d, 'admin', `DELETE FROM public.events WHERE id = '${ev}'`)
+  return [a.ok ? 'ALLOWED' : a.msg.includes('RPC'), b.ok ? 'ALLOWED' : b.msg.includes('RPC'), stillLive, c.ok, cat, m.ok, manState, rm.ok, afterRm, dl.ok, await one(d, 'pg', `SELECT count(*)::int FROM public.events WHERE id = '${ev}'`)]
+}, [true, true, 'approved:-', true, 'arts', true, 'rejected', true, 'cancelled', true, 0],
+  ["IF OLD.source IS NOT DISTINCT FROM 'organizer'\n       AND (NEW.status IS DISTINCT FROM OLD.status", "IF false\n       AND (NEW.status IS DISTINCT FROM OLD.status"])
+
+const unlinkWorld = async (d) => {
+  await open(d)
+  const pl = await mkPlace(d, 'cafe', 'Unlink cafe'), pl2 = await mkPlace(d, 'cafe', 'Admin unlink cafe'), pl3 = await mkPlace(d, 'cafe', 'Current cafe')
+  await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U7}')`); await rpc(d, 'admin', `public.admin_link_place('${pl2}', '${ADULT}')`); await rpc(d, 'admin', `public.admin_link_place('${pl3}', '${U5}')`)
+  const mkEv = async (who, place, title) => { const id = await draft(d, who, { owner_place_id: place, place_id: place, venue_name: null, latitude: null, longitude: null, title }); await send(d, who, id); return (await approve(d, id)).event_id }
+  const e1 = await mkEv('u7', pl, 'E one'), e2 = await mkEv('adult', pl2, 'E two'), e3 = await mkEv('u5', pl3, 'E three')
+  for (const e of [e1, e2, e3]) for (const u of [U6, CUST]) await q(d, 'pg', `INSERT INTO public.event_going (user_id, event_id) VALUES ('${u}', '${e}')`)
+  const org = id => one(d, 'pg', `SELECT coalesce(organizer_id::text, 'NULL') FROM public.events WHERE id = '${id}'`)
+  const cnt = sql => one(d, 'pg', `SELECT count(*)::int FROM ${sql}`)
+  return { pl, pl2, pl3, e1, e2, e3, org, cnt }
+}
+await fix('R4-4a. unlink: the place\'s events stay with the place (no owner account), survive the ex-member\'s deletion without cancel notices, go to the next member; the CURRENT member\'s deletion still removes them with notices', async d => {
+  const { pl, pl2, e1, e2, e3, org, cnt } = await unlinkWorld(d)
+  const exDraft = await draft(d, 'u7', { owner_place_id: pl, title: 'Draft of the ex-member' })
+  await rpc(d, 'u6', `public.unlink_my_place('${pl}')`)
+  const nonMember = (await org(e1)) === U7
+  await rpc(d, 'u7', `public.unlink_my_place('${pl}')`)
+  const afterUnlink = await org(e1)
+  const members = await cnt(`public.place_members WHERE place_id = '${pl}'`)
+  const mine = (await rpc(d, 'u7', `public.my_event_submissions()`)).filter(x => x.type === 'event').length
+  const del = await q(d, 'pg', `DELETE FROM auth.users WHERE id = '${U7}'`)
+  const survives = await cnt(`public.events WHERE id = '${e1}'`)
+  const noNotice = await cnt(`public.event_cancel_notices`)
+  const draftGone = await cnt(`public.event_submissions WHERE id = '${exDraft}'`)
+  await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U6}')`)
+  const nextOrg = (await org(e1)) === U6
+  const shows = (await rpc(d, 'u6', `public.my_event_submissions()`)).filter(x => x.type === 'event' && x.id === e1).length
+  await rpc(d, 'admin', `public.admin_unlink_place('${pl2}')`)
+  const adminNull = await org(e2)
+  await q(d, 'pg', `DELETE FROM auth.users WHERE id = '${ADULT}'`)
+  const e2Survives = await cnt(`public.events WHERE id = '${e2}'`), noNotice2 = await cnt(`public.event_cancel_notices`)
+  await q(d, 'pg', `DELETE FROM auth.users WHERE id = '${U5}'`)
+  return [nonMember, afterUnlink, members, mine, del.ok, survives, noNotice, draftGone, nextOrg, shows, adminNull, e2Survives, noNotice2, await cnt(`public.events WHERE id = '${e3}'`), await cnt(`public.event_cancel_notices`)]
+}, [true, 'NULL', 0, 0, true, 1, 0, 0, true, 1, 'NULL', 1, 0, 0, 2],
+  ["UPDATE public.events SET organizer_id = NULL WHERE owner_place_id = p_place AND organizer_id IS NOT NULL;", "NULL;"])
+await fix('R4-4b. unlink: only the person who WAS the member releases the place\'s events (a stranger\'s call changes nothing)', async d => {
+  const { pl, e1, org } = await unlinkWorld(d)
+  const stranger = await q(d, 'u6', `SELECT public.unlink_my_place('${pl}')`)
+  const adminCallerNotAdmin = await q(d, 'u6', `SELECT public.admin_unlink_place('${pl}')`)
+  return [stranger.ok, (await org(e1)) === U7, adminCallerNotAdmin.ok ? 'ALLOWED' : adminCallerNotAdmin.msg]
+}, [true, true, 'ADMIN_ONLY'],
+  ["DELETE FROM public.place_members WHERE place_id = p_place_id AND user_id = v_uid;\n  IF FOUND THEN", "DELETE FROM public.place_members WHERE place_id = p_place_id AND user_id = v_uid;\n  IF true THEN"])
+
+await fix('R4-5. admin ids: authenticated reads place_members / place_link_requests by column, never linked_by / decided_by (an admin through the API too); the RPC and the owner path still work', async d => {
+  await open(d)
+  const pl = await mkPlace(d, 'cafe', 'Grant cafe'), pl2 = await mkPlace(d, 'cafe', 'Grant cafe two')
+  await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U7}')`)
+  await rpc(d, 'u6', `public.request_place_link('${pl2}')`)
+  const rq = await one(d, 'pg', `SELECT id FROM public.place_link_requests WHERE user_id = '${U6}'`)
+  await rpc(d, 'admin', `public.decide_place_link_request('${rq}', false)`)
+  const own = await q(d, 'u7', `SELECT place_id, user_id, linked_via, created_at FROM public.place_members`)
+  const ownReq = await q(d, 'u6', `SELECT id, user_id, place_id, short_code, status, created_at, decided_at FROM public.place_link_requests`)
+  const adminCol = await q(d, 'admin', `SELECT place_id, linked_via FROM public.place_members`)
+  const r = [own.ok && own.rows.length, ownReq.ok && ownReq.rows.length, adminCol.ok && adminCol.rows.length]
+  for (const [who, sql] of [['u7', 'SELECT linked_by FROM public.place_members'], ['u7', 'SELECT * FROM public.place_members'], ['admin', 'SELECT linked_by FROM public.place_members'],
+                            ['u6', 'SELECT decided_by FROM public.place_link_requests'], ['u6', 'SELECT * FROM public.place_link_requests'], ['admin', 'SELECT decided_by FROM public.place_link_requests'],
+                            ['anon', 'SELECT place_id FROM public.place_members']]) r.push((await q(d, who, sql)).ok ? 'READABLE' : 'denied')
+  r.push(await one(d, 'pg', `SELECT (SELECT linked_by FROM public.place_members LIMIT 1) = '${ADMIN}'`), await one(d, 'pg', `SELECT (SELECT decided_by FROM public.place_link_requests LIMIT 1) = '${ADMIN}'`))
+  return r
+}, [1, 1, 1, 'denied', 'denied', 'denied', 'denied', 'denied', 'denied', 'denied', true, true],
+  ["GRANT SELECT (place_id, user_id, linked_via, created_at) ON public.place_members TO authenticated;", "GRANT SELECT ON public.place_members TO authenticated;"])
+
+await fix('R4-6a. at most 50 open drafts (draft + needs_fix) per author: save (new), copy and a new edit refuse the 51st; pending ones, other authors and edits of an existing draft are not limited', async d => {
+  await open(d)
+  const { ev } = await liveEvent(d, 'u5')
+  const first = await draft(d, 'u5', { title: 'Source draft' })
+  const ins = (n, state) => q(d, 'pg', `INSERT INTO public.event_submissions (author_id, kind, state, title) SELECT '${U5}', 'new', '${state}', 'zz ' || g FROM generate_series(1, ${n}) g`)
+  await ins(30, 'draft'); await ins(18, 'needs_fix'); await ins(5, 'pending'); await ins(4, 'removed')
+  const n0 = await one(d, 'pg', `SELECT count(*)::int FROM public.event_submissions WHERE author_id = '${U5}' AND state IN ('draft','needs_fix')`)
+  const at49 = await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"the 50th"}')`)
+  const n1 = await one(d, 'pg', `SELECT count(*)::int FROM public.event_submissions WHERE author_id = '${U5}' AND state IN ('draft','needs_fix')`)
+  const at50 = await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"the 51st"}')`)
+  const cp = await q(d, 'u5', `SELECT public.copy_event('${first}')`)
+  const cpLive = await q(d, 'u5', `SELECT public.copy_event('${ev}')`)
+  const ed = await q(d, 'u5', `SELECT public.start_event_edit('${ev}')`)
+  const existing = await q(d, 'u5', `SELECT public.save_event_draft('${first}', '{"title":"edit of an existing draft"}')`)
+  const other = await q(d, 'u6', `SELECT public.save_event_draft(NULL, '{"title":"someone else"}')`)
+  await rpc(d, 'u5', `public.delete_my_draft('${first}')`)
+  const edAfter = await q(d, 'u5', `SELECT public.start_event_edit('${ev}')`)
+  const edAgain = await q(d, 'u5', `SELECT public.start_event_edit('${ev}')`)
+  const full = await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"room is gone again"}')`)
+  return [n0, at49.ok, n1, at50.ok ? 'SAVED' : at50.msg, cp.ok ? 'COPIED' : cp.msg, cpLive.ok ? 'COPIED' : cpLive.msg, ed.ok ? 'EDITING' : ed.msg, existing.ok, other.ok,
+    edAfter.ok ? 'edit started' : edAfter.msg, edAgain.ok ? 'same open edit' : edAgain.msg, full.ok ? 'SAVED' : full.msg]
+}, [49, true, 50, 'TOO_MANY_DRAFTS', 'TOO_MANY_DRAFTS', 'TOO_MANY_DRAFTS', 'TOO_MANY_DRAFTS', true, true, 'edit started', 'same open edit', 'TOO_MANY_DRAFTS'],
+  [">= 50 THEN\n    RAISE EXCEPTION 'TOO_MANY_DRAFTS'", ">= 5000 THEN\n    RAISE EXCEPTION 'TOO_MANY_DRAFTS'"])
+await fix('R4-6a2. the draft count runs after the account row is locked (two parallel calls cannot both pass at 49)', async d => {
+  const src = await one(d, 'pg', `SELECT prosrc FROM pg_proc WHERE oid = 'private.assert_draft_room(uuid)'::regprocedure`)
+  const lock = src.search(/FROM public\.profiles p WHERE p\.id = p_uid FOR UPDATE/), count = src.search(/count\(\*\)/)
+  return [lock >= 0, count > lock]
+}, [true, true], ["PERFORM 1 FROM public.profiles p WHERE p.id = p_uid FOR UPDATE;", "PERFORM 1 FROM public.profiles p WHERE p.id = p_uid;"])
+
+const pathProbe = async d => {
+  await open(d)
+  const a = await draft(d, 'u5'), b = await draft(d, 'u5')
+  const ins = (sub, name) => storageIns(d, 'u5', `${U5}/${sub}/${name}`)
+  const good = []; for (const n of ['0.jpg', '1.png', '2.webp', '3.jpeg', '1234.jpg']) good.push((await ins(a, n)).ok)
+  const refused = []
+  for (const n of ['x.jpg', '0.gif', '0.jpg.exe', '12345.jpg', '0.JPG', 'sub/0.jpg', '.jpg', '-1.jpg', '0.jpg/']) refused.push((await ins(a, n)).ok ? `ACCEPTED ${n}` : 'refused')
+  const wrongFolder = (await storageIns(d, 'u5', `${U6}/${a}/9.jpg`)).ok ? 'ACCEPTED' : 'refused'
+  const wrongSub = (await storageIns(d, 'u5', `${U5}/${b}/../${a}/9.jpg`)).ok ? 'ACCEPTED' : 'refused'
+  for (let i = 10; i < 17; i++) await q(d, 'pg', `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('event-submissions', '${U5}/${a}/${i}.jpg', '${U5}')`)
+  const total = await one(d, 'pg', `SELECT count(*)::int FROM storage.objects WHERE name LIKE '${U5}/${a}/%'`)
+  const over = (await ins(a, '20.jpg')).ok ? 'ACCEPTED' : 'refused'
+  const otherFolder = (await ins(b, '0.jpg')).ok
+  await q(d, 'pg', `DELETE FROM storage.objects WHERE name = '${U5}/${a}/16.jpg'`)
+  const room = (await ins(a, '20.jpg')).ok
+  return [good, refused, wrongFolder, wrongSub, total, over, otherFolder, room]
+}
+const pathWant = [[true, true, true, true, true], Array(9).fill('refused'), 'refused', 'refused', 12, 'refused', true, true]
+await fix('R4-6b-i. storage insert: only <uid>/<submission>/<1-4 digits>.<jpg|jpeg|png|webp>', pathProbe, pathWant,
+  ["AND p_name ~ '^[^/]+/[^/]+/[0-9]{1,4}\\.(jpg|jpeg|png|webp)$'", "AND true"])
+await fix('R4-6b-ii. storage insert: at most 12 files per submission folder (11 + 1 is fine, the 13th is refused, a deleted file gives the room back, another folder is unaffected)', pathProbe, pathWant,
+  ["o.name LIKE auth.uid()::text || '/' || v_sub::text || '/%') < 12", "o.name LIKE auth.uid()::text || '/' || v_sub::text || '/%') < 1200"])
+
+await fix('R4-6c. poster_crop: at most 2000 characters as text, on both tables (BAD_FIELDS on save; a 2000-character one passes)', async d => {
+  await open(d)
+  const id = await draft(d, 'u5')
+  const crop = n => ({ k: 'x'.repeat(n) })
+  const at2000 = await q(d, 'u5', `SELECT public.save_event_draft('${id}', ${J1({ poster_crop: crop(1991) })})`)
+  const len = await one(d, 'pg', `SELECT char_length(poster_crop::text) FROM public.event_submissions WHERE id = '${id}'`)
+  const at2001 = await q(d, 'u5', `SELECT public.save_event_draft('${id}', ${J1({ poster_crop: crop(1992) })})`)
+  const kept = await one(d, 'pg', `SELECT char_length(poster_crop::text) FROM public.event_submissions WHERE id = '${id}'`)
+  const notObj = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"poster_crop":"text"}')`)
+  const small = await q(d, 'u5', `SELECT public.save_event_draft('${id}', '{"poster_crop":{"x":0.1,"y":0.2,"zoom":1.5}}')`)
+  return [at2000.ok, len, at2001.ok ? 'SAVED' : at2001.msg, kept, notObj.ok ? 'SAVED' : notObj.msg, small.ok]
+}, [true, 2000, 'BAD_FIELDS', 2000, 'BAD_FIELDS', true],
+  ["CONSTRAINT event_submissions_crop_check CHECK (poster_crop IS NULL OR (jsonb_typeof(poster_crop) = 'object' AND char_length(poster_crop::text) <= 2000)),", "CONSTRAINT event_submissions_crop_check CHECK (poster_crop IS NULL OR jsonb_typeof(poster_crop) = 'object'),"])
+await fix('R4-6c2. poster_crop on events: a 2001-character one is refused by the table, a 2000-character one is not', async d => {
+  const id = (await q(d, 'pg', `INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'crop row', ${FUT(3)}, 'approved', 'manual') RETURNING id`)).rows[0].id
+  const set = n => q(d, 'pg', `UPDATE public.events SET poster_crop = jsonb_build_object('k', repeat('x', ${n})) WHERE id = '${id}'`)
+  const a = await set(1991), b = await set(1992)
+  return [a.ok, b.ok ? 'SAVED' : b.msg.includes('events_poster_crop_check') ? 'check' : b.msg]
+}, [true, 'check'],
+  ["CHECK (poster_crop IS NULL OR (jsonb_typeof(poster_crop) = 'object' AND char_length(poster_crop::text) <= 2000));", "CHECK (poster_crop IS NULL OR jsonb_typeof(poster_crop) = 'object');"])
+
+await fix('R4-7. photo delete: the organiser may delete a file only in state draft / needs_fix (not pending, approved, removed); an admin always may', async d => {
+  await open(d)
+  const mk = async state => {
+    const id = (await q(d, 'pg', `INSERT INTO public.event_submissions (author_id, kind, state, title) VALUES ('${U5}', 'new', '${state}', 'zz ${state}') RETURNING id`)).rows[0].id
+    await q(d, 'pg', `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('event-submissions', '${U5}/${id}/0.jpg', '${U5}')`)
+    return `${U5}/${id}/0.jpg`
+  }
+  const out = []
+  for (const st of ['draft', 'needs_fix', 'pending', 'approved', 'removed']) out.push(st + ':' + ((await storageDel(d, 'u5', await mk(st))).rows?.length ?? 'err'))
+  const pend = await mk('pending'), appr = await mk('approved')
+  out.push('stranger:' + ((await storageDel(d, 'u6', await mk('draft'))).rows?.length ?? 'err'))
+  out.push('admin pending:' + ((await storageDel(d, 'admin', pend)).rows?.length ?? 'err'), 'admin approved:' + ((await storageDel(d, 'admin', appr)).rows?.length ?? 'err'))
+  return out
+}, ['draft:1', 'needs_fix:1', 'pending:0', 'approved:0', 'removed:0', 'stranger:0', 'admin pending:1', 'admin approved:1'],
+  ["WHEN 'delete' THEN v_state IN ('draft', 'needs_fix')", "WHEN 'delete' THEN v_state <> 'pending'"])
+
+await fix('R4-8a. no infinite start / end dates (BAD_FIELDS), finite ones pass', async d => {
+  await open(d)
+  const id = await draft(d, 'u5')
+  const sv = f => q(d, 'u5', `SELECT public.save_event_draft('${id}', ${J1(f)})`)
+  const bad = []
+  for (const f of [{ start_date: 'infinity' }, { start_date: '-infinity' }, { end_date: 'infinity' }, { end_date: '-infinity' }]) { const r = await sv(f); bad.push(r.ok ? 'SAVED' : r.msg) }
+  const ok = await sv({ start_date: new Date(Date.now() + 9 * 864e5).toISOString(), end_date: new Date(Date.now() + 10 * 864e5).toISOString() })
+  return [bad, ok.ok]
+}, [Array(4).fill('BAD_FIELDS'), true],
+  ["CONSTRAINT event_submissions_dates_check CHECK ((start_date IS NULL OR isfinite(start_date)) AND (end_date IS NULL OR isfinite(end_date))),", ""])
+await fix('R4-8b. latitude / longitude: NaN, Infinity and values outside -90..90 / -180..180 are BAD_FIELDS; the edges pass', async d => {
+  await open(d)
+  const id = await draft(d, 'u5')
+  const sv = f => q(d, 'u5', `SELECT public.save_event_draft('${id}', ${J1(f)})`)
+  const bad = []
+  for (const f of [{ latitude: 'NaN' }, { latitude: 'Infinity' }, { latitude: '-Infinity' }, { latitude: 90.5 }, { latitude: -91 }, { longitude: 'NaN' }, { longitude: 'Infinity' }, { longitude: 180.1 }, { longitude: -181 }]) { const r = await sv(f); bad.push(r.ok ? 'SAVED' : r.msg) }
+  const edges = []; for (const f of [{ latitude: 90, longitude: 180 }, { latitude: -90, longitude: -180 }, { latitude: 35.1, longitude: 33.4 }]) edges.push((await sv(f)).ok)
+  return [bad, edges]
+}, [Array(9).fill('BAD_FIELDS'), [true, true, true]],
+  ["CONSTRAINT event_submissions_coords_check CHECK ((latitude IS NULL OR latitude BETWEEN -90 AND 90) AND (longitude IS NULL OR longitude BETWEEN -180 AND 180)),", ""])
+await fix('R4-8c. admin_create_venue_place: NULL coordinates are BAD_FIELDS (a venue with a point passes)', async d => {
+  const mk = (lat, lng) => q(d, 'admin', `SELECT public.admin_create_venue_place('Null point hall', ${lat}, ${lng}, 'nicosia')`)
+  const out = []
+  for (const [a, b] of [['NULL', '33.4'], ['35.1', 'NULL'], ['NULL', 'NULL'], ["'NaN'::numeric", '33.4'], ['91', '33.4']]) { const r = await mk(a, b); out.push(r.ok ? 'CREATED' : r.msg) }
+  const ok = await mk('35.1', '33.4')
+  return [out, ok.ok, await one(d, 'pg', `SELECT count(*)::int FROM public.places WHERE name = 'Null point hall'`)]
+}, [Array(5).fill('BAD_FIELDS'), true, 1],
+  ["OR p_lat IS NULL OR p_lng IS NULL OR p_lat NOT BETWEEN -90 AND 90", "OR p_lat NOT BETWEEN -90 AND 90"])
+
+await fix('R4-10a. genre labels: Persian jazz, German acoustic, Russian / Greek / French fasil carry the approved wording (and not the old one)', async d => {
+  const lab = (k, l) => one(d, 'pg', `SELECT labels ->> '${l}' FROM public.event_music_genres WHERE key = '${k}'`)
+  return [await lab('jazz_blues', 'Persian'), await lab('acoustic', 'German'), await lab('fasil_art_music', 'Russian'), await lab('fasil_art_music', 'Greek'), await lab('fasil_art_music', 'French'),
+          await lab('acoustic', 'Turkish'), await lab('jazz_blues', 'Arabic')]
+}, ['جاز / بلوز', 'Akustisch', 'Фасыл / турецкая классика', 'Φασίλ / τουρκικό έντεχνο', 'Fasıl / musique classique turque', 'Akustik', 'جاز / بلوز'],
+  ['"German":"Akustisch"', '"German":"Akustik"'])
+await fix('R4-10b. the draft heads-up speaks the formal voice in Russian and Persian (title, one, many)', async d => {
+  await open(d)
+  await q(d, 'pg', `UPDATE public.profiles SET preferred_language = 'Russian' WHERE id = '${U5}'`)
+  await q(d, 'pg', `UPDATE public.profiles SET preferred_language = 'Persian' WHERE id IN ('${U6}', '${U7}')`)
+  const ins = (u, n, t) => q(d, 'pg', `INSERT INTO public.event_submissions (author_id, kind, state, title, last_touched_at) SELECT '${u}', 'new', 'draft', '${t}' || g, now() - interval '28 days' FROM generate_series(1, ${n}) g`)
+  await ins(U5, 1, 'Concert'); await ins(U6, 1, 'Konser'); await ins(U7, 3, 'Gece')
+  const H11 = `(date_trunc('day', now() AT TIME ZONE 'Asia/Famagusta') + interval '11 hours 5 minutes') AT TIME ZONE 'Asia/Famagusta'`
+  const n = await one(d, 'pg', `SELECT private.event_draft_heads_up_at(${H11})`)
+  const row = async u => (await q(d, 'pg', `SELECT title || ' / ' || body AS x FROM public.notifications WHERE type = 'event_draft' AND user_id = '${u}'`)).rows[0].x
+  return [n, await row(U5), await row(U6), await row(U7)]
+}, [3, 'Ваш черновик скоро будет удалён / Черновик Concert1 будет удалён через 3 дня. Откройте его, если хотите продолжить.',
+    'پیش‌نویس شما به‌زودی حذف می‌شود / پیش‌نویس Konser1 تا ۳ روز دیگر حذف می‌شود. اگر می‌خواهید ادامه بدهید، بازش کنید.',
+    'پیش‌نویس شما به‌زودی حذف می‌شود / 3 مورد از پیش‌نویس‌های شما تا ۳ روز دیگر حذف می‌شوند. اگر می‌خواهید ادامه بدهید، بازشان کنید.'],
+  ["'پیش‌نویس شما به‌زودی حذف می‌شود', 'پیش‌نویس %s", "'پیش‌نویس تو به‌زودی حذف می‌شود', 'پیش‌نویس %s"])
+t('R4-10c. the old informal wording is gone from the file (ru "Твой / Открой", fa "تو / می‌خواهی")', ['Твой черновик', 'Открой его', 'Открой их', 'می‌خواهی ادامه', 'پیش‌نویس تو ', 'جز / بلوز', '"German":"Akustik"', 'турецкая классическая музыка', 'musique d’art turque'].map(x => readFileSync(dir(MIG), 'utf8').includes(x)), Array(9).fill(false))
+
+{
+  const HDR = "remove_event's photos are moved by the admin client before the call (plan 3.8a)"
+  const text = readFileSync(dir(MIG), 'utf8'), head = text.slice(0, text.indexOf('SET ROLE postgres;'))
+  t('R4-11. the header says remove_event\'s photos are moved by the admin client before the call, and the access section names the status rule and the hidden admin ids', [head.includes(HDR),
+    head.includes('never its status or rejection_reason'), head.includes('nobody with an app key reads WHO linked or decided'), head.includes('at most 50 open drafts')], [true, true, true, true])
+  t('  red once: the same checks on a header with the line removed', [head.replace(HDR, '').includes(HDR), head.replace('never its status or rejection_reason', '').includes('never its status or rejection_reason')], [false, false])
+}
 
 console.log(`\n${nOk} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

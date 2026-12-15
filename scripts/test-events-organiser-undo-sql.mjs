@@ -394,6 +394,35 @@ const refusal = async (key, name, setup, expect, fixup, { fixture = {} } = {}) =
   ok('objects missing (partly undone): REFUSES', !r.ok && r.msg.includes('objects are missing'), r.msg)
   REFUSALS.missing = 'objects missing (partly undone)'
 }
+// each table the undo locks and checks: dropping it leaves the undo with ITS OWN message (the existence check runs before the LOCK), never a raw "relation does not exist"
+for (const tbl of ['event_submissions', 'place_members', 'place_link_requests', 'event_cancel_notices']) {
+  const d = await fresh({ mig: true }); await seedData(d)
+  await d.exec(`DROP TABLE public.${tbl} CASCADE`)
+  const r = await applyFile(d, UNDO_PATH)
+  ok(`${tbl} missing (partly undone): REFUSES with the file's own message, not a raw SQL error`, !r.ok && r.msg.includes('REFUSING') && r.msg.includes('objects are missing') && !/does not exist/i.test(r.msg), r.msg)
+}
+// the LOCK: every table the checks read is locked ACCESS EXCLUSIVE before the first check; the in-file lock check names the one that is not
+{
+  const LOCKED = ['event_submissions', 'events', 'place_members', 'place_link_requests', 'content_reports', 'notifications', 'event_cancel_notices', 'profiles']
+  const text = readFileSync(UNDO_PATH, 'utf8')
+  const m = /LOCK TABLE ([^;]+) IN ACCESS EXCLUSIVE MODE;/.exec(text)
+  ok('the LOCK statement names exactly the 8 tables the checks read, in ACCESS EXCLUSIVE mode', !!m && JSON.stringify(m[1].split(',').map(x => x.trim().replace('public.', '')).sort()) === JSON.stringify([...LOCKED].sort()), m ? m[1] : 'no LOCK TABLE')
+  const iLock = text.indexOf('LOCK TABLE'), iCheck = text.indexOf("IF EXISTS (SELECT 1 FROM public.event_submissions)"), iTimeout = text.indexOf("SET LOCAL lock_timeout"), iExists = text.indexOf("objects are missing")
+  ok('order: lock_timeout, then the existence check, then the LOCK, then the first emptiness check (storage.objects is not locked)', iTimeout > 0 && iTimeout < iExists && iExists < iLock && iLock < iCheck && !/LOCK TABLE[^;]*storage\./.test(text), `${iTimeout} ${iExists} ${iLock} ${iCheck}`)
+  const moved = text.replace(m[0], '').replace("IF EXISTS (SELECT 1 FROM public.events WHERE source = 'organizer')", m[0] + "\n  IF EXISTS (SELECT 1 FROM public.events WHERE source = 'organizer')")
+  ok('  red once: the same order check on a copy with the LOCK moved behind the first check', !(moved.indexOf('LOCK TABLE') < moved.indexOf("IF EXISTS (SELECT 1 FROM public.event_submissions)")), 'the order check cannot tell')
+  for (const tbl of LOCKED) {
+    const list = m[1].split(',').map(x => x.trim()).filter(x => x !== `public.${tbl}`).join(', ')
+    const d = await fresh({ mig: true }); await seedData(d)
+    const s0 = await snapshot(d)
+    const r = await applyFile(d, mutantOf(m[0], `LOCK TABLE ${list} IN ACCESS EXCLUSIVE MODE;`))
+    ok(`  red once: a LOCK without ${tbl} is REFUSED by the file's own lock check, naming it, nothing applied`, !r.ok && r.msg.includes('REFUSING') && r.msg.includes(`${tbl} is not locked by this transaction`), r.ok ? 'the undo APPLIED' : r.msg)
+    compare(`    ${tbl}: nothing changed after the refusal`, s0, await snapshot(d), { quiet: true })
+  }
+  const d = await fresh({ mig: true }); await seedData(d)
+  const r = await applyFile(d, UNDO_PATH)
+  ok('  POSITIVE CONTROL: the real file (all 8 locked) undoes fine on the same kind of database', r.ok, r.msg)
+}
 const U = (sql) => d => d.exec(sql)
 await refusal('submission', 'an event_submissions row', U(`INSERT INTO public.event_submissions (author_id, kind, state, title) VALUES ('${U5}', 'new', 'draft', 'zz')`), 'event submissions exist', U(`DELETE FROM public.event_submissions`))
 await refusal('organizer', 'an events row with source organizer', U(`INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'zz', now() + interval '2 days', 'approved', 'organizer')`), 'source organizer', U(`DELETE FROM public.events WHERE source = 'organizer'`))

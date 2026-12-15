@@ -2357,7 +2357,9 @@ WITH report AS (
     ('20261290_events_organiser','event_photo_moves_reason_check'),
     ('20261290_events_organiser','event_review_log_detail_check'),
     ('20261290_events_organiser','event_submissions_category_check'),
+    ('20261290_events_organiser','event_submissions_coords_check'),
     ('20261290_events_organiser','event_submissions_crop_check'),
+    ('20261290_events_organiser','event_submissions_dates_check'),
     ('20261290_events_organiser','event_submissions_currency_check'),
     ('20261290_events_organiser','event_submissions_description_check'),
     ('20261290_events_organiser','event_submissions_edit_target_check'),
@@ -9243,7 +9245,7 @@ WITH report AS (
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
                   = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')
                          -- 20261290 adds the organiser functions that legitimately read organizer_id (derived from the harness after applying it, never a remembered list)
-                         THEN 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
+                         THEN 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, private.release_place_events, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
                          ELSE 'public.admin_event_organizers, public.ev_guard_write' END, false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
@@ -9855,6 +9857,9 @@ WITH report AS (
                      AND p.prosrc LIKE '%hidden_at%' AND p.prosrc LIKE '%removed_by_admin%' AND p.prosrc LIKE '%is_test%'
                      AND p.prosrc LIKE '%owner_place_id%' AND p.prosrc LIKE '%nightlife_override%'
                      AND p.prosrc LIKE '%performers%' AND p.prosrc LIKE '%music_genre%' AND p.prosrc LIKE '%first_approved_at%' AND p.prosrc LIKE '%notify_followers%'
+                     -- a row that came from an organiser: its status and rejection_reason are RPC-only even for an admin (the Gişe / manual rows keep the old direct status change)
+                     AND p.prosrc LIKE '%OLD.source IS NOT DISTINCT FROM ''organizer''%' AND p.prosrc LIKE '%NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason%'
+                     AND p.prosrc LIKE '%of an organiser event are written by the admin RPCs only%'
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')), false)
   -- The 16 new tables (15 + the genre list): RLS on, no client write grant anywhere, anon reads nothing except the one public-config view table, authenticated reads only the policy-gated ones.
   UNION ALL SELECT '20261290_events_organiser','the 16 organiser tables: RLS on, exactly 6 policies (admin SELECT on submissions and the review log, own-row SELECT on place_members and place_link_requests, public SELECT on app_public_config and on event_music_genres), no INSERT / UPDATE / DELETE / TRUNCATE for anon or authenticated, no PUBLIC grant',
@@ -9870,6 +9875,14 @@ WITH report AS (
                        'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres')) = 6, false)
     AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log',
                        'event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state')), false)
+  -- Admin ids: place_members and place_link_requests are readable by COLUMN for authenticated (every column but linked_by / decided_by), never by table, never by anon.
+  UNION ALL SELECT '20261290_events_organiser','place_members / place_link_requests: authenticated reads every column except linked_by / decided_by (column grants only: no table-level SELECT); anon reads neither',
+    COALESCE((SELECT count(*) = 2 AND bool_and(NOT has_table_privilege('authenticated', c.oid, 'SELECT') AND NOT has_table_privilege('anon', c.oid, 'SELECT')
+                     AND NOT has_column_privilege('authenticated', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
+                     AND NOT has_column_privilege('anon', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
+                     AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))
+                         = (SELECT count(*) - 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped))
+                FROM pg_class c WHERE c.oid IN (to_regclass('public.place_members'), to_regclass('public.place_link_requests'))), false)
   -- Functions: every public function this file added is callable by authenticated and NOT by PUBLIC; anon only for the three helpers the share and sign-in screens need; the two timers service_role only; the private ones nobody.
   UNION ALL SELECT '20261290_events_organiser','organiser functions: no PUBLIC grant; anon EXECUTE only on can_see_nightlife / i_am_event_tester / event_link_status; the two timers service_role only; every private helper has no API-role EXECUTE',
     COALESCE((SELECT count(*) = 49
@@ -9884,11 +9897,11 @@ WITH report AS (
                   'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
                   'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
                   'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
-    AND COALESCE((SELECT count(*) = 29 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+    AND COALESCE((SELECT count(*) = 31 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
                 FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
                   'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
                   'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
-                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at'])), false)
+                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events'])), false)
   -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
   UNION ALL SELECT '20261290_events_organiser','8 replaced bodies carry "-- organiser (20261290)"; auto_hide_reported_content has the marked event branch (3 distinct reporters since restored_at); the replaced RPCs apply the nightlife filter',
     COALESCE((SELECT count(*) = 8 AND bool_and(p.prosrc LIKE '%-- organiser (20261290)%')
@@ -9955,7 +9968,7 @@ WITH report AS (
     ELSE (
       NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']))
       AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife','i_am_event_tester','event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event','withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link','unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','event_link_status','approve_event_submission','request_event_fix','remove_event','restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place','admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings','set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override','admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up']))
-                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at'])))
+                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events'])))
       AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = ANY (ARRAY['a_event_report_guard','a_organiser_stamps_via_rpc','event_submissions_version','events_before_delete','events_set_nightlife','places_after_category']))
       AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (schemaname = 'public' AND policyname IN ('events_hide_nightlife','places_hide_nightlife','event_music_genres_select'))
                                                    OR (schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')))
