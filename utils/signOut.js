@@ -73,6 +73,20 @@ export async function saveFollowPushLang(userId, lang) {
   await supabase.from('ktff_follow_settings').update({ push_lang: lang }).eq('user_id', userId).not('push_token', 'is', null)
 }
 
+// A yes to Canlı Skor's question is for match notifications only. If this phone's address is still on the profile from before
+// notifications were switched off, that yes would bring every other ADA push back, so it is taken off the profile. Only this phone's
+// address (another phone on the account keeps its own), customer and admin accounts only.
+export async function keepMatchPushOnly(token, userId) {
+  if (signingOut) return
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session || isGuest(session) || session.user?.id !== userId) return
+  if (!(await accountGetsMatchPush(userId)) || signingOut) return
+  const { error } = await supabase.from('profiles').update({ push_token: null }).eq('id', userId).eq('push_token', token)
+  if (error || rememberedToken !== token) return
+  rememberedToken = null
+  try { await AsyncStorage.removeItem(TOKEN_KEY) } catch {}
+}
+
 // A partner account keeps no match-only token (syncFollowTokenForAccount, utils/ktffFollow.js): clears this one column on the
 // account's own row, whichever phone saved it. Follows, switch, language and the profile token stay as they are.
 export async function clearPartnerFollowToken(userId) {

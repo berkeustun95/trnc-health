@@ -602,13 +602,17 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       const { status } = await require('expo-notifications').getPermissionsAsync()
       setNotifOk(status === 'granted')
       if (status === 'granted') syncToken(true)
-      else if (!asked.current) { asked.current = true; onAskPush?.() }
+      else if (!asked.current) { asked.current = true; await askPush() }
     } catch {}
+  }
+  // The answer is for match notifications only (App's askPushAfterFollow); a yes shows here at once.
+  const askPush = async () => {
+    if ((await onAskPush?.()) === true) { setNotifOk(true); syncToken(true) }
   }
   const onFixNotif = async () => {
     try {
       const p = await require('expo-notifications').getPermissionsAsync()
-      if (p.status === 'undetermined' && onAskPush) { onAskPush(); return }
+      if (p.status === 'undetermined' && onAskPush) { await askPush(); return }
     } catch {}
     Linking.openSettings().catch(() => {})
   }

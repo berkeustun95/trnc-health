@@ -355,6 +355,17 @@ describe('flag on', () => {
     expect(onAskPush).toHaveBeenCalledTimes(1)
   })
 
+  test.each([['yes', true, false], ['no', false, true]])('the answer shows on Takip at once: %s', async (_, answer, warned) => {
+    mockState.perm = 'undetermined'
+    const onAskPush = jest.fn(async () => { if (answer) mockState.perm = 'granted'; return answer })
+    await mount({ onAskPush })
+    await fireEvent.press(screen.getByLabelText('Follow the match Alpha – Beta'))
+    await waitFor(() => expect(onAskPush).toHaveBeenCalledTimes(1))
+    await fireEvent.press(screen.getByText(t('lsTabFollowing', L)))
+    await screen.findByText(t('lsFollowPushTitle', L))
+    expect(!!screen.queryByText(t('lsFollowNotifOff', L))).toBe(warned)
+  })
+
   test('notifications already on: no ask', async () => {
     const onAskPush = jest.fn()
     await mount({ onAskPush })

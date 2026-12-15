@@ -72,7 +72,7 @@ test("routePush 'live_scores' only acts through openLiveScoresPush, which needs 
 })
 
 test('the follow primer variant is wired to the Live Scores screen', () => {
-  expect(app).toContain("pushPrimerVariant.current = 'ktffFollow'")
+  expect(app).toContain("requestWithPrimer('notifications', { variant: 'ktffFollow' })")
   expect(app).toContain('onAskPush={KTFF_FOLLOW ? askPushAfterFollow : undefined}')
   expect(app).not.toContain('claimGuestFollows')
   expect(app).toContain('onRequireAccount={requireAccount} />')
