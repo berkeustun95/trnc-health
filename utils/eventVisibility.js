@@ -240,7 +240,7 @@ export function dateWindows(key, pickedDate, now = new Date()) {
     }
     case 'weekend': {
       const main = win(at(dow === 0 ? 0 : 6 - dow), at(sunday + 1, 5), at(sunday + 1))
-      // Monday 00:00-05:00 is still Sunday night: the tail is a window of its own (events from Monday itself stay out).
+      // Monday 00:00-05:00 is still Sunday night: the tail is a window of its own (it opens at Monday 00:00, so an own-day event of Monday itself stays out, but an ordinary Monday 00:00-04:59 start counts as Sunday night, as the approved table says).
       return dow === 1 && p.hh < TONIGHT_END_HOUR ? [win(at(0), at(0, 5), at(0)), main] : [main]
     }
     case 'week':

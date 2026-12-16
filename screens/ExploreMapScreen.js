@@ -56,7 +56,7 @@ import EventMapSheet from '../components/events/EventMapSheet'
 import { HotelMarker, HotelCard, HOTEL_INK, HOTEL_COLUMNS } from '../components/MapHotels'
 import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
-import { eventsInRange, eventRangeCounts, eventChipCount, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
+import { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
@@ -728,6 +728,10 @@ export default function ExploreMapScreen({
   const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
   const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
+  // EVENTS_FIND: when the selected venue's last event has ended, the selection goes with it.
+  useEffect(() => {
+    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) setEventVenue(null)
+  }, [eventVenue, eventVenues])
   const stripEvents  = useMemo(
     () => (eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),
     [eventVenue, eventVenues, rangedEvents]
@@ -853,14 +857,22 @@ export default function ExploreMapScreen({
   // Frame the window's venues on entry and on every window change — not on a return from an event
   // page (the restored camera wins). One venue: a street-level view, not fitToCoordinates' max zoom.
   const skipEventFit = useRef(!!snap?.eventsMode)
+  const fitPrev = useRef(null)
   useEffect(() => {
-    if (!eventsMode) return
+    if (!eventsMode) { fitPrev.current = null; return }
+    if (EVENTS_FIND) {
+      // The clock's minute tick can remove a venue: that must not pull the camera away from where the user is looking.
+      const cur = { eventRange, eventFree, rows: eventRows }
+      const go = shouldReframe(fitPrev.current, cur)
+      fitPrev.current = cur
+      if (!go) return
+    }
     if (skipEventFit.current) { if (eventVenues.length) skipEventFit.current = false; return }
     const pts = eventVenues.map(v => ({ latitude: v.latitude, longitude: v.longitude }))
     if (pts.length === 1) {
       mapRef.current?.animateToRegion({ ...pts[0], latitudeDelta: 0.05, longitudeDelta: 0.05 }, 400)
     } else fitTo(pts, 0.35)
-  }, [eventsMode, eventRange, eventVenues.length])
+  }, EVENTS_FIND ? [eventsMode, eventRange, eventFree, eventRows, eventVenues.length] : [eventsMode, eventRange, eventVenues.length])
   // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
   // Routes and Hotels turn it off.
   const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])

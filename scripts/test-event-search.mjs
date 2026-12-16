@@ -41,6 +41,17 @@ assert.equal(isFreeEvent({ price_from: null }), false)
 assert.equal(isFreeEvent({}), false)
 assert.equal(isFreeEvent({ price_from: 150 }), false)
 assert.equal(isFreeEvent({ price_from: null, price_text: 'Ücretsiz' }), false)
+assert.equal(isFreeEvent({ price_from: 0, price_text: '150 TL' }), false)       // a written price: not free
+assert.equal(isFreeEvent({ price_from: 0, price_text: '   ' }), true)           // blank text is no text
+assert.equal(isFreeEvent({ price_from: 0, price_text: null }), true)
+assert.equal(isFreeEvent({ price_from: '' }), false)
+assert.equal(isFreeEvent({ price_from: false }), false)
+assert.equal(isFreeEvent({ price_from: undefined }), false)
+assert.equal(isFreeEvent({ price_from: ' ' }), false)
+assert.equal(isFreeEvent({ price_from: '0.00' }), true)
+assert.equal(isFreeEvent({ price_from: 0.0 }), true)
+assert.equal(isFreeEvent({ price_from: 'abc' }), false)
+assert.equal(isFreeEvent(null), false)
 
 // translated description: the reader's own language only (Turkish reads tr, everything else en)
 const tr = ev({ title: 'Gece', description: 'Plain text', description_i18n: { tr: 'Sahilde canlı müzik', en: 'Live music on the beach' } })
@@ -111,5 +122,10 @@ assert.deepEqual(q('hip r&b'), ['Hip Hop R&B Night'])
 assert.deepEqual(q('r b'), ['Hip Hop R&B Night'])      // the one-letter words match whole words only
 assert.deepEqual(q('r'), ['Hip Hop R&B Night', 'Brass Band Concert'])   // a single typed letter still searches as you type
 assert.deepEqual(q('bra'), ['Brass Band Concert'])
-assert.deepEqual(q('girne r'), ['Hip Hop R&B Night'])                  // letter plus a word: whole-word letter only
+assert.deepEqual(q('girne r'), ['Hip Hop R&B Night'])                  // the last one-letter word is still being typed: a word start
+// typing "jazz gecesi" letter by letter must never flash an empty result
+const jg = [ev({ title: 'Jazz Gecesi', organizer_name: 'Pera', location: 'Pera, Girne' })]
+for (const typed of ['j', 'ja', 'jazz', 'jazz ', 'jazz g', 'jazz ge', 'jazz gecesi']) assert.equal(searchEvents(jg, typed, () => null, 'Turkish').length, 1, typed)
+assert.equal(searchEvents(jg, 'jazz z', () => null, 'Turkish').length, 0)       // positive control: no word starts with z
+assert.equal(searchEvents(jg, 'g jazz', () => null, 'Turkish').length, 0)       // an EARLIER one-letter word stays whole-word (no word "g")
 console.log('event search: OK')

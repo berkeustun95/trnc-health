@@ -54,6 +54,13 @@ export function eventRangeCounts(events, ranges, now, find = false, pred = null)
 }
 export const eventChipCount = (counts, freeCounts, freeOn, key) => (freeOn ? freeCounts : counts)[key]
 
+// Keşfet events layer (EVENTS_FIND): does the camera re-frame? On entry, a date or Ücretsiz change, or newly loaded events; never for
+// the clock's minute tick (the user may be zoomed in on one venue). `rows` is the loaded array, compared by identity.
+export const shouldReframe = (prev, cur) => !prev || prev.eventRange !== cur.eventRange || prev.eventFree !== cur.eventFree || prev.rows !== cur.rows
+
+// The selected venue while it still has events in view; null once its last event has gone (so the strip is not left empty).
+export const liveVenueKey = (venueKey, venues) => (venueKey && venues.some(v => v.key === venueKey) ? venueKey : null)
+
 // One marker per venue: the same hall often runs several shows (Kıbrıs Kids Fest = 3 on one point),
 // and stacked markers hide all but one. ~11 m grid, so one building is one venue.
 export function venueGroups(events) {

@@ -5,7 +5,7 @@ let formatters = 0
 const RealDTF = Intl.DateTimeFormat
 Intl.DateTimeFormat = new Proxy(RealDTF, { construct(target, args, nt) { formatters++; return Reflect.construct(target, args, nt) } })
 const { dateWindows, eventInDate, eventInWindows, isOwnDayEvent, dateRange, eventOverlaps, isEventOver, tonightEnd, nextDateBoundary, wayOutDateFilter, keepIfSame, sameList, msToNextMinute } = await import('../utils/eventVisibility.js')
-const { eventsInRange, eventRangeCounts, eventChipCount, MAP_EVENT_RANGES_SOCIAL } = await import('../constants/mapEvents.js')
+const { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES_SOCIAL } = await import('../constants/mapEvents.js')
 const { nearNow } = await import('../constants/nearNow.js')
 const { isFreeEvent } = await import('../utils/eventSearch.js')
 
@@ -213,6 +213,28 @@ t('boundary autumn: Sun 25 Oct 12:00 (+02:00) -> Mon 00:00 at +02:00', nb('2026-
   t('one fewer event -> the new array', keepIfSame(steady, steady.slice(1)) !== steady, true)
   t('same ids but a reloaded object -> the new array (content may have changed)', keepIfSame(steady, steady.map(e => ({ ...e }))) !== steady, true)
   t('sameList order matters', sameList([evs[0], evs[1]], [evs[1], evs[0]]), false)
+}
+
+// E: the camera re-frames on entry, a date or Ücretsiz change, or newly loaded events - never on the clock's tick
+{
+  const rows = [mk('a', '2026-12-19T17:00:00Z', '2026-12-19T20:00:00Z')]
+  const cur = { eventRange: 'week', eventFree: false, rows }
+  t('reframe: on entry', shouldReframe(null, cur), true)
+  t('reframe: a minute tick (same rows, same range) does not', shouldReframe(cur, { ...cur }), false)
+  t('reframe: a date change does', shouldReframe(cur, { ...cur, eventRange: 'today' }), true)
+  t('reframe: an Ücretsiz change does', shouldReframe(cur, { ...cur, eventFree: true }), true)
+  t('reframe: newly loaded events do', shouldReframe(cur, { ...cur, rows: rows.slice() }), true)
+}
+
+// F: the selected venue goes when its last event has ended
+{
+  const venueEvents = [mk('v1', '2026-12-18T10:00:00Z', '2026-12-18T20:00:00Z'), mk('v2', '2026-12-18T10:00:00Z', '2026-12-19T20:00:00Z')]
+  venueEvents[1].latitude = 35.2
+  const key = venueGroups([venueEvents[0]])[0].key
+  const at = iso => venueGroups(eventsInRange(venueEvents, 'week', new Date(iso), true))
+  t('selected venue stays while it has an event', liveVenueKey(key, at('2026-12-18T18:00:00Z')), key)
+  t('selected venue is cleared when its last event has ended', liveVenueKey(key, at('2026-12-18T20:01:00Z')), null)
+  t('no selection stays none', liveVenueKey(null, at('2026-12-18T18:00:00Z')), null)
 }
 
 // Everything the old rule shows is still shown, except what the rules explain. Run under Europe/Nicosia (the old rule used the

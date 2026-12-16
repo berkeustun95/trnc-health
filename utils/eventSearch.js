@@ -5,7 +5,13 @@ import { t, LANGUAGES } from '../constants/i18n.js'
 import { REGION_LABEL_KEY } from '../constants/regions.js'
 
 // Free = a recorded price of exactly 0. price_text is never parsed and an empty price is unknown, not free.
-export const isFreeEvent = e => e?.price_from != null && Number(e.price_from) === 0
+// '', false, null and undefined are not free, and a written price_text means a price exists to read.
+export const isFreeEvent = e => {
+  if (!e || (e.price_text != null && String(e.price_text).trim() !== '')) return false
+  const p = e.price_from
+  if (typeof p === 'number') return p === 0
+  return typeof p === 'string' && p.trim() !== '' && Number(p) === 0
+}
 
 // Names people type for each district beyond its label (the regionFromText TOWN keys).
 const TOWN_ALIASES = {
@@ -59,9 +65,14 @@ export function searchIndex(index, query) {
   const tokens = foldEventText(query).split(' ').filter(Boolean)
   if (!tokens.length) return index.map(x => x.e)
   // In a query of several words a one-letter word ("R&B" -> r b) must be a whole word of the event, or it would match nearly
-  // everything; a single typed letter still searches as you type.
-  const found = (hay, tok) => (tok.length === 1 && tokens.length > 1 ? ` ${hay} `.includes(` ${tok} `) : hay.includes(tok))
-  return index.filter(x => tokens.every(tok => found(x.hay, tok))).map(x => x.e)
+  // everything. The LAST word is still being typed ("jazz g" on the way to "jazz gecesi"): a one-letter last word matches the
+  // start of a word. A single typed letter searches as you type.
+  const last = tokens.length - 1
+  const found = (hay, tok, i) => {
+    if (tok.length !== 1 || tokens.length === 1) return hay.includes(tok)
+    return i === last ? ` ${hay}`.includes(` ${tok}`) : ` ${hay} `.includes(` ${tok} `)
+  }
+  return index.filter(x => tokens.every((tok, i) => found(x.hay, tok, i))).map(x => x.e)
 }
 
 export const searchEvents = (events, query, regionOf = () => null, lang = null) => searchIndex(indexEvents(events, regionOf, lang), query)

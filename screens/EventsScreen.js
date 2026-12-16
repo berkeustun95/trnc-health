@@ -931,7 +931,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
 // EVENTS_FIND: each pill reports where it sits in the scrolling row, so a chosen value can be brought into view. Module-level: a
 // component defined inside the screen would remount its dropdown (and close its sheet) on every render.
 function PillSlot({ k, pos, children }) {
-  return pos ? <View onLayout={ev => { pos.current[k] = ev.nativeEvent.layout }}>{children}</View> : children
+  // The vertical room (padding, cancelled by the negative margin) is on the wrapper: on Android a child's hitSlop is cut off at its
+  // parent's edge, so the 44 dp target needs the parent to be that tall. The row looks the same.
+  return pos ? <View style={{ paddingVertical: 5, marginVertical: -5 }} onLayout={ev => { pos.current[k] = ev.nativeEvent.layout }}>{children}</View> : children
 }
 
 // EVENTS_FIND: the dropdown row. The pills scroll (natural width, never squeezed); Ücretsiz is fixed at the right.
