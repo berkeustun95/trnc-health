@@ -1,6 +1,6 @@
 // utils/partnerClearance.js: nothing a free pin or cluster draws may overlap a partner logo.
 import assert from 'node:assert/strict'
-import { clearOfPartners, toScreen, markerBox, eventClusterSize } from '../utils/partnerClearance.js'
+import { clearOfPartners, toScreen, markerBox, eventClusterSize, liveLabelScale } from '../utils/partnerClearance.js'
 
 const W = 400, H = 800
 // ~0.004° lat across 800 dp → 1 dp ≈ 0.000005°, a close old-city zoom.
@@ -76,12 +76,13 @@ assert.equal(out.length, 0, 'event cluster squeezed between two partners dropped
 // A LIVE venue (Şimdi) is never hidden: it moves up, clear of every logo in its way, label included; its longitude stays.
 const liveAt = (dx, dy, n = 1) => { const v = venueAt(dx, dy, n); return { ...v, properties: { venue: { ...v.properties.venue, live: true } } } }
 const stack = [partner, { lat: partner.lat + dLat(40), lng: partner.lng }, { lat: partner.lat + dLat(95), lng: partner.lng }]
-for (const ps of [[partner], stack]) for (const n of [1, 2, 12]) for (let dx = -60; dx <= 60; dx += 7) for (let dy = -140; dy <= 80; dy += 7) {
-  const [o, ...rest] = clearOfPartners([liveAt(dx, dy, n)], ps, region, W, H)
+assert.deepEqual([1, 2, 2.25, 2.625, 3, 3.5, 5].map(r => +liveLabelScale(r).toFixed(3)), [1, 1, 1.333, 1.143, 1, 1.143, 0.8])
+for (const k of [1, 4 / 3, 2 / 1.5]) for (const ps of [[partner], stack]) for (const n of [1, 2, 12]) for (let dx = -60; dx <= 60; dx += 7) for (let dy = -140; dy <= 80; dy += 7) {
+  const [o, ...rest] = clearOfPartners([liveAt(dx, dy, n)], ps, region, W, H, k)
   assert.ok(o && !rest.length, 'live venue kept')
   const [lng, lat] = o.geometry.coordinates, at = o.drawAt ?? { latitude: lat, longitude: lng }
   assert.equal(at.longitude, lng); assert.ok(at.latitude >= lat, 'only ever moved up')
-  const q = toScreen(at.longitude, at.latitude, region, W, H), bx = markerBox(o)
+  const q = toScreen(at.longitude, at.latitude, region, W, H), bx = { l: Math.min(-18, -32 * k), r: Math.max(18, 32 * k), t: -36 * k, b: 18 }   // what is really drawn
   for (const pp of ps) { const l = toScreen(pp.lng, pp.lat, region, W, H)
     assert.ok(q.x + bx.r <= l.x - 26 || q.x + bx.l >= l.x + 26 || q.y + bx.b <= l.y - 26 || q.y + bx.t >= l.y + 26, `live venue covers a logo at ${dx},${dy}`) }
 }

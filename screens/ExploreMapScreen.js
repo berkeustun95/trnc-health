@@ -26,6 +26,7 @@ import FilterDropdown from '../components/FilterDropdown'
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, Platform,
   ActivityIndicator, ScrollView, useWindowDimensions, Alert, Linking,
+  PixelRatio,
 } from 'react-native'
 import * as Location from 'expo-location'
 import { askedFix } from '../utils/locationServices'
@@ -42,7 +43,7 @@ import { CATEGORY_LABEL_KEY, GROUP_META, categoryToGroup, ICON_PIN, CATEGORY_ICO
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { partnerAsset } from '../constants/partnerAssets'
 import { PlaceIconMarker, PartnerMarker } from '../components/MapIconPins'
-import { clearOfPartners } from '../utils/partnerClearance'
+import { clearOfPartners, liveLabelScale } from '../utils/partnerClearance'
 import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
@@ -439,6 +440,8 @@ function PinCard({ pin, lang, onClose, onViewProfile, bottom }) {
 // AccountRequiredSheet message for a guest's medal. A `…Key =` literal so the i18n coverage
 // scan sees it (a function-call argument is invisible to it).
 const medalGateKey = 'medalGuestGate'
+
+const LABEL_SCALE = Platform.OS === 'android' ? liveLabelScale(PixelRatio.get()) : 1
 
 export default function ExploreMapScreen({
   facilities,
@@ -1075,7 +1078,7 @@ export default function ExploreMapScreen({
   // MAP_NOW: the live venues as single features, moved clear of partner logos like the layer's own markers.
   const liveFeatures = useMemo(
     () => (MAP_NOW && !routesMode && !hotelsMode
-      ? clearOfPartners(eventVenues.filter(v => v.live).map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })), partnerPins, region, width, height)
+      ? clearOfPartners(eventVenues.filter(v => v.live).map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })), partnerPins, region, width, height, LABEL_SCALE)
       : []),
     [eventVenues, routesMode, hotelsMode, partnerPins, region, width, height]
   )

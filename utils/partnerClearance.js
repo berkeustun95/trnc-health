@@ -17,7 +17,11 @@ export const eventClusterSize = n => (n < 10 ? 40 : n < 100 ? 48 : 56)
 export const LIVE_LABEL_H = 18
 export const LIVE_LABEL_W = 64   // fits the longest label (French "En cours") with its padding and border
 
-export function markerBox(c) {
+// Android draws the label picture at its raw pixel size, and React Native picks the next larger of the 1x-4x files: on a 2.25 screen the 3x
+// picture shows a third bigger. The clearance counts the size really drawn.
+export const liveLabelScale = ratio => ([1, 2, 3, 4].find(s => s >= ratio) ?? 4) / ratio
+
+export function markerBox(c, labelScale = 1) {
   if (c.properties?.eventCluster) {
     const h = eventClusterSize(c.properties.point_count) / 2
     return { l: -h, r: h, t: -h, b: h }
@@ -28,8 +32,8 @@ export function markerBox(c) {
     const n = c.properties.venue.events.length
     const extra = n < 2 ? 0 : (n < 10 ? 18 : 22) - 10
     if (c.properties.venue.live) {
-      const lw = Math.max(36 + extra, LIVE_LABEL_W)
-      return { l: -lw / 2, r: lw / 2, t: -(18 + LIVE_LABEL_H), b: 18 }   // the spacer below is blank, it covers nothing
+      const lw = Math.max(36 + extra, LIVE_LABEL_W * labelScale)
+      return { l: -lw / 2, r: lw / 2, t: -(18 + LIVE_LABEL_H) * Math.max(1, labelScale), b: 18 }   // the spacer below is blank, it covers nothing
     }
     const w = 36 + extra
     return { l: -w / 2, r: w / 2, t: -18, b: 18 }
@@ -57,14 +61,14 @@ const hit = (a, ax, ay, b, bx, by) =>
 
 // clusters: Supercluster features. partners: pins {lat, lng}. Returns the features to draw; a moved cluster
 // carries `drawAt` = { latitude, longitude } (the tap still expands the real cluster).
-export function clearOfPartners(clusters, partners, region, width, height) {
+export function clearOfPartners(clusters, partners, region, width, height, labelScale = 1) {
   if (!partners.length || !region || !width || !height) return clusters
   const ps = partners.map(p => toScreen(p.lng, p.lat, region, width, height))
   const out = []
   for (const c of clusters) {
     const [lng, lat] = c.geometry.coordinates
     const s = toScreen(lng, lat, region, width, height)
-    const box = markerBox(c)
+    const box = markerBox(c, labelScale)
     const over = ps.find(p => hit(box, s.x, s.y, PARTNER, p.x, p.y))
     if (!over) { out.push(c); continue }
     if (c.properties.venue?.live) {

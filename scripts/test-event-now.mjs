@@ -269,7 +269,8 @@ ok('the label is 64 wide, the clearance box uses the same width, and a redraw is
   const many = markerBox({ properties: { venue: { events: Array(12).fill(A), live: true } } })
   assert.equal(many.r - many.l, LIVE_LABEL_W)                       // 36 + 12 = 48 < 64
   const wrap = read('components/MapEvents.js')
-  assert.match(wrap, /\[active, venue\.events\.length, liveLabel, liveLabel \? venue\.events\[0\]\.category : null\]/)
+  assert.match(wrap, /\[active, venue\.events\.length, liveLabel, fit, \(liveLabel \|\| fit\) \? venue\.events\[0\]\.category : null\]/)   // Android pins get `fit`, not liveLabel
+  assert.ok(readFileSync(new URL('../screens/ExploreMapScreen.js', import.meta.url), 'utf8').includes('partnerPins, region, width, height, LABEL_SCALE)'))
   assert.match(wrap, /maxWidth: LIVE_LABEL_W/)
 })
 ok('the tags never resize a mounted image: thumbs and the poster have fixed boxes, tags are inline text', () => {

@@ -3,7 +3,7 @@
 //
 // Why pictures: react-native-maps 1.20.1 draws every custom-child marker into a fixed 100x100 PIXEL bitmap on the new architecture
 // (MapMarker.java createDrawable never gets its size), which cut the label. A Marker with the `image` prop is loaded at its natural pixel
-// size, so on Android the label is a second marker (components/LiveLabelMarker.js) drawn from these files. iOS keeps the one-marker version.
+// size, so on Android the label is a second marker (components/MapEvents.js) drawn from these files. iOS keeps the one-marker version.
 //
 // Look = components/MapEvents.js m.liveLabelText: Inter Bold 11, white on colors.dangerInk, 1 px white border, radius 8, 6 px side padding.
 // Inter has no Arabic glyphs: Arabic and Persian use the system Arabic face (Geeza Pro on this Mac; Android falls back to Noto Sans Arabic
