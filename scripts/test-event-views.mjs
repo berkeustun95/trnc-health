@@ -169,13 +169,19 @@ ok('the screen step: view, then filters, then order or grouping; İlçe numbers 
   assert.deepEqual(run({}).districtCounts, { kyrenia: 4, lefke: 2 })
   assert.deepEqual(ids(run({ view: 'popular' })), ['p2', 'p3', 'p1'])
   assert.deepEqual(run({ view: 'popular' }).districtCounts, { kyrenia: 1, lefke: 2 })
-  assert.deepEqual(ids(run({ view: 'new' })), ['s1']); assert.deepEqual(run({ view: 'new' }).moreById, { s1: 2 })
+  assert.deepEqual(ids(run({ view: 'new' })), ['s1']); assert.deepEqual(run({ view: 'new' }).datesById, { s1: ['s1', 's2', 's3'] })   // the "+2 tarih" list: every date, soonest first
   assert.deepEqual(run({ view: 'new' }).districtCounts, { kyrenia: 1 })
   const later = run({ view: 'new', dateOk: e => e.id !== 's1' })                 // s1 filtered out: the card is the soonest date left
-  assert.deepEqual(ids(later), ['s2']); assert.deepEqual(later.moreById, { s2: 1 })
+  assert.deepEqual(ids(later), ['s2']); assert.deepEqual(later.datesById, { s2: ['s2', 's3'] })
   assert.deepEqual(ids(run({ view: 'popular', searched: ev.filter(e => e.id !== 'p2') })), ['p3', 'p1'])
   assert.deepEqual(ids(run({ district: 'lefke' })), ['p2', 'p3']); assert.deepEqual(run({ district: 'lefke' }).districtCounts, { kyrenia: 4, lefke: 2 })
   assert.deepEqual(ids(run({ freeOnly: true })), ['p2']); assert.deepEqual(run({ freeOnly: true }).districtCounts, { lefke: 1 })
+  assert.equal(run({ view: 'popular' }).datesById, null); assert.equal(run({}).datesById, null)
+  // the date list obeys the view's rules: an ended date, one gone from the feed and (for a non-adult) nightlife are not in it
+  const g = (id, d, o = {}) => mk(id, { title: 'R', location: 'R, Girne', created_at: fresh, source: 'gisekibris', last_seen_at: iso(now.getTime()), ...at(d), ...o })
+  const rules = [g('r1', 1), g('r2', 2), g('over', -1), g('gone', 3, { last_seen_at: iso(now.getTime() - 21 * H) }), g('night', 4, { category: 'nightlife' })]
+  const list = adult => { const b = baseSet(rules, { now, adult }); return run({ view: 'new', searched: rules, base: b, idx: newShows(b, now) }).datesById }
+  assert.deepEqual(list(false), { r1: ['r1', 'r2'] }); assert.deepEqual(list(true), { r1: ['r1', 'r2', 'night'] })
   assert.equal(run({ view: 'new' }).freeAvailable, false); assert.equal(run({}).freeAvailable, true)
 })
 
@@ -184,6 +190,8 @@ ok('wiring: App passes the real 18+ answer, the base set comes from the loaded e
   assert.equal(app.split('adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)}').length, 2)
   assert.equal(scr.split('baseSet(events, { now, adult })').length, 2)
   assert.equal(scr.split('searched, view: activeView, base, counts: goingCounts, idx: newIdx').length, 2)
+  assert.equal(scr.split('<EventDatesSheet dates={openDates}').length, 2); assert.equal(scr.split('(datesById?.[datesOf] ?? []).map(').length, 2)   // the list shows only composeView's dates
+  assert.equal(scr.split("<RemoteImage key={more > 0 ? 'tall' : 'base'}").length, 2)   // a resized poster goes blank on Android
   assert.equal(scr.split('fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc(').length, 2)   // and no test counts left behind
 })
 
