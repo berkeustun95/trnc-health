@@ -29,7 +29,7 @@ import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
 import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, partnerLabel, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
-import { SITE_MENUS, MAX_SITE_BYTES, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
+import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -340,8 +340,8 @@ function dailyItems(rows, todayISO, read = false, pub = new Map(), paused = MENU
   if (generic) items.push({ code: 'eatery_menu_old', kind: 'ada' })
   return items
 }
-// The partner's website. Any failure is { error }: the caller falls back to the age limit. EATERY_SITE_MENU_URL = the test's mock.
-async function fetchSiteMenu(url) {
+// One file of the partner's website. Any failure is { error }: the caller falls back to the age limit.
+async function fetchSiteFile(url) {
   let error
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise(r => setTimeout(r, SITE_RETRY_MS))
@@ -363,8 +363,13 @@ async function fetchSiteMenu(url) {
 const SITE_RETRY_MS = Number(process.env.EATERY_SITE_RETRY_MS ?? 3000)
 // { diffs: [...] } | { unreadable: reason } | { dbError: reason }
 async function siteVsAda(base, key, row) {
-  const { source, baseline } = SITE_MENUS[row.slug]
-  const got = await fetchSiteMenu(process.env.EATERY_SITE_MENU_URL || source)
+  const { base: siteBase, baseline } = SITE_MENUS[row.slug]
+  const mock = process.env.EATERY_SITE_MENU_URL   // the test's mock server, this machine only
+  const from = /^http:\/\/127\.0\.0\.1:\d+\//.test(mock ?? '') ? mock : siteBase
+  const page = await fetchSiteFile(`${from}menu.js`)
+  if (page.error) return { unreadable: page.error }
+  if (!menuUsesDataFile(page.text)) return { unreadable: 'the menu page no longer reads data.js' }
+  const got = await fetchSiteFile(`${from}data.js`)
   if (got.error) return { unreadable: got.error }
   let site
   try { site = parseSiteMenu(got.text) } catch (e) { return { unreadable: e.message } }
@@ -481,7 +486,11 @@ async function dailyMain() {
       else if (s.unreadable) console.log(`::warning title=Eatery menu::${label(r.slug)}: website menu not readable (${s.unreadable}); the ${MENU_MAX_AGE_DAYS}-day limit applies`)
       else if (s.diffs.length) {
         siteDiff = true
-        if (pub.has(r.slug)) for (const d of s.diffs) problems.push(`${label(r.slug)}: ${d}`)
+        if (pub.has(r.slug)) {
+          for (const d of s.diffs.slice(0, MAX_DIFF_LINES)) problems.push(`${label(r.slug)}: ${d}`)
+          if (s.diffs.length > MAX_DIFF_LINES) problems.push(`${label(r.slug)}: and ${s.diffs.length - MAX_DIFF_LINES} more`)
+          console.log(`NEEDED from Berke: ${SITE_MENUS[r.slug].page} and ADA differ. The fix is a data migration he approves, with site-menu.json updated in the same PR; never edit site-menu.json alone.`)
+        }
         else problems.push(`${label(r.slug)}: ${s.diffs.length} difference(s) between its website and ADA`)
       } else {
         noAgeLimit = { ...noAgeLimit, [r.slug]: today }

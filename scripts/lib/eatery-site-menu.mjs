@@ -13,11 +13,18 @@
 // Prices are not in it: they are compared with the live rows. Accepting a site change = editing the baseline in the migration's PR.
 
 export const SITE_MENUS = {
-  'crunchy-express': { source: 'https://crunchyexpress.com/js/data.js', baseline: 'data/eatery/crunchy-express/site-menu.json' },
+  'crunchy-express': { page: 'https://crunchyexpress.com/menu', base: 'https://crunchyexpress.com/js/', baseline: 'data/eatery/crunchy-express/site-menu.json' },
 }
 export const MAX_SITE_BYTES = 300_000
+export const MAX_DIFF_LINES = 20
+const MAX_DISHES = 300
 const MIN_DISHES = 10 // fewer = a broken or half-published file, not a menu change
 const ID_RE = /^[a-z0-9-]{1,64}$/
+
+// The menu page runs menu.js, which imports the dishes from data.js. If that link is gone, data.js may be a file the site left behind.
+export function menuUsesDataFile(menuJs) {
+  return /^import ?\{[^}]*\bproducts\b[^}]*\} ?from ?['"]\.\/data\.js['"]/m.test(String(menuJs))
+}
 
 // Returns { updatedAt, dishes: [{ id, name, price, description, pork }] } or throws with a short reason (never the site's text).
 export function parseSiteMenu(text) {
@@ -27,9 +34,13 @@ export function parseSiteMenu(text) {
   const from = open[0].index + open[0][0].length - 1
   const to = text.indexOf('\n];', from)
   if (to < 0) throw new Error('menuRows has no end')
+  // the list must be the one the page shows, not a copy in a comment or a list nothing uses
+  if (text.slice(0, from).includes('/*')) throw new Error('a comment block before menuRows')
+  if (!/^\s*export const products ?= ?menuRows\.map\(/.test(text.slice(to + 3))) throw new Error('products is not built from menuRows')
   let rows
   try { rows = JSON.parse(text.slice(from, to + 2)) } catch { throw new Error('menuRows is not plain JSON any more') }
   if (rows.length < MIN_DISHES) throw new Error(`only ${rows.length} dishes`)
+  if (rows.length > MAX_DISHES) throw new Error(`${rows.length} dishes`)
   const seen = new Set()
   const dishes = rows.map((r, i) => {
     const [id, , name, price, description, , , pork = false] = Array.isArray(r) ? r : []
@@ -43,25 +54,28 @@ export function parseSiteMenu(text) {
   return { updatedAt, dishes }
 }
 
-// The site's text goes to a public log: one line, no control or direction characters, no workflow command, short.
-const show = x => JSON.stringify(String(x).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/::/g, ': :').slice(0, 160))
-
+// No text of the site is ever printed: the log is public, the Actions runner reads commands out of log lines (`::` and `##[`), and the
+// Hermes repair agent reads a copy of it. Lines hold only ADA's own dish names, prices and the site's dish ids (ID_RE: a-z 0-9 -).
 // ada = [{ name, price, is_available }] as anon reads them. Returns one line per difference; [] = the same menu.
 export function compareSiteMenu(site, baseline, ada) {
   const out = []
-  const shown = new Map(ada.filter(r => r.is_available === true).map(r => [r.name, r]))
+  const shown = new Map()
+  for (const r of ada.filter(x => x.is_available === true)) {
+    if (shown.has(r.name)) out.push(`shown twice in ADA: "${r.name}"`)
+    shown.set(r.name, r)
+  }
   const onSite = new Set()
   for (const d of site.dishes) {
     const b = Object.hasOwn(baseline.dishes, d.id) ? baseline.dishes[d.id] : null
-    if (!b) { out.push(`new on the site: ${show(d.name)}, ${d.price} TL, ${show(d.description)}`); continue }
+    if (!b) { out.push(`new on the site: ${d.id}, ${d.price} TL`); continue }
     onSite.add(b.ada)
     const row = shown.get(b.ada)
-    if (!row) out.push(`on the site but not shown in ADA: ${show(b.ada)}, ${d.price} TL`)
-    else if (Number(row.price) !== d.price) out.push(`price of ${show(b.ada)}: site ${d.price}, ADA ${Number(row.price)}`)
-    if (d.name !== b.name) out.push(`the site renamed ${show(b.name)} to ${show(d.name)}`)
-    if (d.description !== b.description) out.push(`the site's text for ${show(b.ada)} changed from ${show(b.description)} to ${show(d.description)}`)
-    if (d.pork !== b.pork) out.push(`the site's pork mark on ${show(b.ada)} is now ${d.pork}`)
+    if (!row) out.push(`on the site but not shown in ADA: "${b.ada}", ${d.price} TL`)
+    else if (Number(row.price) !== d.price) out.push(`price of "${b.ada}": site ${d.price}, ADA ${Number(row.price)}`)
+    if (d.name !== b.name) out.push(`the site changed the name of "${b.ada}"`)
+    if (d.description !== b.description) out.push(`the site changed the description of "${b.ada}"`)
+    if (d.pork !== b.pork) out.push(`the site's pork mark on "${b.ada}" is now ${d.pork}`)
   }
-  for (const name of shown.keys()) if (!onSite.has(name)) out.push(`shown in ADA but not on the site: ${show(name)}`)
+  for (const name of shown.keys()) if (!onSite.has(name)) out.push(`shown in ADA but not on the site: "${name}"`)
   return out
 }
