@@ -11,7 +11,7 @@ import { t } from '../constants/i18n'
 import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
 import EventThumbImage from './events/EventThumbImage'
-import { eventClusterSize } from '../utils/partnerClearance'
+import { eventClusterSize, LIVE_LABEL_H, LIVE_LABEL_W } from '../utils/partnerClearance'
 
 export const EVENT_INK = CAT.explore.ink
 const EVENT_BG = CAT.explore.bg
@@ -21,14 +21,23 @@ export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
-export function EventVenueMarker({ venue, active, onPress }) {
+// liveLabel (MAP_NOW): the "Şimdi" label of a live venue; undefined = the pin exactly as it was.
+export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
   const [tracks, setTracks] = useState(true)
   useEffect(() => {
     setTracks(true)
     const id = setTimeout(() => setTracks(false), 300)
     return () => clearTimeout(id)
-  }, [active, venue.events.length])
+  }, [active, venue.events.length, liveLabel])
   const n = venue.events.length
+  const pinBody = (
+    <View style={m.wrap} collapsable={false}>
+      <View style={[m.pin, active && m.pinActive]}>
+        <Ionicons name={eventIcon(venue.events[0].category)} size={active ? 17 : 15} color="#fff" />
+      </View>
+      {n > 1 && <View style={m.badge}><Text style={m.badgeText}>{n}</Text></View>}
+    </View>
+  )
   return (
     <Marker coordinate={{ latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1} {...markerFlowProps()}
@@ -36,12 +45,15 @@ export function EventVenueMarker({ venue, active, onPress }) {
       {/* Badge in the row, not absolute: Android snapshots the marker from the wrapper's box and
           cuts anything outside it. collapsable={false} keeps the background-less wrapper from being
           flattened away, which cut the pin itself in half on device. */}
-      <View style={m.wrap} collapsable={false}>
-        <View style={[m.pin, active && m.pinActive]}>
-          <Ionicons name={eventIcon(venue.events[0].category)} size={active ? 17 : 15} color="#fff" />
+      {liveLabel ? (
+        // The label sits INSIDE the wrapper's box (Android cuts anything outside it); the blank spacer below keeps the disc on its point.
+        // utils/partnerClearance.js markerBox reads the same sizes. No animation: Android draws the marker as a still picture.
+        <View style={[m.liveWrap, { width: Math.max(36 + (n < 2 ? 0 : (n < 10 ? 18 : 22) - 10), LIVE_LABEL_W) }]} collapsable={false}>
+          <View style={m.liveLabel}><Text style={m.liveLabelText} numberOfLines={1}>{liveLabel}</Text></View>
+          {pinBody}
+          <View style={m.liveSpacer} />
         </View>
-        {n > 1 && <View style={m.badge}><Text style={m.badgeText}>{n}</Text></View>}
-      </View>
+      ) : pinBody}
     </Marker>
   )
 }
@@ -72,7 +84,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false, tags = null }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
@@ -148,7 +160,11 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
                 : <View style={[s.thumb, s.thumbIcon]}><Ionicons name={eventIcon(e.category)} size={22} color={EVENT_INK} /></View>}
               <View style={s.body}>
                 <Text style={s.title} numberOfLines={2}>{e.title}</Text>
-                <Text style={s.when} numberOfLines={1}>{whenLabel(e, lang)}</Text>
+                {/* MAP_NOW: "Şimdi" / "Sıradaki" inline in the when line, so the card keeps its height. */}
+                <Text style={s.when} numberOfLines={1}>
+                  {tags?.[e.id] ? <Text style={tags[e.id] === 'now' ? s.tagNow : s.tagNext}>{t(tags[e.id] === 'now' ? 'mapNow' : 'mapNext', lang)}{' · '}</Text> : null}
+                  {whenLabel(e, lang)}
+                </Text>
                 {!!e.location && <Text style={s.where} numberOfLines={1}>{venueLabel(e.location)}</Text>}
               </View>
             </TouchableOpacity>
@@ -169,6 +185,11 @@ const m = StyleSheet.create({
                backgroundColor: '#fff', borderWidth: 1.5, borderColor: EVENT_INK, alignItems: 'center', justifyContent: 'center' },
   bubble:    { alignItems: 'center', justifyContent: 'center', backgroundColor: EVENT_INK, borderWidth: 2.5, borderColor: '#fff' },
   bubbleCount: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#fff', marginTop: -1 },
+  liveWrap:  { alignItems: 'center' },
+  liveLabel: { height: LIVE_LABEL_H, justifyContent: 'center', alignItems: 'center' },
+  liveLabelText: { overflow: 'hidden', maxWidth: LIVE_LABEL_W, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: EVENT_INK,
+                   borderWidth: 1, borderColor: '#fff', fontSize: 10, fontFamily: 'Inter_700Bold', color: '#fff' },
+  liveSpacer: { height: LIVE_LABEL_H },
   badgeText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: EVENT_INK },
 })
 
@@ -194,6 +215,8 @@ const s = StyleSheet.create({
   title:       { ...type.rowTitle, fontSize: 14, color: colors.textPrimary },
   when:        { ...type.small, color: EVENT_INK, fontFamily: 'Inter_600SemiBold' },
   where:       { ...type.small, color: colors.textSecondary },
+  tagNow:      { fontFamily: 'Inter_700Bold', color: colors.dangerInk },
+  tagNext:     { fontFamily: 'Inter_700Bold', color: colors.textSecondary },
   empty:       { marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 16 },
   // 84 = thumb 64 + 2 x 10 padding (s.thumb / s.pick): the strip keeps its height when the cards arrive
   emptyLoading: { minHeight: 84, justifyContent: 'center' },

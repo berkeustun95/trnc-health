@@ -12,6 +12,11 @@ const GAP = 4
 // Event bubble, shared with components/MapEvents.js EventClusterMarker (EVENTS_SOCIAL overlay).
 export const eventClusterSize = n => (n < 10 ? 40 : n < 100 ? 48 : 56)
 
+// A live venue pin (MAP_NOW) carries a "Şimdi" label above the disc and an equal blank spacer below, so the marker's box stays
+// centred on its point. Shared with components/MapEvents.js EventVenueMarker.
+export const LIVE_LABEL_H = 18
+export const LIVE_LABEL_W = 56
+
 export function markerBox(c) {
   if (c.properties?.eventCluster) {
     const h = eventClusterSize(c.properties.point_count) / 2
@@ -22,6 +27,10 @@ export function markerBox(c) {
   if (c.properties?.venue) {
     const n = c.properties.venue.events.length
     const extra = n < 2 ? 0 : (n < 10 ? 18 : 22) - 10
+    if (c.properties.venue.live) {
+      const lw = Math.max(36 + extra, LIVE_LABEL_W)
+      return { l: -lw / 2, r: lw / 2, t: -(18 + LIVE_LABEL_H), b: 18 + LIVE_LABEL_H }
+    }
     const w = 36 + extra
     return { l: -w / 2, r: w / 2, t: -18, b: 18 }
   }

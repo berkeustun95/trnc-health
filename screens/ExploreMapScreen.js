@@ -14,7 +14,7 @@
 
 import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND, MAP_NOW } from '../constants/redesign'
 import { isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
@@ -58,6 +58,7 @@ import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
 import { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
+import { composeMapNow, venueCards, stripTags, sameCompose, sameCards, NOW_RANGE, NOW_RANGE_KEY } from '../utils/eventNow'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
 import { EateryLogo, PlaceholderTag } from '../components/EateryBits'
@@ -107,7 +108,7 @@ const EVENT_CLUSTER_OPTS = { ...CLUSTER_OPTS, map: () => ({ eventCluster: true }
 // The range chips: the flagged list adds "Bu akşam". With the flag off this IS MAP_EVENT_RANGES.
 const EVENT_RANGES = EVENTS_SOCIAL ? MAP_EVENT_RANGES_SOCIAL : MAP_EVENT_RANGES
 // A restored / pushed range that the list no longer has falls back to the default.
-const pickEventRange = k => (!EVENTS_SOCIAL || EVENT_RANGES.some(r => r.key === k) ? k : DEFAULT_EVENT_RANGE)
+const pickEventRange = k => (!EVENTS_SOCIAL || EVENT_RANGES.some(r => r.key === k) || (MAP_NOW && k === NOW_RANGE_KEY) ? k : DEFAULT_EVENT_RANGE)
 
 // Region -> Google zoom level. The (width / 256) term is not optional: without it the
 // zoom is only right on a 256pt-wide viewport and every cluster radius drifts with
@@ -475,6 +476,7 @@ export default function ExploreMapScreen({
   initialRoutesMode = false,   // Home's "Yürüyüş Rotaları" tile (redesign) opens straight into routes
   underTabBar = false,         // Keşfet tab (redesign): the floating tab bar covers the bottom of the map
   dutyWindows = null,          // today's duty windows by facility id (App, dutyWindowsFor): on duty = open
+  adult = false,               // MAP_NOW: a signed-in 18+ viewer (App, viewerIsAdult): nightlife may be live for them only
 }) {
   const { width, height } = useWindowDimensions()
   // Under the floating tab bar the map is full height; every bottom-anchored surface sits
@@ -691,7 +693,7 @@ export default function ExploreMapScreen({
     if (!onSelectEvent) return
     let active = true
     supabase.from('events')
-      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text')
+      .select(`id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text${MAP_NOW ? ', source, last_seen_at' : ''}`)
       .eq('status', 'approved')
       .or(maybeListedFilter(new Date()))
       .not('latitude', 'is', null)
@@ -724,18 +726,41 @@ export default function ExploreMapScreen({
     const now = EVENTS_FIND ? eventsNow : new Date()
     return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND, isFreeEvent)
   }, [eventRows, eventsNow]), sameJson)
-  const inRangeEvents = useStable(useMemo(() => eventsInRange(eventRows, eventRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, eventRange, eventsNow]))
-  const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
-  const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
-  const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
+  // MAP_NOW: the range list never sees 'now' (it has no date window); a selected Şimdi reads the live set instead.
+  const listRange = MAP_NOW && eventRange === NOW_RANGE_KEY ? DEFAULT_EVENT_RANGE : eventRange
+  const inRangeEvents = useStable(useMemo(() => eventsInRange(eventRows, listRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, listRange, eventsNow]))
+  // MAP_NOW: ONE calculation for the live pins, the Şimdi chip, the strip's cards and the top Etkinlikler chip. It reads the loaded rows
+  // (never a search or range result: the off-feed rule needs them all) and keeps its previous result while nothing in it changed.
+  const freeTest = EVENTS_FIND ? isFreeEvent : undefined   // MAP_NOW needs EVENTS_FIND, so Ücretsiz is always the 1A test here
+  const mapNow = useStable(useMemo(
+    () => (MAP_NOW ? composeMapNow({ rows: eventRows, now: eventsNow, adult, range: eventRange, rangeEvents: inRangeEvents, free: eventFree, isFree: freeTest, layer: eventsLayer, fallback: DEFAULT_EVENT_RANGE }) : null),
+    [eventRows, eventsNow, adult, eventRange, inRangeEvents, eventFree, eventsLayer]), sameCompose)
+  const effRange = MAP_NOW ? mapNow.range : eventRange
+  const rangedEvents = useMemo(() => (MAP_NOW ? mapNow.ranged : EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree, mapNow])
+  const freeAvail = useMemo(() => (MAP_NOW ? mapNow.freeAvail : EVENTS_FIND && inRangeEvents.some(isFreeEvent)), [inRangeEvents, mapNow])
+  const eventVenues  = useMemo(() => (MAP_NOW ? mapNow.pinVenues : venueGroups(rangedEvents)), [rangedEvents, mapNow])
+  // The camera frames the range's own venues, never the live extras outside it.
+  const fitVenues = MAP_NOW ? mapNow.rangedVenues : eventVenues
   // EVENTS_FIND: when the selected venue's last event has ended, the selection goes with it.
   useEffect(() => {
     if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) setEventVenue(null)
   }, [eventVenue, eventVenues])
-  const stripEvents  = useMemo(
-    () => (eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),
-    [eventVenue, eventVenues, rangedEvents]
-  )
+  // MAP_NOW: a selected Şimdi with nothing live any more is dropped for good (effRange already shows the default meanwhile).
+  useEffect(() => {
+    if (MAP_NOW && eventRange === NOW_RANGE_KEY && !eventsLoading && mapNow.live.length === 0) setEventRange(DEFAULT_EVENT_RANGE)
+  }, [eventRange, eventsLoading, mapNow])
+  // A selected venue's cards lead with what is on now there, else its next event (MAP_NOW).
+  const venueStrip = useStable(useMemo(
+    () => (MAP_NOW && eventVenue ? venueCards({ rows: eventRows, venueKey: eventVenue, now: eventsNow, adult, ranged: mapNow.ranged, free: eventFree, isFree: freeTest }) : null),
+    [eventVenue, eventRows, eventsNow, adult, mapNow, eventFree]), sameCards)
+  const stripEvents  = useStable(useMemo(
+    () => (venueStrip ? venueStrip.map(c => c.event) : eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),
+    [venueStrip, eventVenue, eventVenues, rangedEvents]))
+  const stripTagMap = useStable(useMemo(() => (MAP_NOW ? stripTags({ cards: venueStrip, liveIds: mapNow.liveIds, range: effRange }) : null), [venueStrip, mapNow, effRange]), sameJson)
+  // The range chips: Şimdi first while anything is live, with its number (the number follows Ücretsiz like the others).
+  const stripRanges = useMemo(() => (MAP_NOW && mapNow.chip.show ? [NOW_RANGE, ...EVENT_RANGES] : EVENT_RANGES), [mapNow])
+  const rangeCounts = useMemo(() => (MAP_NOW ? { ...eventCounts, [NOW_RANGE_KEY]: mapNow.chip.all } : eventCounts), [eventCounts, mapNow])
+  const freeRangeCounts = useMemo(() => (MAP_NOW ? { ...freeEventCounts, [NOW_RANGE_KEY]: mapNow.chip.free } : freeEventCounts), [freeEventCounts, mapNow])
 
   // Restore, NOT open: openRoute() would fitTo and fight the restored camera.
   useEffect(() => {
@@ -867,16 +892,23 @@ export default function ExploreMapScreen({
       fitPrev.current = cur
       if (!go) return
     }
-    if (skipEventFit.current) { if (eventVenues.length) skipEventFit.current = false; return }
-    const pts = eventVenues.map(v => ({ latitude: v.latitude, longitude: v.longitude }))
+    if (skipEventFit.current) { if (fitVenues.length) skipEventFit.current = false; return }
+    const pts = fitVenues.map(v => ({ latitude: v.latitude, longitude: v.longitude }))
     if (pts.length === 1) {
       mapRef.current?.animateToRegion({ ...pts[0], latitudeDelta: 0.05, longitudeDelta: 0.05 }, 400)
     } else fitTo(pts, 0.35)
-  }, EVENTS_FIND ? [eventsMode, eventRange, eventFree, eventRows, eventVenues.length] : [eventsMode, eventRange, eventVenues.length])
+  }, EVENTS_FIND ? [eventsMode, eventRange, eventFree, eventRows, fitVenues.length] : [eventsMode, eventRange, fitVenues.length])
   // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
   // Routes and Hotels turn it off.
   const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])
-  const leaveEventsLayer = useCallback(() => { setEventsMode(false); setEventVenue(null); setEventSheet(null) }, [])
+  // MAP_NOW: a live pin with several events opens the layer on Şimdi; closing that venue (or the layer) returns to the map as it was.
+  const nowEntry = useRef(null)
+  const leaveEventsLayer = useCallback(() => {
+    setEventsMode(false); setEventVenue(null); setEventSheet(null)
+    if (MAP_NOW && nowEntry.current) { setEventRange(nowEntry.current.range); nowEntry.current = null }
+  }, [])
+  const clearEventVenue = useCallback(() => { if (MAP_NOW && nowEntry.current) leaveEventsLayer(); else setEventVenue(null) }, [leaveEventsLayer])
+  const pickEventRangeChip = useCallback(k => { nowEntry.current = null; setEventVenue(null); setEventRange(k) }, [])
 
   const startWalk = useCallback(() => {
     if (!selectedRoute) return
@@ -995,12 +1027,20 @@ export default function ExploreMapScreen({
   // a place bubble. The output goes through clearOfPartners too: Android ignores zIndex, partner logos stay on top.
   const eventIndex = useMemo(() => {
     const idx = new Supercluster(EVENT_CLUSTER_OPTS)
-    idx.load(eventsLayer ? eventVenues.map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })) : [])
+    // MAP_NOW: live venues are never clustered (a bubble would swallow their label); they are drawn on their own below.
+    idx.load(eventsLayer ? (MAP_NOW ? eventVenues.filter(v => !v.live) : eventVenues).map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })) : [])
     return idx
   }, [eventsLayer, eventVenues])
   const eventClusters = useMemo(
     () => (eventsLayer ? clearOfPartners(eventIndex.getClusters(regionToBBox(region), regionToZoom(region, width)), partnerPins, region, width, height) : []),
     [eventsLayer, eventIndex, region, width, height, partnerPins]
+  )
+  // MAP_NOW: the live venues as single features, moved clear of partner logos like the layer's own markers.
+  const liveFeatures = useMemo(
+    () => (MAP_NOW && !routesMode && !hotelsMode
+      ? clearOfPartners(eventVenues.filter(v => v.live).map(v => ({ type: 'Feature', properties: { venue: v }, geometry: { type: 'Point', coordinates: [v.longitude, v.latitude] } })), partnerPins, region, width, height)
+      : []),
+    [eventVenues, routesMode, hotelsMode, partnerPins, region, width, height]
   )
   const expandEventCluster = useCallback(c => {
     const [lng, lat] = c.geometry.coordinates
@@ -1012,14 +1052,29 @@ export default function ExploreMapScreen({
   const pickEventVenue = useCallback(v => {
     if (v.events.length === 1) { setEventVenue(null); setEventSheet(v.events[0]) } else setEventVenue(v.key)
   }, [])
+  // MAP_NOW, layer off: one live event = its sheet; several at the venue = the layer opens on Şimdi with that venue selected.
+  const pickLiveVenue = useCallback(v => {
+    if (eventsMode) { pickEventVenue(v); return }
+    if (v.events.length === 1) { setEventSheet(v.events[0]); return }
+    nowEntry.current = { range: eventRange }
+    skipEventFit.current = true
+    enterEvents()
+    setEventRange(NOW_RANGE_KEY)
+    setEventVenue(v.key)
+  }, [eventsMode, eventRange, pickEventVenue, enterEvents])
   const closeEventSheet = useCallback(() => setEventSheet(null), [])
   const openEventDetails = useCallback(e => { setEventSheet(null); handOff(() => onSelectEvent?.(e)) }, [handOff, onSelectEvent])
 
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
   const nearItems = useMemo(
-    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { find: true }) }) : []),
-    [nearOpen, sources, eventRows, nearPos, dutyWindows, eventsNow]
+    () => {
+      if (!nearOpen) return []
+      const items = nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { find: true }) })
+      // MAP_NOW: an event row says "Şimdi" once the event is live by the same rule as the pins.
+      return MAP_NOW ? items.map(it => (it.kind === 'event' && mapNow.liveIds.has(it.event.id) ? { ...it, live: true } : it)) : items
+    },
+    [nearOpen, sources, eventRows, nearPos, dutyWindows, eventsNow, mapNow]
   )
   const closeNear = useCallback(() => setNearOpen(false), [])
   const openNear = useCallback(item => {
@@ -1095,10 +1150,16 @@ export default function ExploreMapScreen({
       />
     )
   })
-  const eventLayerMarkers = eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
+  const eventLayerBase = eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
     ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandEventCluster} />
     : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickEventVenue} />
   ))
+  // MAP_NOW: the live venues, one marker each with its "Şimdi" label, on the normal map and (unclustered) in the layer; hidden in the
+  // route and hotel modes. Same group as the layer's markers, so they sit above the places and below the partner logos.
+  const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures.map(c => (
+    <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickLiveVenue} liveLabel={t('mapNow', lang)} />
+  ))
+  const eventLayerMarkers = MAP_NOW && liveMarkers ? [...(eventLayerBase || []), ...liveMarkers] : eventLayerBase
   const partnerMarkers = !routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
     <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
   ))
@@ -1219,7 +1280,7 @@ export default function ExploreMapScreen({
         showEvents={eventRows.length > 0 || (eventsMode && (eventsLoading || eventsError))}
         eventsMode={eventsAsMode}
         eventsOn={eventsMode}
-        eventsCount={eventsLoading || eventsError ? undefined : eventChipCount(eventCounts, freeEventCounts, EVENTS_FIND && eventFree, EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE)}
+        eventsCount={eventsLoading || eventsError ? undefined : eventChipCount(rangeCounts, freeRangeCounts, EVENTS_FIND && eventFree, EVENTS_SOCIAL ? effRange : DEFAULT_EVENT_RANGE)}
         onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
@@ -1304,12 +1365,13 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
-          ranges={EVENT_RANGES}
-          range={eventRange}
-          onRange={k => { setEventVenue(null); setEventRange(k) }}
+          counts={EVENTS_FIND && eventFree ? freeRangeCounts : rangeCounts}
+          ranges={stripRanges}
+          range={effRange}
+          onRange={MAP_NOW ? pickEventRangeChip : k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
-          onClearVenue={() => setEventVenue(null)}
+          onClearVenue={MAP_NOW ? clearEventVenue : () => setEventVenue(null)}
+          tags={stripTagMap}
           onOpen={setEventSheet}
           onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
@@ -1356,7 +1418,8 @@ export default function ExploreMapScreen({
       )}
       {EVENTS_SOCIAL && (
         <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={key => onRequireAccount?.(key, { range: eventRange, event: eventSheet })}
-          onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails} />
+          onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails}
+          live={MAP_NOW && eventSheet != null && mapNow.liveIds.has(eventSheet.id)} />
       )}
       {GOOGLE_LAYER && (
         // showName={false}: over a map, EEA SST §15.1 — see GooglePlaceSheet.

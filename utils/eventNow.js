@@ -81,7 +81,7 @@ export function composeMapNow({ rows, now, adult = false, range, rangeEvents, fr
   }
   return {
     live, liveIds: new Set(live.map(e => e.id)),
-    chip: { show: nowChipShown(live), count: free ? liveFree.length : live.length },
+    chip: { show: nowChipShown(live), count: free ? liveFree.length : live.length, all: live.length, free: liveFree.length },
     range: eff, ranged, freeAvail: inRange.some(isFree),
     pinVenues, rangedVenues: venueGroups(ranged),
   }
@@ -103,4 +103,22 @@ export function venueCards({ rows, venueKey, now, adult = false, ranged = [], fr
   const rest = ranged.filter(e => hasCoords(e) && venueKeyOf(e) === venueKey && !taken.has(e.id)).map(event => ({ event, tag: null }))
   return [...lead, ...rest]
 }
-export const sameCards = (a, b) => a === b || (a.length === b.length && a.every((c, i) => c.event === b[i].event && c.tag === b[i].tag))
+export const sameCards = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((c, i) => c.event === b[i].event && c.tag === b[i].tag))
+
+// The minute tick must change nothing visible unless something visibly changed: the screen keeps the previous composeMapNow result while
+// this says "same", so the pins, the chip and the cards are not rebuilt or redrawn.
+const sameIds = (a, b) => a.size === b.size && [...a].every(x => b.has(x))
+const sameEvents = (a, b) => a.length === b.length && a.every((e, i) => e === b[i])
+export const sameCompose = (a, b) => a === b || (!!a && !!b && a.range === b.range && a.freeAvail === b.freeAvail
+  && a.chip.show === b.chip.show && a.chip.count === b.chip.count && a.chip.all === b.chip.all && a.chip.free === b.chip.free
+  && sameIds(a.liveIds, b.liveIds) && sameEvents(a.live, b.live) && sameEvents(a.ranged, b.ranged)
+  && sameVenues(a.pinVenues, b.pinVenues) && sameVenues(a.rangedVenues, b.rangedVenues))
+
+// The small "Şimdi" / "Sıradaki" tag on a strip card: a venue's cards carry their lead tag; any other strip tags the live events, except
+// in the Şimdi range where every card is live and a tag on each would say nothing.
+export function stripTags({ cards, liveIds, range }) {
+  const tags = {}
+  if (cards) { for (const c of cards) if (c.tag) tags[c.event.id] = c.tag; return tags }
+  if (range !== NOW_RANGE_KEY) for (const id of liveIds) tags[id] = 'now'
+  return tags
+}

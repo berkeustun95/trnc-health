@@ -112,6 +112,7 @@
     "events:visibility": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-visibility.mjs",
     "events:find": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-search.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-date-rule.mjs",
     "events:views": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-views.mjs",
+    "events:now": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-now.mjs",
     "preview:lock": "node scripts/preview-lock.mjs",
     "test": "node scripts/preview-lock.mjs --suite check && jest --ci",
     "strip:slides": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-strip-slides.mjs",

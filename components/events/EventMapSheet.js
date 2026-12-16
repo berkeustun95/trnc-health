@@ -17,7 +17,7 @@ import { t } from '../../constants/i18n'
 import { eventShareDay } from '../../constants/eventShare'
 
 // event = the row the map holds (EventsScreen's columns), or null. onOpenDetails(event) = App's onSelectEvent via handOff.
-export default function EventMapSheet({ event, lang, session, onRequireAccount, onGoingAdded, onClose, onOpenDetails }) {
+export default function EventMapSheet({ event, lang, session, onRequireAccount, onGoingAdded, onClose, onOpenDetails, live = false }) {
   // Keep the last event while the sheet slides out, so the content does not blank mid-animation.
   const last = useRef(null)
   if (event) last.current = event
@@ -41,7 +41,10 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
             ? <RemoteImage source={{ uri: e.images[0] }} style={s.poster} resizeMode="contain" accessibilityIgnoresInvertColors />
             : <View style={[s.poster, s.posterIcon]}><Ionicons name={eventIcon(e.category)} size={40} color={EVENT_INK} /></View>}
           <Text style={s.title} accessibilityRole="header">{e.title}</Text>
-          <Text style={s.when}>{eventShareDay(e.start_date, lang)}</Text>
+          <Text style={s.when}>
+            {live ? <Text style={s.nowTag}>{t('mapNow', lang)}{' · '}</Text> : null}
+            {eventShareDay(e.start_date, lang)}
+          </Text>
           {!!e.location && <Text style={s.where} numberOfLines={2}>{venueLabel(e.location)}</Text>}
           <GoingToggle eventId={e.id} startDate={e.start_date} lang={lang} session={session}
             onRequireAccount={key => { onClose(); return onRequireAccount?.(key) }} onGoingAdded={onGoingAdded} />
@@ -62,6 +65,7 @@ const s = StyleSheet.create({
   posterIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: category.explore.bg },
   title:      { ...type.sheetTitle, color: colors.textPrimary },
   when:       { ...type.small, color: EVENT_INK, fontFamily: 'Inter_600SemiBold', marginTop: 4 },
+  nowTag:     { fontFamily: 'Inter_700Bold', color: colors.dangerInk },
   where:      { ...type.small, color: colors.textSecondary, marginTop: 2 },
   gap:        { marginTop: 10 },
 })

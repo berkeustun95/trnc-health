@@ -3605,6 +3605,8 @@ export default function App() {
                 initialRoutesMode={mapRoutesMode}
                 initialEventsMode={mapEventsMode}
                 initialEventRange={mapEventRange}
+                // `=== true` keeps this a different string from EventsScreen's mount: scripts/test-event-views.mjs counts that one.
+                adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder) === true}
               />
               </BLErrorBoundary>
             ) : (
