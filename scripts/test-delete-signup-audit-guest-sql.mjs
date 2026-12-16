@@ -69,6 +69,23 @@ for (const [name, extra] of refusals) {
 
 const { readFileSync } = await import('node:fs')
 const src = readFileSync(FILE, 'utf8')
+
+{ // the window's first instant is inside it
+  const { before, after, err } = await run(`UPDATE auth.users SET created_at = '2026-12-16 14:03:15+00' WHERE id = '${G(1)}';`)
+  check('guest created exactly at the window start: deleted alone', err === null && after === before.split(',').filter(x => x !== G(1)).join(','), err || '')
+}
+{ // a row that blocks the delete: refused, and no field of the raw error carries the id
+  const d = await freshDb()
+  await d.exec(FIXTURE + `CREATE TABLE public.blocker (user_id uuid REFERENCES auth.users(id)); INSERT INTO public.blocker VALUES ('${G(1)}');`)
+  const before = await snapshot(d)
+  let e = null
+  try { await d.exec(src) } catch (x) { e = x }
+  await d.exec('ROLLBACK; RESET ROLE;').catch(() => {})
+  const raw = e ? [e.message, e.detail, e.hint, e.where, e.internalQuery].filter(Boolean).join(' | ') : ''
+  check('blocking foreign key: refused by our message', /refused the delete \(sqlstate 23/.test(raw), raw.slice(0, 90))
+  check('blocking foreign key: the raw error carries no id', e !== null && !raw.includes(G(1)))
+  check('blocking foreign key: nothing deleted', (await snapshot(d)) === before)
+}
 check('file carries no uuid', !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(src))
 check('messages carry no digits', [...src.matchAll(/RAISE EXCEPTION '([^']*)'/g)].every(m => !/\d/.test(m[1])))
 

@@ -54,8 +54,13 @@ BEGIN
   SELECT count(*) FILTER (WHERE NOT is_anonymous), count(*) FILTER (WHERE is_anonymous)
     INTO v_accounts, v_guests FROM auth.users;
 
-  DELETE FROM auth.users WHERE id = ANY(v_ids) AND is_anonymous;
-  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  -- Postgres puts the row's id in its own foreign key and check errors, and the Actions log is public: report the code only.
+  BEGIN
+    DELETE FROM auth.users WHERE id = ANY(v_ids) AND is_anonymous;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'the database refused the delete (sqlstate %). Nothing deleted.', SQLSTATE;
+  END;
 
   IF v_deleted IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'the delete did not remove exactly the one guest. Rolling back.';
@@ -83,7 +88,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261298_delete_signup_audit_guest.sql', '6329d39a62edb820fb5a34f3ca049a01c929b54d0dbc7b82947d332a0ac3f1ae')
+VALUES ('20261298_delete_signup_audit_guest.sql', '5c6ff8d1b7a6edb9092f95a55ae9147e82b518227201a6c36dac820dad8a5e22')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
