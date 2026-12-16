@@ -893,6 +893,18 @@ const tokens = async () => {
     const cnt = (slice(sec).match(/UNION ALL SELECT/g) || []).length
     try { t(`the older ${sec} tokens stay true after the file (${cnt} of them)`, (await Q(post, tokq(slice(sec)))).map(r => r.ok), Array(cnt).fill(true)) } catch (e) { t(`the ${sec} tokens do not error`, String(e.message).split('\n')[0], 'no error') }
   }
+  const sl = slice(num)
+  const i24 = sl.indexOf("    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: one push per job per 24 h")
+  assert.ok(i24 > 0, 'the 24 h hold token is missing from the 1297 section')
+  const holdTok = tokq(sl.slice(i24))
+  const def = (await Q(post, `SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d`))[0].d
+  const HOLDB = 'ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;'
+  assert.strictEqual(def.split(HOLDB).length, 2, 'the hold block occurs once in the live function')
+  const tokOn = async d2 => { await post.exec(d2); try { return (await Q(post, holdTok)).map(r => r.ok) } finally { await post.exec(def) } }
+  t('the 24 h hold token reads true on the real function', await tokOn(def), [true])
+  t('the 24 h hold token reads false when the hold is replaced by NULL', await tokOn(def.replace(HOLDB, 'ELSIF v_att AND v_last_att THEN\n        NULL;')), [false])
+  t('the 24 h hold token reads false when the hold also moves alerted_at', await tokOn(def.replace(HOLDB, HOLDB + '\n        v_alerted := p_now;')), [false])
+  t('the real function is back after the two altered ones (token true again)', (await Q(post, holdTok)).map(r => r.ok), [true])
   t('no label still says "admins only" for the watchdog', /data_jobs_watchdog: admins only|still SECURITY DEFINER, owner-only, admins only/.test(VS), false)
 }
 const publicText = () => {
@@ -933,7 +945,7 @@ const fullRun = async () => {
   if (!process.argv.includes('--no-mutants')) {
     console.log('── red-first mutants: break ONE thing in the file; at least one check (or the file itself) must go red')
     const M = []
-    const m = (label, from, to) => M.push([label, from, to])
+    const m = (label, from, to, extra) => M.push([label, from, to, extra])
     // quiet hours
     m('quiet: 22:30 is no longer quiet', "::time >= time '22:30'", "::time > time '22:30'")
     m('quiet: starts at 22:00', "::time >= time '22:30'", "::time >= time '22:00'")
@@ -961,9 +973,12 @@ const fullRun = async () => {
     const PICK = "        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n          v_line := (v_key || ': changed');\n        ELSE\n          v_line := (v_key || ': still ' || v_word);\n        END IF;"
     const HOLD = "      ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;"
     m('24 h: "changed" no longer waits for the 24 h condition (the old immediate branch; the file assertions are kept satisfied by a comment, so only the behaviour checks can catch it)', DUE, "      -- v_alerted < p_now - interval '24 hours'\n      ELSIF v_att AND v_last_att AND v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n        v_line := (v_key || ': changed');\n        v_alerted := p_now;\n" + DUE)
-    m('24 h: last_checks moves during the hold', HOLD, "      ELSIF v_att AND v_last_att THEN\n        NULL;")
-    m('24 h: last_checks moves during the hold when it is NULL', HOLD, "      ELSIF v_att AND v_last_att THEN\n        v_newchk := coalesce(v_lastchk, v_sig);")
-    m('24 h: alerted_at moves during the hold', HOLD, HOLD + "\n        v_alerted := p_now;")
+    const HOLDASSERT = "     OR strpos(v_fn, E'ELSIF v_att AND v_last_att THEN\\n        v_newchk := v_lastchk;\\n      ELSIF NOT v_att AND v_last_att THEN') = 0\n"
+    const NOASSERT = [HOLDASSERT, '']
+    m('24 h: last_checks moves during the hold (the in-file hold assertion removed, only a behaviour check can catch it)', HOLD, "      ELSIF v_att AND v_last_att THEN\n        NULL;", NOASSERT)
+    m('24 h: last_checks moves during the hold when it is NULL (the in-file hold assertion removed)', HOLD, "      ELSIF v_att AND v_last_att THEN\n        v_newchk := coalesce(v_lastchk, v_sig);", NOASSERT)
+    m('24 h: alerted_at moves during the hold (the in-file hold assertion removed, only a behaviour check can catch it)', HOLD, HOLD + "\n        v_alerted := p_now;", NOASSERT)
+    m('24 h: alerted_at moves during the hold (the file itself must refuse)', HOLD, HOLD + "\n        v_alerted := p_now;")
     m('24 h: "changed" is never chosen at the due tick', PICK, PICK.replace('IF v_sig IS NOT NULL', 'IF false AND v_sig IS NOT NULL'))
     m('24 h: still and changed swapped (changed when nothing differs, still when it does)', PICK, "        -- (v_key || ': changed')\n        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n          v_line := (v_key || ': still ' || v_word);\n        ELSE\n          v_line := (v_key || ': changed');\n        END IF;")
     m('24 h: still is chosen before changed (the order of the two checks swapped)', PICK, "        -- (v_key || ': changed')\n        IF true THEN\n          v_line := (v_key || ': still ' || v_word);\n        ELSE\n          v_line := (v_key || ': changed');\n        END IF;")
@@ -1033,10 +1048,15 @@ const fullRun = async () => {
     let missed = 0
     let ran = 0
     const only = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7)
-    for (const [label, from, to] of M.filter(x => !only || x[0].includes(only))) {
+    for (const [label, from, to, extra] of M.filter(x => !only || x[0].includes(only))) {
       const parts = NEWTEXT.split(from)
       assert.ok(parts.length === 2, `${label}: the anchor must occur exactly once in the file (found ${parts.length - 1}): ${from.slice(0, 80)}`)
       CUR = parts.join(to)
+      if (extra) {
+        const p2 = CUR.split(extra[0])
+        assert.ok(p2.length === 2, `${label}: the extra anchor must occur exactly once (found ${p2.length - 1})`)
+        CUR = p2.join(extra[1])
+      }
       results = []
       loud = false
       await fullRun()

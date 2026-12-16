@@ -26,12 +26,13 @@
 --        pushed at once): after a job has been announced, while it stays red it gets at most one line per 24 hours. At the first tick
 --        whose time is more than 24 hours after alerted_at (or when alerted_at is empty) the job gets exactly ONE line: "<key>: changed" when
 --        the named reasons now differ from what the phones were last told (both known), otherwise "<key>: still <word>"; never both.
---        alerted_at becomes that tick and last_checks the current reasons. Before that tick the job is HELD: no line, alerted_at untouched,
+--        alerted_at becomes that tick and last_checks the current reasons (or the last known ones when the run names none). Before that tick the job is HELD: no line, alerted_at untouched,
 --        and last_checks stays at what the phones were last told (also when it is empty), the same hold as the no-address wait. So a
 --        change is told at the next due tick, a change that went back is told as "still", and repeated changes cannot postpone the repeat.
 --        Not held, still straight away: the first announcement, an undelivered failure's delivery, "recovered" (outside quiet hours), and
 --        a NEW failure after a recovery or after a resume (the job had gone quiet, so it is a new alert and can come inside 24 hours of
---        the earlier push). The admin text carries the named reasons on a "changed" or "still" line exactly as it does today.
+--        the earlier push), except that when no tick with a phone address saw the job while it was paused, a new failure after the resume
+--        still counts as announced and its line waits for the 24 h tick. The admin text carries the named reasons on a "changed" or "still" line exactly as it does today.
 --        WITHOUT one: a NEW failure writes today's single line (each admin's notifications row and a push_log row with a NULL request id),
 --        is marked undelivered and nothing more is written while it stays that way; a failure that ended meanwhile is dropped; a job
 --        already announced WAITS (a change, a 24 h repeat, a recovery write no line and leave last_attention, last_checks and alerted_at
@@ -701,6 +702,7 @@ BEGIN
      OR strpos(v_fn, 'isodow FROM (p_now AT TIME ZONE ''Asia/Famagusta'')) = 1') = 0
      OR strpos(v_fn, '(v_key || '': changed'')') = 0
      OR strpos(v_fn, 'ELSIF v_att AND v_last_att THEN') = 0
+     OR strpos(v_fn, E'ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;\n      ELSIF NOT v_att AND v_last_att THEN') = 0
      OR strpos(v_fn, 'v_alerted < p_now - interval ''24 hours''') > strpos(v_fn, '(v_key || '': changed'')')
      OR strpos(v_fn, '(v_key || '': changed'')') > strpos(v_fn, '(v_key || '': still '' || v_word)')
      OR strpos(v_fn, '(v_key || '': still '' || v_word)') > strpos(v_fn, 'ELSIF v_att AND v_last_att THEN')
@@ -741,7 +743,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261297_data_jobs_alert_delivery.sql', 'e14d87fd7a12449f82c4c68520dc3528d3c4fda53fa18fede1ab4d4cc5224d00')
+VALUES ('20261297_data_jobs_alert_delivery.sql', '1641adbf46498831cb1a430191493d3a1ea78242ca5dc08bf645ffa5a291e2ce')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

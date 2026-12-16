@@ -4299,6 +4299,7 @@ WITH report AS (
                        AND strpos(d, '(v_key || '': changed'')') < strpos(d, '(v_key || '': still '' || v_word)')
                        AND strpos(d, '(v_key || '': still '' || v_word)') < strpos(d, 'ELSIF v_att AND v_last_att THEN')
                        AND strpos(d, 'ELSIF v_att AND v_last_att THEN') > 0
+                       AND strpos(d, E'ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;\n      ELSIF NOT v_att AND v_last_att THEN') > 0
                        AND strpos(d, 'ELSIF v_att AND v_last_att AND v_sig IS NOT NULL') = 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
     -- 1297-END
