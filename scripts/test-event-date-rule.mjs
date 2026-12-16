@@ -1,7 +1,13 @@
 // Events 1A: the 05:00 date rule (utils/eventVisibility.js dateWindows / eventInDate) and its use by the Keşfet map.
 //   node scripts/test-event-date-rule.mjs                      (run it under several phone timezones, e.g. TZ=America/New_York)
-import { dateWindows, eventInDate, eventInWindows, isOwnDayEvent, dateRange, eventOverlaps, isEventOver, tonightEnd } from '../utils/eventVisibility.js'
-import { eventsInRange } from '../constants/mapEvents.js'
+// The Intl.DateTimeFormat constructions are counted from before the modules load (the count is printed below).
+let formatters = 0
+const RealDTF = Intl.DateTimeFormat
+Intl.DateTimeFormat = new Proxy(RealDTF, { construct(target, args, nt) { formatters++; return Reflect.construct(target, args, nt) } })
+const { dateWindows, eventInDate, eventInWindows, isOwnDayEvent, dateRange, eventOverlaps, isEventOver, tonightEnd, nextDateBoundary, wayOutDateFilter } = await import('../utils/eventVisibility.js')
+const { eventsInRange, eventRangeCounts, eventChipCount, MAP_EVENT_RANGES_SOCIAL } = await import('../constants/mapEvents.js')
+const { nearNow } = await import('../constants/nearNow.js')
+const { isFreeEvent } = await import('../utils/eventSearch.js')
 
 let bad = 0
 const t = (name, got, want) => {
@@ -108,6 +114,74 @@ const oldMap = (events, key, now) => { const range = dateRange(key, null, now); 
   t(`map, switch off: the old window on ${same + diff} key/time pairs (both argument forms)`, diff, 0)
 }
 
+// 3: the way out of an empty result: this week when it has events, else everything upcoming
+t('way out: an event this week -> week', wayOutDateFilter([A('2026-12-19T17:00:00Z', '2026-12-19T20:00:00Z')], new Date('2026-12-18T10:00:00Z')), 'week')
+t('way out: nothing this week, one next month -> all', wayOutDateFilter([A('2027-02-10T17:00:00Z', '2027-02-10T20:00:00Z')], new Date('2026-12-18T10:00:00Z')), 'all')
+t('way out: no events at all -> all (the screen then keeps the plain empty state)', wayOutDateFilter([], new Date('2026-12-18T10:00:00Z')), 'all')
+t('way out: Mon 02:00, a Sunday-night show counts as this week', wayOutDateFilter([A('2026-12-20T21:00:00Z', '2026-12-21T02:00:00Z', 'nightlife')], new Date('2026-12-21T00:00:00Z')), 'week')
+
+// 6: chip counts follow Ücretsiz (the strip's date chips and the top Etkinlikler chip read the same call)
+const mk2 = (id, price) => ({ ...mk(id, '2026-12-19T17:00:00Z', '2026-12-19T20:00:00Z'), price_from: price })
+const priced = [mk2('f1', 0), mk2('f2', 0), mk2('p', 90), mk2('u', null)]
+const all6 = eventRangeCounts(priced, MAP_EVENT_RANGES_SOCIAL, friNow, true), free6 = eventRangeCounts(priced, MAP_EVENT_RANGES_SOCIAL, friNow, true, isFreeEvent)
+t('chip counts: all / free for the weekend', [all6.weekend, free6.weekend], [4, 2])
+t('top chip with Ücretsiz off reads the all count, on reads the free count', [eventChipCount(all6, free6, false, 'weekend'), eventChipCount(all6, free6, true, 'weekend')], [4, 2])
+t('free count never counts an unknown price', free6.week, 2)
+
+// 10: "Yakınımda şimdi" and Keşfet "this week" follow the same rule
+const here = { latitude: 35.1, longitude: 33.3 }
+const lateShow = mk('late', '2026-12-18T23:00:00Z', '2026-12-19T01:00:00Z', 'nightlife')     // Sat 01:00 local
+const nn = (find, at) => nearNow({ pins: [], events: [lateShow], pos: here, now: at, find }).map(x => x.event.id)
+t('near now, Fri 22:00, rule off: exactly the old window (the phone\'s clock; in Cyprus the Sat 01:00 show is not "today")', nn(false, new Date('2026-12-18T20:00:00Z')), eventsInRange([lateShow], 'today', new Date('2026-12-18T20:00:00Z'), false).map(e => e.id))
+t('near now, Fri 22:00, rule on: it is', nn(true, new Date('2026-12-18T20:00:00Z')), ['late'])
+t('near now with the switch left out = the old call', JSON.stringify(nearNow({ pins: [], events: [lateShow], pos: here, now: new Date('2026-12-18T20:00:00Z') })), JSON.stringify(nearNow({ pins: [], events: [lateShow], pos: here, now: new Date('2026-12-18T20:00:00Z'), find: false })))
+t('this week (Keşfet row) at Sun 02:00: a show that ended at 01:00 is gone, one running to 03:30 still counts when the rule is on',
+  [eventsInRange([mk('s1', '2026-12-19T20:00:00Z', '2026-12-19T23:00:00Z')], 'week', new Date('2026-12-20T00:00:00Z'), true).length,
+   eventsInRange([mk('s2', '2026-12-19T23:30:00Z', '2026-12-20T01:30:00Z')], 'week', new Date('2026-12-20T00:00:00Z'), true).length], [0, 1])
+
+// 11: an own-day event with no end time is on its own Cyprus day only
+const satDateOnly = A('2026-12-18T22:00:00Z')                                                 // Sat 00:00, date-only
+const sunNow = new Date('2026-12-19T22:30:00Z')                                                // Sun 00:30
+t('date-only Sat event is not under Sunday (Bugün at Sun 00:30)', eventInDate(satDateOnly, 'today', null, sunNow), false)
+t('...but is still under Saturday', eventInDate(satDateOnly, 'picked', sat, new Date('2026-12-19T10:00:00Z')), true)
+t('...and still in the list until 06:00 Sunday (listing is as on main): Sat 12:00 is under Bugün', eventInDate(satDateOnly, 'today', null, new Date('2026-12-19T10:00:00Z')), true)
+t('an own-day event WITH an end keeps its end: Sat 00:00 to Sun 23:59 is under Sunday', eventInDate(A('2026-12-18T22:00:00Z', '2026-12-20T21:59:00Z'), 'picked', new Date(2026, 11, 20, 12), friNow), true)
+
+// 5: the next 00:00 / 05:00 Cyprus boundary
+const nb = iso => nextDateBoundary(new Date(iso)).toISOString()
+t('boundary: Fri 23:00 -> Sat 00:00', nb('2026-12-18T21:00:00Z'), '2026-12-18T22:00:00.000Z')
+t('boundary: Sat 00:00 sharp -> Sat 05:00 (strictly later)', nb('2026-12-18T22:00:00Z'), '2026-12-19T03:00:00.000Z')
+t('boundary: Sat 02:00 -> Sat 05:00', nb('2026-12-19T00:00:00Z'), '2026-12-19T03:00:00.000Z')
+t('boundary: Sat 05:00 sharp -> Sun 00:00', nb('2026-12-19T03:00:00Z'), '2026-12-19T22:00:00.000Z')
+t('boundary: Sat 12:00 -> Sun 00:00', nb('2026-12-19T10:00:00Z'), '2026-12-19T22:00:00.000Z')
+t('boundary spring: Sat 28 Mar 23:00 (+02:00) -> Sun 00:00 (+02:00)', nb('2026-03-28T21:00:00Z'), '2026-03-28T22:00:00.000Z')
+t('boundary spring: Sun 29 Mar 00:00 -> Sun 05:00 at +03:00 (02:00Z)', nb('2026-03-28T22:00:00Z'), '2026-03-29T02:00:00.000Z')
+t('boundary spring: Sun 29 Mar 12:00 (+03:00) -> Mon 00:00 at +03:00', nb('2026-03-29T09:00:00Z'), '2026-03-29T21:00:00.000Z')
+t('boundary autumn: Sat 24 Oct 23:30 (+03:00) -> Sun 00:00 at +03:00', nb('2026-10-24T20:30:00Z'), '2026-10-24T21:00:00.000Z')
+t('boundary autumn: Sun 25 Oct 00:00 -> Sun 05:00 at +02:00 (03:00Z)', nb('2026-10-24T21:00:00Z'), '2026-10-25T03:00:00.000Z')
+t('boundary autumn: Sun 25 Oct 12:00 (+02:00) -> Mon 00:00 at +02:00', nb('2026-10-25T10:00:00Z'), '2026-10-25T22:00:00.000Z')
+{
+  // every boundary is a real Cyprus 00:00 or 05:00, and nothing between consecutive boundaries is skipped, across a year
+  let at = new Date('2026-01-01T12:00:00Z'), count = 0, bad2 = 0
+  const fmt = new RealDTF('en-GB', { timeZone: 'Europe/Nicosia', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  while (at < new Date('2027-01-01T00:00:00Z')) {
+    const next = nextDateBoundary(at)
+    const hhmm = fmt.format(next)
+    if (!(hhmm === '00:00' || hhmm === '05:00') || next <= at || next - at > 24 * 3600000) bad2++
+    at = next; count++
+  }
+  t(`boundary sweep over 2026: ${count} boundaries, all 00:00 or 05:00 Cyprus time, none skipped`, bad2, 0)
+}
+
+// 4: Intl.DateTimeFormat constructions for one render pass of 56 events (counts + the list filter for 6 choices)
+{
+  const evs = Array.from({ length: 56 }, (_, i) => A(new Date(Date.parse('2026-12-18T10:00:00Z') + i * 5 * 3600000).toISOString(), i % 3 ? null : new Date(Date.parse('2026-12-18T12:00:00Z') + i * 5 * 3600000).toISOString(), i % 5 ? 'music' : 'nightlife'))
+  const before = formatters
+  for (const key of ['today', 'tonight', 'weekend', 'week', 'month', 'picked']) { const w = dateWindows(key, sat, friNow); evs.forEach(e => eventInWindows(e, w, friNow)) }
+  console.log(`Intl.DateTimeFormat constructions: ${formatters - before} in one pass (56 events x 6 choices); ${formatters} since the modules loaded`)
+  t('no formatter built per event or per call', formatters - before, 0)
+}
+
 // Everything the old rule shows is still shown, except what the rules explain. Run under Europe/Nicosia (the old rule used the
 // phone's clock, so only there are the two comparable); under other phone timezones the count of old-only cases is printed.
 {
@@ -132,7 +206,7 @@ const oldMap = (events, key, now) => { const range = dateRange(key, null, now); 
       if (was && !is) {
         const s = new Date(e.start_date).getTime()
         // own-day: only Bu akşam ever showed such an event under the evening before (the other old windows ended at 23:59)
-        const why = isOwnDayEvent(e) && key === 'tonight' && s >= windows[0].dayEnd.getTime() ? 'own' : windows.some(w => w.to.getTime() === s) ? 'five' : 'other'
+        const why = isOwnDayEvent(e) && ((key === 'tonight' && s >= windows[0].dayEnd.getTime()) || !e.end_date) ? 'own' : windows.some(w => w.to.getTime() === s) ? 'five' : 'other'
         oldOnly[why]++
         if (why !== 'own' && printed.filter(l => l.endsWith(why)).length < 2) printed.push(`${key} now=${now.toISOString()} start=${e.start_date} end=${e.end_date} -> ${why}`)
       }

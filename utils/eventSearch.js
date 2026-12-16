@@ -25,6 +25,18 @@ const CATEGORY_KEY = {
 
 const inAllLanguages = key => LANGUAGES.map(l => t(key, l.key))
 
+// The event search's own fold (utils/searchFold.js stays as it is): apostrophes vanish and other punctuation becomes a space, so
+// "oğuzhan’la", "geceler, girne" and "geceler - girne" all match; Arabic ة/ه and ى/ي and Persian ک/ك and ی/ي read as the same letters.
+const APOSTROPHES = /['\u2018\u2019\u201B\u02BC\u02B9\u0060\u00B4]/g
+const SAME_LETTER = { 'ة': 'ه', 'ى': 'ي', 'ک': 'ك', 'ی': 'ي' }
+export function foldEventText(input) {
+  const base = searchFold(String(input ?? '').replace(APOSTROPHES, ''))
+  return base.replace(/[ةىکی]/g, c => SAME_LETTER[c]).replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+}
+
+// A query of only punctuation is no search.
+export const hasSearch = query => foldEventText(query) !== ''
+
 // One folded haystack per event: what the card shows, the description, the translated description in the reader's own
 // language (Turkish reads tr, everything else en: description_i18n only has those two; the detail screen does not show it
 // yet, so a hit on the other language would find text the reader never sees), and the category and district named in
@@ -36,15 +48,17 @@ export function eventHaystack(e, region, lang) {
     if (REGION_LABEL_KEY[region]) parts.push(...inAllLanguages(REGION_LABEL_KEY[region]))
     parts.push(...(TOWN_ALIASES[region] || []))
   }
-  return searchFold(parts.filter(Boolean).join(' '))
+  return foldEventText(parts.filter(Boolean).join(' '))
 }
 
+// The folded texts are the slow part: build them once per (events, language) and search the index on every keystroke.
+export const indexEvents = (events, regionOf = () => null, lang = null) => events.map(e => ({ e, hay: eventHaystack(e, regionOf(e), lang) }))
+
 // Every word of the query must appear (token-AND, like the server search). Empty query = everything.
-export function searchEvents(events, query, regionOf = () => null, lang = null) {
-  const tokens = searchFold(query).split(' ').filter(Boolean)
-  if (!tokens.length) return events
-  return events.filter(e => {
-    const hay = eventHaystack(e, regionOf(e), lang)
-    return tokens.every(tok => hay.includes(tok))
-  })
+export function searchIndex(index, query) {
+  const tokens = foldEventText(query).split(' ').filter(Boolean)
+  if (!tokens.length) return index.map(x => x.e)
+  return index.filter(x => tokens.every(tok => x.hay.includes(tok))).map(x => x.e)
 }
+
+export const searchEvents = (events, query, regionOf = () => null, lang = null) => searchIndex(indexEvents(events, regionOf, lang), query)

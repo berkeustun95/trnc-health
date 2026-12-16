@@ -19,12 +19,18 @@ export const NO_END_CUTOFF_HOUR = 6
 
 // Cyprus wall clock of an instant: { y, m, d, hh, mm, offsetMs }. Fixed +03:00 if Intl is unavailable
 // (as utils/towingHours.js): at worst a winter cut-off lands an hour early.
+// One formatter for the module: constructing an Intl.DateTimeFormat is the slow part, and the list filter calls this per event.
+let CY_FMT
+try {
+  CY_FMT = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+} catch { CY_FMT = null }
+
 function cyprusParts(instant) {
   try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).formatToParts(instant)
+    const parts = CY_FMT.formatToParts(instant)
     const get = t => Number(parts.find(p => p.type === t)?.value)
     const y = get('year'), m = get('month'), d = get('day'), hh = get('hour'), mm = get('minute')
     if ([y, m, d, hh, mm].every(Number.isFinite)) {
@@ -196,6 +202,27 @@ export function isOwnDayEvent(event) {
   return event.category !== 'nightlife'
 }
 
+// For window matching only: an own-day event with no end time ends at the next Cyprus midnight, so it does not show under the
+// following day. How long it stays in the list at all (eventListedUntil) is unchanged.
+function matchEnd(event, own) {
+  const until = eventListedUntil(event)
+  if (!own || event.end_date || !until) return until
+  const { y, m, d } = cyprusParts(new Date(event.start_date))
+  return cyprusWall(y, m, d + 1, 0)
+}
+
+// The next 00:00 or 05:00 Cyprus time after `now`: when the date rule's answers change, so a screen left open refreshes then.
+export function nextDateBoundary(now = new Date()) {
+  const { y, m, d } = cyprusParts(now)
+  return [cyprusWall(y, m, d, 5), cyprusWall(y, m, d + 1, 0), cyprusWall(y, m, d + 1, 5)].find(b => b.getTime() > now.getTime())
+}
+
+// The way out of an empty filter result: "this week" when it has events, else everything upcoming.
+export function wayOutDateFilter(events, now = new Date()) {
+  const windows = dateWindows('week', null, now)
+  return (events || []).some(e => eventInWindows(e, windows, now)) ? 'week' : 'all'
+}
+
 // The windows a date choice covers: a list (Bu hafta sonu on a Monday before 05:00 has two), or null for "no filter".
 export function dateWindows(key, pickedDate, now = new Date()) {
   const p = cyprusParts(now)
@@ -237,7 +264,8 @@ export function eventInWindows(event, windows, now = new Date()) {
   const until = eventListedUntil(event)
   if (Number.isNaN(s.getTime()) || !until || until.getTime() <= now.getTime()) return false
   const own = isOwnDayEvent(event)
-  return windows.some(w => s.getTime() < w.to.getTime() && until.getTime() > w.from.getTime() && (!own || s.getTime() < w.dayEnd.getTime()))
+  const end = matchEnd(event, own)
+  return windows.some(w => s.getTime() < w.to.getTime() && end.getTime() > w.from.getTime() && (!own || s.getTime() < w.dayEnd.getTime()))
 }
 
 export function eventInDate(event, key, pickedDate, now = new Date()) {

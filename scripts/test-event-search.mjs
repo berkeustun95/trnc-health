@@ -1,6 +1,6 @@
 // Events round 2 (1A): search folding/aliases/token-AND and the Ücretsiz predicate. Node, no deps.
 import assert from 'node:assert/strict'
-import { searchEvents, isFreeEvent, eventHaystack } from '../utils/eventSearch.js'
+import { searchEvents, isFreeEvent, eventHaystack, foldEventText, hasSearch } from '../utils/eventSearch.js'
 import { eventInDate } from '../utils/eventVisibility.js'
 
 const ev = (o) => ({ id: o.title, category: 'music', ...o })
@@ -76,4 +76,29 @@ assert.deepEqual(view('later', 'weekend').filter(isFreeEvent), [])           // 
 assert.equal(view('', 'weekend').filter(e => e.title === 'Free Later').length, 0)                // date narrows
 assert.deepEqual(view('free', 'month').filter(isFreeEvent).map(e => e.title), ['Free Jazz'])      // Dec month: Feb event out
 assert.equal(feed.filter(e => e.price_from == null).some(isFreeEvent), false)                    // real data today: no price, pill hidden
+
+// punctuation and letter variants (the event search's own fold; utils/searchFold.js is untouched)
+const og = ev({ title: "Oğuzhan'la Şaşaalı Geceler", organizer_name: 'Club', location: 'Club, Girne' })
+const pn = [og]
+const g = q => searchEvents(pn, q, () => 'kyrenia', 'Turkish').length
+assert.equal(g('oğuzhan’la'), 1)                  // curly apostrophe in the query, straight in the text
+assert.equal(g("oğuzhan'la"), 1)
+assert.equal(g('oguzhanla'), 1)                    // no apostrophe at all
+assert.equal(g('geceler, girne'), 1)
+assert.equal(g('geceler - girne'), 1)
+assert.equal(g('geceler/girne'), 1)
+assert.equal(g('geceler zzz'), 0)                  // positive control: a missing word still fails
+assert.equal(foldEventText('Oğuzhan’la, Geceler - Girne!'), 'oguzhanla geceler girne')
+assert.equal(searchEvents(pn, ' - , ! ', () => null, 'Turkish').length, 1)   // only punctuation = no search = everything
+assert.equal(hasSearch(' - , ! '), false)
+assert.equal(hasSearch('a'), true)
+assert.equal(hasSearch("'"), false)
+// Arabic ة/ه, ى/ي and Persian ک/ك, ی/ي are the same letters
+const ar = ev({ title: 'مدينة الفعاليه', organizer_name: 'x', location: 'مصطفى' })
+assert.equal(searchEvents([ar], 'الفعالية', () => null, 'Arabic').length, 1)     // ة in the query, ه in the text
+assert.equal(searchEvents([ar], 'مصطفي', () => null, 'Arabic').length, 1)        // ي in the query, ى in the text
+const fa = ev({ title: 'كنسرت ياس', organizer_name: 'x', location: 'y' })
+assert.equal(searchEvents([fa], 'کنسرت یاس', () => null, 'Persian').length, 1)  // Persian ک ی against Arabic ك ي
+assert.equal(searchEvents([fa], 'كنسرت', () => null, 'Persian').length, 1)
+assert.equal(searchEvents([fa], 'قنسرت', () => null, 'Persian').length, 0)      // positive control
 console.log('event search: OK')

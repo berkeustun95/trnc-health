@@ -84,9 +84,16 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
     const x = chipX.current[range]
     if (x != null) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true })
   }, [range, venueKey, flagPath])
-  return (
-    <View style={[s.wrap, bottom != null && { bottom }]} pointerEvents="box-none">
-      <ScrollView ref={rangeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.ranges} style={s.rangeBar}>
+  // EVENTS_FIND: the Ücretsiz chip is pinned at the right, outside the scrolling date chips; hidden when nothing in this view is
+  // free, kept while selected.
+  const freeChip = !venueKey && onFree && (freeAvail || freeOn) ? (
+    <TouchableOpacity style={[s.range, freeOn && s.rangeOn, s.freePin]} onPress={onFree} activeOpacity={0.85} hitSlop={CHIP_SLOP}
+      accessibilityRole="checkbox" accessibilityState={{ checked: freeOn }} accessibilityLabel={t('evFree', lang)}>
+      <Text style={[s.rangeText, freeOn && s.rangeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
+    </TouchableOpacity>
+  ) : null
+  const rangeBar = (
+      <ScrollView ref={rangeRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.ranges} style={[s.rangeBar, freeChip && s.rangeBarPinned]}>
         {venueKey ? (
           <TouchableOpacity style={[s.range, s.rangeOn]} onPress={onClearVenue} activeOpacity={0.85} hitSlop={flagPath ? CHIP_SLOP : undefined}
             accessibilityRole="button" accessibilityLabel={t('uiClose', lang)}>
@@ -108,14 +115,11 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
             </TouchableOpacity>
           )
         })}
-        {/* EVENTS_FIND: Ücretsiz toggle after the date chips; hidden when nothing in this view is free, kept while selected. */}
-        {!venueKey && onFree && (freeAvail || freeOn) && (
-          <TouchableOpacity style={[s.range, freeOn && s.rangeOn]} onPress={onFree} activeOpacity={0.85} hitSlop={CHIP_SLOP}
-            accessibilityRole="button" accessibilityState={{ selected: freeOn }}>
-            <Text style={[s.rangeText, freeOn && s.rangeTextOn]} numberOfLines={1}>{t('evFree', lang)}</Text>
-          </TouchableOpacity>
-        )}
       </ScrollView>
+    )
+    return (
+      <View style={[s.wrap, bottom != null && { bottom }]} pointerEvents="box-none">
+        {freeChip ? <View style={s.rangeRow}>{rangeBar}{freeChip}</View> : rangeBar}
       {events.length === 0 ? (
         <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>
           {loading
@@ -171,6 +175,9 @@ const m = StyleSheet.create({
 const s = StyleSheet.create({
   wrap:        { position: 'absolute', left: 0, right: 0, bottom: 24, gap: 8 },
   rangeBar:    { flexGrow: 0 },
+  rangeBarPinned: { flexGrow: 0, flexShrink: 1, minWidth: 0 },
+  rangeRow:    { flexDirection: 'row', alignItems: 'center' },
+  freePin:     { marginLeft: 4, marginRight: 16 },
   ranges:      { paddingHorizontal: 16, gap: 8 },
   range:       { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radii.pill,
                  backgroundColor: colors.cardBg, borderWidth: 1.5, borderColor: colors.border, ...elevation.floating },

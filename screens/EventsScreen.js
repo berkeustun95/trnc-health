@@ -2,7 +2,7 @@ import EventsListTopSlot from '../components/ads/EventsListTopSlot'
 import EventsListInlineSlot from '../components/ads/EventsListInlineSlot'
 import EventsListBottomSlot from '../components/ads/EventsListBottomSlot'
 import EventsDetailBottomSlot from '../components/ads/EventsDetailBottomSlot'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ScrollView,
   Image, Dimensions, ActivityIndicator, RefreshControl, Linking,
@@ -15,7 +15,7 @@ import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
 import ScreenHeader from '../components/ScreenHeader'
 import MascotIntroCard from '../components/MascotIntroCard'
-import { colors, shadow, ellipsizeSlack } from '../constants/theme'
+import { colors, shadow, ellipsizeSlack, spacing } from '../constants/theme'
 import { t, tCity, dateLocale } from '../constants/i18n'
 import { eventRegion } from '../utils/regionFromText'
 import FilterDropdown from '../components/FilterDropdown'
@@ -24,14 +24,15 @@ import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
-import { searchEvents, isFreeEvent } from '../utils/eventSearch'
+import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
+import useEventsNow from '../utils/useEventsNow'
 import ShareSheet from '../components/duyurular/ShareSheet'
 import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
-import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, eventInDate, startOfDay } from '../utils/eventVisibility'
+import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, dateWindows, eventInWindows, wayOutDateFilter, startOfDay } from '../utils/eventVisibility'
 import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
@@ -109,9 +110,10 @@ const DATE_FILTERS_SOCIAL = [
 ]
 
 
-function matchesDate(event, key, pickedDate) {
-  // EVENTS_FIND: every choice runs to 05:00 Cyprus time (utils/eventVisibility.js); the counts below use this same function.
-  if (EVENTS_FIND) return eventInDate(event, key, pickedDate)
+function matchesDate(event, key, pickedDate, windows, now) {
+  // EVENTS_FIND: every choice runs to 05:00 Cyprus time (utils/eventVisibility.js); `windows` is computed once per pass, and
+  // the counts below use this same function.
+  if (EVENTS_FIND) return !windows || eventInWindows(event, windows, now)
   const range = dateRange(key, pickedDate)
   if (!range) return true
   // Listed at some point inside the range, not only STARTING in it: a festival running today
@@ -610,6 +612,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [freeOnly, setFreeOnly] = useState(false) // EVENTS_FIND: Ücretsiz
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
   const insets = useSafeAreaInsets()
+  const now = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for the whole screen, moved at 00:00 / 05:00 Cyprus time and on return to the app
 
   const load = useCallback(async () => {
     // Listed until end_date, or 06:00 Cyprus the morning after for events with no end — the
@@ -627,28 +630,41 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   }, [])
   const retry = () => { setLoading(true); load() }
 
-  // EVENTS_FIND: the search narrows by every word first; Ücretsiz narrows last. Off: `searched` is `events`, nothing changes.
-  const searched = EVENTS_FIND ? searchEvents(events, query, eventRegion, lang) : events
-  const unfree = searched
-    .filter(e => matchesCategory(e, category))
-    .filter(e => matchesDate(e, dateFilter, pickedDate))
-    .filter(e => !district || eventRegion(e) === district)
-  const filtered = EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree
-  // The chip shows only when something in view is free (it stays while it is on, so it can be turned off).
-  const freeAvailable = EVENTS_FIND && unfree.some(isFreeEvent)
+  // EVENTS_FIND: ended events drop out as the clock moves; the folded search texts are built once per (events, language); the
+  // date windows once per pass. Off: everything below is computed per render exactly as before.
+  const live = useMemo(() => (EVENTS_FIND ? events.filter(e => !isEventOver(e, now)) : events), [events, now])
+  const index = useMemo(() => (EVENTS_FIND ? indexEvents(live, eventRegion, lang) : null), [live, lang])
+  const searched = useMemo(() => (EVENTS_FIND ? searchIndex(index, query) : events), [index, query, events])
+  const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
+  const compute = () => {
+    const dateOk = e => matchesDate(e, dateFilter, pickedDate, dateWins, now)
+    // The search narrows by every word first; Ücretsiz narrows last.
+    const unfree = searched
+      .filter(e => matchesCategory(e, category))
+      .filter(dateOk)
+      .filter(e => !district || eventRegion(e) === district)
+    // İlçe lists only districts that have events, counted under the OTHER active filters, so
+    // no choice leads to an empty list. A selected district stays listed even at 0.
+    // eventRegion: coordinates first, else the town at the end of the location text.
+    const districtCounts = {}
+    for (const e of searched) {
+      if (!matchesCategory(e, category) || !dateOk(e)) continue
+      if (EVENTS_FIND && freeOnly && !isFreeEvent(e)) continue
+      const r = eventRegion(e)
+      if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
+    }
+    return {
+      filtered: EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree,
+      // The chip shows only when something in view is free (it stays while it is on, so it can be turned off).
+      freeAvailable: EVENTS_FIND && unfree.some(isFreeEvent),
+      districtCounts,
+    }
+  }
+  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [searched, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
+  const { filtered, freeAvailable, districtCounts } = EVENTS_FIND ? memoView : compute()
 
   useEffect(() => { load() }, [load])
 
-  // İlçe lists only districts that have events, counted under the OTHER active filters, so
-  // no choice leads to an empty list. A selected district stays listed even at 0.
-  // eventRegion: coordinates first, else the town at the end of the location text.
-  const districtCounts = {}
-  for (const e of searched) {
-    if (!matchesCategory(e, category) || !matchesDate(e, dateFilter, pickedDate)) continue
-    if (EVENTS_FIND && freeOnly && !isFreeEvent(e)) continue
-    const r = eventRegion(e)
-    if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
-  }
   const districtOptions = REGIONS
     .filter(r => districtCounts[r] || r === district)
     .map(r => ({ value: r, label: t(REGION_LABEL_KEY[r], lang), count: districtCounts[r] ?? 0 }))
@@ -673,11 +689,13 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
 
   // The three filters, shared by both layouts (legacy: equal-width row; redesign: FilterBar).
   const renderDropdowns = baseItemStyle => {
-    // EVENTS_FIND: the pills size to their text and give way together, so Ücretsiz fits beside them on a 360 dp phone.
+    // EVENTS_FIND: the pills keep their natural width inside a scrolling row (see findRow); a chosen value stays readable.
     const itemStyle = EVENTS_FIND ? [baseItemStyle, find.item] : baseItemStyle
+    const slop = EVENTS_FIND ? find.slop : undefined
     return (<>
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddCategory', lang)}
                   lang={lang}
                   options={CATEGORIES.filter(c => c.key !== 'all').map(c => ({ value: c.key, label: t(c.labelKey, lang) }))}
@@ -686,6 +704,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                 />
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddDate', lang)}
                   lang={lang}
                   options={(EVENTS_SOCIAL || EVENTS_FIND ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
@@ -697,20 +716,37 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                 />
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddDistrict', lang)}
                   lang={lang}
                   options={districtOptions}
                   value={district}
                   onChange={setDistrict}
                 />
-                {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} />}
     </>)
   }
+
+  // EVENTS_FIND: the three dropdowns scroll sideways at their natural width; Ücretsiz stays fixed beside them, same row.
+  const findRow = EVENTS_FIND ? (
+    <View style={[find.row, !REDESIGN && find.rowLegacy]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={find.scroll}
+        contentContainerStyle={find.scrollContent}>
+        {renderDropdowns()}
+      </ScrollView>
+      {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} style={find.free} />}
+    </View>
+  ) : null
 
   const findBar = EVENTS_FIND
     ? <EventFindBar query={query} onQuery={setQuery} lang={lang} style={REDESIGN ? undefined : { paddingHorizontal: 0, marginBottom: 12 }} />
     : null
-  const searchEmpty = EVENTS_FIND && (query.trim() !== '' || freeOnly) && !loadError
+  // Any active search or filter that finds nothing gets the way out; with no upcoming events at all it stays the plain empty state.
+  const filtersActive = EVENTS_FIND && (hasSearch(query) || freeOnly || category !== 'all' || !!district || dateFilter !== 'all')
+  const searchEmpty = EVENTS_FIND && !loadError && filtered.length === 0 && filtersActive && live.length > 0
+  const wayOut = () => {
+    setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setPickedDate(null)
+    setDateFilter(wayOutDateFilter(live, now))   // this week, or everything upcoming when this week is empty
+  }
 
   // list_top / list_bottom / list_inline: ONE mount each (the guard counts exactly one per
   // wrapper in this file), shared by both layouts.
@@ -745,9 +781,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
       <ScreenHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
       </>)}
       {/* Fixed above the list (FilterBar is flexShrink 0); same three filters, same meaning. */}
-      {REDESIGN && !loading && !loadError && (EVENTS_FIND
-        ? <View style={find.row}>{renderDropdowns()}</View>
-        : <FilterBar>{renderDropdowns()}</FilterBar>)}
+      {REDESIGN && !loading && !loadError && (EVENTS_FIND ? findRow : <FilterBar>{renderDropdowns()}</FilterBar>)}
       {REDESIGN && !loading && !loadError && findBar}
 
       {loading ? (
@@ -778,9 +812,11 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
               {/* Three dropdowns side by side (replacing the chip rows and the City Welcome
                   district pill — that entry now simply pre-selects İlçe). Selections are screen
                   state, so they survive opening an event and coming back (overlay). */}
-              <View style={s.ddRow}>
-                {renderDropdowns(s.ddItem)}
-              </View>
+              {EVENTS_FIND ? findRow : (
+                <View style={s.ddRow}>
+                  {renderDropdowns(s.ddItem)}
+                </View>
+              )}
               {findBar}
               {/* list_top, INSIDE the existing header so it scrolls with the chips. */}
               {topSlot}
@@ -791,9 +827,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
             loadError ? <ErrorState lang={lang} onRetry={retry} />
             : searchEmpty ? (
               <EmptyState icon="search-outline" category="explore" title={t('evSearchEmpty', lang)}
-                action={{ label: t('evSearchEmptyTap', lang), onPress: () => {
-                  setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setDateFilter('week'); setPickedDate(null)
-                } }} />
+                action={{ label: t('evSearchEmptyTap', lang), onPress: wayOut, wrap: true }} />
             )
             : REDESIGN ? <EmptyState icon="calendar-outline" category="explore" title={t('noUpcomingEvents', lang)} />
             : <View style={s.emptyWrap}>
@@ -861,10 +895,15 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   )
 }
 
-// EVENTS_FIND: the dropdown row (no scroll, so Ücretsiz is always in view) and its pills.
+// EVENTS_FIND: the dropdown row. The pills scroll (natural width, never squeezed); Ücretsiz is fixed at the right.
 const find = StyleSheet.create({
-  row:  { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 8 },
-  item: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto', minWidth: 0, paddingHorizontal: 10 },
+  row:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  rowLegacy:  { marginBottom: 4 },
+  scroll:     { flex: 1 },
+  scrollContent: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
+  item:       { flexShrink: 0 },
+  slop:       { top: 5, bottom: 5, left: 0, right: 0 },
+  free:       { marginRight: 16 },
 })
 
 const legacy = StyleSheet.create({

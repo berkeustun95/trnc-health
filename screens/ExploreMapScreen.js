@@ -16,6 +16,7 @@ import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
 import { isFreeEvent } from '../utils/eventSearch'
+import useEventsNow from '../utils/useEventsNow'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
@@ -55,7 +56,7 @@ import EventMapSheet from '../components/events/EventMapSheet'
 import { HotelMarker, HotelCard, HOTEL_INK, HOTEL_COLUMNS } from '../components/MapHotels'
 import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
-import { eventsInRange, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
+import { eventsInRange, eventRangeCounts, eventChipCount, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
@@ -515,7 +516,8 @@ export default function ExploreMapScreen({
   const [eventsMode, setEventsMode]       = useState(snap?.eventsMode ?? initialEventsMode)
   const [eventRange, setEventRange]       = useState(() => pickEventRange(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE))
   const [eventVenue, setEventVenue]       = useState(null)
-  const [eventFree, setEventFree]         = useState(false)   // EVENTS_FIND: only events with a recorded price of 0
+  const [eventFree, setEventFree]         = useState(snap?.eventFree ?? false)   // EVENTS_FIND: only events with a recorded price of 0
+  const eventsNow = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for pins, strip and chip counts
   const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
   // eventsMode is the one on/off state. The old path reads it as a MODE (it hides the pins); under
   // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
@@ -712,15 +714,15 @@ export default function ExploreMapScreen({
     setEventsReload(n => n + 1)
   }, [])
   const eventCounts = useMemo(() => {
-    const now = new Date()
-    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now, EVENTS_FIND).length]))
-  }, [eventRows])
+    const now = EVENTS_FIND ? eventsNow : new Date()
+    return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND)
+  }, [eventRows, eventsNow])
   // The counts on the chips follow Ücretsiz, the same way the list's counts do.
   const freeEventCounts = useMemo(() => {
-    const now = new Date()
-    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now, EVENTS_FIND).filter(isFreeEvent).length]))
-  }, [eventRows])
-  const inRangeEvents = useMemo(() => eventsInRange(eventRows, eventRange, new Date(), EVENTS_FIND), [eventRows, eventRange])
+    const now = EVENTS_FIND ? eventsNow : new Date()
+    return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND, isFreeEvent)
+  }, [eventRows, eventsNow])
+  const inRangeEvents = useMemo(() => eventsInRange(eventRows, eventRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, eventRange, eventsNow])
   const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
   const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
@@ -920,12 +922,12 @@ export default function ExploreMapScreen({
   // Every handoff off this map goes through here, so every one of them comes back to it.
   const handOff = useCallback((go, pinId = null) => {
     returnSnapshot = {
-      region, selectedKeys: [...selectedKeys], servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, hotelsMode,
+      region, selectedKeys: [...selectedKeys], servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, eventFree, hotelsMode,
       routeId: selectedRoute?.id ?? null, panelScrollY: panelScrollY.current, pinId,
       walkNext: walk ? walk.next : null, follow,
     }
     go()
-  }, [region, selectedKeys, servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, hotelsMode, selectedRoute, walk, follow])
+  }, [region, selectedKeys, servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, eventFree, hotelsMode, selectedRoute, walk, follow])
 
   // Partner eateries never cluster: they are drawn after the cluster layer, on top (Berke 2026-11-08).
   const partnerPins = useMemo(() => pins.filter(p => p.kind === 'eatery'), [pins])
@@ -1002,8 +1004,8 @@ export default function ExploreMapScreen({
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
   const nearItems = useMemo(
-    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows }) : []),
-    [nearOpen, sources, eventRows, nearPos, dutyWindows]
+    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { now: eventsNow, find: true }) }) : []),
+    [nearOpen, sources, eventRows, nearPos, dutyWindows, eventsNow]
   )
   const closeNear = useCallback(() => setNearOpen(false), [])
   const openNear = useCallback(item => {
@@ -1203,7 +1205,7 @@ export default function ExploreMapScreen({
         showEvents={eventRows.length > 0 || (eventsMode && (eventsLoading || eventsError))}
         eventsMode={eventsAsMode}
         eventsOn={eventsMode}
-        eventsCount={eventsLoading || eventsError ? undefined : eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
+        eventsCount={eventsLoading || eventsError ? undefined : eventChipCount(eventCounts, freeEventCounts, EVENTS_FIND && eventFree, EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE)}
         onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
