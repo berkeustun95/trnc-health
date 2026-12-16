@@ -2,7 +2,7 @@
 //   node scripts/test-event-now.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fellBackFromNow, sheetAfterAdultChange, nowEntryStep, sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
+import { fallbackRange, backAction, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
 import { offFeedIds } from '../utils/eventViews.js'
 import { venueGroups, eventsInRange, DEFAULT_EVENT_RANGE } from '../constants/mapEvents.js'
 import { markerBox, LIVE_LABEL_W } from '../utils/partnerClearance.js'
@@ -237,18 +237,17 @@ ok('the live-pin entry: every way out except a choice in the layer restores the 
   assert.deepEqual(nowEntryStep(null, 'choose'), { entry: null, restore: null })
   const s = read('screens/ExploreMapScreen.js')
   const calls = [...s.matchAll(/dropNowEntry\('(exit|choose)'\)/g)].map(m => m[1])
-  assert.equal(calls.filter(c => c === 'exit').length, 4)      // venue gone, enterRoutes, enterHotels, leaveEventsLayer
+  assert.equal(calls.filter(c => c === 'exit').length, 3)      // enterRoutes, enterHotels, leaveEventsLayer (the venue running out goes through it)
   assert.equal(calls.filter(c => c === 'choose').length, 3)    // range chip, Ücretsiz chip, another venue
   assert.match(s, /const pickEventRangeChip = useCallback\(k => \{ dropNowEntry\('choose'\)/)
   assert.match(s, /const pickFreeChip = useCallback\(\(\) => \{ dropNowEntry\('choose'\)/)
   assert.match(s, /const pickEventVenue = useCallback\(v => \{\n\s*if \(MAP_NOW\) dropNowEntry\('choose'\)/)
-  assert.match(s, /setEventVenue\(null\); if \(MAP_NOW\) dropNowEntry\('exit'\)/)
   assert.match(s, /setEventsMode\(false\); setEventVenue\(null\); setEventSheet\(null\)\n\s*if \(MAP_NOW\) dropNowEntry\('exit'\)/)
   // X, back and the empty-map tap all close through the layer's own exit
   assert.match(s, /const clearEventVenue = useCallback\(\(\) => \{ if \(MAP_NOW && nowEntry\.current\) leaveEventsLayer\(\)/)
   assert.match(s, /const tapEmptyMap = useCallback\(\(\) => \{ setSelected\(null\); if \(MAP_NOW && nowEntry\.current && eventVenue\) leaveEventsLayer\(\)/)
   assert.match(s, /onPress=\{MAP_NOW \? tapEmptyMap :/)
-  assert.match(s, /addBackListener\(\(\) => \{ if \(!nowEntry\.current\) return false; leaveEventsLayer\(\); return true \}\)/)
+  assert.match(s, /const sub = addBackListener\(\(\) => \{\n\s*const act = backAction/)
   assert.match(s, /onFree=\{EVENTS_FIND \? \(MAP_NOW \? pickFreeChip/)
 })
 ok('an open nightlife sheet closes when the viewer stops being an adult; other sheets and adults are left alone', () => {
@@ -277,6 +276,33 @@ ok('the tags never resize a mounted image: thumbs and the poster have fixed boxe
   assert.match(strip, /<Text style=\{s\.when\} numberOfLines=\{1\}>\n\s*\{tags\?\.\[e\.id\] \? <Text style=/)
   assert.match(sheet, /<Text style=\{s\.when\}>\n\s*\{live \? <Text style=\{s\.nowTag\}>/)
   assert.ok(!/<EventThumbImage|RemoteImage/.test(read('components/MapNearNow.js')))   // near-me rows are icons, no image to resize
+})
+
+// ── second review round ──
+ok('the entry venue running out = closing it: layer off, saved range back, no camera move; other venues keep a plain clear', () => {
+  const s = read('screens/ExploreMapScreen.js')
+  assert.match(s, /if \(MAP_NOW && nowEntry\.current\) leaveEventsLayer\(\)\n\s*else setEventVenue\(null\)\n\s*\}\n\s*\}, \[eventVenue, eventVenues, leaveEventsLayer\]\)/)
+  // leaving the layer is what keeps the camera still: the fit effect returns at once when the layer is off
+  assert.match(s, /if \(!eventsMode\) \{ fitPrev\.current = null; return \}/)
+  assert.match(s, /const leaveEventsLayer = useCallback\(\(\) => \{\n\s*setEventsMode\(false\); setEventVenue\(null\); setEventSheet\(null\)/)
+  assert.ok(s.indexOf('const leaveEventsLayer') < s.indexOf('liveVenueKey(eventVenue, eventVenues)'))   // declared before the effect that lists it
+})
+ok('the fall-back never overwrites a range an exit just restored (functional update)', () => {
+  assert.equal(fallbackRange(NOW_RANGE_KEY, 'week'), 'week')
+  assert.equal(fallbackRange('weekend', 'week'), 'weekend')
+  assert.match(read('screens/ExploreMapScreen.js'), /setEventRange\(r => fallbackRange\(r, DEFAULT_EVENT_RANGE\)\)/)
+})
+ok('a place bubble tap stops at the bubble (MAP_NOW only), like every other marker', () => {
+  const s = read('screens/ExploreMapScreen.js')
+  const cl = s.slice(s.indexOf('function ClusterMarker'), s.indexOf('// ─── Filter chips'))
+  assert.match(cl, /onPress=\{e => \{ if \(MAP_NOW\) e\?\.stopPropagation\?\.\(\); onPress\(cluster\) \}\}/)
+})
+ok('back with a place card open over the entry venue: the card first, then the venue; no entry = not ours', () => {
+  assert.equal(backAction(null, false), 'pass'); assert.equal(backAction(null, true), 'pass')
+  assert.equal(backAction({ range: 'week' }, true), 'closeCard'); assert.equal(backAction({ range: 'week' }, false), 'leave')
+  const s = read('screens/ExploreMapScreen.js')
+  assert.match(s, /const act = backAction\(nowEntry\.current, !!selected\)\n\s*if \(act === 'pass'\) return false\n\s*if \(act === 'closeCard'\) setSelected\(null\)\n\s*else leaveEventsLayer\(\)\n\s*return true/)
+  assert.match(s, /\}, \[eventsMode, eventVenue, selected, leaveEventsLayer\]\)/)
 })
 
 // ── a venue's cards ──

@@ -58,7 +58,7 @@ import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
 import { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
-import { composeMapNow, venueCards, stripTags, sameCompose, sameCards, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, NOW_RANGE, NOW_RANGE_KEY } from '../utils/eventNow'
+import { composeMapNow, venueCards, stripTags, sameCompose, sameCards, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, fallbackRange, backAction, NOW_RANGE, NOW_RANGE_KEY } from '../utils/eventNow'
 import { addBackListener } from '../utils/backHandler'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
@@ -147,7 +147,8 @@ function ClusterMarker({ cluster, drawAt, onPress }) {
     <Marker
       coordinate={drawAt ?? { latitude: lat, longitude: lng }}
       tracksViewChanges={tracks}
-      onPress={() => onPress(cluster)}
+      // MAP_NOW: the tap must not reach the map's own onPress (it closes an open venue and the layer behind it).
+      onPress={e => { if (MAP_NOW) e?.stopPropagation?.(); onPress(cluster) }}
       anchor={{ x: 0.5, y: 0.5 }}
       {...markerFlowProps()}
     >
@@ -530,6 +531,11 @@ export default function ExploreMapScreen({
   const [eventFree, setEventFree]         = useState(snap?.eventFree ?? false)   // EVENTS_FIND: only events with a recorded price of 0
   const eventsNow = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for pins, strip and chip counts
   const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
+  // The layer's own exit. MAP_NOW: a live-pin entry gives the saved range back with it; leaving the layer never moves the camera.
+  const leaveEventsLayer = useCallback(() => {
+    setEventsMode(false); setEventVenue(null); setEventSheet(null)
+    if (MAP_NOW) dropNowEntry('exit')
+  }, [dropNowEntry])
   // eventsMode is the one on/off state. The old path reads it as a MODE (it hides the pins); under
   // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
   const eventsAsMode = !EVENTS_SOCIAL && eventsMode
@@ -752,13 +758,17 @@ export default function ExploreMapScreen({
   const fitVenues = MAP_NOW ? mapNow.rangedVenues : eventVenues
   // EVENTS_FIND: when the selected venue's last event has ended, the selection goes with it.
   useEffect(() => {
-    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) { setEventVenue(null); if (MAP_NOW) dropNowEntry('exit') }
-  }, [eventVenue, eventVenues, dropNowEntry])
+    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) {
+      // MAP_NOW: the venue a live-pin tap opened running out = closing it: layer off, saved range back, camera still.
+      if (MAP_NOW && nowEntry.current) leaveEventsLayer()
+      else setEventVenue(null)
+    }
+  }, [eventVenue, eventVenues, leaveEventsLayer])
   // MAP_NOW: an open nightlife sheet closes when the viewer stops being an adult.
   useEffect(() => { if (MAP_NOW) setEventSheet(cur => sheetAfterAdultChange(cur, adult)) }, [adult])
   // MAP_NOW: a selected Şimdi with nothing live any more is dropped for good (effRange already shows the default meanwhile).
   useEffect(() => {
-    if (MAP_NOW && eventRange === NOW_RANGE_KEY && !eventsLoading && mapNow.live.length === 0) setEventRange(DEFAULT_EVENT_RANGE)
+    if (MAP_NOW && eventRange === NOW_RANGE_KEY && !eventsLoading && mapNow.live.length === 0) setEventRange(r => fallbackRange(r, DEFAULT_EVENT_RANGE))
   }, [eventRange, eventsLoading, mapNow])
   // A selected venue's cards lead with what is on now there, else its next event (MAP_NOW).
   const venueStrip = useStable(useMemo(
@@ -919,19 +929,22 @@ export default function ExploreMapScreen({
   const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])
   // MAP_NOW: a live pin with several events opens the layer on Şimdi; closing that venue (X, back, a tap on the empty map) or the layer
   // returns the map to how it was before the tap (layer off, saved range).
-  const leaveEventsLayer = useCallback(() => {
-    setEventsMode(false); setEventVenue(null); setEventSheet(null)
-    if (MAP_NOW) dropNowEntry('exit')
-  }, [dropNowEntry])
   const clearEventVenue = useCallback(() => { if (MAP_NOW && nowEntry.current) leaveEventsLayer(); else setEventVenue(null) }, [leaveEventsLayer])
   const pickEventRangeChip = useCallback(k => { dropNowEntry('choose'); setEventVenue(null); setEventRange(k) }, [dropNowEntry])
   const pickFreeChip = useCallback(() => { dropNowEntry('choose'); setEventVenue(null); setEventFree(f => !f) }, [dropNowEntry])
   const tapEmptyMap = useCallback(() => { setSelected(null); if (MAP_NOW && nowEntry.current && eventVenue) leaveEventsLayer(); else setEventVenue(null); setHotel(null) }, [eventVenue, leaveEventsLayer])
   useEffect(() => {
     if (!MAP_NOW || !eventsMode || !eventVenue) return undefined
-    const sub = addBackListener(() => { if (!nowEntry.current) return false; leaveEventsLayer(); return true })
+    // An open place card is on top of the venue: the first back closes the card, the next one the venue.
+    const sub = addBackListener(() => {
+      const act = backAction(nowEntry.current, !!selected)
+      if (act === 'pass') return false
+      if (act === 'closeCard') setSelected(null)
+      else leaveEventsLayer()
+      return true
+    })
     return () => sub.remove()
-  }, [eventsMode, eventVenue, leaveEventsLayer])
+  }, [eventsMode, eventVenue, selected, leaveEventsLayer])
 
   const startWalk = useCallback(() => {
     if (!selectedRoute) return

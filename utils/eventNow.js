@@ -119,6 +119,13 @@ export function nowEntryStep(entry, action) {
   return { entry: null, restore: action === 'exit' && entry ? entry.range : null }
 }
 
+// The fall-back from a Şimdi that ran out replaces the range only while it is still Şimdi: a range an exit just restored stays.
+export const fallbackRange = (current, fallback) => (current === NOW_RANGE_KEY ? fallback : current)
+
+// Android back while a live-pin venue is open: nothing of ours without an entry (the next handler decides); an open place card goes
+// first; then the venue (= the layer, back to the map as it was).
+export const backAction = (entry, cardOpen) => (!entry ? 'pass' : cardOpen ? 'closeCard' : 'leave')
+
 // An open event sheet for a nightlife event closes when the viewer stops being an adult (signed out, account switched).
 export const sheetAfterAdultChange = (sheetEvent, adult) => (sheetEvent && !adult && isNightlifeEvent(sheetEvent) ? null : sheetEvent)
 
