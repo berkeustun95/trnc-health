@@ -43,7 +43,8 @@ import { CATEGORY_LABEL_KEY, GROUP_META, categoryToGroup, ICON_PIN, CATEGORY_ICO
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { partnerAsset } from '../constants/partnerAssets'
 import { PlaceIconMarker, PartnerMarker } from '../components/MapIconPins'
-import { clearOfPartners, liveLabelScale, pointFrom, liveUnder, partnerUnder } from '../utils/partnerClearance'
+import { clearOfPartners, liveLabelScale, tapTarget } from '../utils/partnerClearance'
+import { liveLabelWidth } from '../constants/liveLabelImages'
 import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
@@ -1104,32 +1105,26 @@ export default function ExploreMapScreen({
     setEventRange(NOW_RANGE_KEY)
     setEventVenue(v.key)
   }, [eventsMode, eventRange, pickEventVenue, enterEvents])
-  // MAP_NOW: a tap on a live pin or its label opens the event, whichever marker the map reports (liveUnder says why). The touch comes from
-  // the map's own touch start; where the live pins are on screen is asked then too (right on a turned map), else worked out from the
-  // pressed marker's point. Without a fresh touch (a screen reader's press has none) the press does what it always did.
+  // MAP_NOW: a tap on a live pin or its label opens the event, whichever marker the map reports (tapTarget says why). The touch comes from
+  // the map's own touch start, and the map is asked then where the live pins and the logos are drawn.
+  const tapLive = liveFeatures.map(c => ({ item: c, to: drawnAt(c) }))
+  const tapPartners = tapLive.length ? partnerPins.map(pin => ({ item: pin, to: { latitude: pin.lat, longitude: pin.lng } })) : []
   const mapTouch = useRef(null)
   const onMapTouchStart = e => {
     const { pageX, pageY, locationX, locationY } = e.nativeEvent
-    const touch = mapTouch.current = { x: locationX, y: locationY, spots: [], t: Date.now() }
+    const touch = mapTouch.current = { x: locationX, y: locationY, t: Date.now(), points: [] }
     if (e.target !== e.currentTarget) {
       touch.x = null
       e.currentTarget?.measure?.((x, y, w, h, px, py) => { touch.x = pageX - px; touch.y = pageY - py })
     }
-    liveFeatures.forEach((c, i) => {
-      mapRef.current?.pointForCoordinate(drawnAt(c))?.then(p => { touch.spots[i] = { c, x: p.x, y: p.y } }, () => {})
-    })
+    for (const { to } of [...tapLive, ...tapPartners]) mapRef.current?.pointForCoordinate(to)?.then(p => { touch.points.push({ ...to, x: p.x, y: p.y }) }, () => {})
   }
-  // What the finger was on, for a press event: { live } / { partner } / null.
+  // What the finger was on, for a press event: { live: venue } / { partner } / null.
   const pressedOn = e => {
-    const touch = mapTouch.current, n = e?.nativeEvent
-    if (!MAP_NOW || !liveFeatures.length || touch?.x == null || Date.now() - touch.t > 2000 || !n?.position || !n.coordinate) return null
-    const k = Platform.OS === 'android' ? PixelRatio.get() : 1   // Android reports the marker's point in raw pixels
-    const at = { x: n.position.x / k, y: n.position.y / k }
-    const where = to => pointFrom(n.coordinate, at, to, region, width)
-    const live = liveUnder(touch, liveFeatures.map((c, i) => (touch.spots[i]?.c === c ? touch.spots[i] : { c, ...where(drawnAt(c)) })), LABEL_SCALE)
-    if (live) return { live: live.properties.venue }
-    const partner = partnerUnder(touch, partnerPins.map(pin => ({ pin, ...where({ latitude: pin.lat, longitude: pin.lng }) })))
-    return partner ? { partner: partner.pin } : null
+    if (!MAP_NOW || !tapLive.length) return null
+    const on = tapTarget({ touch: mapTouch.current, live: tapLive, partners: tapPartners, event: e?.nativeEvent, scale: Platform.OS === 'android' ? PixelRatio.get() : 1,
+      region, width, labelScale: LABEL_SCALE, labelW: liveLabelWidth(lang), now: Date.now() })
+    return on?.live ? { live: on.live.properties.venue } : on
   }
   const aimed = (e, act) => { const on = pressedOn(e); if (on?.live) pickLiveVenue(on.live); else act() }
   // The same the other way round: a tap on a logo that the map gives to the live pin beside it.

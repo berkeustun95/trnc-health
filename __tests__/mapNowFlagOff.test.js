@@ -36,7 +36,7 @@ describe('Events 1C (MAP_NOW) flag-off parity', () => {
   test('the tap rule (what the finger was on) does nothing with the flag off, and every marker goes through it with it on', () => {
     const src = read('screens/ExploreMapScreen.js')
     expect(src).toMatch(/onTouchStart=\{MAP_NOW && liveFeatures\.length \? onMapTouchStart : undefined\}/)
-    expect(src).toMatch(/const pressedOn = e => \{\n.*\n\s*if \(!MAP_NOW \|\| !liveFeatures\.length \|\|[^\n]*\) return null\n/)
+    expect(src).toMatch(/const pressedOn = e => \{\n\s*if \(!MAP_NOW \|\| !tapLive\.length\) return null\n/)
     expect(src).toMatch(/onPress=\{MAP_NOW \? e => aimed\(e, tapEmptyMap\) : \(\) => \{ setSelected\(null\); setEventVenue\(null\); setHotel\(null\) \}\}/)
     const markers = src.slice(src.indexOf('const googleMarkers ='), src.indexOf('const markerSlot ='))
     const presses = markers.match(/onPress=\{.*/g)

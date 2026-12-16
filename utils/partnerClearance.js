@@ -48,35 +48,52 @@ export function markerBox(c, labelScale = 1) {
   return { l: -14, r: 14, t: -44, b: 0 }
 }
 
-// MAP_NOW: what a tap is really on. Google Maps' tap area of a marker reaches well past its picture (measured 2026-12-16: about 35 dp above
-// a partner logo) and repeated taps go round the neighbours, so the marker it reports can be the one next to the finger. The finger's own
-// point decides instead. Everything in dp of the map view.
-const TAP_SLACK = 4   // = GAP: a tap just beside a live pin counts, and never reaches a logo (clearOfPartners keeps them that far apart)
+// MAP_NOW: what a tap is really on. Google Maps' tap area of a marker reaches well past its picture (measured on Android 2026-12-16: about
+// 35 dp above a partner logo) and repeated taps go round the neighbours, so the marker it reports can be the one next to the finger. The
+// finger's own point decides instead. Everything in dp of the map view.
+const TAP_SLACK = 4   // a tap just beside a live pin counts; GAP keeps that off the logo
+const TOUCH_MAX_AGE_MS = 2000   // older = not this tap's finger (a screen reader's press has none)
 const mercY = lat => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * (180 / Math.PI)
 
-// Where `to` is drawn, from a marker whose coordinate and screen point are both known (a press event carries the two).
+// Where `to` is drawn, from a marker whose coordinate and screen point are both known. North-up map only.
 export function pointFrom(from, at, to, region, width) {
   const k = width / region.longitudeDelta
   return { x: at.x + (to.longitude - from.longitude) * k, y: at.y - (mercY(to.latitude) - mercY(from.latitude)) * k }
 }
 
-// touch: {x, y}. live: [{ c, x, y }], c = the feature, x/y = its drawn point. Inside the round pin or its label (drawn size + slack): that
-// feature, the nearest one when two overlap; otherwise null.
-export function liveUnder(touch, live, labelScale = 1) {
+// touch: {x, y}. live: [{ item, x, y }], item = the feature, x/y = its drawn point. Inside the round pin or its label (drawn size + slack):
+// that item, the nearest one when two overlap; otherwise null. labelW = the drawn label's width at scale 1.
+export function liveUnder(touch, live, labelScale = 1, labelW = LIVE_LABEL_W) {
   let best = null, bestD = Infinity
-  for (const { c, x, y } of live) {
-    const b = markerBox(c, labelScale), dx = touch.x - x, dy = touch.y - y
-    const half = markerBox({ properties: { venue: { ...c.properties.venue, live: false } } }).r
-    const w = dy < -18 ? b.r : half
-    if (Math.abs(dx) > w + TAP_SLACK || dy < b.t - TAP_SLACK || dy > b.b + TAP_SLACK) continue
-    const d = Math.hypot(dx, dy < -18 ? dy + 27 : dy)
-    if (d < bestD) { best = c; bestD = d }
+  for (const { item, x, y } of live) {
+    const box = markerBox(item, labelScale), dx = Math.abs(touch.x - x), dy = touch.y - y
+    const onLabel = dy < -18
+    const half = onLabel ? (labelW * labelScale) / 2 : markerBox({ properties: { venue: { ...item.properties.venue, live: false } } }).r
+    if (dx > half + TAP_SLACK || dy < box.t - TAP_SLACK || dy > box.b + TAP_SLACK) continue
+    const d = onLabel ? Math.hypot(Math.max(0, dx - half + 9), dy + 27.5 * labelScale) : Math.hypot(dx, dy)
+    if (d < bestD) { best = item; bestD = d }
   }
   return best
 }
-// The partner logo under the finger: [{ pin, x, y }].
-export const partnerUnder = (touch, partners) =>
-  partners.find(({ x, y }) => touch.x >= x + PARTNER.l && touch.x <= x + PARTNER.r && touch.y >= y + PARTNER.t && touch.y <= y + PARTNER.b) ?? null
+
+// The whole decision for one press: { live: feature } / { partner: pin } / null (= leave the press as the map reported it).
+//   touch    { x, y, t, points: [{ latitude, longitude, x, y }] }: the finger, and where the map said each pin is when it landed. That is right
+//            on a turned map and is the only source on iOS, whose Google Maps marker presses carry no `position`.
+//   live     [{ item, to }], partners [{ item, to }]: to = the coordinate each is drawn at
+//   event    the press's nativeEvent; `scale` = its position's pixels per dp (Android reports raw pixels)
+// A pin whose point is missing is worked out from the event when it can be, else left out.
+export function tapTarget({ touch, live, partners, event, scale = 1, region, width, labelScale = 1, labelW, now }) {
+  if (!live.length || touch?.x == null || now - touch.t > TOUCH_MAX_AGE_MS) return null
+  const at = event?.position && event.coordinate ? { x: event.position.x / scale, y: event.position.y / scale } : null
+  const place = list => list.map(({ item, to }) => {
+    const p = touch.points.find(q => q.latitude === to.latitude && q.longitude === to.longitude) ?? (at && pointFrom(event.coordinate, at, to, region, width))
+    return p && { item, x: p.x, y: p.y }
+  }).filter(Boolean)
+  const on = liveUnder(touch, place(live), labelScale, labelW)
+  if (on) return { live: on }
+  const logo = place(partners).find(({ x, y }) => touch.x >= x + PARTNER.l && touch.x <= x + PARTNER.r && touch.y >= y + PARTNER.t && touch.y <= y + PARTNER.b)
+  return logo ? { partner: logo.item } : null
+}
 
 // lng/lat → dp offset from the region centre (equirectangular; exact enough at map zooms within a city).
 export function toScreen(lng, lat, region, width, height) {
