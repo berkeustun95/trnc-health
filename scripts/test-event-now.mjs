@@ -2,11 +2,14 @@
 //   node scripts/test-event-now.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fallbackRange, backAction, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
+import { opensAtStart, liveWhen, startedToday, fallbackRange, backAction, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
 import { offFeedIds } from '../utils/eventViews.js'
 import { venueGroups, eventsInRange, DEFAULT_EVENT_RANGE } from '../constants/mapEvents.js'
 import { markerBox, LIVE_LABEL_W } from '../utils/partnerClearance.js'
 import { isFreeEvent } from '../utils/eventSearch.js'
+import { t, LANG_CODES } from '../constants/i18n.js'
+import { colors } from '../constants/theme.js'
+import { existsSync, statSync } from 'node:fs'
 
 let n = 0
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8')
@@ -305,6 +308,80 @@ ok('back with a place card open over the entry venue: the card first, then the v
   assert.match(s, /\}, \[eventsMode, eventVenue, selected, leaveEventsLayer\]\)/)
 })
 
+// ── Android label pictures, colour, chip row, the time on a live card ──
+const LABELS = JSON.parse(read('assets/map/live-labels/manifest.json'))
+ok('every language has its label pictures, and the text baked in is the current mapNow (a text change without new pictures goes red)', () => {
+  const langs = Object.keys(LANG_CODES)
+  assert.equal(langs.length, 9)
+  assert.deepEqual(Object.keys(LABELS.languages).sort(), langs.slice().sort())
+  for (const lang of langs) {
+    const L = LABELS.languages[lang]
+    assert.equal(L.text, t('mapNow', lang), `${lang}: the pictures say "${L.text}" but mapNow is "${t('mapNow', lang)}" - run node scripts/gen-live-labels.mjs`)
+    assert.equal(Object.keys(L.files).join(), '1x,2x,3x,4x')
+    for (const [k, f] of Object.entries(L.files)) {
+      const p = new URL('../assets/map/live-labels/' + f.file, import.meta.url)
+      assert.ok(existsSync(p), f.file)
+      const size = statSync(p).size
+      assert.ok(size > 200 && size < 8000, `${f.file} is ${size} bytes`)
+      const png = readFileSync(p), scale = Number(k[0])
+      assert.equal(png.readUInt32BE(16), L.width * scale, `${f.file} width`)           // IHDR: real pixel size = dp x scale
+      assert.equal(png.readUInt32BE(20), LABELS.height * scale, `${f.file} height`)
+    }
+  }
+  assert.equal(LABELS.ink, colors.dangerInk)                                               // the picture's colour is the theme's red
+  assert.equal(LABELS.font, 11)
+})
+ok('the picture map requires one file per language and falls back to English like t()', () => {
+  const src = read('constants/liveLabelImages.js')
+  for (const lang of Object.keys(LANG_CODES)) assert.ok(src.includes(`require('../assets/map/live-labels/now-${lang.toLowerCase()}.png')`), lang)
+  assert.match(src, /IMAGES\[lang\] \?\? IMAGES\.English/)
+})
+ok('Android: the live disc is the plain marker plus a second image marker for the label; iOS keeps the one marker; the label stays in the clearance box', () => {
+  const s = read('screens/ExploreMapScreen.js'), m = read('components/MapEvents.js')
+  assert.match(s, /if \(Platform\.OS !== 'android'\) return \[<EventVenueMarker [^\n]*liveLabel=\{MAP_NOW \? t\('mapNow', lang\) : undefined\}/)
+  assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pickLiveVenue\} \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
+  const lm = m.slice(m.indexOf('export function LiveLabelMarker'), m.indexOf('// EVENTS_SOCIAL overlay: a cluster'))
+  assert.match(lm, /image=\{liveLabelImage\(lang\)\} anchor=\{\{ x: 0\.5, y: 1 \}\}/)
+  assert.match(lm, /e\.stopPropagation\(\); onPress\(venue\)/)
+  assert.match(lm, /zIndex=\{active \? 2 : 1\}/)
+  const widest = Math.max(...Object.values(LABELS.languages).map(l => l.width))
+  assert.ok(LIVE_LABEL_W >= widest, `LIVE_LABEL_W ${LIVE_LABEL_W} < widest label ${widest}`)
+  const lit = markerBox({ properties: { venue: { events: [A], live: true } } })
+  assert.ok(lit.b - lit.t >= 72 && lit.r - lit.l >= widest)                                // disc box (36) + the label's 36 dp above and below
+})
+ok('the pin label is the red of the Şimdi tag with white text, size 11, on iOS and in the pictures', () => {
+  const m = read('components/MapEvents.js')
+  assert.match(m, /liveLabelText: \{[^}]*backgroundColor: colors\.dangerInk,[^}]*fontSize: 11,/)
+  assert.match(m, /tagNow:\s+\{ fontFamily: 'Inter_700Bold', color: colors\.dangerInk \}/)
+})
+ok('chip row: Şimdi exists and is not selected = the row starts at x = 0 on the first pass only; otherwise as today', () => {
+  const ranges = [{ key: 'now' }, { key: 'today' }, { key: 'week' }], plain = [{ key: 'today' }, { key: 'week' }]
+  assert.equal(opensAtStart(ranges, 'week'), true)
+  assert.equal(opensAtStart(ranges, 'now'), false)         // Şimdi selected: scroll to it as any chip
+  assert.equal(opensAtStart(plain, 'week'), false)         // no Şimdi chip: unchanged
+  const m = read('components/MapEvents.js')
+  assert.match(m, /const startAtZero = useRef\(flagPath && opensAtStart\(ranges, range\)\)\n\s*const skipLayoutScroll = useRef\(startAtZero\.current\)/)
+  assert.match(m, /if \(startAtZero\.current\) \{ rangeRef\.current\?\.scrollTo\(\{ x: 0, animated: false \}\); return \}\n\s*\} else skipLayoutScroll\.current = false/)
+  assert.match(m, /if \(on && !skipLayoutScroll\.current\) rangeRef\.current\?\.scrollTo\(\{ x: Math\.max\(0, x - 16\), animated: false \}\)/)
+  assert.match(m, /if \(x != null\) rangeRef\.current\?\.scrollTo\(\{ x: Math\.max\(0, x - 16\), animated: true \}\)/)   // later taps keep today's scroll
+})
+ok('a live card says the time alone when it started today (Cyprus day), the short day + time when it started earlier', () => {
+  const short = d => `D(${d})`
+  const nowC = new Date('2026-12-18T22:10:00Z')                                              // 00:10 on the 19th, Cyprus
+  const today = mk('a', { start_date: '2026-12-18T22:02:00Z' })                              // 00:02 on the 19th
+  const yesterday = mk('b', { start_date: '2026-12-18T21:30:00Z' })                          // 23:30 on the 18th
+  assert.equal(startedToday(today, nowC), true); assert.equal(startedToday(yesterday, nowC), false)
+  assert.equal(liveWhen(today, nowC, short), '00:02')
+  assert.equal(liveWhen(yesterday, nowC, short), 'D(2026-12-18T21:30:00Z)')
+  assert.equal(liveWhen(mk('c', { start_date: iso(T0) }), new Date(T0 + MIN), short), '20:00')   // winter: 18:00Z is 20:00
+  const m = read('components/MapEvents.js'), sh = read('components/events/EventMapSheet.js')
+  assert.match(m, /tags\[e\.id\] === 'now' \? liveWhen\(e, now \?\? new Date\(\), d => eventShareDay\(d, lang\)\)/)
+  assert.match(sh, /\{live \? liveWhen\(e, now \?\? new Date\(\), d => eventShareDay\(d, lang\)\) : eventShareDay\(e\.start_date, lang\)\}/)
+  const scr = read('screens/ExploreMapScreen.js')
+  assert.match(scr, /tags=\{stripTagMap\}\n\s*now=\{eventsNow\}/)
+  assert.match(scr, /mapNow\.liveIds\.has\(eventSheet\.id\)\} now=\{eventsNow\} \/>/)
+})
+
 // ── a venue's cards ──
 ok('a venue leads with what is on now, then its in-range events, none twice', () => {
   const k = venueKeyOf(A)
@@ -378,7 +455,7 @@ ok('wiring: the rule is fed the loaded rows, never a search or range result, and
 })
 ok('wiring: live pins are hidden in route and hotel modes, never clustered, and sit in the layer\'s marker group (partners stay on top)', () => {
   const s = read('screens/ExploreMapScreen.js')
-  assert.match(s, /const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures\.map/)
+  assert.match(s, /const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures\.map\(c => \{/)
   assert.match(s, /MAP_NOW \? eventVenues\.filter\(v => !v\.live\) : eventVenues/)
   assert.match(s, /clearOfPartners\(eventVenues\.filter\(v => v\.live\)/)
   assert.match(s, /\[hotelMarkers, eventVenueMarkers, googleMarkers, placeMarkers, eventLayerMarkers, partnerMarkers\]/)

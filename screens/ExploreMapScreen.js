@@ -51,7 +51,7 @@ import { EXPLORE_ROUTES_LIVE, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { useRouteMedal } from '../utils/routeMedals'
 import { EXPLORE_REVIEW, reviewStatuses } from '../utils/exploreReview'
 import { routesLayerVisible, resolveRoutes, ROUTE_COLOR, walkStep, walkAdvance, legKey } from '../constants/walkingRoutes'
-import { EventVenueMarker, EventClusterMarker, EventStrip, EVENT_INK } from '../components/MapEvents'
+import { EventVenueMarker, EventClusterMarker, EventStrip, LiveLabelMarker, EVENT_INK } from '../components/MapEvents'
 import EventMapSheet from '../components/events/EventMapSheet'
 import { HotelMarker, HotelCard, HOTEL_INK, HOTEL_COLUMNS } from '../components/MapHotels'
 import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
@@ -1194,9 +1194,13 @@ export default function ExploreMapScreen({
   ))
   // MAP_NOW: the live venues, one marker each with its "Şimdi" label, on the normal map and (unclustered) in the layer; hidden in the
   // route and hotel modes. Same group as the layer's markers, so they sit above the places and below the partner logos.
-  const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures.map(c => (
-    <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickLiveVenue} liveLabel={t('mapNow', lang)} />
-  ))
+  // Android draws the label as a second marker (a custom-child marker is cut at 100 x 100 px there); iOS keeps the one marker with the label.
+  const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures.map(c => {
+    const v = c.properties.venue, active = v.key === eventVenue
+    if (Platform.OS !== 'android') return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} liveLabel={MAP_NOW ? t('mapNow', lang) : undefined} />]
+    return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} />,
+      <LiveLabelMarker key={`evl:${v.key}`} venue={v} lang={lang} active={active} onPress={pickLiveVenue} />]
+  }).flat()
   const eventLayerMarkers = MAP_NOW && liveMarkers ? [...(eventLayerBase || []), ...liveMarkers] : eventLayerBase
   const partnerMarkers = !routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
     <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
@@ -1410,6 +1414,7 @@ export default function ExploreMapScreen({
           venueKey={eventVenue}
           onClearVenue={MAP_NOW ? clearEventVenue : () => setEventVenue(null)}
           tags={stripTagMap}
+          now={eventsNow}
           onOpen={setEventSheet}
           onFree={EVENTS_FIND ? (MAP_NOW ? pickFreeChip : () => { setEventVenue(null); setEventFree(f => !f) }) : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
@@ -1457,7 +1462,7 @@ export default function ExploreMapScreen({
       {EVENTS_SOCIAL && (
         <EventMapSheet event={eventSheet} lang={lang} session={session} onRequireAccount={key => onRequireAccount?.(key, { range: eventRange, event: eventSheet })}
           onGoingAdded={onGoingAdded} onClose={closeEventSheet} onOpenDetails={openEventDetails}
-          live={MAP_NOW && eventSheet != null && mapNow.liveIds.has(eventSheet.id)} />
+          live={MAP_NOW && eventSheet != null && mapNow.liveIds.has(eventSheet.id)} now={eventsNow} />
       )}
       {GOOGLE_LAYER && (
         // showName={false}: over a map, EEA SST §15.1 — see GooglePlaceSheet.

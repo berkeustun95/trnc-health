@@ -12,6 +12,9 @@ import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
 import EventThumbImage from './events/EventThumbImage'
 import { eventClusterSize, LIVE_LABEL_H, LIVE_LABEL_W } from '../utils/partnerClearance'
+import { opensAtStart, liveWhen } from '../utils/eventNow'
+import { liveLabelImage } from '../constants/liveLabelImages'
+import { eventShareDay } from '../constants/eventShare'
 
 export const EVENT_INK = CAT.explore.ink
 const EVENT_BG = CAT.explore.bg
@@ -58,6 +61,18 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
   )
 }
 
+// MAP_NOW, Android: the "Şimdi" label of a live venue as its OWN marker. react-native-maps draws a custom-child marker into a fixed 100 x 100
+// pixel bitmap on the new architecture (so a label inside the disc's marker was cut); an `image` marker is loaded at its natural pixel size.
+// The picture (assets/map/live-labels, 36 dp tall) has 19 dp of transparent space under the pill, so with anchor (0.5, 1) on the venue's
+// coordinate the pill sits just above the disc. Pressing it does what pressing the disc does.
+export function LiveLabelMarker({ venue, lang, active, onPress }) {
+  return (
+    <Marker coordinate={{ latitude: venue.latitude, longitude: venue.longitude }} image={liveLabelImage(lang)} anchor={{ x: 0.5, y: 1 }}
+      zIndex={active ? 2 : 1} {...markerFlowProps()}
+      onPress={e => { e.stopPropagation(); onPress(venue) }} />
+  )
+}
+
 // EVENTS_SOCIAL overlay: a cluster of event venues, drawn in the event colour so it never reads as a place cluster.
 // iOS zIndex 1 = with the venue markers (iOS layers by zIndex, not draw order). Tracks briefly, then stops (ClusterMarker). `drawAt` = clearOfPartners moved it below a partner logo.
 export function EventClusterMarker({ cluster, drawAt, onPress }) {
@@ -84,15 +99,24 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
 
 const CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 }
 
-export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false, tags = null }) {
+export function EventStrip({ events, counts, range, onRange, venueKey, onClearVenue, onOpen, lang, bottom, loading = false, error = false, onRetry, ranges = MAP_EVENT_RANGES, onFree = null, freeOn = false, freeAvail = false, tags = null, now = null }) {
   const scrollRef = useRef(null)
   const rangeRef = useRef(null)
   const chipX = useRef({})
   // Only the events-social range bar (the `ranges` prop) follows the active chip; the live mode keeps its own bar as it was.
   const flagPath = ranges !== MAP_EVENT_RANGES
   useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: false }) }, [range, venueKey])
+  // MAP_NOW: when the layer opens with a Şimdi chip that is not the selected range, the row starts at x = 0 (no animation) so Şimdi is
+  // seen; only this first pass (the effect and the chips' first layout). Without a Şimdi chip, or with the flag off, nothing differs.
+  const firstPass = useRef(true)
+  const startAtZero = useRef(flagPath && opensAtStart(ranges, range))
+  const skipLayoutScroll = useRef(startAtZero.current)
   useEffect(() => {
     if (!flagPath || venueKey) return
+    if (firstPass.current) {
+      firstPass.current = false
+      if (startAtZero.current) { rangeRef.current?.scrollTo({ x: 0, animated: false }); return }
+    } else skipLayoutScroll.current = false
     const x = chipX.current[range]
     if (x != null) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true })
   }, [range, venueKey, flagPath])
@@ -119,7 +143,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
               onLayout={flagPath ? ev => {
                 const x = ev.nativeEvent.layout.x
                 chipX.current[r.key] = x
-                if (on) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false })
+                if (on && !skipLayoutScroll.current) rangeRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false })
               } : undefined}
               accessibilityRole="button" accessibilityState={{ selected: on }}>
               <Text style={[s.rangeText, on && s.rangeTextOn]}>{t(r.labelKey, lang)}</Text>
@@ -163,7 +187,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
                 {/* MAP_NOW: "Şimdi" / "Sıradaki" inline in the when line, so the card keeps its height. */}
                 <Text style={s.when} numberOfLines={1}>
                   {tags?.[e.id] ? <Text style={tags[e.id] === 'now' ? s.tagNow : s.tagNext}>{t(tags[e.id] === 'now' ? 'mapNow' : 'mapNext', lang)}{' · '}</Text> : null}
-                  {whenLabel(e, lang)}
+                  {tags?.[e.id] ? (tags[e.id] === 'now' ? liveWhen(e, now ?? new Date(), d => eventShareDay(d, lang)) : eventShareDay(e.start_date, lang)) : whenLabel(e, lang)}
                 </Text>
                 {!!e.location && <Text style={s.where} numberOfLines={1}>{venueLabel(e.location)}</Text>}
               </View>
@@ -187,8 +211,8 @@ const m = StyleSheet.create({
   bubbleCount: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#fff', marginTop: -1 },
   liveWrap:  { alignItems: 'center' },
   liveLabel: { height: LIVE_LABEL_H, justifyContent: 'center', alignItems: 'center' },
-  liveLabelText: { overflow: 'hidden', maxWidth: LIVE_LABEL_W, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: EVENT_INK,
-                   borderWidth: 1, borderColor: '#fff', fontSize: 10, fontFamily: 'Inter_700Bold', color: '#fff' },
+  liveLabelText: { overflow: 'hidden', maxWidth: LIVE_LABEL_W, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: colors.dangerInk,
+                   borderWidth: 1, borderColor: '#fff', fontSize: 11, fontFamily: 'Inter_700Bold', color: '#fff' },
   liveSpacer: { height: LIVE_LABEL_H },
   badgeText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: EVENT_INK },
 })

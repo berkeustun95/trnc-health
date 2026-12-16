@@ -14,10 +14,11 @@ import { openTicketUrl } from '../../utils/events'
 import { addBackListener } from '../../utils/backHandler'
 import { colors, type, radii, category } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { liveWhen } from '../../utils/eventNow'
 import { eventShareDay } from '../../constants/eventShare'
 
 // event = the row the map holds (EventsScreen's columns), or null. onOpenDetails(event) = App's onSelectEvent via handOff.
-export default function EventMapSheet({ event, lang, session, onRequireAccount, onGoingAdded, onClose, onOpenDetails, live = false }) {
+export default function EventMapSheet({ event, lang, session, onRequireAccount, onGoingAdded, onClose, onOpenDetails, live = false, now = null }) {
   // Keep the last event while the sheet slides out, so the content does not blank mid-animation.
   const last = useRef(null)
   if (event) last.current = event
@@ -43,7 +44,7 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
           <Text style={s.title} accessibilityRole="header">{e.title}</Text>
           <Text style={s.when}>
             {live ? <Text style={s.nowTag}>{t('mapNow', lang)}{' · '}</Text> : null}
-            {eventShareDay(e.start_date, lang)}
+            {live ? liveWhen(e, now ?? new Date(), d => eventShareDay(d, lang)) : eventShareDay(e.start_date, lang)}
           </Text>
           {!!e.location && <Text style={s.where} numberOfLines={2}>{venueLabel(e.location)}</Text>}
           <GoingToggle eventId={e.id} startDate={e.start_date} lang={lang} session={session}

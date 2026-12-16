@@ -126,6 +126,24 @@ export const fallbackRange = (current, fallback) => (current === NOW_RANGE_KEY ?
 // first; then the venue (= the layer, back to the map as it was).
 export const backAction = (entry, cardOpen) => (!entry ? 'pass' : cardOpen ? 'closeCard' : 'leave')
 
+// The chip row of the layer opens at x = 0 when a Şimdi chip exists and is not the selected range (so it is seen); otherwise it scrolls to
+// the selected chip as before.
+export const opensAtStart = (ranges, range) => range !== NOW_RANGE_KEY && ranges.some(r => r.key === NOW_RANGE_KEY)
+
+// The "when" of a live event's card and sheet: the time alone (Cyprus clock) when it started today, else the short day + time the sheet uses.
+const pad2 = x => String(x).padStart(2, '0')
+export function startedToday(e, now) {
+  const s = ms(e?.start_date)
+  if (s == null) return false
+  const a = cyprusParts(new Date(s)), b = cyprusParts(now)
+  return a.y === b.y && a.m === b.m && a.d === b.d
+}
+export function liveWhen(e, now, shortDay) {
+  if (!startedToday(e, now)) return shortDay(e.start_date)
+  const p = cyprusParts(new Date(e.start_date))
+  return `${pad2(p.hh)}:${pad2(p.mm)}`
+}
+
 // An open event sheet for a nightlife event closes when the viewer stops being an adult (signed out, account switched).
 export const sheetAfterAdultChange = (sheetEvent, adult) => (sheetEvent && !adult && isNightlifeEvent(sheetEvent) ? null : sheetEvent)
 
