@@ -703,6 +703,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const v = Object.assign(rowView.current, patch)
     setRowMore(v.w > 0 && v.content - v.x - v.w > 12)
   }
+  // The row is gone while loading or failed and comes back at its start.
+  useEffect(() => { if (loading || loadError) rowView.current.x = 0 }, [loading, loadError])
   const lastFilters = useRef({ category, date: dateFilter + String(pickedDate), district })
   useEffect(() => {
     if (!EVENTS_FIND) return undefined
