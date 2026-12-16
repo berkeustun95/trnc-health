@@ -39,6 +39,11 @@ describe('Events 1C (MAP_NOW) flag-off parity', () => {
     expect(src).toMatch(/const pressedOn = e => \{\n\s*if \(!MAP_NOW \|\| !tapLive\.length\) return null\n/)
     expect(src).toMatch(/onPress=\{MAP_NOW \? e => aimed\(e, tapEmptyMap\) : \(\) => \{ setSelected\(null\); setEventVenue\(null\); setHotel\(null\) \}\}/)
     expect(src).toMatch(/for \(const \{ to \} of \[\.\.\.tapLive, \.\.\.tapPartners\]\) mapRef\.current\?\.pointForCoordinate\(to\)/)
+    expect(src).toMatch(/const pressLive = \(v, e\) => \{ const on = pressedOn\(e\); if \(on\?\.partner\) setSelected\(on\.partner\); else pickLiveVenue\(on\?\.live \?\? v\) \}/)
+    // every marker hands its press event on: without it the rule cannot run
+    const pins = read('components/MapIconPins.js'), ev = read('components/MapEvents.js')
+    expect(pins.match(/e\.stopPropagation\(\); onPress\(e\) \}/g)).toHaveLength(2)
+    expect(ev.match(/e\.stopPropagation\(\); onPress\((venue|cluster), e\) \}/g)).toHaveLength(3)
     const markers = src.slice(src.indexOf('const googleMarkers ='), src.indexOf('const markerSlot ='))
     const presses = markers.match(/onPress=\{.*/g)
     expect(presses.length).toBe(10)
