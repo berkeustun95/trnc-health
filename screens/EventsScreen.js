@@ -773,7 +773,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           onLayout={ev => measureRow({ w: ev.nativeEvent.layout.width })} onScroll={ev => measureRow({ x: ev.nativeEvent.contentOffset.x })}>
           {renderDropdowns()}
         </ScrollView>
-        {rowMore && <RowMoreArrow onPress={() => rowScroll.current?.scrollToEnd({ animated: true })} />}
+        {rowMore && <RowMoreArrow onPress={() => rowScroll.current?.scrollToEnd({ animated: true })} lang={lang} />}
       </View>
       {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} style={find.free} />}
     </View>
@@ -937,11 +937,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   )
 }
 
-// Says the dropdown row continues and takes you there. Hidden from screen readers: they reach the pills themselves.
-function RowMoreArrow({ onPress }) {
+// Says the dropdown row continues and takes you there.
+function RowMoreArrow({ onPress, lang }) {
   return (
-    <View style={find.moreWrap} pointerEvents="box-none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <TouchableOpacity style={find.more} onPress={onPress} activeOpacity={0.8} hitSlop={find.moreSlop} accessible={false}>
+    <View style={find.moreWrap} pointerEvents="box-none">
+      <TouchableOpacity style={find.more} onPress={onPress} activeOpacity={0.8} hitSlop={find.moreSlop}
+        accessibilityRole="button" accessibilityLabel={t('checkinShowMore', lang)}>
         <Ionicons name="chevron-forward" size={16} color={C.primary} />
       </TouchableOpacity>
     </View>
