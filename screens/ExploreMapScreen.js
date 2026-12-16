@@ -58,7 +58,8 @@ import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
 import { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
-import { composeMapNow, venueCards, stripTags, sameCompose, sameCards, NOW_RANGE, NOW_RANGE_KEY } from '../utils/eventNow'
+import { composeMapNow, venueCards, stripTags, sameCompose, sameCards, fellBackFromNow, sheetAfterAdultChange, nowEntryStep, NOW_RANGE, NOW_RANGE_KEY } from '../utils/eventNow'
+import { addBackListener } from '../utils/backHandler'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
 import { EateryLogo, PlaceholderTag } from '../components/EateryBits'
@@ -518,6 +519,14 @@ export default function ExploreMapScreen({
   const [eventsMode, setEventsMode]       = useState(snap?.eventsMode ?? initialEventsMode)
   const [eventRange, setEventRange]       = useState(() => pickEventRange(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE))
   const [eventVenue, setEventVenue]       = useState(null)
+  // MAP_NOW: set when a live-pin tap opened the layer on Şimdi ({ range } = the range to return to). Any other way out clears it
+  // (an 'exit' also puts the saved range back); a deliberate choice in the layer clears it and the layer stays on.
+  const nowEntry = useRef(null)
+  const dropNowEntry = useCallback(action => {
+    const r = nowEntryStep(nowEntry.current, action)
+    nowEntry.current = r.entry
+    if (MAP_NOW && r.restore != null) setEventRange(r.restore)
+  }, [])
   const [eventFree, setEventFree]         = useState(snap?.eventFree ?? false)   // EVENTS_FIND: only events with a recorded price of 0
   const eventsNow = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for pins, strip and chip counts
   const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
@@ -743,8 +752,10 @@ export default function ExploreMapScreen({
   const fitVenues = MAP_NOW ? mapNow.rangedVenues : eventVenues
   // EVENTS_FIND: when the selected venue's last event has ended, the selection goes with it.
   useEffect(() => {
-    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) setEventVenue(null)
-  }, [eventVenue, eventVenues])
+    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) { setEventVenue(null); if (MAP_NOW) dropNowEntry('exit') }
+  }, [eventVenue, eventVenues, dropNowEntry])
+  // MAP_NOW: an open nightlife sheet closes when the viewer stops being an adult.
+  useEffect(() => { if (MAP_NOW) setEventSheet(cur => sheetAfterAdultChange(cur, adult)) }, [adult])
   // MAP_NOW: a selected Şimdi with nothing live any more is dropped for good (effRange already shows the default meanwhile).
   useEffect(() => {
     if (MAP_NOW && eventRange === NOW_RANGE_KEY && !eventsLoading && mapNow.live.length === 0) setEventRange(DEFAULT_EVENT_RANGE)
@@ -853,11 +864,12 @@ export default function ExploreMapScreen({
     setNearOpen(false)
     setEventsMode(false)
     setEventVenue(null)
+    if (MAP_NOW) dropNowEntry('exit')
     setSelected(null)
     setSelectedRoute(null)
     setRoutesMode(true)
     fitTo(routes.flatMap(fitRoute), 0.3)
-  }, [routes, fitTo])
+  }, [routes, fitTo, dropNowEntry])
   const enterEvents = useCallback(() => {
     setSelected(null)
     setRoutesMode(false)
@@ -876,9 +888,10 @@ export default function ExploreMapScreen({
     setWalk(null)
     setEventsMode(false)
     setEventVenue(null)
+    if (MAP_NOW) dropNowEntry('exit')
     setNearOpen(false)
     setHotelsMode(true)
-  }, [])
+  }, [dropNowEntry])
   // Frame the window's venues on entry and on every window change — not on a return from an event
   // page (the restored camera wins). One venue: a street-level view, not fitToCoordinates' max zoom.
   const skipEventFit = useRef(!!snap?.eventsMode)
@@ -888,8 +901,11 @@ export default function ExploreMapScreen({
     if (EVENTS_FIND) {
       // The clock's minute tick can remove a venue: that must not pull the camera away from where the user is looking.
       const cur = { eventRange, eventFree, rows: eventRows }
-      const go = shouldReframe(fitPrev.current, cur)
+      // MAP_NOW: the fall-back from a Şimdi that ran out (also after a return from an event page) moves nothing.
+      const quiet = MAP_NOW && fellBackFromNow(fitPrev.current, cur, mapNow.live.length)
+      const go = shouldReframe(fitPrev.current, cur) && !quiet
       fitPrev.current = cur
+      if (quiet) skipEventFit.current = false
       if (!go) return
     }
     if (skipEventFit.current) { if (fitVenues.length) skipEventFit.current = false; return }
@@ -901,14 +917,21 @@ export default function ExploreMapScreen({
   // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
   // Routes and Hotels turn it off.
   const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])
-  // MAP_NOW: a live pin with several events opens the layer on Şimdi; closing that venue (or the layer) returns to the map as it was.
-  const nowEntry = useRef(null)
+  // MAP_NOW: a live pin with several events opens the layer on Şimdi; closing that venue (X, back, a tap on the empty map) or the layer
+  // returns the map to how it was before the tap (layer off, saved range).
   const leaveEventsLayer = useCallback(() => {
     setEventsMode(false); setEventVenue(null); setEventSheet(null)
-    if (MAP_NOW && nowEntry.current) { setEventRange(nowEntry.current.range); nowEntry.current = null }
-  }, [])
+    if (MAP_NOW) dropNowEntry('exit')
+  }, [dropNowEntry])
   const clearEventVenue = useCallback(() => { if (MAP_NOW && nowEntry.current) leaveEventsLayer(); else setEventVenue(null) }, [leaveEventsLayer])
-  const pickEventRangeChip = useCallback(k => { nowEntry.current = null; setEventVenue(null); setEventRange(k) }, [])
+  const pickEventRangeChip = useCallback(k => { dropNowEntry('choose'); setEventVenue(null); setEventRange(k) }, [dropNowEntry])
+  const pickFreeChip = useCallback(() => { dropNowEntry('choose'); setEventVenue(null); setEventFree(f => !f) }, [dropNowEntry])
+  const tapEmptyMap = useCallback(() => { setSelected(null); if (MAP_NOW && nowEntry.current && eventVenue) leaveEventsLayer(); else setEventVenue(null); setHotel(null) }, [eventVenue, leaveEventsLayer])
+  useEffect(() => {
+    if (!MAP_NOW || !eventsMode || !eventVenue) return undefined
+    const sub = addBackListener(() => { if (!nowEntry.current) return false; leaveEventsLayer(); return true })
+    return () => sub.remove()
+  }, [eventsMode, eventVenue, leaveEventsLayer])
 
   const startWalk = useCallback(() => {
     if (!selectedRoute) return
@@ -1050,8 +1073,9 @@ export default function ExploreMapScreen({
   }, [eventIndex, width, height])
   // One event: its sheet. Several at one venue: the strip filters to the venue, a card tap then opens the sheet.
   const pickEventVenue = useCallback(v => {
+    if (MAP_NOW) dropNowEntry('choose')
     if (v.events.length === 1) { setEventVenue(null); setEventSheet(v.events[0]) } else setEventVenue(v.key)
-  }, [])
+  }, [dropNowEntry])
   // MAP_NOW, layer off: one live event = its sheet; several at the venue = the layer opens on Şimdi with that venue selected.
   const pickLiveVenue = useCallback(v => {
     if (eventsMode) { pickEventVenue(v); return }
@@ -1224,7 +1248,7 @@ export default function ExploreMapScreen({
         onPanDrag={() => { userMoved.current = true; if (walking && follow) setFollow(false) }}
         onRegionChangeComplete={setRegion}
         mapPadding={{ top: 0, right: 0, left: 0, bottom: mapBottom }}
-        onPress={() => { setSelected(null); setEventVenue(null); setHotel(null) }}
+        onPress={MAP_NOW ? tapEmptyMap : () => { setSelected(null); setEventVenue(null); setHotel(null) }}
       >
         {routesMode && (
           <RouteOverlay
@@ -1373,7 +1397,7 @@ export default function ExploreMapScreen({
           onClearVenue={MAP_NOW ? clearEventVenue : () => setEventVenue(null)}
           tags={stripTagMap}
           onOpen={setEventSheet}
-          onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
+          onFree={EVENTS_FIND ? (MAP_NOW ? pickFreeChip : () => { setEventVenue(null); setEventFree(f => !f) }) : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
       )}

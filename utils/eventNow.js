@@ -33,7 +33,8 @@ export function liveWindow(e) {
   }
   const p = cyprusParts(new Date(s))
   if (s % 60000 === 0 && p.hh === 0 && p.mm === 0) return null
-  return { start: s, end: isNightlifeEvent(e) ? tonightEnd(new Date(s)).getTime() : s + NO_END_LIVE_MS }
+  // Nightlife: to the next 05:00 Cyprus, but never past start + 12 h (a nightlife row that starts at 06:00 is not "on" for a day).
+  return { start: s, end: isNightlifeEvent(e) ? Math.min(tonightEnd(new Date(s)).getTime(), s + MAX_LIVE_MS) : s + NO_END_LIVE_MS }
 }
 
 // `off` = offFeedIds over ALL loaded rows. adult = viewerIsAdult(...) from App.
@@ -104,6 +105,22 @@ export function venueCards({ rows, venueKey, now, adult = false, ranged = [], fr
   return [...lead, ...rest]
 }
 export const sameCards = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((c, i) => c.event === b[i].event && c.tag === b[i].tag))
+
+// The automatic drop from a Şimdi whose last live event ended is not the person changing the date: the camera stays where it is.
+// prev/cur = { eventRange, eventFree, rows } as the screen's fit effect keeps them.
+export const fellBackFromNow = (prev, cur, liveCount) => !!prev && prev.eventRange === NOW_RANGE_KEY && cur.eventRange !== NOW_RANGE_KEY
+  && liveCount === 0 && prev.eventFree === cur.eventFree && prev.rows === cur.rows
+
+// What happens to the live-pin entry (the range to return to) at each way out of the layer. 'exit' = anything that is not a choice in the
+// layer (the venue closed by X / back / a tap on the empty map, the layer or Routes / Hotels, the venue's last event ending): the entry is
+// cleared and its saved range comes back. 'choose' = a deliberate choice in the layer (another chip, range or venue, Ücretsiz): the entry is
+// cleared and the layer stays as the person left it.
+export function nowEntryStep(entry, action) {
+  return { entry: null, restore: action === 'exit' && entry ? entry.range : null }
+}
+
+// An open event sheet for a nightlife event closes when the viewer stops being an adult (signed out, account switched).
+export const sheetAfterAdultChange = (sheetEvent, adult) => (sheetEvent && !adult && isNightlifeEvent(sheetEvent) ? null : sheetEvent)
 
 // The minute tick must change nothing visible unless something visibly changed: the screen keeps the previous composeMapNow result while
 // this says "same", so the pins, the chip and the cards are not rebuilt or redrawn.

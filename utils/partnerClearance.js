@@ -15,7 +15,7 @@ export const eventClusterSize = n => (n < 10 ? 40 : n < 100 ? 48 : 56)
 // A live venue pin (MAP_NOW) carries a "Şimdi" label above the disc and an equal blank spacer below, so the marker's box stays
 // centred on its point. Shared with components/MapEvents.js EventVenueMarker.
 export const LIVE_LABEL_H = 18
-export const LIVE_LABEL_W = 56
+export const LIVE_LABEL_W = 64   // fits the longest label (French "En cours") with its padding and border
 
 export function markerBox(c) {
   if (c.properties?.eventCluster) {

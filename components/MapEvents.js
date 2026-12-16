@@ -28,7 +28,7 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
     setTracks(true)
     const id = setTimeout(() => setTracks(false), 300)
     return () => clearTimeout(id)
-  }, [active, venue.events.length, liveLabel])
+  }, [active, venue.events.length, liveLabel, liveLabel ? venue.events[0].category : null])
   const n = venue.events.length
   const pinBody = (
     <View style={m.wrap} collapsable={false}>

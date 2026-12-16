@@ -2,13 +2,14 @@
 //   node scripts/test-event-now.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
+import { fellBackFromNow, sheetAfterAdultChange, nowEntryStep, sameCompose, stripTags, liveWindow, isLiveNow, liveEvents, composeMapNow, venueCards, venueKeyOf, effectiveRange, nowChipShown, sameVenues, sameCards, NOW_RANGE_KEY, MAX_LIVE_MS } from '../utils/eventNow.js'
 import { offFeedIds } from '../utils/eventViews.js'
 import { venueGroups, eventsInRange, DEFAULT_EVENT_RANGE } from '../constants/mapEvents.js'
-import { markerBox } from '../utils/partnerClearance.js'
+import { markerBox, LIVE_LABEL_W } from '../utils/partnerClearance.js'
 import { isFreeEvent } from '../utils/eventSearch.js'
 
 let n = 0
+const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8')
 const ok = (name, fn) => { fn(); n++; console.log('ok  ' + name) }
 const H = 3600 * 1000, MIN = 60 * 1000
 const Z = s => Date.parse(s)
@@ -47,8 +48,19 @@ ok('nightlife with no end runs to the next 05:00 Cyprus after the start', () => 
   assert.equal(live(e, Z('2026-12-19T03:00:00Z')), false)                            // 05:00 local
   const early = mk('b', { category: 'nightlife', start_date: '2026-12-19T00:30:00Z' })  // 02:30 local: same morning's 05:00
   assert.equal(liveWindow(early).end, Z('2026-12-19T03:00:00Z'))
-  const late = mk('c', { category: 'nightlife', start_date: '2026-12-19T03:00:00Z' })   // exactly 05:00 local: the NEXT 05:00
-  assert.equal(liveWindow(late).end, Z('2026-12-20T03:00:00Z'))
+  // exactly 05:00 local: the NEXT 05:00 is 24 h away, so the 12 h cap decides
+  const late = mk('c', { category: 'nightlife', start_date: '2026-12-19T03:00:00Z' })
+  assert.equal(liveWindow(late).end, Z('2026-12-19T15:00:00Z'))
+})
+ok('nightlife with no end: the earlier of the next 05:00 Cyprus and start + 12 h', () => {
+  const dayParty = mk('a', { category: 'nightlife', start_date: '2026-12-19T09:00:00Z' })   // 11:00 local: 05:00 is 18 h away, the cap is 12 h
+  assert.equal(liveWindow(dayParty).end, Z('2026-12-19T21:00:00Z'))
+  assert.equal(live(dayParty, Z('2026-12-19T20:59:59Z')), true)
+  assert.equal(live(dayParty, Z('2026-12-19T21:00:00Z')), false)
+  const eve = mk('b', { category: 'nightlife', start_date: '2026-12-18T20:00:00Z' })        // 22:00 local: 05:00 is 7 h away, 05:00 wins
+  assert.equal(liveWindow(eve).end, Z('2026-12-19T03:00:00Z'))
+  const edge = mk('c', { category: 'nightlife', start_date: '2026-12-18T15:00:00Z' })       // 17:00 local: 05:00 is exactly 12 h away
+  assert.equal(liveWindow(edge).end, Z('2026-12-19T03:00:00Z'))
 })
 ok('05:00 across both DST switches (spring 29 Mar and autumn 25 Oct 2026)', () => {
   // Spring: the night of Sat 28 -> Sun 29 Mar. 05:00 on the Sunday is +3 (EEST) = 02:00Z.
@@ -204,6 +216,69 @@ ok('strip tags: a venue lists its lead tags; elsewhere live cards say Şimdi, bu
   assert.deepEqual(stripTags({ cards: null, liveIds, range: NOW_RANGE_KEY }), {})
 })
 
+// ── review round: camera, entry, sheet, label width ──
+ok('the automatic fall-back from a Şimdi that ran out is not a date change (the camera stays)', () => {
+  const rows = []
+  const prev = { eventRange: NOW_RANGE_KEY, eventFree: false, rows }
+  assert.equal(fellBackFromNow(prev, { eventRange: 'week', eventFree: false, rows }, 0), true)
+  assert.equal(fellBackFromNow(prev, { eventRange: 'week', eventFree: false, rows }, 2), false)         // the person picked a date while things are live
+  assert.equal(fellBackFromNow(prev, { eventRange: 'week', eventFree: true, rows }, 0), false)           // Ücretsiz changed at the same time
+  assert.equal(fellBackFromNow(prev, { eventRange: 'week', eventFree: false, rows: [] }, 0), false)      // new rows loaded
+  assert.equal(fellBackFromNow({ ...prev, eventRange: 'today' }, { eventRange: 'week', eventFree: false, rows }, 0), false)
+  assert.equal(fellBackFromNow(null, { eventRange: 'week', eventFree: false, rows }, 0), false)
+  const s = read('screens/ExploreMapScreen.js')
+  assert.match(s, /const quiet = MAP_NOW && fellBackFromNow\(fitPrev\.current, cur, mapNow\.live\.length\)\n\s*const go = shouldReframe\(fitPrev\.current, cur\) && !quiet\n\s*fitPrev\.current = cur\n\s*if \(quiet\) skipEventFit\.current = false/)
+})
+ok('the live-pin entry: every way out except a choice in the layer restores the saved range; a choice clears it and restores nothing', () => {
+  const entry = { range: 'weekend' }
+  assert.deepEqual(nowEntryStep(entry, 'exit'), { entry: null, restore: 'weekend' })
+  assert.deepEqual(nowEntryStep(entry, 'choose'), { entry: null, restore: null })
+  assert.deepEqual(nowEntryStep(null, 'exit'), { entry: null, restore: null })
+  assert.deepEqual(nowEntryStep(null, 'choose'), { entry: null, restore: null })
+  const s = read('screens/ExploreMapScreen.js')
+  const calls = [...s.matchAll(/dropNowEntry\('(exit|choose)'\)/g)].map(m => m[1])
+  assert.equal(calls.filter(c => c === 'exit').length, 4)      // venue gone, enterRoutes, enterHotels, leaveEventsLayer
+  assert.equal(calls.filter(c => c === 'choose').length, 3)    // range chip, Ücretsiz chip, another venue
+  assert.match(s, /const pickEventRangeChip = useCallback\(k => \{ dropNowEntry\('choose'\)/)
+  assert.match(s, /const pickFreeChip = useCallback\(\(\) => \{ dropNowEntry\('choose'\)/)
+  assert.match(s, /const pickEventVenue = useCallback\(v => \{\n\s*if \(MAP_NOW\) dropNowEntry\('choose'\)/)
+  assert.match(s, /setEventVenue\(null\); if \(MAP_NOW\) dropNowEntry\('exit'\)/)
+  assert.match(s, /setEventsMode\(false\); setEventVenue\(null\); setEventSheet\(null\)\n\s*if \(MAP_NOW\) dropNowEntry\('exit'\)/)
+  // X, back and the empty-map tap all close through the layer's own exit
+  assert.match(s, /const clearEventVenue = useCallback\(\(\) => \{ if \(MAP_NOW && nowEntry\.current\) leaveEventsLayer\(\)/)
+  assert.match(s, /const tapEmptyMap = useCallback\(\(\) => \{ setSelected\(null\); if \(MAP_NOW && nowEntry\.current && eventVenue\) leaveEventsLayer\(\)/)
+  assert.match(s, /onPress=\{MAP_NOW \? tapEmptyMap :/)
+  assert.match(s, /addBackListener\(\(\) => \{ if \(!nowEntry\.current\) return false; leaveEventsLayer\(\); return true \}\)/)
+  assert.match(s, /onFree=\{EVENTS_FIND \? \(MAP_NOW \? pickFreeChip/)
+})
+ok('an open nightlife sheet closes when the viewer stops being an adult; other sheets and adults are left alone', () => {
+  const night = mk('n', { category: 'nightlife' }), plain = mk('p'), flagged = mk('f', { is_nightlife: true })
+  assert.equal(sheetAfterAdultChange(night, false), null)
+  assert.equal(sheetAfterAdultChange(flagged, false), null)
+  assert.equal(sheetAfterAdultChange(night, true), night)
+  assert.equal(sheetAfterAdultChange(plain, false), plain)
+  assert.equal(sheetAfterAdultChange(null, false), null)
+  assert.match(read('screens/ExploreMapScreen.js'), /useEffect\(\(\) => \{ if \(MAP_NOW\) setEventSheet\(cur => sheetAfterAdultChange\(cur, adult\)\) \}, \[adult\]\)/)
+})
+ok('the label is 64 wide, the clearance box uses the same width, and a redraw is keyed on the icon of a live pin only', () => {
+  assert.equal(LIVE_LABEL_W, 64)
+  const lit = markerBox({ properties: { venue: { events: [A], live: true } } })
+  assert.equal(lit.r - lit.l, LIVE_LABEL_W)
+  const many = markerBox({ properties: { venue: { events: Array(12).fill(A), live: true } } })
+  assert.equal(many.r - many.l, LIVE_LABEL_W)                       // 36 + 12 = 48 < 64
+  const wrap = read('components/MapEvents.js')
+  assert.match(wrap, /\[active, venue\.events\.length, liveLabel, liveLabel \? venue\.events\[0\]\.category : null\]/)
+  assert.match(wrap, /maxWidth: LIVE_LABEL_W/)
+})
+ok('the tags never resize a mounted image: thumbs and the poster have fixed boxes, tags are inline text', () => {
+  const strip = read('components/MapEvents.js'), sheet = read('components/events/EventMapSheet.js')
+  assert.match(strip, /thumb:\s+\{ width: 64, height: 64,/)
+  assert.match(sheet, /poster:\s+\{ width: '100%', height: 168,/)
+  assert.match(strip, /<Text style=\{s\.when\} numberOfLines=\{1\}>\n\s*\{tags\?\.\[e\.id\] \? <Text style=/)
+  assert.match(sheet, /<Text style=\{s\.when\}>\n\s*\{live \? <Text style=\{s\.nowTag\}>/)
+  assert.ok(!/<EventThumbImage|RemoteImage/.test(read('components/MapNearNow.js')))   // near-me rows are icons, no image to resize
+})
+
 // ── a venue's cards ──
 ok('a venue leads with what is on now, then its in-range events, none twice', () => {
   const k = venueKeyOf(A)
@@ -257,7 +332,6 @@ ok('a live pin\'s box is taller than a plain pin\'s (label above, spacer below) 
 })
 
 // ── wiring (source) ──
-const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8')
 ok('wiring: App passes the real adult answer to the real map mount, not to the admin preview', () => {
   const app = read('App.js')
   const mounts = [...app.matchAll(/<ExploreMapScreen\b[\s\S]*?\n\s*\/>/g)].map(m => m[0])
