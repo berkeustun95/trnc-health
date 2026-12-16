@@ -15,6 +15,7 @@
 //   PARTIAL                no ledger row, some objects exist and some do not.
 //   PENDING                no ledger row, none of its objects exist.
 //   UNVERIFIABLE           no ledger row and nothing a catalog can see (data-only UPDATE/INSERT).
+//   UNDO-NOT-APPLIED       no ledger row, and its header says it is an undo file: applied only on Berke's go, so not an action.
 // The bootstrap 20260903_migration_ledger.sql is absent from its own ledger by design; the
 // table existing is its applied-record.
 //
@@ -28,6 +29,7 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync, appendFileSync } f
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
+import { undoTargets } from './lib/undo-directive.mjs'
 
 prodWriteGuard({ wouldWrite: false, workflow: 'supabase-migration-status' })
 
@@ -89,7 +91,9 @@ const check = await must('ledger check', readFileSync(resolve(ROOT, 'supabase/mi
 const L = s => new Set(check.filter(r => r.section === s).map(r => r.c1))
 const [l1, l2, l3] = [L('L1-never-applied'), L('L2-checksum-mismatch'), L('L3-ledger-orphan')]
 // Two readings of the same fact must agree: L1 from the check vs. files absent from the rows read.
-const absent = new Set(files.filter(f => f !== BOOTSTRAP && !byFile.has(f)))
+// L1 leaves out unapplied undo files (scripts/migration-ledger.mjs), so this reading does too.
+const isUndo = f => !!undoTargets(readFileSync(resolve(MIG, f), 'utf8'), f, files)
+const absent = new Set(files.filter(f => f !== BOOTSTRAP && !byFile.has(f) && !isUndo(f)))
 if ([...absent].sort().join() !== [...l1].sort().join()) fail(`L1 (${l1.size}) and the ledger read (${absent.size} absent) disagree.`)
 
 // 5 — verify_schema.sql, the five queries sliced by their banners and sent one at a time.
@@ -183,6 +187,7 @@ for (const f of files) {
       : `ledger: stamped ${led.applied_on} by ${led.applied_by}` })
     continue
   }
+  if (isUndo(f)) { report.push({ f, status: 'UNDO-NOT-APPLIED', ev: 'undo file, held on purpose' }); continue }
   const sql = readFileSync(resolve(MIG, f), 'utf8')
   const objs = await present(extract(sql))
   const vrows = q1For(f)
