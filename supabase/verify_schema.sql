@@ -47,6 +47,8 @@ WITH report AS (
     ('20261205_data_jobs','data_job_runs'),
     -- Data jobs watchdog (20261211): what it saw last time. Registered ahead of the apply; red until it runs.
     ('20261211_data_jobs_watchdog','data_jobs_alert_state'),
+    -- Data jobs alert delivery (20261297): the second-address list. Registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients'),
     -- daily-health code -> label words for the Data jobs push (20261250): registered ahead of the apply; red until it runs.
     ('20261250_daily_health_checks','data_job_check_labels'),
     -- admin-push send-once ledger (20261217): registered ahead of the apply; red until it runs.
@@ -417,6 +419,10 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels','code'),
     ('20261250_daily_health_checks','data_job_check_labels','label'),
     ('20261253_daily_health_item_names','data_job_check_labels','label_item'),
+    -- 20261297: the recipients table and the undelivered flag; registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_state','undelivered'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients','user_id'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients','added_at'),
     -- 20261217: the admin-push ledger's 13 columns; registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends','request_id'),
     ('20261217_admin_push_sends','admin_push_sends','kind'),
@@ -1771,6 +1777,9 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels_code_check'),
     ('20261250_daily_health_checks','data_job_check_labels_label_check'),
     ('20261253_daily_health_item_names','data_job_check_labels_label_item_check'),
+    -- 20261297: the recipients table's primary key and its cascading foreign key to auth.users; registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients_pkey'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients_user_id_fkey'),
     -- 20261241: the health watchdog state table; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_pkey'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_condition_check'),
@@ -3835,7 +3844,8 @@ WITH report AS (
     -- (a) EXACTLY the seven switchable jobs (derived, so an eighth or a missing one reads red); (b) function grants: the admin switch authenticated yes /
     --     anon no and DEFINER, the gate service_role only, the pause helper service_role only, the watchdog owner only, the age function service_role only
     --     and DEFINER; (c) the two due() gates carry the pause clause; (d) the watchdog state table: RLS on, ZERO policies, no privilege for anyone but the owner;
-    --     (e) the watchdog speaks to admins only, with the admin_alert type and the Data jobs tab in the push data;
+    --     (e) the watchdog's ADMIN loop writes the admin_alert row and pushes with the Data jobs tab in the push data (20261297 added one more,
+    --         everyday-text push to one customer account; it is owned by the 1297 tokens, not by this one, so "admins only" is no longer the fact);
     --     (f) data_jobs_overview's 20261210 body: INVOKER, search_path pinned, grace_over, the grace-gated stale arms in their order after paused,
     --     cron.job_run_details read only in the cron_sql arm, never return_message / command / net._http_response.
     -- 'exactly seven switchable jobs' RETIRED by 20261275 (ktff-follow-push is the eighth, owned by the 20261275 token): the seven below must still be switchable.
@@ -3899,7 +3909,7 @@ WITH report AS (
       AND COALESCE(has_function_privilege('service_role', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE')
                AND NOT has_function_privilege('authenticated', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE')
                AND NOT has_function_privilege('anon', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE'), false)
-    UNION ALL SELECT '20261211_data_jobs_watchdog','data_jobs_watchdog: admins only (profiles.role = admin), type admin_alert, push data screen admin / tab datajobs, 24 h and Monday 09:00 rules as code shapes (the text is owned by 20261218)',
+    UNION ALL SELECT '20261211_data_jobs_watchdog','data_jobs_watchdog: the ADMIN loop (profiles.role = admin) writes type admin_alert and pushes data screen admin / tab datajobs; 24 h and Monday 09:00 rules as code shapes (the text is owned by 20261218; the recipient push beside it by 20261297)',
       COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%FOR r IN SELECT id, push_token FROM profiles WHERE role = ''admin'' LOOP%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%INSERT INTO notifications (user_id, title, body, type) VALUES (r.id, ttl, bdy, ''admin_alert'')%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%jsonb_build_object(''screen'', ''admin'', ''tab'', ''datajobs'')%'
@@ -4136,7 +4146,7 @@ WITH report AS (
                           || ' AND (SELECT bool_and(jsonb_typeof(v) = ''object'' AND v ? ''kinds'' AND v ? ''n'' AND v ? ''at'' AND v ? ''old'') FROM jsonb_each(s->''codes'') e(k, v)))::text'
                           || ' FROM (SELECT public.data_job_check_spec() AS s) z) AS d', false, true, '') AS x
                          WHERE to_regclass('public.data_job_check_labels') IS NOT NULL AND to_regprocedure('public.data_job_check_spec()') IS NOT NULL) q), false)
-    UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, admins only, no new notification writer',
+    UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, the admin loop and its one notification writer unchanged (the everyday-account push is owned by 20261297)',
       COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%(v_key || '': changed'')%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%last_checks = excluded.last_checks%'
@@ -4240,6 +4250,46 @@ WITH report AS (
                           || ' AND l.label_item IS NULL AND l.label IN (''KTFF: match without score 6 h+'', ''KTFF scores: check could not run'')) AS a', false, true, '') AS x
                          WHERE to_regclass('public.data_job_check_labels') IS NOT NULL) q), false)
     -- 1274-END
+    -- 1297-BEGIN
+    -- 20261297 Data jobs alert delivery: registered ahead of the apply; red until it runs, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    -- The watchdog stays an EXISTING notifications writer (still exactly one INSERT INTO notifications, the admin loop); the everyday account gets a push and a
+    -- push_log row only, so the 1066_notification_type writer count is NOT changed by this file. It owns what changed in the 1211 / 1250 labels: the admin loop is no
+    -- longer the only push.
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_alert_recipients: owned by postgres, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table or column); exactly user_id uuid + added_at timestamptz; primary key on user_id; foreign key to auth.users that cascades',
+      COALESCE((SELECT c.relrowsecurity AND pg_get_userbyid(c.relowner) = 'postgres' FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_recipients')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_recipients') = 0
+      AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('authenticated', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('service_role', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'), false)
+      AND to_regclass('public.data_jobs_alert_recipients') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_jobs_alert_recipients') AND a.attnum > 0 AND NOT a.attisdropped
+                       AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES') OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')
+                            OR has_column_privilege('service_role', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')))
+      AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE c.oid = to_regclass('public.data_jobs_alert_recipients') AND a.grantee = 0)
+      AND COALESCE((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum) = 'user_id:uuid,added_at:timestamp with time zone'
+                      FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_jobs_alert_recipients') AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) = 'PRIMARY KEY (user_id)' FROM pg_constraint WHERE conrelid = to_regclass('public.data_jobs_alert_recipients') AND conname = 'data_jobs_alert_recipients_pkey'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) = 'FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE' FROM pg_constraint WHERE conrelid = to_regclass('public.data_jobs_alert_recipients') AND conname = 'data_jobs_alert_recipients_user_id_fkey'), false)
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_alert_state.undelivered: boolean NOT NULL DEFAULT false, commented, no privilege for anon / authenticated / service_role; the state table keeps RLS on and 0 policies',
+      COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'boolean' AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false' AND col_description(a.attrelid, a.attnum) IS NOT NULL
+                  FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                 WHERE a.attrelid = to_regclass('public.data_jobs_alert_state') AND a.attname = 'undelivered' AND NOT a.attisdropped), false)
+      AND COALESCE(NOT has_column_privilege('anon', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_column_privilege('authenticated', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_column_privilege('service_role', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES'), false)
+      AND COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_state')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_state') = 0
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: quiet hours 22:30-08:00 Asia/Famagusta, one address test (admin or customer recipient with a token), the everyday push only for role = customer read at send time, one push per token, NO data key on it (exactly one data key in the body), one notifications writer; still DEFINER, postgres, search_path public, EXECUTE for the owner only',
+      COALESCE((SELECT strpos(d, '''22:30''') > 0 AND strpos(d, '''08:00''') > 0 AND strpos(d, 'Asia/Famagusta') > 0
+                       AND strpos(d, 'v_has_addr :=') > 0 AND strpos(d, 'FROM public.data_jobs_alert_recipients x JOIN profiles p ON p.id = x.user_id') > 0
+                       AND strpos(d, 'p.role = ''customer''') > 0 AND strpos(d, 'ANY (v_used)') > 0
+                       AND (SELECT count(*) FROM regexp_matches(d, '''data''', 'g')) = 1
+                       AND (SELECT count(*) FROM regexp_matches(d, 'INSERT INTO notifications', 'g')) = 1
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
+      AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL
+                           AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')), false)
+    -- 1297-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
