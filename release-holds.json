@@ -707,64 +707,90 @@
       "commit": "01e9569c12768dcd41c4d4509a6c36047f4788bb",
       "what": "Canlı Skor: a yes to the follow prompt turns on match notifications only, never the duty alert, the Friday note or another push. Dark behind KTFF_FOLLOW_LIVE",
       "since": "2026-12-15",
-      "cleared": false,
-      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 796,
       "commit": "c7957d0385f23d35ebd37b9a2e731c4ca6adc425",
       "what": "Canlı Skor follow: match pushes for customer and admin accounts only. A partner account's saved match-only push address is cleared on launch and never registered again (one column, only when saved); ktff-follow-push skips other roles. Dark behind KTFF_FOLLOW_LIVE",
       "since": "2026-12-15",
-      "cleared": false,
-      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 773,
       "commit": "553915588caaa11dd7d6c9337f05fda8bebcbf85",
       "what": "Canlı Skor follow: dismissible one-line hint above Fikstür (Takımına dokun, takip et); renders only when KTFF_FOLLOW_LIVE is on (dark behind it)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 771,
       "commit": "b40fbb2bc63b6c06d0f7aff3627933d03b0a8123",
       "what": "Canlı Skor follow: a follower with no push token is counted (ktff_follow_runs.no_token, outcome no_token), shown amber (warning, no admin push) in Data jobs and no longer holds the 15-minute gate open; a match-only push token on ktff_follow_settings (push_token, push_lang); one Expo message per token per match per kind; migration 20261283 + ktff-follow-push function + admin Data jobs warning chip (dark behind KTFF_FOLLOW_LIVE). Release step order: apply 20261283 FIRST (supabase-migrate, production-db approval), THEN scripts/fn-deploy.sh ktff-follow-push --go; the function before the migration would write a column and an outcome the database does not have yet",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 770,
       "commit": "74306e7504e1cd833c28fce57e2e6fc726f7cd91",
       "what": "Canlı Skor follow: a follow saves a push token for this account when none is on the server, Takip warns and offers a fix when it cannot (client only; dark behind KTFF_FOLLOW_LIVE)",
       "since": "2026-12-12",
-      "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 776,
       "commit": "e58307ee70027325e7c95e1c5194fe4c57e5ad4f",
       "what": "Canlı Skor follow needs an account, database half: migration 20261285 makes guest sessions unable to add a follow or change the push switch (INSERT/UPDATE policies add NOT is_anonymous_session()) and deletes existing guest follow rows; dark behind KTFF_FOLLOW_LIVE, no app or edge-function change. Release step order: guest-row probe (Berke's go) first, then apply 20261285 (supabase-migrate, production-db approval); ktff-follow-push needs no deploy",
       "since": "2026-12-13",
-      "cleared": false,
-      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 775,
       "commit": "2e92c2ffb4d7c390b8c05d6a61471de5c43405a7",
       "what": "Canlı Skor: following needs an account (app half): a guest's star or bell opens the sign-in sheet, sign-up returns to the same league, week and tab, Takip invites guests to sign in, the guest mirror and claim code is removed, a signed-in launch re-registers the match-only token (dark behind KTFF_FOLLOW_LIVE)",
       "since": "2026-12-13",
-      "cleared": false,
-      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 795,
       "commit": "9b59033029a52a1e4d195e000748da724b8cb8ca",
       "what": "Privacy policy for Canlı Skor follow (teams and matches, match-only push address, sending records, legal basis, retention) and push delivery via Expo, Apple and Google; LEGAL_VERSION 2026-12-15 + policy-updated notice in 9 languages. docs/ publishes on merge, web/ by web:deploy, in-app copy by OTA",
       "since": "2026-12-15",
-      "cleared": false,
-      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 800,
+      "commit": "df248bb4b4d4f349e62139fab7c3a8e2f7e62dcd",
+      "what": "Canlı Skor follow switched on for everyone (KTFF_FOLLOW_LIVE true): star, bell, Takip tab, 1-hour reminder and result pushes",
+      "since": "2026-12-15",
+      "cleared": true,
+      "clear": "Only after the phone check on the final Preview (S20 + iPhone), the plain rundown, and Berke's go on the named commit. Fill in the 8 placeholders above in the same commit, then set cleared to true. Anchor = the flag commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     }
   ]
 }

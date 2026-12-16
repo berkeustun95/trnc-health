@@ -467,10 +467,10 @@ export const NORTH_HOUSES_FORM_LIVE = true
 // LIVE 2026-12-10 (KTFF): Berke's Preview check of 01a25f31 passed; tile for all users, guests included.
 export const LIVE_SCORES_LIVE = true
 
-// Canlı Skor follow (star on a team, bell on a match, Takip tab, push routing; 20261275 + ktff-follow-push are live,
-// dark until this flips). Flip BOTH files in one commit (here and EXPECTED_SCALARS in scripts/check-module-flags.mjs),
+// Canlı Skor follow (star on a team, bell on a match, Takip tab, push routing; 20261275 + ktff-follow-push are live).
+// ON for the go-live release; production ships with Berke's OTA go on the exact commit. Flip BOTH files in one commit (here and EXPECTED_SCALARS in scripts/check-module-flags.mjs),
 // only on Berke's go after his Preview check. ADA Preview and dev see it through KTFF_FOLLOW (constants/redesign.js).
-export const KTFF_FOLLOW_LIVE = false
+export const KTFF_FOLLOW_LIVE = true
 
 // Shiny Paw & Trail Hotel — the pet hotel partner surface inside Evcil Hayvanlar.
 //
