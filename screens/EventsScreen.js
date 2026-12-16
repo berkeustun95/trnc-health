@@ -696,7 +696,13 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   // pills' own latest layout inside the scroll content (refreshed on every layout), the row's width and offset come from the scroll view.
   const pillPos = useRef({})
   const rowScroll = useRef(null)
-  const rowView = useRef({ x: 0, w: 0 })
+  const rowView = useRef({ x: 0, w: 0, content: 0 })
+  // True while at least 12pt of the dropdown row is hidden behind its right edge: shows the arrow.
+  const [rowMore, setRowMore] = useState(false)
+  const measureRow = patch => {
+    const v = Object.assign(rowView.current, patch)
+    setRowMore(v.w > 0 && v.content - v.x - v.w > 12)
+  }
   const lastFilters = useRef({ category, date: dateFilter + String(pickedDate), district })
   useEffect(() => {
     if (!EVENTS_FIND) return undefined
@@ -761,11 +767,14 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   // EVENTS_FIND: the three dropdowns scroll sideways at their natural width; Ücretsiz stays fixed beside them, same row.
   const findRow = EVENTS_FIND ? (
     <View style={[find.row, !REDESIGN && find.rowLegacy]}>
-      <ScrollView ref={rowScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={find.scroll}
-        contentContainerStyle={find.scrollContent} scrollEventThrottle={16}
-        onLayout={ev => { rowView.current.w = ev.nativeEvent.layout.width }} onScroll={ev => { rowView.current.x = ev.nativeEvent.contentOffset.x }}>
-        {renderDropdowns()}
-      </ScrollView>
+      <View style={find.scroll}>
+        <ScrollView ref={rowScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={find.scrollContent} scrollEventThrottle={16} onContentSizeChange={w => measureRow({ content: w })}
+          onLayout={ev => measureRow({ w: ev.nativeEvent.layout.width })} onScroll={ev => measureRow({ x: ev.nativeEvent.contentOffset.x })}>
+          {renderDropdowns()}
+        </ScrollView>
+        {rowMore && <RowMoreArrow onPress={() => rowScroll.current?.scrollToEnd({ animated: true })} />}
+      </View>
       {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} style={find.free} />}
     </View>
   ) : null
@@ -928,6 +937,17 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   )
 }
 
+// Says the dropdown row continues and takes you there. Hidden from screen readers: they reach the pills themselves.
+function RowMoreArrow({ onPress }) {
+  return (
+    <View style={find.moreWrap} pointerEvents="box-none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      <TouchableOpacity style={find.more} onPress={onPress} activeOpacity={0.8} hitSlop={find.moreSlop} accessible={false}>
+        <Ionicons name="chevron-forward" size={16} color={C.primary} />
+      </TouchableOpacity>
+    </View>
+  )
+}
+
 // EVENTS_FIND: each pill reports where it sits in the scrolling row, so a chosen value can be brought into view. Module-level: a
 // component defined inside the screen would remount its dropdown (and close its sheet) on every render.
 function PillSlot({ k, pos, children }) {
@@ -945,6 +965,10 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
+  moreWrap:   { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },
+  more:       { width: 24, height: 24, borderRadius: 12,
+                alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: C.primary },
+  moreSlop:   { top: 10, bottom: 10, left: 10, right: 10 },
 })
 
 const legacy = StyleSheet.create({

@@ -53,7 +53,7 @@ export default function EventFindBar({ query, onQuery, lang, style }) {
 
 const s = StyleSheet.create({
   // flexShrink 0: fixed block above the scrolling list in a flex:1 column.
-  wrap:       { flexShrink: 0, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
+  wrap:       { flexShrink: 0, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10 },
   field:      { flexDirection: 'row', alignItems: 'center', gap: space[8], backgroundColor: colors.cardBg, borderWidth: 1.5,
                 borderColor: colors.fieldBorder, borderRadius: 20, paddingHorizontal: 14, minHeight: TAP },
   fieldFocus: { borderColor: colors.primary },
