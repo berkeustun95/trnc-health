@@ -24,6 +24,7 @@ import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
 import EventViewRow from '../components/events/EventViewRow'
+import EventDatesSheet from '../components/events/EventDatesSheet'
 import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
 import { baseSet, loadGoingCounts, popularAvailable, newShows, composeView, availableViews, effectiveView } from '../utils/eventViews'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
@@ -177,14 +178,18 @@ function formatCardDate(start, lang) {
     { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function EventCard({ event, lang, onPress, more = 0 }) {
+function EventCard({ event, lang, onPress, more = 0, onDates }) {
   const img = event.images?.[0]
   const venue = venueCityLabel(event.location)
 
   return (
-    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.88}>
+    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.88}
+      // A screen reader sees the card as one element, so the date list is also an action on it.
+      {...(more > 0 && { accessibilityActions: [{ name: 'dates', label: tCount('evMoreDates', more, lang) }], onAccessibilityAction: onDates })}>
       {img
-        ? <RemoteImage source={{ uri: img }} style={s.thumb} resizeMode="cover" />
+        // Keyed by card height: Android's expo-image goes blank when a mounted image is resized,
+        // which is what switching views does to a card that gains the "+N dates" line.
+        ? <RemoteImage key={more > 0 ? 'tall' : 'base'} source={{ uri: img }} style={s.thumb} resizeMode="cover" />
         : <View style={[s.thumb, s.thumbFallback]}>
             <Ionicons name="calendar-outline" size={32} color={colors.border} />
           </View>
@@ -208,7 +213,13 @@ function EventCard({ event, lang, onPress, more = 0 }) {
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
         </View>
-        {more > 0 && <Text style={find.moreTag} numberOfLines={1}>{tCount('evMoreDates', more, lang)}</Text>}
+        {more > 0 && (
+          <TouchableOpacity style={find.moreTag} onPress={onDates} activeOpacity={0.7} hitSlop={find.moreTagSlop}
+            accessibilityRole="button" accessibilityLabel={tCount('evMoreDates', more, lang)}>
+            <Text style={find.moreTagText} numberOfLines={1}>{tCount('evMoreDates', more, lang)}</Text>
+            <Ionicons name="chevron-down" size={12} color={C.primaryDark} />
+          </TouchableOpacity>
+        )}
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>
@@ -678,7 +689,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const view = EVENTS_FIND ? memoView : compute()
   const filtered = useStable(view.filtered)
   const districtCounts = useStable(view.districtCounts, sameJson)
-  const moreById = useStable(view.moreById ?? null, sameJson)
+  const datesById = useStable(view.datesById ?? null, sameJson)
+  const [datesOf, setDatesOf] = useState(null)   // EVENTS_VIEWS: the card whose "+N tarih" list is open
+  const openDates = EVENTS_VIEWS && datesOf ? (datesById?.[datesOf] ?? []).map(id => events.find(e => e.id === id)).filter(Boolean) : []
   const freeAvailable = view.freeAvailable
 
   useEffect(() => { load() }, [load])
@@ -899,7 +912,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           renderItem={({ item, index }) => (
             // list_inline — ONCE, after the 8th card. A point, not a modulus.
             <>
-              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} more={EVENTS_VIEWS ? (moreById?.[item.id] ?? 0) : 0} />
+              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} more={EVENTS_VIEWS ? (datesById?.[item.id]?.length ?? 1) - 1 : 0}
+                onDates={() => setDatesOf(item.id)} />
               {index === 7 && inlineSlot}
             </>
           )}
@@ -943,6 +957,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
         the detail over the list instead of in place of it is the whole fix for the
         lost scroll position — the FlatList is never unmounted, so its native scroll
         offset survives the round trip. */}
+    {EVENTS_VIEWS && (
+      <EventDatesSheet dates={openDates} lang={lang} timeLabel={e => formatEventTime(e.start_date, e.end_date)}
+        onClose={() => setDatesOf(null)} onPick={e => { setDatesOf(null); onOpenEvent?.(e) }} />
+    )}
     {selectedEvent && (
       <View style={s.detailOverlay}>
         {REDESIGN && <SplashStatusBar style="dark" />}
@@ -971,8 +989,11 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
-  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off.
-  moreTag:    { fontSize: 11.5, lineHeight: 17, fontFamily: 'Inter_600SemiBold', color: C.primaryDark, marginLeft: 17 },
+  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. ~22 high + 11 above and below = 44.
+  moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
+                paddingHorizontal: 8, paddingVertical: 2, borderRadius: 11, backgroundColor: colors.primaryLight },
+  moreTagText: { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
+  moreTagSlop: { top: 11, bottom: 11, left: 10, right: 16 },
 })
 
 const legacy = StyleSheet.create({

@@ -101,7 +101,7 @@ export function groupNew(matching, idx) {
   }
   return [...groups].map(([k, list]) => {
     const dates = list.slice().sort(byStart)
-    return { event: dates[0], more: dates.length - 1, created: idx.newest.get(k) ?? 0 }
+    return { event: dates[0], more: dates.length - 1, dates, created: idx.newest.get(k) ?? 0 }
   }).sort((a, b) => b.created - a.created || byStart(a.event, b.event))
 }
 
@@ -124,16 +124,16 @@ export function composeView({ searched, view = 'all', base = [], counts = null, 
   const pool = (ids ? searched.filter(e => ids.has(e.id)) : searched).filter(e => categoryOk(e) && dateOk(e))
   const unfree = pool.filter(e => !district || regionOf(e) === district)
   let filtered = freeOnly ? unfree.filter(isFree) : unfree
-  let moreById = null
+  let datesById = null   // Yeni: card id -> all its matching dates, soonest first, when there is more than one
   if (view === 'popular') filtered = orderPopular(filtered, counts)
   if (view === 'new') {
     const groups = groupNew(filtered, idx)
     filtered = groups.map(g => g.event)
-    moreById = Object.fromEntries(groups.filter(g => g.more > 0).map(g => [g.event.id, g.more]))
+    datesById = Object.fromEntries(groups.filter(g => g.more > 0).map(g => [g.event.id, g.dates.map(e => e.id)]))
   }
   // İlçe is counted under the OTHER active filters, so no choice leads to an empty list.
   const districtCounts = countByDistrict(freeOnly ? pool.filter(isFree) : pool, regionOf, view === 'new' ? idx : null)
-  return { filtered, moreById, freeAvailable: unfree.some(isFree), districtCounts }
+  return { filtered, datesById, freeAvailable: unfree.some(isFree), districtCounts }
 }
 
 // ─── The row ────────────────────────────────────────────────────────────────
