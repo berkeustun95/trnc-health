@@ -946,6 +946,7 @@ WITH report AS (
     ('20261290_events_organiser','app_public_config','key'),
     ('20261290_events_organiser','app_public_config','updated_at'),
     ('20261290_events_organiser','app_public_config','value'),
+    ('20261290_events_organiser','event_admin_settings','approvals_open'),
     ('20261290_events_organiser','event_admin_settings','daily_brake'),
     ('20261290_events_organiser','event_admin_settings','default_monthly'),
     ('20261290_events_organiser','event_admin_settings','id'),
@@ -9969,6 +9970,22 @@ WITH report AS (
                      AND count(*) FILTER (WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
                      AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = count(*)
                     FROM calls c), false)
+  -- The approval lock (Berke, 2026-12-16): approvals_open boolean NOT NULL DEFAULT false, held false by event_admin_settings_approvals_locked (deliberately NOT registered in the constraint list: the slice-4 migration drops it
+  -- to open approvals and must say so in its own tokens). Locked = value false AND constraint present; opened = value true AND constraint absent; anything else is red. approve_event_submission checks it before it reads or locks anything.
+  UNION ALL SELECT '20261290_events_organiser','approval lock: approvals_open boolean NOT NULL DEFAULT false; locked (false + CHECK present) or opened by the slice-4 migration (true + CHECK gone), never mixed; approve_event_submission raises APPROVALS_LOCKED first',
+    COALESCE((SELECT a.attnotnull AND a.atttypid = 'boolean'::regtype AND pg_get_expr(d.adbin, d.adrelid) = 'false'
+                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+               WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'approvals_open' AND NOT a.attisdropped), false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                      THEN (xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text IN ('true', 'false') END, false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                      THEN ((xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'false')
+                           = EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
+                                      AND pg_get_constraintdef(c.oid) LIKE '%approvals_open%') END, false)
+    AND COALESCE((SELECT p.prosrc LIKE '%IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''%' AND position('approvals_open' IN p.prosrc) BETWEEN 1 AND position('APPROVALS_LOCKED' IN p.prosrc)
+                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FOR UPDATE' IN p.prosrc)
+                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FROM public.event_submissions' IN p.prosrc)
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
   -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
   UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 8,9 * * *: runs only in the 11:00 Famagusta hour): one active cron job each, one data_jobs row each, both calling their service_role-only function',
     COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)

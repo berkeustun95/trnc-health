@@ -554,6 +554,39 @@ console.log('\nE. the undone-state token goes red on each leftover, green again 
   await tamper('the event-submissions bucket made public', `UPDATE storage.buckets SET public = true WHERE id = 'event-submissions'`, `UPDATE storage.buckets SET public = false WHERE id = 'event-submissions'`)
 }
 
+console.log('\nthe approval lock goes with the undo, in both states (locked as 20261290 leaves it, and opened the way the slice-4 migration will)')
+{
+  const OPEN_SQL = `ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked; UPDATE public.event_admin_settings SET approvals_open = true WHERE id;`
+  const trace = async d => (await q(d, 'pg', `SELECT (SELECT count(*) FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked')::int AS c,
+      (SELECT count(*) FROM pg_attribute WHERE attname = 'approvals_open' AND NOT attisdropped AND attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace))::int AS a,
+      (CASE WHEN to_regclass('public.event_admin_settings') IS NULL THEN 0 ELSE 1 END) AS t`)).rows[0]
+  for (const [state, pre] of [['locked', ''], ['opened', OPEN_SQL]]) {
+    const d = await fresh({ mig: true }); await seedData(d)
+    if (pre) await d.exec(pre)
+    const before = await trace(d)
+    eq(`${state}: before the undo the lock is there as expected (constraint, column, table)`, before, state === 'locked' ? { c: 1, a: 1, t: 1 } : { c: 0, a: 1, t: 1 })
+    eq(`${state}: the value is ${state === 'locked' ? 'false' : 'true'}`, (await q(d, 'pg', `SELECT approvals_open FROM public.event_admin_settings`)).rows[0].approvals_open, state !== 'locked')
+    const r = await applyFile(d, UNDO_PATH)
+    ok(`${state}: the undo applies`, r.ok, r.msg)
+    eq(`${state}: NO TRACE after the undo (constraint, column, table all gone)`, await trace(d), { c: 0, a: 0, t: 0 })
+  }
+  {
+    const d = await fresh({ mig: true }); await seedData(d)
+    await d.exec(`CREATE TABLE public.zz_stray (approvals_open boolean)`)
+    const r = await applyFile(d, UNDO_PATH)
+    ok('a stray approvals_open column left behind makes the undo REFUSE at its own end-state check (red: the assertion bites)', !r.ok && r.msg.includes('approval lock'), r.ok ? 'the undo APPLIED' : r.msg)
+    await d.exec(`DROP TABLE public.zz_stray`)
+    ok('...and the same database without the stray column undoes fine (positive control)', (await applyFile(d, UNDO_PATH)).ok)
+  }
+  {
+    const d = await fresh({ mig: true }); await seedData(d)
+    await d.exec(OPEN_SQL)
+    await d.exec(`INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'zz', now() + interval '2 days', 'approved', 'organizer')`)
+    const r = await applyFile(d, UNDO_PATH)
+    ok('opened with a live organiser event: the undo still REFUSES (the data rule holds in the opened state)', !r.ok && r.msg.includes('REFUSING') && r.msg.includes('source organizer'), r.ok ? 'the undo APPLIED' : r.msg)
+  }
+}
+
 console.log('\nthe undo refusals -> test names')
 for (const [k, v] of Object.entries(REFUSALS)) console.log(`  ${k.padEnd(22)} -> "${v}: REFUSES" / "nothing changed after the refusal" / "the same DB WITHOUT the bad row undoes fine"`)
 console.log(`\ncounts: ok ${nOk}, BAD ${bad}`)

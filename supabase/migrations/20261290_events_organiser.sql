@@ -6,6 +6,17 @@
 --   nightlife_gate starts 'off' (nobody is hidden from anything), the two timers find nothing to do, and the app flags are off. Both go-live
 --   switches are separate migrations, each with its own approval; this file cannot be turned into them from the app (the settings RPC refuses
 --   write_mode 'all' and nightlife_gate 'on').
+-- THE APPROVAL LOCK (Berke, 2026-12-16): no organiser event can be approved, new or edit, by anyone, until the two push functions
+--   (send-weekend-digest, send-event-reminders) are updated for organiser events (slice 4). event_admin_settings.approvals_open starts false and
+--   a CHECK constraint (event_admin_settings_approvals_locked) only allows false, so NO data write by any role can open it: not an admin, not
+--   service_role, not set_event_admin_settings (it has no such argument), not even the database owner (the constraint stops that too). approve_event_submission
+--   checks it first, straight after the admin check and before it reads, locks or writes anything, and raises APPROVALS_LOCKED (also when the row
+--   is missing). A refused approval changes nothing. Withdraw, needs-fix, remove, cancel, drafts and sending for review are unaffected; Gişe
+--   imports and Gişe approvals never touch it.
+--   WHAT OPENS IT: a separate, later migration of slice 4, applied only with Berke's production-db approval, after both functions are updated and
+--   deployed. That migration must refuse unless each function has recorded a real run with the new rules; it then drops the constraint and sets
+--   approvals_open = true. This file does not contain that migration, the function changes or any run-log column. A re-run of this file after
+--   that never closes or opens anything: the column and constraint are created with the table, and an existing table is left as it is.
 -- FIRST-LINE STOPS THAT NEED NO MIGRATION: write_mode 'off'; nightlife_gate 'off'; pause event-review-alerts and event-draft-heads-up in
 --   Veri İşleri. The undo of this file is 20261291.
 --   write_mode 'off' STOPS adding and editing, NOT cancelling (Berke, 2026-12-16): an organiser can still cancel their own live event while the
@@ -345,8 +356,10 @@ CREATE TABLE IF NOT EXISTS public.event_admin_settings (
   daily_brake     integer     NOT NULL DEFAULT 5,
   default_monthly integer     NOT NULL DEFAULT 8,
   summary_times   text[]      NOT NULL DEFAULT ARRAY['09:00', '13:00', '18:00'],
+  approvals_open  boolean     NOT NULL DEFAULT false,
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT event_admin_settings_pkey PRIMARY KEY (id),
+  CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open),
   CONSTRAINT event_admin_settings_one_row CHECK (id),
   CONSTRAINT event_admin_settings_write_mode_check CHECK (write_mode IN ('off', 'testers', 'all')),
   CONSTRAINT event_admin_settings_gate_check CHECK (nightlife_gate IN ('off', 'testers', 'on')),
@@ -1091,7 +1104,7 @@ CREATE POLICY "event_images_admin_unpublish" ON storage.objects FOR UPDATE TO au
   WITH CHECK (bucket_id = 'event-submissions' AND NOT (select public.is_anonymous_session()) AND (select public.is_admin()));
 
 -- ─── 17. Organiser RPCs (SECURITY DEFINER, pinned search_path). Every write passes private.organiser_gate(); only cancel_my_event skips the server switch ───
--- Typed refusals are exception messages: AUTH_REQUIRED, EVENTS_CLOSED, ADULT_ONLY, BANNED, NOT_FOUND, NOT_EDITABLE, BAD_FIELDS, BAD_PHOTOS,
+-- Typed refusals are exception messages: AUTH_REQUIRED, EVENTS_CLOSED, APPROVALS_LOCKED (approve only), ADULT_ONLY, BANNED, NOT_FOUND, NOT_EDITABLE, BAD_FIELDS, BAD_PHOTOS,
 -- PHOTOS_LOCKED, NOT_YOURS. A rule the UI must show (missing fields, past start, blocked word, limit, brake, unfixed items) is a RESULT:
 -- {ok:false, code, ...}, so nothing is rolled back that should be kept.
 
@@ -1842,6 +1855,7 @@ DECLARE
   v_prob jsonb;
   v_who uuid;
 BEGIN
+  IF (SELECT st.approvals_open FROM public.event_admin_settings st WHERE st.id) IS NOT TRUE THEN RAISE EXCEPTION 'APPROVALS_LOCKED'; END IF;
   SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
   IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_PENDING'; END IF;
@@ -2190,6 +2204,7 @@ $f$;
 
 -- ── Settings, testers, WhatsApp number, nightlife override ────────────────────────────────────────
 -- Neither go-live switch can be thrown from here: write_mode 'all' and nightlife_gate 'on' are their own migrations, each with Berke's approval.
+-- Nor can the approval lock (approvals_open, shown read-only in the settings below): no argument here names it and a CHECK constraint holds it false.
 CREATE OR REPLACE FUNCTION public.admin_event_settings()
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$
@@ -2863,7 +2878,7 @@ END $grants$;
 -- verification:begin
 DO $$
 DECLARE
-  v_n int; v_rows int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false; v_names text[];
+  v_b boolean; v_n int; v_rows int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false; v_names text[];
   v_pub text[] := ARRAY['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason',
     'created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url',
     'description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','performers','music_genre'];
@@ -3052,6 +3067,24 @@ BEGIN
   IF (SELECT write_mode || '/' || nightlife_gate FROM public.event_admin_settings WHERE id) IS DISTINCT FROM 'testers/off' AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION 'settings do not start at testers/off';
   END IF;
+  -- the approval lock: column, default, constraint, value, and the check at the top of approve_event_submission (read from the live body)
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                  WHERE a.attrelid = 'public.event_admin_settings'::regclass AND a.attname = 'approvals_open' AND a.attnotnull AND NOT a.attisdropped
+                    AND a.atttypid = 'boolean'::regtype AND pg_get_expr(d.adbin, d.adrelid) = 'false') THEN
+    RAISE EXCEPTION 'event_admin_settings.approvals_open is not boolean NOT NULL DEFAULT false';
+  END IF;
+  SELECT s.approvals_open INTO v_b FROM public.event_admin_settings s WHERE s.id;
+  v_t := (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = 'public.event_admin_settings'::regclass AND c.conname = 'event_admin_settings_approvals_locked');
+  RAISE NOTICE 'approval lock: value %, constraint %', v_b, coalesce(v_t, '(absent: opened by a later migration)');
+  IF current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' AND (v_b IS DISTINCT FROM false OR v_t IS NULL OR v_t NOT LIKE '%approvals_open%') THEN
+    RAISE EXCEPTION 'the approval lock is not on after the first apply (value %, constraint %)', v_b, v_t;
+  END IF;
+  IF v_b IS NOT DISTINCT FROM true AND v_t IS NOT NULL THEN RAISE EXCEPTION 'approvals_open is true with its constraint still there'; END IF;
+  SELECT p.prosrc INTO v_t FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)');
+  IF v_t IS NULL OR position('IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''' IN v_t) = 0 OR position('approvals_open' IN v_t) NOT BETWEEN 1 AND position('APPROVALS_LOCKED' IN v_t)
+     OR position('APPROVALS_LOCKED' IN v_t) > position('FOR UPDATE' IN v_t) OR position('APPROVALS_LOCKED' IN v_t) > position('FROM public.event_submissions' IN v_t) THEN
+    RAISE EXCEPTION 'approve_event_submission does not check the approval lock before it reads or locks anything';
+  END IF;
   -- the emergency stop blocks adding and editing, never cancelling. ALLOWLIST: across public and private (the gate itself and comments left out),
   -- every organiser_gate(...) call has exactly the argument text '' or 'true'; 'true, true' only in cancel_my_event. Any other spelling (named,
   -- TRUE, NOT false, NULL, a quoted name) fails: a call this check cannot read is a call it refuses. The gate's own defaults must both be false.
@@ -3140,7 +3173,7 @@ DECLARE
   v_plc uuid := gen_random_uuid(); v_ev1 uuid := gen_random_uuid(); v_up uuid := gen_random_uuid(); v_past uuid := gen_random_uuid();
   v_gis uuid := gen_random_uuid(); v_draft uuid := gen_random_uuid(); v_org uuid := gen_random_uuid();
   v_writes text[]; v_admins text[];
-  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false; v_wm text;
+  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false; v_wm text; v_open boolean; v_sub uuid := gen_random_uuid(); v_h text;
 BEGIN
   v_all := ARRAY[uAdm, uA, uB, uC, uMin, uNod];
   cl_adm  := json_build_object('sub', uAdm, 'role', 'authenticated')::text;
@@ -3297,6 +3330,39 @@ BEGIN
     IF (SELECT write_mode FROM public.event_admin_settings WHERE id) IS DISTINCT FROM v_wm THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: write_mode was not put back'; END IF;
     RAISE NOTICE 'ORGANISER_SELFTEST: write_mode off refuses every gated write except cancel_my_event';
 
+    -- 4c. THE APPROVAL LOCK, BEHAVIOUR: while it is on, an admin's approval is refused with APPROVALS_LOCKED and changes nothing; then the lock is opened
+    -- the way the future migration will (drop the constraint, set true) and the same call no longer says APPROVALS_LOCKED; then it is put back. Only the
+    -- first half runs when the real state is already open (a re-run after the future migration).
+    SELECT approvals_open INTO v_open FROM public.event_admin_settings WHERE id;
+    INSERT INTO public.event_submissions (id, author_id, kind, state, title) VALUES (v_sub, uA, 'new', 'pending', 'zz approval lock');
+    IF v_open IS NOT TRUE THEN
+      v_h := (SELECT (SELECT count(*) FROM public.events WHERE source = 'organizer')::text || '/' || (SELECT count(*) FROM public.event_review_log)::text || '/'
+                     || (SELECT count(*) FROM public.event_photo_moves)::text || '/' || (SELECT string_agg(state || version::text, ',') FROM public.event_submissions WHERE id = v_sub));
+      PERFORM set_config('request.jwt.claims', cl_adm, true);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      v_err := NULL;
+      BEGIN PERFORM public.approve_event_submission(v_sub, 1); EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+      EXECUTE 'SET LOCAL ROLE postgres';
+      PERFORM set_config('request.jwt.claims', '', true);
+      IF v_err IS DISTINCT FROM 'APPROVALS_LOCKED' THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: approval lock on: the admin approval must say APPROVALS_LOCKED, got [%]', v_err; END IF;
+      IF v_h IS DISTINCT FROM (SELECT (SELECT count(*) FROM public.events WHERE source = 'organizer')::text || '/' || (SELECT count(*) FROM public.event_review_log)::text || '/'
+                     || (SELECT count(*) FROM public.event_photo_moves)::text || '/' || (SELECT string_agg(state || version::text, ',') FROM public.event_submissions WHERE id = v_sub)) THEN
+        RAISE EXCEPTION 'ORGANISER_SELFTEST: a refused approval changed something';
+      END IF;
+      ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked;
+      UPDATE public.event_admin_settings SET approvals_open = true WHERE id;
+      PERFORM set_config('request.jwt.claims', cl_adm, true);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      v_err := NULL;
+      BEGIN PERFORM public.approve_event_submission(v_sub, 1); EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+      EXECUTE 'SET LOCAL ROLE postgres';
+      PERFORM set_config('request.jwt.claims', '', true);
+      IF v_err IS NOT DISTINCT FROM 'APPROVALS_LOCKED' THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: the lock was opened the future way and the approval still says APPROVALS_LOCKED'; END IF;
+      UPDATE public.event_admin_settings SET approvals_open = false WHERE id;
+      ALTER TABLE public.event_admin_settings ADD CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open);
+      RAISE NOTICE 'ORGANISER_SELFTEST: approvals are refused while locked and reach the real checks once opened the future way';
+    END IF;
+
     -- 5. REAL account deletion: an account with a place link, a live upcoming place event (two other people going), a past event, a draft and a
     -- pending submission is deleted; the link, events, submissions and own going rows go, the place stays, exactly 2 cancel notices are queued.
     INSERT INTO public.place_members (place_id, user_id, linked_via) VALUES (v_plc, uA, 'admin');
@@ -3329,6 +3395,10 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'AD001' THEN v_rolled := true;
   END;
   IF NOT v_rolled THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: the sentinel did not fire'; END IF;
+  IF v_open IS NOT TRUE AND ((SELECT approvals_open FROM public.event_admin_settings WHERE id) IS DISTINCT FROM false
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.event_admin_settings'::regclass AND conname = 'event_admin_settings_approvals_locked')) THEN
+    RAISE EXCEPTION 'ORGANISER_SELFTEST: the approval lock is not locked again after the self-test';
+  END IF;
   IF (SELECT count(*) FROM auth.users WHERE id = ANY (v_all)) <> 0 OR (SELECT count(*) FROM public.places WHERE id = v_plc) <> 0
      OR (SELECT count(*) FROM public.events WHERE id IN (v_ev1, v_up, v_past, v_gis, v_org)) <> 0 OR (SELECT count(*) FROM public.event_submissions WHERE id = v_draft) <> 0 THEN
     RAISE EXCEPTION 'ORGANISER_SELFTEST: the self-test did not roll back (a fabricated row remains)';
@@ -3347,7 +3417,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', 'f23c1f9b82bd38add76632bdd687e82d898aa169a4c250d81acc9efecd93490e')
+VALUES ('20261290_events_organiser.sql', 'a3ab0c0c090cc4bf82511e56aa5a99c00de03d9ee273295a09662e7239820d86')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

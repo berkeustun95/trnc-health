@@ -38,10 +38,14 @@ const q = async (d, who, sql, params = []) => {
 const one = async (d, who, sql) => { const r = await q(d, who, sql); return r.ok ? Object.values(r.rows[0] ?? {})[0] : `ERR ${r.msg}` }
 const rpc = async (d, who, call) => { const r = await q(d, who, `SELECT ${call} AS v`); return r.ok ? r.rows[0].v : { err: r.msg } }
 const BASE = [SOC1, SOC2, P1, PC]
-const fresh = async (withMig = true) => {
+// The approval lock (20261290) ships locked. Behaviour tests need approvals, so fresh() opens it the way the slice-4 migration will (drop the
+// CHECK, set true) in this test database only; fresh(true, true) leaves it exactly as the migration leaves it.
+const OPEN_SQL = `ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked; UPDATE public.event_admin_settings SET approvals_open = true WHERE id;`
+const LOCK_SQL = `ALTER TABLE public.event_admin_settings DROP CONSTRAINT IF EXISTS event_admin_settings_approvals_locked; UPDATE public.event_admin_settings SET approvals_open = false WHERE id; ALTER TABLE public.event_admin_settings ADD CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open);`
+const fresh = async (withMig = true, locked = false) => {
   const d = await freshDb(FIXTURE)
   for (const f of BASE) { const r = await applyFile(d, dir(f)); if (!r.ok) throw new Error(`${f}: ${r.msg}`) }
-  if (withMig) { const r = await applyFile(d, dir(MIG)); if (!r.ok) throw new Error(`${MIG}: ${r.msg}`) }
+  if (withMig) { const r = await applyFile(d, dir(MIG)); if (!r.ok) throw new Error(`${MIG}: ${r.msg}`); if (!locked) await d.exec(OPEN_SQL) }
   return d
 }
 const mutant = (file, from, to) => {
@@ -737,7 +741,7 @@ const fix = async (name, probe, wantV, brk, file = MIG) => {
   const r = await applyFile(dm, mutant(file, brk[0], brk[1]))
   let how
   if (!r.ok) how = `refused at apply: ${String(r.msg).slice(0, 70)}`
-  else { let g2; try { g2 = await probe(dm) } catch (e) { g2 = `THROWN ${String(e.message).split('\n')[0]}` }; how = JSON.stringify(g2) === JSON.stringify(wantV) ? 'STILL GREEN' : 'probe noticed' }
+  else { if (file === MIG) await dm.exec(OPEN_SQL); let g2; try { g2 = await probe(dm) } catch (e) { g2 = `THROWN ${String(e.message).split('\n')[0]}` }; how = JSON.stringify(g2) === JSON.stringify(wantV) ? 'STILL GREEN' : 'probe noticed' }
   t(`  red once: ${name}`, how !== 'STILL GREEN', true)
 }
 const H = h => `(date_trunc('day', now() AT TIME ZONE 'Asia/Famagusta') + interval '${h}') AT TIME ZONE 'Asia/Famagusta'`
@@ -2156,6 +2160,147 @@ await fix('24r. red-first: with the switch off the owner cancels their live even
   return [save.ok ? 'saved' : save.msg, c.ok ? 'cancelled' : c.msg, await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`)]
 }, ['EVENTS_CLOSED', 'cancelled', 'cancelled'],
   ["private.organiser_gate(true, true); e public.events", "private.organiser_gate(true); e public.events"])
+
+
+console.log('\n25. the approval lock: no organiser approval until slice 4 opens it (each seen red)')
+const lsnap = d => one(d, 'pg', `SELECT md5(concat_ws('|',
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.event_submissions x),
+  (SELECT coalesce(string_agg(to_jsonb(x)::text, ',' ORDER BY x.id), '') FROM public.events x),
+  (SELECT count(*) FROM public.event_review_log), (SELECT count(*) FROM public.event_photo_moves), (SELECT count(*) FROM public.event_going),
+  (SELECT to_jsonb(s)::text FROM public.event_admin_settings s)))`)
+const redOnce = async (name, probe, want, breakFn, brokenCheck) => {
+  const d = await fresh(true, true)
+  t(name, await probe(d), want)
+  const dm = await fresh(true, true)
+  await breakFn(dm)
+  t(`  break landed: ${name}`, await brokenCheck(dm), true)
+  let g2; try { g2 = await probe(dm) } catch (e) { g2 = `THROWN ${String(e.message).split('\n')[0]}` }
+  t(`  red once: ${name}`, JSON.stringify(g2) !== JSON.stringify(want), true)
+}
+const CHECK_LINE = "  IF (SELECT st.approvals_open FROM public.event_admin_settings st WHERE st.id) IS NOT TRUE THEN RAISE EXCEPTION 'APPROVALS_LOCKED'; END IF;\n"
+const approveDef = async d => (await q(d, 'pg', `SELECT pg_get_functiondef('public.approve_event_submission(uuid,integer)'::regprocedure) AS d`)).rows[0].d
+const noCheck = async d => { const def = await approveDef(d); if (!def.includes(CHECK_LINE)) throw new Error('check line not found'); await d.exec(def.replace(CHECK_LINE, '')) }
+const lockState = async d => (await q(d, 'pg', `SELECT (SELECT approvals_open FROM public.event_admin_settings)::text || '/' || (SELECT count(*) FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked')::text AS v`)).rows[0].v
+
+await redOnce('25a. lock on: an admin approval is refused with APPROVALS_LOCKED for an ordinary organiser, a tester, a partner place, and the edit of a live event; nothing changed', async d => {
+  await d.exec(OPEN_SQL); await open(d)
+  const A = await liveEvent(d, 'u5', { title: 'Live one' })
+  await q(d, 'pg', `INSERT INTO public.event_testers (user_id) VALUES ('${U6}')`)
+  const idO = await draft(d, 'u5', { title: 'Ordinary' }); await send(d, 'u5', idO)
+  const idT = await draft(d, 'u6', { title: 'Tester' }); await send(d, 'u6', idT)
+  const pl = await mkPlace(d, 'cafe', 'Partner hall')
+  await rpc(d, 'admin', `public.admin_link_place('${pl}', '${U7}')`); await rpc(d, 'admin', `public.set_place_terms('${pl}', true, 0, true)`)
+  const idP = await draft(d, 'u7', { title: 'Partner', owner_place_id: pl, place_id: pl, venue_name: null, latitude: null, longitude: null }); await send(d, 'u7', idP)
+  const ed = await rpc(d, 'u5', `public.start_event_edit('${A.ev}')`)
+  await rpc(d, 'u5', `public.save_event_draft('${ed}', '{"title":"Edited title"}'::jsonb)`); await rpc(d, 'u5', `public.submit_event('${ed}')`)
+  await publish(d)
+  const vers = {}; for (const id of [idO, idT, idP, ed]) vers[id] = await ver(d, id)
+  await d.exec(LOCK_SQL)
+  const before = await lsnap(d)
+  const out = []
+  for (const id of [idO, idT, idP, ed]) { const r = await q(d, 'admin', `SELECT public.approve_event_submission('${id}', ${vers[id]})`); out.push(r.ok ? 'APPROVED' : r.msg) }
+  return [out, (await lsnap(d)) === before, await lockState(d), await one(d, 'pg', `SELECT string_agg(state, ',' ORDER BY title) FROM public.event_submissions WHERE id IN ('${idO}', '${idT}', '${idP}', '${ed}')`)]
+}, [['APPROVALS_LOCKED', 'APPROVALS_LOCKED', 'APPROVALS_LOCKED', 'APPROVALS_LOCKED'], true, 'false/1', 'pending,pending,pending,pending'], noCheck, async dm => !(await approveDef(dm)).includes('APPROVALS_LOCKED'))
+{
+  const d = await fresh(true, true)
+  tm('25a. POSITIVE control (and the lock is the only thing in the way): a non-admin is still ADMIN_ONLY, and an unknown submission still reaches the lock first', await q(d, 'u5', `SELECT public.approve_event_submission('${'99999999-9999-4999-8999-999999999999'}', 1)`), false, 'ADMIN_ONLY')
+  tm('25a. an admin on an unknown submission gets APPROVALS_LOCKED, not NOT_FOUND (the lock is checked before any read)', await q(d, 'admin', `SELECT public.approve_event_submission('99999999-9999-4999-8999-999999999999', 1)`), false, 'APPROVALS_LOCKED')
+  await d.exec(`DELETE FROM public.event_admin_settings`)
+  tm('25a. a MISSING settings row fails closed (APPROVALS_LOCKED)', await q(d, 'admin', `SELECT public.approve_event_submission('99999999-9999-4999-8999-999999999999', 1)`), false, 'APPROVALS_LOCKED')
+}
+await redOnce('25a2. lock on: withdraw, needs-fix, remove, cancel, drafts and sending for review all still work', async d => {
+  await d.exec(OPEN_SQL); await open(d)
+  const A = await liveEvent(d, 'u5', { title: 'Live cancel me' })
+  const w = await draft(d, 'u5', { title: 'Withdraw me' }); await send(d, 'u5', w)
+  const f = await draft(d, 'u6', { title: 'Fix me' }); await send(d, 'u6', f)
+  const r = await draft(d, 'u7', { title: 'Remove me' }); await send(d, 'u7', r)
+  await d.exec(LOCK_SQL)
+  const out = []
+  out.push((await q(d, 'u5', `SELECT public.withdraw_event_submission('${w}')`)).ok)
+  out.push((await q(d, 'admin', `SELECT public.request_event_fix('${f}', '[{"field":"title","reason_key":"unclear","note":"x"}]'::jsonb, ${await ver(d, f)})`)).ok)
+  out.push((await q(d, 'admin', `SELECT public.remove_event('${r}', 'spam', NULL, ${await ver(d, r)})`)).ok)
+  out.push((await q(d, 'u5', `SELECT public.cancel_my_event('${A.ev}')`)).ok)
+  out.push((await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"new draft"}'::jsonb)`)).ok)
+  const n = await draft(d, 'u5', { title: 'Send me' }); out.push((await send(d, 'u5', n)).ok === true)
+  return [out, await one(d, 'pg', `SELECT string_agg(state, ',' ORDER BY title) FROM public.event_submissions WHERE title IN ('Withdraw me','Fix me','Remove me','Send me')`)]
+}, [[true, true, true, true, true, true], 'needs_fix,removed,pending,draft'],
+  async d => { await d.exec(`CREATE OR REPLACE FUNCTION public.withdraw_event_submission(p_id uuid) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'APPROVALS_LOCKED'; END $f$`) },
+  async dm => (await one(dm, 'pg', `SELECT prosrc FROM pg_proc WHERE oid = 'public.withdraw_event_submission(uuid)'::regprocedure`)).includes('APPROVALS_LOCKED'))
+
+await redOnce('25b. nobody can open it: set_event_admin_settings (every argument it has), a direct UPDATE as admin, as service_role and as postgres are all refused; the constraint is named', async d => {
+  const r1 = await q(d, 'admin', `SELECT public.set_event_admin_settings('testers', 'off', 5, 8, ARRAY['09:00'])`)
+  const r2 = await q(d, 'admin', `UPDATE public.event_admin_settings SET approvals_open = true`)
+  const r3 = await q(d, 'svc', `UPDATE public.event_admin_settings SET approvals_open = true`)
+  const r4 = await q(d, 'pg', `UPDATE public.event_admin_settings SET approvals_open = true`)
+  const r5 = await q(d, 'admin', `SELECT public.set_event_admin_settings(p_approvals_open => true)`)
+  const shown = (await rpc(d, 'admin', `public.admin_event_settings()`)).settings
+  return [r1.ok, r2.ok, r3.ok, r4.ok, String(r4.msg).includes('event_admin_settings_approvals_locked'), r5.ok, await lockState(d), shown.approvals_open]
+}, [true, false, false, false, true, false, 'false/1', false],
+  async d => { await d.exec(`ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked`) },
+  async dm => (await one(dm, 'pg', `SELECT count(*)::int FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked'`)) === 0)
+
+await redOnce('25c. lock on: direct admin writes cannot publish an organiser event (status, source, a new organiser row); a category change on one still works', async d => {
+  const org = (await q(d, 'pg', `INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'org row', ${FUT(4)}, 'pending', 'organizer') RETURNING id`)).rows[0].id
+  const man = (await q(d, 'pg', `INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'manual row', ${FUT(4)}, 'pending', 'manual') RETURNING id`)).rows[0].id
+  const r1 = await q(d, 'admin', `UPDATE public.events SET status = 'approved' WHERE id = '${org}'`)
+  const r2 = await q(d, 'admin', `UPDATE public.events SET source = 'organizer', status = 'approved' WHERE id = '${man}'`)
+  const r3 = await q(d, 'admin', `INSERT INTO public.events (organizer_name, title, start_date, status, source) VALUES ('o', 'new org', ${FUT(4)}, 'approved', 'organizer')`)
+  const r4 = await q(d, 'admin', `UPDATE public.events SET category = 'arts' WHERE id = '${org}'`)
+  return [r1.ok, r2.ok, r3.ok, r4.ok, await one(d, 'pg', `SELECT status FROM public.events WHERE id = '${org}'`), await one(d, 'pg', `SELECT count(*)::int FROM public.events WHERE source = 'organizer'`)]
+}, [false, false, false, true, 'pending', 1],
+  async d => { await d.exec(`DROP TRIGGER ev_guard_write ON public.events`) },
+  async dm => (await one(dm, 'pg', `SELECT count(*)::int FROM pg_trigger WHERE tgname = 'ev_guard_write' AND NOT tgisinternal`)) === 0)
+
+{
+  // d. the Gişe paths give the same answers with the migration (locked) as before it
+  const gisProbe = async d => {
+    const ins = await q(d, 'svc', `INSERT INTO public.events (title, start_date, status, source, external_id, organizer_name, last_seen_at) VALUES ('Gis one', ${FUT(4)}, 'pending', 'gisekibris', 'gx-1', 'Gişe', now()) RETURNING id`)
+    const id = ins.ok ? ins.rows[0].id : null
+    const upd = await q(d, 'svc', `UPDATE public.events SET title = 'Gis one v2', last_seen_at = now() WHERE id = '${id}'`)
+    const ins2 = await q(d, 'svc', `INSERT INTO public.events (title, start_date, status, source, external_id, organizer_name, last_seen_at) VALUES ('Gis two', ${FUT(5)}, 'pending', 'gisekibris', 'gx-2', 'Gişe', now()) RETURNING id`)
+    const id2 = ins2.ok ? ins2.rows[0].id : '99999999-9999-4999-8999-999999999999'
+    const apv = await q(d, 'admin', `UPDATE public.events SET status = 'approved' WHERE id = '${id}'`)
+    const rej = await q(d, 'admin', `UPDATE public.events SET status = 'rejected', rejection_reason = 'no' WHERE id = '${id2}'`)
+    const del = await q(d, 'admin', `DELETE FROM public.events WHERE id = '${id2}'`)
+    const cust = await q(d, 'u5', `UPDATE public.events SET status = 'approved' WHERE id = '${id}'`)
+    return [ins.ok, upd.ok, apv.ok, rej.ok, del.ok, cust.ok && cust.rows.length, await one(d, 'pg', `SELECT status || ':' || title FROM public.events WHERE id = '${id}'`), await one(d, 'pg', `SELECT count(*)::int FROM public.events`)]
+  }
+  const before = await gisProbe(await fresh(false)), after = await gisProbe(await fresh(true, true))
+  t('25d. Gişe import insert/update and the admin approve / reject / delete of a Gişe event answer the same with the migration (locked) as before it', after, before)
+  t('  ...positive control: the answers are real (insert, update, approve, reject, delete all worked; a customer changed nothing)', before.slice(0, 5).every(x => x === true) && before[5] !== true, true)
+  const dm = await fresh(true, true)
+  await dm.exec(`ALTER TABLE public.events ADD CONSTRAINT zz_no_gis CHECK (source <> 'gisekibris')`)
+  t('  break landed: a Gişe-blocking constraint is on the events table', await one(dm, 'pg', `SELECT count(*)::int FROM pg_constraint WHERE conname = 'zz_no_gis'`), 1)
+  t('  red once: 25d. the comparison notices', JSON.stringify(await gisProbe(dm)) !== JSON.stringify(before), true)
+}
+
+await redOnce('25e. opened the future way (drop the CHECK, set true): approvals work as before, a re-run of the migration neither closes nor opens it, and the lock can be put back', async d => {
+  await d.exec(OPEN_SQL); await d.exec(`UPDATE public.event_admin_settings SET write_mode = 'all'`)
+  const a = await liveEvent(d, 'u5', { title: 'Opened one' })
+  const st1 = await one(d, 'pg', `SELECT status FROM public.events WHERE id = '${a.ev}'`)
+  const rerun = await applyFile(d, dir(MIG))
+  const st2 = await lockState(d)
+  const b = await liveEvent(d, 'u6', { title: 'After re-run' })
+  await d.exec(LOCK_SQL)
+  return [st1, rerun.ok, st2, await one(d, 'pg', `SELECT status FROM public.events WHERE id = '${b.ev}'`), await lockState(d)]
+}, ['approved', true, 'true/0', 'approved', 'false/1'],
+  async d => { const def = await approveDef(d); await d.exec(def.replace(CHECK_LINE, "  IF true THEN RAISE EXCEPTION 'APPROVALS_LOCKED'; END IF;\n")) },
+  async dm => (await approveDef(dm)).includes("IF true THEN RAISE EXCEPTION 'APPROVALS_LOCKED'"))
+
+{
+  // in-file refusals: each break is refused at apply by the migration's own checks
+  const refusedAtApply = async (name, edits, want) => {
+    let sql = readFileSync(dir(MIG), 'utf8')
+    for (const [from, to] of edits) { if (sql.split(from).length !== 2) throw new Error(`anchor not found exactly once: ${from.slice(0, 60)}`); sql = sql.replace(from, to); if (!sql.includes(to)) throw new Error('the break did not land') }
+    const pth = join(mkdtempSync(join(tmpdir(), 'evo-')), MIG); writeFileSync(pth, sql)
+    const dm = await freshDb(FIXTURE); for (const f of BASE) await applyFile(dm, dir(f))
+    tm(`25f. red: ${name}`, await applyFile(dm, pth), false, want)
+  }
+  await refusedAtApply('the check is gone from approve_event_submission', [[CHECK_LINE, '']], 'approve_event_submission does not check the approval lock')
+  await refusedAtApply('the check comes after the first read', [[CHECK_LINE + "  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;\n", "  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;\n" + CHECK_LINE]], 'approve_event_submission does not check the approval lock')
+  await refusedAtApply('the CHECK constraint is missing from the table', [["  CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open),\n", ""]], 'approval lock is not on')
+  await refusedAtApply('the column starts open (DEFAULT true)', [["approvals_open  boolean     NOT NULL DEFAULT false,", "approvals_open  boolean     NOT NULL DEFAULT true,"]], 'event_admin_settings_approvals_locked')
+}
 
 console.log(`\n${nOk} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

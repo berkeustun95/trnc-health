@@ -32,6 +32,8 @@
 --   again. content_reports_content_type_check has the 9 live values; notifications_type_check loses only event_draft.
 --   After this file, 20261268 (the undo of 20261264 and 20261266) can run again: its pre-flight and its own end-state checks are the 20261264 state.
 --   It works the same whether 20261265 is recorded or not (nothing here touches the place-photo policies).
+-- THE APPROVAL LOCK goes with the settings table (approvals_open and its CHECK constraint, whether it is still locked or was opened by the later slice-4
+--   migration); an assertion at the end names both and the file refuses to commit if either remains.
 -- WHAT IT REMOVES: the 16 tables of 20261290 (the version trigger goes with event_submissions), the 21 events columns, the 4 profiles columns,
 --   every function, trigger, policy and grant of 20261290, the two cron jobs and their data_jobs rows, the storage policies of event-submissions and
 --   the event-images unpublish policy, and, LAST (nothing refers to it any more), the music genre list.
@@ -580,6 +582,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.profiles'::regclass AND attname = ANY (ARRAY['organizer_display_name', 'nightlife_confirmed_at', 'organiser_terms_at', 'organiser_terms_version']) AND NOT attisdropped) THEN
     RAISE EXCEPTION 'a 20261290 profiles column remains';
   END IF;
+  IF to_regclass('public.event_admin_settings') IS NOT NULL OR EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked')
+     OR EXISTS (SELECT 1 FROM pg_attribute WHERE attname = 'approvals_open' AND attrelid = ANY (ARRAY(SELECT c.oid FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace)) AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'the approval lock (approvals_open and its constraint) is still there';
+  END IF;
   SELECT pg_get_constraintdef(oid) INTO v_s FROM pg_constraint WHERE conname = 'content_reports_content_type_check';
   IF v_s LIKE '%event%' THEN RAISE EXCEPTION 'content_reports still admits event'; END IF;
   SELECT pg_get_constraintdef(oid) INTO v_s FROM pg_constraint WHERE conname = 'notifications_type_check';
@@ -601,7 +607,7 @@ DELETE FROM public.schema_migrations_applied WHERE filename = '20261290_events_o
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261291_undo_events_organiser.sql', '2bbb891a80d3a9c6c49312936820979a24a6a2ef4b7dffdcd828c3d183ea8935')
+VALUES ('20261291_undo_events_organiser.sql', '496c6a51baec95cbda3c22ae004916e623bac5e89740b2f4428eadaac1e57904')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
