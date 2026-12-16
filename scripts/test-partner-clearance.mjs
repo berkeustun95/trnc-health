@@ -77,7 +77,7 @@ assert.equal(out.length, 0, 'event cluster squeezed between two partners dropped
 const liveAt = (dx, dy, n = 1) => { const v = venueAt(dx, dy, n); return { ...v, properties: { venue: { ...v.properties.venue, live: true } } } }
 const stack = [partner, { lat: partner.lat + dLat(40), lng: partner.lng }, { lat: partner.lat + dLat(95), lng: partner.lng }]
 assert.deepEqual([1, 2, 2.25, 2.625, 3, 3.5, 5].map(r => +liveLabelScale(r).toFixed(3)), [1, 1, 1.333, 1.143, 1, 1.143, 0.8])
-for (const k of [1, 4 / 3, 2 / 1.5]) for (const ps of [[partner], stack]) for (const n of [1, 2, 12]) for (let dx = -60; dx <= 60; dx += 7) for (let dy = -140; dy <= 80; dy += 7) {
+for (const k of [1, 4 / 3, 2 / 1.5]) for (const ps of [[partner], stack]) for (const n of [1, 2, 12]) for (let dx = -90; dx <= 90; dx += 3) for (let dy = -140; dy <= 80; dy += 7) {
   const [o, ...rest] = clearOfPartners([liveAt(dx, dy, n)], ps, region, W, H, k)
   assert.ok(o && !rest.length, 'live venue kept')
   const [lng, lat] = o.geometry.coordinates, at = o.drawAt ?? { latitude: lat, longitude: lng }
