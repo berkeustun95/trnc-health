@@ -25,10 +25,12 @@ const CATEGORY_KEY = {
 
 const inAllLanguages = key => LANGUAGES.map(l => t(key, l.key))
 
-// One folded haystack per event: what the card shows, the Turkish/English description, and the category and
-// district named in every language, so "kyrenia" and "Girne" and "كيرينيا" all find the same night.
-export function eventHaystack(e, region) {
-  const parts = [e.title, e.organizer_name, e.location, e.description, e.description_i18n?.tr, e.description_i18n?.en]
+// One folded haystack per event: what the card shows, the description, the translated description in the reader's own
+// language (Turkish reads tr, everything else en: description_i18n only has those two; the detail screen does not show it
+// yet, so a hit on the other language would find text the reader never sees), and the category and district named in
+// every language, so "kyrenia" and "Girne" and "كيرينيا" all find the same night.
+export function eventHaystack(e, region, lang) {
+  const parts = [e.title, e.organizer_name, e.location, e.description, e.description_i18n?.[lang === 'Turkish' ? 'tr' : 'en']]
   parts.push(...inAllLanguages(CATEGORY_KEY[e.category] || 'catOther'))
   if (region) {
     if (REGION_LABEL_KEY[region]) parts.push(...inAllLanguages(REGION_LABEL_KEY[region]))
@@ -38,11 +40,11 @@ export function eventHaystack(e, region) {
 }
 
 // Every word of the query must appear (token-AND, like the server search). Empty query = everything.
-export function searchEvents(events, query, regionOf = () => null) {
+export function searchEvents(events, query, regionOf = () => null, lang = null) {
   const tokens = searchFold(query).split(' ').filter(Boolean)
   if (!tokens.length) return events
   return events.filter(e => {
-    const hay = eventHaystack(e, regionOf(e))
+    const hay = eventHaystack(e, regionOf(e), lang)
     return tokens.every(tok => hay.includes(tok))
   })
 }

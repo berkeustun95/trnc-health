@@ -134,6 +134,8 @@ function formatEventTime(start, end) {
   return `${startStr} – ${e.toLocaleTimeString('en-GB', opts)}`
 }
 
+const EVENT_COLUMNS = 'id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text'
+
 function priceLabel(event, lang) {
   if (event.price_text) return event.price_text
   if (EVENTS_FIND && isFreeEvent(event)) return t('evFree', lang)   // a recorded 0 reads "Ücretsiz", not "from ₺0"
@@ -615,7 +617,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const now = new Date()
     const { data, error } = await supabase
       .from('events')
-      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text')
+      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n` : EVENT_COLUMNS)   // EVENTS_FIND: the search reads the translated description
       .eq('status', 'approved')
       .or(maybeListedFilter(now))
       .order('start_date', { ascending: true })
@@ -626,7 +628,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const retry = () => { setLoading(true); load() }
 
   // EVENTS_FIND: the search narrows by every word first; Ücretsiz narrows last. Off: `searched` is `events`, nothing changes.
-  const searched = EVENTS_FIND ? searchEvents(events, query, eventRegion) : events
+  const searched = EVENTS_FIND ? searchEvents(events, query, eventRegion, lang) : events
   const unfree = searched
     .filter(e => matchesCategory(e, category))
     .filter(e => matchesDate(e, dateFilter, pickedDate))

@@ -1,6 +1,7 @@
 // Events round 2 (1A): search folding/aliases/token-AND and the Ücretsiz predicate. Node, no deps.
 import assert from 'node:assert/strict'
 import { searchEvents, isFreeEvent, eventHaystack } from '../utils/eventSearch.js'
+import { eventInDate } from '../utils/eventVisibility.js'
 
 const ev = (o) => ({ id: o.title, category: 'music', ...o })
 const kosk = ev({ title: 'Jazz Gecesi', organizer_name: 'Pera Köşk', location: 'Pera Köşk, Girne' })
@@ -8,7 +9,7 @@ const salamis = ev({ title: 'Tiyatro', organizer_name: 'Salamis Antik Tiyatro', 
   description_i18n: { tr: 'Açık hava gösterisi', en: 'Open air show' } })
 const all = [kosk, salamis]
 const region = e => (e === kosk ? 'kyrenia' : 'famagusta')
-const find = q => searchEvents(all, q, region).map(e => e.title)
+const find = q => searchEvents(all, q, region, 'Turkish').map(e => e.title)
 
 // folding: diacritics, ı/İ, case
 assert.deepEqual(find('kosk'), ['Jazz Gecesi'])
@@ -40,4 +41,39 @@ assert.equal(isFreeEvent({ price_from: null }), false)
 assert.equal(isFreeEvent({}), false)
 assert.equal(isFreeEvent({ price_from: 150 }), false)
 assert.equal(isFreeEvent({ price_from: null, price_text: 'Ücretsiz' }), false)
+
+// translated description: the reader's own language only (Turkish reads tr, everything else en)
+const tr = ev({ title: 'Gece', description: 'Plain text', description_i18n: { tr: 'Sahilde canlı müzik', en: 'Live music on the beach' } })
+const bare = ev({ title: 'Bare', description: 'Only stored text' })              // no translations (key absent)
+const nul = ev({ title: 'Nul', description: 'Null case', description_i18n: null })
+const set = [tr, bare, nul]
+const f = (q, lang) => searchEvents(set, q, () => null, lang).map(e => e.title)
+assert.deepEqual(f('sahilde', 'Turkish'), ['Gece'])        // hit only in the translated text
+assert.deepEqual(f('beach', 'English'), ['Gece'])
+assert.deepEqual(f('beach', 'German'), ['Gece'])           // other languages read en
+assert.deepEqual(f('beach', 'Turkish'), [])                // en text is not searched for a Turkish reader
+assert.deepEqual(f('sahilde', 'English'), [])              // tr text is not searched for an English reader
+assert.deepEqual(f('stored', 'Turkish'), ['Bare'])         // the shown description always counts
+assert.deepEqual(f('null case', 'English'), ['Nul'])       // description_i18n null: no crash, description still found
+assert.deepEqual(f('sahilde', null), [])                   // no language given: nothing translated is searched
+assert.deepEqual(f('beach plain', 'English'), ['Gece'])    // token-AND across description and translation
+
+// Ücretsiz with a free event: shown, counted, combined with a date and a search (the screen's order: search, date, then free)
+const freeEv = ev({ title: 'Free Jazz', price_from: 0, start_date: '2026-12-19T17:00:00Z', end_date: '2026-12-19T20:00:00Z' })
+const paid = ev({ title: 'Paid Jazz', price_from: 150, start_date: '2026-12-19T17:00:00Z', end_date: '2026-12-19T20:00:00Z' })
+const unknown = ev({ title: 'Unknown Jazz', price_from: null, start_date: '2026-12-19T17:00:00Z', end_date: '2026-12-19T20:00:00Z' })
+const later = ev({ title: 'Free Later', price_from: 0, start_date: '2027-02-10T17:00:00Z', end_date: '2027-02-10T20:00:00Z' })
+const feed = [freeEv, paid, unknown, later]
+const now = new Date('2026-12-18T10:00:00Z')
+const view = (query, dateKey) => searchEvents(feed, query, () => null, 'English').filter(e => eventInDate(e, dateKey, null, now))
+const sat = view('', 'weekend')
+assert.deepEqual(sat.map(e => e.title), ['Free Jazz', 'Paid Jazz', 'Unknown Jazz'])
+assert.equal(sat.some(isFreeEvent), true)                                    // the pill shows
+assert.deepEqual(sat.filter(isFreeEvent).map(e => e.title), ['Free Jazz'])   // only the recorded 0 is free
+assert.equal(sat.filter(isFreeEvent).length, 1)                              // the count beside it
+assert.deepEqual(view('jazz', 'weekend').filter(isFreeEvent).map(e => e.title), ['Free Jazz'])   // + search
+assert.deepEqual(view('later', 'weekend').filter(isFreeEvent), [])           // search hits a free event outside the date: gone
+assert.equal(view('', 'weekend').filter(e => e.title === 'Free Later').length, 0)                // date narrows
+assert.deepEqual(view('free', 'month').filter(isFreeEvent).map(e => e.title), ['Free Jazz'])      // Dec month: Feb event out
+assert.equal(feed.filter(e => e.price_from == null).some(isFreeEvent), false)                    // real data today: no price, pill hidden
 console.log('event search: OK')
