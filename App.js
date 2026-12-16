@@ -45,6 +45,7 @@ import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SEL
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
+import { viewerIsAdult } from './utils/eventViews'
 import { FloatingTabBar, PageCanvas } from './components/ui'
 import { font } from './constants/theme'
 import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, SPLASH_LAUNCH_BAR, claimSplash, applySplashPreviewLink } from './components/BootSplash'
@@ -2936,7 +2937,8 @@ export default function App() {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
           session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
-          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
+          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))}
+          adult={viewerIsAdult(session, profile?.date_of_birth, isAdultForOrder)} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
   // caller was the "become an agent" CTA on AccommodationScreen, removed in Slice 3c

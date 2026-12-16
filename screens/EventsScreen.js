@@ -16,13 +16,16 @@ import PageBackground from '../components/PageBackground'
 import ScreenHeader from '../components/ScreenHeader'
 import MascotIntroCard from '../components/MascotIntroCard'
 import { colors, shadow, ellipsizeSlack, space } from '../constants/theme'
-import { t, tCity, dateLocale } from '../constants/i18n'
+import { t, tCount, tCity, dateLocale } from '../constants/i18n'
 import { eventRegion } from '../utils/regionFromText'
 import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
+import EventViewRow from '../components/events/EventViewRow'
+import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
+import { baseSet, offFeedIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newCandidates, groupNew, availableViews, effectiveView } from '../utils/eventViews'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
 import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
@@ -174,7 +177,7 @@ function formatCardDate(start, lang) {
     { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function EventCard({ event, lang, onPress }) {
+function EventCard({ event, lang, onPress, more = 0 }) {
   const img = event.images?.[0]
   const venue = venueCityLabel(event.location)
 
@@ -203,7 +206,8 @@ function EventCard({ event, lang, onPress }) {
         ) : null}
         <View style={s.infoRow}>
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
-          <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
+          <Text style={[s.infoText, more > 0 && find.dateWithMore]} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
+          {more > 0 && <Text style={find.moreTag}>{tCount('evMoreDates', more, lang)}</Text>}
         </View>
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
@@ -599,7 +603,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -610,6 +614,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [district, setDistrict] = useState(initialDistrict)
   const [query, setQuery] = useState('')          // EVENTS_FIND: search box
   const [freeOnly, setFreeOnly] = useState(false) // EVENTS_FIND: Ücretsiz
+  const [viewKey, setViewKey] = useState('all')   // EVENTS_VIEWS: the open view (Tümü / Popüler / Yeni eklenenler); survives opening an event
+  const [goingCounts, setGoingCounts] = useState(null)   // EVENTS_VIEWS: Map(event id -> 3 or more going), null = unknown or the read failed
+  const [countsEpoch, setCountsEpoch] = useState(0)
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
   const insets = useSafeAreaInsets()
   const now = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for the whole screen, moved at 00:00 / 05:00 Cyprus time and on return to the app
@@ -620,13 +627,15 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const now = new Date()
     const { data, error } = await supabase
       .from('events')
-      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n` : EVENT_COLUMNS)   // EVENTS_FIND: the search reads the translated description
+      // EVENTS_FIND: the search reads the translated description. EVENTS_VIEWS: the feed views read created_at, source and last_seen_at.
+      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n${EVENTS_VIEWS ? ', created_at, source, last_seen_at' : ''}` : EVENT_COLUMNS)
       .eq('status', 'approved')
       .or(maybeListedFilter(now))
       .order('start_date', { ascending: true })
     setLoadError(!!error)
     setEvents(error ? [] : (data ?? []).filter(e => !isEventOver(e, now)).map(withReadableTitle))
     setLoading(false)
+    if (EVENTS_VIEWS) setCountsEpoch(n => n + 1)   // a refresh asks for the going counts again
   }, [])
   const retry = () => { setLoading(true); load() }
 
@@ -638,10 +647,31 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const index = useMemo(() => (EVENTS_FIND ? indexEvents(live, eventRegion, lang) : null), [live, lang])
   const searched = useMemo(() => (EVENTS_FIND ? searchIndex(index, query) : events), [index, query, events])
   const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
+  // EVENTS_VIEWS: the base set (utils/eventViews.js) and which views exist. Availability comes from the base set alone, so a search
+  // or a filter can never make a view disappear. The counts are read once per set of ids (and on refresh); a failed read hides Popüler.
+  const base = useStable(useMemo(() => (EVENTS_VIEWS ? baseSet(events, { now, adult }) : []), [events, now, adult]))
+  const fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc('event_going_counts', { p_ids: chunk })) : null
+  const baseIdsKey = useMemo(() => base.map(e => e.id).join(','), [base])
+  useEffect(() => {
+    if (!EVENTS_VIEWS) return undefined
+    if (!baseIdsKey) { setGoingCounts(null); return undefined }
+    let active = true
+    fetchCounts(baseIdsKey.split(',')).then(c => { if (active) setGoingCounts(c) })
+    return () => { active = false }
+  }, [baseIdsKey, countsEpoch])
+  const newIdx = useMemo(() => (EVENTS_VIEWS ? newShows(base, now) : null), [base, now])
+  const views = EVENTS_VIEWS ? availableViews({ popular: popularAvailable(base, goingCounts), fresh: newIdx.keys.size > 0 }) : ['all']
+  const activeView = effectiveView(viewKey, views)
+  useEffect(() => { if (EVENTS_VIEWS && viewKey !== activeView) setViewKey(activeView) }, [viewKey, activeView])
+  const viewIds = useMemo(() => {
+    if (!EVENTS_VIEWS || activeView === 'all') return null
+    return new Set((activeView === 'popular' ? popularCandidates(base, goingCounts) : newCandidates(base, newIdx)).map(e => e.id))
+  }, [activeView, base, goingCounts, newIdx])
+  const viewSearched = useMemo(() => (viewIds ? searched.filter(e => viewIds.has(e.id)) : searched), [searched, viewIds])
   const compute = () => {
     const dateOk = e => matchesDate(e, dateFilter, pickedDate, dateWins, now)
     // The search narrows by every word first; Ücretsiz narrows last.
-    const unfree = searched
+    const unfree = viewSearched
       .filter(e => matchesCategory(e, category))
       .filter(dateOk)
       .filter(e => !district || eventRegion(e) === district)
@@ -649,23 +679,34 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     // no choice leads to an empty list. A selected district stays listed even at 0.
     // eventRegion: coordinates first, else the town at the end of the location text.
     const districtCounts = {}
-    for (const e of searched) {
+    for (const e of viewSearched) {
       if (!matchesCategory(e, category) || !dateOk(e)) continue
       if (EVENTS_FIND && freeOnly && !isFreeEvent(e)) continue
       const r = eventRegion(e)
       if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
     }
+    let filtered = EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree
+    // The open view orders what is left after search, filters and Ücretsiz: Popüler by count, Yeni one card per show.
+    let moreById = null
+    if (viewIds && activeView === 'popular') filtered = orderPopular(filtered, goingCounts)
+    if (viewIds && activeView === 'new') {
+      const groups = groupNew(filtered, newIdx)
+      filtered = groups.map(g => g.event)
+      moreById = Object.fromEntries(groups.filter(g => g.more > 0).map(g => [g.event.id, g.more]))
+    }
     return {
-      filtered: EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree,
+      filtered,
+      moreById,
       // The chip shows only when something in view is free (it stays while it is on, so it can be turned off).
       freeAvailable: EVENTS_FIND && unfree.some(isFreeEvent),
       districtCounts,
     }
   }
-  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [searched, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
+  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [viewSearched, activeView, goingCounts, newIdx, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
   const view = EVENTS_FIND ? memoView : compute()
   const filtered = useStable(view.filtered)
   const districtCounts = useStable(view.districtCounts, sameJson)
+  const moreById = useStable(view.moreById ?? null, sameJson)
   const freeAvailable = view.freeAvailable
 
   useEffect(() => { load() }, [load])
@@ -695,14 +736,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   // EVENTS_FIND: when a filter value changes, the chosen pill is scrolled into view once if the row cuts it off. Positions are the
   // pills' own latest layout inside the scroll content (refreshed on every layout), the row's width and offset come from the scroll view.
   const pillPos = useRef({})
-  const rowScroll = useRef(null)
-  const rowView = useRef({ x: 0, w: 0, content: 0 })
-  // True while at least 12pt of the dropdown row is hidden behind its right edge: shows the arrow.
-  const [rowMore, setRowMore] = useState(false)
-  const measureRow = patch => {
-    const v = Object.assign(rowView.current, patch)
-    setRowMore(v.w > 0 && v.content - v.x - v.w > 12)
-  }
+  // True while at least 12pt of the dropdown row is hidden behind its right edge: shows the arrow (components/events/RowMore.js).
+  const rowMoreState = useRowMore()
+  const { ref: rowScroll, view: rowView, more: rowMore } = rowMoreState
   // The row is gone while loading or failed and comes back at its start.
   useEffect(() => { if (loading || loadError) rowView.current.x = 0 }, [loading, loadError])
   const lastFilters = useRef({ category, date: dateFilter + String(pickedDate), district })
@@ -771,8 +807,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     <View style={[find.row, !REDESIGN && find.rowLegacy]}>
       <View style={find.scroll}>
         <ScrollView ref={rowScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-          contentContainerStyle={find.scrollContent} scrollEventThrottle={16} onContentSizeChange={w => measureRow({ content: w })}
-          onLayout={ev => measureRow({ w: ev.nativeEvent.layout.width })} onScroll={ev => measureRow({ x: ev.nativeEvent.contentOffset.x })}>
+          contentContainerStyle={find.scrollContent} {...rowMoreState.props}>
           {renderDropdowns()}
         </ScrollView>
         {rowMore && <RowMoreArrow onPress={() => rowScroll.current?.scrollToEnd({ animated: true })} lang={lang} />}
@@ -781,14 +816,20 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     </View>
   ) : null
 
+  // EVENTS_VIEWS: Tümü · Popüler · Yeni eklenenler, directly above the dropdown row; no row when there is nothing to switch to.
+  const viewLabel = k => t(k === 'all' ? 'filterAll' : k === 'popular' ? 'evViewPopular' : 'evViewNew', lang)
+  const viewRow = EVENTS_VIEWS && views.length > 1
+    ? <EventViewRow views={views.map(k => ({ key: k, label: viewLabel(k) }))} active={activeView} onChange={setViewKey} lang={lang} />
+    : null
+
   const findBar = EVENTS_FIND
     ? <EventFindBar query={query} onQuery={setQuery} lang={lang} style={REDESIGN ? undefined : { paddingHorizontal: 0, marginBottom: 12 }} />
     : null
   // Any active search or filter that finds nothing gets the way out; with no upcoming events at all it stays the plain empty state.
-  const filtersActive = EVENTS_FIND && (hasSearch(query) || freeOnly || category !== 'all' || !!district || dateFilter !== 'all')
+  const filtersActive = EVENTS_FIND && (hasSearch(query) || freeOnly || category !== 'all' || !!district || dateFilter !== 'all' || activeView !== 'all')
   const searchEmpty = EVENTS_FIND && !loadError && filtered.length === 0 && filtersActive && live.length > 0
   const wayOut = () => {
-    setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setPickedDate(null)
+    setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setPickedDate(null); setViewKey('all')
     setDateFilter(wayOutDateFilter(live, now))   // this week, or everything upcoming when this week is empty
   }
 
@@ -825,7 +866,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
       <ScreenHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
       </>)}
       {/* Fixed above the list (FilterBar is flexShrink 0); same three filters, same meaning. */}
-      {REDESIGN && !loading && !loadError && (EVENTS_FIND ? findRow : <FilterBar>{renderDropdowns()}</FilterBar>)}
+      {REDESIGN && !loading && !loadError && (EVENTS_FIND ? <>{viewRow}{findRow}</> : <FilterBar>{renderDropdowns()}</FilterBar>)}
       {REDESIGN && !loading && !loadError && findBar}
 
       {loading ? (
@@ -856,7 +897,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
               {/* Three dropdowns side by side (replacing the chip rows and the City Welcome
                   district pill — that entry now simply pre-selects İlçe). Selections are screen
                   state, so they survive opening an event and coming back (overlay). */}
-              {EVENTS_FIND ? findRow : (
+              {EVENTS_FIND ? <>{viewRow}{findRow}</> : (
                 <View style={s.ddRow}>
                   {renderDropdowns(s.ddItem)}
                 </View>
@@ -884,7 +925,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           renderItem={({ item, index }) => (
             // list_inline — ONCE, after the 8th card. A point, not a modulus.
             <>
-              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} />
+              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} more={EVENTS_VIEWS ? (moreById?.[item.id] ?? 0) : 0} />
               {index === 7 && inlineSlot}
             </>
           )}
@@ -939,18 +980,6 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   )
 }
 
-// Says the dropdown row continues and takes you there.
-function RowMoreArrow({ onPress, lang }) {
-  return (
-    <View style={find.moreWrap} pointerEvents="box-none">
-      <TouchableOpacity style={find.more} onPress={onPress} activeOpacity={0.8} hitSlop={find.moreSlop}
-        accessibilityRole="button" accessibilityLabel={t('checkinShowMore', lang)}>
-        <Ionicons name="chevron-forward" size={16} color={C.primary} />
-      </TouchableOpacity>
-    </View>
-  )
-}
-
 // EVENTS_FIND: each pill reports where it sits in the scrolling row, so a chosen value can be brought into view. Module-level: a
 // component defined inside the screen would remount its dropdown (and close its sheet) on every render.
 function PillSlot({ k, pos, children }) {
@@ -968,10 +997,8 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
-  moreWrap:   { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },
-  more:       { width: 24, height: 24, borderRadius: 12,
-                alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: C.primary },
-  moreSlop:   { top: 10, bottom: 10, left: 10, right: 10 },
+  dateWithMore: { flex: 0, flexShrink: 1 },
+  moreTag:    { fontSize: 11.5, lineHeight: 17, fontFamily: 'Inter_600SemiBold', color: C.primaryDark, marginLeft: 4 },
 })
 
 const legacy = StyleSheet.create({
