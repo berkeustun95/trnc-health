@@ -1,7 +1,7 @@
 // Events 1B: the Popüler / Yeni eklenenler rules (utils/eventViews.js), in plain Node.
 //   node scripts/test-event-views.mjs
 import assert from 'node:assert/strict'
-import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
+import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, countByDistrict, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
 import { isAdultForOrder } from '../constants/eatery.js'
 import { searchEvents } from '../utils/eventSearch.js'
 
@@ -17,17 +17,26 @@ ok('guest, adult, minor and no-DOB differ by exactly the nightlife events', () =
   const ev = [mk('a'), mk('b', { category: 'nightlife' }), mk('c'), mk('d', { category: 'nightlife' })]
   const adultSession = { user: { id: 'u', is_anonymous: false } }, guest = { user: { id: 'g', is_anonymous: true } }
   const who = {
-    adult: viewerIsAdult(adultSession, '1990-01-01', isAdultForOrder),
-    guest: viewerIsAdult(guest, '1990-01-01', isAdultForOrder),          // a guest with a birth date on record is still a guest
-    minor: viewerIsAdult(adultSession, '2015-01-01', isAdultForOrder),
-    noDob: viewerIsAdult(adultSession, null, isAdultForOrder),
-    signedOut: viewerIsAdult(null, '1990-01-01', isAdultForOrder),
+    adult: viewerIsAdult(adultSession, 'u', '1990-01-01', isAdultForOrder),
+    guest: viewerIsAdult(guest, 'g', '1990-01-01', isAdultForOrder),          // a guest with a birth date on record is still a guest
+    minor: viewerIsAdult(adultSession, 'u', '2015-01-01', isAdultForOrder),
+    noDob: viewerIsAdult(adultSession, 'u', null, isAdultForOrder),
+    signedOut: viewerIsAdult(null, null, '1990-01-01', isAdultForOrder),
+    switched: viewerIsAdult(adultSession, 'previous', '1990-01-01', isAdultForOrder),   // the previous account's profile is still in memory
   }
-  assert.deepEqual(who, { adult: true, guest: false, minor: false, noDob: false, signedOut: false })
+  assert.deepEqual(who, { adult: true, guest: false, minor: false, noDob: false, signedOut: false, switched: false })
   const ids = a => baseSet(ev, { now, adult: a }).map(e => e.id)
   assert.deepEqual(ids(who.adult), ['a', 'b', 'c', 'd'])
-  for (const k of ['guest', 'minor', 'noDob', 'signedOut']) assert.deepEqual(ids(who[k]), ['a', 'c'], k)
+  for (const k of ['guest', 'minor', 'noDob', 'signedOut', 'switched']) assert.deepEqual(ids(who[k]), ['a', 'c'], k)
   assert.deepEqual(ev.filter(e => isNightlifeEvent(e)).map(e => e.id), ['b', 'd'])
+  assert.equal(isNightlifeEvent(mk('m', { is_nightlife: true })), true)   // 20261290's mark on another category
+})
+
+ok('İlçe numbers: one per event, in Yeni one per show', () => {
+  const ev = [mk('1', { title: 'S', location: 'H, Girne' }), mk('2', { title: 'S', location: 'H, Girne' }), mk('3', { title: 'T', location: 'H, Girne' }), mk('4', { location: 'nowhere' })]
+  const region = e => (e.location.endsWith('Girne') ? 'kyrenia' : null)
+  assert.deepEqual(countByDistrict(ev, region), { kyrenia: 3 })
+  assert.deepEqual(countByDistrict(ev, region, newShows(ev, now)), { kyrenia: 2 })
 })
 
 // ── missing from Gişe's feed ──

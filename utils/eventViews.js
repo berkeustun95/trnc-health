@@ -14,8 +14,9 @@ export const MIN_POPULAR_EVENTS = 3       // the view appears once this many eve
 export const NEW_DAYS = 14
 export const OFF_FEED_MS = 20 * 3600 * 1000   // private.event_off_sale: 20 h behind the newest Gişe sighting
 
-// The one nightlife test (is_nightlife does not exist in production yet).
-export const isNightlifeEvent = e => e?.category === 'nightlife'
+// The one nightlife test. is_nightlife arrives with 20261290; the app may select it only once that is live (an unknown column
+// fails the whole list query), and 1B must select it before it merges.
+export const isNightlifeEvent = e => e?.category === 'nightlife' || e?.is_nightlife === true
 
 const ms = v => { const x = Date.parse(v); return Number.isFinite(x) ? x : null }
 
@@ -37,8 +38,10 @@ export function baseSet(events, { now = new Date(), adult = false } = {}) {
 }
 
 // 18+ for the views: a real signed-in account (guests are real sessions too, so is_anonymous is checked) whose birth date says adult.
+// After a direct account switch the old profile is still in memory for a moment: its birth date counts only when profileUid is this account.
 // `isAdult` is isAdultForOrder, passed in so this file stays free of the app's other imports.
-export const viewerIsAdult = (session, dob, isAdult) => !!session?.user && session.user.is_anonymous !== true && isAdult(dob) === true
+export const viewerIsAdult = (session, profileUid, dob, isAdult) =>
+  !!session?.user && session.user.is_anonymous !== true && profileUid === session.user.id && isAdult(dob) === true
 
 // ─── Popüler ────────────────────────────────────────────────────────────────
 export function chunkIds(ids, size = COUNT_CHUNK) {
@@ -100,6 +103,18 @@ export function groupNew(matching, idx) {
     const dates = list.slice().sort(byStart)
     return { event: dates[0], more: dates.length - 1, created: idx.newest.get(k) ?? 0 }
   }).sort((a, b) => b.created - a.created || byStart(a.event, b.event))
+}
+
+// İlçe numbers = cards in the list. `regionOf(e)` null = not counted. idx given (Yeni) = one per show and district, else one per event.
+export function countByDistrict(events, regionOf, idx = null) {
+  const counts = {}, seen = new Set()
+  for (const e of events) {
+    const r = regionOf(e)
+    if (!r) continue
+    if (idx) { const k = `${r}|${idx.keyOf.get(e.id) ?? showKey(e)}`; if (seen.has(k)) continue; seen.add(k) }
+    counts[r] = (counts[r] ?? 0) + 1
+  }
+  return counts
 }
 
 // ─── The row ────────────────────────────────────────────────────────────────

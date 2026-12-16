@@ -2938,7 +2938,7 @@ export default function App() {
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
           session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
           selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))}
-          adult={viewerIsAdult(session, profile?.date_of_birth, isAdultForOrder)} />
+          adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
   // caller was the "become an agent" CTA on AccommodationScreen, removed in Slice 3c

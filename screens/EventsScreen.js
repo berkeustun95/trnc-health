@@ -25,7 +25,7 @@ import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
 import EventViewRow from '../components/events/EventViewRow'
 import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
-import { baseSet, offFeedIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newCandidates, groupNew, availableViews, effectiveView } from '../utils/eventViews'
+import { baseSet, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newCandidates, groupNew, countByDistrict, availableViews, effectiveView } from '../utils/eventViews'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
 import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
@@ -617,6 +617,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [viewKey, setViewKey] = useState('all')   // EVENTS_VIEWS: the open view (Tümü / Popüler / Yeni eklenenler); survives opening an event
   const [goingCounts, setGoingCounts] = useState(null)   // EVENTS_VIEWS: Map(event id -> 3 or more going), null = unknown or the read failed
   const [countsEpoch, setCountsEpoch] = useState(0)
+  const listRef = useRef(null)
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
   const insets = useSafeAreaInsets()
   const now = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for the whole screen, moved at 00:00 / 05:00 Cyprus time and on return to the app
@@ -648,7 +649,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const searched = useMemo(() => (EVENTS_FIND ? searchIndex(index, query) : events), [index, query, events])
   const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
   // EVENTS_VIEWS: the base set (utils/eventViews.js) and which views exist. Availability comes from the base set alone, so a search
-  // or a filter can never make a view disappear. The counts are read once per set of ids (and on refresh); a failed read hides Popüler.
+  // or a filter can never make a view disappear. The counts are read once per set of ids (and on refresh); a failed first read hides Popüler.
   const base = useStable(useMemo(() => (EVENTS_VIEWS ? baseSet(events, { now, adult }) : []), [events, now, adult]))
   const fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc('event_going_counts', { p_ids: chunk })) : null
   const baseIdsKey = useMemo(() => base.map(e => e.id).join(','), [base])
@@ -656,7 +657,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     if (!EVENTS_VIEWS) return undefined
     if (!baseIdsKey) { setGoingCounts(null); return undefined }
     let active = true
-    fetchCounts(baseIdsKey.split(',')).then(c => { if (active) setGoingCounts(c) })
+    fetchCounts(baseIdsKey.split(',')).then(c => { if (active && c) setGoingCounts(c) })   // a failed re-read keeps the last good counts
     return () => { active = false }
   }, [baseIdsKey, countsEpoch])
   const newIdx = useMemo(() => (EVENTS_VIEWS ? newShows(base, now) : null), [base, now])
@@ -678,13 +679,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     // İlçe lists only districts that have events, counted under the OTHER active filters, so
     // no choice leads to an empty list. A selected district stays listed even at 0.
     // eventRegion: coordinates first, else the town at the end of the location text.
-    const districtCounts = {}
-    for (const e of viewSearched) {
-      if (!matchesCategory(e, category) || !dateOk(e)) continue
-      if (EVENTS_FIND && freeOnly && !isFreeEvent(e)) continue
-      const r = eventRegion(e)
-      if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
-    }
+    const districtCounts = countByDistrict(
+      viewSearched.filter(e => matchesCategory(e, category) && dateOk(e) && !(EVENTS_FIND && freeOnly && !isFreeEvent(e))),
+      eventRegion, viewIds && activeView === 'new' ? newIdx : null)
     let filtered = EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree
     // The open view orders what is left after search, filters and Ücretsiz: Popüler by count, Yeni one card per show.
     let moreById = null
@@ -817,9 +814,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   ) : null
 
   // EVENTS_VIEWS: Tümü · Popüler · Yeni eklenenler, directly above the dropdown row; no row when there is nothing to switch to.
+  const openView = k => { setViewKey(k); listRef.current?.scrollToOffset({ offset: 0, animated: false }) }
   const viewLabel = k => t(k === 'all' ? 'filterAll' : k === 'popular' ? 'evViewPopular' : 'evViewNew', lang)
   const viewRow = EVENTS_VIEWS && views.length > 1
-    ? <EventViewRow views={views.map(k => ({ key: k, label: viewLabel(k) }))} active={activeView} onChange={setViewKey} lang={lang} />
+    ? <EventViewRow views={views.map(k => ({ key: k, label: viewLabel(k) }))} active={activeView} onChange={openView} lang={lang} />
     : null
 
   const findBar = EVENTS_FIND
@@ -875,6 +873,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           : <View style={s.center}><ActivityIndicator color={colors.primary} size="large" /></View>
       ) : (
         <FlatList
+          ref={listRef}
           data={filtered}
           keyExtractor={e => e.id}
           showsVerticalScrollIndicator={false}
