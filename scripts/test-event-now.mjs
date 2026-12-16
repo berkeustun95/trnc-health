@@ -343,7 +343,7 @@ ok('Android: the live disc is the plain marker plus a second image marker for th
   assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pressLive\} drawAt=\{c\.drawAt\} fit \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
   const lm = m.slice(m.indexOf('export function LiveLabelMarker'), m.indexOf('// EVENTS_SOCIAL overlay: a cluster'))
   assert.match(lm, /image=\{liveLabelImage\(lang\)\} anchor=\{\{ x: 0\.5, y: 1 \}\}/)
-  assert.match(lm, /e\.stopPropagation\(\); onPress\(venue\)/)
+  assert.match(lm, /e\.stopPropagation\(\); onPress\(venue, e\)/)
   assert.match(lm, /zIndex=\{active \? 2 : 1\}/)
   const widest = Math.max(...Object.values(LABELS.languages).map(l => l.width))
   assert.ok(LIVE_LABEL_W >= widest, `LIVE_LABEL_W ${LIVE_LABEL_W} < widest label ${widest}`)
