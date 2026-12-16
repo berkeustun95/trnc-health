@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, TAP, spacing } from '../../constants/theme'
+import { colors, type, TAP, space } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 
 const CLEAR_SLOP = { top: 13, bottom: 13, left: 13, right: 13 }   // 18pt icon + 26 = 44
@@ -54,11 +54,11 @@ export default function EventFindBar({ query, onQuery, lang, style }) {
 const s = StyleSheet.create({
   // flexShrink 0: fixed block above the scrolling list in a flex:1 column.
   wrap:       { flexShrink: 0, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
-  field:      { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.cardBg, borderWidth: 1.5,
+  field:      { flexDirection: 'row', alignItems: 'center', gap: space[8], backgroundColor: colors.cardBg, borderWidth: 1.5,
                 borderColor: colors.fieldBorder, borderRadius: 20, paddingHorizontal: 14, minHeight: TAP },
   fieldFocus: { borderColor: colors.primary },
   input:      { flex: 1, paddingVertical: 9, ...type.small, color: colors.textPrimary },
-  pill:       { flexShrink: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: 12,
+  pill:       { flexShrink: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[4], paddingHorizontal: 12,
                 paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
   pillOn:     { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   pillText:   { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },

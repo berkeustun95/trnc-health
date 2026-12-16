@@ -58,7 +58,10 @@ export const indexEvents = (events, regionOf = () => null, lang = null) => event
 export function searchIndex(index, query) {
   const tokens = foldEventText(query).split(' ').filter(Boolean)
   if (!tokens.length) return index.map(x => x.e)
-  return index.filter(x => tokens.every(tok => x.hay.includes(tok))).map(x => x.e)
+  // In a query of several words a one-letter word ("R&B" -> r b) must be a whole word of the event, or it would match nearly
+  // everything; a single typed letter still searches as you type.
+  const found = (hay, tok) => (tok.length === 1 && tokens.length > 1 ? ` ${hay} `.includes(` ${tok} `) : hay.includes(tok))
+  return index.filter(x => tokens.every(tok => found(x.hay, tok))).map(x => x.e)
 }
 
 export const searchEvents = (events, query, regionOf = () => null, lang = null) => searchIndex(indexEvents(events, regionOf, lang), query)

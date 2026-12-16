@@ -4,7 +4,7 @@
 let formatters = 0
 const RealDTF = Intl.DateTimeFormat
 Intl.DateTimeFormat = new Proxy(RealDTF, { construct(target, args, nt) { formatters++; return Reflect.construct(target, args, nt) } })
-const { dateWindows, eventInDate, eventInWindows, isOwnDayEvent, dateRange, eventOverlaps, isEventOver, tonightEnd, nextDateBoundary, wayOutDateFilter } = await import('../utils/eventVisibility.js')
+const { dateWindows, eventInDate, eventInWindows, isOwnDayEvent, dateRange, eventOverlaps, isEventOver, tonightEnd, nextDateBoundary, wayOutDateFilter, keepIfSame, sameList, msToNextMinute } = await import('../utils/eventVisibility.js')
 const { eventsInRange, eventRangeCounts, eventChipCount, MAP_EVENT_RANGES_SOCIAL } = await import('../constants/mapEvents.js')
 const { nearNow } = await import('../constants/nearNow.js')
 const { isFreeEvent } = await import('../utils/eventSearch.js')
@@ -180,6 +180,39 @@ t('boundary autumn: Sun 25 Oct 12:00 (+02:00) -> Mon 00:00 at +02:00', nb('2026-
   for (const key of ['today', 'tonight', 'weekend', 'week', 'month', 'picked']) { const w = dateWindows(key, sat, friNow); evs.forEach(e => eventInWindows(e, w, friNow)) }
   console.log(`Intl.DateTimeFormat constructions: ${formatters - before} in one pass (56 events x 6 choices); ${formatters} since the modules loaded`)
   t('no formatter built per event or per call', formatters - before, 0)
+}
+
+// A: "Yakınımda şimdi" passes the switch only; `now` stays the real current time, so opening hours are judged on today's clock
+{
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../screens/ExploreMapScreen.js', import.meta.url), 'utf8')
+  const call = src.split('\n').find(l => l.includes('nearNow({'))
+  t('map: the nearNow call passes the switch and no `now`', [/find: true/.test(call), /now:/.test(call)], [true, false])
+}
+
+// B: the minute tick. It lands on the minute (so on the 00:00 / 05:00 boundaries), and while the visible events are the same it
+// hands back the SAME array, so the list, the folded search texts and the map markers are not rebuilt or redrawn.
+{
+  t('tick lands just after the minute', [msToNextMinute(0), msToNextMinute(59999), msToNextMinute(30000)], [60250, 251, 30250])
+  const evs = Array.from({ length: 56 }, (_, i) => A(new Date(Date.parse('2026-12-18T08:00:00Z') + i * 40 * 60000).toISOString(), new Date(Date.parse('2026-12-18T09:30:00Z') + i * 40 * 60000).toISOString()))
+  let live = null, changes = 0, ticks = 0
+  const visible = new Map()
+  for (let n = Date.parse('2026-12-18T08:00:00Z'); n < Date.parse('2026-12-19T12:00:00Z'); n += 60000) {
+    const nowT = new Date(n)
+    const next = evs.filter(e => !isEventOver(e, nowT))
+    const kept = keepIfSame(live, next)
+    ticks++
+    if (kept !== live) changes++
+    live = kept
+    visible.set(live.length, true)
+  }
+  // an event leaves the list when it ends, so the array changes once per leaving event (56) plus the first fill; never per tick
+  t(`minute ticks over 28 h (${ticks}): the list array changed only when an event left`, changes <= evs.length + 1 && changes < ticks / 10, true)
+  const steady = evs.filter(e => !isEventOver(e, new Date('2026-12-18T09:00:00Z')))
+  t('same events -> the previous array is kept (identity)', keepIfSame(steady, steady.slice()) === steady, true)
+  t('one fewer event -> the new array', keepIfSame(steady, steady.slice(1)) !== steady, true)
+  t('same ids but a reloaded object -> the new array (content may have changed)', keepIfSame(steady, steady.map(e => ({ ...e }))) !== steady, true)
+  t('sameList order matters', sameList([evs[0], evs[1]], [evs[1], evs[0]]), false)
 }
 
 // Everything the old rule shows is still shown, except what the rules explain. Run under Europe/Nicosia (the old rule used the

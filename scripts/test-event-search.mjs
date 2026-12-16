@@ -101,4 +101,15 @@ const fa = ev({ title: 'كنسرت ياس', organizer_name: 'x', location: 'y' }
 assert.equal(searchEvents([fa], 'کنسرت یاس', () => null, 'Persian').length, 1)  // Persian ک ی against Arabic ك ي
 assert.equal(searchEvents([fa], 'كنسرت', () => null, 'Persian').length, 1)
 assert.equal(searchEvents([fa], 'قنسرت', () => null, 'Persian').length, 0)      // positive control
+// a one-letter word in a query of several words must be a whole word ("R&B" -> r b)
+const rnb = ev({ title: 'Hip Hop R&B Night', organizer_name: 'Club', location: 'Club, Girne' })
+const other = ev({ title: 'Brass Band Concert', organizer_name: 'Hall', location: 'Hall, Girne' })   // has the letters r and b inside words
+const three = [rnb, other]
+const q = x => searchEvents(three, x, () => null, 'English').map(e => e.title)
+assert.deepEqual(q('r&b'), ['Hip Hop R&B Night'])
+assert.deepEqual(q('hip r&b'), ['Hip Hop R&B Night'])
+assert.deepEqual(q('r b'), ['Hip Hop R&B Night'])      // the one-letter words match whole words only
+assert.deepEqual(q('r'), ['Hip Hop R&B Night', 'Brass Band Concert'])   // a single typed letter still searches as you type
+assert.deepEqual(q('bra'), ['Brass Band Concert'])
+assert.deepEqual(q('girne r'), ['Hip Hop R&B Night'])                  // letter plus a word: whole-word letter only
 console.log('event search: OK')

@@ -1,24 +1,36 @@
-// EVENTS_FIND: the one "now" the Etkinlikler list and the Keşfet events layer read. It moves when the app comes back to the
-// front and at the next 00:00 / 05:00 Cyprus time (the moments the date rule changes its answer), so a screen left open
-// overnight does not keep showing last night's choices. Off (enabled false): no timer, no listener.
-import { useState, useEffect } from 'react'
+// EVENTS_FIND: the one "now" the Etkinlikler list and the Keşfet events layer read. It ticks once a minute while the app is in
+// front (on the minute, so the 00:00 and 05:00 Cyprus-time boundaries are caught as they pass, and an event that ended at 20:00
+// leaves the list then), and again when the app comes back to the front. Stopped in the background and on unmount; off (enabled
+// false): no timer, no listener. A tick moves `now` only: callers wrap what they derive in useStable so nothing is rebuilt or
+// redrawn while the visible events are the same.
+import { useState, useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
-import { nextDateBoundary } from './eventVisibility'
+import { keepIfSame, msToNextMinute } from './eventVisibility'
 
 export default function useEventsNow(enabled) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     if (!enabled) return undefined
     let timer = null
+    const stop = () => { clearTimeout(timer); timer = null }
     const arm = () => {
-      clearTimeout(timer)
-      const at = nextDateBoundary(new Date())
-      timer = setTimeout(() => { setNow(new Date()); arm() }, Math.max(1000, at.getTime() - Date.now() + 1000))
+      stop()
+      timer = setTimeout(() => { setNow(new Date()); arm() }, msToNextMinute())
     }
-    const sub = AppState.addEventListener('change', st => { if (st === 'active') { setNow(new Date()); arm() } })
-    setNow(new Date())
-    arm()
-    return () => { clearTimeout(timer); sub.remove() }
+    const start = () => { setNow(new Date()); arm() }
+    if (AppState.currentState === 'active') start()
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') start(); else stop() })
+    return () => { stop(); sub.remove() }
   }, [enabled])
   return now
+}
+
+export const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+// Keeps the previous value while `next` is the same thing (default: the same events, same order), so memos and children keyed on it
+// do not run again on a tick that changed nothing.
+export function useStable(next, same) {
+  const ref = useRef(next)
+  ref.current = keepIfSame(ref.current, next, same)
+  return ref.current
 }

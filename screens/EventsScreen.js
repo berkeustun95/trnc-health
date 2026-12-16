@@ -15,7 +15,7 @@ import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
 import ScreenHeader from '../components/ScreenHeader'
 import MascotIntroCard from '../components/MascotIntroCard'
-import { colors, shadow, ellipsizeSlack, spacing } from '../constants/theme'
+import { colors, shadow, ellipsizeSlack, space } from '../constants/theme'
 import { t, tCity, dateLocale } from '../constants/i18n'
 import { eventRegion } from '../utils/regionFromText'
 import FilterDropdown from '../components/FilterDropdown'
@@ -25,7 +25,7 @@ import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
 import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
-import useEventsNow from '../utils/useEventsNow'
+import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import ShareSheet from '../components/duyurular/ShareSheet'
 import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
@@ -632,7 +632,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
 
   // EVENTS_FIND: ended events drop out as the clock moves; the folded search texts are built once per (events, language); the
   // date windows once per pass. Off: everything below is computed per render exactly as before.
-  const live = useMemo(() => (EVENTS_FIND ? events.filter(e => !isEventOver(e, now)) : events), [events, now])
+  // A minute tick must not rebuild the folded texts or redraw the list: `live`, `filtered` and the counts keep their previous
+  // reference while they hold the same things (useStable).
+  const live = useStable(useMemo(() => (EVENTS_FIND ? events.filter(e => !isEventOver(e, now)) : events), [events, now]))
   const index = useMemo(() => (EVENTS_FIND ? indexEvents(live, eventRegion, lang) : null), [live, lang])
   const searched = useMemo(() => (EVENTS_FIND ? searchIndex(index, query) : events), [index, query, events])
   const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
@@ -661,7 +663,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     }
   }
   const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [searched, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
-  const { filtered, freeAvailable, districtCounts } = EVENTS_FIND ? memoView : compute()
+  const view = EVENTS_FIND ? memoView : compute()
+  const filtered = useStable(view.filtered)
+  const districtCounts = useStable(view.districtCounts, sameJson)
+  const freeAvailable = view.freeAvailable
 
   useEffect(() => { load() }, [load])
 
@@ -687,12 +692,34 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     })
   }
 
+  // EVENTS_FIND: when a filter value changes, the chosen pill is scrolled into view once if the row cuts it off. Positions are the
+  // pills' own latest layout inside the scroll content (refreshed on every layout), the row's width and offset come from the scroll view.
+  const pillPos = useRef({})
+  const rowScroll = useRef(null)
+  const rowView = useRef({ x: 0, w: 0 })
+  const lastFilters = useRef({ category, date: dateFilter + String(pickedDate), district })
+  useEffect(() => {
+    if (!EVENTS_FIND) return undefined
+    const cur = { category, date: dateFilter + String(pickedDate), district }
+    const changed = ['category', 'date', 'district'].find(k => cur[k] !== lastFilters.current[k])
+    lastFilters.current = cur
+    if (!changed) return undefined
+    // After the new text has laid out.
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pos = pillPos.current[changed]
+      const { x, w } = rowView.current
+      if (pos && w > 0 && (pos.x < x || pos.x + pos.width > x + w)) rowScroll.current?.scrollTo({ x: Math.max(0, pos.x - 16), animated: true })
+    }))
+    return () => cancelAnimationFrame(id)
+  }, [category, dateFilter, pickedDate, district])
+
   // The three filters, shared by both layouts (legacy: equal-width row; redesign: FilterBar).
   const renderDropdowns = baseItemStyle => {
     // EVENTS_FIND: the pills keep their natural width inside a scrolling row (see findRow); a chosen value stays readable.
     const itemStyle = EVENTS_FIND ? [baseItemStyle, find.item] : baseItemStyle
     const slop = EVENTS_FIND ? find.slop : undefined
     return (<>
+                <PillSlot k="category" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
                   hitSlop={slop}
@@ -702,6 +729,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   value={category === 'all' ? null : category}
                   onChange={v => setCategory(v ?? 'all')}
                 />
+                </PillSlot>
+                <PillSlot k="date" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
                   hitSlop={slop}
@@ -714,6 +743,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   onChange={v => { setDateFilter(v ?? 'all'); if (v == null) setPickedDate(null) }}
                   extraAction={{ label: t('datePickDate', lang), icon: 'calendar', onPress: openDatePicker }}
                 />
+                </PillSlot>
+                <PillSlot k="district" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
                   hitSlop={slop}
@@ -723,14 +754,16 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   value={district}
                   onChange={setDistrict}
                 />
+                </PillSlot>
     </>)
   }
 
   // EVENTS_FIND: the three dropdowns scroll sideways at their natural width; Ücretsiz stays fixed beside them, same row.
   const findRow = EVENTS_FIND ? (
     <View style={[find.row, !REDESIGN && find.rowLegacy]}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={find.scroll}
-        contentContainerStyle={find.scrollContent}>
+      <ScrollView ref={rowScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={find.scroll}
+        contentContainerStyle={find.scrollContent} scrollEventThrottle={16}
+        onLayout={ev => { rowView.current.w = ev.nativeEvent.layout.width }} onScroll={ev => { rowView.current.x = ev.nativeEvent.contentOffset.x }}>
         {renderDropdowns()}
       </ScrollView>
       {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} style={find.free} />}
@@ -895,12 +928,18 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   )
 }
 
+// EVENTS_FIND: each pill reports where it sits in the scrolling row, so a chosen value can be brought into view. Module-level: a
+// component defined inside the screen would remount its dropdown (and close its sheet) on every render.
+function PillSlot({ k, pos, children }) {
+  return pos ? <View onLayout={ev => { pos.current[k] = ev.nativeEvent.layout }}>{children}</View> : children
+}
+
 // EVENTS_FIND: the dropdown row. The pills scroll (natural width, never squeezed); Ücretsiz is fixed at the right.
 const find = StyleSheet.create({
-  row:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  row:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: space[8] },
   rowLegacy:  { marginBottom: 4 },
   scroll:     { flex: 1 },
-  scrollContent: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
+  scrollContent: { flexDirection: 'row', alignItems: 'center', gap: space[8], paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },

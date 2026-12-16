@@ -119,7 +119,7 @@ export function EventStrip({ events, counts, range, onRange, venueKey, onClearVe
     )
     return (
       <View style={[s.wrap, bottom != null && { bottom }]} pointerEvents="box-none">
-        {freeChip ? <View style={s.rangeRow}>{rangeBar}{freeChip}</View> : rangeBar}
+        {freeChip ? <View style={s.rangeRow} pointerEvents="box-none">{rangeBar}{freeChip}</View> : rangeBar}
       {events.length === 0 ? (
         <View style={[s.card, s.empty, (loading || error) && s.emptyLoading]}>
           {loading

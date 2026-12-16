@@ -272,3 +272,11 @@ export function eventInDate(event, key, pickedDate, now = new Date()) {
   const windows = dateWindows(key, pickedDate, now)
   return !windows || eventInWindows(event, windows, now)
 }
+
+// The clock of a screen left open ticks once a minute (utils/useEventsNow.js). A tick must not redraw anything unless the visible
+// events changed: these keep the previous array when it holds the very same events in the same order.
+export const sameList = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((e, i) => e === b[i]))
+export const keepIfSame = (prev, next, same = sameList) => (same(prev, next) ? prev : next)
+
+// Milliseconds to the next whole minute (+250 ms so the new minute has really begun): the tick lands on the 00:00 / 05:00 boundaries.
+export const msToNextMinute = (nowMs = Date.now()) => 60000 - (nowMs % 60000) + 250

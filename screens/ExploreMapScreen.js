@@ -16,7 +16,7 @@ import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
 import { isFreeEvent } from '../utils/eventSearch'
-import useEventsNow from '../utils/useEventsNow'
+import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
@@ -713,16 +713,18 @@ export default function ExploreMapScreen({
     setEventsLoading(true)
     setEventsReload(n => n + 1)
   }, [])
-  const eventCounts = useMemo(() => {
+  // The minute tick moves eventsNow only: what is derived from it keeps its previous reference while it holds the same things, so
+  // the pins, the strip and the chips are not redrawn for a tick that changed nothing (useStable).
+  const eventCounts = useStable(useMemo(() => {
     const now = EVENTS_FIND ? eventsNow : new Date()
     return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND)
-  }, [eventRows, eventsNow])
+  }, [eventRows, eventsNow]), sameJson)
   // The counts on the chips follow Ücretsiz, the same way the list's counts do.
-  const freeEventCounts = useMemo(() => {
+  const freeEventCounts = useStable(useMemo(() => {
     const now = EVENTS_FIND ? eventsNow : new Date()
     return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND, isFreeEvent)
-  }, [eventRows, eventsNow])
-  const inRangeEvents = useMemo(() => eventsInRange(eventRows, eventRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, eventRange, eventsNow])
+  }, [eventRows, eventsNow]), sameJson)
+  const inRangeEvents = useStable(useMemo(() => eventsInRange(eventRows, eventRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, eventRange, eventsNow]))
   const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
   const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
@@ -1004,7 +1006,7 @@ export default function ExploreMapScreen({
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
   const nearItems = useMemo(
-    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { now: eventsNow, find: true }) }) : []),
+    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { find: true }) }) : []),
     [nearOpen, sources, eventRows, nearPos, dutyWindows, eventsNow]
   )
   const closeNear = useCallback(() => setNearOpen(false), [])
