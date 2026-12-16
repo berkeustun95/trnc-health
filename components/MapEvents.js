@@ -24,8 +24,9 @@ export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
+// fit (MAP_NOW, Android live pins): badge and selected ring stay inside the 36 dp disc box, because Android cuts a marker at 100 px.
 // liveLabel (MAP_NOW): the "Şimdi" label of a live venue; undefined = the pin exactly as it was.
-export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
+export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fit = false }) {
   const [tracks, setTracks] = useState(true)
   useEffect(() => {
     setTracks(true)
@@ -35,14 +36,14 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
   const n = venue.events.length
   const pinBody = (
     <View style={m.wrap} collapsable={false}>
-      <View style={[m.pin, active && m.pinActive]}>
+      <View style={[m.pin, active && (fit ? m.pinFitActive : m.pinActive)]}>
         <Ionicons name={eventIcon(venue.events[0].category)} size={active ? 17 : 15} color="#fff" />
       </View>
-      {n > 1 && <View style={m.badge}><Text style={m.badgeText}>{n}</Text></View>}
+      {n > 1 && <View style={[m.badge, fit && m.badgeFit]}><Text style={m.badgeText}>{n}</Text></View>}
     </View>
   )
   return (
-    <Marker coordinate={{ latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
+    <Marker coordinate={drawAt ?? { latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(venue) }}>
       {/* Badge in the row, not absolute: Android snapshots the marker from the wrapper's box and
@@ -65,9 +66,9 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel }) {
 // pixel bitmap on the new architecture (so a label inside the disc's marker was cut); an `image` marker is loaded at its natural pixel size.
 // The picture (assets/map/live-labels, 36 dp tall) has 19 dp of transparent space under the pill, so with anchor (0.5, 1) on the venue's
 // coordinate the pill sits just above the disc. Pressing it does what pressing the disc does.
-export function LiveLabelMarker({ venue, lang, active, onPress }) {
+export function LiveLabelMarker({ venue, lang, active, onPress, drawAt }) {
   return (
-    <Marker coordinate={{ latitude: venue.latitude, longitude: venue.longitude }} image={liveLabelImage(lang)} anchor={{ x: 0.5, y: 1 }}
+    <Marker coordinate={drawAt ?? { latitude: venue.latitude, longitude: venue.longitude }} image={liveLabelImage(lang)} anchor={{ x: 0.5, y: 1 }}
       zIndex={active ? 2 : 1} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(venue) }} />
   )
@@ -204,6 +205,8 @@ const m = StyleSheet.create({
   pin:       { width: 32, height: 32, borderRadius: 16, backgroundColor: EVENT_INK, borderWidth: 2, borderColor: '#fff',
                alignItems: 'center', justifyContent: 'center' },
   pinActive: { width: 38, height: 38, borderRadius: 19 },
+  pinFitActive: { borderWidth: 4 },
+  badgeFit:  { marginLeft: -18 },
   wrap:      { flexDirection: 'row', alignItems: 'flex-start', padding: 2 },
   badge:     { marginLeft: -10, marginTop: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: '#fff', borderWidth: 1.5, borderColor: EVENT_INK, alignItems: 'center', justifyContent: 'center' },

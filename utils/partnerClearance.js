@@ -29,7 +29,7 @@ export function markerBox(c) {
     const extra = n < 2 ? 0 : (n < 10 ? 18 : 22) - 10
     if (c.properties.venue.live) {
       const lw = Math.max(36 + extra, LIVE_LABEL_W)
-      return { l: -lw / 2, r: lw / 2, t: -(18 + LIVE_LABEL_H), b: 18 + LIVE_LABEL_H }
+      return { l: -lw / 2, r: lw / 2, t: -(18 + LIVE_LABEL_H), b: 18 }   // the spacer below is blank, it covers nothing
     }
     const w = 36 + extra
     return { l: -w / 2, r: w / 2, t: -18, b: 18 }
@@ -67,6 +67,13 @@ export function clearOfPartners(clusters, partners, region, width, height) {
     const box = markerBox(c)
     const over = ps.find(p => hit(box, s.x, s.y, PARTNER, p.x, p.y))
     if (!over) { out.push(c); continue }
+    if (c.properties.venue?.live) {
+      // MAP_NOW: something is on there NOW, so it is never hidden: it goes up until it is clear of every logo in its way.
+      let y = s.y, p = over
+      while (p) { y = p.y + PARTNER.t - GAP - 0.5 - box.b; p = ps.find(q => hit(box, s.x, y, PARTNER, q.x, q.y)) }
+      out.push({ ...c, drawAt: { latitude: region.latitude - (y / height) * region.latitudeDelta, longitude: lng } })
+      continue
+    }
     if (!c.properties.cluster) continue   // a free pin under a partner: hidden at this zoom
     // A cluster: straight below the logo, clear of it; drop it if that spot is taken by another partner.
     const y = over.y + PARTNER.b + GAP - box.t

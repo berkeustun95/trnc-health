@@ -339,7 +339,7 @@ ok('the picture map requires one file per language and falls back to English lik
 ok('Android: the live disc is the plain marker plus a second image marker for the label; iOS keeps the one marker; the label stays in the clearance box', () => {
   const s = read('screens/ExploreMapScreen.js'), m = read('components/MapEvents.js')
   assert.match(s, /if \(Platform\.OS !== 'android'\) return \[<EventVenueMarker [^\n]*liveLabel=\{MAP_NOW \? t\('mapNow', lang\) : undefined\}/)
-  assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pickLiveVenue\} \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
+  assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pickLiveVenue\} drawAt=\{c\.drawAt\} fit \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
   const lm = m.slice(m.indexOf('export function LiveLabelMarker'), m.indexOf('// EVENTS_SOCIAL overlay: a cluster'))
   assert.match(lm, /image=\{liveLabelImage\(lang\)\} anchor=\{\{ x: 0\.5, y: 1 \}\}/)
   assert.match(lm, /e\.stopPropagation\(\); onPress\(venue\)/)
@@ -347,7 +347,7 @@ ok('Android: the live disc is the plain marker plus a second image marker for th
   const widest = Math.max(...Object.values(LABELS.languages).map(l => l.width))
   assert.ok(LIVE_LABEL_W >= widest, `LIVE_LABEL_W ${LIVE_LABEL_W} < widest label ${widest}`)
   const lit = markerBox({ properties: { venue: { events: [A], live: true } } })
-  assert.ok(lit.b - lit.t >= 72 && lit.r - lit.l >= widest)                                // disc box (36) + the label's 36 dp above and below
+  assert.ok(lit.b - lit.t >= 54 && lit.r - lit.l >= widest)                                // disc box (36) + the label's 18 dp above
 })
 ok('the pin label is the red of the Şimdi tag with white text, size 11, on iOS and in the pictures', () => {
   const m = read('components/MapEvents.js')
@@ -431,7 +431,8 @@ ok('venueKeyOf is the very key venueGroups uses', () => {
 ok('a live pin\'s box is taller than a plain pin\'s (label above, spacer below) and still centred on its point', () => {
   const plain = markerBox({ properties: { venue: { events: [A] } } })
   const lit = markerBox({ properties: { venue: { events: [A], live: true } } })
-  assert.ok(lit.b - lit.t > plain.b - plain.t); assert.equal(lit.t, -lit.b); assert.ok(lit.r >= plain.r)
+  assert.ok(lit.b - lit.t > plain.b - plain.t); assert.equal(lit.b, plain.b);   // the blank spacer below covers nothing
+  assert.ok(lit.r >= plain.r)
 })
 
 // ── wiring (source) ──

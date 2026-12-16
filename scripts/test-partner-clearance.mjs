@@ -73,6 +73,20 @@ assert.ok(em.y + markerBox(out[0]).t >= p.y + 26, 'moved event cluster clears th
 out = clearOfPartners([eventClusterAt(0, 20, 5)], [partner, { lat: partner.lat - dLat(60), lng: partner.lng }], region, W, H)
 assert.equal(out.length, 0, 'event cluster squeezed between two partners dropped')
 
+// A LIVE venue (Şimdi) is never hidden: it moves up, clear of every logo in its way, label included; its longitude stays.
+const liveAt = (dx, dy, n = 1) => { const v = venueAt(dx, dy, n); return { ...v, properties: { venue: { ...v.properties.venue, live: true } } } }
+const stack = [partner, { lat: partner.lat + dLat(40), lng: partner.lng }, { lat: partner.lat + dLat(95), lng: partner.lng }]
+for (const ps of [[partner], stack]) for (const n of [1, 2, 12]) for (let dx = -60; dx <= 60; dx += 7) for (let dy = -140; dy <= 80; dy += 7) {
+  const [o, ...rest] = clearOfPartners([liveAt(dx, dy, n)], ps, region, W, H)
+  assert.ok(o && !rest.length, 'live venue kept')
+  const [lng, lat] = o.geometry.coordinates, at = o.drawAt ?? { latitude: lat, longitude: lng }
+  assert.equal(at.longitude, lng); assert.ok(at.latitude >= lat, 'only ever moved up')
+  const q = toScreen(at.longitude, at.latitude, region, W, H), bx = markerBox(o)
+  for (const pp of ps) { const l = toScreen(pp.lng, pp.lat, region, W, H)
+    assert.ok(q.x + bx.r <= l.x - 26 || q.x + bx.l >= l.x + 26 || q.y + bx.b <= l.y - 26 || q.y + bx.t >= l.y + 26, `live venue covers a logo at ${dx},${dy}`) }
+}
+assert.equal(clearOfPartners([liveAt(150, 0)], [partner], region, W, H)[0].drawAt, undefined, 'clear of logos: not moved')
+
 // No partners: identity.
 const cs = [pinAt(0, 30)]
 assert.equal(clearOfPartners(cs, [], region, W, H), cs)

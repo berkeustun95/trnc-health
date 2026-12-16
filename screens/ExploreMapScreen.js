@@ -861,10 +861,10 @@ export default function ExploreMapScreen({
   const stepWalk = useCallback(d => setWalk(w => w && walkStep(selectedRoute.stops, w.next + d, walkPos)),
     [selectedRoute, walkPos])
 
-  const fitTo = useCallback((coords, bottomShare) => {
+  const fitTo = useCallback((coords, bottomShare, top = 110) => {
     if (!coords.length) return
     mapRef.current?.fitToCoordinates(coords, {
-      edgePadding: { top: 110, right: 40, bottom: Math.round(height * bottomShare), left: 40 },
+      edgePadding: { top, right: 40, bottom: Math.round(height * bottomShare), left: 40 },
       animated: true,
     })
   }, [height])
@@ -923,7 +923,7 @@ export default function ExploreMapScreen({
     const pts = fitVenues.map(v => ({ latitude: v.latitude, longitude: v.longitude }))
     if (pts.length === 1) {
       mapRef.current?.animateToRegion({ ...pts[0], latitudeDelta: 0.05, longitudeDelta: 0.05 }, 400)
-    } else fitTo(pts, 0.35)
+    } else fitTo(pts, 0.35, MAP_NOW && eventRange === NOW_RANGE_KEY ? 190 : undefined)   // room for the "Şimdi" label under the view switch
   }, EVENTS_FIND ? [eventsMode, eventRange, eventFree, eventRows, fitVenues.length] : [eventsMode, eventRange, fitVenues.length])
   // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
   // Routes and Hotels turn it off.
@@ -1197,9 +1197,9 @@ export default function ExploreMapScreen({
   // Android draws the label as a second marker (a custom-child marker is cut at 100 x 100 px there); iOS keeps the one marker with the label.
   const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures.map(c => {
     const v = c.properties.venue, active = v.key === eventVenue
-    if (Platform.OS !== 'android') return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} liveLabel={MAP_NOW ? t('mapNow', lang) : undefined} />]
-    return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} />,
-      <LiveLabelMarker key={`evl:${v.key}`} venue={v} lang={lang} active={active} onPress={pickLiveVenue} />]
+    if (Platform.OS !== 'android') return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} liveLabel={MAP_NOW ? t('mapNow', lang) : undefined} />]
+    return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} fit />,
+      <LiveLabelMarker key={`evl:${v.key}`} venue={v} lang={lang} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} />]
   }).flat()
   const eventLayerMarkers = MAP_NOW && liveMarkers ? [...(eventLayerBase || []), ...liveMarkers] : eventLayerBase
   const partnerMarkers = !routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
