@@ -15,7 +15,8 @@
 import { serviceCaller } from './caller-auth.mjs'
 import { recordDataJobRun, recordDataJobDetail } from './data-jobs.mjs'
 
-export const KTFF_BASE = 'https://ktff.org/api/sitene-ekle'
+// Moved from ktff.org on 2026-12-15 (the old address answers 404; ktff.org redirects its API docs here). Logos stay on ktff.org.
+export const KTFF_BASE = 'https://ktffapp.com/api/sitene-ekle'
 export const KTFF_ORIGIN = 'https://getadaapp.com'
 export const KTFF_TZ = 'Asia/Famagusta'
 export const LEAGUES = [1, 2]
