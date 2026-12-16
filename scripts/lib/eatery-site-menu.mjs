@@ -1,0 +1,67 @@
+// ─── A partner's own menu page vs ADA's live menu: pure logic (no network) ───
+//
+// Berke, 2026-12-16: crunchyexpress.com is the source of truth for Crunchy Express's menu, and the re-check follows it on its own.
+// check-eatery-partners.mjs --daily downloads the page's data file every day and compares it with what anon sees in ADA:
+//   same       → the menu is verified today, so the 30-day menu_verified_on limit does not apply to this partner
+//   different  → red, one line per difference. The fix is a data migration Berke approves; nothing here writes
+//   unreadable → a warning, and the 30-day limit applies again, so a site that stays broken turns red by itself
+//
+// The downloaded file is JavaScript from someone else's server. It is NEVER executed or imported: the menuRows array literal is
+// cut out of the text and read with JSON.parse; any other shape is refused.
+//
+// The baseline (data/eatery/<slug>/site-menu.json) is what ADA was last matched to: site id → ADA dish name + the site's wording.
+// Prices are not in it: they are compared with the live rows. Accepting a site change = editing the baseline in the migration's PR.
+
+export const SITE_MENUS = {
+  'crunchy-express': { source: 'https://crunchyexpress.com/js/data.js', baseline: 'data/eatery/crunchy-express/site-menu.json' },
+}
+export const MAX_SITE_BYTES = 300_000
+const MIN_DISHES = 10 // fewer = a broken or half-published file, not a menu change
+const ID_RE = /^[a-z0-9-]{1,64}$/
+
+// Returns { updatedAt, dishes: [{ id, name, price, description, pork }] } or throws with a short reason (never the site's text).
+export function parseSiteMenu(text) {
+  if (typeof text !== 'string' || !text || text.length > MAX_SITE_BYTES) throw new Error('the file is empty or too large')
+  const open = [...text.matchAll(/^(?:export )?const menuRows ?= ?\[/gm)]
+  if (open.length !== 1) throw new Error(`menuRows found ${open.length} times, expected once`)
+  const from = open[0].index + open[0][0].length - 1
+  const to = text.indexOf('\n];', from)
+  if (to < 0) throw new Error('menuRows has no end')
+  let rows
+  try { rows = JSON.parse(text.slice(from, to + 2)) } catch { throw new Error('menuRows is not plain JSON any more') }
+  if (rows.length < MIN_DISHES) throw new Error(`only ${rows.length} dishes`)
+  const seen = new Set()
+  const dishes = rows.map((r, i) => {
+    const [id, , name, price, description, , , pork = false] = Array.isArray(r) ? r : []
+    if (typeof id !== 'string' || !ID_RE.test(id) || typeof name !== 'string' || !name.trim() || typeof description !== 'string' ||
+        typeof price !== 'number' || !(price > 0) || typeof pork !== 'boolean') throw new Error(`dish #${i + 1} has an unexpected shape`)
+    if (seen.has(id)) throw new Error(`dish #${i + 1} repeats an id`)
+    seen.add(id)
+    return { id, name, price, description, pork }
+  })
+  const updatedAt = (text.match(/menuUpdatedAt ?= ?['"](\d{4}-\d{2}-\d{2})['"]/) || [])[1] ?? null
+  return { updatedAt, dishes }
+}
+
+// The site's text goes to a public log: one line, no control or direction characters, no workflow command, short.
+const show = x => JSON.stringify(String(x).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/::/g, ': :').slice(0, 160))
+
+// ada = [{ name, price, is_available }] as anon reads them. Returns one line per difference; [] = the same menu.
+export function compareSiteMenu(site, baseline, ada) {
+  const out = []
+  const shown = new Map(ada.filter(r => r.is_available === true).map(r => [r.name, r]))
+  const onSite = new Set()
+  for (const d of site.dishes) {
+    const b = Object.hasOwn(baseline.dishes, d.id) ? baseline.dishes[d.id] : null
+    if (!b) { out.push(`new on the site: ${show(d.name)}, ${d.price} TL, ${show(d.description)}`); continue }
+    onSite.add(b.ada)
+    const row = shown.get(b.ada)
+    if (!row) out.push(`on the site but not shown in ADA: ${show(b.ada)}, ${d.price} TL`)
+    else if (Number(row.price) !== d.price) out.push(`price of ${show(b.ada)}: site ${d.price}, ADA ${Number(row.price)}`)
+    if (d.name !== b.name) out.push(`the site renamed ${show(b.name)} to ${show(d.name)}`)
+    if (d.description !== b.description) out.push(`the site's text for ${show(b.ada)} changed from ${show(b.description)} to ${show(d.description)}`)
+    if (d.pork !== b.pork) out.push(`the site's pork mark on ${show(b.ada)} is now ${d.pork}`)
+  }
+  for (const name of shown.keys()) if (!onSite.has(name)) out.push(`shown in ADA but not on the site: ${show(name)}`)
+  return out
+}
