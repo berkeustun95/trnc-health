@@ -129,10 +129,13 @@ ok('layer on: the range\'s venues plus live venues outside the range, never two 
   const keys = c.pinVenues.map(v => v.key)
   assert.equal(new Set(keys).size, keys.length)
   assert.ok(keys.includes(venueKeyOf(A)) && keys.includes(venueKeyOf(B)))      // both live, tonight
-  // weekend range: Saturday's show is a plain pin; A is live on Friday, outside the range, and still shows, labelled
+  // weekend range: Saturday's show is a plain pin; Friday's live event is outside the range and still shows, labelled
   const sat = mk('9', { start_date: iso(T0 + 24 * H), end_date: iso(T0 + 26 * H) })
-  const far = ctx([A, sat], { layer: true, range: 'weekend' })
-  assert.deepEqual(far.pinVenues.map(v => [v.key, v.live]).sort(), [[venueKeyOf(A), true], [venueKeyOf(sat), false]].sort())
+  const fri = mk('10', { start_date: iso(T0), end_date: iso(T0 + 3 * H) })          // Fri 20:00-23:00 local: live now, ends before Saturday
+  assert.equal(eventsInRange([fri], 'weekend', new Date(T0 + 30 * MIN), true).length, 0)
+  const far = ctx([fri, sat], { layer: true, range: 'weekend' })
+  assert.deepEqual(far.pinVenues.map(v => [v.key, v.live]).sort(), [[venueKeyOf(fri), true], [venueKeyOf(sat), false]].sort())
+  assert.deepEqual(far.rangedVenues.map(v => v.key), [venueKeyOf(sat)])             // the camera frames only the range's own venue
   // a venue that is both in range and live is one pin, marked live
   const both = ctx([A], { layer: true, range: 'today' })
   assert.equal(both.pinVenues.length, 1); assert.equal(both.pinVenues[0].live, true)
