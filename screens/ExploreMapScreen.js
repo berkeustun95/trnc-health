@@ -760,10 +760,11 @@ export default function ExploreMapScreen({
   useEffect(() => {
     if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) {
       // MAP_NOW: the venue a live-pin tap opened running out = closing it: layer off, saved range back, camera still.
-      if (MAP_NOW && nowEntry.current) leaveEventsLayer()
-      else setEventVenue(null)
+      // An event sheet the person is reading stays open.
+      if (MAP_NOW && nowEntry.current) { setEventsMode(false); dropNowEntry('exit') }
+      setEventVenue(null)
     }
-  }, [eventVenue, eventVenues, leaveEventsLayer])
+  }, [eventVenue, eventVenues, dropNowEntry])
   // MAP_NOW: an open nightlife sheet closes when the viewer stops being an adult.
   useEffect(() => { if (MAP_NOW) setEventSheet(cur => sheetAfterAdultChange(cur, adult)) }, [adult])
   // MAP_NOW: a selected Şimdi with nothing live any more is dropped for good (effRange already shows the default meanwhile).

@@ -237,7 +237,7 @@ ok('the live-pin entry: every way out except a choice in the layer restores the 
   assert.deepEqual(nowEntryStep(null, 'choose'), { entry: null, restore: null })
   const s = read('screens/ExploreMapScreen.js')
   const calls = [...s.matchAll(/dropNowEntry\('(exit|choose)'\)/g)].map(m => m[1])
-  assert.equal(calls.filter(c => c === 'exit').length, 3)      // enterRoutes, enterHotels, leaveEventsLayer (the venue running out goes through it)
+  assert.equal(calls.filter(c => c === 'exit').length, 4)      // enterRoutes, enterHotels, leaveEventsLayer, the venue running out (which keeps an open sheet)
   assert.equal(calls.filter(c => c === 'choose').length, 3)    // range chip, Ücretsiz chip, another venue
   assert.match(s, /const pickEventRangeChip = useCallback\(k => \{ dropNowEntry\('choose'\)/)
   assert.match(s, /const pickFreeChip = useCallback\(\(\) => \{ dropNowEntry\('choose'\)/)
@@ -281,7 +281,7 @@ ok('the tags never resize a mounted image: thumbs and the poster have fixed boxe
 // ── second review round ──
 ok('the entry venue running out = closing it: layer off, saved range back, no camera move; other venues keep a plain clear', () => {
   const s = read('screens/ExploreMapScreen.js')
-  assert.match(s, /if \(MAP_NOW && nowEntry\.current\) leaveEventsLayer\(\)\n\s*else setEventVenue\(null\)\n\s*\}\n\s*\}, \[eventVenue, eventVenues, leaveEventsLayer\]\)/)
+  assert.match(s, /if \(MAP_NOW && nowEntry\.current\) \{ setEventsMode\(false\); dropNowEntry\('exit'\) \}\n\s*setEventVenue\(null\)\n\s*\}\n\s*\}, \[eventVenue, eventVenues, dropNowEntry\]\)/)
   // leaving the layer is what keeps the camera still: the fit effect returns at once when the layer is off
   assert.match(s, /if \(!eventsMode\) \{ fitPrev\.current = null; return \}/)
   assert.match(s, /const leaveEventsLayer = useCallback\(\(\) => \{\n\s*setEventsMode\(false\); setEventVenue\(null\); setEventSheet\(null\)/)
