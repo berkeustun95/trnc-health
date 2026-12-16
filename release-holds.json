@@ -703,6 +703,22 @@
       "clearedBy": "Berke, 2026-12-12: \"#768 may ship to production hidden, so admin-s4's production OTA isn't blocked. KTFF_FOLLOW_LIVE stays false.\" Cleared AS HIDDEN, flag off: proven by the flag-off test in __tests__/liveScoresFollow.test.js and flag-off screenshots. Going visible is a separate flag flip with its own hold, only after a real push has reached a guest and a signed-in account on Berke's phone."
     },
     {
+      "pr": 797,
+      "commit": "01e9569c12768dcd41c4d4509a6c36047f4788bb",
+      "what": "Canlı Skor: a yes to the follow prompt turns on match notifications only, never the duty alert, the Friday note or another push. Dark behind KTFF_FOLLOW_LIVE",
+      "since": "2026-12-15",
+      "cleared": false,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 796,
+      "commit": "c7957d0385f23d35ebd37b9a2e731c4ca6adc425",
+      "what": "Canlı Skor follow: match pushes for customer and admin accounts only. A partner account's saved match-only push address is cleared on launch and never registered again (one column, only when saved); ktff-follow-push skips other roles. Dark behind KTFF_FOLLOW_LIVE",
+      "since": "2026-12-15",
+      "cleared": false,
+      "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 773,
       "commit": "553915588caaa11dd7d6c9337f05fda8bebcbf85",
       "what": "Canlı Skor follow: dismissible one-line hint above Fikstür (Takımına dokun, takip et); renders only when KTFF_FOLLOW_LIVE is on (dark behind it)",
@@ -741,6 +757,14 @@
       "since": "2026-12-13",
       "cleared": false,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 795,
+      "commit": "9b59033029a52a1e4d195e000748da724b8cb8ca",
+      "what": "Privacy policy for Canlı Skor follow (teams and matches, match-only push address, sending records, legal basis, retention) and push delivery via Expo, Apple and Google; LEGAL_VERSION 2026-12-15 + policy-updated notice in 9 languages. docs/ publishes on merge, web/ by web:deploy, in-app copy by OTA",
+      "since": "2026-12-15",
+      "cleared": false,
+      "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash."
     }
   ]
 }

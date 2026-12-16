@@ -322,9 +322,10 @@ Deno.test('reach: a follower whose ONLY token is the follow-settings token is re
   assertEquals(reachOf({ push_token: null, preferred_language: null }, { push_token: 'ExponentPushToken[settings-only]', push_lang: null }).token, 'ExponentPushToken[settings-only]')
 })
 
-Deno.test('reach: the profile token wins when both exist, language is profile first, then settings, then none', () => {
+Deno.test('reach: the match-only token wins when both exist (the phone that asked for match pushes), language is profile first, then settings, then none', () => {
   const both = reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: 'German' }, { push_token: 'ExponentPushToken[settings-tok]', push_lang: 'Turkish' })
-  assertEquals(both, { token: 'ExponentPushToken[profile-tok]', lang: 'German' })
+  assertEquals(both, { token: 'ExponentPushToken[settings-tok]', lang: 'German' })
+  assertEquals(reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: null }, { push_token: '', push_lang: null }).token, 'ExponentPushToken[profile-tok]')
   assertEquals(reachOf({ push_token: 'ExponentPushToken[profile-tok]', preferred_language: null }, { push_token: null, push_lang: 'Greek' }).lang, 'Greek')
   assertEquals(reachOf({ push_token: '', preferred_language: '' }, { push_token: '', push_lang: null }), { token: null, lang: null })
   assertEquals(reachOf(undefined, undefined), { token: null, lang: null })
@@ -386,4 +387,13 @@ Deno.test('Data jobs: a repeat run with no new marker stays ok (sent / nothing_d
   assertEquals(noTokenWarn('nothing_due', 0), false)
   assertEquals(noTokenWarn('nothing_due', 5), false)
   assertEquals(noTokenWarn('quiet_hours', 5), false)
+})
+
+Deno.test('the sender reads the match-only token for everyone due, not only for people whose profile has none', async () => {
+  const src = await Deno.readTextFile(new URL('./index.ts', import.meta.url))
+  const i = src.indexOf('const settingsTok = new Map'), j = src.indexOf('// From here a person is a Profile', i)
+  if (i < 0 || j < 0) throw new Error('anchors moved')
+  const block = src.slice(i, j)
+  assertEquals(/for \(const ids of chunks\(\[\.\.\.new Set\(planned\.candidates\.map\(c => c\.userId\)\)\], 100\)\)/.test(block), true)
+  assertEquals(block.includes('!p.push_token'), false)
 })

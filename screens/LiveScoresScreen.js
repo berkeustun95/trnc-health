@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
+import { registeredPushToken, registeredFollowPushToken } from '../utils/signOut'
 import { KTFF_FOLLOW } from '../constants/redesign'
 import {
   addTeamFollow, addMatchFollow, removeTeamFollow, removeMatchFollow, saveFollowPush, followErrorKind, MAX_TEAMS, MAX_MATCHES,
@@ -329,7 +330,7 @@ function GuestFollowInvite({ lang, onSignIn }) {
     action={{ label: t('lsFollowGuestCta', lang), onPress: onSignIn, wrap: true }} />
 }
 
-function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
+function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notifOk, notifCanAsk, tokenOk, tokenBusy, onFixNotif, onRetryToken, onPush, onRemoveTeam, onRemoveMatch, leagueName }) {
   const byId = new Map(fx.map(m => [m.match_id, m]))
   const matches = matchIds.map(id => ({ id, m: byId.get(id) || null }))
     .sort((a, b) => (a.m ? 0 : 1) - (b.m ? 0 : 1) || (a.m?.kickoff_at || 'z').localeCompare(b.m?.kickoff_at || 'z'))
@@ -348,7 +349,7 @@ function FollowTab({ lang, teams, logos, fx, matchIds, pushOn, switchBusy, notif
         {notifOk === false && (
           <View style={s.offNote}>
             <Text style={s.pushHint}>{t('lsFollowNotifOff', lang)}</Text>
-            <Button variant="outline" title={t('lsFollowOpenSettings', lang)} onPress={onFixNotif} />
+            <Button variant="outline" title={t(notifCanAsk ? 'permNotifTurnOn' : 'lsFollowOpenSettings', lang)} onPress={onFixNotif} />
           </View>
         )}
         {pushOn !== false && notifOk !== false && tokenOk === false && (
@@ -491,6 +492,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   const [logos, setLogos] = useState({})
   const [followLoad, setFollowLoad] = useState('loading')   // loading | ok | error
   const [notifOk, setNotifOk] = useState(null)
+  const [notifCanAsk, setNotifCanAsk] = useState(false)   // the phone would still show its question (else the button opens Settings)
   const [tokenOk, setTokenOk] = useState(null)   // this account has a push token on the server (null = not known yet)
   const [tokenBusy, setTokenBusy] = useState(false)
   const hasFollows = useRef(false)
@@ -527,7 +529,10 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
         supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle(),
         supabase.from('ktff_follow_settings').select('push_token').eq('user_id', userId).maybeSingle(),
       ])
-      if (p.data?.push_token || s.data?.push_token) return true
+      // An address counts only when it is this phone's: another phone's would get the match pushes instead. The match-only one
+      // comes first on the server, so an old phone's there is replaced even when the profile's is right.
+      if (s.data?.push_token) { if (s.data.push_token === await registeredFollowPushToken()) return true }
+      else if (p.data?.push_token && p.data.push_token === await registeredPushToken()) return true
       return p.error || s.error ? null : false
     }
     try {
@@ -567,8 +572,9 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       }
       let granted = null
       try {
-        const { status } = await require('expo-notifications').getPermissionsAsync()
-        granted = status === 'granted'
+        const p = await require('expo-notifications').getPermissionsAsync()
+        granted = p.status === 'granted'
+        setNotifCanAsk(!!onAskPush && p.canAskAgain !== false)
       } catch {}
       if (req !== followReq.current) return
       setTeams(tms); setMatchIds(ids); setPushOn(st.data?.push_on !== false); setFollowFx(fx); setLogos(lg)
@@ -602,13 +608,20 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
       const { status } = await require('expo-notifications').getPermissionsAsync()
       setNotifOk(status === 'granted')
       if (status === 'granted') syncToken(true)
-      else if (!asked.current) { asked.current = true; onAskPush?.() }
+      else if (!asked.current) { asked.current = true; await askPush() }
     } catch {}
+  }
+  // The answer is for match notifications only (App's askPushAfterFollow); a yes shows here at once.
+  const askPush = async () => {
+    const answer = await onAskPush?.()
+    if (answer === true) { setNotifOk(true); syncToken(true) }
+    else if (answer === null) say(t('lsFollowNoToken', lang))
   }
   const onFixNotif = async () => {
     try {
       const p = await require('expo-notifications').getPermissionsAsync()
-      if (p.status === 'undetermined' && onAskPush) { onAskPush(); return }
+      // Android 13+ says "denied" for a phone that was never asked; only canAskAgain tells whether it still can be.
+      if (p.status !== 'granted' && p.canAskAgain !== false && onAskPush) { await askPush(); return }
     } catch {}
     Linking.openSettings().catch(() => {})
   }
@@ -692,7 +705,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
             : followLoad === 'error' ? <ErrorState lang={lang} onRetry={() => { setFollowLoad('loading'); loadFollows() }} />
             : followLoad === 'loading' ? <><CardSkeleton /><CardSkeleton /></>
             : <FollowTab lang={lang} teams={teams} logos={logos} fx={followFx} matchIds={matchIds} pushOn={pushOn}
-                switchBusy={switchBusy} notifOk={notifOk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
+                switchBusy={switchBusy} notifOk={notifOk} notifCanAsk={notifCanAsk} tokenOk={tokenOk} tokenBusy={tokenBusy} onFixNotif={onFixNotif} onRetryToken={onRetryToken} onPush={onPush} onRemoveTeam={id => removeTeam(id)}
                 onRemoveMatch={removeMatch} leagueName={leagueName} />
         ) : shownTab === 'fixtures' ? (
           week == null || weeks.length === 0

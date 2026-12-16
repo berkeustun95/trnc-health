@@ -27,7 +27,7 @@ import {
 import { afterFilter } from './keyset.ts'
 import { storeTicketIds } from './ticket-ids.ts'
 import {
-  bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, noTokenWarn, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, splitByToken,
+  bundle, emptyClaimOutcome, firstSendPerToken, isQuiet, MATCH_PUSH_ROLES, noTokenWarn, plan, reachOf, realKickoff, REMINDER_TO_MIN, RESULT_KICKOFF_MAX_DAYS, skipOtherRoles, splitByToken,
   type Bundle, type Candidate, type FixtureRow, type LedgerRow, type MatchFollow, type TeamFollow,
 } from './plan.ts'
 
@@ -102,7 +102,7 @@ serve(async (req) => {
       },
       readTokenProfiles: async () => {
         const read = await readKeyset<TesterProfile & Record<string, unknown>>((after) => {
-          let q = supabase.from('profiles').select('id, push_token, preferred_language').not('push_token', 'is', null).order('id').limit(1000)
+          let q = supabase.from('profiles').select('id, push_token, preferred_language').in('role', MATCH_PUSH_ROLES).not('push_token', 'is', null).order('id').limit(1000)
           if (after) q = q.or(after)
           return q
         }, ['id'])
@@ -227,7 +227,19 @@ serve(async (req) => {
     return reply(false, caller, 'follows_query_failed', 500)
   }
 
-  const planned = plan({ now, fixtures, teamFollows: teamRead.rows, singleLeagueTeams, matchFollows: matchRead.rows, pushOff, ledger: ledgerRead.rows })
+  // Customer and admin accounts only: everyone else's rows are dropped before anything is planned (plan.ts, skipOtherRoles).
+  const roles = new Map<string, string | null>()
+  for (const ids of chunks([...new Set([...followers, ...ledgerRead.rows.map(r => r.user_id)])], 100)) {
+    const { data, error } = await supabase.from('profiles').select('id, role').in('id', ids).limit(100)
+    if (error) {
+      await finish('profiles_query_failed', 'profiles_query_failed')
+      return reply(false, caller, 'profiles_query_failed', 500)
+    }
+    for (const p of (data ?? []) as { id: string; role: string | null }[]) roles.set(p.id, p.role)
+  }
+  const allowed = skipOtherRoles({ teamFollows: teamRead.rows, matchFollows: matchRead.rows, ledger: ledgerRead.rows }, roles)
+
+  const planned = plan({ now, fixtures, ...allowed, singleLeagueTeams, pushOff })
 
   // ── corrections: counted once per ledger row, never pushed ────────────────────────────────────────────────
   for (const c of planned.corrections) {
@@ -252,11 +264,10 @@ serve(async (req) => {
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
-  // The match-only token (ktff_follow_settings, 20261283): read only for people whose profile has no token. A failed read is a failed run, like the
+  // The match-only token (ktff_follow_settings, 20261283): read for everyone due: it comes before the profile token (reachOf). A failed read is a failed run, like the
   // profile read, so nobody is wrongly counted as unreachable.
   const settingsTok = new Map<string, SettingsToken>()
-  for (const ids of chunks([...profiles.values()].filter(p => !p.push_token).map(p => p.id).concat(
-    [...new Set(planned.candidates.map(c => c.userId))].filter(id => !profiles.has(id))), 100)) {
+  for (const ids of chunks([...new Set(planned.candidates.map(c => c.userId))], 100)) {
     const { data, error } = await supabase.from('ktff_follow_settings').select('user_id, push_token, push_lang').in('user_id', ids).not('push_token', 'is', null).limit(100)
     if (error) {
       await finish('profiles_query_failed', 'profiles_query_failed')
@@ -264,7 +275,7 @@ serve(async (req) => {
     }
     for (const r of (data ?? []) as SettingsToken[]) settingsTok.set(r.user_id, r)
   }
-  // From here a person is a Profile whose token / language are the effective ones (profile first, then the match-only token).
+  // From here a person is a Profile whose token / language are the effective ones (the match-only token first, then the profile's; language: profile first).
   const people = new Map<string, Profile>()
   for (const id of new Set(planned.candidates.map(c => c.userId))) {
     const r = reachOf(profiles.get(id), settingsTok.get(id))

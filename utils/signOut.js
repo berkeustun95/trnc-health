@@ -5,6 +5,7 @@
 // the scope literals below: this file holds the only local and the only global auth.signOut.
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
+import { canGetMatchPush } from './ktffFollow'
 
 const TOKEN_KEY = 'ada_registered_push_token'
 // The Canlı Skor follow-only token (ktff_follow_settings) is kept apart from TOKEN_KEY on purpose: TOKEN_KEY is the token the
@@ -37,6 +38,14 @@ export async function savePushToken(token, userId) {
   await supabase.from('profiles').update({ push_token: token }).eq('id', userId)
 }
 
+// Customer and admin accounts only: the role is read fresh, so no caller can save one on a partner account. Unreadable = refused.
+async function accountGetsMatchPush(userId) {
+  try {
+    const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+    return !error && canGetMatchPush(data?.role)
+  } catch { return false }
+}
+
 // Canlı Skor follow-only token (Berke, 2026-12-12: a follow is consent for match notifications only). Own ktff_follow_settings
 // row, signed-in accounts (guests cannot follow); never profiles or set_guest_push. Same order as savePushToken: flag, session identity
 // (the live session must be this user), remember, flag again, write. true = saved.
@@ -45,6 +54,7 @@ export async function saveFollowPushToken(token, userId, lang) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session || session.user?.id !== userId) return false
   if (signingOut) return false
+  if (!(await accountGetsMatchPush(userId)) || signingOut) return false
   rememberedFollowToken = token
   try { await AsyncStorage.setItem(FOLLOW_TOKEN_KEY, token) } catch {}
   if (signingOut) return false
@@ -59,7 +69,44 @@ export async function saveFollowPushLang(userId, lang) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session || session.user?.id !== userId) return
   if (signingOut) return
+  if (!(await accountGetsMatchPush(userId)) || signingOut) return
   await supabase.from('ktff_follow_settings').update({ push_lang: lang }).eq('user_id', userId).not('push_token', 'is', null)
+}
+
+// A yes to Canlı Skor's question is for match notifications only. If this phone's address is still on the profile from before
+// notifications were switched off, that yes would bring every other ADA push back, so it is taken off the profile. Only this phone's
+// address (another phone on the account keeps its own), customer and admin accounts only. true = nothing of this phone is left there.
+export async function keepMatchPushOnly(token, userId) {
+  if (signingOut) return false
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session || isGuest(session) || session.user?.id !== userId) return false
+  if (!token) return true
+  try {
+    const who = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+    if (who.error || !who.data?.role) return false
+    if (!canGetMatchPush(who.data.role)) return true
+    if (signingOut) return false
+    const { error } = await supabase.from('profiles').update({ push_token: null }).eq('id', userId).eq('push_token', token)
+    if (error) return false
+  } catch { return false }
+  if (rememberedToken === token) rememberedToken = null
+  try { if ((await AsyncStorage.getItem(TOKEN_KEY)) === token) await AsyncStorage.removeItem(TOKEN_KEY) } catch {}
+  return true
+}
+
+// A partner account keeps no match-only token (syncFollowTokenForAccount, utils/ktffFollow.js): clears this one column on the
+// account's own row, whichever phone saved it. Follows, switch, language and the profile token stay as they are.
+export async function clearPartnerFollowToken(userId) {
+  if (signingOut) return
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session || session.user?.id !== userId) return
+  if (signingOut) return
+  const { error } = await supabase.from('ktff_follow_settings').update({ push_token: null }).eq('user_id', userId).not('push_token', 'is', null)
+  if (error) return
+  const { data: { session: after } } = await supabase.auth.getSession()
+  if (after?.user?.id !== userId) return   // another account signed in meanwhile: the remembered token is theirs
+  rememberedFollowToken = null
+  try { await AsyncStorage.removeItem(FOLLOW_TOKEN_KEY) } catch {}
 }
 
 // The token this device registered for the signed-in account (null if none). Read-only; the order-status card compares it to
@@ -67,6 +114,12 @@ export async function saveFollowPushLang(userId, lang) {
 export async function registeredPushToken() {
   if (rememberedToken) return rememberedToken
   try { return await AsyncStorage.getItem(TOKEN_KEY) } catch { return null }
+}
+
+// The match-only address this device registered (null if none).
+export async function registeredFollowPushToken() {
+  if (rememberedFollowToken) return rememberedFollowToken
+  try { return await AsyncStorage.getItem(FOLLOW_TOKEN_KEY) } catch { return null }
 }
 
 // Guest: the RPC also sets preferred_language, which the duty push reads. RPC errors are silent; the next
