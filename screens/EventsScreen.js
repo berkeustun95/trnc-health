@@ -22,14 +22,16 @@ import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
+import { searchEvents, isFreeEvent } from '../utils/eventSearch'
 import ShareSheet from '../components/duyurular/ShareSheet'
 import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
-import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
+import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, eventInDate, startOfDay } from '../utils/eventVisibility'
 import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
@@ -108,6 +110,8 @@ const DATE_FILTERS_SOCIAL = [
 
 
 function matchesDate(event, key, pickedDate) {
+  // EVENTS_FIND: every choice runs to 05:00 Cyprus time (utils/eventVisibility.js); the counts below use this same function.
+  if (EVENTS_FIND) return eventInDate(event, key, pickedDate)
   const range = dateRange(key, pickedDate)
   if (!range) return true
   // Listed at some point inside the range, not only STARTING in it: a festival running today
@@ -132,6 +136,7 @@ function formatEventTime(start, end) {
 
 function priceLabel(event, lang) {
   if (event.price_text) return event.price_text
+  if (EVENTS_FIND && isFreeEvent(event)) return t('evFree', lang)   // a recorded 0 reads "Ücretsiz", not "from ₺0"
   if (event.price_from != null) return `${t('eventPriceFrom', lang)} ₺${event.price_from}`
   return null
 }
@@ -599,6 +604,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [pickedDate, setPickedDate] = useState(null)
   const [showDatePicker, setShowDatePicker] = useState(false)
   const [district, setDistrict] = useState(initialDistrict)
+  const [query, setQuery] = useState('')          // EVENTS_FIND: search box
+  const [freeOnly, setFreeOnly] = useState(false) // EVENTS_FIND: Ücretsiz
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
   const insets = useSafeAreaInsets()
 
@@ -618,10 +625,15 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   }, [])
   const retry = () => { setLoading(true); load() }
 
-  const filtered = events
+  // EVENTS_FIND: the search narrows by every word first; Ücretsiz narrows last. Off: `searched` is `events`, nothing changes.
+  const searched = EVENTS_FIND ? searchEvents(events, query, eventRegion) : events
+  const unfree = searched
     .filter(e => matchesCategory(e, category))
     .filter(e => matchesDate(e, dateFilter, pickedDate))
     .filter(e => !district || eventRegion(e) === district)
+  const filtered = EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree
+  // The chip shows only when something in view is free (it stays while it is on, so it can be turned off).
+  const freeAvailable = EVENTS_FIND && unfree.some(isFreeEvent)
 
   useEffect(() => { load() }, [load])
 
@@ -629,8 +641,9 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   // no choice leads to an empty list. A selected district stays listed even at 0.
   // eventRegion: coordinates first, else the town at the end of the location text.
   const districtCounts = {}
-  for (const e of events) {
+  for (const e of searched) {
     if (!matchesCategory(e, category) || !matchesDate(e, dateFilter, pickedDate)) continue
+    if (EVENTS_FIND && freeOnly && !isFreeEvent(e)) continue
     const r = eventRegion(e)
     if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
   }
@@ -657,7 +670,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   }
 
   // The three filters, shared by both layouts (legacy: equal-width row; redesign: FilterBar).
-  const renderDropdowns = itemStyle => (<>
+  const renderDropdowns = baseItemStyle => {
+    // EVENTS_FIND: the pills size to their text and give way together, so Ücretsiz fits beside them on a 360 dp phone.
+    const itemStyle = EVENTS_FIND ? [baseItemStyle, find.item] : baseItemStyle
+    return (<>
                 <FilterDropdown
                   style={itemStyle}
                   label={t('ddCategory', lang)}
@@ -670,7 +686,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   style={itemStyle}
                   label={t('ddDate', lang)}
                   lang={lang}
-                  options={(EVENTS_SOCIAL ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
+                  options={(EVENTS_SOCIAL || EVENTS_FIND ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
                   value={dateFilter === 'all' || dateFilter === 'picked' ? null : dateFilter}
                   selectedLabel={dateFilter === 'picked' && pickedDate
                     ? formatPetDate(pickedDate, lang) : null}
@@ -685,7 +701,14 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
                   value={district}
                   onChange={setDistrict}
                 />
-  </>)
+                {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} />}
+    </>)
+  }
+
+  const findBar = EVENTS_FIND
+    ? <EventFindBar query={query} onQuery={setQuery} lang={lang} style={REDESIGN ? undefined : { paddingHorizontal: 0, marginBottom: 12 }} />
+    : null
+  const searchEmpty = EVENTS_FIND && (query.trim() !== '' || freeOnly) && !loadError
 
   // list_top / list_bottom / list_inline: ONE mount each (the guard counts exactly one per
   // wrapper in this file), shared by both layouts.
@@ -720,7 +743,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
       <ScreenHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
       </>)}
       {/* Fixed above the list (FilterBar is flexShrink 0); same three filters, same meaning. */}
-      {REDESIGN && !loading && !loadError && <FilterBar>{renderDropdowns()}</FilterBar>}
+      {REDESIGN && !loading && !loadError && (EVENTS_FIND
+        ? <View style={find.row}>{renderDropdowns()}</View>
+        : <FilterBar>{renderDropdowns()}</FilterBar>)}
+      {REDESIGN && !loading && !loadError && findBar}
 
       {loading ? (
         REDESIGN
@@ -731,6 +757,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           data={filtered}
           keyExtractor={e => e.id}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps={EVENTS_FIND ? 'handled' : undefined}
+          keyboardDismissMode={EVENTS_FIND ? 'on-drag' : undefined}
           contentContainerStyle={[s.listContent, { paddingBottom: insets.bottom + 96 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
           ListHeaderComponent={REDESIGN ? (
@@ -751,6 +779,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
               <View style={s.ddRow}>
                 {renderDropdowns(s.ddItem)}
               </View>
+              {findBar}
               {/* list_top, INSIDE the existing header so it scrolls with the chips. */}
               {topSlot}
             </View>
@@ -758,6 +787,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           ListFooterComponent={bottomSlot}
           ListEmptyComponent={
             loadError ? <ErrorState lang={lang} onRetry={retry} />
+            : searchEmpty ? (
+              <EmptyState icon="search-outline" category="explore" title={t('evSearchEmpty', lang)}
+                action={{ label: t('evSearchEmptyTap', lang), onPress: () => {
+                  setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setDateFilter('week'); setPickedDate(null)
+                } }} />
+            )
             : REDESIGN ? <EmptyState icon="calendar-outline" category="explore" title={t('noUpcomingEvents', lang)} />
             : <View style={s.emptyWrap}>
               <View style={s.emptyCard}>
@@ -823,6 +858,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     </View>
   )
 }
+
+// EVENTS_FIND: the dropdown row (no scroll, so Ücretsiz is always in view) and its pills.
+const find = StyleSheet.create({
+  row:  { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 8 },
+  item: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto', minWidth: 0, paddingHorizontal: 10 },
+})
 
 const legacy = StyleSheet.create({
   root:               { flex: 1, backgroundColor: colors.bg },

@@ -784,3 +784,8 @@ export const DUYURU_SHARE_LIVE = true
 // (false = they fall through exactly as before the feature). true 2026-12-08 for the Events go-live (Berke); production ships
 // only with his OTA go naming the commit (release hold until then).
 export const EVENTS_SOCIAL_LIVE = true
+
+// Events round 2, slice 1A (search, Ücretsiz, the 05:00 date rule): Etkinlikler and the Keşfet events layer. false = production
+// renders exactly what it did before. NOT a MODULE_FLAGS key (the EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview
+// show it through EVENTS_FIND in constants/redesign.js.
+export const EVENTS_FIND_LIVE = false

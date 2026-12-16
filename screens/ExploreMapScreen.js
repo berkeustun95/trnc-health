@@ -14,7 +14,8 @@
 
 import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import { isFreeEvent } from '../utils/eventSearch'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
@@ -514,6 +515,7 @@ export default function ExploreMapScreen({
   const [eventsMode, setEventsMode]       = useState(snap?.eventsMode ?? initialEventsMode)
   const [eventRange, setEventRange]       = useState(() => pickEventRange(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE))
   const [eventVenue, setEventVenue]       = useState(null)
+  const [eventFree, setEventFree]         = useState(false)   // EVENTS_FIND: only events with a recorded price of 0
   const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
   // eventsMode is the one on/off state. The old path reads it as a MODE (it hides the pins); under
   // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
@@ -711,9 +713,16 @@ export default function ExploreMapScreen({
   }, [])
   const eventCounts = useMemo(() => {
     const now = new Date()
-    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
+    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now, EVENTS_FIND).length]))
   }, [eventRows])
-  const rangedEvents = useMemo(() => eventsInRange(eventRows, eventRange), [eventRows, eventRange])
+  // The counts on the chips follow Ücretsiz, the same way the list's counts do.
+  const freeEventCounts = useMemo(() => {
+    const now = new Date()
+    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now, EVENTS_FIND).filter(isFreeEvent).length]))
+  }, [eventRows])
+  const inRangeEvents = useMemo(() => eventsInRange(eventRows, eventRange, new Date(), EVENTS_FIND), [eventRows, eventRange])
+  const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
+  const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
   const stripEvents  = useMemo(
     () => (eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),
@@ -1260,12 +1269,13 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
           onOpen={e => handOff(() => onSelectEvent?.(e))}
+          onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
       )}
@@ -1278,13 +1288,14 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           ranges={EVENT_RANGES}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
           onOpen={setEventSheet}
+          onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
       )}

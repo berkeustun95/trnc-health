@@ -110,6 +110,7 @@
     "eatery:order:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-eatery-order.mjs",
     "places:credit-guard:test": "node scripts/preview-lock.mjs --suite check && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-places-credit-guard.mjs",
     "events:visibility": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-visibility.mjs",
+    "events:find": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-search.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-event-date-rule.mjs",
     "preview:lock": "node scripts/preview-lock.mjs",
     "test": "node scripts/preview-lock.mjs --suite check && jest --ci",
     "strip:slides": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-strip-slides.mjs",

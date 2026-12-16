@@ -1,5 +1,5 @@
 // Keşfet map events mode (2026-11-07). Pure, so scripts/test-map-events.mjs can import it in Node.
-import { dateRange, eventOverlaps, isEventOver } from '../utils/eventVisibility.js'
+import { dateRange, eventOverlaps, eventInDate, isEventOver } from '../utils/eventVisibility.js'
 
 // The Etkinlikler date windows the map offers, in chip order. Same keys and windows as the list.
 export const MAP_EVENT_RANGES = [
@@ -25,8 +25,16 @@ export const eventIcon = category => EVENT_ICON[category] || 'calendar'
 
 const hasCoords = e => Number.isFinite(e?.latitude) && Number.isFinite(e?.longitude)
 
-// Listed, pinnable, and inside the window — soonest first.
-export function eventsInRange(events, key, now = new Date()) {
+// Listed, pinnable, and inside the window — soonest first. `find` (EVENTS_FIND, passed in by the screen: this file
+// runs under plain Node) switches to the 05:00 rule in Cyprus time; false = exactly the old window.
+export function eventsInRange(events, key, now = new Date(), find = false) {
+  if (find) {
+    return (events || [])
+      .filter(hasCoords)
+      .filter(e => !isEventOver(e, now))
+      .filter(e => eventInDate(e, key, null, now))
+      .sort((a, b) => new Date(a.start_date) - new Date(b.start_date))
+  }
   const range = dateRange(key, null, now)
   return (events || [])
     .filter(hasCoords)
