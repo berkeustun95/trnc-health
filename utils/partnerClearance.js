@@ -48,6 +48,36 @@ export function markerBox(c, labelScale = 1) {
   return { l: -14, r: 14, t: -44, b: 0 }
 }
 
+// MAP_NOW: what a tap is really on. Google Maps' tap area of a marker reaches well past its picture (measured 2026-12-16: about 35 dp above
+// a partner logo) and repeated taps go round the neighbours, so the marker it reports can be the one next to the finger. The finger's own
+// point decides instead. Everything in dp of the map view.
+const TAP_SLACK = 4   // = GAP: a tap just beside a live pin counts, and never reaches a logo (clearOfPartners keeps them that far apart)
+const mercY = lat => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * (180 / Math.PI)
+
+// Where `to` is drawn, from a marker whose coordinate and screen point are both known (a press event carries the two).
+export function pointFrom(from, at, to, region, width) {
+  const k = width / region.longitudeDelta
+  return { x: at.x + (to.longitude - from.longitude) * k, y: at.y - (mercY(to.latitude) - mercY(from.latitude)) * k }
+}
+
+// touch: {x, y}. live: [{ c, x, y }], c = the feature, x/y = its drawn point. Inside the round pin or its label (drawn size + slack): that
+// feature, the nearest one when two overlap; otherwise null.
+export function liveUnder(touch, live, labelScale = 1) {
+  let best = null, bestD = Infinity
+  for (const { c, x, y } of live) {
+    const b = markerBox(c, labelScale), dx = touch.x - x, dy = touch.y - y
+    const half = markerBox({ properties: { venue: { ...c.properties.venue, live: false } } }).r
+    const w = dy < -18 ? b.r : half
+    if (Math.abs(dx) > w + TAP_SLACK || dy < b.t - TAP_SLACK || dy > b.b + TAP_SLACK) continue
+    const d = Math.hypot(dx, dy < -18 ? dy + 27 : dy)
+    if (d < bestD) { best = c; bestD = d }
+  }
+  return best
+}
+// The partner logo under the finger: [{ pin, x, y }].
+export const partnerUnder = (touch, partners) =>
+  partners.find(({ x, y }) => touch.x >= x + PARTNER.l && touch.x <= x + PARTNER.r && touch.y >= y + PARTNER.t && touch.y <= y + PARTNER.b) ?? null
+
 // lng/lat → dp offset from the region centre (equirectangular; exact enough at map zooms within a city).
 export function toScreen(lng, lat, region, width, height) {
   return {

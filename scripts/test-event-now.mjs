@@ -249,7 +249,7 @@ ok('the live-pin entry: every way out except a choice in the layer restores the 
   // X, back and the empty-map tap all close through the layer's own exit
   assert.match(s, /const clearEventVenue = useCallback\(\(\) => \{ if \(MAP_NOW && nowEntry\.current\) leaveEventsLayer\(\)/)
   assert.match(s, /const tapEmptyMap = useCallback\(\(\) => \{ setSelected\(null\); if \(MAP_NOW && nowEntry\.current && eventVenue\) leaveEventsLayer\(\)/)
-  assert.match(s, /onPress=\{MAP_NOW \? tapEmptyMap :/)
+  assert.match(s, /onPress=\{MAP_NOW \? e => aimed\(e, tapEmptyMap\) :/)
   assert.match(s, /const sub = addBackListener\(\(\) => \{\n\s*const act = backAction/)
   assert.match(s, /onFree=\{EVENTS_FIND \? \(MAP_NOW \? pickFreeChip/)
 })
@@ -299,7 +299,7 @@ ok('the fall-back never overwrites a range an exit just restored (functional upd
 ok('a place bubble tap stops at the bubble (MAP_NOW only), like every other marker', () => {
   const s = read('screens/ExploreMapScreen.js')
   const cl = s.slice(s.indexOf('function ClusterMarker'), s.indexOf('// ─── Filter chips'))
-  assert.match(cl, /onPress=\{e => \{ if \(MAP_NOW\) e\?\.stopPropagation\?\.\(\); onPress\(cluster\) \}\}/)
+  assert.match(cl, /onPress=\{e => \{ if \(MAP_NOW\) e\?\.stopPropagation\?\.\(\); onPress\(cluster, e\) \}\}/)
 })
 ok('back with a place card open over the entry venue: the card first, then the venue; no entry = not ours', () => {
   assert.equal(backAction(null, false), 'pass'); assert.equal(backAction(null, true), 'pass')
@@ -340,7 +340,7 @@ ok('the picture map requires one file per language and falls back to English lik
 ok('Android: the live disc is the plain marker plus a second image marker for the label; iOS keeps the one marker; the label stays in the clearance box', () => {
   const s = read('screens/ExploreMapScreen.js'), m = read('components/MapEvents.js')
   assert.match(s, /if \(Platform\.OS !== 'android'\) return \[<EventVenueMarker [^\n]*liveLabel=\{MAP_NOW \? t\('mapNow', lang\) : undefined\}/)
-  assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pickLiveVenue\} drawAt=\{c\.drawAt\} fit \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
+  assert.match(s, /return \[<EventVenueMarker key=\{`ev:\$\{v\.key\}`\} venue=\{v\} active=\{active\} onPress=\{pressLive\} drawAt=\{c\.drawAt\} fit \/>,\n\s*<LiveLabelMarker key=\{`evl:\$\{v\.key\}`\} venue=\{v\} lang=\{lang\}/)
   const lm = m.slice(m.indexOf('export function LiveLabelMarker'), m.indexOf('// EVENTS_SOCIAL overlay: a cluster'))
   assert.match(lm, /image=\{liveLabelImage\(lang\)\} anchor=\{\{ x: 0\.5, y: 1 \}\}/)
   assert.match(lm, /e\.stopPropagation\(\); onPress\(venue\)/)

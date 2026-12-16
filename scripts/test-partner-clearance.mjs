@@ -1,6 +1,6 @@
 // utils/partnerClearance.js: nothing a free pin or cluster draws may overlap a partner logo.
 import assert from 'node:assert/strict'
-import { clearOfPartners, toScreen, markerBox, eventClusterSize, liveLabelScale } from '../utils/partnerClearance.js'
+import { clearOfPartners, toScreen, markerBox, eventClusterSize, liveLabelScale, pointFrom, liveUnder, partnerUnder } from '../utils/partnerClearance.js'
 
 const W = 400, H = 800
 // ~0.004° lat across 800 dp → 1 dp ≈ 0.000005°, a close old-city zoom.
@@ -87,6 +87,37 @@ for (const k of [1, 4 / 3, 2 / 1.5]) for (const ps of [[partner], stack]) for (c
     assert.ok(q.x + bx.r <= l.x - 26 || q.x + bx.l >= l.x + 26 || q.y + bx.b <= l.y - 26 || q.y + bx.t >= l.y + 26, `live venue covers a logo at ${dx},${dy}`) }
 }
 assert.equal(clearOfPartners([liveAt(150, 0)], [partner], region, W, H)[0].drawAt, undefined, 'clear of logos: not moved')
+
+// What a tap is really on (2026-12-16: the middle of a live pin opened the partner below it). Every dp around a live pin moved clear of
+// a logo: the drawn pin and label always give the event, the logo always the partner, whichever marker the press event comes from.
+{
+  const far = { lat: partner.lat + dLat(60), lng: partner.lng + 0.01 }
+  for (const k of [1, 4 / 3]) for (const n of [1, 12]) for (const dx of [-20, 0, 14]) {
+    const [c] = clearOfPartners([liveAt(dx, 0, n)], [partner], region, W, H, k)
+    assert.ok(c.drawAt, 'moved off the logo')
+    const at = toScreen(partner.lng, partner.lat, region, W, H), coord = { latitude: partner.lat, longitude: partner.lng }
+    const q = pointFrom(coord, at, c.drawAt, region, W)
+    const other = pointFrom({ latitude: far.lat, longitude: far.lng }, pointFrom(coord, at, { latitude: far.lat, longitude: far.lng }, region, W), c.drawAt, region, W)
+    assert.ok(Math.hypot(q.x - other.x, q.y - other.y) < 1e-6, 'same point from any pressed marker')
+    const half = n < 2 ? 18 : 24
+    let pin = 0, logo = 0
+    for (let x = -60; x <= 60; x++) for (let y = -80; y <= 90; y++) {
+      const touch = { x: q.x + x, y: q.y + y }
+      const live = liveUnder(touch, [{ c, ...q }], k), part = partnerUnder(touch, [{ pin: partner, ...at }])
+      if ((Math.abs(x) <= half && y >= -18 && y <= 18) || (Math.abs(x) <= 32 * k && y < -18 && y >= -36 * k)) { pin++; assert.equal(live, c, `on the live pin at ${x},${y}`) }
+      if (part) { logo++; assert.equal(live, null, `on the logo at ${x},${y}: never the event`) }
+      if (Math.abs(x) > 32 * k + 5 || y > 23 || y < -36 * k - 5) assert.equal(live, null, `beside it at ${x},${y}`)
+    }
+    assert.ok(pin > 1000 && logo > 1000, 'both were really walked over')
+  }
+  // Two live pins: the nearer one. None: null.
+  const a = { c: liveAt(0, 0), x: 100, y: 100 }, b = { c: liveAt(0, 0), x: 124, y: 100 }
+  assert.equal(liveUnder({ x: 106, y: 100 }, [a, b]), a.c); assert.equal(liveUnder({ x: 119, y: 100 }, [a, b]), b.c); assert.equal(liveUnder({ x: 1, y: 1 }, []), null)
+  // The map is Mercator: at 35.2 N a degree of latitude is drawn 1 / cos(35.2) = 1.2238 times a degree of longitude.
+  const o = { latitude: 35.195, longitude: 33.36 }, z = { x: 0, y: 0 }
+  const e1 = pointFrom(o, z, { ...o, longitude: 33.37 }, region, W), n1 = pointFrom(o, z, { ...o, latitude: 35.205 }, region, W)
+  assert.ok(Math.abs(-n1.y / e1.x - 1.2238) < 0.0005 && e1.y === 0 && n1.x === 0, `Mercator ratio ${-n1.y / e1.x}`)
+}
 
 // No partners: identity.
 const cs = [pinAt(0, 30)]

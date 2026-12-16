@@ -45,7 +45,7 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fi
   return (
     <Marker coordinate={drawAt ?? { latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1} {...markerFlowProps()}
-      onPress={e => { e.stopPropagation(); onPress(venue) }}>
+      onPress={e => { e.stopPropagation(); onPress(venue, e) }}>
       {/* Badge in the row, not absolute: Android snapshots the marker from the wrapper's box and
           cuts anything outside it. collapsable={false} keeps the background-less wrapper from being
           flattened away, which cut the pin itself in half on device. */}
@@ -70,7 +70,7 @@ export function LiveLabelMarker({ venue, lang, active, onPress, drawAt }) {
   return (
     <Marker coordinate={drawAt ?? { latitude: venue.latitude, longitude: venue.longitude }} image={liveLabelImage(lang)} anchor={{ x: 0.5, y: 1 }}
       zIndex={active ? 2 : 1} {...markerFlowProps()}
-      onPress={e => { e.stopPropagation(); onPress(venue) }} />
+      onPress={e => { e.stopPropagation(); onPress(venue, e) }} />
   )
 }
 
@@ -89,7 +89,7 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
   return (
     <Marker coordinate={drawAt ?? { latitude: lat, longitude: lng }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} {...(Platform.OS === 'ios' ? { zIndex: 1 } : null)} {...markerFlowProps()}
-      onPress={e => { e.stopPropagation(); onPress(cluster) }}>
+      onPress={e => { e.stopPropagation(); onPress(cluster, e) }}>
       <View style={[m.bubble, { width: size, height: size, borderRadius: size / 2 }]} collapsable={false}>
         <Ionicons name="calendar" size={12} color="#fff" />
         <Text style={m.bubbleCount}>{count}</Text>

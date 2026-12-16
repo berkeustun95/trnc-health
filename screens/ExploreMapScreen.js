@@ -43,7 +43,7 @@ import { CATEGORY_LABEL_KEY, GROUP_META, categoryToGroup, ICON_PIN, CATEGORY_ICO
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { partnerAsset } from '../constants/partnerAssets'
 import { PlaceIconMarker, PartnerMarker } from '../components/MapIconPins'
-import { clearOfPartners, liveLabelScale } from '../utils/partnerClearance'
+import { clearOfPartners, liveLabelScale, pointFrom, liveUnder, partnerUnder } from '../utils/partnerClearance'
 import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
@@ -149,7 +149,7 @@ function ClusterMarker({ cluster, drawAt, onPress }) {
       coordinate={drawAt ?? { latitude: lat, longitude: lng }}
       tracksViewChanges={tracks}
       // MAP_NOW: the tap must not reach the map's own onPress (it closes an open venue and the layer behind it).
-      onPress={e => { if (MAP_NOW) e?.stopPropagation?.(); onPress(cluster) }}
+      onPress={e => { if (MAP_NOW) e?.stopPropagation?.(); onPress(cluster, e) }}
       anchor={{ x: 0.5, y: 0.5 }}
       {...markerFlowProps()}
     >
@@ -441,6 +441,7 @@ function PinCard({ pin, lang, onClose, onViewProfile, bottom }) {
 // scan sees it (a function-call argument is invisible to it).
 const medalGateKey = 'medalGuestGate'
 
+const drawnAt = c => c.drawAt ?? { latitude: c.geometry.coordinates[1], longitude: c.geometry.coordinates[0] }
 const LABEL_SCALE = Platform.OS === 'android' ? liveLabelScale(PixelRatio.get()) : 1
 
 export default function ExploreMapScreen({
@@ -1103,6 +1104,36 @@ export default function ExploreMapScreen({
     setEventRange(NOW_RANGE_KEY)
     setEventVenue(v.key)
   }, [eventsMode, eventRange, pickEventVenue, enterEvents])
+  // MAP_NOW: a tap on a live pin or its label opens the event, whichever marker the map reports (liveUnder says why). The touch comes from
+  // the map's own touch start; where the live pins are on screen is asked then too (right on a turned map), else worked out from the
+  // pressed marker's point. Without a fresh touch (a screen reader's press has none) the press does what it always did.
+  const mapTouch = useRef(null)
+  const onMapTouchStart = e => {
+    const { pageX, pageY, locationX, locationY } = e.nativeEvent
+    const touch = mapTouch.current = { x: locationX, y: locationY, spots: [], t: Date.now() }
+    if (e.target !== e.currentTarget) {
+      touch.x = null
+      e.currentTarget?.measure?.((x, y, w, h, px, py) => { touch.x = pageX - px; touch.y = pageY - py })
+    }
+    liveFeatures.forEach((c, i) => {
+      mapRef.current?.pointForCoordinate(drawnAt(c))?.then(p => { touch.spots[i] = { c, x: p.x, y: p.y } }, () => {})
+    })
+  }
+  // What the finger was on, for a press event: { live } / { partner } / null.
+  const pressedOn = e => {
+    const touch = mapTouch.current, n = e?.nativeEvent
+    if (!MAP_NOW || !liveFeatures.length || touch?.x == null || Date.now() - touch.t > 2000 || !n?.position || !n.coordinate) return null
+    const k = Platform.OS === 'android' ? PixelRatio.get() : 1   // Android reports the marker's point in raw pixels
+    const at = { x: n.position.x / k, y: n.position.y / k }
+    const where = to => pointFrom(n.coordinate, at, to, region, width)
+    const live = liveUnder(touch, liveFeatures.map((c, i) => (touch.spots[i]?.c === c ? touch.spots[i] : { c, ...where(drawnAt(c)) })), LABEL_SCALE)
+    if (live) return { live: live.properties.venue }
+    const partner = partnerUnder(touch, partnerPins.map(pin => ({ pin, ...where({ latitude: pin.lat, longitude: pin.lng }) })))
+    return partner ? { partner: partner.pin } : null
+  }
+  const aimed = (e, act) => { const on = pressedOn(e); if (on?.live) pickLiveVenue(on.live); else act() }
+  // The same the other way round: a tap on a logo that the map gives to the live pin beside it.
+  const pressLive = (v, e) => { const on = pressedOn(e); if (on?.partner) setSelected(on.partner); else pickLiveVenue(on?.live ?? v) }
   const closeEventSheet = useCallback(() => setEventSheet(null), [])
   const openEventDetails = useCallback(e => { setEventSheet(null); handOff(() => onSelectEvent?.(e)) }, [handOff, onSelectEvent])
 
@@ -1169,16 +1200,16 @@ export default function ExploreMapScreen({
       pinColor={GOOGLE_PIN_COLOR}
       tracksViewChanges={false}
       {...markerFlowProps()}
-      onPress={e => { e.stopPropagation(); setSelected(null); setGooglePlace({ id: g.google_place_id }) }}
+      onPress={e => { e.stopPropagation(); aimed(e, () => { setSelected(null); setGooglePlace({ id: g.google_place_id }) }) }}
     />
   ))
   const placeMarkers = !routesMode && !eventsAsMode && !hotelsMode && clusters.map(c => {
     if (c.properties.cluster) {
-      return <ClusterMarker key={`c:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandCluster} />
+      return <ClusterMarker key={`c:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={(cc, e) => aimed(e, () => expandCluster(cc))} />
     }
     const pin = c.properties.pin
     if (pin.kind === 'place' && pin.iconPin) {
-      return <PlaceIconMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
+      return <PlaceIconMarker key={pin.id} pin={pin} onPress={e => aimed(e, () => setSelected(pin))} />
     }
     return (
       <Marker
@@ -1187,26 +1218,26 @@ export default function ExploreMapScreen({
         pinColor={pin.isDuty ? colors.accent : pin.color}
         tracksViewChanges={false}
         {...markerFlowProps()}
-        onPress={e => { e.stopPropagation(); setSelected(pin) }}
+        onPress={e => { e.stopPropagation(); aimed(e, () => setSelected(pin)) }}
       />
     )
   })
   const eventLayerBase = eventsLayer && !routesMode && !hotelsMode && eventClusters.map(c => (c.properties.cluster
-    ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={expandEventCluster} />
-    : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={pickEventVenue} />
+    ? <EventClusterMarker key={`ec:${c.properties.cluster_id}`} cluster={c} drawAt={c.drawAt} onPress={(cc, e) => aimed(e, () => expandEventCluster(cc))} />
+    : <EventVenueMarker key={`ev:${c.properties.venue.key}`} venue={c.properties.venue} active={c.properties.venue.key === eventVenue} onPress={(v, e) => aimed(e, () => pickEventVenue(v))} />
   ))
   // MAP_NOW: the live venues, one marker each with its "Şimdi" label, on the normal map and (unclustered) in the layer; hidden in the
   // route and hotel modes. Same group as the layer's markers, so they sit above the places and below the partner logos.
   // Android draws the label as a second marker (a custom-child marker is cut at 100 x 100 px there); iOS keeps the one marker with the label.
   const liveMarkers = MAP_NOW && !routesMode && !hotelsMode && liveFeatures.map(c => {
     const v = c.properties.venue, active = v.key === eventVenue
-    if (Platform.OS !== 'android') return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} liveLabel={MAP_NOW ? t('mapNow', lang) : undefined} />]
-    return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} fit />,
-      <LiveLabelMarker key={`evl:${v.key}`} venue={v} lang={lang} active={active} onPress={pickLiveVenue} drawAt={c.drawAt} />]
+    if (Platform.OS !== 'android') return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pressLive} drawAt={c.drawAt} liveLabel={MAP_NOW ? t('mapNow', lang) : undefined} />]
+    return [<EventVenueMarker key={`ev:${v.key}`} venue={v} active={active} onPress={pressLive} drawAt={c.drawAt} fit />,
+      <LiveLabelMarker key={`evl:${v.key}`} venue={v} lang={lang} active={active} onPress={pressLive} drawAt={c.drawAt} />]
   }).flat()
   const eventLayerMarkers = MAP_NOW && liveMarkers ? [...(eventLayerBase || []), ...liveMarkers] : eventLayerBase
   const partnerMarkers = !routesMode && !eventsAsMode && !hotelsMode && partnerPins.map(pin => (
-    <PartnerMarker key={pin.id} pin={pin} onPress={() => setSelected(pin)} />
+    <PartnerMarker key={pin.id} pin={pin} onPress={e => aimed(e, () => setSelected(pin))} />
   ))
   const markerSlot = markerSlots(Platform.OS, [hotelMarkers, eventVenueMarkers, googleMarkers, placeMarkers, eventLayerMarkers, partnerMarkers], iosMarkerKeys.current)
   if (Platform.OS === 'ios') iosMarkerKeys.current = markerSlot[0].map(c => c.key)
@@ -1269,7 +1300,8 @@ export default function ExploreMapScreen({
         onPanDrag={() => { userMoved.current = true; if (walking && follow) setFollow(false) }}
         onRegionChangeComplete={setRegion}
         mapPadding={{ top: 0, right: 0, left: 0, bottom: mapBottom }}
-        onPress={MAP_NOW ? tapEmptyMap : () => { setSelected(null); setEventVenue(null); setHotel(null) }}
+        onTouchStart={MAP_NOW && liveFeatures.length ? onMapTouchStart : undefined}
+        onPress={MAP_NOW ? e => aimed(e, tapEmptyMap) : () => { setSelected(null); setEventVenue(null); setHotel(null) }}
       >
         {routesMode && (
           <RouteOverlay
