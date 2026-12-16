@@ -479,6 +479,35 @@ let teamScriptShared = null   // the same scenario, reused by the run-record che
     eq([...st.s.leagues.values()].some(x => x.name_tr === 'BAD'), false, `next week labelled ${name}: leagues untouched`)
     eq([ktffRunRecord(out).errorClass, st.s.states.get('fixtures:1:6').etag === '"bad"', st.s.states.get('standings').next_allowed_at ?? null], ['ktff_bad_body', false, null], `next week labelled ${name}: recorded as a bad answer, its ETag not kept, scores not held back`)
   }
+  // a first run whose next-week request fails: backfill does not ask again in the same run
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(500, '') })); await runWith(st, fx)
+  eq(fx.calls.filter(c => c.k === 'fixtures:1:6').length, 1, 'next week: a failed first request is not repeated by backfill')
+  // our own write failing for next week only
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore()
+  { const put = st.upsertFixtures; st.upsertFixtures = async rows => { if (rows.some(x => x.league_id === 1 && x.week === 6)) throw new Error('db down'); return put(rows) } }
+  out = await runWith(st, scriptedFetch(script(REAL)))
+  eq([out.ok, out.next_allowed_at, st.s.states.get('fixtures:1:6').fail_count, st.s.fixtures.has(1005)], [false, null, 1, true], 'next week: a failed write is red but does not hold back this week')
+  // last week of the season
+  nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore(); fx = scriptedFetch(script(REAL, {}, [3, 4, 5])); out = await runWith(st, fx)
+  eq([out.ok, fx.calls.some(c => c.k.endsWith(':6'))], [true, false], 'last week of the season: no next week, the run is fine')
+  // KTFF switches its week between runs: 6 is next, then current (played), then previous (a late correction)
+  {
+    nowT = Date.UTC(2026, 10, 23, 9, 0, 0); st = memStore()
+    const at = (cur, sc) => (k, init) => {
+      if (k === 'standings') return res(200, standingsJson, { etag: '"s"' })
+      const [, L, w] = k.split(':'); const n = w === 'now' ? cur : +w
+      const body = { ...wk(+L, n, REAL, { avail: [4, 5, 6, 7] }), data_tr: [m(+L * 1000 + n, 'H', 'A', n === 6 ? sc : '', n === 6 ? sc : '', REAL)] }
+      const etag = `"${L}-${n}-${n === 6 ? sc : ''}"`
+      return init.headers['If-None-Match'] === etag ? res(304, '') : res(200, body, { etag })
+    }
+    const seen = []
+    for (const [cur, sc] of [[5, ''], [6, ''], [6, '2'], [7, '2'], [7, '3']]) {
+      out = await runWith(st, scriptedFetch(at(cur, sc))); nowT += 6 * HOUR
+      seen.push([out.ok, st.s.leagues.get(1).current_week, wk6(st)?.match_local, wk6(st)?.home_score ?? ''])
+    }
+    eq(seen, [[true, 5, REAL, ''], [true, 6, REAL, ''], [true, 6, REAL, '2'], [true, 7, REAL, '2'], [true, 7, REAL, '3']], 'week switch: next -> current -> previous keeps the match, its time and its latest score')
+    eq(st.s.deletes, 0, 'week switch: nothing deleted')
+  }
   // an empty answer keeps what we hold
   st = await start(); await runWith(st, scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(200, wk(1, 6, '', { empty: true })) })))
   eq(wk6(st).match_local, TBD, 'next week: an empty answer deletes nothing')
