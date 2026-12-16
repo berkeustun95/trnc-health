@@ -418,6 +418,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
   let succeeded = 0
   const note = (endpoint, status, outcome, extra) => endpoints.push({ endpoint, status, outcome, ...(extra ? { note: extra } : {}) })
 
+  const WRONG_WEEK = new Error('answer is for another league or week')
   // ownClock: this endpoint's failure waits on its own next_allowed_at and does not close the global gate (a 403 / 429 always does).
   const fail = async (endpoint, r, ownClock = false) => {
     const prev = states.get(endpoint)
@@ -452,6 +453,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     try {
       if (r.outcome === 'ok') await persist(r.json)
     } catch (e) {
+      if (e === WRONG_WEEK) { await fail(endpoint, { outcome: 'non_json', status: -1 }, ownClock); return null }
       await fail(endpoint, { outcome: 'store', status: 0 }, ownClock)
       say(`${endpoint}: store error ${String(e?.message || e).slice(0, 120)}`)
       return null
@@ -494,8 +496,9 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     }
   })
 
-  const persistFixtures = (L, requestedWeek, isNow) => async json => {
+  const persistFixtures = (L, requestedWeek, isNow, onlyThatWeek) => async json => {
     const p = parseFixtures(json, L, requestedWeek)
+    if (onlyThatWeek && (p.league_id !== L || (p.selected_week ?? requestedWeek) !== requestedWeek)) throw WRONG_WEEK
     const meta = {
       league_id: L, ...(p.name_tr ? { name_tr: p.name_tr } : {}), ...(p.name_en ? { name_en: p.name_en } : {}),
       ...(p.source_logo_url ? { source_logo_url: p.source_logo_url, logo_url: logoFor(p.source_logo_url) } : {}),
@@ -536,7 +539,7 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
   const fixturesStep = async (L, week, isNow, ownClock = false) => {
     summary.fixtures.requests++
     const key = isNow ? `fixtures:${L}` : `fixtures:${L}:${week}`
-    return step(key, '/fikstur', { league_id: String(L), week: isNow ? 'now' : String(week) }, persistFixtures(L, isNow ? null : week, isNow), ownClock)
+    return step(key, '/fikstur', { league_id: String(L), week: isNow ? 'now' : String(week) }, persistFixtures(L, isNow ? null : week, isNow, ownClock), ownClock)
   }
 
   // 2. this week, both leagues
@@ -556,8 +559,10 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     const w = s !== null && s !== undefined ? avail.get(L).filter(x => x > s).sort((a, b) => a - b)[0] : undefined
     if (w === undefined) continue
     nextWeek.set(L, w)
-    const until = states.get(`fixtures:${L}:${w}`)?.next_allowed_at
-    if (!until || Date.parse(until) <= nowFn()) await fixturesStep(L, w, false, true)
+    const held = states.get(`fixtures:${L}:${w}`)
+    if (!held?.next_allowed_at || Date.parse(held.next_allowed_at) <= nowFn()) await fixturesStep(L, w, false, true)
+    // still waiting after a failure: the run stays red with the same reason, or Data jobs would announce a recovery that did not happen
+    else note(`fixtures:${L}:${w}`, held.last_status, held.last_status === 0 ? 'network' : held.last_status === -1 ? 'non_json' : 'http', `waiting until ${held.next_allowed_at}`)
   }
   // 4. backfill: up to 3 weeks per league the week picker has nothing for, nearest to the current week first
   if (!stopped && budget > 0) {

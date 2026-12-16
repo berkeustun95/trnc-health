@@ -459,15 +459,25 @@ let teamScriptShared = null   // the same scenario, reused by the run-record che
     eq([wk6(st).match_local, st.s.fixtures.size, wk6(st, 2).match_local], [held, n, REAL], `next week ${name}: nothing deleted or changed, the other league still updated`)
     eq([out.ok, out.next_allowed_at, st.s.states.get('standings').next_allowed_at ?? null], [false, null, null], `next week ${name}: recorded as a failure, but the global gate stays open`)
     eq(st.s.states.get('fixtures:1:6').next_allowed_at, new Date(nowT + waitMin * MIN).toISOString(), `next week ${name}: its own clock`)
-    nowT += (waitMin - 1) * MIN; fx = scriptedFetch(script(REAL)); await runWith(st, fx)
+    nowT += (waitMin - 1) * MIN; fx = scriptedFetch(script(REAL)); const held2 = await runWith(st, fx)
     eq([fx.calls.some(c => c.k === 'fixtures:1:6'), fx.calls.some(c => c.k === 'fixtures:1:now')], [false, true], `next week ${name}: inside its clock it is skipped, this week still runs`)
-    nowT += 2 * MIN; await runWith(st, scriptedFetch(script(REAL)))
-    eq([wk6(st).match_local, st.s.states.get('fixtures:1:6').fail_count], [REAL, 0], `next week ${name}: retried after its clock`)
+    eq([held2.ok, ktffRunRecord(held2)], [false, ktffRunRecord(out)], `next week ${name}: a run that skips it is still red with the same reason (no false "recovered")`)
+    nowT += 2 * MIN; const back = await runWith(st, scriptedFetch(script(REAL)))
+    eq([wk6(st).match_local, st.s.states.get('fixtures:1:6').fail_count, back.ok], [REAL, 0, true], `next week ${name}: retried after its clock, then green`)
   }
   for (const s of [403, 429]) {
     st = await start(); fx = scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(s, '') })); out = await runWith(st, fx)
     eq([fx.calls.at(-1).k, st.s.states.get('standings').next_allowed_at], ['fixtures:1:6', out.next_allowed_at], `next week ${s}: everything stops and the global gate closes`)
     check(out.next_allowed_at !== null, `next week ${s}: the gate has a time`)
+  }
+  // an answer labelled as another week or league is refused before any write (it would overwrite and prune that other week)
+  for (const [name, o] of [['the current week', { selected_week: 5 }], ['the other league', { league_id: 2 }]]) {
+    st = await start(); const before = st.s.fixtures.size
+    const answer = { ...wk(1, 6, REAL), name_tr: 'BAD', data_tr: [m(777, 'H', 'A', '', '', REAL)], ...o }
+    out = await runWith(st, scriptedFetch(script(TBD, { 'fixtures:1:6': () => res(200, answer, { etag: '"bad"' }) })))
+    eq([st.s.fixtures.has(777), st.s.fixtures.has(1005), st.s.fixtures.has(2006), st.s.fixtures.size], [false, true, true, before], `next week labelled ${name}: nothing written, nothing deleted`)
+    eq([...st.s.leagues.values()].some(x => x.name_tr === 'BAD'), false, `next week labelled ${name}: leagues untouched`)
+    eq([ktffRunRecord(out).errorClass, st.s.states.get('fixtures:1:6').etag === '"bad"', st.s.states.get('standings').next_allowed_at ?? null], ['ktff_bad_body', false, null], `next week labelled ${name}: recorded as a bad answer, its ETag not kept, scores not held back`)
   }
   // an empty answer keeps what we hold
   st = await start(); await runWith(st, scriptedFetch(script(REAL, { 'fixtures:1:6': () => res(200, wk(1, 6, '', { empty: true })) })))
