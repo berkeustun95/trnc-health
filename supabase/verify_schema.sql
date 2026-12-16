@@ -9955,11 +9955,20 @@ WITH report AS (
     AND COALESCE(CASE WHEN to_regclass('public.event_alert_state') IS NOT NULL
                       THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_alert_state', false, true, '')))[1]::text = '1' END, false)
     AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
-  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16): the gate has the narrow second argument and exactly one public function (cancel_my_event) skips the switch.
-  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean) has p_ignore_switch; only cancel_my_event passes it (write_mode off still cancels, never adds or edits)',
-    COALESCE((SELECT p.prosrc LIKE '%p_ignore_switch%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
-    AND COALESCE((SELECT string_agg(p.proname, ',' ORDER BY p.proname) = 'cancel_my_event'
-                    FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'organiser_gate\(\s*(true|false)\s*,\s*true\s*\)'), false)
+  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16). ALLOWLIST read from the live bodies: both gate defaults false, p_ignore_switch fails closed on NULL,
+  -- every organiser_gate(...) call in public + private (gate and comments left out) has argument text '' or 'true', 'true, true' only in cancel_my_event (one call), and no mention of the gate is left unread as a call.
+  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean): defaults false, NULL does not skip the switch; only cancel_my_event passes (true, true), every other call is () or (true) (write_mode off still cancels, never adds or edits)',
+    COALESCE((SELECT pg_get_function_arguments(p.oid) = 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' AND p.prosrc LIKE '%p_ignore_switch IS NOT TRUE%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
+    AND COALESCE((WITH src AS (
+                    SELECT p.proname AS n, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
+                      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.proname <> 'organiser_gate'),
+                  calls AS (
+                    SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
+                  SELECT count(*) FILTER (WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))) = 0
+                     AND count(*) FILTER (WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
+                     AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = count(*)
+                    FROM calls c), false)
   -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
   UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 8,9 * * *: runs only in the 11:00 Famagusta hour): one active cron job each, one data_jobs row each, both calling their service_role-only function',
     COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)

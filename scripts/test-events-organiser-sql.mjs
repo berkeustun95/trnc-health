@@ -22,7 +22,7 @@ const tm = (name, r, wantOk, part) => {
   console.log(`  ${ok ? 'ok ' : 'BAD'} ${name}${ok ? '' : `  got ${r.ok ? 'ok' : r.msg}, want ${wantOk ? 'ok' : `refusal ${part ?? ''}`}`}`)
 }
 const applyFile = async (d, p) => { const r = await applyRaw(d, p); if (!r.ok) await d.exec('ROLLBACK;').catch(() => {}); return r }
-const SUB = { cust: CUST, other: OTHER, prov: PROV, admin: ADMIN, guest: CUST, guestadmin: ADMIN, u5: U5, u6: U6, u7: U7, minor: MINOR, nodob: NODOB, adult: ADULT }
+const SUB = { cust: CUST, other: OTHER, prov: PROV, admin: ADMIN, guest: CUST, guestu5: U5, guestadmin: ADMIN, u5: U5, u6: U6, u7: U7, minor: MINOR, nodob: NODOB, adult: ADULT }
 const q = async (d, who, sql, params = []) => {
   await d.exec('RESET ROLE;')
   if (who === 'pg') await d.query("SELECT set_config('request.jwt.claims','',false)")
@@ -1027,7 +1027,7 @@ console.log('\n15. the in-file account checks bite: each deliberate break is ref
     for (const f of BASE) await applyFile(d, dir(f))
     tm(`red: ${name}`, await applyFile(d, mutant(file, from, to)), false, want)
   }
-  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF NOT p_ignore_switch THEN", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF NOT p_ignore_switch THEN")
+  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE THEN", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE THEN")
   await run('an under-18 / no-DOB account passes the organiser gate', "IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;", "IF false THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;")
   await run('another customer can reach my draft (row access always true)', "SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL", "SELECT true OR CASE WHEN p_owner_place IS NOT NULL")
   await run('an admin RPC no longer checks the admin (guest-admin gate open)', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';", "IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';")
@@ -2059,11 +2059,24 @@ const snap = d => one(d, 'pg', `SELECT md5(concat_ws('|',
 
   // who still cannot cancel (positive control: the owner can, below)
   tm('24. off: another customer cannot cancel it (not theirs)', await q(d, 'u7', `SELECT public.cancel_my_event('${ev}')`), false, 'NOT_FOUND')
-  tm('24. off: a guest session on the owner id cannot cancel it', await q(d, 'guest', `SELECT public.cancel_my_event('${ev}')`), false)
-  tm('24. off: a guest session is refused as AUTH_REQUIRED', await q(d, 'guest', `SELECT public.cancel_my_event('${ev}')`), false, 'AUTH_REQUIRED')
+  // events really owned by the minor and by the no-date-of-birth account (organiser rows made as the database owner), and a place event
+  const own = async (uid, title, place = 'NULL') => (await q(d, 'pg', `INSERT INTO public.events (organizer_id, organizer_name, title, start_date, status, source, owner_place_id)
+    VALUES ('${uid}', 'zz', '${title}', ${FUT(5)}, 'approved', 'organizer', ${place}) RETURNING id`)).rows[0].id
+  const evMinor = await own(MINOR, 'Minor owned'), evNodob = await own(NODOB, 'No dob owned')
+  tm('24. off: a guest session on the OWNER\'s own id cannot cancel their event (AUTH_REQUIRED)', await q(d, 'guestu5', `SELECT public.cancel_my_event('${ev}')`), false, 'AUTH_REQUIRED')
   tm('24. off: signed out cannot cancel it', await q(d, 'anon', `SELECT public.cancel_my_event('${ev}')`), false)
-  tm('24. off: a minor cannot cancel it', await q(d, 'minor', `SELECT public.cancel_my_event('${ev}')`), false, 'ADULT_ONLY')
-  tm('24. off: an account with no date of birth cannot cancel it', await q(d, 'nodob', `SELECT public.cancel_my_event('${ev}')`), false, 'ADULT_ONLY')
+  tm('24. off: the minor who owns an event cannot cancel it (ADULT_ONLY)', await q(d, 'minor', `SELECT public.cancel_my_event('${evMinor}')`), false, 'ADULT_ONLY')
+  tm('24. off: the account with no date of birth who owns an event cannot cancel it (ADULT_ONLY)', await q(d, 'nodob', `SELECT public.cancel_my_event('${evNodob}')`), false, 'ADULT_ONLY')
+  t('24. off: ...both events are still approved', await one(d, 'pg', `SELECT string_agg(status, ',') FROM public.events WHERE id IN ('${evMinor}', '${evNodob}')`), 'approved,approved')
+  // place events: a current member can cancel (positive control); an ex-member and a member of ANOTHER place get NOT_FOUND
+  const P2 = await mkPlace(d, 'cafe', 'Place two'), P3 = await mkPlace(d, 'cafe', 'Place three')
+  await rpc(d, 'admin', `public.admin_link_place('${P2}', '${U6}')`); await rpc(d, 'admin', `public.admin_link_place('${P3}', '${U7}')`)
+  const evPa = await own(U6, 'Place event a', `'${P2}'`), evPb = await own(U6, 'Place event b', `'${P2}'`)
+  tm('24. off: a member of ANOTHER place cannot cancel the place event (NOT_FOUND)', await q(d, 'u7', `SELECT public.cancel_my_event('${evPa}')`), false, 'NOT_FOUND')
+  tm('24. off: POSITIVE: the current member can cancel a place event', await q(d, 'u6', `SELECT public.cancel_my_event('${evPb}')`), true)
+  await q(d, 'pg', `DELETE FROM public.place_members WHERE place_id = '${P2}' AND user_id = '${U6}'`)
+  tm('24. off: an EX-member cannot cancel the place event (NOT_FOUND)', await q(d, 'u6', `SELECT public.cancel_my_event('${evPa}')`), false, 'NOT_FOUND')
+  t('24. off: ...the place event is still approved after both refusals', await one(d, 'pg', `SELECT status FROM public.events WHERE id='${evPa}'`), 'approved')
   t('24. off: ...and the event is still live after every refusal', await one(d, 'pg', `SELECT status FROM public.events WHERE id='${ev}'`), 'approved')
 
   const gone0 = await one(d, 'pg', `SELECT count(*)::int FROM public.event_photo_moves WHERE event_id='${ev}' AND reason='cancelled'`)
@@ -2094,6 +2107,44 @@ const snap = d => one(d, 'pg', `SELECT md5(concat_ws('|',
   tm('24. all: edit still works', await q(d, 'u5', `SELECT public.start_event_edit('${evB}')`), true)
   tm('24. all: add still works', await q(d, 'u5', `SELECT public.save_event_draft(NULL, '{"title":"abc"}')`), true)
   tm('24. all: cancel still works', await q(d, 'u5', `SELECT public.cancel_my_event('${evB}')`), true)
+}
+
+
+console.log('\n24b. the allowlist and the behaviour check refuse every way of letting another function past the stop (each seen red)')
+{
+  const SE = "DECLARE v_uid uuid := private.organiser_gate(); e public.events%ROWTYPE; v_id uuid;"
+  const gateEdit = (call) => [[SE, SE.replace('organiser_gate()', `organiser_gate${call}`)]]
+  const refused = async (name, edits, want) => {
+    let sql = readFileSync(dir(MIG), 'utf8')
+    for (const [from, to] of edits) {
+      if (sql.split(from).length !== 2) throw new Error(`anchor not found exactly once: ${from}`)
+      sql = sql.replace(from, to)
+      if (!sql.includes(to)) throw new Error('the break did not land')
+    }
+    const pth = join(mkdtempSync(join(tmpdir(), 'evo-')), MIG); writeFileSync(pth, sql)
+    const dm = await freshDb(FIXTURE); for (const f of BASE) await applyFile(dm, dir(f))
+    tm(`24b. red: ${name}`, await applyFile(dm, pth), false, want)
+  }
+  const AL = 'organiser_gate allowlist broken'
+  await refused('start_event_edit passes the NAMED argument (p_ignore_switch => true)', gateEdit('(p_ignore_switch => true)'), AL)
+  await refused('start_event_edit passes the named argument after a positional one (false, p_ignore_switch => true)', gateEdit('(false, p_ignore_switch => true)'), AL)
+  await refused('start_event_edit passes TRUE in capitals (false, TRUE)', gateEdit('(false, TRUE)'), AL)
+  await refused('start_event_edit passes NOT false (false, NOT false)', gateEdit('(false, NOT false)'), AL)
+  await refused('start_event_edit passes NULL (false, NULL)', gateEdit('(false, NULL)'), AL)
+  await refused('the gate\'s own default for p_ignore_switch is flipped to true', [["p_ignore_switch boolean DEFAULT false)", "p_ignore_switch boolean DEFAULT true)"]], 'organiser_gate arguments are not')
+  const DEAD = "  IF p_ignore_switch IS NOT TRUE THEN\n    SELECT s.write_mode"
+  await refused('the switch check inside the gate is dead (IF false THEN)', [[DEAD, DEAD.replace('p_ignore_switch IS NOT TRUE', 'false')]], 'ORGANISER_SELFTEST: write_mode off')
+  // NULL fails closed: with the allowlist switched off, a caller passing NULL must still be stopped by the gate. Old gate (NOT p_ignore_switch: NULL skips) is red; the real gate is green.
+  const noAllow = ["IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 THEN", "IF false THEN"]
+  await refused('NULL skips the switch when the gate says IF NOT p_ignore_switch (allowlist off, behaviour check alone)', [noAllow, ...gateEdit('(false, NULL)'), [DEAD, DEAD.replace('p_ignore_switch IS NOT TRUE', 'NOT p_ignore_switch')]], 'ORGANISER_SELFTEST: write_mode off')
+  {
+    let sql = readFileSync(dir(MIG), 'utf8')
+    for (const [from, to] of [noAllow, ...gateEdit('(false, NULL)')]) { if (sql.split(from).length !== 2) throw new Error('anchor'); sql = sql.replace(from, to) }
+    const pth = join(mkdtempSync(join(tmpdir(), 'evo-')), MIG); writeFileSync(pth, sql)
+    const dm = await freshDb(FIXTURE); for (const f of BASE) await applyFile(dm, dir(f))
+    tm('24b. POSITIVE control: the same NULL caller with the real gate (IS NOT TRUE) applies, because NULL fails closed', await applyFile(dm, pth), true)
+  }
+  await refused('start_event_edit passes (true, true): the exception belongs to cancel_my_event only', [[SE, SE.replace('organiser_gate()', 'organiser_gate(true, true)')]], AL)
 }
 
 await fix('24r. red-first: with the switch off the owner cancels their live event (the old gate refused it with EVENTS_CLOSED), and save is still refused', async d => {

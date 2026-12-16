@@ -12,7 +12,8 @@
 --   switch is off, in any mode, and the people going get the cancelled push as normal (the reminder job never reads write_mode). The one
 --   exception is cancel_my_event, which passes private.organiser_gate(true, true); every other organiser write calls the gate without the
 --   second argument and is refused with EVENTS_CLOSED. All other cancel checks stay: signed-in non-guest, 18+, own or linked-place event,
---   approved and not over; a banned account may cancel.
+--   approved and not over; a banned account may cancel. Cancelling also deletes that event's open edit submissions (draft, pending or
+--   needs_fix), as it always did, so a cancelled event never has an edit waiting for review.
 --
 -- WHO CAN READ / WRITE WHAT AFTER IT (plain English)
 --   events      Nobody but an admin writes it directly, and an admin only the old fields (status, rejection_reason, category, delete) of a
@@ -751,7 +752,7 @@ AS $f$
 DECLARE v_uid uuid := auth.uid(); v_mode text; v_ban timestamptz;
 BEGIN
   IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
-  IF NOT p_ignore_switch THEN
+  IF p_ignore_switch IS NOT TRUE THEN
     SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
     IF v_mode IS DISTINCT FROM 'all' AND NOT (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(v_uid)) THEN
       RAISE EXCEPTION 'EVENTS_CLOSED';
@@ -1508,7 +1509,8 @@ $f$;
 -- ── cancel_my_event: the organiser cancels a live event (still allowed while banned, and while write_mode is 'off': the emergency stop blocks
 -- adding and editing, never cancelling), not one that has already ended. Status 'cancelled' is
 -- what send-event-reminders already reacts to, so NO cancel notice is queued here (the BEFORE DELETE trigger queues them for a delete only).
--- The people going keep their event_going rows (nothing is deleted here), which is what the push reads.
+-- The people going keep their event_going rows (nothing is deleted here), which is what the push reads. Cancelling does delete the event's
+-- OPEN edit submissions (draft, pending, needs_fix) in the last statement below: a cancelled event keeps no edit waiting for review.
 CREATE OR REPLACE FUNCTION public.cancel_my_event(p_event_id uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$
@@ -3050,11 +3052,26 @@ BEGIN
   IF (SELECT write_mode || '/' || nightlife_gate FROM public.event_admin_settings WHERE id) IS DISTINCT FROM 'testers/off' AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION 'settings do not start at testers/off';
   END IF;
-  -- the emergency stop blocks adding and editing, never cancelling: exactly one function skips the server switch, and it is cancel_my_event
-  SELECT string_agg(p.proname, ',' ORDER BY p.proname) INTO v_s FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'organiser_gate\(\s*(true|false)\s*,\s*true\s*\)';
-  RAISE NOTICE 'functions that skip the server switch: %', v_s;
-  IF v_s IS DISTINCT FROM 'cancel_my_event' THEN RAISE EXCEPTION 'the server switch is skipped by: % (want cancel_my_event only)', v_s; END IF;
+  -- the emergency stop blocks adding and editing, never cancelling. ALLOWLIST: across public and private (the gate itself and comments left out),
+  -- every organiser_gate(...) call has exactly the argument text '' or 'true'; 'true, true' only in cancel_my_event. Any other spelling (named,
+  -- TRUE, NOT false, NULL, a quoted name) fails: a call this check cannot read is a call it refuses. The gate's own defaults must both be false.
+  SELECT pg_get_function_arguments(to_regprocedure('private.organiser_gate(boolean,boolean)')) INTO v_s;
+  IF v_s IS DISTINCT FROM 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' THEN
+    RAISE EXCEPTION 'organiser_gate arguments are not (p_allow_banned false, p_ignore_switch false): %', v_s;
+  END IF;
+  WITH src AS (
+    SELECT p.proname AS n, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
+      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.proname <> 'organiser_gate'),
+  calls AS (
+    SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
+  SELECT string_agg(DISTINCT c.n || '(' || c.a || ')', '; ' ORDER BY c.n || '(' || c.a || ')') FILTER (WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))),
+         count(*) FILTER (WHERE c.n = 'cancel_my_event' AND c.a = 'true, true'),
+         (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) - count(*)
+    INTO v_s, v_n, v_rows FROM calls c;
+  RAISE NOTICE 'organiser_gate calls outside the allowlist: %', coalesce(v_s, '(none)');
+  IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 THEN
+    RAISE EXCEPTION 'organiser_gate allowlist broken: outside it [%], cancel_my_event true-true calls %, mentions not read as a call %', v_s, v_n, v_rows;
+  END IF;
   IF (SELECT count(*) FROM public.event_admin_settings) <> 1 OR (SELECT count(*) FROM public.event_alert_state) <> 1 THEN RAISE EXCEPTION 'a one-row table is not one row'; END IF;
   IF EXISTS (SELECT 1 FROM public.app_public_config WHERE key = 'ada_whatsapp') AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION 'the whatsapp row must be absent until an admin enters it';
@@ -3123,7 +3140,7 @@ DECLARE
   v_plc uuid := gen_random_uuid(); v_ev1 uuid := gen_random_uuid(); v_up uuid := gen_random_uuid(); v_past uuid := gen_random_uuid();
   v_gis uuid := gen_random_uuid(); v_draft uuid := gen_random_uuid(); v_org uuid := gen_random_uuid();
   v_writes text[]; v_admins text[];
-  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false;
+  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false; v_wm text;
 BEGIN
   v_all := ARRAY[uAdm, uA, uB, uC, uMin, uNod];
   cl_adm  := json_build_object('sub', uAdm, 'role', 'authenticated')::text;
@@ -3257,6 +3274,29 @@ BEGIN
     END LOOP;
     RAISE NOTICE 'ORGANISER_SELFTEST: % checks passed (denials with their positive controls)', v_n;
 
+    -- 4b. THE EMERGENCY STOP, BEHAVIOUR: with write_mode 'off', every gated organiser write is refused with EVENTS_CLOSED as an adult account, and
+    -- cancel_my_event is NOT (it gets as far as NOT_FOUND for an event that does not exist). confirm_nightlife_age does not use the gate. The
+    -- setting is put back afterwards and read back.
+    SELECT write_mode INTO v_wm FROM public.event_admin_settings WHERE id;
+    UPDATE public.event_admin_settings SET write_mode = 'off' WHERE id;
+    FOR r IN SELECT w AS stmt FROM unnest(v_writes) w WHERE w NOT LIKE '%confirm_nightlife_age%' LOOP
+      PERFORM set_config('request.jwt.claims', cl_a, true);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      v_err := NULL;
+      BEGIN EXECUTE r.stmt; EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+      EXECUTE 'SET LOCAL ROLE postgres';
+      PERFORM set_config('request.jwt.claims', '', true);
+      IF r.stmt LIKE '%cancel_my_event%' THEN
+        IF v_err IS DISTINCT FROM 'NOT_FOUND' THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: write_mode off: cancel_my_event must reach NOT_FOUND, got [%]', v_err; END IF;
+      ELSIF v_err IS DISTINCT FROM 'EVENTS_CLOSED' THEN
+        RAISE EXCEPTION 'ORGANISER_SELFTEST: write_mode off: "%" must be refused with EVENTS_CLOSED, got [%]', r.stmt, v_err;
+      END IF;
+      v_n := v_n + 1;
+    END LOOP;
+    UPDATE public.event_admin_settings SET write_mode = v_wm WHERE id;
+    IF (SELECT write_mode FROM public.event_admin_settings WHERE id) IS DISTINCT FROM v_wm THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: write_mode was not put back'; END IF;
+    RAISE NOTICE 'ORGANISER_SELFTEST: write_mode off refuses every gated write except cancel_my_event';
+
     -- 5. REAL account deletion: an account with a place link, a live upcoming place event (two other people going), a past event, a draft and a
     -- pending submission is deleted; the link, events, submissions and own going rows go, the place stays, exactly 2 cancel notices are queued.
     INSERT INTO public.place_members (place_id, user_id, linked_via) VALUES (v_plc, uA, 'admin');
@@ -3307,7 +3347,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', 'c1a5537cba7722b96ec3aaa5ac085b0272631ca68fd32900a0bfff4cc23ca880')
+VALUES ('20261290_events_organiser.sql', 'f23c1f9b82bd38add76632bdd687e82d898aa169a4c250d81acc9efecd93490e')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
