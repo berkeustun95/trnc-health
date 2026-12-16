@@ -2,7 +2,7 @@
 //   node scripts/test-event-views.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, countByDistrict, composeView, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
+import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, countByDistrict, composeView, openDateIds, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
 import { isAdultForOrder } from '../constants/eatery.js'
 import { searchEvents } from '../utils/eventSearch.js'
 
@@ -181,6 +181,8 @@ ok('the screen step: view, then filters, then order or grouping; İlçe numbers 
   const g = (id, d, o = {}) => mk(id, { title: 'R', location: 'R, Girne', created_at: fresh, source: 'gisekibris', last_seen_at: iso(now.getTime()), ...at(d), ...o })
   const rules = [g('r1', 1), g('r2', 2), g('over', -1), g('gone', 3, { last_seen_at: iso(now.getTime() - 21 * H) }), g('night', 4, { category: 'nightlife' })]
   const list = adult => { const b = baseSet(rules, { now, adult }); return run({ view: 'new', searched: rules, base: b, idx: newShows(b, now) }).datesById }
+  assert.deepEqual(openDateIds({ r2: ['r2', 'r3'] }, ['r1', 'r2', 'r3']), ['r2', 'r3'])   // first date over: the open list keeps the rest
+  assert.deepEqual(openDateIds({ x1: ['x1', 'x2'] }, ['r1', 'r2']), []); assert.deepEqual(openDateIds(null, ['r1']), []); assert.deepEqual(openDateIds({ r1: ['r1', 'r2'] }, null), [])
   assert.deepEqual(list(false), { r1: ['r1', 'r2'] }); assert.deepEqual(list(true), { r1: ['r1', 'r2', 'night'] })
   assert.equal(run({ view: 'new' }).freeAvailable, false); assert.equal(run({}).freeAvailable, true)
 })
@@ -190,7 +192,7 @@ ok('wiring: App passes the real 18+ answer, the base set comes from the loaded e
   assert.equal(app.split('adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)}').length, 2)
   assert.equal(scr.split('baseSet(events, { now, adult })').length, 2)
   assert.equal(scr.split('searched, view: activeView, base, counts: goingCounts, idx: newIdx').length, 2)
-  assert.equal(scr.split('<EventDatesSheet dates={openDates}').length, 2); assert.equal(scr.split('(datesById?.[datesOf] ?? []).map(').length, 2)   // the list shows only composeView's dates
+  assert.equal(scr.split('<EventDatesSheet dates={openDates}').length, 2); assert.equal(scr.split('openDateIds(datesById, datesOf).map(').length, 2); assert.equal(scr.split('if (datesGone) setDatesOf(null)').length, 2)   // the list shows only composeView's dates
   assert.equal(scr.split("<RemoteImage key={more > 0 ? 'tall' : 'base'}").length, 2)   // a resized poster goes blank on Android
   assert.equal(scr.split('fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc(').length, 2)   // and no test counts left behind
 })

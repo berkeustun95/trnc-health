@@ -23,7 +23,7 @@ export default function EventDatesSheet({ dates, timeLabel, onPick, onClose, lan
         <Text style={s.title} numberOfLines={2} accessibilityRole="header">{shown[0]?.title ?? ''}</Text>
         <ScrollView style={s.list}>
           {shown.map(e => (
-            <TouchableOpacity key={e.id} style={s.row} onPress={() => onPick(e)} activeOpacity={0.7} accessibilityRole="button"
+            <TouchableOpacity key={e.id} style={s.row} onPress={() => open && onPick(e)} activeOpacity={0.7} accessibilityRole="button"
               accessibilityLabel={`${dayLabel(e.start_date, lang)}, ${timeLabel(e)}`}>
               <View style={s.body}>
                 <Text style={s.day}>{dayLabel(e.start_date, lang)}</Text>

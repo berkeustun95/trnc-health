@@ -26,7 +26,7 @@ import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants
 import EventViewRow from '../components/events/EventViewRow'
 import EventDatesSheet from '../components/events/EventDatesSheet'
 import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
-import { baseSet, loadGoingCounts, popularAvailable, newShows, composeView, availableViews, effectiveView } from '../utils/eventViews'
+import { baseSet, loadGoingCounts, popularAvailable, newShows, composeView, openDateIds, availableViews, effectiveView } from '../utils/eventViews'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
 import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
@@ -185,7 +185,7 @@ function EventCard({ event, lang, onPress, more = 0, onDates }) {
   return (
     <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.88}
       // A screen reader sees the card as one element, so the date list is also an action on it.
-      {...(more > 0 && { accessibilityActions: [{ name: 'dates', label: tCount('evMoreDates', more, lang) }], onAccessibilityAction: onDates })}>
+      {...(more > 0 && { accessibilityActions: [{ name: 'dates', label: tCount('evMoreDates', more, lang) }], onAccessibilityAction: e => { if (e.nativeEvent.actionName === 'dates') onDates() } })}>
       {img
         // Keyed by card height: Android's expo-image goes blank when a mounted image is resized,
         // which is what switching views does to a card that gains the "+N dates" line.
@@ -690,8 +690,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const filtered = useStable(view.filtered)
   const districtCounts = useStable(view.districtCounts, sameJson)
   const datesById = useStable(view.datesById ?? null, sameJson)
-  const [datesOf, setDatesOf] = useState(null)   // EVENTS_VIEWS: the card whose "+N tarih" list is open
-  const openDates = EVENTS_VIEWS && datesOf ? (datesById?.[datesOf] ?? []).map(id => events.find(e => e.id === id)).filter(Boolean) : []
+  const [datesOf, setDatesOf] = useState(null)   // EVENTS_VIEWS: the dates (ids) the open "+N tarih" list was opened with
+  const openDates = EVENTS_VIEWS ? openDateIds(datesById, datesOf).map(id => events.find(e => e.id === id)).filter(Boolean) : []
+  const datesGone = !!datesOf && openDates.length === 0
+  useEffect(() => { if (datesGone) setDatesOf(null) }, [datesGone])   // or the list would open by itself when the dates come back
   const freeAvailable = view.freeAvailable
 
   useEffect(() => { load() }, [load])
@@ -913,7 +915,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
             // list_inline — ONCE, after the 8th card. A point, not a modulus.
             <>
               <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} more={EVENTS_VIEWS ? (datesById?.[item.id]?.length ?? 1) - 1 : 0}
-                onDates={() => setDatesOf(item.id)} />
+                onDates={() => setDatesOf(datesById?.[item.id] ?? null)} />
               {index === 7 && inlineSlot}
             </>
           )}
@@ -989,11 +991,11 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
-  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. ~22 high + 11 above and below = 44.
+  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
-                paddingHorizontal: 8, paddingVertical: 2, borderRadius: 11, backgroundColor: colors.primaryLight },
-  moreTagText: { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
-  moreTagSlop: { top: 11, bottom: 11, left: 10, right: 16 },
+                paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },
+  moreTagText: { flexShrink: 1, fontSize: 12, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
+  moreTagSlop: { top: 8, bottom: 8, left: 10, right: 16 },
 })
 
 const legacy = StyleSheet.create({

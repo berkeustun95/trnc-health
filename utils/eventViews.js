@@ -119,6 +119,10 @@ export function countByDistrict(events, regionOf, idx = null) {
 
 // What the screen shows: the open view narrows the searched list, then the filters, then Ücretsiz, and only then the view's own order
 // (Popüler) or grouping (Yeni), so a card never shows a date outside the filters. 'all' = the searched list, filtered, in its own order.
+// The open "+N dates" list, found by any date it was opened with, so it stays when its first date ends.
+export const openDateIds = (datesById, opened) =>
+  (opened && Object.values(datesById ?? {}).find(ids => ids.some(id => opened.includes(id)))) || []
+
 export function composeView({ searched, view = 'all', base = [], counts = null, idx = null, categoryOk, dateOk, regionOf, district = null, freeOnly = false, isFree }) {
   const ids = view === 'all' ? null : new Set((view === 'popular' ? popularCandidates(base, counts) : newCandidates(base, idx)).map(e => e.id))
   const pool = (ids ? searched.filter(e => ids.has(e.id)) : searched).filter(e => categoryOk(e) && dateOk(e))
