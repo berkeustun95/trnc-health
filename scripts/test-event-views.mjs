@@ -1,0 +1,150 @@
+// Events 1B: the Popüler / Yeni eklenenler rules (utils/eventViews.js), in plain Node.
+//   node scripts/test-event-views.mjs
+import assert from 'node:assert/strict'
+import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
+import { isAdultForOrder } from '../constants/eatery.js'
+import { searchEvents } from '../utils/eventSearch.js'
+
+let n = 0
+const ok = (name, fn) => { fn(); n++; console.log('ok  ' + name) }
+const H = 3600 * 1000, D = 24 * H
+const now = new Date('2026-12-18T10:00:00Z')
+const iso = ms => new Date(ms).toISOString()
+const mk = (id, o = {}) => ({ id, title: `Show ${id}`, location: `Hall ${id}, Girne`, category: 'music', source: 'manual', start_date: iso(now.getTime() + 2 * D), end_date: iso(now.getTime() + 2 * D + 2 * H), created_at: iso(now.getTime() - 30 * D), last_seen_at: null, ...o })
+
+// ── 18+ ──
+ok('guest, adult, minor and no-DOB differ by exactly the nightlife events', () => {
+  const ev = [mk('a'), mk('b', { category: 'nightlife' }), mk('c'), mk('d', { category: 'nightlife' })]
+  const adultSession = { user: { id: 'u', is_anonymous: false } }, guest = { user: { id: 'g', is_anonymous: true } }
+  const who = {
+    adult: viewerIsAdult(adultSession, '1990-01-01', isAdultForOrder),
+    guest: viewerIsAdult(guest, '1990-01-01', isAdultForOrder),          // a guest with a birth date on record is still a guest
+    minor: viewerIsAdult(adultSession, '2015-01-01', isAdultForOrder),
+    noDob: viewerIsAdult(adultSession, null, isAdultForOrder),
+    signedOut: viewerIsAdult(null, '1990-01-01', isAdultForOrder),
+  }
+  assert.deepEqual(who, { adult: true, guest: false, minor: false, noDob: false, signedOut: false })
+  const ids = a => baseSet(ev, { now, adult: a }).map(e => e.id)
+  assert.deepEqual(ids(who.adult), ['a', 'b', 'c', 'd'])
+  for (const k of ['guest', 'minor', 'noDob', 'signedOut']) assert.deepEqual(ids(who[k]), ['a', 'c'], k)
+  assert.deepEqual(ev.filter(e => isNightlifeEvent(e)).map(e => e.id), ['b', 'd'])
+})
+
+// ── missing from Gişe's feed ──
+ok('an event 20 h+ behind the newest Gişe sighting is left out; exactly 20 h is not; manual events never are', () => {
+  const t0 = now.getTime()
+  const ev = [mk('fresh', { source: 'gisekibris', last_seen_at: iso(t0) }), mk('edge', { source: 'gisekibris', last_seen_at: iso(t0 - 20 * H) }),
+    mk('gone', { source: 'gisekibris', last_seen_at: iso(t0 - 20 * H - 1000) }), mk('unseen', { source: 'gisekibris', last_seen_at: null }), mk('manual', { last_seen_at: iso(t0 - 90 * D) })]
+  assert.deepEqual([...offFeedIds(ev)], ['gone'])
+  assert.deepEqual(baseSet(ev, { now, adult: true }).map(e => e.id), ['fresh', 'edge', 'unseen', 'manual'])
+})
+ok('when the whole feed is stale nothing is left out', () => {
+  const old = now.getTime() - 5 * D
+  const ev = [mk('a', { source: 'gisekibris', last_seen_at: iso(old) }), mk('b', { source: 'gisekibris', last_seen_at: iso(old - 3 * H) }), mk('c', { source: 'gisekibris', last_seen_at: iso(old - 19 * H) })]
+  assert.equal(offFeedIds(ev).size, 0)
+  assert.equal(baseSet(ev, { now, adult: true }).length, 3)
+})
+ok('ended events are not in the base set', () => {
+  const ev = [mk('live'), mk('over', { start_date: iso(now.getTime() - 3 * D), end_date: iso(now.getTime() - 2 * D) })]
+  assert.deepEqual(baseSet(ev, { now, adult: true }).map(e => e.id), ['live'])
+})
+
+// ── Popüler ──
+const loadWith = (table, calls = []) => loadGoingCounts(table.ids, async chunk => { calls.push(chunk.length); if (table.fail) return { data: null, error: { message: 'x' } }; return { data: chunk.filter(id => table.counts[id] != null).map(id => ({ event_id: id, n: table.counts[id] })), error: null } })
+{
+  const base = ['a', 'b', 'c', 'd'].map(id => mk(id))
+  const two = new Map([['a', 5], ['b', 3]]), three = new Map([['a', 5], ['b', 3], ['c', 9]])
+  assert.equal(popularAvailable(base, two), false)
+  assert.equal(popularAvailable(base, three), true)
+  assert.equal(popularAvailable(base, null), false)
+  assert.deepEqual(popularCandidates(base, three).map(e => e.id), ['a', 'b', 'c'])
+  n++; console.log('ok  popular: 2 events with a count = hidden, 3 = shown, unknown = hidden')
+}
+ok('order: highest count first, ties by start date (then id)', () => {
+  const t0 = now.getTime()
+  const ev = [mk('late', { start_date: iso(t0 + 5 * D) }), mk('early', { start_date: iso(t0 + 1 * D) }), mk('top', { start_date: iso(t0 + 9 * D) }), mk('mid', { start_date: iso(t0 + 3 * D) })]
+  const counts = new Map([['late', 4], ['early', 4], ['top', 12], ['mid', 4]])
+  assert.deepEqual(orderPopular(ev, counts).map(e => e.id), ['top', 'early', 'mid', 'late'])
+})
+{
+  const ids = Array.from({ length: 201 }, (_, i) => `id${i}`)
+  const calls = []
+  const counts = await loadWith({ ids, counts: { id0: 3, id200: 7, id5: 2 } }, calls)
+  ok('201 ids go out in chunks of 200 + 1 and nothing is lost', () => {
+    assert.deepEqual(calls, [200, 1]); assert.equal(COUNT_CHUNK, 200)
+    assert.deepEqual(chunkIds(ids).map(c => c.length), [200, 1]); assert.deepEqual(chunkIds(ids.slice(0, 200)).map(c => c.length), [200]); assert.deepEqual(chunkIds([]), [])
+    assert.equal(counts.get('id200'), 7); assert.equal(counts.get('id0'), 3)
+  })
+  ok('a count below 3 is ignored even if it comes back', () => { assert.equal(counts.has('id5'), false) })
+  const failed = await loadWith({ ids, counts: {}, fail: true })
+  const thrown = await loadGoingCounts(['x'], async () => { throw new Error('offline') })
+  ok('an rpc error (or a throw) = no counts = the view hidden, never an error', () => { assert.equal(failed, null); assert.equal(thrown, null); assert.equal(popularAvailable([mk('a')], failed), false) })
+}
+
+// ── Yeni eklenenler ──
+const created = d => iso(now.getTime() - d * D)
+ok('14-day edge: exactly 14 days is new, 14 days and a second is not', () => {
+  const edge = now.getTime() - 14 * D
+  assert.equal(newAvailable([mk('a', { created_at: iso(edge) })], now), true)
+  assert.equal(newAvailable([mk('a', { created_at: iso(edge - 1000) })], now), false)
+  assert.equal(newAvailable([mk('a', { created_at: 'x' }), mk('b', { created_at: null })], now), false)
+})
+ok('an old show with a new date comes back, with all its dates', () => {
+  const t0 = now.getTime()
+  const ev = [
+    mk('old1', { title: 'Jazz Night', location: 'Pera, Girne', created_at: created(60), start_date: iso(t0 + 1 * D) }),
+    mk('old2', { title: 'Jazz Night', location: 'Pera, Girne', created_at: created(60), start_date: iso(t0 + 8 * D) }),
+    mk('new3', { title: 'jazz  night', location: 'Pera,  Girne', created_at: created(2), start_date: iso(t0 + 15 * D) }),   // folded: same show
+    mk('other', { title: 'Rock', location: 'Club, Girne', created_at: created(40) }),
+  ]
+  const idx = newShows(ev, now)
+  assert.deepEqual(newCandidates(ev, idx).map(e => e.id), ['old1', 'old2', 'new3'])
+  const cards = groupNew(newCandidates(ev, idx), idx)
+  assert.equal(cards.length, 1)
+  assert.deepEqual([cards[0].event.id, cards[0].more], ['old1', 2])      // the soonest date, "+2"
+})
+ok('same title in another place is another show', () => {
+  const ev = [mk('a', { title: 'Jazz', location: 'Pera, Girne', created_at: created(1) }), mk('b', { title: 'Jazz', location: 'Dome, Girne', created_at: created(50) })]
+  assert.deepEqual(newCandidates(ev, newShows(ev, now)).map(e => e.id), ['a'])
+})
+ok('filter first, then group: the card is the soonest MATCHING date and "+n" counts only matching dates', () => {
+  const t0 = now.getTime()
+  const ev = [mk('s1', { title: 'Show', location: 'Hall, Girne', created_at: created(1), start_date: iso(t0 + 1 * D) }),
+    mk('s2', { title: 'Show', location: 'Hall, Girne', created_at: created(1), start_date: iso(t0 + 2 * D) }),
+    mk('s3', { title: 'Show', location: 'Hall, Girne', created_at: created(1), start_date: iso(t0 + 3 * D) })]
+  const idx = newShows(ev, now)
+  const all = groupNew(newCandidates(ev, idx), idx)
+  assert.deepEqual([all[0].event.id, all[0].more], ['s1', 2])
+  const filtered = groupNew(newCandidates(ev, idx).filter(e => e.id !== 's1'), idx)      // e.g. a date filter dropped the first date
+  assert.deepEqual([filtered[0].event.id, filtered[0].more], ['s2', 1])
+  const one = groupNew(newCandidates(ev, idx).filter(e => e.id === 's3'), idx)
+  assert.deepEqual([one[0].event.id, one[0].more], ['s3', 0])                              // no tag
+  assert.deepEqual(groupNew([], idx), [])                                                   // every date filtered out: no card
+  // search narrows the same way
+  const searched = searchEvents(newCandidates(ev, idx), 'zzz', () => null, 'English')
+  assert.deepEqual(groupNew(searched, idx), [])
+})
+ok('shows are ordered by their newest created_at, ties by start date', () => {
+  const t0 = now.getTime()
+  const ev = [mk('x', { title: 'X', created_at: created(5), start_date: iso(t0 + 9 * D) }), mk('y', { title: 'Y', created_at: created(1) }), mk('z', { title: 'Z', created_at: created(5), start_date: iso(t0 + 2 * D) })]
+  const idx = newShows(ev, now)
+  assert.deepEqual(groupNew(newCandidates(ev, idx), idx).map(c => c.event.id), ['y', 'z', 'x'])
+})
+
+// ── the row ──
+ok('views are list-driven, Tümü first; fewer than two = no row; an unavailable open view falls back to Tümü', () => {
+  assert.deepEqual(availableViews({ popular: false, fresh: false }), ['all'])
+  assert.deepEqual(availableViews({ popular: true, fresh: false }), ['all', 'popular'])
+  assert.deepEqual(availableViews({ popular: true, fresh: true }), ['all', 'popular', 'new'])
+  assert.equal(effectiveView('popular', ['all', 'new']), 'all')
+  assert.equal(effectiveView('new', ['all', 'new']), 'new')
+  assert.equal(effectiveView('all', ['all']), 'all')
+})
+ok('availability does not depend on filters: it reads the base set only', () => {
+  const ev = [mk('a', { created_at: created(1) })]
+  const base = baseSet(ev, { now, adult: false })
+  assert.equal(newAvailable(base, now), true)
+  assert.equal(newAvailable(baseSet([mk('n', { category: 'nightlife', created_at: created(1) })], { now, adult: false }), now), false)   // nightlife-only: hidden for a non-adult
+})
+
+console.log(`\nevent views: OK (${n} checks)`)

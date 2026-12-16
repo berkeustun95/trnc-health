@@ -789,3 +789,8 @@ export const EVENTS_SOCIAL_LIVE = true
 // renders exactly what it did before. NOT a MODULE_FLAGS key (the EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview
 // show it through EVENTS_FIND in constants/redesign.js.
 export const EVENTS_FIND_LIVE = false
+
+// Events slice 1B (the Popüler and Yeni eklenenler views above the filters in Etkinlikler). false = production renders exactly what
+// 1A does: no extra columns, no rpc call, no row. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it through
+// EVENTS_VIEWS in constants/redesign.js, and only where EVENTS_FIND is on too.
+export const EVENTS_VIEWS_LIVE = false
