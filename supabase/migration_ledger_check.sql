@@ -392,7 +392,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261293_undo_events_gise_hide_yusuf_19dec.sql', 'abd12c652c9e85c356ac8df74c288586bb62d9945d70a8a66a5f8378ef438fcb'),
   ('20261294_undo_events_gise_hide_oguzhan_19dec.sql', 'e8bf94de138e7dcffc77bd32951e36bd275200142a735d22af67fe4507b848a6'),
   ('20261295_undo_events_gise_hide_maskeliler_23dec.sql', '9de180912d85d59afe658315032aff24559edd40d2d42da9a8b4c2937a94e1d1'),
-  ('20261297_data_jobs_alert_delivery.sql', 'dc219a3a7866b34d0e523794309c456e8984b29b1c44a7664fa2c0b6be9cfff5')
+  ('20261297_data_jobs_alert_delivery.sql', 'e14d87fd7a12449f82c4c68520dc3528d3c4fda53fa18fede1ab4d4cc5224d00')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

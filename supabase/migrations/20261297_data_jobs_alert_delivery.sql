@@ -19,8 +19,19 @@
 --        row, no push. 22:30 is quiet, 08:00 is not. Whatever happened overnight is told at the first tick from 08:00 (compared with what
 --        the phones were last told), and a failure that began and ended inside the night is never told.
 --      - AN ADDRESS: some admin with a non-blank token, or some recipient whose CURRENT role is customer with a non-blank token.
---        WITH one: a failing job that is new or undelivered is announced ("<key>: failed / stale / off") and marked delivered; changed,
---        24 h repeat and recovered work as before; an undelivered failure that ended before any address existed is dropped silently.
+--        WITH one: a failing job that is new or undelivered is announced ("<key>: failed / stale / off") and marked delivered; a recovery
+--        goes out straight away (outside quiet hours); the repeat rules below apply to a job that stays red; an undelivered failure that
+--        ended before any address existed is dropped silently.
+--        ONE PUSH PER JOB PER 24 HOURS (new here, and a DELIBERATE change of the admin behaviour of 20261253, where a different reason was
+--        pushed at once): after a job has been announced, while it stays red it gets at most one line per 24 hours. At the first tick
+--        whose time is more than 24 hours after alerted_at (or when alerted_at is empty) the job gets exactly ONE line: "<key>: changed" when
+--        the named reasons now differ from what the phones were last told (both known), otherwise "<key>: still <word>"; never both.
+--        alerted_at becomes that tick and last_checks the current reasons. Before that tick the job is HELD: no line, alerted_at untouched,
+--        and last_checks stays at what the phones were last told (also when it is empty), the same hold as the no-address wait. So a
+--        change is told at the next due tick, a change that went back is told as "still", and repeated changes cannot postpone the repeat.
+--        Not held, still straight away: the first announcement, an undelivered failure's delivery, "recovered" (outside quiet hours), and
+--        a NEW failure after a recovery or after a resume (the job had gone quiet, so it is a new alert and can come inside 24 hours of
+--        the earlier push). The admin text carries the named reasons on a "changed" or "still" line exactly as it does today.
 --        WITHOUT one: a NEW failure writes today's single line (each admin's notifications row and a push_log row with a NULL request id),
 --        is marked undelivered and nothing more is written while it stays that way; a failure that ended meanwhile is dropped; a job
 --        already announced WAITS (a change, a 24 h repeat, a recovery write no line and leave last_attention, last_checks and alerted_at
@@ -451,12 +462,15 @@ BEGIN
         v_line := (v_key || ': ' || v_word);
         v_alerted := p_now;
         v_nu := false;
-      ELSIF v_att AND v_last_att AND v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN
-        v_line := (v_key || ': changed');
-        v_alerted := p_now;
       ELSIF v_att AND v_last_att AND (v_alerted IS NULL OR v_alerted < p_now - interval '24 hours') THEN
-        v_line := (v_key || ': still ' || v_word);
+        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN
+          v_line := (v_key || ': changed');
+        ELSE
+          v_line := (v_key || ': still ' || v_word);
+        END IF;
         v_alerted := p_now;
+      ELSIF v_att AND v_last_att THEN
+        v_newchk := v_lastchk;
       ELSIF NOT v_att AND v_last_att THEN
         IF v_u THEN
           v_nu := false;
@@ -686,6 +700,10 @@ BEGIN
      OR strpos(v_fn, 'v_alerted < p_now - interval ''24 hours''') = 0
      OR strpos(v_fn, 'isodow FROM (p_now AT TIME ZONE ''Asia/Famagusta'')) = 1') = 0
      OR strpos(v_fn, '(v_key || '': changed'')') = 0
+     OR strpos(v_fn, 'ELSIF v_att AND v_last_att THEN') = 0
+     OR strpos(v_fn, 'v_alerted < p_now - interval ''24 hours''') > strpos(v_fn, '(v_key || '': changed'')')
+     OR strpos(v_fn, '(v_key || '': changed'')') > strpos(v_fn, '(v_key || '': still '' || v_word)')
+     OR strpos(v_fn, '(v_key || '': still '' || v_word)') > strpos(v_fn, 'ELSIF v_att AND v_last_att THEN')
      OR strpos(v_fn, 'data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)') = 0
      OR strpos(v_fn, 'last_checks = excluded.last_checks') = 0
      OR strpos(v_fn, 'COLLATE "C"') = 0 THEN
@@ -723,7 +741,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261297_data_jobs_alert_delivery.sql', 'dc219a3a7866b34d0e523794309c456e8984b29b1c44a7664fa2c0b6be9cfff5')
+VALUES ('20261297_data_jobs_alert_delivery.sql', 'e14d87fd7a12449f82c4c68520dc3528d3c4fda53fa18fede1ab4d4cc5224d00')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

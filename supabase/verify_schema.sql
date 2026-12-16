@@ -4255,6 +4255,7 @@ WITH report AS (
     -- The watchdog stays an EXISTING notifications writer (still exactly one INSERT INTO notifications, the admin loop); the everyday account gets a push and a
     -- push_log row only, so the 1066_notification_type writer count is NOT changed by this file. It owns what changed in the 1211 / 1250 labels: the admin loop is no
     -- longer the only push.
+    -- It also owns the one-push-per-job-per-24-h rule (a change of reasons waits for the next due tick), which deliberately changes the admin behaviour of 20261253.
     UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_alert_recipients: owned by postgres, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table or column); exactly user_id uuid + added_at timestamptz; primary key on user_id; foreign key to auth.users that cascades',
       COALESCE((SELECT c.relrowsecurity AND pg_get_userbyid(c.relowner) = 'postgres' FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_recipients')), false)
       AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_recipients') = 0
@@ -4292,6 +4293,14 @@ WITH report AS (
       AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL
                            AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner)
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')), false)
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: one push per job per 24 h while it stays red: the 24 h condition comes first, then the choice between changed and still (never both), then the hold branch that leaves alerted_at alone and keeps last_checks at what the phones were told (code shapes, in that order)',
+      COALESCE((SELECT strpos(d, 'v_alerted < p_now - interval ''24 hours''') > 0
+                       AND strpos(d, 'v_alerted < p_now - interval ''24 hours''') < strpos(d, '(v_key || '': changed'')')
+                       AND strpos(d, '(v_key || '': changed'')') < strpos(d, '(v_key || '': still '' || v_word)')
+                       AND strpos(d, '(v_key || '': still '' || v_word)') < strpos(d, 'ELSIF v_att AND v_last_att THEN')
+                       AND strpos(d, 'ELSIF v_att AND v_last_att THEN') > 0
+                       AND strpos(d, 'ELSIF v_att AND v_last_att AND v_sig IS NOT NULL') = 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
     -- 1297-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).

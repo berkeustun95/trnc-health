@@ -1,10 +1,11 @@
 // Data jobs alert delivery (migration 20261297_data_jobs_alert_delivery.sql) against a Supabase-shaped Postgres
 // (scripts/migration-harness.mjs; PGlite = PostgreSQL 18, prod is older). By hand: node scripts/test-data-jobs-alert-delivery-sql.mjs
+//   --file=<path>  run the checks against another copy of the migration text (a red-first run against an earlier commit's file)
 //   --old-body   RED-FIRST MODE: the schema half of the file (table, column, marked row) is made by hand and the watchdog stays the
 //                20261253 body, so every behaviour check below runs against today's behaviour and must go red.
 // Chain, as supabase-migrate applies it: 20261205, 20261210, 20261211, 20261218, 20261250, 20261253 (scripts/lib/daily-health-chain.mjs),
 // plus the three stand-ins in ALERT_EXTRA, then the new file. Every tick passes p_now explicitly: nothing reads the wall clock.
-// Evidence of: the push texts and rows the watchdog writes for both accounts, quiet hours, the undelivered handling, the preflight
+// Evidence of: the push texts and rows the watchdog writes for both accounts, the one-push-per-job-per-24-h rule (a change waits for the next due tick), quiet hours, the undelivered handling, the preflight
 // refusals (with proof that nothing changed), the grants and cascade, the rollback, the verify_schema tokens, and that each mutant of the
 // file is caught. NOT evidence of: pg_cron / pg_net on the real database, PG 17 renderings, that Expo accepted a push, a dead token.
 import assert from 'node:assert/strict'
@@ -37,7 +38,8 @@ const buildBase = async () => {
 const closeAll = async () => { for (const d of opened.splice(0)) { try { await d.close() } catch {} } }
 const NEWF = FILES.find(f => /^\d+_data_jobs_alert_delivery\.sql$/.test(f))
 if (!OLDMODE) assert.ok(NEWF, 'the 20261297 migration file is missing')
-const NEWTEXT = NEWF ? readMig(NEWF) : ''
+const FILEARG = (process.argv.find(a => a.startsWith('--file=')) || '').slice(7)
+const NEWTEXT = FILEARG ? readFileSync(FILEARG, 'utf8') : NEWF ? readMig(NEWF) : ''
 let CUR = NEWTEXT
 const strip = s => s.replace(/^NOTIFY pgrst.*$/m, '')
 
@@ -186,9 +188,13 @@ const battery = async db => {
   t('named partner: nothing of the detail reaches the everyday account', /Fixture|menu|·|ADA/.test(s.pushes[1]), false)
   const at2 = plus(at1, 30 * MIN)
   await clear(db)
-  await tick(db, at2, { 'daily-health': 'failed' }, menu(at2, 'fixture-two'))
+  t('changed, half an hour after the announcement: nothing is sent (one push per job per 24 h)', await tick(db, at2, { 'daily-health': 'failed' }, menu(at2, 'fixture-two')), 0)
   s = await seen(db)
-  t('changed: admin line with the new detail, everyday "changed" only', s.pushes, [adminPush('daily-health: changed · ADA: Eatery: Fixture Two menu 32 days old'), everydayPush('daily-health: changed')])
+  t('changed inside 24 h: no push, no row', [s.pushes, s.notes, s.log], [[], [], []])
+  const at3 = plus(at1, 24 * H + 30 * MIN)
+  await tick(db, at3, { 'daily-health': 'failed' }, menu(at3, 'fixture-two'))
+  s = await seen(db)
+  t('changed, told at the first tick past 24 h: admin line with the new detail, everyday "changed" only', s.pushes, [adminPush('daily-health: changed · ADA: Eatery: Fixture Two menu 32 days old'), everydayPush('daily-health: changed')])
 
   await reset(db)
   await tick(db, at1, { 'daily-health': 'failed' })
@@ -321,6 +327,135 @@ const battery = async db => {
   await tick(db, WIN(D3, '08:14'), { 'daily-health': 'failed' })
   s = await seen(db)
   t('24 h repeat falling due in quiet hours: sent at 08:14 the morning after', s.pushes, [adminPush('daily-health: still failed'), everydayPush('daily-health: still failed')])
+
+  section('one push per job per 24 h while it stays red: a change waits for the next due tick')
+  {
+    const DH = { 'daily-health': 'failed' }
+    const CAFE = 'ADA: Eatery: Fixture Cafe menu 32 days old', TWO = 'ADA: Eatery: Fixture Two menu 32 days old'
+    const detail = item => (item === 'fixture-two' ? TWO : CAFE)
+    const lines = (word, item) => [adminPush(`daily-health: ${word}${item ? ' · ' + detail(item) : ''}`), everydayPush(`daily-health: ${word}`)]
+    const go = (iso, item) => tick(db, iso, DH, item ? menu(iso, item) : null)
+    const rows = async () => JSON.stringify(await stateAll(db))
+    const t0 = WIN(D1, '12:14')
+
+    await reset(db)
+    await go(t0, 'fixture-cafe')
+    await clear(db)
+    const st0 = await rows()
+    const quietTicks = [plus(t0, H), plus(t0, 6 * H), WIN(D2, '08:14'), WIN(D2, '12:14')]
+    const res = []
+    for (const iso of quietTicks) res.push([await go(iso, 'fixture-two'), (await seen(db)).pushes.length, (await counts(db)).n])
+    t('change at +1 h: silent at +1 h, +6 h, 08:14 and at exactly 24 h (both accounts, no row either)', res, quietTicks.map(() => [0, 0, 0]))
+    t('change at +1 h: the state row is byte-identical (alerted_at and last_checks untouched)', await rows(), st0)
+    const due1 = WIN(D2, '12:44')
+    await go(due1, 'fixture-two')
+    t('first tick past 24 h: ONE "changed", both accounts', (await seen(db)).pushes, lines('changed', 'fixture-two'))
+    t('after it: alerted_at is that tick and last_checks is the new reason', [flags(await stateOf(db, 'daily-health')).al, (await stateOf(db, 'daily-health')).last_checks], [due1, 'eatery_menu_old:ada:fixture-two'])
+    await clear(db)
+    const st1 = await rows()
+    const res2 = []
+    for (const [iso, item] of [[plus(due1, H), 'fixture-cafe'], [plus(due1, 7 * H), 'fixture-two'], [WIN(D3, '08:14'), 'fixture-cafe'], [WIN(D3, '12:44'), 'fixture-two']]) res2.push([await go(iso, item), (await seen(db)).pushes.length])
+    t('nothing again for another 24 h, however the reason moves (up to exactly 24 h)', [res2, await rows()], [[[0, 0], [0, 0], [0, 0], [0, 0]], st1])
+    await go(WIN(D3, '13:14'), 'fixture-cafe')
+    t('and one "changed" at the first tick past it', (await seen(db)).pushes, lines('changed', 'fixture-cafe'))
+
+    await reset(db)
+    await go(t0, 'fixture-cafe')
+    await clear(db)
+    const st2 = await rows()
+    const r3 = [await go(plus(t0, H), 'fixture-two'), await go(plus(t0, 2 * H), 'fixture-cafe')]
+    t('change and change back before 24 h: both ticks silent, state untouched', [r3, (await seen(db)).pushes, await rows()], [[0, 0], [], st2])
+    await go(WIN(D2, '12:44'), 'fixture-cafe')
+    t('the reason is the one the phones were told: "still failed", never "changed"', (await seen(db)).pushes, lines('still failed', 'fixture-cafe'))
+
+    await reset(db)
+    const grid = ['08:14', '11:14', '14:14', '17:14', '20:14']
+    const days = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']
+    let told = null, i = 0
+    const got = [], want = [], pushedAt = []
+    for (const d of days) for (const hm of grid) {
+      const iso = WIN(d, hm)
+      const item = i++ % 2 ? 'fixture-two' : 'fixture-cafe'
+      await clear(db)
+      await go(iso, item)
+      const p = (await seen(db)).pushes
+      got.push(`${hm} ${d}: ${p.length ? p.join(' / ').replace(/\n/g, '\\n') : '-'}`)
+      if (p.length) pushedAt.push(Date.parse(iso))
+      let exp = []
+      if (!told || Date.parse(iso) - told.at > 24 * H) {
+        exp = lines(!told ? 'failed' : told.item === item ? 'still failed' : 'changed', item)
+        told = { at: Date.parse(iso), item }
+      }
+      want.push(`${hm} ${d}: ${exp.length ? exp.join(' / ').replace(/\n/g, '\\n') : '-'}`)
+    }
+    t('a different reason every 3 h for five days: exactly the lines the rule gives, one per due tick (changed or still, never both)', got, want)
+    t('the gap between two pushes is always over 24 h, and there were five of them (08:14 on day 1, then 11:14, 14:14, 17:14, 20:14)', [pushedAt.length, pushedAt.slice(1).every((x, k) => x - pushedAt[k] > 24 * H)], [5, true])
+
+    await reset(db)
+    const q0 = WIN(D1, '22:14')
+    await go(q0, 'fixture-cafe')
+    await clear(db)
+    await go(WIN(D2, '12:14'), 'fixture-two')
+    t('the hold survives quiet hours: told at 22:14, the due time falls in the night; exactly 24 h later (22:14) is silent', [await go(WIN(D2, '22:14'), 'fixture-two'), (await seen(db)).pushes], [0, []])
+    const stQ = await rows()
+    t('22:44 and 07:44 are quiet (return 0, state byte-identical)', [await go(WIN(D2, '22:44'), 'fixture-two'), await go(WIN(D3, '07:44'), 'fixture-two'), await rows()], [0, 0, stQ])
+    await go(WIN(D3, '08:14'), 'fixture-two')
+    t('08:14: told once, "changed", both accounts', (await seen(db)).pushes, lines('changed', 'fixture-two'))
+    t('the 08:14 line moved alerted_at and last_checks', [flags(await stateOf(db, 'daily-health')).al, (await stateOf(db, 'daily-health')).last_checks], [WIN(D3, '08:14'), 'eatery_menu_old:ada:fixture-two'])
+
+    await reset(db)
+    await go(t0, 'fixture-cafe')
+    await clear(db)
+    const stA = await rows()
+    await setTok(db, ADMIN, null); await setTok(db, CUST, null)
+    const away = [await go(plus(t0, H), 'fixture-two'), await go(plus(t0, 3 * H), 'fixture-two')]
+    await setTok(db, ADMIN, TOKEN_ADMIN); await setTok(db, CUST, TOKEN_CUST)
+    const back1 = await go(plus(t0, 8 * H), 'fixture-two')
+    t('phone away, back before 24 h: every tick silent and the state still what the phones were told', [away, back1, (await seen(db)).pushes, await rows()], [[0, 0], 0, [], stA])
+    await go(WIN(D2, '12:44'), 'fixture-two')
+    t('and the first tick past 24 h tells the change once', (await seen(db)).pushes, lines('changed', 'fixture-two'))
+
+    await reset(db)
+    await go(t0, 'fixture-cafe')
+    await clear(db)
+    await setTok(db, ADMIN, null); await setTok(db, CUST, null)
+    const away2 = [await go(plus(t0, 3 * H), 'fixture-two'), await go(plus(t0, 26 * H), 'fixture-two')]
+    t('phone away across the due time: nothing is written', [away2, (await seen(db)).pushes, await rows()], [[0, 0], [], stA])
+    await setTok(db, ADMIN, TOKEN_ADMIN); await setTok(db, CUST, TOKEN_CUST)
+    await go(plus(t0, 27 * H), 'fixture-two')
+    t('back after 24 h: one line, "changed" against what the phones were last told', (await seen(db)).pushes, lines('changed', 'fixture-two'))
+    await clear(db)
+    t('and silent again at the next tick', await go(plus(t0, 27 * H + 30 * MIN), 'fixture-two'), 0)
+
+    await reset(db)
+    await go(t0, null)
+    t('control: told with no named reasons, last_checks is NULL', (await stateOf(db, 'daily-health')).last_checks, null)
+    await clear(db)
+    const stN = await rows()
+    t('reasons appear 1 h later: silent, and last_checks stays NULL (the hold also holds a NULL)', [await go(plus(t0, H), 'fixture-two'), (await seen(db)).pushes, await rows()], [0, [], stN])
+    await go(WIN(D2, '12:44'), 'fixture-two')
+    t('after 24 h with last_checks NULL: "still failed" (there is nothing to compare), never "changed"', (await seen(db)).pushes, lines('still failed', 'fixture-two'))
+    t('and last_checks is the reason now', (await stateOf(db, 'daily-health')).last_checks, 'eatery_menu_old:ada:fixture-two')
+
+    await reset(db)
+    await go(t0, 'fixture-cafe')
+    await go(plus(t0, H), 'fixture-two')
+    await clear(db)
+    await tick(db, plus(t0, 2 * H), {})
+    t('control: a recovery inside 24 h (after a held change) goes out at once', (await seen(db)).pushes, [adminPush('daily-health: recovered'), everydayPush('daily-health: recovered')])
+    await clear(db)
+    await go(plus(t0, 2 * H + 30 * MIN), 'fixture-two')
+    t('control: a failure after that recovery is a new alert and goes out at once, inside 24 h', (await seen(db)).pushes, lines('failed', 'fixture-two'))
+
+    await reset(db)
+    await tick(db, t0, { 'gisekibris-feed': 'failed' })
+    await pause(db, 'gisekibris-feed', 'Harness note')
+    await tick(db, plus(t0, 2 * H), { 'gisekibris-feed': 'failed' })
+    await resume(db, 'gisekibris-feed')
+    await clear(db)
+    await tick(db, plus(t0, 3 * H), { 'gisekibris-feed': 'failed' })
+    t('control: a failure after a pause and resume is a new alert and goes out at once, inside 24 h', (await seen(db)).pushes, [adminPush('gisekibris-feed: failed\ngisekibris-feed: resumed'), everydayPush('gisekibris-feed: failed\ngisekibris-feed: resumed')])
+  }
 
   section('no address (nobody has a push token)')
   const noTokens = async () => { await reset(db); await setTok(db, ADMIN, null); await setTok(db, CUST, null) }
@@ -481,7 +616,7 @@ const battery = async db => {
 
 // ─── parity: the admin side equals what the 20261253 body produces ──────────
 const parity = async () => {
-  section('the admin side equals the 20261253 body for the same input (winter, daytime)')
+  section('the admin side equals the 20261253 body for the same input (winter, daytime), except the one deliberate difference: a change inside 24 h waits')
   const oldDb = await buildBase()
   await oldDb.exec(`INSERT INTO public.eatery_partners (slug, name, is_active) VALUES ('fixture-cafe', 'Fixture Cafe', true), ('fixture-two', 'Fixture Two', true) ON CONFLICT (slug) DO NOTHING`)
   const { db: newDb } = await makeDb()
@@ -493,13 +628,14 @@ const parity = async () => {
   const steps = [
     ['first failure', (d, i) => tick(d, i, { 'daily-health': 'failed' }), WIN(D1, '12:14')],
     ['named', (d, i) => tick(d, i, { 'daily-health': 'failed' }, menu(i)), WIN(D1, '12:14')],
-    ['changed', (d, i) => tick(d, i, { 'daily-health': 'failed' }, menu(i, 'fixture-two')), WIN(D1, '12:44')],
-    ['still failed', (d, i) => tick(d, i, { 'daily-health': 'failed' }), WIN(D2, '13:14')],
-    ['recovered', (d, i) => tick(d, i, {}), WIN(D2, '13:44')],
+    ['changed (past 24 h)', (d, i) => tick(d, i, { 'daily-health': 'failed' }, menu(i, 'fixture-two')), WIN(D2, '13:14')],
+    ['changed (inside 24 h)', (d, i) => tick(d, i, { 'daily-health': 'failed' }, menu(i, 'fixture-two')), WIN(D1, '12:44')],
+    ['still failed', (d, i) => tick(d, i, { 'daily-health': 'failed' }), WIN(D3, '13:44')],
+    ['recovered', (d, i) => tick(d, i, {}), WIN(D3, '14:14')],
     ['stale', (d, i) => tick(d, i, { 'gisekibris-feed': 'stale' }), WIN(D3, '12:14')],
     ['off', (d, i) => tick(d, i, { 'expire-vehicles': 'off' }), WIN(D3, '12:44')],
   ]
-  const seqs = [['first failure', 'recovered'], ['named', 'changed', 'still failed', 'recovered'], ['stale', 'off']]
+  const seqs = [['first failure', 'recovered'], ['named', 'changed (past 24 h)', 'still failed', 'recovered'], ['stale', 'off']]
   for (const sq of seqs) {
     const outs = []
     for (const d of [oldDb, newDb]) {
@@ -515,6 +651,22 @@ const parity = async () => {
     }
     const half = outs.length / 2
     t(`parity ${sq.join(' > ')}: admin notifications rows, admin pushes (text and data) and admin push_log rows are the same`, outs.slice(half), outs.slice(0, half))
+  }
+  {
+    const outs = []
+    for (const d of [oldDb, newDb]) {
+      await resetOld(d)
+      if (d === newDb) await d.exec(`DELETE FROM public.data_jobs_alert_recipients`)
+      const got = []
+      for (const name of ['named', 'changed (inside 24 h)']) {
+        const st = steps.find(x => x[0] === name)
+        await clear(d)
+        await st[1](d, st[2])
+        got.push((await adminSide(d)).adminPushes)
+      }
+      outs.push(got)
+    }
+    t('the deliberate difference: a change 30 minutes after the announcement is pushed at once by the 20261253 body and not at all by the new one', outs, [[['aaa|Data jobs|default|data=admin/datajobs|daily-health: failed · ADA: Eatery: Fixture Cafe menu 32 days old'], ['aaa|Data jobs|default|data=admin/datajobs|daily-health: changed · ADA: Eatery: Fixture Two menu 32 days old']], [['aaa|Data jobs|default|data=admin/datajobs|daily-health: failed · ADA: Eatery: Fixture Cafe menu 32 days old'], []]])
   }
 }
 
@@ -804,6 +956,19 @@ const fullRun = async () => {
     m('u: a failure that ended without an address is not dropped', "    ELSIF NOT v_att AND v_u THEN\n      v_nu := false;\n    ELSIF v_last_att THEN", '    ELSIF v_last_att THEN')
     m('u: the exit rule needs an admin (a recipient alone is not enough)', 'IF NOT v_has_admin AND NOT v_has_addr THEN', 'IF NOT v_has_admin THEN')
     m('u: the state upsert forgets undelivered', "last_checks = excluded.last_checks,\n          undelivered = excluded.undelivered;", 'last_checks = excluded.last_checks;')
+    // one push per job per 24 h
+    const DUE = "      ELSIF v_att AND v_last_att AND (v_alerted IS NULL OR v_alerted < p_now - interval '24 hours') THEN\n        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN"
+    const PICK = "        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n          v_line := (v_key || ': changed');\n        ELSE\n          v_line := (v_key || ': still ' || v_word);\n        END IF;"
+    const HOLD = "      ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;"
+    m('24 h: "changed" no longer waits for the 24 h condition (the old immediate branch; the file assertions are kept satisfied by a comment, so only the behaviour checks can catch it)', DUE, "      -- v_alerted < p_now - interval '24 hours'\n      ELSIF v_att AND v_last_att AND v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n        v_line := (v_key || ': changed');\n        v_alerted := p_now;\n" + DUE)
+    m('24 h: last_checks moves during the hold', HOLD, "      ELSIF v_att AND v_last_att THEN\n        NULL;")
+    m('24 h: last_checks moves during the hold when it is NULL', HOLD, "      ELSIF v_att AND v_last_att THEN\n        v_newchk := coalesce(v_lastchk, v_sig);")
+    m('24 h: alerted_at moves during the hold', HOLD, HOLD + "\n        v_alerted := p_now;")
+    m('24 h: "changed" is never chosen at the due tick', PICK, PICK.replace('IF v_sig IS NOT NULL', 'IF false AND v_sig IS NOT NULL'))
+    m('24 h: still and changed swapped (changed when nothing differs, still when it does)', PICK, "        -- (v_key || ': changed')\n        IF v_sig IS NOT NULL AND v_lastchk IS NOT NULL AND v_sig IS DISTINCT FROM v_lastchk THEN\n          v_line := (v_key || ': still ' || v_word);\n        ELSE\n          v_line := (v_key || ': changed');\n        END IF;")
+    m('24 h: still is chosen before changed (the order of the two checks swapped)', PICK, "        -- (v_key || ': changed')\n        IF true THEN\n          v_line := (v_key || ': still ' || v_word);\n        ELSE\n          v_line := (v_key || ': changed');\n        END IF;")
+    m('24 h: the 24 h window is closed at exactly 24 h', "      ELSIF v_att AND v_last_att AND (v_alerted IS NULL OR v_alerted < p_now - interval '24 hours') THEN\n        IF v_sig", "      -- v_alerted < p_now - interval '24 hours'\n      ELSIF v_att AND v_last_att AND (v_alerted IS NULL OR v_alerted <= p_now - interval '24 hours') THEN\n        IF v_sig")
+    m('24 h: the file no longer carries the hold (its own assertion must refuse)', HOLD, "      ELSIF v_att AND v_last_att AND false THEN\n        v_newchk := v_lastchk;")
     // the send
     m('send: the role is not checked at send time', "WHERE p.role = 'customer' AND nullif(btrim(p.push_token), '') IS NOT NULL\n            ORDER BY", "WHERE nullif(btrim(p.push_token), '') IS NOT NULL\n            ORDER BY")
     m('send: one phone gets two pushes (no token de-duplication)', 'CONTINUE WHEN r.push_token = ANY (v_used);', 'CONTINUE WHEN false;')
