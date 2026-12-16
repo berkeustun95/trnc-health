@@ -17,6 +17,9 @@
 --   deployed. That migration must refuse unless each function has recorded a real run with the new rules; it then drops the constraint and sets
 --   approvals_open = true. This file does not contain that migration, the function changes or any run-log column. A re-run of this file after
 --   that never closes or opens anything: the column and constraint are created with the table, and an existing table is left as it is.
+--   NOTES FOR SLICE 4 (the admin screen): read approvals_open from admin_event_settings() BEFORE moving any photo to the public bucket, and move
+--   the files back out again if the approval is refused (a refused approve_event_submission leaves the database untouched, but a file already
+--   moved stays where it was moved).
 -- FIRST-LINE STOPS THAT NEED NO MIGRATION: write_mode 'off'; nightlife_gate 'off'; pause event-review-alerts and event-draft-heads-up in
 --   Veri İşleri. The undo of this file is 20261291.
 --   write_mode 'off' STOPS adding and editing, NOT cancelling (Berke, 2026-12-16): an organiser can still cancel their own live event while the
@@ -756,21 +759,25 @@ BEGIN
 END
 $f$;
 
+-- The server switch rule, in ONE place (the gate and the photo upload / delete policies both use it): write_mode 'all' = everyone, 'testers' = a listed
+-- tester, 'off' = nobody; a missing settings row = nobody (fails closed). Callers: private.organiser_gate and public.event_submission_path_ok.
+CREATE OR REPLACE FUNCTION private.organiser_switch_open(p_uid uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $f$
+  SELECT coalesce((SELECT CASE s.write_mode WHEN 'all' THEN true WHEN 'testers' THEN private.is_event_tester(p_uid) ELSE false END
+                     FROM public.event_admin_settings s WHERE s.id), false)
+$f$;
+
 -- The gate every organiser write passes: a real (non-guest) account, the server switch open for it, 18+ by date of birth, not banned.
 -- p_ignore_switch (default false) skips ONLY the server-switch check: the one caller that passes it is cancel_my_event (Berke, 2026-12-16:
 -- the emergency stop blocks adding and editing, never cancelling). A new organiser function gets the switch unless it names this argument.
 CREATE OR REPLACE FUNCTION private.organiser_gate(p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false)
  RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $f$
-DECLARE v_uid uuid := auth.uid(); v_mode text; v_ban timestamptz;
+DECLARE v_uid uuid := auth.uid(); v_ban timestamptz;
 BEGIN
   IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
-  IF p_ignore_switch IS NOT TRUE THEN
-    SELECT s.write_mode INTO v_mode FROM public.event_admin_settings s WHERE s.id;
-    IF v_mode IS DISTINCT FROM 'all' AND NOT (v_mode IS NOT DISTINCT FROM 'testers' AND private.is_event_tester(v_uid)) THEN
-      RAISE EXCEPTION 'EVENTS_CLOSED';
-    END IF;
-  END IF;
+  IF p_ignore_switch IS NOT TRUE AND NOT private.organiser_switch_open(v_uid) THEN RAISE EXCEPTION 'EVENTS_CLOSED'; END IF;
   IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;
   IF NOT p_allow_banned THEN
     SELECT p.ugc_banned_until INTO v_ban FROM public.profiles p WHERE p.id = v_uid;
@@ -865,6 +872,12 @@ BEGIN
   END;
   SELECT s.state, s.author_id, s.owner_place_id INTO v_state, v_author, v_place FROM public.event_submissions s WHERE s.id = v_sub;
   IF NOT FOUND OR NOT private.row_accessible(auth.uid(), v_place, v_author) THEN RETURN false; END IF;
+  -- Berke, 2026-12-16: only cancelling ignores the emergency stop. Adding or deleting a photo follows the same switch rule as every organiser write (the gate)
+  -- (off: nobody, testers: testers, all: everyone) and is refused for a banned account; reading one's own photos stays allowed.
+  IF p_mode IN ('insert', 'delete') AND (NOT private.organiser_switch_open(auth.uid())
+     OR EXISTS (SELECT 1 FROM public.profiles pr WHERE pr.id = auth.uid() AND pr.ugc_banned_until IS NOT NULL AND pr.ugc_banned_until > now())) THEN
+    RETURN false;
+  END IF;
   RETURN CASE p_mode
     WHEN 'read'   THEN true
     WHEN 'insert' THEN v_state IN ('draft', 'needs_fix') AND (storage.foldername(p_name))[1] = auth.uid()::text
@@ -2843,6 +2856,7 @@ BEGIN
             WHERE p.pronamespace = 'private'::regnamespace
               AND p.proname = ANY (ARRAY['random_code', 'code_hash', 'hint_has_contact', 'validate_submission_photos', 'is_event_tester', 'nightlife_gate_applies',
                 'can_see_nightlife', 'compute_is_nightlife', 'is_place_member', 'row_accessible', 'event_images_base', 'admin_gate', 'organiser_gate',
+                'organiser_switch_open',
                 'event_allowance', 'event_field_hash', 'events_set_nightlife', 'places_after_category', 'events_before_delete', 'guard_organiser_stamps',
                 'guard_event_report', 'reassign_place_rows', 'log_event_review', 'link_place', 'push_one', 'photo_is_kept', 'submission_organiser_name',
                 'submission_problems', 'event_submission_version', 'event_draft_heads_up_at', 'assert_draft_room', 'release_place_events', 'notice_recipient']) LOOP
@@ -2878,7 +2892,7 @@ END $grants$;
 -- verification:begin
 DO $$
 DECLARE
-  v_b boolean; v_n int; v_rows int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false; v_names text[];
+  v_b boolean; v_cv boolean; v_cm int; v_n int; v_rows int; v_s text; v_t text; r record; v_ok boolean := false; v_rolled boolean := false; v_names text[];
   v_pub text[] := ARRAY['id','organizer_name','title','description','images','start_date','end_date','location','location_url','status','rejection_reason',
     'created_at','category','ticket_url','latitude','longitude','price_from','price_text','source','external_id','updated_at','source_image_url',
     'description_i18n','last_seen_at','place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','performers','music_genre'];
@@ -2895,7 +2909,7 @@ DECLARE
     'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
     'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre'];
   v_privfn text[] := ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
-    'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
+    'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance',
     'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
     'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems',
     'event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'];
@@ -3013,7 +3027,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (v_pubfn || ARRAY['event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status']))
                                              OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_privfn));
   RAISE NOTICE 'functions of this file found: %', v_n;
-  IF v_n IS DISTINCT FROM 44 + 5 + 32 THEN RAISE EXCEPTION 'expected 81 functions of this file, found %', v_n; END IF;
+  IF v_n IS DISTINCT FROM 44 + 5 + 33 THEN RAISE EXCEPTION 'expected 82 functions of this file, found %', v_n; END IF;
   -- the photo lock, the venue copy, the notice recipient and the source guard are in the installed bodies (shapes, anchored to code)
   IF (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.event_submissions'::regclass AND conname = 'event_submissions_etags_check') <> 1
      OR NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.event_submissions'::regclass AND attname = 'private_object_etags' AND NOT attisdropped) THEN
@@ -3074,10 +3088,13 @@ BEGIN
     RAISE EXCEPTION 'event_admin_settings.approvals_open is not boolean NOT NULL DEFAULT false';
   END IF;
   SELECT s.approvals_open INTO v_b FROM public.event_admin_settings s WHERE s.id;
-  v_t := (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = 'public.event_admin_settings'::regclass AND c.conname = 'event_admin_settings_approvals_locked');
-  RAISE NOTICE 'approval lock: value %, constraint %', v_b, coalesce(v_t, '(absent: opened by a later migration)');
-  IF current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' AND (v_b IS DISTINCT FROM false OR v_t IS NULL OR v_t NOT LIKE '%approvals_open%') THEN
-    RAISE EXCEPTION 'the approval lock is not on after the first apply (value %, constraint %)', v_b, v_t;
+  SELECT pg_get_constraintdef(c.oid), c.convalidated INTO v_t, v_cv FROM pg_constraint c
+   WHERE c.conrelid = 'public.event_admin_settings'::regclass AND c.conname = 'event_admin_settings_approvals_locked';
+  RAISE NOTICE 'approval lock: value %, constraint % (validated %)', v_b, coalesce(v_t, '(absent: opened by a later migration)'), v_cv;
+  -- locked = value false AND exactly CHECK ((NOT approvals_open)) and validated: any other check on that column (IS NOT NULL ...) does not hold it shut
+  IF (v_b IS NOT DISTINCT FROM false OR current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes')
+     AND (v_b IS DISTINCT FROM false OR v_t IS DISTINCT FROM 'CHECK ((NOT approvals_open))' OR v_cv IS NOT TRUE) THEN
+    RAISE EXCEPTION 'the approval lock is not on (value %, constraint %, validated %)', v_b, v_t, v_cv;
   END IF;
   IF v_b IS NOT DISTINCT FROM true AND v_t IS NOT NULL THEN RAISE EXCEPTION 'approvals_open is true with its constraint still there'; END IF;
   SELECT p.prosrc INTO v_t FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)');
@@ -3085,25 +3102,35 @@ BEGIN
      OR position('APPROVALS_LOCKED' IN v_t) > position('FOR UPDATE' IN v_t) OR position('APPROVALS_LOCKED' IN v_t) > position('FROM public.event_submissions' IN v_t) THEN
     RAISE EXCEPTION 'approve_event_submission does not check the approval lock before it reads or locks anything';
   END IF;
-  -- the emergency stop blocks adding and editing, never cancelling. ALLOWLIST: across public and private (the gate itself and comments left out),
-  -- every organiser_gate(...) call has exactly the argument text '' or 'true'; 'true, true' only in cancel_my_event. Any other spelling (named,
-  -- TRUE, NOT false, NULL, a quoted name) fails: a call this check cannot read is a call it refuses. The gate's own defaults must both be false.
+  -- the emergency stop blocks adding and editing, never cancelling. ALLOWLIST: exactly ONE function is named organiser_gate in public + private; across
+  -- every OTHER function there (only the gate's own oid is left out) every organiser_gate(...) call, comments stripped, has exactly the argument text
+  -- '' or 'true'; 'true, true' only in cancel_my_event. Any other spelling (named, TRUE, NOT false, NULL, a quoted name) fails: a call this check cannot
+  -- read is a call it refuses. No body may mention the gate inside a comment or a string that looks like one (the count of mentions must be the same
+  -- before and after the comments are stripped), and no function with a SQL-standard body (prosqlbody) may depend on the gate. Defaults both false.
   SELECT pg_get_function_arguments(to_regprocedure('private.organiser_gate(boolean,boolean)')) INTO v_s;
   IF v_s IS DISTINCT FROM 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' THEN
-    RAISE EXCEPTION 'organiser_gate arguments are not (p_allow_banned false, p_ignore_switch false): %', v_s;
+    RAISE EXCEPTION 'organiser_gate allowlist broken: arguments are not (p_allow_banned false, p_ignore_switch false): %', v_s;
   END IF;
+  SELECT count(*) INTO v_n FROM pg_proc p WHERE p.proname = 'organiser_gate' AND p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace);
+  IF v_n <> 1 THEN RAISE EXCEPTION 'organiser_gate allowlist broken: % functions are named organiser_gate in public and private (want exactly 1)', v_n; END IF;
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+   WHERE d.refobjid = to_regprocedure('private.organiser_gate(boolean,boolean)')::oid AND p.prosqlbody IS NOT NULL;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'organiser_gate allowlist broken: % function(s) with a SQL-standard body depend on the gate (their calls cannot be read)', v_n; END IF;
   WITH src AS (
-    SELECT p.proname AS n, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
-      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.proname <> 'organiser_gate'),
+    SELECT p.proname AS n, p.prosrc AS raw, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
+      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+       AND p.oid IS DISTINCT FROM to_regprocedure('private.organiser_gate(boolean,boolean)')::oid),
   calls AS (
     SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
-  SELECT string_agg(DISTINCT c.n || '(' || c.a || ')', '; ' ORDER BY c.n || '(' || c.a || ')') FILTER (WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))),
-         count(*) FILTER (WHERE c.n = 'cancel_my_event' AND c.a = 'true, true'),
-         (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) - count(*)
-    INTO v_s, v_n, v_rows FROM calls c;
+  SELECT (SELECT string_agg(DISTINCT c.n || '(' || c.a || ')', '; ' ORDER BY c.n || '(' || c.a || ')') FROM calls c
+           WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))),
+         (SELECT count(*) FROM calls c WHERE c.n = 'cancel_my_event' AND c.a = 'true, true'),
+         (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) - (SELECT count(*) FROM calls),
+         (SELECT count(*) FROM src, regexp_matches(src.raw, 'organiser_gate', 'gi')) - (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi'))
+    INTO v_s, v_n, v_rows, v_cm;
   RAISE NOTICE 'organiser_gate calls outside the allowlist: %', coalesce(v_s, '(none)');
-  IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 THEN
-    RAISE EXCEPTION 'organiser_gate allowlist broken: outside it [%], cancel_my_event true-true calls %, mentions not read as a call %', v_s, v_n, v_rows;
+  IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 OR v_cm <> 0 THEN
+    RAISE EXCEPTION 'organiser_gate allowlist broken: outside it [%], cancel_my_event true-true calls %, mentions not read as a call %, mentions hidden in comments %', v_s, v_n, v_rows, v_cm;
   END IF;
   IF (SELECT count(*) FROM public.event_admin_settings) <> 1 OR (SELECT count(*) FROM public.event_alert_state) <> 1 THEN RAISE EXCEPTION 'a one-row table is not one row'; END IF;
   IF EXISTS (SELECT 1 FROM public.app_public_config WHERE key = 'ada_whatsapp') AND current_setting('mig1290.first_run', true) IS NOT DISTINCT FROM 'yes' THEN
@@ -3173,7 +3200,7 @@ DECLARE
   v_plc uuid := gen_random_uuid(); v_ev1 uuid := gen_random_uuid(); v_up uuid := gen_random_uuid(); v_past uuid := gen_random_uuid();
   v_gis uuid := gen_random_uuid(); v_draft uuid := gen_random_uuid(); v_org uuid := gen_random_uuid();
   v_writes text[]; v_admins text[];
-  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false; v_wm text; v_open boolean; v_sub uuid := gen_random_uuid(); v_h text;
+  r record; v_err text; v_rows int; v_bool boolean; v_ok boolean; v_n int := 0; v_n0 int; v_rolled boolean := false; v_wm text; v_mode0 text; v_chk boolean; v_open boolean; v_sub uuid := gen_random_uuid(); v_h text;
 BEGIN
   v_all := ARRAY[uAdm, uA, uB, uC, uMin, uNod];
   cl_adm  := json_build_object('sub', uAdm, 'role', 'authenticated')::text;
@@ -3201,9 +3228,13 @@ BEGIN
     'SELECT public.admin_event_settings()', format('SELECT public.admin_set_event_genre(%L, NULL)', v_nil),
     'SELECT public.admin_save_music_genre(''zz_selftest'', 1, false, ''{}''::jsonb)'];
 
+  SELECT write_mode INTO v_mode0 FROM public.event_admin_settings WHERE id;
   BEGIN
     PERFORM set_config('request.jwt.claims', '', true);
     EXECUTE 'SET LOCAL ROLE postgres';
+    -- the checks below assume the first-apply state (testers + the four listed testers): a re-run while write_mode is 'off' or 'all' must not fail with a misleading refusal.
+    -- The change is inside the block the sentinel rolls back, and read back after it.
+    UPDATE public.event_admin_settings SET write_mode = 'testers' WHERE id;
     INSERT INTO auth.users (id, email, is_anonymous)
       SELECT x, 'selftest-organiser-' || x::text || '@example.invalid', false FROM unnest(v_all) x;
     INSERT INTO public.profiles (id, role) SELECT x, 'customer' FROM unnest(v_all) x ON CONFLICT (id) DO NOTHING;
@@ -3349,6 +3380,9 @@ BEGIN
                      || (SELECT count(*) FROM public.event_photo_moves)::text || '/' || (SELECT string_agg(state || version::text, ',') FROM public.event_submissions WHERE id = v_sub)) THEN
         RAISE EXCEPTION 'ORGANISER_SELFTEST: a refused approval changed something';
       END IF;
+      v_chk := false;
+      BEGIN UPDATE public.event_admin_settings SET approvals_open = true WHERE id; EXCEPTION WHEN check_violation THEN v_chk := true; END;
+      IF NOT v_chk THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: while locked, setting approvals_open = true must be refused with check_violation'; END IF;
       ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked;
       UPDATE public.event_admin_settings SET approvals_open = true WHERE id;
       PERFORM set_config('request.jwt.claims', cl_adm, true);
@@ -3395,6 +3429,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'AD001' THEN v_rolled := true;
   END;
   IF NOT v_rolled THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: the sentinel did not fire'; END IF;
+  IF (SELECT write_mode FROM public.event_admin_settings WHERE id) IS DISTINCT FROM v_mode0 THEN RAISE EXCEPTION 'ORGANISER_SELFTEST: write_mode was not restored after the self-test'; END IF;
   IF v_open IS NOT TRUE AND ((SELECT approvals_open FROM public.event_admin_settings WHERE id) IS DISTINCT FROM false
      OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.event_admin_settings'::regclass AND conname = 'event_admin_settings_approvals_locked')) THEN
     RAISE EXCEPTION 'ORGANISER_SELFTEST: the approval lock is not locked again after the self-test';
@@ -3417,7 +3452,7 @@ END $acct$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261290_events_organiser.sql', 'a3ab0c0c090cc4bf82511e56aa5a99c00de03d9ee273295a09662e7239820d86')
+VALUES ('20261290_events_organiser.sql', '6afbc9712af21bfa4d797926dcce932e79fca0415e6dcdcacde3534f284bf4e1')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

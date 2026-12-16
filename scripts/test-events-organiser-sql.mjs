@@ -584,7 +584,7 @@ console.log('\n9. guests, admin gates, photos, decisions, settings, ACLs')
       FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('save_event_draft','approve_event_submission','set_event_admin_settings','event_review_alerts','event_draft_heads_up','can_see_nightlife','event_link_status','admin_delete_event') ORDER BY 1`)).rows
   console.log('   ACL (anon/authenticated/service_role):', acl.map(r => `${r.proname}:${+r.a}${+r.u}${+r.s}`).join(' '))
   t('no organiser or admin RPC is callable by anon (service_role always can); the two timers by service_role only; the 3 helpers by anyone', acl.map(r => `${r.proname}:${+r.a}${+r.u}${+r.s}`), ['admin_delete_event:011', 'approve_event_submission:011', 'can_see_nightlife:111', 'event_draft_heads_up:001', 'event_link_status:111', 'event_review_alerts:001', 'save_event_draft:011', 'set_event_admin_settings:011'].map(x => x))
-  t('private helpers: nobody (authenticated, anon, service_role) can execute them', await one(d, 'pg', `SELECT count(*)::int FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname IN ('admin_gate','organiser_gate','log_event_review','link_place','push_one','random_code') AND (has_function_privilege('authenticated',p.oid,'EXECUTE') OR has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE'))`), 0)
+  t('private helpers: nobody (authenticated, anon, service_role) can execute them', await one(d, 'pg', `SELECT count(*)::int FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname IN ('admin_gate','organiser_gate','organiser_switch_open','log_event_review','link_place','push_one','random_code') AND (has_function_privilege('authenticated',p.oid,'EXECUTE') OR has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE'))`), 0)
   t('every new table has RLS on, and no client can write any of them', (await q(d, 'pg', `SELECT c.relname, c.relrowsecurity, has_table_privilege('anon', c.oid,'INSERT,UPDATE,DELETE') a, has_table_privilege('authenticated', c.oid,'INSERT,UPDATE,DELETE') u FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres')`)).rows.filter(r => !r.relrowsecurity || r.a || r.u).length, 0)
 }
 
@@ -1031,7 +1031,7 @@ console.log('\n15. the in-file account checks bite: each deliberate break is ref
     for (const f of BASE) await applyFile(d, dir(f))
     tm(`red: ${name}`, await applyFile(d, mutant(file, from, to)), false, want)
   }
-  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE THEN", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE THEN")
+  await run('a guest claim passes the organiser gate', "IF v_uid IS NULL OR public.is_anonymous_session() THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE AND", "IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;\n  IF p_ignore_switch IS NOT TRUE AND")
   await run('an under-18 / no-DOB account passes the organiser gate', "IF NOT public.i_am_adult() THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;", "IF false THEN RAISE EXCEPTION 'ADULT_ONLY'; END IF;")
   await run('another customer can reach my draft (row access always true)', "SELECT p_uid IS NOT NULL AND CASE WHEN p_owner_place IS NOT NULL", "SELECT true OR CASE WHEN p_owner_place IS NOT NULL")
   await run('an admin RPC no longer checks the admin (guest-admin gate open)', "IF auth.uid() IS NULL OR public.is_anonymous_session() OR NOT public.is_admin() THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';", "IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'ADMIN_ONLY';")
@@ -2135,11 +2135,11 @@ console.log('\n24b. the allowlist and the behaviour check refuse every way of le
   await refused('start_event_edit passes TRUE in capitals (false, TRUE)', gateEdit('(false, TRUE)'), AL)
   await refused('start_event_edit passes NOT false (false, NOT false)', gateEdit('(false, NOT false)'), AL)
   await refused('start_event_edit passes NULL (false, NULL)', gateEdit('(false, NULL)'), AL)
-  await refused('the gate\'s own default for p_ignore_switch is flipped to true', [["p_ignore_switch boolean DEFAULT false)", "p_ignore_switch boolean DEFAULT true)"]], 'organiser_gate arguments are not')
-  const DEAD = "  IF p_ignore_switch IS NOT TRUE THEN\n    SELECT s.write_mode"
+  await refused('the gate\'s own default for p_ignore_switch is flipped to true', [["p_ignore_switch boolean DEFAULT false)", "p_ignore_switch boolean DEFAULT true)"]], 'organiser_gate allowlist broken: arguments are not')
+  const DEAD = "  IF p_ignore_switch IS NOT TRUE AND NOT private.organiser_switch_open"
   await refused('the switch check inside the gate is dead (IF false THEN)', [[DEAD, DEAD.replace('p_ignore_switch IS NOT TRUE', 'false')]], 'ORGANISER_SELFTEST: write_mode off')
   // NULL fails closed: with the allowlist switched off, a caller passing NULL must still be stopped by the gate. Old gate (NOT p_ignore_switch: NULL skips) is red; the real gate is green.
-  const noAllow = ["IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 THEN", "IF false THEN"]
+  const noAllow = ["IF v_s IS NOT NULL OR v_n <> 1 OR v_rows <> 0 OR v_cm <> 0 THEN", "IF false THEN"]
   await refused('NULL skips the switch when the gate says IF NOT p_ignore_switch (allowlist off, behaviour check alone)', [noAllow, ...gateEdit('(false, NULL)'), [DEAD, DEAD.replace('p_ignore_switch IS NOT TRUE', 'NOT p_ignore_switch')]], 'ORGANISER_SELFTEST: write_mode off')
   {
     let sql = readFileSync(dir(MIG), 'utf8')
@@ -2253,21 +2253,25 @@ await redOnce('25c. lock on: direct admin writes cannot publish an organiser eve
 
 {
   // d. the Gişe paths give the same answers with the migration (locked) as before it
+  const upsert = (key, title, days) => `INSERT INTO public.events (title, start_date, status, source, external_id, organizer_name, last_seen_at)
+     VALUES ('${title}', ${FUT(days)}, 'pending', 'gisekibris', '${key}', 'Gişe', now())
+     ON CONFLICT (source, external_id) DO UPDATE SET title = excluded.title, last_seen_at = excluded.last_seen_at RETURNING id`
   const gisProbe = async d => {
-    const ins = await q(d, 'svc', `INSERT INTO public.events (title, start_date, status, source, external_id, organizer_name, last_seen_at) VALUES ('Gis one', ${FUT(4)}, 'pending', 'gisekibris', 'gx-1', 'Gişe', now()) RETURNING id`)
+    await d.exec(`CREATE UNIQUE INDEX IF NOT EXISTS events_src_ext ON public.events (source, external_id)`)
+    const ins = await q(d, 'svc', upsert('gx-1', 'Gis one', 4))
     const id = ins.ok ? ins.rows[0].id : null
-    const upd = await q(d, 'svc', `UPDATE public.events SET title = 'Gis one v2', last_seen_at = now() WHERE id = '${id}'`)
-    const ins2 = await q(d, 'svc', `INSERT INTO public.events (title, start_date, status, source, external_id, organizer_name, last_seen_at) VALUES ('Gis two', ${FUT(5)}, 'pending', 'gisekibris', 'gx-2', 'Gişe', now()) RETURNING id`)
+    const upd = await q(d, 'svc', upsert('gx-1', 'Gis one v2', 4))
+    const ins2 = await q(d, 'svc', upsert('gx-2', 'Gis two', 5))
     const id2 = ins2.ok ? ins2.rows[0].id : '99999999-9999-4999-8999-999999999999'
     const apv = await q(d, 'admin', `UPDATE public.events SET status = 'approved' WHERE id = '${id}'`)
     const rej = await q(d, 'admin', `UPDATE public.events SET status = 'rejected', rejection_reason = 'no' WHERE id = '${id2}'`)
     const del = await q(d, 'admin', `DELETE FROM public.events WHERE id = '${id2}'`)
     const cust = await q(d, 'u5', `UPDATE public.events SET status = 'approved' WHERE id = '${id}'`)
-    return [ins.ok, upd.ok, apv.ok, rej.ok, del.ok, cust.ok && cust.rows.length, await one(d, 'pg', `SELECT status || ':' || title FROM public.events WHERE id = '${id}'`), await one(d, 'pg', `SELECT count(*)::int FROM public.events`)]
+    return [ins.ok, upd.ok && upd.rows[0].id === id, apv.ok, rej.ok, del.ok, cust.ok && cust.rows.length, await one(d, 'pg', `SELECT status || ':' || title FROM public.events WHERE id = '${id}'`), await one(d, 'pg', `SELECT count(*)::int FROM public.events`)]
   }
   const before = await gisProbe(await fresh(false)), after = await gisProbe(await fresh(true, true))
   t('25d. Gişe import insert/update and the admin approve / reject / delete of a Gişe event answer the same with the migration (locked) as before it', after, before)
-  t('  ...positive control: the answers are real (insert, update, approve, reject, delete all worked; a customer changed nothing)', before.slice(0, 5).every(x => x === true) && before[5] !== true, true)
+  t('  ...positive control: the answers are real (the importer upsert form inserts and updates the same row; approve, reject, delete all worked; a customer changed nothing)', before.slice(0, 5).every(x => x === true) && before[5] !== true, true)
   const dm = await fresh(true, true)
   await dm.exec(`ALTER TABLE public.events ADD CONSTRAINT zz_no_gis CHECK (source <> 'gisekibris')`)
   t('  break landed: a Gişe-blocking constraint is on the events table', await one(dm, 'pg', `SELECT count(*)::int FROM pg_constraint WHERE conname = 'zz_no_gis'`), 1)
@@ -2300,6 +2304,117 @@ await redOnce('25e. opened the future way (drop the CHECK, set true): approvals 
   await refusedAtApply('the check comes after the first read', [[CHECK_LINE + "  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;\n", "  SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;\n" + CHECK_LINE]], 'approve_event_submission does not check the approval lock')
   await refusedAtApply('the CHECK constraint is missing from the table', [["  CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open),\n", ""]], 'approval lock is not on')
   await refusedAtApply('the column starts open (DEFAULT true)', [["approvals_open  boolean     NOT NULL DEFAULT false,", "approvals_open  boolean     NOT NULL DEFAULT true,"]], 'event_admin_settings_approvals_locked')
+}
+
+
+console.log('\n26. review round 6: photo upload / delete follow the stop, the lock is held by exactly its CHECK, the gate allowlist, re-run in off')
+const PATH_OK_BLOCK = `  IF p_mode IN ('insert', 'delete') AND (NOT private.organiser_switch_open(auth.uid())
+     OR EXISTS (SELECT 1 FROM public.profiles pr WHERE pr.id = auth.uid() AND pr.ugc_banned_until IS NOT NULL AND pr.ugc_banned_until > now())) THEN
+    RETURN false;
+  END IF;
+`
+const pathDef = async d => (await q(d, 'pg', `SELECT pg_get_functiondef('public.event_submission_path_ok(text,text)'::regprocedure) AS d`)).rows[0].d
+await redOnce('26a. photo insert and delete by the organiser follow the switch (off: nobody; testers: testers only; all: everyone) and are refused for a banned account; a missing settings row is closed', async d => {
+  await d.exec(OPEN_SQL); await open(d)
+  await q(d, 'pg', `INSERT INTO public.event_testers (user_id) VALUES ('${U6}'), ('${ADULT}')`)
+  const WHO = ['u5', 'u6', 'u7', 'adult']   // owner (not a tester), tester, banned non-tester, banned tester
+  const dr = {}; for (const w of WHO) dr[w] = await draft(d, w, { title: `Photos ${w}` })
+  await q(d, 'pg', `UPDATE public.profiles SET ugc_banned_until = now() + interval '3 days' WHERE id IN ('${U7}', '${ADULT}')`)
+  const out = {}; let k = 0
+  for (const mode of ['off', 'testers', 'all']) {
+    await settings(d, `write_mode = '${mode}'`)
+    out[mode] = []
+    for (const w of WHO) {
+      const uid = SUB[w]; k++
+      const ins = await storageIns(d, w, `${uid}/${dr[w]}/${k}.jpg`)
+      const pre = `${uid}/${dr[w]}/${100 + k}.jpg`
+      await q(d, 'pg', `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('event-submissions', '${pre}', '${uid}')`)
+      const del = await storageDel(d, w, pre)
+      out[mode].push([ins.ok, del.ok && del.rows.length === 1])
+    }
+  }
+  // a missing settings row fails closed
+  await settings(d, `write_mode = 'all'`)
+  const keep = (await q(d, 'pg', `SELECT to_jsonb(s) j FROM public.event_admin_settings s`)).rows[0].j
+  await d.exec(`DELETE FROM public.event_admin_settings`)
+  const gone = await storageIns(d, 'u5', `${U5}/${dr.u5}/${++k}.jpg`)
+  await d.exec(`INSERT INTO public.event_admin_settings (id, write_mode, nightlife_gate, daily_brake, default_monthly, summary_times) VALUES (true, 'all', 'off', ${keep.daily_brake}, ${keep.default_monthly}, ARRAY['09:00'])`)
+  out.missing = gone.ok
+  return out
+}, { off: [[false, false], [false, false], [false, false], [false, false]], testers: [[false, false], [true, true], [false, false], [false, false]],
+     all: [[true, true], [true, true], [false, false], [false, false]], missing: false },
+  async d => { const def = await pathDef(d); if (!def.includes(PATH_OK_BLOCK)) throw new Error('the switch block was not found in path_ok'); await d.exec(def.replace(PATH_OK_BLOCK, '')) },
+  async dm => !(await pathDef(dm)).includes('organiser_switch_open'))
+await redOnce('26a2. with the switch off: reading one\'s own photos still works, the admin\'s delete and move still work, and so does the service_role clean-up', async d => {
+  await d.exec(OPEN_SQL); await open(d)
+  const id = await draft(d, 'u5', { title: 'Photos admin' })
+  const mk = async n => { const p = `${U5}/${id}/${n}.jpg`; await q(d, 'pg', `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ('event-submissions', '${p}', '${U5}')`); return p }
+  const [a, b, c] = [await mk(1), await mk(2), await mk(3)]
+  await settings(d, `write_mode = 'off'`)
+  const mine = (await q(d, 'u5', `SELECT count(*)::int n FROM storage.objects WHERE bucket_id='event-submissions'`)).rows[0].n
+  const adel = await storageDel(d, 'admin', a)
+  const amove = await q(d, 'admin', `UPDATE storage.objects SET bucket_id='event-images', name='organiser/${id}/2.jpg' WHERE bucket_id='event-submissions' AND name='${b}' RETURNING 1`)
+  const sdel = await q(d, 'svc', `DELETE FROM storage.objects WHERE bucket_id='event-submissions' AND name='${c}' RETURNING 1`)
+  const ownDel = await storageDel(d, 'u5', c)
+  return [mine, adel.ok && adel.rows.length === 1, amove.ok && amove.rows.length === 1, sdel.ok && sdel.rows.length === 1, ownDel.ok && ownDel.rows.length]
+}, [3, true, true, true, 0],
+  async d => { const def = await pathDef(d); await d.exec(def.replace('RETURN CASE p_mode', "RETURN CASE p_mode WHEN 'read' THEN false")) },
+  async dm => (await pathDef(dm)).includes("WHEN 'read' THEN false"))
+
+{
+  // 2. the lock is held by exactly CHECK ((NOT approvals_open)), validated: any other CHECK on that column does not count
+  const lockToken = (() => { const v = readFileSync(new URL('../supabase/verify_schema.sql', import.meta.url), 'utf8'); const i = v.indexOf("  UNION ALL SELECT '20261290_events_organiser','approval lock:"), j = v.indexOf('  -- The two timers: registered jobs', i); const b = v.slice(i, j); return b.slice(b.indexOf('\n') + 1) })()
+  const gateToken = (() => { const v = readFileSync(new URL('../supabase/verify_schema.sql', import.meta.url), 'utf8'); const i = v.indexOf("  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean)"), j = v.indexOf('  -- The approval lock (Berke', i); const b = v.slice(i, j); return b.slice(b.indexOf('\n') + 1) })()
+  const tok = async (d, expr) => (await d.query(`SELECT (${expr}) AS ok`)).rows[0].ok
+  const d = await fresh(true, true)
+  t('26b. the verify tokens are true on the migrated database (lock token, gate token)', [await tok(d, lockToken), await tok(d, gateToken)], [true, true])
+  t('26b. the constraint reads exactly CHECK ((NOT approvals_open)) and is validated', (await q(d, 'pg', `SELECT pg_get_constraintdef(oid) || '/' || convalidated AS v FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked'`)).rows[0].v, 'CHECK ((NOT approvals_open))/true')
+  const dm = await fresh(true, true)
+  await dm.exec(`ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked; ALTER TABLE public.event_admin_settings ADD CONSTRAINT event_admin_settings_approvals_locked CHECK (approvals_open IS NOT NULL)`)
+  t('  break landed: the constraint is the IS NOT NULL variant and the value can now be set', [(await q(dm, 'pg', `SELECT pg_get_constraintdef(oid) AS v FROM pg_constraint WHERE conname = 'event_admin_settings_approvals_locked'`)).rows[0].v, (await q(dm, 'pg', `UPDATE public.event_admin_settings SET approvals_open = true`)).ok], ['CHECK ((approvals_open IS NOT NULL))', true])
+  await dm.exec(`UPDATE public.event_admin_settings SET approvals_open = false`)
+  t('  red once: 26b. the lock token notices the variant (value false, constraint present, but not the right text)', await tok(dm, lockToken), false)
+  const dn = await fresh(true, true)
+  await dn.exec(`ALTER TABLE public.event_admin_settings DROP CONSTRAINT event_admin_settings_approvals_locked; ALTER TABLE public.event_admin_settings ADD CONSTRAINT event_admin_settings_approvals_locked CHECK (NOT approvals_open) NOT VALID`)
+  t('  red once: 26b. ...and a NOT VALID copy of the right text', await tok(dn, lockToken), false)
+  const refusedApply = async (name, edits, want) => {
+    let sql = readFileSync(dir(MIG), 'utf8')
+    for (const [from, to] of edits) { if (sql.split(from).length !== 2) throw new Error(`anchor not found exactly once: ${from.slice(0, 60)}`); sql = sql.replace(from, to); if (!sql.includes(to)) throw new Error('the break did not land') }
+    const pth = join(mkdtempSync(join(tmpdir(), 'evo-')), MIG); writeFileSync(pth, sql)
+    const dx = await freshDb(FIXTURE); for (const f of BASE) await applyFile(dx, dir(f))
+    tm(`26. red: ${name}`, await applyFile(dx, pth), false, want)
+  }
+  await refusedApply('the table is created with CHECK (approvals_open IS NOT NULL) instead of CHECK (NOT approvals_open)', [["CHECK (NOT approvals_open),", "CHECK (approvals_open IS NOT NULL),"]], 'the approval lock is not on')
+  // 3. the gate allowlist
+  const SE = "DECLARE v_uid uuid := private.organiser_gate(); e public.events%ROWTYPE; v_id uuid;"
+  const ANCH = "-- Monthly allowance (3.4):"
+  const AL = 'organiser_gate allowlist broken'
+  await refusedApply('a second function named organiser_gate (an overload; the function count of the file refuses it first, the allowlist token below proves the allowlist itself)', [[ANCH, `CREATE OR REPLACE FUNCTION private.organiser_gate(p_x integer) RETURNS uuid LANGUAGE sql STABLE AS $x$ SELECT auth.uid() $x$;\n${ANCH}`]], 'expected 82 functions of this file')
+  await refusedApply('the string-literal comment trick: a call hidden behind a literal that contains two dashes', [[SE, "DECLARE v_zz text := '--'; v_uid uuid := private.organiser_gate(false, true); e public.events%ROWTYPE; v_id uuid;"]], AL)
+  await refusedApply('a SQL-standard-body function that calls the gate', [[ANCH, `CREATE OR REPLACE FUNCTION public.zz_standard_body() RETURNS uuid LANGUAGE sql BEGIN ATOMIC SELECT private.organiser_gate(false, true); END;\n${ANCH}`]], AL)
+  const dt = await fresh(true, true)
+  await dt.exec(`CREATE FUNCTION private.organiser_gate(p_x integer) RETURNS uuid LANGUAGE sql AS $x$ SELECT auth.uid() $x$`)
+  t('  red once: 26c. the gate token notices an overload on a migrated database', await tok(dt, gateToken), false)
+  const du = await fresh(true, true)
+  await du.exec(`CREATE FUNCTION public.zz_trick() RETURNS uuid LANGUAGE plpgsql AS $x$ DECLARE v_zz text := '--'; v_uid uuid := private.organiser_gate(false, true); BEGIN RETURN v_uid; END $x$`)
+  t('  red once: 26c. ...and the string-literal comment trick', await tok(du, gateToken), false)
+  const dv = await fresh(true, true)
+  await dv.exec(`CREATE FUNCTION public.zz_std() RETURNS uuid LANGUAGE sql BEGIN ATOMIC SELECT private.organiser_gate(false, true); END`)
+  t('  red once: 26c. ...and a SQL-standard-body caller', await tok(dv, gateToken), false)
+  // 4. a re-run while write_mode is not testers
+  for (const mode of ['off', 'testers', 'all']) {
+    const dr = await fresh(true, true)
+    await settings(dr, `write_mode = '${mode}'`)
+    tm(`26d. re-run of the file while write_mode is '${mode}' applies`, await applyFile(dr, dir(MIG)), true)
+    t(`26d. ...and write_mode is still '${mode}' afterwards`, await one(dr, 'pg', `SELECT write_mode FROM public.event_admin_settings`), mode)
+  }
+  {
+    const dr = await fresh(true, true); await settings(dr, `write_mode = 'off'`)
+    let sql = readFileSync(dir(MIG), 'utf8'); const from = "    UPDATE public.event_admin_settings SET write_mode = 'testers' WHERE id;\n"
+    if (sql.split(from).length !== 2) throw new Error('anchor'); sql = sql.replace(from, '')
+    const pth = join(mkdtempSync(join(tmpdir(), 'evo-')), MIG); writeFileSync(pth, sql)
+    tm('  red once: 26d. without the in-block setting a re-run in off fails with the misleading self-test error', await applyFile(dr, pth), false, 'ORGANISER_SELFTEST')
+  }
 }
 
 console.log(`\n${nOk} ok, ${bad} bad`)

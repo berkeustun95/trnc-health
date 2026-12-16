@@ -9918,9 +9918,9 @@ WITH report AS (
                   'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
                   'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
                   'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
-    AND COALESCE((SELECT count(*) = 32 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+    AND COALESCE((SELECT count(*) = 33 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
                 FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
-                  'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance',
+                  'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance',
                   'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
                   'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])), false)
   -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
@@ -9956,20 +9956,27 @@ WITH report AS (
     AND COALESCE(CASE WHEN to_regclass('public.event_alert_state') IS NOT NULL
                       THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_alert_state', false, true, '')))[1]::text = '1' END, false)
     AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
-  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16). ALLOWLIST read from the live bodies: both gate defaults false, p_ignore_switch fails closed on NULL,
-  -- every organiser_gate(...) call in public + private (gate and comments left out) has argument text '' or 'true', 'true, true' only in cancel_my_event (one call), and no mention of the gate is left unread as a call.
-  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean): defaults false, NULL does not skip the switch; only cancel_my_event passes (true, true), every other call is () or (true) (write_mode off still cancels, never adds or edits)',
-    COALESCE((SELECT pg_get_function_arguments(p.oid) = 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' AND p.prosrc LIKE '%p_ignore_switch IS NOT TRUE%'
+  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16). ALLOWLIST read from the live bodies: both gate defaults false, p_ignore_switch fails closed on NULL, exactly ONE
+  -- function is named organiser_gate (public + private), every organiser_gate(...) call in every OTHER function there (only the gate's own oid left out; comments stripped) has argument text '' or 'true', 'true, true' only in
+  -- cancel_my_event (one call), no mention of the gate is left unread as a call, no mention hides in a comment (mention count equal before and after stripping), and no SQL-standard-body function depends on the gate.
+  -- The server switch rule lives in ONE helper, private.organiser_switch_open, used by the gate and by the photo upload / delete check.
+  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean): defaults false, NULL does not skip the switch; one gate; only cancel_my_event passes (true, true), every other call is () or (true); organiser_switch_open is the one switch rule (gate + photo insert / delete)',
+    COALESCE((SELECT pg_get_function_arguments(p.oid) = 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' AND p.prosrc LIKE '%p_ignore_switch IS NOT TRUE%' AND p.prosrc LIKE '%organiser_switch_open%'
                 FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
+    AND (SELECT count(*) FROM pg_proc p WHERE p.proname = 'organiser_gate' AND p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)) = 1
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+                     WHERE d.refobjid = to_regprocedure('private.organiser_gate(boolean,boolean)')::oid AND p.prosqlbody IS NOT NULL)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.organiser_switch_open(auth.uid())%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
     AND COALESCE((WITH src AS (
-                    SELECT p.proname AS n, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
-                      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.proname <> 'organiser_gate'),
+                    SELECT p.proname AS n, p.prosrc AS raw, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
+                      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+                       AND p.oid IS DISTINCT FROM to_regprocedure('private.organiser_gate(boolean,boolean)')::oid),
                   calls AS (
                     SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
-                  SELECT count(*) FILTER (WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))) = 0
-                     AND count(*) FILTER (WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
-                     AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = count(*)
-                    FROM calls c), false)
+                  SELECT (SELECT count(*) FROM calls c WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))) = 0
+                     AND (SELECT count(*) FROM calls c WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
+                     AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = (SELECT count(*) FROM calls)
+                     AND (SELECT count(*) FROM src, regexp_matches(src.raw, 'organiser_gate', 'gi')) = (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi'))), false)
   -- The approval lock (Berke, 2026-12-16): approvals_open boolean NOT NULL DEFAULT false, held false by event_admin_settings_approvals_locked (deliberately NOT registered in the constraint list: the slice-4 migration drops it
   -- to open approvals and must say so in its own tokens). Locked = value false AND constraint present; opened = value true AND constraint absent; anything else is red. approve_event_submission checks it before it reads or locks anything.
   UNION ALL SELECT '20261290_events_organiser','approval lock: approvals_open boolean NOT NULL DEFAULT false; locked (false + CHECK present) or opened by the slice-4 migration (true + CHECK gone), never mixed; approve_event_submission raises APPROVALS_LOCKED first',
@@ -9981,7 +9988,7 @@ WITH report AS (
     AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
                       THEN ((xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'false')
                            = EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
-                                      AND pg_get_constraintdef(c.oid) LIKE '%approvals_open%') END, false)
+                                      AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false)
     AND COALESCE((SELECT p.prosrc LIKE '%IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''%' AND position('approvals_open' IN p.prosrc) BETWEEN 1 AND position('APPROVALS_LOCKED' IN p.prosrc)
                          AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FOR UPDATE' IN p.prosrc)
                          AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FROM public.event_submissions' IN p.prosrc)
@@ -10019,7 +10026,7 @@ WITH report AS (
     ELSE (
       NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']))
       AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife','i_am_event_tester','event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event','withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link','unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','event_link_status','approve_event_submission','request_event_fix','remove_event','restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place','admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings','set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override','admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up']))
-                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])))
+                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])))
       AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = ANY (ARRAY['a_event_report_guard','a_organiser_stamps_via_rpc','event_submissions_version','events_before_delete','events_set_nightlife','places_after_category']))
       AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (schemaname = 'public' AND policyname IN ('events_hide_nightlife','places_hide_nightlife','event_music_genres_select'))
                                                    OR (schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')))
