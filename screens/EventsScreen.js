@@ -206,9 +206,9 @@ function EventCard({ event, lang, onPress, more = 0 }) {
         ) : null}
         <View style={s.infoRow}>
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
-          <Text style={[s.infoText, more > 0 && find.dateWithMore]} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
-          {more > 0 && <Text style={find.moreTag}>{tCount('evMoreDates', more, lang)}</Text>}
+          <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
         </View>
+        {more > 0 && <Text style={find.moreTag} numberOfLines={1}>{tCount('evMoreDates', more, lang)}</Text>}
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>
@@ -996,8 +996,8 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
-  dateWithMore: { flex: 0, flexShrink: 1 },
-  moreTag:    { fontSize: 11.5, lineHeight: 17, fontFamily: 'Inter_600SemiBold', color: C.primaryDark, marginLeft: 4 },
+  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off.
+  moreTag:    { fontSize: 11.5, lineHeight: 17, fontFamily: 'Inter_600SemiBold', color: C.primaryDark, marginLeft: 17 },
 })
 
 const legacy = StyleSheet.create({
