@@ -20,7 +20,8 @@ INSERT INTO auth.users (id, is_anonymous, email, created_at) VALUES
   ('${G(1)}', true,  NULL,            ${IN}),      -- the audit guest
   ('${G(2)}', true,  NULL,            ${BEFORE}),  -- a guest just outside the window
   ('${G(3)}', true,  NULL,            ${AFTER}),   -- a guest just outside the window
-  ('${G(4)}', false, 'qa@example.com', ${IN});     -- an account signed up in the window
+  ('${G(4)}', false, 'qa@example.com', ${IN}),     -- an account signed up in the window
+  ('${G(7)}', false, NULL,            ${IN});     -- a signed-up account without an email in the window: only is_anonymous tells it apart
 INSERT INTO public.profiles (id) SELECT id FROM auth.users;
 INSERT INTO public.notifications (user_id) SELECT id FROM public.profiles;
 `
