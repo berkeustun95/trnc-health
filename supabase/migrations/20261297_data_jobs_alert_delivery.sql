@@ -32,7 +32,20 @@
 --      - THE SEND: after the admin loop (unchanged: notifications row, push with data screen admin / tab datajobs, push_log row; a blank
 --        token now counts as no token), each recipient whose profile role is customer AT SEND TIME and whose token is non-blank and not one
 --        an admin push in this run already used gets ONE push with title, body and sound and NO data key, one push_log row (kind
---        data_jobs_alert, with its request id) and NO notifications row. One phone, one push: never two to the same token.
+--        data_jobs_alert, with its request id) and NO notifications row. One phone, one push: no token is pushed twice in a run, neither between the admin push and the
+--      everyday push nor among the recipients themselves. Two ADMIN accounts signed in on one phone still get two pushes, as today.
+--   4. THE ADDRESS CANNOT CHANGE UNDER THE RUN: right after the advisory lock (so never in quiet hours) the watchdog takes FOR SHARE on the
+--      profiles rows of every admin and every recipient, in id order, before it decides whether an address exists. Without it each statement
+--      has its own snapshot: the only phone could sign out (utils/signOut.js sets push_token NULL) between the address test and the send, and
+--      the job would be saved as delivered with no push requested, the very bug this file ends. With it a sign-out, or a role change of
+--      one of those rows, waits until the run commits. Deadlocks: the lock is one ascending-id statement on a superset of the rows
+--      admin_would_leave_no_admin (20261270) locks FOR UPDATE in the same order; client writers (token writes, sign-out) touch one row;
+--      delete_own_account removes notifications, reviews, then the profile, then auth.users, and the watchdog needs nothing it holds
+--      once its rows are locked. admin_set_user_role (20261270) locks its TARGET row first and only then the admins by id, so a demotion
+--      in the same milliseconds as a tick can deadlock with the watchdog: Postgres aborts one side. If it aborts the watchdog, the whole
+--      tick rolls back and the next tick, 30 minutes later, retries from the same state, so no alert is lost. Not covered: a customer who becomes admin after the lock is not an address for this run.
+--      The test proves the lock itself (rows locked inside the call, not in quiet hours, an unrelated customer not locked, the order in the body);
+--      the two-connection race is NOT reproduced (PGlite has one connection).
 --
 -- WHO CAN READ / WRITE WHAT (no policy, no new grant)
 --   data_jobs_alert_recipients: RLS ON, ZERO policies, every privilege revoked from PUBLIC, anon, authenticated AND service_role: only the
@@ -46,17 +59,6 @@
 --   Customers, providers and guests are never notified, except the one marked account, and only while its role is customer.
 --   The pushed text for that account is the line list only: job keys and words, never a partner name, check detail, date or pause note.
 --
---   4. THE ADDRESS CANNOT CHANGE UNDER THE RUN: right after the advisory lock (so never in quiet hours) the watchdog takes FOR SHARE on the
---      profiles rows of every admin and every recipient, in id order, before it decides whether an address exists. Without it each statement
---      has its own snapshot: the only phone could sign out (utils/signOut.js sets push_token NULL) between the address test and the send, and
---      the job would be saved as delivered with no push requested, the very bug this file ends. With it a sign-out, or a role change of
---      one of those rows, waits until the run commits. Deadlocks: the lock is one ascending-id statement on a superset of the rows
---      admin_would_leave_no_admin (20261270) locks FOR UPDATE in the same order; client writers (token writes, sign-out) touch one row;
---      delete_own_account removes notifications, reviews, then the profile, then auth.users, and the watchdog needs nothing it holds
---      once its rows are locked. Not covered: a customer who becomes admin after the lock is not an address for this run.
---      The test proves the lock itself (rows locked inside the call, not in quiet hours, an unrelated customer not locked, the order in the body);
---      the two-connection race is NOT reproduced (PGlite has one connection).
-
 -- WHAT THE PREFLIGHT REFUSES ON (nothing applied; each message names the reason only, never an id or a count)
 --   20261253_daily_health_item_names.sql not recorded in schema_migrations_applied; the watchdog missing; its live body not equal to the
 --   20261253 body (embedded verbatim in the preflight as a dollar-quoted constant); not SECURITY DEFINER / not owned by postgres / search_path other than
@@ -71,10 +73,14 @@
 --   The backfill treats a row as delivered only when a data_jobs_alert push_log row with a request id has sent_at exactly equal to
 --   alerted_at (both are the transaction's now() for a cron tick); a failure announced by a hand call with another p_now is re-sent once.
 --   A recipient whose role changes away from customer stops receiving it with no notice; an admin who is also a recipient is one admin.
+--   The one-time backfill can mark as undelivered a job that WAS pushed earlier but whose latest 24 h repeat found no phone (that repeat
+--   left no push_log row with a request id at alerted_at). If that job recovers before the first tick that has an address, its "recovered"
+--   line is not sent. This happens once only, at apply.
 --
 -- Public logs: no ids, e-mail addresses, tokens or user totals appear in this file or in any message it can raise.
 -- Apply: supabase-migrate (dry first). ADD COLUMN, so it ends with NOTIFY pgrst after COMMIT.
--- Rollback: at the end of the file (put back the 20261253 body from the preflight constant, drop the column, drop the table).
+-- Rollback: at the end of the file (put back the 20261253 body from the preflight constant, drop the column, drop the table, remove this
+-- file's ledger row, reload PostgREST).
 -- ═══════════════════════════════════════════════════════════════════════════
 
 SET ROLE postgres;
@@ -717,7 +723,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261297_data_jobs_alert_delivery.sql', '1f275559cf7ca5d29897afa0a5b2390d5079713d8f34a8fc8f87f4f86cee9f75')
+VALUES ('20261297_data_jobs_alert_delivery.sql', 'dc219a3a7866b34d0e523794309c456e8984b29b1c44a7664fa2c0b6be9cfff5')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
@@ -727,8 +733,12 @@ RESET ROLE;
 NOTIFY pgrst, 'reload schema';
 
 -- ─── Rollback ──
+--   Run it in ONE transaction, through a NEW migration file (repo practice; never by hand, never from the dashboard).
 --   Put the 20261253 body back (CREATE OR REPLACE public.data_jobs_watchdog(timestamptz) with the text of the v_old constant in the
 --   preflight above, the same flags, then REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon, authenticated, service_role), then:
 --   ALTER TABLE public.data_jobs_alert_state DROP COLUMN undelivered;
 --   DROP TABLE public.data_jobs_alert_recipients;
+--   DELETE FROM public.schema_migrations_applied WHERE filename = '20261297_data_jobs_alert_delivery.sql';
+--   NOTIFY pgrst, 'reload schema';
+--   The DELETE lets this file be applied again; the NOTIFY (after COMMIT) makes PostgREST forget the column.
 --   After it, a failure with no address is swallowed again (stored as alerted, nothing retried) and there are no quiet hours.

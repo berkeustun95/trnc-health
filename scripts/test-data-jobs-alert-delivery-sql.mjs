@@ -700,13 +700,16 @@ const rollback = async () => {
   const m = CUR.match(/v_old\s+constant text := \$old\$([\s\S]*?)\$old\$/)
   assert.ok(m, 'the $old$ body is missing from the file')
   const tail = CUR.slice(CUR.lastIndexOf('-- ─── Rollback'))
-  const stmts = tail.split('\n').map(l => l.match(/^--   (ALTER TABLE .*|DROP TABLE .*)$/)).filter(Boolean).map(x => x[1])
-  t('the rollback section carries the DROP COLUMN and the DROP TABLE as statements', stmts.length, 2)
+  const stmts = tail.split('\n').map(l => l.match(/^--   (ALTER TABLE .*|DROP TABLE .*|DELETE FROM .*)$/)).filter(Boolean).map(x => x[1])
+  t('the rollback section carries the DROP COLUMN, the DROP TABLE and the ledger DELETE as statements, then NOTIFY pgrst', [stmts.length, stmts.filter(x => /^DELETE FROM public\.schema_migrations_applied WHERE filename = '20261297_data_jobs_alert_delivery\.sql';$/.test(x)).length, /^--   NOTIFY pgrst, 'reload schema';$/m.test(tail)], [3, 1, true])
+  const ledRow = d => Q(d, `SELECT count(*)::int n FROM schema_migrations_applied WHERE filename = '20261297_data_jobs_alert_delivery.sql'`)
+  t('before the rollback the ledger records the file', await ledRow(db), [{ n: 1 }])
   const rb = `CREATE OR REPLACE FUNCTION public.data_jobs_watchdog(p_now timestamptz DEFAULT now()) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$${m[1]}$function$;
 REVOKE ALL ON FUNCTION public.data_jobs_watchdog(timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 ${stmts.join('\n')}`
   const r = await run(db, rb)
   t('the rollback runs', r.ok, true)
+  t('after the rollback the ledger no longer records the file', await ledRow(db), [{ n: 0 }])
   t('the body is the 20261253 body again, the column and the table are gone', await Q(db, `SELECT (SELECT prosrc = $1 FROM pg_proc WHERE oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')) same, to_regclass('public.data_jobs_alert_recipients') IS NULL no_table, NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.data_jobs_alert_state'::regclass AND attname = 'undelivered' AND NOT attisdropped) no_col`, [oldBody]), [{ same: true, no_table: true, no_col: true }])
   await db.exec(`DELETE FROM notifications; DELETE FROM push_log; DELETE FROM net.calls; DELETE FROM data_jobs_alert_state; UPDATE profiles SET push_token = NULL WHERE id = '${ADMIN2}'`)
   await tick(db, WIN(D1, '22:44'), { 'daily-health': 'failed' })
@@ -717,6 +720,8 @@ ${stmts.join('\n')}`
   await clear(db)
   await tick(db, WIN(D1, '12:44'), { 'daily-health': 'failed' })
   t('after the rollback an unreachable failure is swallowed as before (nothing retried)', await counts(db), { n: 0, l: 0, c: 0 })
+  const again = await applyFile(db, CUR)
+  t('the file applies again cleanly after the rollback, and the ledger records it again', [again.ok, await ledRow(db)], [true, [{ n: 1 }]])
 }
 const tokens = async () => {
   section('verify_schema.sql: the new tokens read false without error before the file and true after; the older ones stay true')
