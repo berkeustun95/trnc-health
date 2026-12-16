@@ -30,7 +30,8 @@ const HOUR = 3600000
 export const BASE_BACKOFF_MS = 15 * MIN
 export const MAX_BACKOFF_MS = 6 * HOUR
 export const FORBIDDEN_BACKOFF_MS = 6 * HOUR
-export const NOT_FOUND_BACKOFF_MS = 6 * HOUR
+export const NOT_FOUND_BACKOFF_MS = HOUR // 404: the feed may have moved (2026-12-15); look again soon
+export const UNPROCESSABLE_BACKOFF_MS = 6 * HOUR
 const RETRY_AFTER_MIN_MS = MIN
 const RETRY_AFTER_MAX_MS = 24 * HOUR
 
@@ -298,7 +299,8 @@ export function planBackoff({ outcome, status, retryAfterHeader = null, failCoun
     delay = ra === null ? exponentialBackoffMs(n) : Math.min(RETRY_AFTER_MAX_MS, Math.max(RETRY_AFTER_MIN_MS, ra))
     stop = status === 429
   }
-  else if (outcome === 'http' && (status === 404 || status === 422)) delay = NOT_FOUND_BACKOFF_MS
+  else if (outcome === 'http' && status === 404) delay = NOT_FOUND_BACKOFF_MS
+  else if (outcome === 'http' && status === 422) delay = UNPROCESSABLE_BACKOFF_MS
   else delay = exponentialBackoffMs(n)
   return { failCount: n, delayMs: delay, nextAllowedAt: new Date(nowMs + delay).toISOString(), stop }
 }
@@ -416,10 +418,11 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
   let succeeded = 0
   const note = (endpoint, status, outcome, extra) => endpoints.push({ endpoint, status, outcome, ...(extra ? { note: extra } : {}) })
 
-  const fail = async (endpoint, r) => {
+  // ownClock: this endpoint's failure waits on its own next_allowed_at and does not close the global gate (a 403 / 429 always does).
+  const fail = async (endpoint, r, ownClock = false) => {
     const prev = states.get(endpoint)
     const plan = planBackoff({ outcome: r.outcome, status: r.status, retryAfterHeader: r.retryAfter, failCount: prev?.fail_count ?? 0, nowMs: nowFn() })
-    if (gateUntil === null || plan.nextAllowedAt > gateUntil) gateUntil = plan.nextAllowedAt
+    if ((!ownClock || plan.stop) && (gateUntil === null || plan.nextAllowedAt > gateUntil)) gateUntil = plan.nextAllowedAt
     if (plan.stop) stopped = true
     try {
       await store.saveState(endpoint, { last_status: r.status, last_attempt_at: nowIso(), fail_count: plan.failCount, next_allowed_at: plan.nextAllowedAt })
@@ -440,16 +443,16 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     note(endpoint, r.status, r.outcome)
   }
   // Request + persist + record. persist(r) runs only for a 200; a store error counts as a failure and leaves the ETag alone.
-  const step = async (endpoint, path, params, persist) => {
+  const step = async (endpoint, path, params, persist, ownClock = false) => {
     if (stopped || budget <= 0) return null
     if (nowFn() >= requestCutoff) { deadlineHit = true; return null }
     budget--
     const r = await ktffGet(fetchImpl, path, params, states.get(endpoint)?.etag ?? null)
-    if (r.outcome !== 'ok' && r.outcome !== 'not_modified') { await fail(endpoint, r); return null }
+    if (r.outcome !== 'ok' && r.outcome !== 'not_modified') { await fail(endpoint, r, ownClock); return null }
     try {
       if (r.outcome === 'ok') await persist(r.json)
     } catch (e) {
-      await fail(endpoint, { outcome: 'store', status: 0 })
+      await fail(endpoint, { outcome: 'store', status: 0 }, ownClock)
       say(`${endpoint}: store error ${String(e?.message || e).slice(0, 120)}`)
       return null
     }
@@ -530,10 +533,10 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     if (p.rows.length && p.skipped === 0) await store.pruneFixtures(p.rows[0].league_id, p.rows[0].week, p.rows.map(r => r.match_id))
     summary.fixtures.rows += p.rows.length
   }
-  const fixturesStep = async (L, week, isNow) => {
+  const fixturesStep = async (L, week, isNow, ownClock = false) => {
     summary.fixtures.requests++
     const key = isNow ? `fixtures:${L}` : `fixtures:${L}:${week}`
-    return step(key, '/fikstur', { league_id: String(L), week: isNow ? 'now' : String(week) }, persistFixtures(L, isNow ? null : week, isNow))
+    return step(key, '/fikstur', { league_id: String(L), week: isNow ? 'now' : String(week) }, persistFixtures(L, isNow ? null : week, isNow), ownClock)
   }
 
   // 2. this week, both leagues
@@ -545,6 +548,17 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
     const w = s !== null && s !== undefined ? s - 1 : null
     if (w !== null && w >= 1 && avail.get(L).includes(w)) { prevDone.add(`${L}:${w}`); await fixturesStep(L, w, false) }
   }
+  // 3b. the week after: KTFF publishes its kick-off times days before it makes that week the current one, and reminders need them.
+  // Its failure alone never holds back this week's scores: own clock, checked here.
+  const nextWeek = new Map()
+  for (const L of LEAGUES) {
+    const s = sel.get(L)
+    const w = s !== null && s !== undefined ? avail.get(L).filter(x => x > s).sort((a, b) => a - b)[0] : undefined
+    if (w === undefined) continue
+    nextWeek.set(L, w)
+    const until = states.get(`fixtures:${L}:${w}`)?.next_allowed_at
+    if (!until || Date.parse(until) <= nowFn()) await fixturesStep(L, w, false, true)
+  }
   // 4. backfill: up to 3 weeks per league the week picker has nothing for, nearest to the current week first
   if (!stopped && budget > 0) {
     for (const L of LEAGUES) {
@@ -552,26 +566,26 @@ export async function runKtff(store, { fetchImpl, copyLogo, nowFn = () => Date.n
       if (s === null || s === undefined) continue
       const have = await store.fixtureWeeks(L)
       const missing = avail.get(L)
-        .filter(w => w !== s && !prevDone.has(`${L}:${w}`) && !have.has(w) && !states.get(`fixtures:${L}:${w}`)?.last_success_at)
+        .filter(w => w !== s && w !== nextWeek.get(L) && !prevDone.has(`${L}:${w}`) && !have.has(w) && !states.get(`fixtures:${L}:${w}`)?.last_success_at)
         .sort((a, b) => Math.abs(a - s) - Math.abs(b - s) || a - b)
         .slice(0, BACKFILL_PER_LEAGUE)
       for (const w of missing) await fixturesStep(L, w, false)
     }
   }
 
-  // 4b. a 304 day (or standings not fetched) leaves NULL sides on the stored current week: resolve them from the stored
-  // standings. The count of sides still unresolved is a fact for the report, never a failure. DB only, no KTFF request.
+  // 4b. a 304 day (or standings not fetched) leaves NULL sides on the stored current and next week: resolve them from the stored
+  // standings. The count (current week only) of sides still unresolved is a fact for the report, never a failure. DB only, no KTFF request.
   if (teamIdsMissing) summary.teams.unresolved_sides = null
   else try {
     for (const L of LEAGUES) {
-      const w = sel.get(L)
-      if (w === null || w === undefined) continue
+      const current = sel.get(L)
+      if (current === null || current === undefined) continue
       const teams = await teamsOf(L)
-      for (const r of await store.unresolvedFixtures(L, w)) {
+      for (const w of [current, nextWeek.get(L)]) if (w !== undefined) for (const r of await store.unresolvedFixtures(L, w)) {
         const home = r.home_team_id ?? resolveTeamId(homeSide(r), teams)
         const away = r.away_team_id ?? resolveTeamId(awaySide(r), teams)
         if (home !== r.home_team_id || away !== r.away_team_id) await store.setFixtureTeams(r.match_id, { home_team_id: home, away_team_id: away })
-        summary.teams.unresolved_sides += (home === null ? 1 : 0) + (away === null ? 1 : 0)
+        if (w === current) summary.teams.unresolved_sides += (home === null ? 1 : 0) + (away === null ? 1 : 0)
       }
     }
   } catch (e) { say(`teams: ${String(e?.message || e).slice(0, 120)}`) }
