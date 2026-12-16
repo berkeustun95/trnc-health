@@ -397,3 +397,18 @@ Deno.test('the sender reads the match-only token for everyone due, not only for 
   assertEquals(/for \(const ids of chunks\(\[\.\.\.new Set\(planned\.candidates\.map\(c => c\.userId\)\)\], 100\)\)/.test(block), true)
   assertEquals(block.includes('!p.push_token'), false)
 })
+
+// Kick-off times can now arrive at any moment before (or after) the match: 00:00 becomes a real time on a later sync (live-scores-ktff next week).
+Deno.test('LATE TIME: a real time that replaces 00:00 sends one reminder only 15-75 min before kick-off, never for a started match', () => {
+  const late = fx()   // 13:00Z, the row as it is after the sync wrote the real time
+  const n = (iso: string) => plan(input({ now: at(iso), fixtures: [late], teamFollows: [tf(U1, 10)], matchFollows: [mf(U1, 1)] })).candidates.length
+  assertEquals(['2026-12-12T11:55:00Z', '2026-12-12T12:45:00Z'].map(n), [1, 1])                                                  // control: in time
+  assertEquals(['2026-12-12T12:46:00Z', '2026-12-12T13:00:00Z', '2026-12-12T13:01:00Z', '2026-12-12T14:30:00Z'].map(n), [0, 0, 0, 0])   // too late / started
+})
+
+Deno.test('LATE TIME: a reminded match that moved to a time already past sends no moved reminder', () => {
+  const moved = fx({ match_local: '2026-12-12 14:00', kickoff_at: '2026-12-12T12:00:00Z' })
+  const told = [led({ announced_kickoff_at: '2026-12-12T13:00:00Z' })]
+  assertEquals(plan(input({ now: at('2026-12-12T12:10:00Z'), fixtures: [moved], teamFollows: [tf(U1, 10)], ledger: told })).candidates.length, 0)
+  assertEquals(plan(input({ now: at('2026-12-12T11:30:00Z'), fixtures: [moved], teamFollows: [tf(U1, 10)], ledger: told })).candidates.map(c => c.type), ['moved'])   // control
+})
