@@ -709,8 +709,8 @@
       "since": "2026-12-15",
       "cleared": true,
       "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 796,
@@ -719,8 +719,8 @@
       "since": "2026-12-15",
       "cleared": true,
       "clear": "Before the flag flip: deploy ktff-follow-push from the merged commit (no migration). Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 773,
@@ -729,8 +729,8 @@
       "since": "2026-12-12",
       "cleared": true,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 771,
@@ -739,8 +739,8 @@
       "since": "2026-12-12",
       "cleared": true,
       "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 770,
@@ -749,8 +749,8 @@
       "since": "2026-12-12",
       "cleared": true,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 776,
@@ -759,8 +759,8 @@
       "since": "2026-12-13",
       "cleared": true,
       "clear": "Only after Berke's go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 775,
@@ -769,8 +769,8 @@
       "since": "2026-12-13",
       "cleared": true,
       "clear": "Only after Berke has tried it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 795,
@@ -779,16 +779,18 @@
       "since": "2026-12-15",
       "cleared": true,
       "clear": "Only with Berke's go on the Canlı Skor follow go-live commit. Then set cleared to true in a PR. Anchor = the PR head before this hold commit. Merge with a merge commit, never squash.",
-      "clearedOn": "2026-12-15",
-      "clearedBy": "PLACEHOLDER until Berke's go on the named go-live commit. Berke, 2026-12-15: prepared in the release PR (#800, draft, not merged before that go). Replace with his words and the date before the merge."
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     },
     {
       "pr": 800,
       "commit": "df248bb4b4d4f349e62139fab7c3a8e2f7e62dcd",
       "what": "Canlı Skor follow switched on for everyone (KTFF_FOLLOW_LIVE true): star, bell, Takip tab, 1-hour reminder and result pushes",
       "since": "2026-12-15",
-      "cleared": false,
-      "clear": "Only after the phone check on the final Preview (S20 + iPhone), the plain rundown, and Berke's go on the named commit. Fill in the 8 placeholders above in the same commit, then set cleared to true. Anchor = the flag commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after the phone check on the final Preview (S20 + iPhone), the plain rundown, and Berke's go on the named commit. Fill in the 8 placeholders above in the same commit, then set cleared to true. Anchor = the flag commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-16",
+      "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
     }
   ]
 }
