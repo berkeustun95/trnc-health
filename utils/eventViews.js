@@ -117,6 +117,25 @@ export function countByDistrict(events, regionOf, idx = null) {
   return counts
 }
 
+// What the screen shows: the open view narrows the searched list, then the filters, then Ücretsiz, and only then the view's own order
+// (Popüler) or grouping (Yeni), so a card never shows a date outside the filters. 'all' = the searched list, filtered, in its own order.
+export function composeView({ searched, view = 'all', base = [], counts = null, idx = null, categoryOk, dateOk, regionOf, district = null, freeOnly = false, isFree }) {
+  const ids = view === 'all' ? null : new Set((view === 'popular' ? popularCandidates(base, counts) : newCandidates(base, idx)).map(e => e.id))
+  const pool = (ids ? searched.filter(e => ids.has(e.id)) : searched).filter(e => categoryOk(e) && dateOk(e))
+  const unfree = pool.filter(e => !district || regionOf(e) === district)
+  let filtered = freeOnly ? unfree.filter(isFree) : unfree
+  let moreById = null
+  if (view === 'popular') filtered = orderPopular(filtered, counts)
+  if (view === 'new') {
+    const groups = groupNew(filtered, idx)
+    filtered = groups.map(g => g.event)
+    moreById = Object.fromEntries(groups.filter(g => g.more > 0).map(g => [g.event.id, g.more]))
+  }
+  // İlçe is counted under the OTHER active filters, so no choice leads to an empty list.
+  const districtCounts = countByDistrict(freeOnly ? pool.filter(isFree) : pool, regionOf, view === 'new' ? idx : null)
+  return { filtered, moreById, freeAvailable: unfree.some(isFree), districtCounts }
+}
+
 // ─── The row ────────────────────────────────────────────────────────────────
 // List-driven: a later slice adds a view by adding an entry here. Tümü is always first. Fewer than two = no row.
 export function availableViews({ popular, fresh }) {

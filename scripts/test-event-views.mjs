@@ -1,7 +1,8 @@
 // Events 1B: the Popüler / Yeni eklenenler rules (utils/eventViews.js), in plain Node.
 //   node scripts/test-event-views.mjs
 import assert from 'node:assert/strict'
-import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, countByDistrict, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
+import { readFileSync } from 'node:fs'
+import { baseSet, offFeedIds, isNightlifeEvent, chunkIds, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newAvailable, newCandidates, groupNew, countByDistrict, composeView, availableViews, effectiveView, viewerIsAdult, COUNT_CHUNK } from '../utils/eventViews.js'
 import { isAdultForOrder } from '../constants/eatery.js'
 import { searchEvents } from '../utils/eventSearch.js'
 
@@ -154,6 +155,36 @@ ok('availability does not depend on filters: it reads the base set only', () => 
   const base = baseSet(ev, { now, adult: false })
   assert.equal(newAvailable(base, now), true)
   assert.equal(newAvailable(baseSet([mk('n', { category: 'nightlife', created_at: created(1) })], { now, adult: false }), now), false)   // nightlife-only: hidden for a non-adult
+})
+
+ok('the screen step: view, then filters, then order or grouping; İlçe numbers follow the open view', () => {
+  const old = iso(now.getTime() - 40 * D), fresh = iso(now.getTime() - D), at = d => ({ start_date: iso(now.getTime() + d * D), end_date: iso(now.getTime() + d * D + H) })
+  const ev = [mk('s1', { title: 'S', location: 'H, Girne', created_at: old, ...at(1) }), mk('s2', { title: 'S', location: 'H, Girne', created_at: fresh, ...at(5) }),
+    mk('s3', { title: 'S', location: 'H, Girne', created_at: old, ...at(6) }), mk('p1', { location: 'P, Girne', ...at(2) }), mk('p2', { location: 'P, Lefke', ...at(3) }), mk('p3', { location: 'Q, Lefke', ...at(4) })]
+  const region = e => (e.location.endsWith('Girne') ? 'kyrenia' : 'lefke')
+  const base = baseSet(ev, { now }), idx = newShows(base, now), counts = new Map([['p1', 3], ['p2', 9], ['p3', 5]])
+  const run = o => composeView({ searched: ev, base, idx, counts, categoryOk: () => true, dateOk: () => true, regionOf: region, isFree: e => e.id === 'p2', ...o })
+  const ids = r => r.filtered.map(e => e.id)
+  assert.deepEqual(ids(run({})), ev.map(e => e.id))                              // Tümü: same events, same order
+  assert.deepEqual(run({}).districtCounts, { kyrenia: 4, lefke: 2 })
+  assert.deepEqual(ids(run({ view: 'popular' })), ['p2', 'p3', 'p1'])
+  assert.deepEqual(run({ view: 'popular' }).districtCounts, { kyrenia: 1, lefke: 2 })
+  assert.deepEqual(ids(run({ view: 'new' })), ['s1']); assert.deepEqual(run({ view: 'new' }).moreById, { s1: 2 })
+  assert.deepEqual(run({ view: 'new' }).districtCounts, { kyrenia: 1 })
+  const later = run({ view: 'new', dateOk: e => e.id !== 's1' })                 // s1 filtered out: the card is the soonest date left
+  assert.deepEqual(ids(later), ['s2']); assert.deepEqual(later.moreById, { s2: 1 })
+  assert.deepEqual(ids(run({ view: 'popular', searched: ev.filter(e => e.id !== 'p2') })), ['p3', 'p1'])
+  assert.deepEqual(ids(run({ district: 'lefke' })), ['p2', 'p3']); assert.deepEqual(run({ district: 'lefke' }).districtCounts, { kyrenia: 4, lefke: 2 })
+  assert.deepEqual(ids(run({ freeOnly: true })), ['p2']); assert.deepEqual(run({ freeOnly: true }).districtCounts, { lefke: 1 })
+  assert.equal(run({ view: 'new' }).freeAvailable, false); assert.equal(run({}).freeAvailable, true)
+})
+
+ok('wiring: App passes the real 18+ answer, the base set comes from the loaded events (not the search), the list uses the open view', () => {
+  const app = readFileSync(new URL('../App.js', import.meta.url), 'utf8'), scr = readFileSync(new URL('../screens/EventsScreen.js', import.meta.url), 'utf8')
+  assert.equal(app.split('adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)}').length, 2)
+  assert.equal(scr.split('baseSet(events, { now, adult })').length, 2)
+  assert.equal(scr.split('searched, view: activeView, base, counts: goingCounts, idx: newIdx').length, 2)
+  assert.equal(scr.split('fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc(').length, 2)   // and no test counts left behind
 })
 
 console.log(`\nevent views: OK (${n} checks)`)

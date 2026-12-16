@@ -25,7 +25,7 @@ import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
 import EventViewRow from '../components/events/EventViewRow'
 import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
-import { baseSet, loadGoingCounts, popularCandidates, popularAvailable, orderPopular, newShows, newCandidates, groupNew, countByDistrict, availableViews, effectiveView } from '../utils/eventViews'
+import { baseSet, loadGoingCounts, popularAvailable, newShows, composeView, availableViews, effectiveView } from '../utils/eventViews'
 import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
 import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
@@ -664,42 +664,17 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const views = EVENTS_VIEWS ? availableViews({ popular: popularAvailable(base, goingCounts), fresh: newIdx.keys.size > 0 }) : ['all']
   const activeView = effectiveView(viewKey, views)
   useEffect(() => { if (EVENTS_VIEWS && viewKey !== activeView) setViewKey(activeView) }, [viewKey, activeView])
-  const viewIds = useMemo(() => {
-    if (!EVENTS_VIEWS || activeView === 'all') return null
-    return new Set((activeView === 'popular' ? popularCandidates(base, goingCounts) : newCandidates(base, newIdx)).map(e => e.id))
-  }, [activeView, base, goingCounts, newIdx])
-  const viewSearched = useMemo(() => (viewIds ? searched.filter(e => viewIds.has(e.id)) : searched), [searched, viewIds])
   const compute = () => {
-    const dateOk = e => matchesDate(e, dateFilter, pickedDate, dateWins, now)
-    // The search narrows by every word first; Ücretsiz narrows last.
-    const unfree = viewSearched
-      .filter(e => matchesCategory(e, category))
-      .filter(dateOk)
-      .filter(e => !district || eventRegion(e) === district)
-    // İlçe lists only districts that have events, counted under the OTHER active filters, so
-    // no choice leads to an empty list. A selected district stays listed even at 0.
-    // eventRegion: coordinates first, else the town at the end of the location text.
-    const districtCounts = countByDistrict(
-      viewSearched.filter(e => matchesCategory(e, category) && dateOk(e) && !(EVENTS_FIND && freeOnly && !isFreeEvent(e))),
-      eventRegion, viewIds && activeView === 'new' ? newIdx : null)
-    let filtered = EVENTS_FIND && freeOnly ? unfree.filter(isFreeEvent) : unfree
-    // The open view orders what is left after search, filters and Ücretsiz: Popüler by count, Yeni one card per show.
-    let moreById = null
-    if (viewIds && activeView === 'popular') filtered = orderPopular(filtered, goingCounts)
-    if (viewIds && activeView === 'new') {
-      const groups = groupNew(filtered, newIdx)
-      filtered = groups.map(g => g.event)
-      moreById = Object.fromEntries(groups.filter(g => g.more > 0).map(g => [g.event.id, g.more]))
-    }
-    return {
-      filtered,
-      moreById,
-      // The chip shows only when something in view is free (it stays while it is on, so it can be turned off).
-      freeAvailable: EVENTS_FIND && unfree.some(isFreeEvent),
-      districtCounts,
-    }
+    const v = composeView({
+      searched, view: activeView, base, counts: goingCounts, idx: newIdx, district, regionOf: eventRegion,
+      categoryOk: e => matchesCategory(e, category), dateOk: e => matchesDate(e, dateFilter, pickedDate, dateWins, now),
+      freeOnly: EVENTS_FIND && freeOnly, isFree: isFreeEvent,
+    })
+    // İlçe lists only districts that have events; a selected district stays listed even at 0. eventRegion: coordinates first, else
+    // the town at the end of the location text. The Ücretsiz chip shows only when something in view is free (it stays while it is on).
+    return { ...v, freeAvailable: EVENTS_FIND && v.freeAvailable }
   }
-  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [viewSearched, activeView, goingCounts, newIdx, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
+  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [searched, activeView, base, goingCounts, newIdx, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
   const view = EVENTS_FIND ? memoView : compute()
   const filtered = useStable(view.filtered)
   const districtCounts = useStable(view.districtCounts, sameJson)
