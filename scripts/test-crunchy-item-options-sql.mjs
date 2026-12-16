@@ -11,7 +11,8 @@
 //   ledger-only since 20261137 (one count, one owner); the row-count token and its red-first probes live in the 20261137 section.
 // 20261137 section (bottom): Big Pork's dana bacon extra -> domuz bacon by DELETE + INSERT on the 1136 state; before/after rows, one id replaced,
 //   re-run writes nothing, the 1137 token (ledger half since 20261226: red before / green after), red-first mutants.
-// 20261226 section (bottom): free sausage extras on the 3 hot dogs + 2 descriptions, on the 1137 state plus the 20261224 dishes and the
+// 20261296 section (bottom): ADA matched to crunchyexpress.com (2 burgers hidden with their options, 3 descriptions, 2 removals renamed).
+// 20261226 section: free sausage extras on the 3 hot dogs + 2 descriptions, on the 1137 state plus the 20261224 dishes and the
 //   20261150 price CHECK (both stood in: their own files are tested in test-crunchy-menu-1122-sql.mjs / test-bidda-*); the 1226 token owns
 //   the option counts now (red before / green after / red on each drift, the 1137 probes moved here), refusals, red-first mutants.
 // Not wired into package.json / pre-push / CI, like its siblings: run by hand.
@@ -425,8 +426,11 @@ const VS37 = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql',
 {
   const i0 = VS37.indexOf("    UNION ALL SELECT '20261137_crunchy_express_bigpork_pork_bacon'"), i1 = VS37.indexOf("    -- 1226 Crunchy hot dogs'")
   if (i0 < 0 || i1 < i0) throw new Error('1137 token anchors missing')
-  const j0 = VS37.indexOf("    UNION ALL SELECT '20261226_crunchy_express_hotdog_sausage_extras'"), j1 = VS37.indexOf('    -- ── 1134: per-dish options')
+  const j0 = VS37.indexOf("    UNION ALL SELECT '20261226_crunchy_express_hotdog_sausage_extras'"), j1 = VS37.indexOf('    -- 1296 Crunchy matches')
   if (j0 < i1 || j1 < j0) throw new Error('1226 token anchors missing')
+  const k0 = VS37.indexOf("    UNION ALL SELECT '20261296_crunchy_express_menu_site_1216'"), k1 = VS37.indexOf('    -- ── 1134: per-dish options')
+  if (k0 < j1 || k1 < k0) throw new Error('1296 token anchors missing')
+  globalThis.TOK96 = `SELECT migration, object, ok FROM (SELECT ''::text migration, ''::text object, false ok WHERE false\n${VS37.slice(k0, k1)}) z`
   globalThis.TOK25 = `SELECT migration, object, ok FROM (SELECT ''::text migration, ''::text object, false ok WHERE false\n${VS37.slice(j0, j1)}) z`
   globalThis.TOK37 = `SELECT migration, object, ok FROM (SELECT ''::text migration, ''::text object, false ok WHERE false\n${VS37.slice(i0, i1)}) z`
 }
@@ -603,13 +607,13 @@ t('1226 applies a SECOND time, writes nothing', [await applyFile(d25, F1225), (a
   t('applies when one description is already the new text', [await applyFile(d, F1225), await descs(d)], [{ ok: true, msg: null }, [CY1, BW1]])
 }
 
-// the token notices each thing it pins (red-first: green before, red after)
-{
+// The counts 1226 once pinned live in the 1296 token now (one count, one owner): probed on the 1296 state, bottom of the file.
+const probes96 = async () => {
   const probe25 = async (name, sql) => {
-    const d = await after1225()
-    const green = await tok25(d)
+    const d = await after1296()
+    const green = await tok96(d)
     await d.exec(sql)
-    t(`token 1226 turns red on: ${name} (green before: ${green})`, [green, await tok25(d)], [[true], [false]])
+    t(`token 1296 turns red on: ${name} (green before: ${green})`, [green, await tok96(d)], [[true], [false]])
   }
   await probe25('(c) the inserted domuz bacon row priced 95', `UPDATE public.eatery_item_options SET price = 95 WHERE message_tr = 'domuz bacon'`)
   await probe25('köfte max_qty 1 on one dish', `UPDATE public.eatery_item_options SET max_qty = 1 WHERE id = (SELECT min(id) FROM public.eatery_item_options WHERE message_tr = 'köfte')`)
@@ -649,6 +653,76 @@ await refused25('a label with 8 languages (eatery_option_label_valid / CHECK)', 
 await refused25('RED-FIRST: the INSERT writes price 5: the post-state raises', mutant25('r25price', [["SELECT v_item, 'extra', t->2, t->>0, 0, 1,", "SELECT v_item, 'extra', t->2, t->>0, 5, 1,"]]), 'after: sausage rows not matched exactly once')
 await refused25('RED-FIRST: the UPDATE also touches another dish: the menu md5 raises', mutant25('r25menu', [["WHERE i.partner_id = c_id AND i.name = d->>0 AND i.description IS DISTINCT FROM d->>2;", "WHERE i.partner_id = c_id AND (i.name = d->>0 OR i.name = 'Vegan Semi Smash Burger') AND i.description IS DISTINCT FROM d->>2;"]]), 'after: the menu changed beyond the 2 descriptions')
 
+
+console.log('\n20261296_crunchy_express_menu_site_1216 — on the 1226 state + the 20261224 prices + the 20261147 description')
+const F96 = M('20261296_crunchy_express_menu_site_1216.sql')
+const SQL96 = readFileSync(F96, 'utf8')
+const NAME96 = '20261296_crunchy_express_menu_site_1216.sql'
+const HIDE = ['BBQ Smash Burger', 'Trüf Smash Burger']
+const litJson = (tag) => { const m = `$${tag}$`, a = SQL96.indexOf(m), b = SQL96.indexOf(m, a + m.length); if (a < 0 || b < 0) throw new Error(`1296 literal ${tag} missing`); return JSON.parse(SQL96.slice(a + m.length, b)) }
+const DESC96 = litJson('d'), OPT96 = litJson('o')
+// The live menu before this file: 20261147's description and 20261224's 3 prices on top of the 1226 state.
+const before96 = async () => { const d = await after1225()
+  await d.exec(`UPDATE public.eatery_menu_items SET price = CASE name WHEN 'Acılı Soğan Halkası (8 Adet)' THEN 200 WHEN 'Acılı Soğan Halkası (12 Adet)' THEN 280 ELSE 250 END
+      WHERE name IN ('Acılı Soğan Halkası (8 Adet)', 'Acılı Soğan Halkası (12 Adet)', 'Nutella Smash');
+    UPDATE public.eatery_menu_items SET description = ${lit(DESC96[0][1])} WHERE name = 'Crunchy Burger';
+    UPDATE public.eatery_partners SET menu_verified_on = DATE '2026-11-22' WHERE id = '${CID}';
+    INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261147_crunchy_burger_description_tr.sql', 'x') ON CONFLICT DO NOTHING;`)
+  return d }
+const after1296 = async () => { const d = await before96(); const r = await applyFile(d, F96); if (!r.ok) throw new Error('1296: ' + r.msg); return d }
+const tok96 = async (d) => { try { return (await q(d, globalThis.TOK96)).map(r => r.ok) } catch (e) { return String(e.message).split('\n')[0] } }
+const led96 = async (d) => (await q(d, `SELECT count(*)::int n FROM public.schema_migrations_applied WHERE filename = '${NAME96}'`))[0].n
+const vdate = async (d) => (await q(d, `SELECT menu_verified_on::text v FROM public.eatery_partners WHERE id = '${CID}'`))[0].v
+const items96 = (d) => q(d, `SELECT id::int id, name, description, price::float8 price, is_available av FROM public.eatery_menu_items WHERE partner_id = '${CID}' ORDER BY id`)
+const opts96 = (d) => q(d, `SELECT o.id::int id, i.name dish, o.kind, o.message_tr msg, o.price::float8 price, o.is_available av, o.label_i18n lab FROM public.eatery_item_options o JOIN public.eatery_menu_items i ON i.id = o.item_id ORDER BY o.id`)
+
+const d96 = await before96()
+const i0 = await items96(d96), o0 = await opts96(d96)
+t('before: 51 dishes shown, 102 options shown, token red', [i0.filter(x => x.av).length, o0.filter(x => x.av).length, await tok96(d96)], [51, 102, [false]])
+t('the 3 "before" descriptions are the real menu texts (20261122 / 20261147)', DESC96.map(x => i0.find(i => i.name === x[0])?.description), DESC96.map(x => x[1]))
+t('verify_schema 1296 token with the table MISSING: no error, red', await (async () => { const d = await freshDb(FIXTURE); return tok96(d) })(), [false])
+const r96 = await applyFile(d96, F96)
+console.log('  apply:', r96.ok ? 'ok' : r96.msg)
+t('1296 applies cleanly', r96, { ok: true, msg: null })
+const i1 = await items96(d96), o1 = await opts96(d96)
+t('hidden = exactly the 2 burgers, rows kept', [i1.filter(x => !x.av).map(x => x.name), i1.length], [HIDE, 51])
+t('their 15 options hidden, no other', [o1.filter(x => !x.av).length, [...new Set(o1.filter(x => !x.av).map(x => x.dish))].sort(), o1.length], [15, [...HIDE].sort(), 102])
+t('descriptions: exactly the 3, exactly the new text', i1.filter((x, k) => x.description !== i0[k].description).map(x => [x.name, x.description]).sort(), DESC96.map(x => [x[0], x[2]]).sort())
+t('no price, name or id changed', i1.map(x => [x.id, x.name, x.price]), i0.map(x => [x.id, x.name, x.price]))
+const renamed = o1.filter((x, k) => x.msg !== o0[k].msg || JSON.stringify(x.lab) !== JSON.stringify(o0[k].lab))
+t('removals: exactly the 2, same option ids, new message', renamed.map(x => [x.id, x.dish, o0.find(y => y.id === x.id).msg, x.msg]).sort(), OPT96.map(x => [o0.find(y => y.dish === x[0] && y.msg === x[1])?.id, x[0], x[1], x[2]]).sort())
+t('labels: nine languages each', renamed.map(x => Object.keys(x.lab).length), [9, 9])
+t('date, ledger, tokens 1226 + 1296', [await vdate(d96), await led96(d96), await tok25(d96), await tok96(d96)], ['2026-12-16', 1, [true], [true]])
+const s96 = await state(d96)
+t('1296 applies a SECOND time, writes nothing', [await applyFile(d96, F96), (await state(d96)).opts_md5, (await state(d96)).menu_md5], [{ ok: true, msg: null }, s96.opts_md5, s96.menu_md5])
+await probes96()
+for (const [name, sql] of [
+  ['a hidden burger shown again', `UPDATE public.eatery_menu_items SET is_available = true WHERE name = 'BBQ Smash Burger'`],
+  ['an option of a hidden burger shown again', `UPDATE public.eatery_item_options SET is_available = true WHERE id = (SELECT min(o.id) FROM public.eatery_item_options o JOIN public.eatery_menu_items i ON i.id = o.item_id WHERE i.name = 'Trüf Smash Burger' AND o.kind = 'remove')`],
+  ['a site dish hidden', `UPDATE public.eatery_menu_items SET is_available = false WHERE name = 'Crunchy Box'`],
+  ['"coleslawsız" back', `UPDATE public.eatery_item_options SET message_tr = 'coleslawsız' WHERE message_tr = 'lahana turşusuz'`],
+  ['"füme et" reverted', `UPDATE public.eatery_menu_items SET description = ${lit(DESC96[1][1])} WHERE name = 'Crunchy BBQ Chicken Burger'`],
+  ['the date moved back', `UPDATE public.eatery_partners SET menu_verified_on = DATE '2026-11-22' WHERE id = '${CID}'`],
+]) { const d = await after1296(); const g = await tok96(d); await d.exec(sql); t(`token 1296 turns red on: ${name}`, [g, await tok96(d)], [[true], [false]]) }
+const mutant96 = (name, pairs) => { let x = SQL96
+  for (const [from, to] of pairs) { const n = x.split(from).length - 1; if (n !== 1) { bad++; console.log(`  ✗ ${name}: anchor ${JSON.stringify(from.slice(0, 70))} found ${n}x`); return null } x = x.replace(from, () => to) }
+  const p = join(dir, name + '.sql'); writeFileSync(p, x); return p }
+const refused96 = async (name, file, want, prep = '') => { if (!file) return
+  const d = await before96(); if (prep) await d.exec(prep)
+  const b = await state(d), v = await vdate(d), r = await applyFile(d, file)
+  await d.exec('ROLLBACK').catch(() => {}); await d.exec('RESET ROLE').catch(() => {})
+  const a = await state(d)
+  t(`${name}: FAILS with "${want}", nothing written`, [r.ok, (r.msg || '').includes(want), a.opts_md5 === b.opts_md5, a.menu_md5 === b.menu_md5, await vdate(d) === v, await led96(d)], [false, true, true, true, true, 0])
+  if (!(r.msg || '').includes(want)) console.log('      ' + r.msg) }
+await refused96('20261226 not in the ledger', F96, 'not all in the ledger', `DELETE FROM public.schema_migrations_applied WHERE filename = '${NAME25}'`)
+await refused96('partner not live', F96, 'missing or not live', `UPDATE public.eatery_partners SET is_active = false WHERE id = '${CID}'`)
+await refused96('a price differs from the site', F96, 'Patates Kızartması (site 170, ADA 180.00)', `UPDATE public.eatery_menu_items SET price = 180 WHERE name = 'Patates Kızartması'`)
+await refused96('a dish the site does not list', F96, 'Sufle (site not listed', `INSERT INTO public.eatery_menu_items (partner_id, section, name, price) VALUES ('${CID}', 'Tatlılar', 'Sufle', 200)`)
+await refused96('a description hand-edited', F96, 'neither the old text nor the new one: Cheeseme', `UPDATE public.eatery_menu_items SET description = 'x' WHERE name = 'Cheeseme Chicken Burger'`)
+await refused96('a burger option deleted', F96, 'have 14 options', `DELETE FROM public.eatery_item_options WHERE id = (SELECT min(o.id) FROM public.eatery_item_options o JOIN public.eatery_menu_items i ON i.id = o.item_id WHERE i.name = 'BBQ Smash Burger')`)
+await refused96('RED-FIRST a label with 8 languages', mutant96('r96lang', [['"Persian":"ترشی کلم"', '"Farsi":"ترشی کلم"']]), 'eatery_item_options_label_check')
+await refused96('RED-FIRST the hide also takes Express Smash', mutant96('r96hide', [['WHERE partner_id = c_id AND name = ANY (c_hidden) AND is_available;', "WHERE partner_id = c_id AND (name = ANY (c_hidden) OR name = 'Express Smash Burger') AND is_available;"]]), "after: the menu is not today's menu")
+await refused96("RED-FIRST the burgers' options stay visible", mutant96('r96opts', [['i.name = ANY (c_hidden) AND o.is_available;', 'i.name = ANY (c_hidden) AND o.is_available AND false;']]), "after: the options are not today's options")
 
 console.log(bad ? `\n${bad} FAILED` : '\nall green')
 process.exit(bad ? 1 : 0)
