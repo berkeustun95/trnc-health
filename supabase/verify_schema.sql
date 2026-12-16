@@ -4279,9 +4279,12 @@ WITH report AS (
                AND NOT has_column_privilege('service_role', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES'), false)
       AND COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_state')), false)
       AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_state') = 0
-    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: quiet hours 22:30-08:00 Asia/Famagusta, one address test (admin or customer recipient with a token), the everyday push only for role = customer read at send time, one push per token, NO data key on it (exactly one data key in the body), one notifications writer; still DEFINER, postgres, search_path public, EXECUTE for the owner only',
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: quiet hours 22:30-08:00 Asia/Famagusta, one address test (admin or customer recipient with a token) taken after FOR SHARE on the admin and recipient profile rows (after the quiet-hours return and the advisory lock), the everyday push only for role = customer read at send time, one push per token, NO data key on it (exactly one data key in the body), one notifications writer; still DEFINER, postgres, search_path public, EXECUTE for the owner only',
       COALESCE((SELECT strpos(d, '''22:30''') > 0 AND strpos(d, '''08:00''') > 0 AND strpos(d, 'Asia/Famagusta') > 0
-                       AND strpos(d, 'v_has_addr :=') > 0 AND strpos(d, 'FROM public.data_jobs_alert_recipients x JOIN profiles p ON p.id = x.user_id') > 0
+                       AND strpos(d, 'ORDER BY id FOR SHARE;') > strpos(d, 'pg_advisory_xact_lock(hashtext(''data_jobs_watchdog''))')
+                       AND strpos(d, 'pg_advisory_xact_lock(hashtext(''data_jobs_watchdog''))') > strpos(d, '''22:30''')
+                       AND strpos(d, 'ORDER BY id FOR SHARE;') < strpos(d, 'v_has_addr :=') AND strpos(d, 'v_has_addr :=') > 0
+                       AND strpos(d, 'FROM public.data_jobs_alert_recipients x JOIN profiles p ON p.id = x.user_id') > 0
                        AND strpos(d, 'p.role = ''customer''') > 0 AND strpos(d, 'ANY (v_used)') > 0
                        AND (SELECT count(*) FROM regexp_matches(d, '''data''', 'g')) = 1
                        AND (SELECT count(*) FROM regexp_matches(d, 'INSERT INTO notifications', 'g')) = 1

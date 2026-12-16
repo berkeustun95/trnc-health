@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
 import { asRole } from './migration-harness.mjs'
 import { buildAlert, buildAlertLater, run, read as readMig, ADMIN, ADMIN2, CUST, MARKED, TOKEN_ADMIN, TOKEN_CUST } from './lib/daily-health-chain.mjs'
 
@@ -18,7 +19,21 @@ const FILES = readdirSync(rel('../supabase/migrations/'))
 const OLDMODE = process.argv.includes('--old-body')
 const LATER = process.argv.includes('--later')
 const opened = []
-const buildBase = async () => { const d = await (LATER ? buildAlertLater() : buildAlert()); opened.push(d); return d }
+// The chain is built once per mode; every later database starts from a dump of that built chain (before any fixture), which is what
+// made each of the ~70 mutants rebuild six migrations for nothing.
+const snaps = {}
+const buildBase = async () => {
+  const k = LATER ? 'later' : 'base'
+  if (!snaps[k]) {
+    const d = await (LATER ? buildAlertLater() : buildAlert())
+    snaps[k] = await d.dumpDataDir('none')
+    opened.push(d)
+    return d
+  }
+  const d = await PGlite.create({ loadDataDir: snaps[k] })
+  opened.push(d)
+  return d
+}
 const closeAll = async () => { for (const d of opened.splice(0)) { try { await d.close() } catch {} } }
 const NEWF = FILES.find(f => /^\d+_data_jobs_alert_delivery\.sql$/.test(f))
 if (!OLDMODE) assert.ok(NEWF, 'the 20261297 migration file is missing')
@@ -648,6 +663,35 @@ const otherFunctions = async () => {
   t('live_score_editors is untouched (same rows, same added_at)', JSON.stringify(await lse(db)), JSON.stringify(bl))
   t('the marked account kept its role', (await Q(db, `SELECT role FROM profiles WHERE id = '${MARKED}'`))[0].role, 'customer')
 }
+const addressLock = async () => {
+  section('the share lock on the address rows (the two-connection race itself is NOT reproduced: PGlite has one connection)')
+  const { db, r } = await makeDb()
+  if (!r.ok) { t('the file applies for the lock proof', r.ok, true); return }
+  const who = id => NAME[id] ?? (id === C2 ? 'unrelated' : 'other')
+  // a lock-only xmax survives the transaction, so every probe starts from a reset (fresh row versions) and a zero control
+  const probe = async iso => {
+    await reset(db)
+    await addCustomer(db, C2, TOKEN_OTHER, false)
+    await prep(db, iso)
+    await db.exec('BEGIN')
+    try {
+      const before = (await Q(db, `SELECT id, xmax::text <> '0' l FROM profiles ORDER BY id`)).filter(x => x.l).length
+      await Q(db, `SELECT public.data_jobs_watchdog($1::timestamptz)`, [iso])
+      const after = (await Q(db, `SELECT id, xmax::text <> '0' l FROM profiles ORDER BY id`)).filter(x => x.l).map(x => who(x.id)).sort()
+      return { before, after }
+    } finally { await db.exec('ROLLBACK') }
+  }
+  const day = await probe(WIN(D1, '12:14'))
+  t('control: before the call no profile row is locked in the transaction', day.before, 0)
+  t('a daytime run locks the admins (a token-less one too) and the recipient, and nobody else', day.after, ['admin', 'admin2', 'everyday'])
+  const night = await probe(WIN(D1, '23:00'))
+  t('control: before the call no profile row is locked (quiet hours)', night.before, 0)
+  t('a quiet-hours run locks nothing', night.after, [])
+  const src = (await Q(db, `SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')`))[0].prosrc
+  const at = x => src.indexOf(x)
+  const [iq, il, is, ia] = [at("'22:30'"), at('pg_advisory_xact_lock'), at('FOR SHARE'), at('v_has_addr :=')]
+  t('order in the body: quiet-hours return, advisory lock, share lock, address test (one share lock)', [iq >= 0 && iq < il, il < is, is < ia, src.split('FOR SHARE').length - 1], [true, true, true, 1])
+}
 const rollback = async () => {
   section('rollback, executed from the file')
   const { db } = await makeDb()
@@ -716,6 +760,7 @@ const fullRun = async () => {
   await safe('backfill', backfill)
   await safe('deletion', deletion)
   await safe('other functions', otherFunctions)
+  await safe('address lock', addressLock)
   await safe('rollback', rollback)
   await safe('tokens', tokens)
   if (!OLDMODE) publicText()
@@ -801,6 +846,20 @@ const fullRun = async () => {
     m('functions: another function is changed (notify_admins)', 'REVOKE ALL ON FUNCTION public.data_jobs_watchdog(timestamptz) FROM PUBLIC, anon, authenticated, service_role;', "REVOKE ALL ON FUNCTION public.data_jobs_watchdog(timestamptz) FROM PUBLIC, anon, authenticated, service_role;\nCREATE OR REPLACE FUNCTION public.notify_admins(p_kind text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN PERFORM 1; END; $f$;")
     m('the NOTIFY pgrst line is gone', "NOTIFY pgrst, 'reload schema';\n\n-- ─── Rollback", '\n-- ─── Rollback')
     m('the rollback no longer drops the table', '--   DROP TABLE public.data_jobs_alert_recipients;', '--   (nothing)')
+    const LOCK = "  PERFORM 1 FROM profiles WHERE role = 'admin' OR id IN (SELECT user_id FROM public.data_jobs_alert_recipients) ORDER BY id FOR SHARE;\n"
+    const iL = NEWTEXT.indexOf(LOCK)
+    const afterAddr = "IS NOT NULL);\n"
+    const blkAddr = NEWTEXT.slice(iL, NEWTEXT.indexOf(afterAddr, NEWTEXT.indexOf('v_has_addr :=', iL)) + afterAddr.length)
+    const quietIf = "  IF (p_now AT TIME ZONE 'Asia/Famagusta')::time >= time '22:30'"
+    const iQ = NEWTEXT.indexOf(quietIf, NEWTEXT.indexOf('CREATE OR REPLACE FUNCTION public.data_jobs_watchdog(p_now'))
+    const blkQuiet = NEWTEXT.slice(iQ, iL + LOCK.length)
+    m('lock: removed, its text left in a comment (the file assertion is satisfied, only the test can see it)', LOCK, "  -- ORDER BY id FOR SHARE;\n")
+    m('lock: removed outright', LOCK, '')
+    m('lock: moved after the address test', blkAddr, blkAddr.replace(LOCK, '') + LOCK)
+    m('lock: taken before the quiet-hours return', blkQuiet, LOCK + blkQuiet.replace(LOCK, ''))
+    m('lock: recipients are not locked', LOCK, "  PERFORM 1 FROM profiles WHERE role = 'admin' ORDER BY id FOR SHARE;\n")
+    m('lock: admins are not locked', LOCK, "  PERFORM 1 FROM profiles WHERE id IN (SELECT user_id FROM public.data_jobs_alert_recipients) ORDER BY id FOR SHARE;\n")
+    m('lock: every profile is locked', LOCK, "  PERFORM 1 FROM profiles ORDER BY id FOR SHARE;\n")
     let missed = 0
     let ran = 0
     const only = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7)
