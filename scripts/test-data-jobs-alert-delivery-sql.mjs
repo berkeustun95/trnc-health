@@ -17,7 +17,9 @@ const rel = p => fileURLToPath(new URL(p, import.meta.url))
 const FILES = readdirSync(rel('../supabase/migrations/'))
 const OLDMODE = process.argv.includes('--old-body')
 const LATER = process.argv.includes('--later')
-const buildBase = () => (LATER ? buildAlertLater() : buildAlert())
+const opened = []
+const buildBase = async () => { const d = await (LATER ? buildAlertLater() : buildAlert()); opened.push(d); return d }
+const closeAll = async () => { for (const d of opened.splice(0)) { try { await d.close() } catch {} } }
 const NEWF = FILES.find(f => /^\d+_data_jobs_alert_delivery\.sql$/.test(f))
 if (!OLDMODE) assert.ok(NEWF, 'the 20261297 migration file is missing')
 const NEWTEXT = NEWF ? readMig(NEWF) : ''
@@ -717,6 +719,7 @@ const fullRun = async () => {
   await safe('rollback', rollback)
   await safe('tokens', tokens)
   if (!OLDMODE) publicText()
+  await closeAll()
 }
 
 {
@@ -799,6 +802,7 @@ const fullRun = async () => {
     m('the NOTIFY pgrst line is gone', "NOTIFY pgrst, 'reload schema';\n\n-- ─── Rollback", '\n-- ─── Rollback')
     m('the rollback no longer drops the table', '--   DROP TABLE public.data_jobs_alert_recipients;', '--   (nothing)')
     let missed = 0
+    let ran = 0
     const only = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7)
     for (const [label, from, to] of M.filter(x => !only || x[0].includes(only))) {
       const parts = NEWTEXT.split(from)
@@ -809,11 +813,12 @@ const fullRun = async () => {
       await fullRun()
       const bad = results.filter(r => !r.ok)
       loud = true
+      ran++
       if (!bad.length) missed++
       console.log(`  ${bad.length ? '✓' : '✗'} mutant ${label}: ${bad.length ? `caught (${bad.slice(0, 2).map(b => b.name.slice(0, 70)).join(' | ')}${bad.length > 2 ? ` | +${bad.length - 2}` : ''})` : 'NOT CAUGHT'}`)
     }
     CUR = NEWTEXT
-    console.log(missed ? `MUTANTS: ${missed} of ${M.length} NOT caught` : `ALL ${M.length} MUTANTS CAUGHT`)
+    console.log(missed ? `MUTANTS: ${missed} of ${ran} NOT caught` : `ALL ${ran} MUTANTS RUN WERE CAUGHT (of ${M.length} defined)`)
     process.exit(missed ? 1 : 0)
   }
   process.exit(0)
