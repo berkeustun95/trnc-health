@@ -38,6 +38,7 @@ describe('Events 1C (MAP_NOW) flag-off parity', () => {
     expect(src).toMatch(/onTouchStart=\{MAP_NOW && liveFeatures\.length \? onMapTouchStart : undefined\}/)
     expect(src).toMatch(/const pressedOn = e => \{\n\s*if \(!MAP_NOW \|\| !tapLive\.length\) return null\n/)
     expect(src).toMatch(/onPress=\{MAP_NOW \? e => aimed\(e, tapEmptyMap\) : \(\) => \{ setSelected\(null\); setEventVenue\(null\); setHotel\(null\) \}\}/)
+    expect(src).toMatch(/for \(const \{ to \} of \[\.\.\.tapLive, \.\.\.tapPartners\]\) mapRef\.current\?\.pointForCoordinate\(to\)/)
     const markers = src.slice(src.indexOf('const googleMarkers ='), src.indexOf('const markerSlot ='))
     const presses = markers.match(/onPress=\{.*/g)
     expect(presses.length).toBe(10)

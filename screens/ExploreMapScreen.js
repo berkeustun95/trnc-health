@@ -1123,7 +1123,7 @@ export default function ExploreMapScreen({
   const pressedOn = e => {
     if (!MAP_NOW || !tapLive.length) return null
     const on = tapTarget({ touch: mapTouch.current, live: tapLive, partners: tapPartners, event: e?.nativeEvent, scale: Platform.OS === 'android' ? PixelRatio.get() : 1,
-      region, width, labelScale: LABEL_SCALE, labelW: liveLabelWidth(lang), now: Date.now() })
+      region, width, labelScale: LABEL_SCALE, labelW: Platform.OS === 'android' ? liveLabelWidth(lang) : undefined /* iOS: real text, grows with the text size: the full 64 dp */, now: Date.now() })
     return on?.live ? { live: on.live.properties.venue } : on
   }
   const aimed = (e, act) => { const on = pressedOn(e); if (on?.live) pickLiveVenue(on.live); else act() }
