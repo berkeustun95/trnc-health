@@ -194,6 +194,15 @@ ok('wiring: App passes the real 18+ answer, the base set comes from the loaded e
   assert.equal(scr.split('searched, view: activeView, base, counts: goingCounts, idx: newIdx').length, 2)
   assert.equal(scr.split('<EventDatesSheet dates={openDates}').length, 2); assert.equal(scr.split('openDateIds(datesById, datesOf).map(').length, 2); assert.equal(scr.split('if (datesGone) setDatesOf(null)').length, 2)   // the list shows only composeView's dates
   assert.equal(scr.split("<RemoteImage key={more > 0 ? 'tall' : 'base'}").length, 2)   // a resized poster goes blank on Android
+  const sheet = readFileSync(new URL('../components/events/EventDatesSheet.js', import.meta.url), 'utf8')
+  for (const [file, pin] of [
+    [scr, "<EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)}"],
+    [scr, "onDates={() => setDatesOf(datesById?.[item.id] ?? null)}"],
+    [scr, "onPick={e => { setDatesOf(null); onOpenEvent?.(e) }}"],
+    [scr, "if (e.nativeEvent.actionName === 'dates') onDates()"],
+    [scr, "{EVENTS_VIEWS && (\n      <EventDatesSheet"],
+    [sheet, "onPress={() => open && onPick(e)}"],
+  ]) assert.equal(file.split(pin).length, 2, pin)   // card tap, tag tap, pick closes the list, screen-reader action, flag gate, closing sheet
   assert.equal(scr.split('fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc(').length, 2)   // and no test counts left behind
 })
 
