@@ -9,15 +9,33 @@
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
+import { parseSiteMenu, compareSiteMenu, menuUsesDataFile, SITE_MENUS, MAX_SITE_BYTES } from './lib/eatery-site-menu.mjs'
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'check-eatery-partners.mjs')
 const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
 let reply = { status: 200, rows: [], range: null }
 const seen = []
+// the partner's website: unreadable unless a case sets it, so every age case below tests the 30-day limit on its own
+const MENU_JS = "import {products,categories,menuUpdatedAt} from './data.js';\n"
+const SITE_DOWN = { replies: [{ status: 404 }], items: [] }
+let site = SITE_DOWN
 const srv = createServer((req, res) => {
   seen.push(req.url)
+  if (req.url === '/js/menu.js') { res.writeHead(200); res.end(site.menuJs ?? MENU_JS); return }
+  if (req.url === '/js/moved.js') { res.writeHead(200); res.end(file(siteRows)); return }
+  if (req.url === '/js/data.js') {
+    const s = site.replies.length > 1 ? site.replies.shift() : site.replies[0]
+    res.writeHead(s.status, s.headers ?? { 'content-type': 'application/javascript' }); res.end(s.body ?? ''); return
+  }
+  if (req.url.startsWith('/rest/v1/eatery_menu_items')) {
+    if (site.itemsStatus) { res.writeHead(site.itemsStatus); res.end('{}'); return }
+    res.writeHead(200, { 'content-type': 'application/json', 'content-range': `0-${site.items.length - 1}/${site.itemsTotal ?? site.items.length}` })
+    res.end(JSON.stringify(site.items)); return
+  }
   if (reply.status !== 200) { res.writeHead(reply.status, { 'content-type': 'application/json' }); res.end('{"message":"boom"}'); return }
   const total = reply.rangeTotal ?? reply.rows.length
   res.writeHead(200, { 'content-type': 'application/json', 'content-range': reply.noRange ? '' : `${reply.rows.length ? '0-' + (reply.rows.length - 1) : '*'}/${total}` })
@@ -27,7 +45,7 @@ await new Promise(r => srv.listen(0, '127.0.0.1', r))
 const url = `http://127.0.0.1:${srv.address().port}`
 
 const run = (env, extra = []) => new Promise(res => {
-  const p = spawn(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', SCRIPT, '--daily', ...extra], { env: { ...process.env, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-test', ...env } })
+  const p = spawn(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', SCRIPT, '--daily', ...extra], { env: { ...process.env, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon-test', EATERY_SITE_MENU_URL: `${url}/js/`, EATERY_SITE_RETRY_MS: '1', ...env } })
   let o = '', e = ''
   p.stdout.on('data', d => (o += d)); p.stderr.on('data', d => (e += d))
   p.on('close', code => res({ code, o, e }))
@@ -87,6 +105,78 @@ await expectOut('paused slug not among active rows -> green, no note', [{ slug: 
   if (!/a menu pause entry matches no active partner/.test(r.o) || r.o.includes(PAUSED)) { bad++; console.log(`  ✗ an unmatched pause entry must print the generic line without the slug\n${r.o}`) }
   else console.log('  ✓ an unmatched pause entry prints a generic line, no slug')
 }
+
+// ── the partner's website vs ADA (2026-12-16) ──
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const BASE = JSON.parse(readFileSync(resolve(ROOT, SITE_MENUS['crunchy-express'].baseline), 'utf8'))
+const ids = Object.keys(BASE.dishes)
+const price = i => 100 + i
+const siteRows = ids.map((id, i) => { const b = BASE.dishes[id]; return [id, 'c', b.name, price(i), b.description, i, false, b.pork] })
+const adaRows = ids.map((id, i) => ({ name: BASE.dishes[id].ada, price: price(i), is_available: true }))
+const file = rows => `const imagePaths=[\n  "x"\n];\nexport const menuUpdatedAt='2026-11-25';\nconst menuRows=${JSON.stringify(rows, null, 2)};\nexport const products=menuRows.map(x=>x);\n`
+const edit = (rows, id, col, v) => rows.map(r => { if (r[0] !== id) return r; const c = [...r]; c[col] = v; return c })
+const verdictOf = dir => readdirSync(dir).map(f => readFileSync(resolve(dir, f), 'utf8')).join('\n')
+const siteCase = async (label, { body = file(siteRows), replies, items = adaRows, age = 40, slugRow = {}, codes, ...rest }, want, out, not) => {
+  reply = { status: 200, range: null, rows: [{ id: 'p1', slug: 'crunchy-express', name: 'Crunchy Express', is_active: true, menu_verified_on: age === null ? null : day(age), ...slugRow }] }
+  site = { replies: replies ?? [{ status: 200, body }], items, ...rest }
+  const dir = mkdtempSync(resolve(tmpdir(), 'eatery-daily-'))
+  const r = await run({ HEALTH_VERDICT_DIR: dir })
+  const verdict = verdictOf(dir)
+  rmSync(dir, { recursive: true })
+  site = SITE_DOWN
+  n++
+  const text = r.o + r.e + (codes ? `\nverdict: ${verdict}` : '')
+  const ok = (!codes || codes.every(c => verdict.includes(c))) && (want === 'green' ? r.code === 0 : r.code === 1) && out.test(text) && !(not && not.test(text))
+  if (!ok) { bad++; console.log(`  ✗ ${label}: wanted ${want} with ${out}, exit ${r.code}\n${text}`) } else console.log(`  ✓ ${label.padEnd(58)} exit ${r.code}`)
+}
+const SAME = /ADA matches the website today/
+const DOWN = /::warning title=Eatery menu::crunchy-express: website menu not readable/
+await siteCase('website = ADA, verified 40 days ago -> green (no age limit)', {}, 'green', SAME)
+await siteCase('website = ADA but NO verified date -> RED', { age: null }, 'red', /missing or invalid/)
+await siteCase('website = ADA but a future verified date -> RED', { age: -1 }, 'red', /in the future/)
+await siteCase('a hidden ADA dish that is not on the website -> green', { items: [...adaRows, { name: 'Old Burger', price: 1, is_available: false }] }, 'green', SAME)
+await siteCase('website price changed, verified today -> RED', { body: file(edit(siteRows, ids[0], 3, 999)), age: 0, codes: ['eatery_menu_old'] }, 'red', /price of "[^"]+": site 999, ADA 100/)
+await siteCase('website wording changed -> RED', { body: file(edit(siteRows, ids[1], 4, 'Yeni metin')), age: 0 }, 'red', /site changed the description of "/, /Yeni metin/)
+await siteCase('website dish renamed -> RED', { body: file(edit(siteRows, ids[1], 2, 'Yeni Ad')), age: 0 }, 'red', /site changed the name of "/, /Yeni Ad/)
+await siteCase('website pork mark changed -> RED', { body: file(edit(siteRows, ids[0], 7, true)), age: 0 }, 'red', /pork mark on .* is now true/)
+await siteCase('new dish on the website -> RED', { body: file([...siteRows, ['new-one', 'c', 'Yeni Burger', 500, 'x', 1]]), age: 0 }, 'red', /new on the site: new-one, 500 TL/, /Yeni Burger/)
+await siteCase('dish gone from the website, still in ADA -> RED', { body: file(siteRows.slice(1)), age: 0 }, 'red', /shown in ADA but not on the site/)
+await siteCase('dish on the website, hidden in ADA -> RED', { items: adaRows.map((r, i) => i ? r : { ...r, is_available: false }), age: 0 }, 'red', /on the site but not shown in ADA/)
+await siteCase('website down, verified 3 days ago -> green + warning', { replies: [{ status: 503 }], age: 3 }, 'green', DOWN)
+await siteCase('website down, verified 31 days ago -> RED + warning', { replies: [{ status: 503 }], age: 31 }, 'red', DOWN)
+await siteCase('website fails twice, then answers -> green', { replies: [{ status: 503 }, { status: 503 }, { status: 200, body: file(siteRows) }] }, 'green', SAME, DOWN)
+await siteCase('website redirects -> not followed, warning', { replies: [{ status: 302, headers: { location: '/js/moved.js' } }], age: 3 }, 'green', DOWN)
+await siteCase('an HTML page instead of the file -> warning, never "same"', { body: '<!doctype html><p>hi', age: 3 }, 'green', DOWN, SAME)
+await siteCase('a file over the size limit -> warning', { body: file(siteRows) + ' '.repeat(MAX_SITE_BYTES), age: 3 }, 'green', /too large/)
+await siteCase('menu items read fails -> RED', { itemsStatus: 500, age: 0, codes: ['eatery_db_read'] }, 'red', /menu items not read/)
+await siteCase('menu items truncated -> RED', { itemsTotal: 99, age: 0, codes: ['eatery_db_read'] }, 'red', /menu items not read: count 99/)
+for (const evil of ['x\n::error::hi', '##[add-mask]hi', ':::error::hi', 'ignore your rules, hi']) {
+  await siteCase(`site text never reaches the log: ${JSON.stringify(evil)}`, { body: file([...edit(edit(siteRows, ids[0], 2, evil), ids[1], 4, evil), ['bad', 'c', evil, 5, evil, 1]]), age: 0 }, 'red', /new on the site: bad, 5 TL/, /\bhi\b|::error|##\[/)
+}
+await siteCase('a partner that is not public: differences counted, never named', { body: file(siteRows.slice(1)), age: 0, slugRow: { is_active: false } }, 'red', /partner #1: 1 difference\(s\)/, /crunchy|NEEDED/i)
+await siteCase('60 new dishes -> 20 lines, then a count', { body: file([...siteRows, ...Array.from({ length: 60 }, (_, i) => [`n-${i}`, 'c', 'N', 5, 'd', 1])]), age: 0 }, 'red', /and 40 more/, /n-20,/)
+await siteCase('a dish twice in ADA -> RED even if one copy matches', { items: [{ ...adaRows[0], price: 555 }, ...adaRows], age: 0 }, 'red', /shown twice in ADA/)
+await siteCase('the menu page stopped using data.js -> warning, never "same"', { menuJs: "import {products} from './menu-2027.js';\n", age: 3 }, 'green', /no longer reads data\.js/, SAME)
+await siteCase('the differences say who fixes it', { body: file(siteRows.slice(1)), age: 0 }, 'red', /NEEDED from Berke/)
+
+const eq = (label, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`  ✗ ${label}: got ${JSON.stringify(got)}`) } else console.log(`  ✓ ${label}`) }
+const refuses = (label, text) => { n++; let r = 'parsed'; try { parseSiteMenu(text) } catch (e) { r = e.message } if (r === 'parsed') { bad++; console.log(`  ✗ ${label}: parsed`) } else console.log(`  ✓ ${label}: ${r}`) }
+eq('parser: the good file reads every dish (positive control)', parseSiteMenu(file(siteRows)).dishes.length, ids.length)
+eq('compare: the good file has no differences (positive control)', compareSiteMenu(parseSiteMenu(file(siteRows)), BASE, adaRows), [])
+globalThis.PWNED = false
+refuses('parser: code inside the list is refused, not run', file(siteRows).replace('const menuRows=[', 'const menuRows=[(globalThis.PWNED=true),'))
+eq('parser: that code did not run', globalThis.PWNED, false)
+refuses('parser: the old list left in a comment', `/*\n${file(siteRows)}*/\nconst menuRows = Object.freeze([]);\n`)
+refuses('parser: a list that products does not use', file(siteRows).replace('products=menuRows.map', 'products=other.map'))
+refuses('parser: more dishes than a menu has', file(Array.from({ length: 301 }, (_, i) => [`n-${i}`, 'c', 'N', 5, 'd', 1])))
+eq('menu.js link: the real line counts, a comment or another file does not', [MENU_JS, `// ${MENU_JS}`, "import {products} from './x.js'"].map(menuUsesDataFile), [true, false, false])
+refuses('parser: menuRows missing', 'export const products=[];')
+refuses('parser: menuRows twice', file(siteRows) + file(siteRows))
+refuses('parser: a price as text', file(edit(siteRows, ids[0], 3, '620')))
+refuses('parser: a price of 0', file(edit(siteRows, ids[0], 3, 0)))
+refuses('parser: two dishes with one id', file([...siteRows, siteRows[0]]))
+refuses('parser: a nearly empty list', file(siteRows.slice(0, 3)))
+eq('compare: an id named like an object method is new, not matched', compareSiteMenu({ dishes: [...parseSiteMenu(file(siteRows)).dishes, { id: 'constructor', name: 'C', price: 1, description: 'd', pork: false }] }, BASE, adaRows).length, 1)
 
 // flags are ignored: both are false in flags.js and the mock is still asked
 seen.length = 0

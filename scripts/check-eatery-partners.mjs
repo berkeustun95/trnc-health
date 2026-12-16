@@ -5,6 +5,8 @@
 //     can see (RLS = exactly the ACTIVE ones, so inactive partners are ignored by construction) and fails if any
 //     has menu_verified_on missing, invalid, in the future or older than 30 days. Zero active partners = OK.
 //     No env/network/HTTP success = fail closed. Needs EXPO_PUBLIC_SUPABASE_URL + _ANON_KEY (no service key).
+//     A partner in SITE_MENUS (lib/eatery-site-menu.mjs) is also compared with its own website's menu: the same = no age limit,
+//     a difference = red, website unreadable = a warning and the 30-day limit applies. Read-only: the fix is a migration.
 //   --strict-staleness: menu_verified_on older than 30 days FAILS in the full DB half; default = warning only
 //   npm run eatery:check               full: offline half + DB half (only when a flag is true)
 //   node scripts/check-eatery-partners.mjs --offline    offline half only (pre-push; no .env, no network)
@@ -27,6 +29,7 @@ import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
 import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, partnerLabel, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
+import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -324,17 +327,57 @@ const SLUG_OK = /^[a-z0-9-]{1,64}$/
 function pubForDaily(problems, rows, files) {
   return problems.some(p => p.startsWith('CONTROL')) ? new Map() : publicPartners(rows, files)
 }
-function dailyItems(rows, todayISO, read = false, pub = new Map()) {
+// `siteDiff` = a partner's website shows another menu: the generic item too (nothing is N days old, so no item + at).
+function dailyItems(rows, todayISO, read = false, pub = new Map(), paused = MENU_AGE_PAUSED, siteDiff = false) {
   const items = read ? [{ code: 'eatery_db_read', kind: 'ada' }] : []
-  let generic = false
+  let generic = siteDiff
   for (const r of rows) {
-    if (!dailyProblems([r], todayISO).length) continue
+    if (!dailyProblems([r], todayISO, undefined, paused).length) continue
     const d = r.menu_verified_on
     if (pub.has(r.slug) && SLUG_OK.test(r.slug) && isDate(d) && d <= todayISO) items.push({ code: 'eatery_menu_old', kind: 'ada', item: r.slug, at: d })
     else generic = true
   }
   if (generic) items.push({ code: 'eatery_menu_old', kind: 'ada' })
   return items
+}
+// One file of the partner's website. Any failure is { error }: the caller falls back to the age limit.
+async function fetchSiteFile(url) {
+  let error
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise(r => setTimeout(r, SITE_RETRY_MS))
+    try {
+      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'menu-check' } })
+      if (!res.ok) { error = `HTTP ${res.status}`; await res.body?.cancel(); continue }
+      const chunks = []
+      let size = 0
+      for await (const c of res.body) {
+        size += c.length
+        if (size > MAX_SITE_BYTES) return { error: 'the file is empty or too large' }
+        chunks.push(c)
+      }
+      return { text: Buffer.concat(chunks).toString('utf8') }
+    } catch (e) { error = e.name === 'TimeoutError' ? 'timeout' : 'network error' }
+  }
+  return { error }
+}
+const SITE_RETRY_MS = Number(process.env.EATERY_SITE_RETRY_MS ?? 3000)
+// { diffs: [...] } | { unreadable: reason } | { dbError: reason }
+async function siteVsAda(base, key, row) {
+  const { base: siteBase, baseline } = SITE_MENUS[row.slug]
+  const mock = process.env.EATERY_SITE_MENU_URL   // the test's mock server, this machine only
+  const from = /^http:\/\/127\.0\.0\.1:\d+\//.test(mock ?? '') ? mock : siteBase
+  const page = await fetchSiteFile(`${from}menu.js`)
+  if (page.error) return { unreadable: page.error }
+  if (!menuUsesDataFile(page.text)) return { unreadable: 'the menu page no longer reads data.js' }
+  const got = await fetchSiteFile(`${from}data.js`)
+  if (got.error) return { unreadable: got.error }
+  let site
+  try { site = parseSiteMenu(got.text) } catch (e) { return { unreadable: e.message } }
+  const r = await rest(base, key, `eatery_menu_items?select=name,price,is_available&partner_id=eq.${encodeURIComponent(row.id)}&order=id`)
+  if (r.error || !Array.isArray(r.body)) return { dbError: r.error || 'non-array body' }
+  const total = Number((r.range || '').split('/')[1])
+  if (total !== r.body.length) return { dbError: `count ${total} vs ${r.body.length} rows received` }
+  return { diffs: compareSiteMenu(site, JSON.parse(read(baseline)), r.body), dishes: site.dishes.length, updatedAt: site.updatedAt }
 }
 async function dailyMain() {
   console.log(`eatery guard — mode: daily (active partners, menu freshness <= ${MENU_MAX_AGE_DAYS} days)`)
@@ -412,7 +455,7 @@ async function dailyMain() {
   let rows = []
   let dbRead = problems.some(p => p.includes('not found (environment or .env)'))
   if (base && key) {
-    const r = await rest(base, key, 'eatery_partners?select=slug,name,is_active,menu_verified_on&order=slug')
+    const r = await rest(base, key, 'eatery_partners?select=id,slug,name,is_active,menu_verified_on&order=slug')
     if (r.error) { problems.push(`eatery_partners query failed: ${r.error}`); dbRead = true }
     else if (!Array.isArray(r.body)) { problems.push('eatery_partners query returned a non-array body — failing closed'); dbRead = true }
     else {
@@ -425,6 +468,8 @@ async function dailyMain() {
   // Decided BEFORE anything is printed: which slugs this public log may show (a failed control = nobody).
   const pub = pubForDaily(problems, rows, { flagsText: read('constants/flags.js'), loaderText: read('utils/loadEateryPartners.js') })
   const label = partnerLabel(pub)
+  let noAgeLimit = MENU_AGE_PAUSED
+  let siteDiff = false
   if (!problems.length) {
     if (!rows.length) console.log('0 active partners visible to anon — nothing to check (OK; inactive partners are not returned by RLS)')
     for (const r of rows) {
@@ -435,10 +480,27 @@ async function dailyMain() {
       if (rows.some(r => r.slug === slug)) console.log(`::warning title=Eatery menu::${label(slug)}: menu check paused since ${since} (30-day limit skipped; date still checked)`)
       else console.log('a menu pause entry matches no active partner: delete it from MENU_AGE_PAUSED in scripts/check-eatery-partners.mjs')
     }
-    for (const p of dailyProblems(rows, today, label)) problems.push(p)
+    for (const r of rows.filter(x => Object.hasOwn(SITE_MENUS, x.slug))) {
+      const s = await siteVsAda(base, key, r)
+      if (s.dbError) { problems.push(`${label(r.slug)}: menu items not read: ${s.dbError}`); dbRead = true }
+      else if (s.unreadable) console.log(`::warning title=Eatery menu::${label(r.slug)}: website menu not readable (${s.unreadable}); the ${MENU_MAX_AGE_DAYS}-day limit applies`)
+      else if (s.diffs.length) {
+        siteDiff = true
+        if (pub.has(r.slug)) {
+          for (const d of s.diffs.slice(0, MAX_DIFF_LINES)) problems.push(`${label(r.slug)}: ${d}`)
+          if (s.diffs.length > MAX_DIFF_LINES) problems.push(`${label(r.slug)}: and ${s.diffs.length - MAX_DIFF_LINES} more`)
+          console.log(`NEEDED from Berke: ${SITE_MENUS[r.slug].page} and ADA differ. The fix is a data migration he approves, with site-menu.json updated in the same PR; never edit site-menu.json alone.`)
+        }
+        else problems.push(`${label(r.slug)}: ${s.diffs.length} difference(s) between its website and ADA`)
+      } else {
+        noAgeLimit = { ...noAgeLimit, [r.slug]: today }
+        console.log(`${label(r.slug)}: ADA matches the website today (${s.dishes} dishes, website menu dated ${s.updatedAt ?? 'unknown'})`)
+      }
+    }
+    for (const p of dailyProblems(rows, today, label, noAgeLimit)) problems.push(p)
   }
   console.log(`summary: ${rows.length} active partner(s) checked, ${controls} controls, mode daily`)
-  const items = dailyItems(rows, today, dbRead, pub)
+  const items = dailyItems(rows, today, dbRead, pub, noAgeLimit, siteDiff)
   writeVerdict('eatery_menu', items)
   writeNames(Object.fromEntries(items.filter(i => i.item).map(i => [i.item, pub.get(i.item)])))
   if (problems.length) {

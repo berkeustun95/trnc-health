@@ -1,0 +1,300 @@
+{
+  "page": "https://crunchyexpress.com/menu",
+  "matchedOn": "2026-12-16",
+  "dishes": {
+    "crunchy-burger": {
+      "ada": "Crunchy Burger",
+      "name": "Crunchy Burger",
+      "description": "3 parça çıtır tavuk, burger peyniri, lahana turşusu, marul ve Crunchy sos. Patatesle servis edilir.",
+      "pork": false
+    },
+    "bbq-burger": {
+      "ada": "Crunchy BBQ Chicken Burger",
+      "name": "Crunchy BBQ Burger",
+      "description": "3 parça tavuk, burger peyniri, çıtır soğan, füme et, turşu ve BBQ sos. Yanında patates.",
+      "pork": false
+    },
+    "pineapple": {
+      "ada": "Pineapple Chicken Burger",
+      "name": "Pineapple Chicken Burger",
+      "description": "3 parça tavuk, burger peyniri, ananaslı hardal sosu ve turşu. Yanında patates.",
+      "pork": false
+    },
+    "nashville": {
+      "ada": "Nashville Tavuk Burger",
+      "name": "Nashville Chicken Burger",
+      "description": "3 parça çıtır tavuk, Nashville sosu, özel sos, peynir ve turşu. Yanında patates.",
+      "pork": false
+    },
+    "truffle": {
+      "ada": "Truffle Chicken Burger",
+      "name": "Chicken Burger with Truffle Mayonnaise Sauce",
+      "description": "3 parça tavuk, trüflü mayonez, turşu, iceberg, parmesan ve frenk soğanı. Yanında patates.",
+      "pork": false
+    },
+    "buffalo": {
+      "ada": "Buffalo Chicken Burger",
+      "name": "Buffalo Chicken Burger",
+      "description": "3 parça tavuk, acı sos, burger peyniri, ranch, turşu ve iceberg. Yanında patates.",
+      "pork": false
+    },
+    "chipotle": {
+      "ada": "Chipotle Chicken Burger",
+      "name": "Chipotle Chicken Burger",
+      "description": "Chipotle sosu, marul, turşu ve burger peyniri. Patatesle servis edilir.",
+      "pork": false
+    },
+    "hot-honey-burger": {
+      "ada": "Hot Honey Glazed Chicken Burger",
+      "name": "Hot Honey Glazed Chicken Burger",
+      "description": "3 tavuk tenders, peynir, turşu, mayonez, acı bal sosu ve patates.",
+      "pork": false
+    },
+    "cheeseme": {
+      "ada": "Cheeseme Chicken Burger",
+      "name": "Cheeseme Chicken Burger",
+      "description": "3 parça tavuk, eritilmiş cheddar sosu, turşu, marul ve ev yapımı mayonez. Yanında patates.",
+      "pork": false
+    },
+    "tnt": {
+      "ada": "TNT Chicken Burger",
+      "name": "TNT Chicken Burger",
+      "description": "Acı soslu 3 tavuk tenders, iceberg, turşu, peynir ve ranch. Yanında patates.",
+      "pork": false
+    },
+    "express-smash": {
+      "ada": "Express Smash Burger",
+      "name": "Express Smash Burger",
+      "description": "Smash köfte, soğan, turşu, ketçap, mayonez ve cheddar. Patates ve sosla.",
+      "pork": false
+    },
+    "big-pork": {
+      "ada": "Big Pork Smash Burger",
+      "name": "Big Pork Smash Burger",
+      "description": "Smash köfte, domuz bacon, füme mayonez, turşu, peynir ve kırmızı soğan. Patates ve sosla.",
+      "pork": true
+    },
+    "jalapeno-smash": {
+      "ada": "Jalapeño Drip Smash Burger",
+      "name": "Jalapeño Drip Smash Burger",
+      "description": "Smash köfte, ızgara jalapeño, gouda ve Crunchy burger sosu. Patates ve sosla.",
+      "pork": false
+    },
+    "cypriot-smash": {
+      "ada": "Cypriot Smash Burger",
+      "name": "Cypriot Smash Burger",
+      "description": "Özel ekmek, smash köfte, hellim, soğan, turşu ve Crunchy bikla mayo. Sos seçimiyle.",
+      "pork": false
+    },
+    "box": {
+      "ada": "Crunchy Box",
+      "name": "Crunchy Box",
+      "description": "5 tavuk tenders, 1 porsiyon patates ve seçtiğin 2 küçük Crunchy sos.",
+      "pork": false
+    },
+    "box-xl": {
+      "ada": "Crunchy Box XL",
+      "name": "Crunchy Box XL",
+      "description": "7 tavuk tenders, 1 porsiyon patates ve 2 büyük Crunchy sos.",
+      "pork": false
+    },
+    "box-xxl": {
+      "ada": "Crunchy Box XXL",
+      "name": "Crunchy Box XXL",
+      "description": "9 tavuk tenders, 2 porsiyon patates ve 2 büyük Crunchy sos.",
+      "pork": false
+    },
+    "kids-box": {
+      "ada": "Crunchy Kids Box",
+      "name": "Crunchy Kids Box",
+      "description": "2 parça tavuk kanadı, 1 porsiyon patates ve küçük sos.",
+      "pork": false
+    },
+    "veggy": {
+      "ada": "Veggy Smash Burger",
+      "name": "Veggy Smash Burger",
+      "description": "Vejetaryen burger köftesi, burger peyniri, turşu ve Crunchy burger sosu. Patatesle.",
+      "pork": false
+    },
+    "vegan-semi": {
+      "ada": "Vegan Semi Smash Burger",
+      "name": "Vegan Semi Smash Burger",
+      "description": "Vegan köfte, vegan ekmek, turşu, hardal ve ketçap.",
+      "pork": false
+    },
+    "classic-nachos": {
+      "ada": "Crunchy Classic Nachos",
+      "name": "Crunchy Classic Nachos",
+      "description": "Tavuk tenders, patates, eritilmiş cheddar, Crunchy özel sosu ve jalapeño.",
+      "pork": false
+    },
+    "buffalo-nachos": {
+      "ada": "Buffalo Nachos",
+      "name": "Buffalo Nachos",
+      "description": "Buffalo soslu tavuk tenders, patates, eritilmiş cheddar ve parmesan.",
+      "pork": false
+    },
+    "honey-nachos": {
+      "ada": "Hot Honey Nachos",
+      "name": "Hot Honey Nachos",
+      "description": "Tavuk tenders, patates, eritilmiş cheddar ve Crunchy acı bal sosu.",
+      "pork": false
+    },
+    "bacon-hotdog": {
+      "ada": "Hot Dog Bacon Wrapped",
+      "name": "Hot Dog Bacon Wrapped",
+      "description": "Domuz bacon ile sarılmış sosis, hardal, ketçap, turşu, soğan, kaşar ve patates.",
+      "pork": true
+    },
+    "truffle-hotdog": {
+      "ada": "Trüf Mayonezli Hot Dog",
+      "name": "Hot Dog with Truffle Mayonnaise",
+      "description": "Eritilmiş peynir, trüflü mayonez, parmesan, dana bacon ve soğan. Yanında patates.",
+      "pork": false
+    },
+    "bbq-hotdog": {
+      "ada": "Barbekü Soslu Hot Dog",
+      "name": "Hot Dog with Barbecue Sauce",
+      "description": "Çıtır soğan, turşu, eritilmiş peynir ve BBQ sos. Yanında patates.",
+      "pork": false
+    },
+    "mozza6": {
+      "ada": "Mozzarella Sticks (6 Adet)",
+      "name": "Mozzarella Sticks (6 Adet)",
+      "description": "Seçtiğin küçük sosla servis edilir.",
+      "pork": false
+    },
+    "mozza4": {
+      "ada": "4'lü Mozzarella Sticks",
+      "name": "Mozzarella Sticks (4 Adet)",
+      "description": "Seçtiğin 1 küçük sosla servis edilir.",
+      "pork": false
+    },
+    "onion8": {
+      "ada": "Acılı Soğan Halkası (8 Adet)",
+      "name": "Spicy Onion Rings (8 Adet)",
+      "description": "Baharatlı soğan halkaları; küçük sos seçimiyle.",
+      "pork": false
+    },
+    "onion12": {
+      "ada": "Acılı Soğan Halkası (12 Adet)",
+      "name": "Spicy Onion Rings (12 Adet)",
+      "description": "Baharatlı soğan halkaları; sos seçimiyle.",
+      "pork": false
+    },
+    "fries": {
+      "ada": "Patates Kızartması",
+      "name": "Patates Kızartması",
+      "description": "Parmak dilim patates kızartması.",
+      "pork": false
+    },
+    "honey-halloumi": {
+      "ada": "Hot Honey Glazed Halloumi",
+      "name": "Hot Honey Glazed Halloumi",
+      "description": "Günlük hazırlanan acı ballı hellim.",
+      "pork": false
+    },
+    "nashville-sticks": {
+      "ada": "Nashville Sticks (6 Adet)",
+      "name": "Nashville Sticks (6 Adet)",
+      "description": "Seçtiğin sosla servis edilir.",
+      "pork": false
+    },
+    "special-sauce": {
+      "ada": "Crunchy Özel Sos",
+      "name": "Crunchy Özel Sos",
+      "description": "Crunchy'nin imza sosu.",
+      "pork": false
+    },
+    "cheese-sauce": {
+      "ada": "Eritilmiş Peynir Sos",
+      "name": "Eritilmiş Peynir Sos",
+      "description": "Tek kişilik peynir sosu.",
+      "pork": false
+    },
+    "sweet-chili": {
+      "ada": "Sweet Chili Sos",
+      "name": "Sweet Chili Sos",
+      "description": "Adet olarak servis edilen tatlı-acı sos.",
+      "pork": false
+    },
+    "bbq-sauce": {
+      "ada": "Crunchy BBQ Sos",
+      "name": "Crunchy BBQ Sauce",
+      "description": "Paketli BBQ sos.",
+      "pork": false
+    },
+    "buffalo-sauce": {
+      "ada": "Crunchy Buffalo Sos",
+      "name": "Crunchy Buffalo Sauce",
+      "description": "Paketli Buffalo sos.",
+      "pork": false
+    },
+    "truffle-sauce": {
+      "ada": "Crunchy Trüf Sos",
+      "name": "Crunchy Truffle Sauce",
+      "description": "Paketli trüflü sos.",
+      "pork": false
+    },
+    "ranch": {
+      "ada": "Crunchy Ranch Sos",
+      "name": "Crunchy Ranch Sauce",
+      "description": "Paketli Ranch sos.",
+      "pork": false
+    },
+    "pineapple-sauce": {
+      "ada": "Crunchy Pineapple Sos",
+      "name": "Crunchy Pineapple Sauce",
+      "description": "Paketli ananaslı sos.",
+      "pork": false
+    },
+    "hot-mayo": {
+      "ada": "Crunchy Hot Mayo",
+      "name": "Crunchy Hot Mayo",
+      "description": "Paketli acılı mayonez.",
+      "pork": false
+    },
+    "coslow": {
+      "ada": "Crunchy Coslow",
+      "name": "Crunchy Coslow",
+      "description": "Crunchy coleslaw.",
+      "pork": false
+    },
+    "nutella": {
+      "ada": "Nutella Smash",
+      "name": "Nutella Smash",
+      "description": "Çikolatalı tatlı.",
+      "pork": false
+    },
+    "cola-zero": {
+      "ada": "Coca-Cola Zero Sugar (33 cl.)",
+      "name": "Coca-Cola Zero Sugar (33 cl)",
+      "description": "Kutu içecek.",
+      "pork": false
+    },
+    "cola": {
+      "ada": "Coca-Cola (33 cl.)",
+      "name": "Coca-Cola (33 cl)",
+      "description": "Kutu içecek.",
+      "pork": false
+    },
+    "fanta": {
+      "ada": "Fanta (33 cl.)",
+      "name": "Fanta (33 cl)",
+      "description": "Kutu içecek.",
+      "pork": false
+    },
+    "sprite": {
+      "ada": "Sprite (33 cl.)",
+      "name": "Sprite (33 cl)",
+      "description": "Kutu içecek.",
+      "pork": false
+    },
+    "fuse": {
+      "ada": "Fuse Tea (33 cl.)",
+      "name": "Fuse Tea (33 cl)",
+      "description": "Kutu içecek.",
+      "pork": false
+    }
+  }
+}
