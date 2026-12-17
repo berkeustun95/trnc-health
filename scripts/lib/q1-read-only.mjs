@@ -47,9 +47,12 @@ export function statementEnds(sql) {
         if (sql[i] === '/' && sql[i + 1] === '*') { depth++; i++ } else if (sql[i] === '*' && sql[i + 1] === '/') { depth--; i++ }
       }
       i--
-    } else if (c === '$') {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i))
-      if (m && !IDENT.test(sql[i - 1] ?? '')) {
+    } else if (c === '$' && !IDENT.test(sql[i - 1] ?? '')) {
+      // Postgres 17: a dollar-quote tag starts with a letter, _ or ANY non-ASCII character, and goes on with those or
+      // digits (dolq_start / dolq_cont). Read it the same way; a tag with a non-ASCII character is refused outright.
+      const m = /^\$([A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/.exec(sql.slice(i))
+      if (m) {
+        if (/[^\x00-\x7f]/.test(m[0])) throw new Error('a dollar-quote tag with a non-ASCII character. Refusing to read it.')
         const close = sql.indexOf(m[0], i + m[0].length)
         if (close < 0) throw new Error('unterminated dollar quote')
         i = close + m[0].length - 1
