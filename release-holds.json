@@ -799,6 +799,14 @@
       "since": "2026-12-17",
       "cleared": false,
       "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 823,
+      "commit": "62d0d28485e546b39b329b3c838a47ce15a86322",
+      "what": "Events organiser slice 1: My events, My place, Link your place, admin organiser settings and place tools (switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-17",
+      "cleared": false,
+      "clear": "Only after Berke has seen slice 1 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #823's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
