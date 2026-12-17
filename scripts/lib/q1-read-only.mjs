@@ -10,8 +10,16 @@
 //      it were more than one SELECT.
 //   2. SET TRANSACTION READ ONLY runs first in the same request: a multi-statement request is one implicit
 //      transaction, so the SELECT runs inside it and Postgres refuses any write, also inside functions.
-//   3. Every returned row carries current_setting('transaction_read_only') from that same SELECT. A row
-//      without 'on' fails the run and no row is reported.
+//   3. Every returned row carries current_setting('transaction_read_only') from that same SELECT, as its LAST
+//      column (and QUERY 1 may not name that column), so QUERY 1 cannot overwrite it. A row without 'on' fails
+//      the run and no row is reported.
+// The lexer is a guard, not a parser, and it reads strings as Postgres does with standard_conforming_strings on:
+// E'…' takes backslash escapes, a plain '…' does not. QUERY 1 needs that setting anyway (its regex strings carry
+// 385 backslashes), and the status tool confirms it is on, in its own request, before QUERY 1 is sent.
+// Today's QUERY 1 is on main and reviewed; these refusals are for the day a string in it is not.
+
+// A character that can continue an identifier in Postgres: letters, digits, _, $ and every non-ASCII character.
+const IDENT = /[A-Za-z0-9_$\u0080-\uffff]/
 
 // Positions of every ';' outside '…' / "…" / $tag$…$tag$ / -- … / /* … */.
 export function statementEnds(sql) {
@@ -19,7 +27,10 @@ export function statementEnds(sql) {
   for (let i = 0; i < sql.length; i++) {
     const c = sql[i], n = sql[i + 1]
     if (c === "'" || c === '"') {
+      // E'…' / e'…' (the E not part of a longer identifier): a backslash escapes the next character, as Postgres reads it.
+      const escapes = c === "'" && /[Ee]/.test(sql[i - 1] ?? '') && !IDENT.test(sql[i - 2] ?? '')
       for (i++; i < sql.length; i++) {
+        if (escapes && sql[i] === '\\') { i++; continue }
         if (sql[i] === c) { if (sql[i + 1] === c) { i++; continue } break }
       }
     } else if (c === '-' && n === '-') {
@@ -32,7 +43,7 @@ export function statementEnds(sql) {
       i--
     } else if (c === '$') {
       const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i))
-      if (m && !/[A-Za-z0-9_]/.test(sql[i - 1] ?? '')) {
+      if (m && !IDENT.test(sql[i - 1] ?? '')) {
         const close = sql.indexOf(m[0], i + m[0].length)
         if (close < 0) throw new Error('unterminated dollar quote')
         i = close + m[0].length - 1
@@ -47,9 +58,11 @@ export function wrapQuery1(q1) {
   const tail = ends.at(-1)
   const body = tail !== undefined && /^\s*(--[^\n]*\n?\s*)*$/.test(q1.slice(tail + 1))
     ? q1.slice(0, tail) : q1
+  if (!body.replace(/--[^\n]*/g, '').trim()) throw new Error('QUERY 1 is empty. Refusing to send it.')
+  if (/q1_read_only/i.test(body)) throw new Error('QUERY 1 names the proof column q1_read_only. Refusing to send it.')
   const inner = statementEnds(body)
   if (inner.length) throw new Error(`QUERY 1 is not one statement: ${inner.length} ';' outside quotes and comments. Refusing to send it.`)
-  return `SET TRANSACTION READ ONLY;\nSELECT current_setting('transaction_read_only') AS q1_read_only, q1.* FROM (\n${body}\n) q1`
+  return `SET TRANSACTION READ ONLY;\nSELECT q1.*, current_setting('transaction_read_only') AS q1_read_only FROM (\n${body}\n) q1`
 }
 
 // The endpoint may answer with the last statement's rows, or with one array per statement.

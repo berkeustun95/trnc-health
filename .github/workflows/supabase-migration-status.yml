@@ -3,6 +3,9 @@
 # Which files in supabase/migrations/ are applied to production, and which are not.
 # Reads as `supabase_read_only_user` through the Management API's read-only endpoint
 # (proved each run: no INSERT/UPDATE/DELETE). No DDL, no DML, no ledger writes.
+# ONE exception: verify_schema.sql QUERY 1 calls functions that role may not execute, so it runs
+# through /database/query (postgres, as supabase-migrate's post-apply check) inside a READ ONLY
+# transaction that every returned row proves; see scripts/lib/q1-read-only.mjs.
 # Engine: scripts/supabase-migration-status.mjs.
 #
 #   gh workflow run supabase-migration-status

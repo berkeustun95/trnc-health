@@ -35,5 +35,22 @@ const r3 = await run(db, wrapQuery1(shape(', public.writes() AS w')).replace('SE
 t('POSITIVE CONTROL: the same request without SET TRANSACTION READ ONLY does write', !r3.err && await count() === 1, r3.err)
 t('POSITIVE CONTROL: and the reader refuses its rows (proof column is off)', (() => { try { readQuery1Rows(r3.res.map(x => x.rows)); return false } catch (e) { return /read-only/.test(e.message) } })())
 
+// The two bypasses the security review of #819 found. Each is first shown to WRITE when the guard is skipped
+// (the same wrapper text, built by hand), so the refusal below is a refusal of something real.
+const handWrap = q => `SET TRANSACTION READ ONLY;\nSELECT q1.*, current_setting('transaction_read_only') AS q1_read_only FROM (\n${q}\n) q1`
+const BYPASSES = [
+  ["E'\\''", "SELECT E'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"],
+  ['x$$$', 'SELECT 1 AS x$$$) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS z FROM (SELECT 1 AS y$$'],
+]
+for (const [name, q] of BYPASSES) {
+  await db.exec('DELETE FROM public.t; INSERT INTO public.t VALUES (1)')
+  const raw = await run(db, handWrap(q))
+  t(`POSITIVE CONTROL: the ${name} bypass, sent without the guard, deletes the row`, await count() === 0, raw.err ?? 'row still there')
+  await db.exec('INSERT INTO public.t VALUES (1)')
+  let refused = false
+  try { wrapQuery1(q) } catch { refused = true }
+  t(`the ${name} bypass is REFUSED by wrapQuery1 before anything is sent; the row stays`, refused && await count() === 1)
+}
+
 console.log(`\n${ok} ok, ${bad} bad`)
 process.exit(bad ? 1 : 0)

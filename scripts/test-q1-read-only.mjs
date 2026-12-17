@@ -15,6 +15,10 @@ t("a ';' in a /* */ comment (nested) does not count", statementEnds(`SELECT /* a
 t("a ';' in $$…$$ and $q$…$q$ does not count", statementEnds(`SELECT $$a;b$$, $q$c;d$q$`).length === 0)
 t("a bare ';' counts (positive control)", statementEnds(`SELECT 1; SELECT 2`).length === 1)
 t("a ';' right after a closed quote counts", statementEnds(`SELECT 'x'; DELETE FROM t`).length === 1)
+t("E'…' reads a backslash escape as Postgres does: E'a\\'b;c' has no end", statementEnds("SELECT E'a\\'b;c'").length === 0)
+t("E'\\'' closes after the escaped quote, so the ';' after it counts", statementEnds("SELECT E'\\''; DELETE FROM t; SELECT 'x'").length === 2)
+t('x$$$ is one identifier ($ continues it), not the start of $$', statementEnds('SELECT 1 AS x$$$; DELETE FROM t; SELECT 1 AS y$$').length === 2)
+t('a non-ASCII letter before $$ is part of an identifier too', statementEnds('SELECT 1 AS ş$$; SELECT 2 AS y$$').length === 1)
 
 console.log('wrapping')
 const vs = readFileSync(new URL('../supabase/verify_schema.sql', import.meta.url), 'utf8')
@@ -23,9 +27,19 @@ const realQ1 = vs.slice(a, b)
 let w = ''
 t('the real QUERY 1 of verify_schema.sql wraps (one statement, its trailing ; and comments stripped)', (() => { try { w = wrapQuery1(realQ1); return true } catch (e) { console.log('     ', e.message); return false } })())
 t('  …and the wrapped text has exactly one statement end, after SET TRANSACTION READ ONLY', statementEnds(w).length === 1 && w.startsWith('SET TRANSACTION READ ONLY;\n'))
-t('  …and the SELECT carries the proof column', w.includes("SELECT current_setting('transaction_read_only') AS q1_read_only, q1.* FROM (\n"))
+t('  …and the SELECT carries the proof column LAST (QUERY 1 cannot overwrite it)', w.includes("SELECT q1.*, current_setting('transaction_read_only') AS q1_read_only FROM (\n"))
 t('REFUSED: QUERY 1 followed by a second statement', throws(() => wrapQuery1(realQ1.replace(/;([^;]*)$/, '; DELETE FROM public.events;$1')), /not one statement/))
 t('REFUSED: a COMMIT smuggled in the middle', throws(() => wrapQuery1('SELECT 1; COMMIT; SELECT 2'), /not one statement/))
+// the two bypasses the security review of #819 ran against PGlite (each committed a DELETE before the fix)
+const BYPASS_E = "SELECT E'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"
+const BYPASS_DOLLAR = 'SELECT 1 AS x$$$) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS z FROM (SELECT 1 AS y$$'
+t("REFUSED: the E'\\'' bypass (security review of #819)", throws(() => wrapQuery1(BYPASS_E), /backslash|not one statement/))
+t("  …and the lexer alone also sees its statement ends (the backslash rule aside)", statementEnds(BYPASS_E).length >= 1)
+t('REFUSED: the x$$$ bypass (security review of #819)', throws(() => wrapQuery1(BYPASS_DOLLAR), /not one statement/))
+t("a plain string ending in a backslash ('a\\') wraps: one statement however the server reads backslashes", !throws(() => wrapQuery1("SELECT 'a\\' AS x, 1 AS y"), /./))
+t('REFUSED: QUERY 1 naming the proof column', throws(() => wrapQuery1("SELECT 7 AS Q1_READ_ONLY, 'Z-VERDICT' AS section"), /proof column/))
+t('REFUSED: an empty QUERY 1', throws(() => wrapQuery1(''), /empty/))
+t('REFUSED: a QUERY 1 of only ; and comments', throws(() => wrapQuery1(';  -- nothing\n'), /empty/))
 t('a trailing ; then only comments is stripped', wrapQuery1('SELECT 1;  -- end\n-- more\n').includes('\nSELECT 1\n) q1'))
 t('REFUSED: a trailing ; followed by more SQL', throws(() => wrapQuery1('SELECT 1; SELECT 2'), /not one statement/))
 

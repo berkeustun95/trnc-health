@@ -65,16 +65,27 @@ async function readOnly(query) {
 async function query1ReadOnlyTxn(q1) {
   let sql
   try { sql = wrapQuery1(q1) } catch (e) { return { error: e.message } }
-  const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: sql }),
-  })
-  const text = await r.text()
-  let json = null
-  try { json = JSON.parse(text) } catch {}
-  if (!r.ok) return { error: `HTTP ${r.status}: ${(json?.message ?? text).slice(0, 1500)}` }
-  try { return { rows: readQuery1Rows(json), via: 'postgres, READ ONLY transaction (proved on every row)' } } catch (e) { return { error: e.message } }
+  const post = async query => {
+    const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    })
+    const text = await r.text()
+    let json = null
+    try { json = JSON.parse(text) } catch {}
+    return r.ok ? { json } : { error: `HTTP ${r.status}: ${(json?.message ?? text).slice(0, 1500)}` }
+  }
+  // The lexer reads strings as standard_conforming_strings = on reads them; with it off, a plain string could end
+  // somewhere else. One plain SELECT on the same endpoint confirms the setting before QUERY 1 is sent.
+  const scs = await post("SELECT current_setting('standard_conforming_strings') AS scs")
+  if (scs.error) return { error: `standard_conforming_strings check: ${scs.error}` }
+  if (!Array.isArray(scs.json) || scs.json.length !== 1 || scs.json[0]?.scs !== 'on') {
+    return { error: `standard_conforming_strings is not on (${JSON.stringify(scs.json)}): QUERY 1 is not sent.` }
+  }
+  const res = await post(sql)
+  if (res.error) return { error: res.error }
+  try { return { rows: readQuery1Rows(res.json), via: 'postgres, READ ONLY transaction (proved on every row); standard_conforming_strings on' } } catch (e) { return { error: e.message } }
 }
 const must = async (label, query) => {
   const r = await readOnly(query)
