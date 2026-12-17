@@ -33,6 +33,11 @@ export function statementEnds(sql) {
         if (escapes && sql[i] === '\\') { i++; continue }
         if (sql[i] === c) { if (sql[i + 1] === c) { i++; continue } break }
       }
+      // Postgres joins E'a' <newline> '…' into one string and keeps reading backslash escapes in the second piece.
+      // Rather than follow that, an E-string followed (across whitespace or comments) by another quote is refused.
+      if (escapes && /^(\s|--[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)*'/.test(sql.slice(i + 1))) {
+        throw new Error("an E'…' string is continued by another string. Refusing to read it.")
+      }
     } else if (c === '-' && n === '-') {
       const e = sql.indexOf('\n', i); i = e < 0 ? sql.length : e
     } else if (c === '/' && n === '*') {
