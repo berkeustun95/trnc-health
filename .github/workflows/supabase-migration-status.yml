@@ -42,7 +42,9 @@ jobs:
             echo "::warning::the committed supabase/migration_ledger_check.sql is stale; the report uses the regenerated one"
             echo "LEDGER_CHECK_FRESH=no" >> "$GITHUB_ENV"
           fi
-      - name: Status report (supabase_read_only_user)
+      - name: Offline proofs (QUERY 1 read-only wrapper)
+        run: node scripts/test-q1-read-only.mjs
+      - name: Status report (supabase_read_only_user; QUERY 1 as postgres, read-only transaction)
         run: node scripts/supabase-migration-status.mjs migration-status
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         if: always()
