@@ -4199,9 +4199,8 @@ export default function App() {
         lang={lang}
         onSignUp={gateSignUp}
         onClose={() => {
-          gateMapEventsRef.current = null; gateLiveScoresRef.current = null
           if (gateKey === 'evOrgLinkGuest') { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false }
-          setGateKey(null)
+          gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null)
         }}
       />
 
