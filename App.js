@@ -42,7 +42,7 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { FloatingTabBar, PageCanvas } from './components/ui'
@@ -95,6 +95,7 @@ import CarsScreen from './screens/CarsScreen'
 import CarDetailScreen from './screens/CarDetailScreen'
 import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
+import MyEventsScreen from './screens/MyEventsScreen'
 import DealerScreen from './screens/DealerScreen'
 import RentalFirmScreen from './screens/RentalFirmScreen'
 import MarketplaceScreen from './screens/MarketplaceScreen'
@@ -825,6 +826,8 @@ export default function App() {
   }
   // Bandabuliya: null | 'browse' | 'mine' (Profil's İlanlarım row opens straight into the seller's list).
   const [showMarketplace, setShowMarketplace] = useState(null)
+  // Profil → Etkinliklerim (events organiser, slice 1). Only reachable while EVENTS_ORGANISER is on.
+  const [showMyEvents, setShowMyEvents] = useState(false)
   const [showEatery, setShowEatery] = useState(false)
   const [eateryPartner, setEateryPartner] = useState(null)   // the partner row open inside Yeme-İçme
   // Explore map pin -> partner page. The pin hands a slug (its row has no menu / contacts); EateryScreen
@@ -1538,6 +1541,7 @@ export default function App() {
         return true
       }
       if (showCars) { setShowCars(false); return true }
+      if (showMyEvents) { setShowMyEvents(false); return true }
       if (showMarketplace) { if (marketplaceBackRef.current?.()) return true; setShowMarketplace(null); return true }
       // Partner page before the list: back steps partner -> list -> Home.
       if (eateryPartner) { if (eateryPartnerBackRef.current?.()) return true; if (eateryFromMap) setShowEatery(false); setEateryPartner(null); return true }
@@ -1577,7 +1581,7 @@ export default function App() {
       return false
     })
     return () => sub.remove()
-  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
+  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMyEvents, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
 
   useEffect(() => {
     Promise.all([
@@ -3372,6 +3376,8 @@ export default function App() {
         ))}
       </View>
     )
+  } else if (showMyEvents && EVENTS_ORGANISER) {
+    content = <MyEventsScreen session={session} lang={lang} onBack={() => setShowMyEvents(false)} />
   } else if (showMarketplace && MARKETPLACE) {
     // Bandabuliya. Dark module: no ComingSoon fallback (NO_WAITLIST). MARKETPLACE is true only when live or on dev / ADA Preview.
     content = <MarketplaceScreen lang={lang} session={session} profile={profile} backRef={marketplaceBackRef}
@@ -3644,6 +3650,7 @@ export default function App() {
             onLangChange={newLang => setProfile(prev => ({ ...prev, preferred_language: newLang }))}
             onAvatarChange={url => setProfile(prev => ({ ...prev, avatar_url: url }))}
             onOpenMyListings={MARKETPLACE ? () => setShowMarketplace('mine') : null}
+            onOpenMyEvents={EVENTS_ORGANISER ? () => setShowMyEvents(true) : null}
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
           />
         )}

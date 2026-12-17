@@ -112,6 +112,9 @@ const cases4=[
  // Force tier above the Onboarding v2 roots: the duty list (the escape screen) closes back to the modal, never an exit.
  ['Force tier + duty list -> closeDutyList, no exit (even with Screen 2 pending)', {...base, updateTier:'force', showDutyList:true, onbStepRef:{current:'duty'}}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
  ['Force tier + no session + duty list -> closeDutyList, not Start, no exit', {...base, updateTier:'force', showDutyList:true, sessionRef:{current:null}, showWelcome:false}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
+ // Etkinliklerim (Profil row, EVENTS_ORGANISER): its sheets are Modals that close themselves on back, so the chain only ever sees the screen.
+ ['Etkinliklerim open over Profile -> closes the screen, stays on the Profile tab', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && r.calls==='setShowMyEvents(false)'],
+ ['Etkinliklerim open, Profile guard would have fired -> the screen wins', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && !r.calls.includes('setActiveTab')],
 ]
 const cases=[
  ['Pets vet overlay open -> closes facility only', {...base, showPets:true, petsSubScreen:'vetdirectory', selectedFacility:{id:1}}, null,null, r=>r.calls==='setSelectedFacility(null)'],
