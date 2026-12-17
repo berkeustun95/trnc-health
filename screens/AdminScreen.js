@@ -33,6 +33,7 @@ import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '.
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
+import EventsPlaceTools from '../components/admin/EventsPlaceTools'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -2681,6 +2682,7 @@ function EventsTab() {
   return (
     <View style={{ flex: 1 }}>
       {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+      {EVENTS_ORGANISER && <EventsPlaceTools />}
       <View style={[s.chipRow, { marginBottom: 12 }]}>
         {['pending', 'approved', 'rejected', 'all'].map(f => (
           <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>

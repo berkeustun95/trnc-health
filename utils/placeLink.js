@@ -17,3 +17,7 @@ export function parseLinkPlaceDeepLink(url) {
   const c = /^\/([A-Za-z0-9-]{1,32})\/?$/.exec(u.slice(m[0].length))
   return { code: c ? c[1].toUpperCase() : '' }
 }
+
+// What the admin QR encodes. The code rides in the URL FRAGMENT (never sent to a server, never in a query string) and the page is
+// the web's, not the ada:// scheme directly: a phone camera opens a https link anywhere, the page hands the code to the app.
+export const placeLinkUrl = code => `https://getadaapp.com/isletme-bagla#${code}`

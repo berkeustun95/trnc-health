@@ -30,7 +30,7 @@ export function adminErrorLine(error) {
 
 const isInt = (v, [lo, hi]) => /^\d{1,4}$/.test(v) && Number(v) >= lo && Number(v) <= hi
 
-function Segmented({ options, value, onChange, label }) {
+export function Segmented({ options, value, onChange, label }) {
   return (
     <View style={s.segTrack} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map(o => {
@@ -46,7 +46,7 @@ function Segmented({ options, value, onChange, label }) {
   )
 }
 
-function Field({ label, hint, value, onChangeText, keyboardType, placeholder, maxLength, invalid, style, autoCapitalize = 'none' }) {
+export function Field({ label, hint, value, onChangeText, keyboardType, placeholder, maxLength, invalid, style, autoCapitalize = 'none' }) {
   return (
     <View style={[s.field, style]}>
       <Text style={s.label}>{label}</Text>
@@ -58,7 +58,7 @@ function Field({ label, hint, value, onChangeText, keyboardType, placeholder, ma
   )
 }
 
-function Block({ title, children }) {
+export function Block({ title, children }) {
   return (
     <View style={s.block}>
       <Text style={s.blockTitle}>{title}</Text>
