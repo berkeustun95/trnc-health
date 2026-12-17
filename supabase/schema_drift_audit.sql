@@ -1209,6 +1209,7 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('data_jobs_alert_state', 'alerted_at', false, NULL, 'timestamp with time zone'),
     ('data_jobs_alert_state', 'reminded_at', false, NULL, 'timestamp with time zone'),
     ('data_jobs_alert_state', 'last_checks', false, NULL, 'text'),
+    ('data_jobs_alert_state', 'undelivered', true, 'false', 'boolean'),
     ('admin_push_sends', 'request_id', true, NULL, 'uuid'),
     ('admin_push_sends', 'kind', true, NULL, 'text'),
     ('admin_push_sends', 'test', true, NULL, 'boolean'),
@@ -1558,6 +1559,8 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('event_alert_state', 'last_summary_at', false, NULL, 'timestamp with time zone'),
     ('event_alert_state', 'last_summary_key', false, NULL, 'text'),
     ('event_alert_state', 'last_headsup_on', false, NULL, 'date'),
+    ('data_jobs_alert_recipients', 'user_id', true, NULL, 'uuid'),
+    ('data_jobs_alert_recipients', 'added_at', true, 'now()', 'timestamp with time zone'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
 expected_constraint (cname, litsig, colsig) AS (VALUES
@@ -1696,6 +1699,8 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('data_job_runs_pkey', '', 'id'),
     ('data_job_runs_run_ref_check', '0|1|20|9|^[0-9]{1,20}$', 'run_ref'),
     ('data_job_runs_source_check', 'edge|github', 'source'),
+    ('data_jobs_alert_recipients_pkey', '', 'user_id'),
+    ('data_jobs_alert_recipients_user_id_fkey', '', 'user_id'),
     ('data_jobs_alert_state_job_key_fkey', '', ''),
     ('data_jobs_alert_state_pkey', '', 'job_key'),
     ('data_jobs_cron_jobnames_check', '0|github', 'cron_jobnames|runner'),

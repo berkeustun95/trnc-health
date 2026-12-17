@@ -5,6 +5,9 @@
 //
 // READ ONLY. Every query goes to `/database/query/read-only` (supabase_read_only_user), and the
 // role is proved before anything else runs. Nothing here can apply, backfill or stamp.
+// ONE exception: verify_schema QUERY 1 calls functions that role may not execute, so it runs where the
+// post-apply check runs it (/database/query, postgres), as one statement in a READ ONLY transaction that
+// every returned row proves (scripts/lib/q1-read-only.mjs).
 //
 // One status per file in supabase/migrations/:
 //   APPLIED                ledger row, checksum matches disk. Evidence says which kind of row:
@@ -15,6 +18,7 @@
 //   PARTIAL                no ledger row, some objects exist and some do not.
 //   PENDING                no ledger row, none of its objects exist.
 //   UNVERIFIABLE           no ledger row and nothing a catalog can see (data-only UPDATE/INSERT).
+//   UNDO-NOT-APPLIED       no ledger row, and its header says it is an undo file: applied only on Berke's go, so not an action.
 // The bootstrap 20260903_migration_ledger.sql is absent from its own ledger by design; the
 // table existing is its applied-record.
 //
@@ -28,6 +32,8 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync, appendFileSync } f
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
+import { undoTargets } from './lib/undo-directive.mjs'
+import { wrapQuery1, readQuery1Rows } from './lib/q1-read-only.mjs'
 
 prodWriteGuard({ wouldWrite: false, workflow: 'supabase-migration-status' })
 
@@ -54,6 +60,32 @@ async function readOnly(query) {
   try { json = JSON.parse(text) } catch {}
   if (!r.ok || !Array.isArray(json)) return { error: `HTTP ${r.status}: ${(json?.message ?? text).slice(0, 1500)}` }
   return { rows: json }
+}
+// QUERY 1 only: see the header and scripts/lib/q1-read-only.mjs.
+async function query1ReadOnlyTxn(q1) {
+  let sql
+  try { sql = wrapQuery1(q1) } catch (e) { return { error: e.message } }
+  const post = async query => {
+    const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    })
+    const text = await r.text()
+    let json = null
+    try { json = JSON.parse(text) } catch {}
+    return r.ok ? { json } : { error: `HTTP ${r.status}: ${(json?.message ?? text).slice(0, 1500)}` }
+  }
+  // The lexer reads strings as standard_conforming_strings = on reads them; with it off, a plain string could end
+  // somewhere else. One plain SELECT on the same endpoint confirms the setting before QUERY 1 is sent.
+  const scs = await post("SELECT current_setting('standard_conforming_strings') AS scs")
+  if (scs.error) return { error: `standard_conforming_strings check: ${scs.error}` }
+  if (!Array.isArray(scs.json) || scs.json.length !== 1 || scs.json[0]?.scs !== 'on') {
+    return { error: `standard_conforming_strings is not on (${JSON.stringify(scs.json)}): QUERY 1 is not sent.` }
+  }
+  const res = await post(sql)
+  if (res.error) return { error: res.error }
+  try { return { rows: readQuery1Rows(res.json), via: 'postgres, READ ONLY transaction (proved on every row); standard_conforming_strings on' } } catch (e) { return { error: e.message } }
 }
 const must = async (label, query) => {
   const r = await readOnly(query)
@@ -89,7 +121,9 @@ const check = await must('ledger check', readFileSync(resolve(ROOT, 'supabase/mi
 const L = s => new Set(check.filter(r => r.section === s).map(r => r.c1))
 const [l1, l2, l3] = [L('L1-never-applied'), L('L2-checksum-mismatch'), L('L3-ledger-orphan')]
 // Two readings of the same fact must agree: L1 from the check vs. files absent from the rows read.
-const absent = new Set(files.filter(f => f !== BOOTSTRAP && !byFile.has(f)))
+// L1 leaves out unapplied undo files (scripts/migration-ledger.mjs), so this reading does too.
+const isUndo = f => !!undoTargets(readFileSync(resolve(MIG, f), 'utf8'), f, files)
+const absent = new Set(files.filter(f => f !== BOOTSTRAP && !byFile.has(f) && !isUndo(f)))
 if ([...absent].sort().join() !== [...l1].sort().join()) fail(`L1 (${l1.size}) and the ledger read (${absent.size} absent) disagree.`)
 
 // 5 — verify_schema.sql, the five queries sliced by their banners and sent one at a time.
@@ -101,7 +135,7 @@ const verify = []
 for (let n = 1; n <= 5; n++) {
   const a = lineStart(banners[n - 1])
   const b = n < 5 ? lineStart(banners[n]) : vs.length
-  const r = await readOnly(vs.slice(a, b))
+  const r = n === 1 ? await query1ReadOnlyTxn(vs.slice(a, b)) : await readOnly(vs.slice(a, b))
   verify.push({ n, title: vs.slice(banners[n - 1], vs.indexOf('\n', banners[n - 1])).replace(/═/g, '').trim(), ...r })
 }
 const q1 = verify[0].rows ?? []
@@ -183,6 +217,7 @@ for (const f of files) {
       : `ledger: stamped ${led.applied_on} by ${led.applied_by}` })
     continue
   }
+  if (isUndo(f)) { report.push({ f, status: 'UNDO-NOT-APPLIED', ev: 'undo file, held on purpose' }); continue }
   const sql = readFileSync(resolve(MIG, f), 'utf8')
   const objs = await present(extract(sql))
   const vrows = q1For(f)
@@ -228,6 +263,7 @@ for (const r of report) md.push(`| ${r.f} | ${r.status} | ${esc(r.ev)} |`)
 md.push('', '## verify_schema.sql', '')
 for (const v of verify) {
   md.push(`### ${v.title}`, '')
+  if (v.via) md.push(`Run as: ${v.via}.`, '')
   if (v.error) { md.push('```', v.error, '```', ''); continue }
   const rows = v.n === 1 ? v.rows.filter((r, i) => i === 0 || !['OK', 'ON'].includes(r.status)) : v.rows
   if (v.n === 1) md.push(`${v.rows.length - 1} checks; the verdict row and every non-OK row:`, '')
