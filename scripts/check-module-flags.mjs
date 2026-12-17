@@ -311,6 +311,9 @@ const EXPECTED_SCALARS = {
   // Events social (share one event, then Gidiyorum + map layer). ON 2026-12-08 (Berke's go-live prep; production ships with
   // his OTA go on the exact commit). ADA Preview and dev see it through EVENTS_SOCIAL (constants/redesign.js) either way.
   EVENTS_SOCIAL_LIVE:    true,
+  // Events round 2 (search, Ücretsiz, 05:00 date rule). Merged dark: a flip changes a LIVE module for every user.
+  // ADA Preview and dev see it through EVENTS_FIND (constants/redesign.js) either way.
+  EVENTS_FIND_LIVE:      false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,

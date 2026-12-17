@@ -14,6 +14,8 @@ import { haversineKm } from '../utils/facilityUtils'
 import { officialVisitView } from '../utils/officialVisit'
 import { formatPetDate } from '../constants/petsContent'
 import { EXPLORE_ROUTES_LIVE } from '../constants/flags'
+import { EVENTS_FIND } from '../constants/redesign'
+import useEventsNow from '../utils/useEventsNow'
 import { SectionHeader, RemoteImage } from './ui'
 import EventThumbImage from './events/EventThumbImage'
 import { useScrollMemory } from '../utils/scrollMemory'
@@ -56,6 +58,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
   onSelectEvent, onOpenMapEvents, onOpenRoutes, onOpenOfficial, onOpenGroup, children }) {
   const [events, setEvents] = useState([])
   const [routes, setRoutes] = useState([])
+  const eventsNow = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: the same 05:00 rule and clock as the map and the list
   useEffect(() => {
     let active = true
     if (onSelectEvent) {
@@ -75,9 +78,9 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
   // Bu hafta: every listed event this week, pinnable or not (the list is not the map).
   const week = useMemo(() => {
     const withCoords = events.map(e => (Number.isFinite(e.latitude) ? e : { ...e, latitude: 0, longitude: 0 }))
-    const ids = new Set(eventsInRange(withCoords, 'week').map(e => e.id))
+    const ids = new Set(eventsInRange(withCoords, 'week', EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND).map(e => e.id))
     return events.filter(e => ids.has(e.id)).slice(0, ROW_MAX)
-  }, [events])
+  }, [events, eventsNow])
 
   const near = useMemo(() => {
     if (!userLocation) return []

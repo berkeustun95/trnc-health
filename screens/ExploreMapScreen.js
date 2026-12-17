@@ -14,7 +14,9 @@
 
 import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND } from '../constants/redesign'
+import { isFreeEvent } from '../utils/eventSearch'
+import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
@@ -54,7 +56,7 @@ import EventMapSheet from '../components/events/EventMapSheet'
 import { HotelMarker, HotelCard, HOTEL_INK, HOTEL_COLUMNS } from '../components/MapHotels'
 import { NearNowPill, NearNowPanel } from '../components/MapNearNow'
 import { nearNow } from '../constants/nearNow'
-import { eventsInRange, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
+import { eventsInRange, eventRangeCounts, eventChipCount, shouldReframe, liveVenueKey, venueGroups, MAP_EVENT_RANGES, MAP_EVENT_RANGES_SOCIAL, DEFAULT_EVENT_RANGE } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
 import { RouteOverlay, RoutePicker, RoutePanel, WalkPanel, useWalkPosition, useLocationGranted, useHeading, fitRoute } from '../components/WalkingRoutes'
 import OsmAttribution from '../components/OsmAttribution'
@@ -514,6 +516,8 @@ export default function ExploreMapScreen({
   const [eventsMode, setEventsMode]       = useState(snap?.eventsMode ?? initialEventsMode)
   const [eventRange, setEventRange]       = useState(() => pickEventRange(snap?.eventRange ?? initialEventRange ?? DEFAULT_EVENT_RANGE))
   const [eventVenue, setEventVenue]       = useState(null)
+  const [eventFree, setEventFree]         = useState(snap?.eventFree ?? false)   // EVENTS_FIND: only events with a recorded price of 0
+  const eventsNow = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for pins, strip and chip counts
   const [eventSheet, setEventSheet]       = useState(null)   // EVENTS_SOCIAL: the event row in the pin sheet
   // eventsMode is the one on/off state. The old path reads it as a MODE (it hides the pins); under
   // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
@@ -709,12 +713,25 @@ export default function ExploreMapScreen({
     setEventsLoading(true)
     setEventsReload(n => n + 1)
   }, [])
-  const eventCounts = useMemo(() => {
-    const now = new Date()
-    return Object.fromEntries(EVENT_RANGES.map(r => [r.key, eventsInRange(eventRows, r.key, now).length]))
-  }, [eventRows])
-  const rangedEvents = useMemo(() => eventsInRange(eventRows, eventRange), [eventRows, eventRange])
+  // The minute tick moves eventsNow only: what is derived from it keeps its previous reference while it holds the same things, so
+  // the pins, the strip and the chips are not redrawn for a tick that changed nothing (useStable).
+  const eventCounts = useStable(useMemo(() => {
+    const now = EVENTS_FIND ? eventsNow : new Date()
+    return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND)
+  }, [eventRows, eventsNow]), sameJson)
+  // The counts on the chips follow Ücretsiz, the same way the list's counts do.
+  const freeEventCounts = useStable(useMemo(() => {
+    const now = EVENTS_FIND ? eventsNow : new Date()
+    return eventRangeCounts(eventRows, EVENT_RANGES, now, EVENTS_FIND, isFreeEvent)
+  }, [eventRows, eventsNow]), sameJson)
+  const inRangeEvents = useStable(useMemo(() => eventsInRange(eventRows, eventRange, EVENTS_FIND ? eventsNow : new Date(), EVENTS_FIND), [eventRows, eventRange, eventsNow]))
+  const rangedEvents = useMemo(() => (EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree])
+  const freeAvail = useMemo(() => EVENTS_FIND && inRangeEvents.some(isFreeEvent), [inRangeEvents])
   const eventVenues  = useMemo(() => venueGroups(rangedEvents), [rangedEvents])
+  // EVENTS_FIND: when the selected venue's last event has ended, the selection goes with it.
+  useEffect(() => {
+    if (EVENTS_FIND && eventVenue && liveVenueKey(eventVenue, eventVenues) == null) setEventVenue(null)
+  }, [eventVenue, eventVenues])
   const stripEvents  = useMemo(
     () => (eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),
     [eventVenue, eventVenues, rangedEvents]
@@ -840,14 +857,22 @@ export default function ExploreMapScreen({
   // Frame the window's venues on entry and on every window change — not on a return from an event
   // page (the restored camera wins). One venue: a street-level view, not fitToCoordinates' max zoom.
   const skipEventFit = useRef(!!snap?.eventsMode)
+  const fitPrev = useRef(null)
   useEffect(() => {
-    if (!eventsMode) return
+    if (!eventsMode) { fitPrev.current = null; return }
+    if (EVENTS_FIND) {
+      // The clock's minute tick can remove a venue: that must not pull the camera away from where the user is looking.
+      const cur = { eventRange, eventFree, rows: eventRows }
+      const go = shouldReframe(fitPrev.current, cur)
+      fitPrev.current = cur
+      if (!go) return
+    }
     if (skipEventFit.current) { if (eventVenues.length) skipEventFit.current = false; return }
     const pts = eventVenues.map(v => ({ latitude: v.latitude, longitude: v.longitude }))
     if (pts.length === 1) {
       mapRef.current?.animateToRegion({ ...pts[0], latitudeDelta: 0.05, longitudeDelta: 0.05 }, 400)
     } else fitTo(pts, 0.35)
-  }, [eventsMode, eventRange, eventVenues.length])
+  }, EVENTS_FIND ? [eventsMode, eventRange, eventFree, eventRows, eventVenues.length] : [eventsMode, eventRange, eventVenues.length])
   // Under EVENTS_SOCIAL the events layer survives every filter and chip (they all come through here); only its own chip,
   // Routes and Hotels turn it off.
   const leaveRoutes = useCallback(() => { setRoutesMode(false); setSelectedRoute(null); setWalk(null); if (!EVENTS_SOCIAL) { setEventsMode(false); setEventVenue(null) } setHotelsMode(false); setHotel(null) }, [])
@@ -911,12 +936,12 @@ export default function ExploreMapScreen({
   // Every handoff off this map goes through here, so every one of them comes back to it.
   const handOff = useCallback((go, pinId = null) => {
     returnSnapshot = {
-      region, selectedKeys: [...selectedKeys], servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, hotelsMode,
+      region, selectedKeys: [...selectedKeys], servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, eventFree, hotelsMode,
       routeId: selectedRoute?.id ?? null, panelScrollY: panelScrollY.current, pinId,
       walkNext: walk ? walk.next : null, follow,
     }
     go()
-  }, [region, selectedKeys, servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, hotelsMode, selectedRoute, walk, follow])
+  }, [region, selectedKeys, servicesOn, openNow, officialOnly, routesMode, eventsMode, eventRange, eventFree, hotelsMode, selectedRoute, walk, follow])
 
   // Partner eateries never cluster: they are drawn after the cluster layer, on top (Berke 2026-11-08).
   const partnerPins = useMemo(() => pins.filter(p => p.kind === 'eatery'), [pins])
@@ -993,8 +1018,8 @@ export default function ExploreMapScreen({
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
   const nearItems = useMemo(
-    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows }) : []),
-    [nearOpen, sources, eventRows, nearPos, dutyWindows]
+    () => (nearOpen ? nearNow({ pins: sources.flatMap(x => x.pins), events: eventRows, pos: nearPos, dutyWindows, ...(EVENTS_FIND && { find: true }) }) : []),
+    [nearOpen, sources, eventRows, nearPos, dutyWindows, eventsNow]
   )
   const closeNear = useCallback(() => setNearOpen(false), [])
   const openNear = useCallback(item => {
@@ -1194,7 +1219,7 @@ export default function ExploreMapScreen({
         showEvents={eventRows.length > 0 || (eventsMode && (eventsLoading || eventsError))}
         eventsMode={eventsAsMode}
         eventsOn={eventsMode}
-        eventsCount={eventsLoading || eventsError ? undefined : eventCounts[EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE]}
+        eventsCount={eventsLoading || eventsError ? undefined : eventChipCount(eventCounts, freeEventCounts, EVENTS_FIND && eventFree, EVENTS_SOCIAL ? eventRange : DEFAULT_EVENT_RANGE)}
         onEvents={() => (eventsMode ? (EVENTS_SOCIAL ? leaveEventsLayer() : leaveRoutes()) : enterEvents())}
         showHotels={!!onOpenHotel}
         hotelsMode={hotelsMode}
@@ -1260,12 +1285,13 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
           onOpen={e => handOff(() => onSelectEvent?.(e))}
+          onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
       )}
@@ -1278,13 +1304,14 @@ export default function ExploreMapScreen({
           loading={eventsLoading}
           error={eventsError}
           onRetry={retryEvents}
-          counts={eventCounts}
+          counts={EVENTS_FIND && eventFree ? freeEventCounts : eventCounts}
           ranges={EVENT_RANGES}
           range={eventRange}
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
           onOpen={setEventSheet}
+          onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
       )}
