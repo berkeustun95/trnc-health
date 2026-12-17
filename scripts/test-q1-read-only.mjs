@@ -43,6 +43,14 @@ t("REFUSED: an E'…' string continued on the next line (second security review 
 t("REFUSED: the same with a -- comment before the newline", throws(() => wrapQuery1(BYPASS_CONT_COMMENT), /continued/))
 t("REFUSED: the same across a /* */ comment", throws(() => wrapQuery1("SELECT E'a' /* c */\n'x' AS y"), /continued/))
 t("an E'…' string followed by something other than a quote is fine", !throws(() => wrapQuery1("SELECT E'a\\nb' AS x, 'c' AS y"), /./))
+const BYPASS_CR = 'SELECT 1 AS section -- x\r) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS z FROM (SELECT 1'
+const BYPASS_CONT_CR = "SELECT E'a' -- c\r'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"
+t('REFUSED: a -- comment ended by \\r hiding a ; (third security review of #819)', throws(() => wrapQuery1(BYPASS_CR), /control character/))
+t("REFUSED: a continued E'…' string after a comment ended by \\r", throws(() => wrapQuery1(BYPASS_CONT_CR), /control character/))
+t('  …and the lexer alone ends a -- comment at \\r, as Postgres does', statementEnds(BYPASS_CR).length === 3)
+t("  …and the lexer alone refuses the \\r continuation", throws(() => statementEnds(BYPASS_CONT_CR), /continued/))
+t('REFUSED: any other control character (a form feed)', throws(() => wrapQuery1('SELECT 1 AS x\f'), /control character/))
+t('a tab is fine', !throws(() => wrapQuery1('SELECT\t1 AS x'), /./))
 t('REFUSED: QUERY 1 naming the proof column', throws(() => wrapQuery1("SELECT 7 AS Q1_READ_ONLY, 'Z-VERDICT' AS section"), /proof column/))
 t('REFUSED: an empty QUERY 1', throws(() => wrapQuery1(''), /empty/))
 t('REFUSED: a QUERY 1 of only ; and comments', throws(() => wrapQuery1(';  -- nothing\n'), /empty/))

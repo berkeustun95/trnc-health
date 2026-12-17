@@ -42,6 +42,8 @@ const BYPASSES = [
   ["E'\\''", "SELECT E'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"],
   ['x$$$', 'SELECT 1 AS x$$$) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS z FROM (SELECT 1 AS y$$'],
   ["E'a' <newline> '\\''", "SELECT E'a'\n'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"],
+  ['-- x <CR> ;', 'SELECT 1 AS section -- x\r) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS z FROM (SELECT 1'],
+  ["E'a' -- c <CR> '\\''", "SELECT E'a' -- c\r'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"],
   ["E'a' -- c <newline> '\\''", "SELECT E'a' -- c\n'\\'' AS section) q1; COMMIT; DELETE FROM public.t; SELECT 1 AS x FROM (SELECT 1 --'"],
 ]
 for (const [name, q] of BYPASSES) {

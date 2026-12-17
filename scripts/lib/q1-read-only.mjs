@@ -35,11 +35,12 @@ export function statementEnds(sql) {
       }
       // Postgres joins E'a' <newline> '…' into one string and keeps reading backslash escapes in the second piece.
       // Rather than follow that, an E-string followed (across whitespace or comments) by another quote is refused.
-      if (escapes && /^(\s|--[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)*'/.test(sql.slice(i + 1))) {
+      if (escapes && /^(\s|--[^\n\r]*([\n\r]|$)|\/\*[\s\S]*?\*\/)*'/.test(sql.slice(i + 1))) {
         throw new Error("an E'…' string is continued by another string. Refusing to read it.")
       }
     } else if (c === '-' && n === '-') {
-      const e = sql.indexOf('\n', i); i = e < 0 ? sql.length : e
+      // Postgres ends a -- comment at \n OR \r.
+      const m = /[\n\r]/.exec(sql.slice(i)); i = m ? i + m.index : sql.length
     } else if (c === '/' && n === '*') {
       let depth = 1
       for (i += 2; i < sql.length && depth; i++) {
@@ -59,6 +60,9 @@ export function statementEnds(sql) {
 }
 
 export function wrapQuery1(q1) {
+  // \r ends a comment and joins strings in Postgres; no control character but \n and \t has any business in QUERY 1.
+  const ctl = /[\x00-\x08\x0b-\x1f\x7f]/.exec(q1)
+  if (ctl) throw new Error(`QUERY 1 has a control character (code ${ctl[0].charCodeAt(0)}) at ${ctl.index}. Refusing to send it.`)
   const ends = statementEnds(q1)
   const tail = ends.at(-1)
   const body = tail !== undefined && /^\s*(--[^\n]*\n?\s*)*$/.test(q1.slice(tail + 1))
