@@ -153,7 +153,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -1392,7 +1392,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
           {!!onOpenMyEvents && isCustomer && (
-            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} onOpen={onOpenMyEvents} onAddDob={showDobField}
+            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={showDobField}
               ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
           )}
 

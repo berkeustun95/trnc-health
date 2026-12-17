@@ -122,15 +122,17 @@ function RepeatCard({ row, lang }) {
   )
 }
 
-// Sticky white bar: the monthly allowance line. `limit` null = the place has no limit (or it is unknown): no line, no bar.
-export function AllowanceBar({ left, limit, lang, bottomInset = 0 }) {
-  if (limit == null) return null
-  const text = left > 0
+// Sticky white bar: the monthly allowance line, under `children` (the hub's add button) when given. `limit` null = the place has no
+// limit (or it is unknown): no line; with no children either, no bar.
+export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = null }) {
+  if (limit == null && !children) return null
+  const text = limit == null ? null : left > 0
     ? tCount('evOrgAllowance', left, lang).replace('{limit}', String(limit))
     : t('evOrgAllowanceZero', lang).replace('{limit}', String(limit))
   return (
     <View style={[s.bar, { paddingBottom: Math.max(bottomInset, 12) + 4 }]}>
-      <Text style={s.barText}>{text}</Text>
+      {children}
+      {!!text && <Text style={[s.barText, !!children && { marginTop: 6 }]}>{text}</Text>}
     </View>
   )
 }

@@ -115,6 +115,11 @@ const cases4=[
  // Etkinliklerim (Profil row, EVENTS_ORGANISER): its sheets are Modals that close themselves on back, so the chain only ever sees the screen.
  ['Etkinliklerim open over Profile -> closes the screen, stays on the Profile tab', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && r.calls==='setShowMyEvents(false)'],
  ['Etkinliklerim open, Profile guard would have fired -> the screen wins', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && !r.calls.includes('setActiveTab')],
+ // İşletmem hub and İşletmeni bağla (EVENTS_ORGANISER): each closes to the Profile tab; the Keşfet place page the hub can open sits above the hub.
+ ['İşletmem hub open over Profile -> closes the hub, stays on the Profile tab', {...base, activeTab:'profile', orgHub:{place_id:'p'}}, {}, r=>r.r===true && r.calls==='setOrgHub(null)'],
+ ['İşletmeni bağla open over Profile -> closes the screen, stays on the Profile tab', {...base, activeTab:'profile', orgLink:{code:''}}, {}, r=>r.r===true && r.calls==='setOrgLink(null)'],
+ ['İşletmem hub + Keşfet place page over it -> closes the place page, NOT the hub', {...base, activeTab:'profile', orgHub:{place_id:'p'}, selectedExplorePlace:{id:1}}, {placeBackRef:()=>false}, r=>r.r===true && r.calls==='setSelectedExplorePlace(null)'],
+ ['İşletmem hub, Profile guard would have fired -> the hub wins', {...base, activeTab:'profile', orgHub:{place_id:'p'}}, {}, r=>r.r===true && !r.calls.includes('setActiveTab')],
 ]
 const cases=[
  ['Pets vet overlay open -> closes facility only', {...base, showPets:true, petsSubScreen:'vetdirectory', selectedFacility:{id:1}}, null,null, r=>r.calls==='setSelectedFacility(null)'],
