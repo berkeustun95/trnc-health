@@ -266,7 +266,7 @@ export default function EventsOrganiserSettings() {
             </Block>
 
             <Block title="ADA WhatsApp number">
-              <Field label="Number (+ and country code, empty clears)" value={wa} onChangeText={setWa} keyboardType="phone-pad" placeholder="+905331234567"
+              <Field label="Number (+ and country code, empty clears)" value={wa} onChangeText={setWa} keyboardType="phone-pad" placeholder="+90 5XX XXX XX XX"
                 maxLength={16} invalid={!waOk} hint={waOk ? null : 'Use + and 8 to 15 digits, no spaces.'} />
               <Button title="Save number" onPress={saveWhatsapp} loading={waSaving} disabled={!waOk || !waChanged} />
               {!!waMsg && <Text style={[s.msg, waMsg.ok ? s.ok : s.error]} accessibilityRole="alert">{waMsg.text}</Text>}

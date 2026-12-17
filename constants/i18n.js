@@ -2870,6 +2870,7 @@ const translations = {
     evOrgPrefill: "Events you add here come with the venue and organiser name filled in. You can change them for each event.",
     evOrgSeeExplore: "See your Explore page →",
     evOrgEvents: "Events",
+    evOrgAddEvent: "Add event",
     evOrgAddFor: "Add an event for {place}",
     evOrgUnlink: "Unlink this place",
     evOrgUnlinkTitle: "Unlink {place}?",
@@ -6002,6 +6003,7 @@ const translations = {
     evOrgPrefill: "Buradan eklediğin etkinliklerde yer ve organizatör adı hazır gelir. İstersen etkinlik başına değiştirebilirsin.",
     evOrgSeeExplore: "Keşfet sayfanı gör →",
     evOrgEvents: "Etkinlikler",
+    evOrgAddEvent: "Etkinlik ekle",
     evOrgAddFor: "{place} için etkinlik ekle",
     evOrgUnlink: "Bağlantıyı kaldır",
     evOrgUnlinkTitle: "{place} bağlantısı kaldırılsın mı?",
@@ -8867,17 +8869,17 @@ const translations = {
     myPlansFailed: "تعذّرت الإزالة. حاول مجددًا.",
     myPlansLoadFailed: "تعذّر تحميل خططك. اضغط لإعادة المحاولة.",
     evOrgRow: "فعالياتي",
-    evOrgAdultOnly: "يجب أن يكون عمرك 18 عامًا أو أكثر لإضافة فعالية.",
+    evOrgAdultOnly: "يجب أن يكون عمرك ١٨ عامًا أو أكثر لإضافة فعالية.",
     evOrgAddDob: "أضف تاريخ ميلادك",
     evOrgHow: "كيف يعمل؟",
     evOrgHow1: "أضف فعاليتك: الملصق والتاريخ والمكان والسعر.",
     evOrgHow2: "يراجعها فريق ADA. إذا لزم تعديل شيء، سنخبرك.",
     evOrgHow3: "عند الموافقة تُنشر فعاليتك.",
-    evOrgDraftNote: "تُحذف المسودات بعد 30 يومًا دون تعديل.",
+    evOrgDraftNote: "تُحذف المسودات بعد ٣٠ يومًا دون تعديل.",
     evOrgNameHint: "هذا هو الاسم الذي يظهر على فعالياتك",
     evOrgNameEmpty: "أضف اسم المنظّم",
     evOrgNameTitle: "اسمك كمنظّم",
-    evOrgNameShort: "يجب أن يتراوح الاسم بين 2 و60 حرفًا.",
+    evOrgNameShort: "يجب أن يتراوح الاسم بين ٢ و٦٠ حرفًا.",
     evOrgErrClosed: "إضافة الفعاليات متوقفة حاليًا. معلوماتك محفوظة، حاول لاحقًا.",
     evOrgErrNet: "تعذّر الاتصال. معلوماتك محفوظة، حاول مرة أخرى.",
     evOrgErrGeneric: "حدث خطأ ما. معلوماتك محفوظة، حاول مرة أخرى.",
@@ -8921,6 +8923,7 @@ const translations = {
     evOrgPrefill: "الفعاليات التي تضيفها من هنا يكون المكان واسم المنظّم فيها معبّأين مسبقًا. يمكنك تغييرهما لكل فعالية.",
     evOrgSeeExplore: "اعرض صفحتك في استكشاف ←",
     evOrgEvents: "الفعاليات",
+    evOrgAddEvent: "إضافة فعالية",
     evOrgAddFor: "أضف فعالية لـ {place}",
     evOrgUnlink: "إزالة الربط",
     evOrgUnlinkTitle: "إزالة ربط {place}؟",
@@ -11812,7 +11815,7 @@ const translations = {
     evOrgHow2: "Команда ADA проверяет его. Если что-то нужно исправить, мы сообщим.",
     evOrgHow3: "После одобрения событие публикуется.",
     evOrgDraftNote: "Черновики удаляются через 30 дней без изменений.",
-    evOrgNameHint: "Под этим именем ты указан в своих событиях",
+    evOrgNameHint: "Под этим именем видны твои события",
     evOrgNameEmpty: "Добавь имя организатора",
     evOrgNameTitle: "Имя организатора",
     evOrgNameShort: "Имя должно быть от 2 до 60 символов.",
@@ -11854,6 +11857,7 @@ const translations = {
     evOrgPrefill: "В событиях, которые ты добавляешь отсюда, место и имя организатора уже заполнены. Для каждого события их можно изменить.",
     evOrgSeeExplore: "Открыть твою страницу в «Обзоре» →",
     evOrgEvents: "События",
+    evOrgAddEvent: "Добавить событие",
     evOrgAddFor: "Добавить событие для {place}",
     evOrgUnlink: "Отвязать заведение",
     evOrgUnlinkTitle: "Отвязать {place}?",
@@ -14726,7 +14730,7 @@ const translations = {
     myPlansFailed: "Η αφαίρεση απέτυχε. Δοκίμασε ξανά.",
     myPlansLoadFailed: "Δεν φορτώθηκαν τα πλάνα σου. Πάτα για επανάληψη.",
     evOrgRow: "Οι εκδηλώσεις μου",
-    evOrgAdultOnly: "Πρέπει να είσαι άνω των 18 για να προσθέσεις εκδήλωση.",
+    evOrgAdultOnly: "Πρέπει να είσαι τουλάχιστον 18 ετών για να προσθέσεις εκδήλωση.",
     evOrgAddDob: "Πρόσθεσε ημερομηνία γέννησης",
     evOrgHow: "Πώς λειτουργεί;",
     evOrgHow1: "Πρόσθεσε την εκδήλωσή σου: αφίσα, ημερομηνία, χώρος και τιμή.",
@@ -14777,6 +14781,7 @@ const translations = {
     evOrgPrefill: "Στις εκδηλώσεις που προσθέτεις από εδώ, ο χώρος και το όνομα διοργανωτή συμπληρώνονται αυτόματα. Μπορείς να τα αλλάξεις για κάθε εκδήλωση.",
     evOrgSeeExplore: "Δες τη σελίδα σου στην Εξερεύνηση →",
     evOrgEvents: "Εκδηλώσεις",
+    evOrgAddEvent: "Προσθήκη εκδήλωσης",
     evOrgAddFor: "Πρόσθεσε εκδήλωση για {place}",
     evOrgUnlink: "Αποσύνδεση επιχείρησης",
     evOrgUnlinkTitle: "Αποσύνδεση του {place};",
@@ -17696,6 +17701,7 @@ const translations = {
     evOrgPrefill: "Dans les événements que tu ajoutes ici, le lieu et le nom de l’organisateur sont déjà remplis. Tu peux les modifier pour chaque événement.",
     evOrgSeeExplore: "Voir ta page Explorer →",
     evOrgEvents: "Événements",
+    evOrgAddEvent: "Ajouter un événement",
     evOrgAddFor: "Ajouter un événement pour {place}",
     evOrgUnlink: "Retirer le lien",
     evOrgUnlinkTitle: "Retirer le lien avec {place} ?",
@@ -20613,6 +20619,7 @@ const translations = {
     evOrgPrefill: "En los eventos que añadas desde aquí, el lugar y el nombre del organizador ya vienen rellenados. Puedes cambiarlos en cada evento.",
     evOrgSeeExplore: "Ver tu página de Explorar →",
     evOrgEvents: "Eventos",
+    evOrgAddEvent: "Añadir evento",
     evOrgAddFor: "Añadir un evento para {place}",
     evOrgUnlink: "Quitar el vínculo",
     evOrgUnlinkTitle: "¿Quitar el vínculo con {place}?",
@@ -23530,6 +23537,7 @@ const translations = {
     evOrgPrefill: "Bei Events, die du hier hinzufügst, sind Ort und Veranstaltername schon ausgefüllt. Du kannst sie für jedes Event ändern.",
     evOrgSeeExplore: "Deine Seite in Entdecken ansehen →",
     evOrgEvents: "Events",
+    evOrgAddEvent: "Event hinzufügen",
     evOrgAddFor: "Event für {place} hinzufügen",
     evOrgUnlink: "Verknüpfung aufheben",
     evOrgUnlinkTitle: "Verknüpfung mit {place} aufheben?",
@@ -26440,6 +26448,7 @@ const translations = {
     evOrgPrefill: "در رویدادهایی که از اینجا اضافه می‌کنی، مکان و نام برگزارکننده از پیش پر شده است. می‌توانی برای هر رویداد آن‌ها را تغییر دهی.",
     evOrgSeeExplore: "صفحه‌ات در کاوش را ببین ←",
     evOrgEvents: "رویدادها",
+    evOrgAddEvent: "افزودن رویداد",
     evOrgAddFor: "افزودن رویداد برای {place}",
     evOrgUnlink: "لغو اتصال",
     evOrgUnlinkTitle: "اتصال با {place} لغو شود؟",
@@ -26814,14 +26823,18 @@ export function pluralCategory(code, n) {
 // ar and fa prose in this file writes numbers in native digits (٢٠, ۲۰); so does this.
 const NATIVE_DIGITS = { ar: '٠١٢٣٤٥٦٧٨٩', fa: '۰۱۲۳۴۵۶۷۸۹' }
 
+// A number as digits in the language's own script (Arabic, Persian); other languages keep 0-9.
+export function localDigits(n, lang) {
+  const d = NATIVE_DIGITS[LANG_CODES[lang] || 'en']
+  return d ? String(n).replace(/[0-9]/g, c => d[c]) : String(n)
+}
+
 export function tCount(key, n, lang) {
   const code = LANG_CODES[lang] || 'en'
   const cat = pluralCategory(code, n)
   const str = translations[code]?.[`${key}_${cat}`] ?? translations[code]?.[`${key}_other`]
     ?? translations.en[`${key}_${pluralCategory('en', n)}`] ?? translations.en[`${key}_other`] ?? key
-  const d = NATIVE_DIGITS[code]
-  const num = d ? String(n).replace(/[0-9]/g, c => d[c]) : String(n)
-  return str.replace('{count}', num)
+  return str.replace('{count}', localDigits(n, lang))
 }
 
 // True when `lang` itself defines `key`, with no English fallback. For guards only.

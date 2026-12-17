@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { EmptyState, RemoteImage } from '../ui'
 import { colors, category, type, radii, font, elevation, press } from '../../constants/theme'
-import { t, tCount } from '../../constants/i18n'
+import { t, tCount, localDigits } from '../../constants/i18n'
 import {
   buildLists, groupByMonth, repeatCandidate, missingCount, draftDeleteInfo, fixItems, fixSource, metaLine,
   firstPhoto, dayNumber, weekdayShort, monthTitle,
@@ -29,7 +29,7 @@ function Segments({ tab, counts, lang, onChange }) {
         return (
           <TouchableOpacity key={key} style={[s.seg, on && s.segOn]} onPress={() => onChange(key)} activeOpacity={press.small}
             accessibilityRole="tab" accessibilityState={{ selected: on }}>
-            <Text style={[s.segText, on && s.segTextOn]} numberOfLines={1}>{n ? `${t(label, lang)} · ${n}` : t(label, lang)}</Text>
+            <Text style={[s.segText, on && s.segTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{n ? `${t(label, lang)} · ${n}` : t(label, lang)}</Text>
           </TouchableOpacity>
         )
       })}
@@ -126,9 +126,10 @@ function RepeatCard({ row, lang }) {
 // limit (or it is unknown): no line; with no children either, no bar.
 export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = null }) {
   if (limit == null && !children) return null
-  const text = limit == null ? null : left > 0
-    ? tCount('evOrgAllowance', left, lang).replace('{limit}', String(limit))
-    : t('evOrgAllowanceZero', lang).replace('{limit}', String(limit))
+  const lim = limit == null ? '' : localDigits(limit, lang)
+  const text = limit == null || left == null ? null : left > 0
+    ? tCount('evOrgAllowance', left, lang).replace('{limit}', lim)
+    : t('evOrgAllowanceZero', lang).replace('{limit}', lim)
   return (
     <View style={[s.bar, { paddingBottom: Math.max(bottomInset, 12) + 4 }]}>
       {children}
@@ -194,9 +195,9 @@ export default function OrganiserEventList({ rows, now, lang }) {
 }
 
 const s = StyleSheet.create({
-  segTrack:    { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3, marginBottom: 12 },
-  seg:         { flex: 1, minHeight: 38, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  segOn:       { backgroundColor: colors.card, ...elevation.card },
+  segTrack:    { flexDirection: 'row', backgroundColor: colors.card, borderRadius: radii.md, padding: 4, marginBottom: 12 },
+  seg:         { flex: 1, minHeight: 40, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  segOn:       { backgroundColor: colors.primaryLight },
   segText:     { ...type.small, fontFamily: font.medium, color: colors.textSecondary },
   segTextOn:   { fontFamily: font.semibold, color: colors.primaryDark },
 

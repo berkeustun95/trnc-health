@@ -118,7 +118,7 @@ function CreateVenue({ onCreated }) {
       <Text style={[s.label, { marginTop: 12 }]}>Region</Text>
       <Chips options={REGIONS.map(r => ({ value: r, label: REGION_LABELS[r] }))} value={region} onChange={setRegion} label="Region" />
       <Field style={{ marginTop: 12 }} label="Public phone (optional)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={30}
-        placeholder="+90 392 123 45 67" />
+        placeholder="+90 392 XXX XX XX" />
       <Button title="Create place and code" onPress={create} loading={busy} disabled={!valid} />
       <Msg msg={msg} />
     </Block>

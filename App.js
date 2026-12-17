@@ -3849,6 +3849,7 @@ export default function App() {
     const link = pendingOrgLinkRef.current
     if (!link || !EVENTS_ORGANISER) return
     if (Date.now() - link.at > 30 * 60 * 1000) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
+    if (isAdmin) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
     if (isGuest(session)) {
       if (!orgLinkGatedRef.current) { orgLinkGatedRef.current = true; requireAccount('evOrgLinkGuest') }
       return

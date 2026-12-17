@@ -4,7 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { ScreenHeader, PageCanvas, Button, BottomSheet, CardSkeleton, ErrorState } from '../components/ui'
-import { colors, type, radii, font, elevation, press, TAP, listBottomPad } from '../constants/theme'
+import { colors, type, radii, font, elevation, press, TAP } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { initialsOf } from '../utils/myEvents'
 import OrganiserEventList, { AllowanceBar } from '../components/events/OrganiserEventList'
@@ -123,7 +123,7 @@ export default function MyEventsScreen({ session, lang, onBack }) {
   const [name, setName] = useState(null)
   const [banned, setBanned] = useState(false)
   const [now, setNow] = useState(() => new Date())
-  const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | null
+  const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | 'soon' | null
 
   const load = useCallback(async () => {
     try {
@@ -151,8 +151,6 @@ export default function MyEventsScreen({ session, lang, onBack }) {
     setSheet('name')
   }
 
-  const barShown = ALLOWANCE.limit != null
-
   return (
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
@@ -167,7 +165,7 @@ export default function MyEventsScreen({ session, lang, onBack }) {
         ) : (
           <ScrollView
             style={s.scroll}
-            contentContainerStyle={[s.content, { paddingBottom: barShown ? 20 : listBottomPad(insets) }]}
+            contentContainerStyle={[s.content, { paddingBottom: 20 }]}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} colors={[colors.primary]} />}
             showsVerticalScrollIndicator={false}
           >
@@ -176,12 +174,20 @@ export default function MyEventsScreen({ session, lang, onBack }) {
             <OrganiserEventList rows={rows} now={now} lang={lang} />
           </ScrollView>
         )}
-        <AllowanceBar left={ALLOWANCE.left} limit={ALLOWANCE.limit} lang={lang} bottomInset={insets.bottom} />
+        {!!rows && (
+          <AllowanceBar left={ALLOWANCE.left} limit={ALLOWANCE.limit} lang={lang} bottomInset={insets.bottom}>
+            <Button title={t('evOrgAddEvent', lang)} icon="add" size="lg" onPress={() => setSheet('soon')} fullWidth wrap />
+          </AllowanceBar>
+        )}
       </SafeAreaView>
 
       <HowSheet visible={sheet === 'how'} lang={lang} onClose={() => setSheet(null)} />
       <NameSheet visible={sheet === 'name'} initial={name} lang={lang} onClose={() => setSheet(null)}
         onSaved={n => { setName(n); setSheet(null) }} onBanned={() => { setBanned(true); setSheet('banned') }} />
+      <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
+        <Text style={s.sheetBody}>{t('comingSoonBody', lang)}</Text>
+        <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
+      </BottomSheet>
       <BottomSheet visible={sheet === 'banned'} onClose={() => setSheet(null)} title={t('evOrgNameTitle', lang)} lang={lang}>
         <Text style={s.sheetBody}>{t('contentBannedUser', lang)}</Text>
         <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />

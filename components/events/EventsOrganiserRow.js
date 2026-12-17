@@ -12,7 +12,7 @@ import { t } from '../../constants/i18n'
 import { isAdultForOrder } from '../../constants/eatery'
 
 // dob is 'YYYY-MM-DD' or null; `ready` is false until the profile has loaded (nothing is shown before then).
-export default function EventsOrganiserRow({ session, lang, dob, ready, sectionStyle, onOpen, onOpenHub, onOpenLink, onAddDob }) {
+export default function EventsOrganiserRow({ session, lang, dob, ready, sectionStyle, titleStyle, onOpen, onOpenHub, onOpenLink, onAddDob }) {
   const uid = session?.user?.id
   const signedIn = !!uid && !isGuest(session)
   const [open, setOpen] = useState(false)
@@ -47,6 +47,7 @@ export default function EventsOrganiserRow({ session, lang, dob, ready, sectionS
 
   return (
     <View style={sectionStyle}>
+      <Text style={titleStyle}>{t('evOrgEvents', lang)}</Text>
       <View style={s.list}>
       {places.length > 0 ? places.map(p => (
         <TouchableOpacity key={p.place_id} style={s.row} onPress={go(() => onOpenHub?.(p))} activeOpacity={press.small}

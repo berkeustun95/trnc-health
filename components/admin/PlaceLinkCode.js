@@ -123,7 +123,7 @@ const s = StyleSheet.create({
   qrCard:    { backgroundColor: colors.card, borderRadius: radii.widget, paddingVertical: 20, paddingHorizontal: 16, alignItems: 'center', gap: 14, ...elevation.card },
   qr:        { width: QR_SIZE, height: QR_SIZE, backgroundColor: colors.card },
   scan:      { ...type.small, color: colors.textSecondary, textAlign: 'center', maxWidth: 290 },
-  code:      { fontFamily: font.bold, fontSize: 26, lineHeight: 34, letterSpacing: 2, color: colors.textPrimary, textAlign: 'center', alignSelf: 'stretch' },
+  code:      { ...type.display, letterSpacing: 4, color: colors.textPrimary, textAlign: 'center', alignSelf: 'stretch' },
   valid:     { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.primaryLight },
   validText: { ...type.meta, fontFamily: font.semibold, color: colors.primaryDark },
   warn:      { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: category.explore.bg, borderRadius: radii.tile - 2, paddingVertical: 12, paddingHorizontal: 14 },

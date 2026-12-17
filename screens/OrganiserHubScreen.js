@@ -124,7 +124,8 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
   }
 
   const name = info?.name || place?.name || ''
-  const addLabel = t('evOrgAddFor', lang).replace('{place}', name)
+  const shortName = Array.from(name).length > 24 ? `${Array.from(name).slice(0, 24).join('').trimEnd()}…` : name
+  const addLabel = t('evOrgAddFor', lang).replace('{place}', () => shortName)
   const ready = !!rows && !gone
 
   return (
@@ -196,7 +197,7 @@ const s = StyleSheet.create({
   placeName:   { ...type.sectionHeading, color: colors.textPrimary },
   placeMeta:   { ...type.small, color: colors.textSecondary },
   chips:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:        { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingHorizontal: 10, borderRadius: 14, maxWidth: '100%' },
+  chip:        { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28, paddingHorizontal: 10, borderRadius: 14, maxWidth: '100%' },
   chipOn:      { backgroundColor: colors.primaryLight },
   chipOff:     { backgroundColor: colors.canvas },
   chipText:    { ...type.meta, fontFamily: font.semibold, flexShrink: 1 },

@@ -55,7 +55,7 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
   const [code, setCode] = useState(() => formatLinkCode(initialCode))
   const [codeErr, setCodeErr] = useState(null)       // i18n key
   const [busy, setBusy] = useState(false)
-  const [needsTerms, setNeedsTerms] = useState(false)
+  const [needsTerms, setNeedsTerms] = useState(true)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null)       // null = not searched, [] = none found
   const [picked, setPicked] = useState(null)         // { id, name, region }
@@ -64,17 +64,20 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
   const [sheet, setSheet] = useState(null)           // 'adult' | 'banned' | null
   const searchSeq = useRef(0)
 
-  // The rules line shows only until the account has accepted the current organiser terms. Unknown (read failed) = hidden.
+  // The rules line shows until the account has accepted the current organiser terms. Unknown (read failed) = still needed.
   useEffect(() => {
     let gone = false
     ;(async () => {
       try {
         const { data, error } = await supabase.from('profiles').select('organiser_terms_at, organiser_terms_version').eq('id', uid).maybeSingle()
         if (!gone && !error && data) setNeedsTerms(needsOrganiserTerms(data.organiser_terms_at, data.organiser_terms_version))
-      } catch { /* the line stays hidden */ }
+      } catch { /* the line stays shown */ }
     })()
     return () => { gone = true }
   }, [uid])
+
+  // A second deep link while this screen is open: show its code.
+  useEffect(() => { if (initialCode) { setCode(formatLinkCode(initialCode)); setCodeErr(null) } }, [initialCode])
 
   // Search active Keşfet places by name, after a short pause in typing.
   useEffect(() => {
@@ -100,17 +103,24 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
     return kind === 'closed' ? 'evOrgErrClosed' : kind === 'net' ? 'evOrgConnErr' : fallbackKey
   }
 
+  // The rules line promises that continuing accepts the organiser terms: record them BEFORE the link call; a failure stops the action.
+  async function acceptTerms() {
+    if (!needsTerms) return
+    const { error } = await supabase.rpc('accept_organiser_terms', { p_version: ORGANISER_TERMS_VERSION })
+    if (error) throw error
+    setNeedsTerms(false)
+  }
+
   async function link() {
     if (busy) return
     setCodeErr(null)
     if (normalizeLinkCode(code).length < LINK_CODE_MIN) { setCodeErr('evOrgCodeBad'); return }
     setBusy(true)
     try {
+      await acceptTerms()
       const { data, error } = await supabase.rpc('redeem_place_link_code', { p_code: code })
       if (error) throw error
       if (data?.ok === true && data.place_id) {
-        // First link only: record the organiser terms. A failure here never blocks the link; the line simply shows once more.
-        if (needsTerms) { try { await supabase.rpc('accept_organiser_terms', { p_version: ORGANISER_TERMS_VERSION }) } catch { /* shown again next time */ } }
         setBusy(false)
         onLinked?.({ place_id: data.place_id, name: data.name })
         return
@@ -129,6 +139,7 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
       if (cfg.error) throw cfg.error
       const digits = String(cfg.data?.value ?? '').replace(/\D/g, '')
       if (!digits) { setWaMsg({ key: 'evOrgWaOff', ok: false }); setWaBusy(false); return }
+      await acceptTerms()
       const { data, error } = await supabase.rpc('request_place_link', { p_place_id: picked.id })
       if (error) throw error
       if (data?.ok !== true || !data.code) {
@@ -136,7 +147,7 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
         setWaBusy(false)
         return
       }
-      const text = t('evOrgWaMsg', lang).replace('{place}', picked.name).replace('{code}', data.code)
+      const text = t('evOrgWaMsg', lang).replace(/\{(place|code)\}/g, (_, k) => (k === 'place' ? picked.name : data.code))
       try {
         await Linking.openURL(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`)
         setWaMsg({ key: 'evOrgWaNext', ok: true })
@@ -212,6 +223,7 @@ export default function LinkPlaceScreen({ session, lang, initialCode = '', onBac
               {!!waMsg && (waMsg.ok
                 ? <Text style={s.hint} accessibilityLiveRegion="polite">{t(waMsg.key, lang)}</Text>
                 : <InlineAlert message={t(waMsg.key, lang)} />)}
+              {needsTerms && <Text style={s.hint}>{t('evOrgLinkRules', lang)}</Text>}
               <Button title={t('evOrgVerifyWa', lang)} variant="outline" onPress={verifyOnWhatsApp} loading={waBusy} disabled={!picked} fullWidth />
             </View>
           </ScrollView>
@@ -250,7 +262,7 @@ const s = StyleSheet.create({
   cardTitle:   { ...type.rowTitle, color: colors.textPrimary },
   label:       { ...type.small, fontFamily: font.semibold, color: colors.tileInk },
   hint:        { ...type.meta, color: colors.textSecondary },
-  codeInput:   { height: 52, borderRadius: 14, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: 'transparent', paddingHorizontal: 16,
+  codeInput:   { height: 52, borderRadius: radii.tile, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: 'transparent', paddingHorizontal: 16,
                  fontFamily: font.bold, fontSize: 20, letterSpacing: 3, color: colors.textPrimary },
   codeInputBad:{ borderColor: colors.dangerInk },
 
@@ -263,7 +275,7 @@ const s = StyleSheet.create({
   waBody:      { ...type.small, color: colors.tileInk },
   searchWrap:  { justifyContent: 'center' },
   searchIcon:  { position: 'absolute', left: 14, zIndex: 1 },
-  searchInput: { height: 48, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.canvas, paddingLeft: 42, paddingRight: 14,
+  searchInput: { height: 48, borderRadius: radii.tile, borderWidth: 1.5, borderColor: colors.fieldBorder, backgroundColor: colors.canvas, paddingLeft: 42, paddingRight: 14,
                  fontFamily: font.regular, fontSize: 16, color: colors.textPrimary },
   result:      { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: TAP + 4, paddingHorizontal: 12, borderRadius: radii.md, backgroundColor: colors.canvas,
                  borderWidth: 1.5, borderColor: 'transparent' },
