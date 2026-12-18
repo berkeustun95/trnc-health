@@ -790,6 +790,10 @@ export const EVENTS_SOCIAL_LIVE = true
 // show it through EVENTS_FIND in constants/redesign.js.
 export const EVENTS_FIND_LIVE = false
 
+// Events organiser, slice 1: Profil "Etkinliklerim" row + screen, and the admin Organiser settings card. false = production
+// renders exactly what it did before (the server switch my_event_access() is a second gate). NOT a MODULE_FLAGS key (the
+// EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview show it through EVENTS_ORGANISER in constants/redesign.js.
+export const EVENTS_ORGANISER_LIVE = false
 // Events slice 1B (the Popüler and Yeni eklenenler views above the filters in Etkinlikler). false = production renders exactly what
 // 1A does: no extra columns, no rpc call, no row. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it through
 // EVENTS_VIEWS in constants/redesign.js, and only where EVENTS_FIND is on too.

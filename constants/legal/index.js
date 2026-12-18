@@ -114,6 +114,12 @@ export const needsStudentHubTerms = terms => terms == null || terms < STUDENT_HU
 export const MARKETPLACE_TERMS_MIN = '2026-11-11'
 export const needsMarketplaceTerms = terms => terms == null || terms < MARKETPLACE_TERMS_MIN
 
+// Event rules for organisers (events organiser, "İşletmeni bağla"): written to profiles.organiser_terms_version by
+// accept_organiser_terms() on the first successful link. Fixed, not LEGAL_VERSION. No rules page is published yet: the
+// link screen shows the sentence without a link until one exists. Raise this to re-ask everyone after a wording change.
+export const ORGANISER_TERMS_VERSION = '2026-12-17'
+export const needsOrganiserTerms = (at, version) => at == null || version == null || version < ORGANISER_TERMS_VERSION
+
 // Locales with a translated body. NOT a hand-kept list — derived from what is actually
 // imported, so adding a body is one import and one map entry and this follows.
 const DOCS = {

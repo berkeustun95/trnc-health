@@ -20,7 +20,7 @@ import { invalidateBlockedTerms } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
-import { MARKETPLACE } from '../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
@@ -32,6 +32,8 @@ import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
+import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
+import EventsPlaceTools from '../components/admin/EventsPlaceTools'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -2679,23 +2681,28 @@ function EventsTab() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={[s.chipRow, { marginBottom: 12 }]}>
-        {['pending', 'approved', 'rejected', 'all'].map(f => (
-          <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
-            <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {loading
-        ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
-        : (
           <FlatList
-            data={events}
+            data={loading ? [] : events}
             keyExtractor={e => e.id}
-            contentContainerStyle={s.listContent}
+            contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={<SectionEmpty text={`No ${filter} events.`} />}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+                {EVENTS_ORGANISER && <EventsPlaceTools />}
+                <View style={[s.chipRow, { marginBottom: 12 }]}>
+                  {['pending', 'approved', 'rejected', 'all'].map(f => (
+                    <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
+                      <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            }
+            ListEmptyComponent={loading
+              ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+              : <SectionEmpty text={`No ${filter} events.`} />}
             renderItem={({ item }) => (
               <View style={s.card}>
                 <TouchableOpacity
@@ -2741,8 +2748,6 @@ function EventsTab() {
               </View>
             )}
           />
-        )
-      }
 
       <EventDetailModal
         event={detailTarget}
