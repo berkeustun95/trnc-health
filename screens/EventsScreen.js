@@ -640,7 +640,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const { data, error } = await supabase
       .from('events')
       // EVENTS_FIND: the search reads the translated description. EVENTS_VIEWS: the feed views read created_at, source and last_seen_at.
-      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n${EVENTS_VIEWS ? ', created_at, source, last_seen_at' : ''}` : EVENT_COLUMNS)
+      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n${EVENTS_VIEWS ? ', created_at, source, last_seen_at, is_nightlife' : ''}` : EVENT_COLUMNS)
       .eq('status', 'approved')
       .or(maybeListedFilter(now))
       .order('start_date', { ascending: true })
