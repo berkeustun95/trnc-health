@@ -798,3 +798,8 @@ export const EVENTS_ORGANISER_LIVE = false
 // 1A does: no extra columns, no rpc call, no row. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it through
 // EVENTS_VIEWS in constants/redesign.js, and only where EVENTS_FIND is on too.
 export const EVENTS_VIEWS_LIVE = false
+
+// Events slice 1C (Şimdi on the Keşfet map: live pins, the Şimdi chip, a venue's "now / next" card). false = production renders
+// exactly what it does today: no extra columns, pins, chip or labels. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it
+// through MAP_NOW in constants/redesign.js, and only where EVENTS_FIND and EVENTS_SOCIAL are on too.
+export const MAP_NOW_LIVE = false
