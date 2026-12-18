@@ -1,0 +1,177 @@
+// Events organiser slice 2: the pure rules behind the add form (screens/EventFormScreen.js). No react-native import.
+// Mirrors 20261290 on purpose: private.submission_problems (the missing keys), save_event_draft (the fields it accepts),
+// private.hint_has_contact (Tarif) and public.event_submission_path_ok (the photo path). A change there is a change here.
+
+export const TITLE_MIN = 3
+export const TITLE_MAX = 120
+export const ABOUT_MAX = 500
+export const ORG_NAME_MIN = 2
+export const ORG_NAME_MAX = 60
+export const MAX_PHOTOS = 6
+export const PHOTO_MAX_BYTES = 5 * 1024 * 1024   // the bucket's file_size_limit (5242880)
+export const CURRENCIES = ['TRY', 'GBP', 'EUR']
+export const CATEGORIES = ['music', 'nightlife', 'sports', 'arts', 'family', 'other']
+
+const len = s => Array.from(String(s ?? '')).length
+const clean = s => (typeof s === 'string' && s.trim() ? s.trim() : null)
+
+// ─── What a draft still lacks ────────────────────────────────────────────────────────────────────────
+
+// The keys private.submission_problems answers with, in its order: title, start | start_past, end, category, venue, price, organiser.
+// `draft` has the columns of a my_event_submissions row. `organiserFallback`: the name the server would fall back to when the draft has
+// none (the place's name from a hub, else the profile's organiser name). A Keşfet place is taken as valid here; the server checks it again.
+export function missingFields(draft, now = new Date(), organiserFallback = null) {
+  const d = draft ?? {}
+  const out = []
+  const title = clean(d.title)
+  if (!title || len(title) < TITLE_MIN || len(title) > TITLE_MAX) out.push('title')
+  const start = d.start_date ? Date.parse(d.start_date) : NaN
+  const nowMs = now instanceof Date ? now.getTime() : Number(now)
+  if (!Number.isFinite(start)) out.push('start')
+  else if (start <= nowMs) out.push('start_past')
+  if (d.end_date && Number.isFinite(start)) {
+    const end = Date.parse(d.end_date)
+    if (Number.isFinite(end) && end <= start) out.push('end')
+  }
+  if (!CATEGORIES.includes(d.category)) out.push('category')
+  const typedVenue = clean(d.venue_name) && d.latitude != null && d.longitude != null
+  if (!d.place_id && !typedVenue) out.push('venue')
+  if (d.is_free == null || (d.is_free === false && !(Number(d.price_amount) > 0 && CURRENCIES.includes(d.price_currency)))) out.push('price')
+  const name = clean(d.organizer_name) ?? clean(organiserFallback)
+  if (!name || len(name) < ORG_NAME_MIN) out.push('organiser')
+  return out
+}
+
+// The rows of the form that carry a mark: start, start_past and end all sit on the date row.
+export function missingRows(missing) {
+  const rows = []
+  for (const k of missing ?? []) {
+    const row = k === 'start_past' || k === 'end' ? 'start' : k
+    if (!rows.includes(row)) rows.push(row)
+  }
+  return rows
+}
+
+// ─── What save_event_draft accepts ───────────────────────────────────────────────────────────────────
+
+// Never performers / music_genre / fixed_other from this slice.
+const SAVE_KEYS = ['title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
+  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop', 'photos', 'owner_place_id']
+
+export function toSavePayload(changes) {
+  const out = {}
+  for (const k of SAVE_KEYS) {
+    if (!changes || !Object.prototype.hasOwnProperty.call(changes, k) || changes[k] === undefined) continue
+    const v = changes[k]
+    out[k] = v instanceof Date ? v.toISOString() : v
+  }
+  return out
+}
+
+// ─── Price ───────────────────────────────────────────────────────────────────────────────────────────
+
+// "300 TL", "£15", "€20"; up to 2 decimals, no trailing ".00". null for anything that is not a price.
+export function formatOrganiserPrice(amount, currency) {
+  if (amount === null || amount === undefined || amount === '') return null
+  const n = Number(amount)
+  if (!Number.isFinite(n) || n <= 0 || n >= 10000000) return null
+  const r = Math.round(n * 100) / 100
+  const num = Number.isInteger(r) ? String(r) : r.toFixed(2)
+  if (currency === 'TRY') return `${num} TL`
+  if (currency === 'GBP') return `£${num}`
+  if (currency === 'EUR') return `€${num}`
+  return null
+}
+
+// What a person typed in the price box ("15", "15.5", "15,50") → a number, or null when it is not a usable price.
+export function parsePriceInput(text) {
+  const s = String(text ?? '').trim().replace(',', '.')
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) return null
+  const n = Number(s)
+  return n > 0 ? n : null
+}
+
+export function isHttpsTicketUrl(s) {
+  if (typeof s !== 'string' || s.length > 500 || !/^https:\/\//i.test(s)) return false
+  try { return !!new URL(s).hostname } catch { return false }
+}
+
+// ─── Tarif (venue hint) ──────────────────────────────────────────────────────────────────────────────
+
+// private.hint_has_contact: a web address, a handle, an e-mail, a messaging name, or 7 or more digits in ONE run (spaces, dashes, dots and
+// brackets between the digits ignored). "2. kat", "No 15", "saat 21:30" pass.
+const WEB = /(https?:|www\.|@|wa\.me|t\.me|bit\.ly|instagram|facebook|whatsapp|telegram|tiktok|snapchat|[a-z0-9]\.(com|net|org|edu|gov|info|biz|me|io|co|cy|tr|uk|eu|de|ru|gr|tv|ly|app|dev|xyz|shop|store|online|site|link|club)\b)/i
+export function hintHasContact(text) {
+  if (typeof text !== 'string' || !text) return false
+  if (WEB.test(text)) return true
+  const runs = text.match(/[0-9][\]0-9 ().[-]*/g) ?? []
+  return runs.some(r => r.replace(/[^0-9]/g, '').length >= 7)
+}
+
+// ─── Photos ──────────────────────────────────────────────────────────────────────────────────────────
+
+const EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+const PATH_NUM = /\/(\d{1,4})\.(jpg|jpeg|png|webp)$/
+
+// <uid>/<submission>/<n>.<jpg|png|webp>, the shape event_submission_path_ok accepts. null when the type or the number cannot be stored.
+export function photoPath(uid, submissionId, n, mime) {
+  const ext = EXT[String(mime ?? '').toLowerCase()]
+  if (!ext || !uid || !submissionId || !Number.isInteger(n) || n < 1 || n > 9999) return null
+  return `${uid}/${submissionId}/${n}.${ext}`
+}
+
+// The next free file number in a submission's folder, counting every path already used (saved or still uploading / failed). null when 9999 are taken.
+export function nextPhotoNumber(paths) {
+  const used = new Set()
+  for (const p of paths ?? []) {
+    const m = typeof p === 'string' ? PATH_NUM.exec(p) : null
+    if (m) used.add(Number(m[1]))
+  }
+  const max = used.size ? Math.max(...used) : 0
+  if (max < 9999) return max + 1
+  for (let n = 1; n <= 9999; n++) if (!used.has(n)) return n
+  return null
+}
+
+// A path of THIS submission in the caller's own folder (a public URL of an edited event is not).
+export function isOwnPhotoPath(p, uid, submissionId) {
+  return typeof p === 'string' && p.startsWith(`${uid}/${submissionId}/`) && PATH_NUM.test(p)
+}
+
+// ─── Errors, never the raw message ───────────────────────────────────────────────────────────────────
+
+// An RPC error → the i18n key to show. Reuses slice 1's keys where the sentence fits.
+export function draftErrorKey(error) {
+  const m = String(error?.message ?? '')
+  if (m.includes('EVENTS_CLOSED')) return 'evOrgErrClosed'
+  if (m.includes('ADULT_ONLY')) return 'evOrgAdultOnly'
+  if (m.includes('BANNED')) return 'contentBannedUser'
+  if (m.includes('BLOCKED')) return 'contentBlockedTerm'
+  if (m.includes('TOO_MANY_DRAFTS')) return 'evOrgTooManyDrafts'
+  if (m.includes('NOT_EDITABLE') || m.includes('PHOTOS_LOCKED')) return 'evOrgNotEditable'
+  if (m.includes('NOT_FOUND') || m.includes('NOT_YOURS')) return 'evOrgDraftGone'
+  if (/network|fetch|timeout|timed out|offline|connection/i.test(m)) return 'evOrgErrNet'
+  return 'evOrgErrGeneric'   // BAD_FIELDS, AUTH_REQUIRED, anything unknown
+}
+
+// An upload failure kind ('refused' | 'too_big' | 'net' | 'other') → the i18n key to show.
+export function uploadErrorKey(kind) {
+  if (kind === 'refused') return 'evOrgUploadRefused'
+  if (kind === 'too_big') return 'evOrgPhotoTooBig'
+  if (kind === 'net') return 'evOrgErrNet'
+  return 'evOrgUploadFailed'
+}
+
+// ─── A saved row → the form's fields ─────────────────────────────────────────────────────────────────
+
+export const FORM_KEYS = ['title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
+  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop']
+
+export function fieldsFromRow(row) {
+  const f = {}
+  for (const k of FORM_KEYS) f[k] = row?.[k] ?? null
+  if (f.price_amount != null) f.price_amount = Number(f.price_amount)
+  if (f.latitude != null) f.latitude = Number(f.latitude)
+  if (f.longitude != null) f.longitude = Number(f.longitude)
+  return f
+}
