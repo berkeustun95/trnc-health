@@ -47,6 +47,8 @@ WITH report AS (
     ('20261205_data_jobs','data_job_runs'),
     -- Data jobs watchdog (20261211): what it saw last time. Registered ahead of the apply; red until it runs.
     ('20261211_data_jobs_watchdog','data_jobs_alert_state'),
+    -- Data jobs alert delivery (20261297): the second-address list. Registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients'),
     -- daily-health code -> label words for the Data jobs push (20261250): registered ahead of the apply; red until it runs.
     ('20261250_daily_health_checks','data_job_check_labels'),
     -- admin-push send-once ledger (20261217): registered ahead of the apply; red until it runs.
@@ -417,6 +419,10 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels','code'),
     ('20261250_daily_health_checks','data_job_check_labels','label'),
     ('20261253_daily_health_item_names','data_job_check_labels','label_item'),
+    -- 20261297: the recipients table and the undelivered flag; registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_state','undelivered'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients','user_id'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients','added_at'),
     -- 20261217: the admin-push ledger's 13 columns; registered ahead of the apply; red until it runs.
     ('20261217_admin_push_sends','admin_push_sends','request_id'),
     ('20261217_admin_push_sends','admin_push_sends','kind'),
@@ -1771,6 +1777,9 @@ WITH report AS (
     ('20261250_daily_health_checks','data_job_check_labels_code_check'),
     ('20261250_daily_health_checks','data_job_check_labels_label_check'),
     ('20261253_daily_health_item_names','data_job_check_labels_label_item_check'),
+    -- 20261297: the recipients table's primary key and its cascading foreign key to auth.users; registered ahead of the apply; red until it runs.
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients_pkey'),
+    ('20261297_data_jobs_alert_delivery','data_jobs_alert_recipients_user_id_fkey'),
     -- 20261241: the health watchdog state table; registered ahead of the apply; red until it runs.
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_pkey'),
     ('20261241_dovec_health_watchdog','dovec_health_alert_state_condition_check'),
@@ -3835,7 +3844,8 @@ WITH report AS (
     -- (a) EXACTLY the seven switchable jobs (derived, so an eighth or a missing one reads red); (b) function grants: the admin switch authenticated yes /
     --     anon no and DEFINER, the gate service_role only, the pause helper service_role only, the watchdog owner only, the age function service_role only
     --     and DEFINER; (c) the two due() gates carry the pause clause; (d) the watchdog state table: RLS on, ZERO policies, no privilege for anyone but the owner;
-    --     (e) the watchdog speaks to admins only, with the admin_alert type and the Data jobs tab in the push data;
+    --     (e) the watchdog's ADMIN loop writes the admin_alert row and pushes with the Data jobs tab in the push data (20261297 added one more,
+    --         everyday-text push to one customer account; it is owned by the 1297 tokens, not by this one, so "admins only" is no longer the fact);
     --     (f) data_jobs_overview's 20261210 body: INVOKER, search_path pinned, grace_over, the grace-gated stale arms in their order after paused,
     --     cron.job_run_details read only in the cron_sql arm, never return_message / command / net._http_response.
     -- 'exactly seven switchable jobs' RETIRED by 20261275 (ktff-follow-push is the eighth, owned by the 20261275 token): the seven below must still be switchable.
@@ -3899,7 +3909,7 @@ WITH report AS (
       AND COALESCE(has_function_privilege('service_role', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE')
                AND NOT has_function_privilege('authenticated', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE')
                AND NOT has_function_privilege('anon', to_regprocedure('public.data_jobs_watchdog_age()'), 'EXECUTE'), false)
-    UNION ALL SELECT '20261211_data_jobs_watchdog','data_jobs_watchdog: admins only (profiles.role = admin), type admin_alert, push data screen admin / tab datajobs, 24 h and Monday 09:00 rules as code shapes (the text is owned by 20261218)',
+    UNION ALL SELECT '20261211_data_jobs_watchdog','data_jobs_watchdog: the ADMIN loop (profiles.role = admin) writes type admin_alert and pushes data screen admin / tab datajobs; 24 h and Monday 09:00 rules as code shapes (the text is owned by 20261218; the recipient push beside it by 20261297)',
       COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%FOR r IN SELECT id, push_token FROM profiles WHERE role = ''admin'' LOOP%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%INSERT INTO notifications (user_id, title, body, type) VALUES (r.id, ttl, bdy, ''admin_alert'')%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%jsonb_build_object(''screen'', ''admin'', ''tab'', ''datajobs'')%'
@@ -4136,7 +4146,7 @@ WITH report AS (
                           || ' AND (SELECT bool_and(jsonb_typeof(v) = ''object'' AND v ? ''kinds'' AND v ? ''n'' AND v ? ''at'' AND v ? ''old'') FROM jsonb_each(s->''codes'') e(k, v)))::text'
                           || ' FROM (SELECT public.data_job_check_spec() AS s) z) AS d', false, true, '') AS x
                          WHERE to_regclass('public.data_job_check_labels') IS NOT NULL AND to_regprocedure('public.data_job_check_spec()') IS NOT NULL) q), false)
-    UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, admins only, no new notification writer',
+    UNION ALL SELECT '20261250_daily_health_checks','data_jobs_watchdog: names the checks (checks text capped to the 300-character line, changed line, last_checks upsert); still SECURITY DEFINER, owner-only, the admin loop and its one notification writer unchanged (the everyday-account push is owned by 20261297)',
       COALESCE(pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%(v_key || '': changed'')%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%data_job_checks_text(v_fchk[v_j], p_now, v_room - 3)%'
            AND pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) LIKE '%last_checks = excluded.last_checks%'
@@ -4240,6 +4250,286 @@ WITH report AS (
                           || ' AND l.label_item IS NULL AND l.label IN (''KTFF: match without score 6 h+'', ''KTFF scores: check could not run'')) AS a', false, true, '') AS x
                          WHERE to_regclass('public.data_job_check_labels') IS NOT NULL) q), false)
     -- 1274-END
+    -- 1297-BEGIN
+    -- 20261297 Data jobs alert delivery: registered ahead of the apply; red until it runs, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
+    -- The watchdog stays an EXISTING notifications writer (still exactly one INSERT INTO notifications, the admin loop); the everyday account gets a push and a
+    -- push_log row only, so the 1066_notification_type writer count is NOT changed by this file. It owns what changed in the 1211 / 1250 labels: the admin loop is no
+    -- longer the only push.
+    -- It also owns the one-push-per-job-per-24-h rule (a change of reasons waits for the next due tick), which deliberately changes the admin behaviour of 20261253.
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_alert_recipients: owned by postgres, RLS on, 0 policies, no privilege for anon / authenticated / service_role / PUBLIC (table or column); exactly user_id uuid + added_at timestamptz; primary key on user_id; foreign key to auth.users that cascades',
+      COALESCE((SELECT c.relrowsecurity AND pg_get_userbyid(c.relowner) = 'postgres' FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_recipients')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_recipients') = 0
+      AND COALESCE(NOT has_table_privilege('anon', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('authenticated', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               AND NOT has_table_privilege('service_role', to_regclass('public.data_jobs_alert_recipients'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'), false)
+      AND to_regclass('public.data_jobs_alert_recipients') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_jobs_alert_recipients') AND a.attnum > 0 AND NOT a.attisdropped
+                       AND (has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES') OR has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')
+                            OR has_column_privilege('service_role', a.attrelid, a.attnum, 'SELECT,INSERT,UPDATE,REFERENCES')))
+      AND NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE c.oid = to_regclass('public.data_jobs_alert_recipients') AND a.grantee = 0)
+      AND COALESCE((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum) = 'user_id:uuid,added_at:timestamp with time zone'
+                      FROM pg_attribute a WHERE a.attrelid = to_regclass('public.data_jobs_alert_recipients') AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) = 'PRIMARY KEY (user_id)' FROM pg_constraint WHERE conrelid = to_regclass('public.data_jobs_alert_recipients') AND conname = 'data_jobs_alert_recipients_pkey'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) = 'FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE' FROM pg_constraint WHERE conrelid = to_regclass('public.data_jobs_alert_recipients') AND conname = 'data_jobs_alert_recipients_user_id_fkey'), false)
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_alert_state.undelivered: boolean NOT NULL DEFAULT false, commented, no privilege for anon / authenticated / service_role; the state table keeps RLS on and 0 policies',
+      COALESCE((SELECT format_type(a.atttypid, a.atttypmod) = 'boolean' AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false' AND col_description(a.attrelid, a.attnum) IS NOT NULL
+                  FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                 WHERE a.attrelid = to_regclass('public.data_jobs_alert_state') AND a.attname = 'undelivered' AND NOT a.attisdropped), false)
+      AND COALESCE(NOT has_column_privilege('anon', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_column_privilege('authenticated', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES')
+               AND NOT has_column_privilege('service_role', to_regclass('public.data_jobs_alert_state'), 'undelivered', 'SELECT,INSERT,UPDATE,REFERENCES'), false)
+      AND COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.data_jobs_alert_state')), false)
+      AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'data_jobs_alert_state') = 0
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: quiet hours 22:30-08:00 Asia/Famagusta, one address test (admin or customer recipient with a token) taken after FOR SHARE on the admin and recipient profile rows (after the quiet-hours return and the advisory lock), the everyday push only for role = customer read at send time, one push per token, NO data key on it (exactly one data key in the body), one notifications writer; still DEFINER, postgres, search_path public, EXECUTE for the owner only',
+      COALESCE((SELECT strpos(d, '''22:30''') > 0 AND strpos(d, '''08:00''') > 0 AND strpos(d, 'Asia/Famagusta') > 0
+                       AND strpos(d, 'ORDER BY id FOR SHARE;') > strpos(d, 'pg_advisory_xact_lock(hashtext(''data_jobs_watchdog''))')
+                       AND strpos(d, 'pg_advisory_xact_lock(hashtext(''data_jobs_watchdog''))') > strpos(d, '''22:30''')
+                       AND strpos(d, 'ORDER BY id FOR SHARE;') < strpos(d, 'v_has_addr :=') AND strpos(d, 'v_has_addr :=') > 0
+                       AND strpos(d, 'FROM public.data_jobs_alert_recipients x JOIN profiles p ON p.id = x.user_id') > 0
+                       AND strpos(d, 'p.role = ''customer''') > 0 AND strpos(d, 'ANY (v_used)') > 0
+                       AND (SELECT count(*) FROM regexp_matches(d, '''data''', 'g')) = 1
+                       AND (SELECT count(*) FROM regexp_matches(d, 'INSERT INTO notifications', 'g')) = 1
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
+      AND COALESCE((SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL
+                           AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner)
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.data_jobs_watchdog(timestamptz)')), false)
+    UNION ALL SELECT '20261297_data_jobs_alert_delivery','data_jobs_watchdog: one push per job per 24 h while it stays red: the 24 h condition comes first, then the choice between changed and still (never both), then the hold branch that leaves alerted_at alone and keeps last_checks at what the phones were told (code shapes, in that order)',
+      COALESCE((SELECT strpos(d, 'v_alerted < p_now - interval ''24 hours''') > 0
+                       AND strpos(d, 'v_alerted < p_now - interval ''24 hours''') < strpos(d, '(v_key || '': changed'')')
+                       AND strpos(d, '(v_key || '': changed'')') < strpos(d, '(v_key || '': still '' || v_word)')
+                       AND strpos(d, '(v_key || '': still '' || v_word)') < strpos(d, 'ELSIF v_att AND v_last_att THEN')
+                       AND strpos(d, 'ELSIF v_att AND v_last_att THEN') > 0
+                       AND strpos(d, E'ELSIF v_att AND v_last_att THEN\n        v_newchk := v_lastchk;\n      ELSIF NOT v_att AND v_last_att THEN') > 0
+                       AND strpos(d, 'ELSIF v_att AND v_last_att AND v_sig IS NOT NULL') = 0
+                  FROM (SELECT pg_get_functiondef(to_regprocedure('public.data_jobs_watchdog(timestamptz)')) d) f), false)
+    -- 1297-END
+  -- 20261290-BEGIN
+  -- ── 20261290 Events organiser. Registered ahead of the apply; RED UNTIL IT RUNS, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). ──
+  -- Writer count: ONE new public function inserts into notifications (event_review_alerts; the heads-up writer is private), so the 1066_notification_type writer count goes 11 -> 12 in this same file.
+  -- Rows: the lists A-G above carry the existence of every object; the tokens below carry the shapes and the access.
+  UNION ALL SELECT '20261290_events_organiser','events: 46 columns, 33 readable by anon + authenticated, the 13 private ones (organizer_id, owner_place_id, hidden_*, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin, is_test, nightlife_override, first_approved_at, notify_followers) readable by nobody with an app key; no table-level SELECT',
+    COALESCE((SELECT count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped) = 46
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
+                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')
+                                       AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT')) = 33
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
+                                       AND a.attname IN ('organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','nightlife_override','first_approved_at','notify_followers')
+                                       AND (has_column_privilege('anon', a.attrelid, a.attname, 'SELECT') OR has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))) = 0
+                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped AND a.attname IN ('place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','last_seen_at','performers','music_genre')
+                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')) = 10
+                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events')), false)
+    AND NOT COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT'), true)
+    AND NOT COALESCE(has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT'), true)
+  -- events policies: exactly 7 (the owner write policy is gone; the nightlife filter is RESTRICTIVE SELECT); triggers: the guard (INSERT OR UPDATE OR DELETE), the nightlife mark, the delete-time cleanup.
+  UNION ALL SELECT '20261290_events_organiser','events: policies exactly {admin manage all events, events_hide_nightlife (RESTRICTIVE SELECT), events_insert_admin_only, no_anon_{delete,insert,update}_events (RESTRICTIVE), read approved events}; no owner write policy; guard BEFORE INSERT OR DELETE OR UPDATE + events_set_nightlife + events_before_delete',
+    COALESCE((SELECT string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname)
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
+              = 'admin manage all events:PERMISSIVE:ALL, events_hide_nightlife:RESTRICTIVE:SELECT, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, read approved events:PERMISSIVE:SELECT', false)
+    AND COALESCE((SELECT string_agg(tgname, ', ' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND NOT tgisinternal)
+              = 'ev_guard_write, events_before_delete, events_set_nightlife', false)
+    AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR DELETE OR UPDATE%' FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND tgname = 'ev_guard_write'), false)
+  -- ev_guard_write v3: INVOKER, empty search path, the marker; the organiser-only fields are RPC-only (the importer role and postgres pass, a non-admin never writes).
+  UNION ALL SELECT '20261290_events_organiser','ev_guard_write v3: SECURITY INVOKER, search_path empty, marker, refuses a non-admin, names the RPC-only fields (hidden_at, removed_by_admin, is_test, owner_place_id, nightlife_override, performers, music_genre, first_approved_at, notify_followers)',
+    COALESCE((SELECT NOT p.prosecdef AND 'search_path=""' = ANY (p.proconfig)
+                     AND p.prosrc LIKE '%ev_guard_write v3 (20261290)%'
+                     AND p.prosrc LIKE '%service_role%'
+                     AND p.prosrc LIKE '%hidden_at%' AND p.prosrc LIKE '%removed_by_admin%' AND p.prosrc LIKE '%is_test%'
+                     AND p.prosrc LIKE '%owner_place_id%' AND p.prosrc LIKE '%nightlife_override%'
+                     AND p.prosrc LIKE '%performers%' AND p.prosrc LIKE '%music_genre%' AND p.prosrc LIKE '%first_approved_at%' AND p.prosrc LIKE '%notify_followers%'
+                     -- a row that came from an organiser: its status, rejection_reason and source are RPC-only even for an admin (the Gişe / manual rows keep the old direct status change)
+                     AND p.prosrc LIKE '%OLD.source IS NOT DISTINCT FROM ''organizer''%' AND p.prosrc LIKE '%NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason OR NEW.source IS DISTINCT FROM OLD.source%'
+                     AND p.prosrc LIKE '%of an organiser event are written by the admin RPCs only%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')), false)
+  -- Round 5: the photo lock (the recorded eTag, the closed signed-upload door, the 200-file cap), the venue copy, the notice recipient and the reachable-drafts limit, each read from the installed bodies.
+  UNION ALL SELECT '20261290_events_organiser','photo lock: private_object_etags beside private_object_ids with an equal-length CHECK; submit records the eTag (PHOTO_UNREADABLE), approve needs the recorded id AND eTag (PHOTO_CHANGED) and publishes the stored venue copy; the upload rule closes sign / tus / s3 and caps a folder at 200; the venue fix hash is the place id; the draft room counts reachable drafts; the notice recipient is the place''s current member',
+    COALESCE((SELECT count(*) = 1 FROM pg_constraint WHERE conrelid = to_regclass('public.event_submissions') AND conname = 'event_submissions_etags_check'
+                     AND pg_get_constraintdef(oid) LIKE '%private_object_etags%' AND pg_get_constraintdef(oid) LIKE '%private_object_ids%'), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%RAISE EXCEPTION ''PHOTO_CHANGED''%'
+                     AND p.prosrc LIKE '%private.notice_recipient(s.owner_place_id, s.author_id)%' AND p.prosrc NOT LIKE '%FROM public.places WHERE id = s.place_id%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%PHOTO_UNREADABLE%' AND p.prosrc LIKE '%private_object_etags = v_etags%'
+                     AND p.prosrc LIKE '%s.venue_name := v_pname%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.submit_event(uuid)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%current_setting(''storage.operation'', true)%' AND p.prosrc LIKE '%) < 200%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.row_accessible(p_uid, s.owner_place_id, s.author_id)) >= 50%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.assert_draft_room(uuid)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''venue''       THEN CASE WHEN s.place_id IS NOT NULL THEN s.place_id::text%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_field_hash(public.event_submissions,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%m.place_id = p_owner_place%' AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.notice_recipient(uuid,uuid)')), false)
+  -- The 16 new tables (15 + the genre list): RLS on, no client write grant anywhere, anon reads nothing except the one public-config view table, authenticated reads only the policy-gated ones.
+  UNION ALL SELECT '20261290_events_organiser','the 16 organiser tables: RLS on, exactly 6 policies (admin SELECT on submissions and the review log, own-row SELECT on place_members and place_link_requests, public SELECT on app_public_config and on event_music_genres), no INSERT / UPDATE / DELETE / TRUNCATE for anon or authenticated, no PUBLIC grant',
+    COALESCE((SELECT count(*) = 16 AND bool_and(c.relrowsecurity)
+                 AND bool_and(NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE'))
+                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                 AND bool_and(CASE WHEN c.relname IN ('app_public_config', 'event_music_genres') THEN true ELSE NOT has_table_privilege('anon', c.oid, 'SELECT') END)
+                FROM pg_class c WHERE c.oid IN (SELECT to_regclass('public.' || t) FROM unnest(ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
+                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
+                       'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']) t)), false)
+    AND COALESCE((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
+                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
+                       'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres')) = 6, false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log',
+                       'event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state')), false)
+  -- Admin ids: place_members and place_link_requests are readable by COLUMN for authenticated (every column but linked_by / decided_by), never by table, never by anon.
+  UNION ALL SELECT '20261290_events_organiser','place_members / place_link_requests: authenticated reads every column except linked_by / decided_by (column grants only: no table-level SELECT); anon reads neither',
+    COALESCE((SELECT count(*) = 2 AND bool_and(NOT has_table_privilege('authenticated', c.oid, 'SELECT') AND NOT has_table_privilege('anon', c.oid, 'SELECT')
+                     AND NOT has_column_privilege('authenticated', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
+                     AND NOT has_column_privilege('anon', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
+                     AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))
+                         = (SELECT count(*) - 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped))
+                FROM pg_class c WHERE c.oid IN (to_regclass('public.place_members'), to_regclass('public.place_link_requests'))), false)
+  -- Functions: every public function this file added is callable by authenticated and NOT by PUBLIC; anon only for the three helpers the share and sign-in screens need; the two timers service_role only; the private ones nobody.
+  UNION ALL SELECT '20261290_events_organiser','organiser functions: no PUBLIC grant; anon EXECUTE only on can_see_nightlife / i_am_event_tester / event_link_status; the two timers service_role only; every private helper has no API-role EXECUTE',
+    COALESCE((SELECT count(*) = 49
+                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
+                 AND bool_and(CASE WHEN p.proname IN ('can_see_nightlife','i_am_event_tester','event_link_status') THEN has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                                   WHEN p.proname IN ('event_review_alerts','event_draft_heads_up') THEN NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+                                   ELSE NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE') END)
+                FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event',
+                  'withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link',
+                  'unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','approve_event_submission','request_event_fix','remove_event',
+                  'restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place',
+                  'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
+                  'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
+                  'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
+    AND COALESCE((SELECT count(*) = 33 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
+                  'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance',
+                  'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
+                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])), false)
+  -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
+  UNION ALL SELECT '20261290_events_organiser','8 replaced bodies carry "-- organiser (20261290)"; auto_hide_reported_content has the marked event branch (3 distinct reporters since restored_at); the replaced RPCs apply the nightlife filter',
+    COALESCE((SELECT count(*) = 8 AND bool_and(p.prosrc LIKE '%-- organiser (20261290)%')
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.event_public_card(uuid)'), to_regprocedure('public.event_going_count(uuid)'), to_regprocedure('public.event_going_counts(uuid[])'),
+                   to_regprocedure('public.my_event_plans()'), to_regprocedure('public.explore_category_counts()'),
+                   to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)'),
+                   to_regprocedure('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'), to_regprocedure('public.auto_hide_reported_content()'))), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%-- organiser (20261290) event branch: begin%' AND p.prosrc LIKE '%-- organiser (20261290) event branch: end%'
+                     AND p.prosrc ~ 'UPDATE events SET hidden_at = now\(\), hidden_reason = ''auto_reports'', hide_count'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_hide_reported_content()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%can_see_nightlife%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_public_card(uuid)')), false)
+  -- Storage: the submissions bucket is PRIVATE; the file adds exactly 5 storage.objects policies and none names a place / marketplace bucket (20261265 counts those).
+  UNION ALL SELECT '20261290_events_organiser','storage: event-submissions bucket PRIVATE (5 MB, jpeg/png/webp); the 5 event_submissions_* / event_images_admin_unpublish policies exist and name no place, marketplace or quarantine bucket',
+    COALESCE((SELECT NOT public AND file_size_limit = 5242880 FROM storage.buckets WHERE id = 'event-submissions'), false)
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 5
+    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')
+           AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(place-photos|place-submissions|marketplace-photos|photo-quarantine)') = 0
+  -- CHECKs widened: notifications admits event_draft, content_reports admits event (the 1026 token pins the full list).
+  UNION ALL SELECT '20261290_events_organiser','notifications_type_check admits event_draft and still admin_alert; content_reports_content_type_check admits event',
+    COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event_draft''%' AND pg_get_constraintdef(oid) LIKE '%''admin_alert''%'
+                FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = to_regclass('public.notifications')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event''%'
+                FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = to_regclass('public.content_reports')), false)
+  -- Go-live is a separate migration: the settings table has exactly one row and the CHECKs keep write_mode in (off, testers, all) and nightlife_gate in (off, testers, on); the RPC refuses 'all' and 'on'.
+  UNION ALL SELECT '20261290_events_organiser','settings: one row, write_mode / nightlife_gate CHECKed, set_event_admin_settings refuses the two go-live values (GO_LIVE_IS_A_MIGRATION); event_alert_state has one row',
+    -- (a table that is not there yet must read RED, never raise: the row count is read through query_to_xml behind a to_regclass guard)
+    COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                  THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_admin_settings', false, true, '')))[1]::text = '1' END, false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_alert_state') IS NOT NULL
+                      THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_alert_state', false, true, '')))[1]::text = '1' END, false)
+    AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
+  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16). ALLOWLIST read from the live bodies: both gate defaults false, p_ignore_switch fails closed on NULL, exactly ONE
+  -- function is named organiser_gate (public + private), every organiser_gate(...) call in every OTHER function there (only the gate's own oid left out; comments stripped) has argument text '' or 'true', 'true, true' only in
+  -- cancel_my_event (one call), no mention of the gate is left unread as a call, no mention hides in a comment (mention count equal before and after stripping), and no SQL-standard-body function depends on the gate.
+  -- The server switch rule lives in ONE helper, private.organiser_switch_open, used by the gate and by the photo upload / delete check.
+  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean): defaults false, NULL does not skip the switch; one gate; only cancel_my_event passes (true, true), every other call is () or (true); organiser_switch_open is the one switch rule (gate + photo insert / delete)',
+    COALESCE((SELECT pg_get_function_arguments(p.oid) = 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' AND p.prosrc LIKE '%p_ignore_switch IS NOT TRUE%' AND p.prosrc LIKE '%organiser_switch_open%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
+    AND (SELECT count(*) FROM pg_proc p WHERE p.proname = 'organiser_gate' AND p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)) = 1
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+                     WHERE d.refobjid = to_regprocedure('private.organiser_gate(boolean,boolean)')::oid AND p.prosqlbody IS NOT NULL)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.organiser_switch_open(auth.uid())%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
+    AND COALESCE((WITH src AS (
+                    SELECT p.proname AS n, p.prosrc AS raw, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
+                      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+                       AND p.oid IS DISTINCT FROM to_regprocedure('private.organiser_gate(boolean,boolean)')::oid),
+                  calls AS (
+                    SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
+                  SELECT (SELECT count(*) FROM calls c WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))) = 0
+                     AND (SELECT count(*) FROM calls c WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
+                     AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = (SELECT count(*) FROM calls)
+                     AND (SELECT count(*) FROM src, regexp_matches(src.raw, 'organiser_gate', 'gi')) = (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi'))), false)
+  -- The approval lock (Berke, 2026-12-16): approvals_open boolean NOT NULL DEFAULT false, held false by event_admin_settings_approvals_locked (deliberately NOT registered in the constraint list: the slice-4 migration drops it
+  -- to open approvals and must say so in its own tokens). Locked = value false AND constraint present; opened = value true AND constraint absent; anything else is red. approve_event_submission checks it before it reads or locks anything.
+  UNION ALL SELECT '20261290_events_organiser','approval lock: approvals_open boolean NOT NULL DEFAULT false; locked (false + CHECK present) or opened by the slice-4 migration (true + CHECK gone), never mixed; approve_event_submission raises APPROVALS_LOCKED first',
+    COALESCE((SELECT a.attnotnull AND a.atttypid = 'boolean'::regtype AND pg_get_expr(d.adbin, d.adrelid) = 'false'
+                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+               WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'approvals_open' AND NOT a.attisdropped), false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                      THEN (xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text IN ('true', 'false') END, false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                      THEN ((xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'false')
+                           = EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
+                                      AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false)
+    AND COALESCE((SELECT p.prosrc LIKE '%IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''%' AND position('approvals_open' IN p.prosrc) BETWEEN 1 AND position('APPROVALS_LOCKED' IN p.prosrc)
+                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FOR UPDATE' IN p.prosrc)
+                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FROM public.event_submissions' IN p.prosrc)
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
+  -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
+  UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 8,9 * * *: runs only in the 11:00 Famagusta hour): one active cron job each, one data_jobs row each, both calling their service_role-only function',
+    COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)
+              = 'event-draft-heads-up 0 8,9 * * *, event-review-alerts */5 * * * *', false)
+    AND COALESCE((SELECT count(*) = 2 FROM public.data_jobs WHERE key IN ('event-review-alerts', 'event-draft-heads-up')), false)
+    AND COALESCE((SELECT count(*) = 2 FROM cron.job WHERE (jobname = 'event-review-alerts' AND command LIKE '%event_review_alerts()%') OR (jobname = 'event-draft-heads-up' AND command LIKE '%event_draft_heads_up()%')), false)
+  -- The genre list: RLS on, one SELECT policy for anon + authenticated (USING true: ALL rows, switched-off ones too), no write grant for any app role, service_role reads; the 13 seeded keys exist
+  -- (nothing deletes a genre: no delete function, no client write); both foreign keys point at it. Label content is NOT asserted here (an admin may edit it); the 9-language shape is the table's CHECK.
+  UNION ALL SELECT '20261290_events_organiser','event_music_genres: RLS on, ONE policy (SELECT, anon + authenticated, true), no write privilege for anon / authenticated, SELECT for service_role, the 13 seeded keys present, events.music_genre and event_submissions.music_genre reference it',
+    COALESCE((SELECT c.relrowsecurity
+                     AND has_table_privilege('anon', c.oid, 'SELECT') AND has_table_privilege('authenticated', c.oid, 'SELECT') AND has_table_privilege('service_role', c.oid, 'SELECT')
+                     AND NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
+                FROM pg_class c WHERE c.oid = to_regclass('public.event_music_genres')), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(cmd = 'SELECT' AND permissive = 'PERMISSIVE' AND qual = 'true' AND roles::text = '{anon,authenticated}')
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_music_genres'), false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_music_genres') IS NOT NULL
+                      THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_music_genres WHERE key = ANY (ARRAY[''turkish_pop'',''foreign_pop'',''rock'',''electronic'',''hiphop_rnb'',''latin'',''jazz_blues'',''folk'',''fasil_art_music'',''arabesk'',''classical'',''acoustic'',''mixed''])', false, true, '')))[1]::text = '13' END, false)
+    AND COALESCE((SELECT count(*) = 2 FROM pg_constraint k WHERE k.contype = 'f' AND k.confrelid = to_regclass('public.event_music_genres')
+                     AND k.conrelid IN (to_regclass('public.events'), to_regclass('public.event_submissions'))), false)
+  -- 20261290-END
+  -- 20261291-BEGIN
+  -- 20261291 (the undo of 20261290): PENDING BY DESIGN, like 20261268: green while its ledger row is absent. Once it is recorded and 20261290 is NOT recorded, the END STATE is asserted: none of the 16 tables,
+  -- none of the 49 + 29 functions, none of the 6 triggers, no events_hide_nightlife / places_hide_nightlife, none of the 5 storage policies, no cron job or data_jobs row, none of the 21 events / 4 profiles
+  -- columns, the 25-column events table, the 20261264 guard (md5) and its 7 events policies and 24 readable columns (while 20261264 is recorded; when 20261268 has undone that in turn, its own token owns those
+  -- three), event_going back to 20261261's insert policy, both CHECK lists back, and the event-submissions bucket row still there and PRIVATE (a migration cannot delete Storage objects). The storage.objects
+  -- count is owned by the 1042 token (43 / 47). The 20261290 rows are filtered by report_f meanwhile (undo-filter below); once 20261290 is applied again its rows are required again and this row is green.
+  UNION ALL SELECT '20261291_undo_events_organiser','undone state: pending until 20261291 is applied; then (20261290 not recorded) none of its objects, the 20261264 guard + 7 events policies + 24 readable columns, the old CHECK lists, event-submissions bucket still private',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
+    ELSE (
+      NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']))
+      AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife','i_am_event_tester','event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event','withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link','unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','event_link_status','approve_event_submission','request_event_fix','remove_event','restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place','admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings','set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override','admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up']))
+                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])))
+      AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = ANY (ARRAY['a_event_report_guard','a_organiser_stamps_via_rpc','event_submissions_version','events_before_delete','events_set_nightlife','places_after_category']))
+      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (schemaname = 'public' AND policyname IN ('events_hide_nightlife','places_hide_nightlife','event_music_genres_select'))
+                                                   OR (schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')))
+      AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('event-review-alerts','event-draft-heads-up'))
+      AND NOT EXISTS (SELECT 1 FROM public.data_jobs WHERE key IN ('event-review-alerts','event-draft-heads-up'))
+      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attnum > 0 AND NOT a.attisdropped
+                       AND ((a.attrelid = to_regclass('public.events') AND a.attname IN ('place_id','owner_place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','is_nightlife','nightlife_override','performers','music_genre','first_approved_at','notify_followers'))
+                         OR (a.attrelid = to_regclass('public.profiles') AND a.attname IN ('organizer_display_name','nightlife_confirmed_at','organiser_terms_at','organiser_terms_version'))))
+      AND COALESCE((SELECT count(*) = 25 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events') AND a.attnum > 0 AND NOT a.attisdropped), false)
+      AND (
+        EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql')
+        OR (
+          COALESCE(md5(pg_get_functiondef(to_regprocedure('public.ev_guard_write()'))) = 'd6d3cb25c4c0cc4d62892d1260ba5641', false)
+          AND COALESCE((SELECT string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
+                        = 'admin manage all events:PERMISSIVE:ALL, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, organizer manage own events:PERMISSIVE:ALL, read approved events:PERMISSIVE:SELECT', false)
+          AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events') AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')) = 24, false)
+        )
+      )
+      AND COALESCE((SELECT string_agg(tgname, ', ' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND NOT tgisinternal) = 'ev_guard_write', false)
+      AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE ON%' FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND tgname = 'ev_guard_write'), false)
+      AND COALESCE((SELECT with_check NOT LIKE '%event_joinable%' AND with_check LIKE '%approved%' AND with_check LIKE '%start_date%'
+                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going' AND policyname = 'event_going_insert_own'), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) NOT LIKE '%''event''%' FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = to_regclass('public.content_reports')), false)
+      AND COALESCE((SELECT pg_get_constraintdef(oid) NOT LIKE '%''event_draft''%' AND pg_get_constraintdef(oid) LIKE '%''admin_alert''%' FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = to_regclass('public.notifications')), false)
+      AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'event-submissions'), false)
+    ) END
+  -- 20261291-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -9827,233 +10117,6 @@ WITH report AS (
                 THEN 'UNREGISTERED CRON JOB ← FIX'
               ELSE 'OK' END
   -- 1276-Q1-END
-  -- 20261290-BEGIN
-  -- ── 20261290 Events organiser. Registered ahead of the apply; RED UNTIL IT RUNS, never an error (to_regclass / to_regprocedure / catalogs / COALESCE). ──
-  -- Writer count: ONE new public function inserts into notifications (event_review_alerts; the heads-up writer is private), so the 1066_notification_type writer count goes 11 -> 12 in this same file.
-  -- Rows: the lists A-G above carry the existence of every object; the tokens below carry the shapes and the access.
-  UNION ALL SELECT '20261290_events_organiser','events: 46 columns, 33 readable by anon + authenticated, the 13 private ones (organizer_id, owner_place_id, hidden_*, restored_at, hide_count, restore_count, reports_alerted_at, removed_by_admin, is_test, nightlife_override, first_approved_at, notify_followers) readable by nobody with an app key; no table-level SELECT',
-    COALESCE((SELECT count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped) = 46
-                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
-                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')
-                                       AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT')) = 33
-                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped
-                                       AND a.attname IN ('organizer_id','owner_place_id','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','nightlife_override','first_approved_at','notify_followers')
-                                       AND (has_column_privilege('anon', a.attrelid, a.attname, 'SELECT') OR has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))) = 0
-                 AND count(*) FILTER (WHERE a.attnum > 0 AND NOT a.attisdropped AND a.attname IN ('place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','is_nightlife','last_seen_at','performers','music_genre')
-                                       AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')) = 10
-                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events')), false)
-    AND NOT COALESCE(has_table_privilege('anon', to_regclass('public.events'), 'SELECT'), true)
-    AND NOT COALESCE(has_table_privilege('authenticated', to_regclass('public.events'), 'SELECT'), true)
-  -- events policies: exactly 7 (the owner write policy is gone; the nightlife filter is RESTRICTIVE SELECT); triggers: the guard (INSERT OR UPDATE OR DELETE), the nightlife mark, the delete-time cleanup.
-  UNION ALL SELECT '20261290_events_organiser','events: policies exactly {admin manage all events, events_hide_nightlife (RESTRICTIVE SELECT), events_insert_admin_only, no_anon_{delete,insert,update}_events (RESTRICTIVE), read approved events}; no owner write policy; guard BEFORE INSERT OR DELETE OR UPDATE + events_set_nightlife + events_before_delete',
-    COALESCE((SELECT string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname)
-                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
-              = 'admin manage all events:PERMISSIVE:ALL, events_hide_nightlife:RESTRICTIVE:SELECT, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, read approved events:PERMISSIVE:SELECT', false)
-    AND COALESCE((SELECT string_agg(tgname, ', ' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND NOT tgisinternal)
-              = 'ev_guard_write, events_before_delete, events_set_nightlife', false)
-    AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR DELETE OR UPDATE%' FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND tgname = 'ev_guard_write'), false)
-  -- ev_guard_write v3: INVOKER, empty search path, the marker; the organiser-only fields are RPC-only (the importer role and postgres pass, a non-admin never writes).
-  UNION ALL SELECT '20261290_events_organiser','ev_guard_write v3: SECURITY INVOKER, search_path empty, marker, refuses a non-admin, names the RPC-only fields (hidden_at, removed_by_admin, is_test, owner_place_id, nightlife_override, performers, music_genre, first_approved_at, notify_followers)',
-    COALESCE((SELECT NOT p.prosecdef AND 'search_path=""' = ANY (p.proconfig)
-                     AND p.prosrc LIKE '%ev_guard_write v3 (20261290)%'
-                     AND p.prosrc LIKE '%service_role%'
-                     AND p.prosrc LIKE '%hidden_at%' AND p.prosrc LIKE '%removed_by_admin%' AND p.prosrc LIKE '%is_test%'
-                     AND p.prosrc LIKE '%owner_place_id%' AND p.prosrc LIKE '%nightlife_override%'
-                     AND p.prosrc LIKE '%performers%' AND p.prosrc LIKE '%music_genre%' AND p.prosrc LIKE '%first_approved_at%' AND p.prosrc LIKE '%notify_followers%'
-                     -- a row that came from an organiser: its status, rejection_reason and source are RPC-only even for an admin (the Gişe / manual rows keep the old direct status change)
-                     AND p.prosrc LIKE '%OLD.source IS NOT DISTINCT FROM ''organizer''%' AND p.prosrc LIKE '%NEW.status IS DISTINCT FROM OLD.status OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason OR NEW.source IS DISTINCT FROM OLD.source%'
-                     AND p.prosrc LIKE '%of an organiser event are written by the admin RPCs only%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.ev_guard_write()')), false)
-  -- Round 5: the photo lock (the recorded eTag, the closed signed-upload door, the 200-file cap), the venue copy, the notice recipient and the reachable-drafts limit, each read from the installed bodies.
-  UNION ALL SELECT '20261290_events_organiser','photo lock: private_object_etags beside private_object_ids with an equal-length CHECK; submit records the eTag (PHOTO_UNREADABLE), approve needs the recorded id AND eTag (PHOTO_CHANGED) and publishes the stored venue copy; the upload rule closes sign / tus / s3 and caps a folder at 200; the venue fix hash is the place id; the draft room counts reachable drafts; the notice recipient is the place''s current member',
-    COALESCE((SELECT count(*) = 1 FROM pg_constraint WHERE conrelid = to_regclass('public.event_submissions') AND conname = 'event_submissions_etags_check'
-                     AND pg_get_constraintdef(oid) LIKE '%private_object_etags%' AND pg_get_constraintdef(oid) LIKE '%private_object_ids%'), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%RAISE EXCEPTION ''PHOTO_CHANGED''%'
-                     AND p.prosrc LIKE '%private.notice_recipient(s.owner_place_id, s.author_id)%' AND p.prosrc NOT LIKE '%FROM public.places WHERE id = s.place_id%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%o.metadata ->> ''eTag'' INTO v_oid, v_etag%' AND p.prosrc LIKE '%PHOTO_UNREADABLE%' AND p.prosrc LIKE '%private_object_etags = v_etags%'
-                     AND p.prosrc LIKE '%s.venue_name := v_pname%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.submit_event(uuid)')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%current_setting(''storage.operation'', true)%' AND p.prosrc LIKE '%) < 200%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%private.row_accessible(p_uid, s.owner_place_id, s.author_id)) >= 50%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('private.assert_draft_room(uuid)')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''venue''       THEN CASE WHEN s.place_id IS NOT NULL THEN s.place_id::text%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_field_hash(public.event_submissions,text)')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%m.place_id = p_owner_place%' AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
-                FROM pg_proc p WHERE p.oid = to_regprocedure('private.notice_recipient(uuid,uuid)')), false)
-  -- The 16 new tables (15 + the genre list): RLS on, no client write grant anywhere, anon reads nothing except the one public-config view table, authenticated reads only the policy-gated ones.
-  UNION ALL SELECT '20261290_events_organiser','the 16 organiser tables: RLS on, exactly 6 policies (admin SELECT on submissions and the review log, own-row SELECT on place_members and place_link_requests, public SELECT on app_public_config and on event_music_genres), no INSERT / UPDATE / DELETE / TRUNCATE for anon or authenticated, no PUBLIC grant',
-    COALESCE((SELECT count(*) = 16 AND bool_and(c.relrowsecurity)
-                 AND bool_and(NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE'))
-                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
-                 AND bool_and(CASE WHEN c.relname IN ('app_public_config', 'event_music_genres') THEN true ELSE NOT has_table_privilege('anon', c.oid, 'SELECT') END)
-                FROM pg_class c WHERE c.oid IN (SELECT to_regclass('public.' || t) FROM unnest(ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
-                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
-                       'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']) t)), false)
-    AND COALESCE((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes',
-                       'place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices',
-                       'event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres')) = 6, false)
-    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('event_admin_settings','event_testers','place_link_codes','place_link_attempts','place_event_terms','place_event_terms_log',
-                       'event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state')), false)
-  -- Admin ids: place_members and place_link_requests are readable by COLUMN for authenticated (every column but linked_by / decided_by), never by table, never by anon.
-  UNION ALL SELECT '20261290_events_organiser','place_members / place_link_requests: authenticated reads every column except linked_by / decided_by (column grants only: no table-level SELECT); anon reads neither',
-    COALESCE((SELECT count(*) = 2 AND bool_and(NOT has_table_privilege('authenticated', c.oid, 'SELECT') AND NOT has_table_privilege('anon', c.oid, 'SELECT')
-                     AND NOT has_column_privilege('authenticated', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
-                     AND NOT has_column_privilege('anon', c.oid, CASE c.relname WHEN 'place_members' THEN 'linked_by' ELSE 'decided_by' END, 'SELECT')
-                     AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('authenticated', a.attrelid, a.attname, 'SELECT'))
-                         = (SELECT count(*) - 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped))
-                FROM pg_class c WHERE c.oid IN (to_regclass('public.place_members'), to_regclass('public.place_link_requests'))), false)
-  -- Functions: every public function this file added is callable by authenticated and NOT by PUBLIC; anon only for the three helpers the share and sign-in screens need; the two timers service_role only; the private ones nobody.
-  UNION ALL SELECT '20261290_events_organiser','organiser functions: no PUBLIC grant; anon EXECUTE only on can_see_nightlife / i_am_event_tester / event_link_status; the two timers service_role only; every private helper has no API-role EXECUTE',
-    COALESCE((SELECT count(*) = 49
-                 AND bool_and(NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
-                 AND bool_and(CASE WHEN p.proname IN ('can_see_nightlife','i_am_event_tester','event_link_status') THEN has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
-                                   WHEN p.proname IN ('event_review_alerts','event_draft_heads_up') THEN NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND has_function_privilege('service_role', p.oid, 'EXECUTE')
-                                   ELSE NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE') END)
-                FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event',
-                  'withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link',
-                  'unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','approve_event_submission','request_event_fix','remove_event',
-                  'restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place',
-                  'admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings',
-                  'set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override',
-                  'admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up','can_see_nightlife','i_am_event_tester','event_link_status'])), false)
-    AND COALESCE((SELECT count(*) = 33 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
-                FROM pg_proc p WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies',
-                  'can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance',
-                  'event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report',
-                  'reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])), false)
-  -- The 8 replaced bodies carry the marker; the event branch of auto_hide_reported_content is the one statement the 20261286 writer set does not list (events is not one of its 8 tables); check_in refuses a venue for a known minor.
-  UNION ALL SELECT '20261290_events_organiser','8 replaced bodies carry "-- organiser (20261290)"; auto_hide_reported_content has the marked event branch (3 distinct reporters since restored_at); the replaced RPCs apply the nightlife filter',
-    COALESCE((SELECT count(*) = 8 AND bool_and(p.prosrc LIKE '%-- organiser (20261290)%')
-                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.event_public_card(uuid)'), to_regprocedure('public.event_going_count(uuid)'), to_regprocedure('public.event_going_counts(uuid[])'),
-                   to_regprocedure('public.my_event_plans()'), to_regprocedure('public.explore_category_counts()'),
-                   to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)'),
-                   to_regprocedure('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'), to_regprocedure('public.auto_hide_reported_content()'))), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%-- organiser (20261290) event branch: begin%' AND p.prosrc LIKE '%-- organiser (20261290) event branch: end%'
-                     AND p.prosrc ~ 'UPDATE events SET hidden_at = now\(\), hidden_reason = ''auto_reports'', hide_count'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_hide_reported_content()')), false)
-    AND COALESCE((SELECT p.prosrc LIKE '%can_see_nightlife%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_public_card(uuid)')), false)
-  -- Storage: the submissions bucket is PRIVATE; the file adds exactly 5 storage.objects policies and none names a place / marketplace bucket (20261265 counts those).
-  UNION ALL SELECT '20261290_events_organiser','storage: event-submissions bucket PRIVATE (5 MB, jpeg/png/webp); the 5 event_submissions_* / event_images_admin_unpublish policies exist and name no place, marketplace or quarantine bucket',
-    COALESCE((SELECT NOT public AND file_size_limit = 5242880 FROM storage.buckets WHERE id = 'event-submissions'), false)
-    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 5
-    AND (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-           AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')
-           AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(place-photos|place-submissions|marketplace-photos|photo-quarantine)') = 0
-  -- CHECKs widened: notifications admits event_draft, content_reports admits event (the 1026 token pins the full list).
-  UNION ALL SELECT '20261290_events_organiser','notifications_type_check admits event_draft and still admin_alert; content_reports_content_type_check admits event',
-    COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event_draft''%' AND pg_get_constraintdef(oid) LIKE '%''admin_alert''%'
-                FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = to_regclass('public.notifications')), false)
-    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''event''%'
-                FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = to_regclass('public.content_reports')), false)
-  -- Go-live is a separate migration: the settings table has exactly one row and the CHECKs keep write_mode in (off, testers, all) and nightlife_gate in (off, testers, on); the RPC refuses 'all' and 'on'.
-  UNION ALL SELECT '20261290_events_organiser','settings: one row, write_mode / nightlife_gate CHECKed, set_event_admin_settings refuses the two go-live values (GO_LIVE_IS_A_MIGRATION); event_alert_state has one row',
-    -- (a table that is not there yet must read RED, never raise: the row count is read through query_to_xml behind a to_regclass guard)
-    COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
-                  THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_admin_settings', false, true, '')))[1]::text = '1' END, false)
-    AND COALESCE(CASE WHEN to_regclass('public.event_alert_state') IS NOT NULL
-                      THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_alert_state', false, true, '')))[1]::text = '1' END, false)
-    AND COALESCE((SELECT p.prosrc LIKE '%GO_LIVE_IS_A_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])')), false)
-  -- The emergency stop (write_mode off) blocks adding and editing, never cancelling (Berke, 2026-12-16). ALLOWLIST read from the live bodies: both gate defaults false, p_ignore_switch fails closed on NULL, exactly ONE
-  -- function is named organiser_gate (public + private), every organiser_gate(...) call in every OTHER function there (only the gate's own oid left out; comments stripped) has argument text '' or 'true', 'true, true' only in
-  -- cancel_my_event (one call), no mention of the gate is left unread as a call, no mention hides in a comment (mention count equal before and after stripping), and no SQL-standard-body function depends on the gate.
-  -- The server switch rule lives in ONE helper, private.organiser_switch_open, used by the gate and by the photo upload / delete check.
-  UNION ALL SELECT '20261290_events_organiser','organiser_gate(boolean, boolean): defaults false, NULL does not skip the switch; one gate; only cancel_my_event passes (true, true), every other call is () or (true); organiser_switch_open is the one switch rule (gate + photo insert / delete)',
-    COALESCE((SELECT pg_get_function_arguments(p.oid) = 'p_allow_banned boolean DEFAULT false, p_ignore_switch boolean DEFAULT false' AND p.prosrc LIKE '%p_ignore_switch IS NOT TRUE%' AND p.prosrc LIKE '%organiser_switch_open%'
-                FROM pg_proc p WHERE p.oid = to_regprocedure('private.organiser_gate(boolean,boolean)')), false)
-    AND (SELECT count(*) FROM pg_proc p WHERE p.proname = 'organiser_gate' AND p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)) = 1
-    AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
-                     WHERE d.refobjid = to_regprocedure('private.organiser_gate(boolean,boolean)')::oid AND p.prosqlbody IS NOT NULL)
-    AND COALESCE((SELECT p.prosrc LIKE '%private.organiser_switch_open(auth.uid())%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
-    AND COALESCE((WITH src AS (
-                    SELECT p.proname AS n, p.prosrc AS raw, regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g') AS b
-                      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
-                       AND p.oid IS DISTINCT FROM to_regprocedure('private.organiser_gate(boolean,boolean)')::oid),
-                  calls AS (
-                    SELECT src.n, btrim(regexp_replace(m[1], '\s*,\s*', ', ', 'g')) AS a FROM src, regexp_matches(src.b, 'organiser_gate\s*\(([^)]*)\)', 'gi') m)
-                  SELECT (SELECT count(*) FROM calls c WHERE NOT (c.a IN ('', 'true') OR (c.a = 'true, true' AND c.n = 'cancel_my_event'))) = 0
-                     AND (SELECT count(*) FROM calls c WHERE c.n = 'cancel_my_event' AND c.a = 'true, true') = 1
-                     AND (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi')) = (SELECT count(*) FROM calls)
-                     AND (SELECT count(*) FROM src, regexp_matches(src.raw, 'organiser_gate', 'gi')) = (SELECT count(*) FROM src, regexp_matches(src.b, 'organiser_gate', 'gi'))), false)
-  -- The approval lock (Berke, 2026-12-16): approvals_open boolean NOT NULL DEFAULT false, held false by event_admin_settings_approvals_locked (deliberately NOT registered in the constraint list: the slice-4 migration drops it
-  -- to open approvals and must say so in its own tokens). Locked = value false AND constraint present; opened = value true AND constraint absent; anything else is red. approve_event_submission checks it before it reads or locks anything.
-  UNION ALL SELECT '20261290_events_organiser','approval lock: approvals_open boolean NOT NULL DEFAULT false; locked (false + CHECK present) or opened by the slice-4 migration (true + CHECK gone), never mixed; approve_event_submission raises APPROVALS_LOCKED first',
-    COALESCE((SELECT a.attnotnull AND a.atttypid = 'boolean'::regtype AND pg_get_expr(d.adbin, d.adrelid) = 'false'
-                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-               WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'approvals_open' AND NOT a.attisdropped), false)
-    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
-                      THEN (xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text IN ('true', 'false') END, false)
-    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
-                      THEN ((xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'false')
-                           = EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
-                                      AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false)
-    AND COALESCE((SELECT p.prosrc LIKE '%IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''%' AND position('approvals_open' IN p.prosrc) BETWEEN 1 AND position('APPROVALS_LOCKED' IN p.prosrc)
-                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FOR UPDATE' IN p.prosrc)
-                         AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FROM public.event_submissions' IN p.prosrc)
-                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
-  -- The two timers: registered jobs (data_jobs + cron.job, the derived "every cron job has one data_jobs row" rule above stays green).
-  UNION ALL SELECT '20261290_events_organiser','event-review-alerts (*/5 * * * *) and event-draft-heads-up (0 8,9 * * *: runs only in the 11:00 Famagusta hour): one active cron job each, one data_jobs row each, both calling their service_role-only function',
-    COALESCE((SELECT string_agg(jobname || ' ' || schedule, ', ' ORDER BY jobname) FROM cron.job WHERE jobname IN ('event-review-alerts', 'event-draft-heads-up') AND active)
-              = 'event-draft-heads-up 0 8,9 * * *, event-review-alerts */5 * * * *', false)
-    AND COALESCE((SELECT count(*) = 2 FROM public.data_jobs WHERE key IN ('event-review-alerts', 'event-draft-heads-up')), false)
-    AND COALESCE((SELECT count(*) = 2 FROM cron.job WHERE (jobname = 'event-review-alerts' AND command LIKE '%event_review_alerts()%') OR (jobname = 'event-draft-heads-up' AND command LIKE '%event_draft_heads_up()%')), false)
-  -- The genre list: RLS on, one SELECT policy for anon + authenticated (USING true: ALL rows, switched-off ones too), no write grant for any app role, service_role reads; the 13 seeded keys exist
-  -- (nothing deletes a genre: no delete function, no client write); both foreign keys point at it. Label content is NOT asserted here (an admin may edit it); the 9-language shape is the table's CHECK.
-  UNION ALL SELECT '20261290_events_organiser','event_music_genres: RLS on, ONE policy (SELECT, anon + authenticated, true), no write privilege for anon / authenticated, SELECT for service_role, the 13 seeded keys present, events.music_genre and event_submissions.music_genre reference it',
-    COALESCE((SELECT c.relrowsecurity
-                     AND has_table_privilege('anon', c.oid, 'SELECT') AND has_table_privilege('authenticated', c.oid, 'SELECT') AND has_table_privilege('service_role', c.oid, 'SELECT')
-                     AND NOT has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
-                     AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0)
-                FROM pg_class c WHERE c.oid = to_regclass('public.event_music_genres')), false)
-    AND COALESCE((SELECT count(*) = 1 AND bool_and(cmd = 'SELECT' AND permissive = 'PERMISSIVE' AND qual = 'true' AND roles::text = '{anon,authenticated}')
-                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_music_genres'), false)
-    AND COALESCE(CASE WHEN to_regclass('public.event_music_genres') IS NOT NULL
-                      THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.event_music_genres WHERE key = ANY (ARRAY[''turkish_pop'',''foreign_pop'',''rock'',''electronic'',''hiphop_rnb'',''latin'',''jazz_blues'',''folk'',''fasil_art_music'',''arabesk'',''classical'',''acoustic'',''mixed''])', false, true, '')))[1]::text = '13' END, false)
-    AND COALESCE((SELECT count(*) = 2 FROM pg_constraint k WHERE k.contype = 'f' AND k.confrelid = to_regclass('public.event_music_genres')
-                     AND k.conrelid IN (to_regclass('public.events'), to_regclass('public.event_submissions'))), false)
-  -- 20261290-END
-  -- 20261291-BEGIN
-  -- 20261291 (the undo of 20261290): PENDING BY DESIGN, like 20261268: green while its ledger row is absent. Once it is recorded and 20261290 is NOT recorded, the END STATE is asserted: none of the 16 tables,
-  -- none of the 49 + 29 functions, none of the 6 triggers, no events_hide_nightlife / places_hide_nightlife, none of the 5 storage policies, no cron job or data_jobs row, none of the 21 events / 4 profiles
-  -- columns, the 25-column events table, the 20261264 guard (md5) and its 7 events policies and 24 readable columns (while 20261264 is recorded; when 20261268 has undone that in turn, its own token owns those
-  -- three), event_going back to 20261261's insert policy, both CHECK lists back, and the event-submissions bucket row still there and PRIVATE (a migration cannot delete Storage objects). The storage.objects
-  -- count is owned by the 1042 token (43 / 47). The 20261290 rows are filtered by report_f meanwhile (undo-filter below); once 20261290 is applied again its rows are required again and this row is green.
-  UNION ALL SELECT '20261291_undo_events_organiser','undone state: pending until 20261291 is applied; then (20261290 not recorded) none of its objects, the 20261264 guard + 7 events policies + 24 readable columns, the old CHECK lists, event-submissions bucket still private',
-    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') THEN true
-         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
-    ELSE (
-      NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (ARRAY['event_admin_settings','event_testers','app_public_config','event_submissions','place_members','place_link_codes','place_link_attempts','place_link_requests','place_event_terms','place_event_terms_log','event_review_log','event_cancel_notices','event_deleted_tombstones','event_photo_moves','event_alert_state','event_music_genres']))
-      AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['can_see_nightlife','i_am_event_tester','event_joinable','event_submission_path_ok','my_event_access','save_event_draft','submit_event','start_event_edit','cancel_my_event','withdraw_event_submission','delete_my_draft','copy_event','my_event_submissions','my_places','redeem_place_link_code','request_place_link','unlink_my_place','set_organizer_name','confirm_nightlife_age','accept_organiser_terms','event_link_status','approve_event_submission','request_event_fix','remove_event','restore_hidden_event','admin_event_delete_count','admin_event_review_queue','create_place_link_code','admin_create_venue_place','admin_link_place','admin_move_place','admin_unlink_place','admin_place_link_requests','decide_place_link_request','set_place_terms','admin_event_settings','set_event_admin_settings','admin_find_event_tester','admin_add_event_tester','admin_remove_event_tester','set_ada_whatsapp','set_nightlife_override','admin_delete_event','admin_hidden_events','admin_event_flags','admin_save_music_genre','admin_set_event_genre','event_review_alerts','event_draft_heads_up']))
-                                         OR (p.pronamespace = 'private'::regnamespace AND p.proname = ANY (ARRAY['random_code','code_hash','hint_has_contact','validate_submission_photos','is_event_tester','nightlife_gate_applies','can_see_nightlife','compute_is_nightlife','is_place_member','row_accessible','event_images_base','admin_gate','organiser_gate','organiser_switch_open','event_allowance','event_field_hash','events_set_nightlife','places_after_category','events_before_delete','guard_organiser_stamps','guard_event_report','reassign_place_rows','log_event_review','link_place','push_one','photo_is_kept','submission_organiser_name','submission_problems','event_submission_version','event_draft_heads_up_at','assert_draft_room','release_place_events','notice_recipient'])))
-      AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = ANY (ARRAY['a_event_report_guard','a_organiser_stamps_via_rpc','event_submissions_version','events_before_delete','events_set_nightlife','places_after_category']))
-      AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE (schemaname = 'public' AND policyname IN ('events_hide_nightlife','places_hide_nightlife','event_music_genres_select'))
-                                                   OR (schemaname = 'storage' AND tablename = 'objects' AND policyname IN ('event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')))
-      AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('event-review-alerts','event-draft-heads-up'))
-      AND NOT EXISTS (SELECT 1 FROM public.data_jobs WHERE key IN ('event-review-alerts','event-draft-heads-up'))
-      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attnum > 0 AND NOT a.attisdropped
-                       AND ((a.attrelid = to_regclass('public.events') AND a.attname IN ('place_id','owner_place_id','is_free','price_amount','price_currency','venue_hint','poster_crop','hidden_at','hidden_reason','restored_at','hide_count','restore_count','reports_alerted_at','removed_by_admin','is_test','is_nightlife','nightlife_override','performers','music_genre','first_approved_at','notify_followers'))
-                         OR (a.attrelid = to_regclass('public.profiles') AND a.attname IN ('organizer_display_name','nightlife_confirmed_at','organiser_terms_at','organiser_terms_version'))))
-      AND COALESCE((SELECT count(*) = 25 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events') AND a.attnum > 0 AND NOT a.attisdropped), false)
-      AND (
-        EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql')
-        OR (
-          COALESCE(md5(pg_get_functiondef(to_regprocedure('public.ev_guard_write()'))) = 'd6d3cb25c4c0cc4d62892d1260ba5641', false)
-          AND COALESCE((SELECT string_agg(policyname || ':' || permissive || ':' || cmd, ', ' ORDER BY policyname) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
-                        = 'admin manage all events:PERMISSIVE:ALL, events_insert_admin_only:RESTRICTIVE:INSERT, no_anon_delete_events:RESTRICTIVE:DELETE, no_anon_insert_events:RESTRICTIVE:INSERT, no_anon_update_events:RESTRICTIVE:UPDATE, organizer manage own events:PERMISSIVE:ALL, read approved events:PERMISSIVE:SELECT', false)
-          AND COALESCE((SELECT count(*) FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events') AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('anon', a.attrelid, a.attname, 'SELECT')) = 24, false)
-        )
-      )
-      AND COALESCE((SELECT string_agg(tgname, ', ' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND NOT tgisinternal) = 'ev_guard_write', false)
-      AND COALESCE((SELECT pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE ON%' FROM pg_trigger WHERE tgrelid = to_regclass('public.events') AND tgname = 'ev_guard_write'), false)
-      AND COALESCE((SELECT with_check NOT LIKE '%event_joinable%' AND with_check LIKE '%approved%' AND with_check LIKE '%start_date%'
-                      FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_going' AND policyname = 'event_going_insert_own'), false)
-      AND COALESCE((SELECT pg_get_constraintdef(oid) NOT LIKE '%''event''%' FROM pg_constraint WHERE conname = 'content_reports_content_type_check' AND conrelid = to_regclass('public.content_reports')), false)
-      AND COALESCE((SELECT pg_get_constraintdef(oid) NOT LIKE '%''event_draft''%' AND pg_get_constraintdef(oid) LIKE '%''admin_alert''%' FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = to_regclass('public.notifications')), false)
-      AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'event-submissions'), false)
-    ) END
-  -- 20261291-END
 
 
   UNION ALL
