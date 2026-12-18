@@ -999,8 +999,9 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
-  addEvent:   { position: 'absolute', right: 8, top: 0, bottom: 0, maxWidth: '45%', minWidth: 44, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'flex-end' },
-  addEventText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
+  // The header's frosted pill (IconButton 'frosted'): readable over a module photo scrim as well as on the canvas.
+  addEvent:   { position: 'absolute', right: 12, top: 6, bottom: 6, maxWidth: '45%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  addEventText: { ...type.rowTitle, color: C.primaryDark },
   // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
                 paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },

@@ -1,14 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  View, Text, ScrollView, TouchableOpacity, TextInput, Modal, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, findNodeHandle, StyleSheet,
+  View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, findNodeHandle, StyleSheet,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { supabase } from '../lib/supabase'
-import { PageCanvas, Button, IconButton, BottomSheet, RemoteImage } from '../components/ui'
-import { colors, type, radii, font, elevation, press, TAP } from '../constants/theme'
+import { PageCanvas, Button, IconButton, BottomSheet, ConfirmDialog, RemoteImage } from '../components/ui'
+import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from '../constants/theme'
 import { t, tCount, localDigits, dateLocale } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
@@ -70,6 +70,8 @@ function defaultStart() {
 function FormRow({ icon, label, value, placeholder, required, mark, markText, tag, onPress, disabled, lang, rowRef, last, trailing }) {
   const empty = !value
   const dashed = empty && required
+  const tagText = (empty && required && !markText) || tag ? (tag || t('evOrgRequired', lang)) : null
+  const a11y = [empty ? placeholder : `${label ? `${label}: ` : ''}${value}`, tagText, markText].filter(Boolean).join('. ')
   const body = (
     <View style={[s.row, !last && s.rowDivider, mark && s.rowMarked, disabled && s.rowDisabled]}>
       <View style={[s.well, dashed && s.wellDashed, mark && s.wellMarked]}>
@@ -80,7 +82,7 @@ function FormRow({ icon, label, value, placeholder, required, mark, markText, ta
         {!!label && !empty && <Text style={s.rowLabel} numberOfLines={1}>{label}</Text>}
         {!!markText && <Text style={s.markText} accessibilityRole="alert">{markText}</Text>}
       </View>
-      {((empty && required && !markText) || !!tag) && <Text style={[s.requiredTag, mark && s.requiredTagMarked]}>{tag || t('evOrgRequired', lang)}</Text>}
+      {!!tagText && <Text style={[s.requiredTag, mark && s.requiredTagMarked]}>{tagText}</Text>}
       {trailing}
       {!!onPress && !disabled && <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
     </View>
@@ -88,7 +90,7 @@ function FormRow({ icon, label, value, placeholder, required, mark, markText, ta
   return (
     <View ref={rowRef} collapsable={false}>
       {onPress && !disabled
-        ? <TouchableOpacity onPress={onPress} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={empty ? placeholder : `${label ? `${label}: ` : ''}${value}`}>{body}</TouchableOpacity>
+        ? <TouchableOpacity onPress={onPress} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={a11y}>{body}</TouchableOpacity>
         : body}
     </View>
   )
@@ -180,14 +182,14 @@ function PerformersRow({ names, lang, onAdd, onRemove }) {
           {names.map((n, i) => (
             <View key={`${n}-${i}`} style={s.perfChip}>
               <Text style={s.perfChipText} numberOfLines={1}>{n}</Text>
-              <TouchableOpacity onPress={() => onRemove(i)} hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }} style={s.perfX} accessibilityRole="button"
+              <TouchableOpacity onPress={() => onRemove(i)} hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }} style={s.perfX} accessibilityRole="button"
                 accessibilityLabel={t('evOrgPerfRemove', lang).replace('{name}', n)}>
                 <Ionicons name="close" size={16} color={colors.primaryDark} />
               </TouchableOpacity>
             </View>
           ))}
           {names.length < PERFORMERS_MAX && (
-            <TouchableOpacity style={[s.perfChip, s.perfAdd]} onPress={onAdd} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={t('evOrgPerfAdd', lang)}>
+            <TouchableOpacity style={[s.perfChip, s.perfAdd]} onPress={onAdd} hitSlop={{ top: 4, bottom: 4 }} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={t('evOrgPerfAdd', lang)}>
               <Ionicons name="add" size={16} color={colors.primaryDark} />
               <Text style={s.perfChipText} numberOfLines={1}>{t('evOrgPerfAdd', lang)}</Text>
             </TouchableOpacity>
@@ -280,7 +282,7 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
                 <View style={s.currencies}>
                   {CURRENCY_CHIPS.map(([code, sign]) => (
                     <TouchableOpacity key={code} style={[s.curChip, currency === code && s.curChipOn]} onPress={() => setCurrency(code)} activeOpacity={press.small}
-                      accessibilityRole="radio" accessibilityState={{ selected: currency === code }} accessibilityLabel={sign}>
+                      accessibilityRole="radio" accessibilityState={{ selected: currency === code }} accessibilityLabel={t(`evOrgCur${code}`, lang)}>
                       <Text style={[s.curText, currency === code && s.curTextOn]}>{sign}</Text>
                     </TouchableOpacity>
                   ))}
@@ -303,6 +305,7 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
 function PhotoRow({ item, index, uri, lang, onRetry, onRemove, onMakePoster }) {
   const failed = item.status === 'failed'
   const uploading = item.status === 'uploading'
+  const num = t('evOrgPhotoNum', lang).replace('{n}', localDigits(index + 1, lang))
   return (
     <View style={s.photoRow}>
       <View style={s.photoThumb}>
@@ -318,9 +321,9 @@ function PhotoRow({ item, index, uri, lang, onRetry, onRemove, onMakePoster }) {
         )}
         {failed && <Text style={s.photoError} accessibilityRole="alert">{t(item.errKey || 'evOrgUploadFailed', lang)}</Text>}
         <View style={s.photoActions}>
-          {failed && <TouchableOpacity onPress={onRetry} style={s.photoAct} accessibilityRole="button"><Text style={s.photoActText}>{t('evOrgPhotoRetry', lang)}</Text></TouchableOpacity>}
-          {item.status === 'done' && index > 0 && <TouchableOpacity onPress={onMakePoster} style={s.photoAct} accessibilityRole="button"><Text style={s.photoActText}>{t('evOrgPhotoMakePoster', lang)}</Text></TouchableOpacity>}
-          <TouchableOpacity onPress={onRemove} style={s.photoAct} accessibilityRole="button"><Text style={[s.photoActText, { color: colors.dangerInkOnPage }]}>{t('evOrgPhotoRemove', lang)}</Text></TouchableOpacity>
+          {failed && <TouchableOpacity onPress={onRetry} style={s.photoAct} accessibilityRole="button" accessibilityLabel={`${t('evOrgPhotoRetry', lang)}, ${num}`}><Text style={s.photoActText}>{t('evOrgPhotoRetry', lang)}</Text></TouchableOpacity>}
+          {item.status === 'done' && index > 0 && <TouchableOpacity onPress={onMakePoster} style={s.photoAct} accessibilityRole="button" accessibilityLabel={`${t('evOrgPhotoMakePoster', lang)}, ${num}`}><Text style={s.photoActText}>{t('evOrgPhotoMakePoster', lang)}</Text></TouchableOpacity>}
+          <TouchableOpacity onPress={onRemove} style={s.photoAct} accessibilityRole="button" accessibilityLabel={`${t('evOrgPhotoRemove', lang)}, ${num}`}><Text style={[s.photoActText, { color: colors.dangerInkOnPage }]}>{t('evOrgPhotoRemove', lang)}</Text></TouchableOpacity>
         </View>
       </View>
     </View>
@@ -338,28 +341,21 @@ function PhotosSheet({ visible, items, uris, msgKey, lang, onClose, onAdd, onRet
           <PhotoRow key={it.key} item={it} index={i} uri={uris[it.key]} lang={lang} onRetry={() => onRetry(it.key)} onRemove={() => onRemove(it.key)} onMakePoster={() => onMakePoster(it.key)} />
         ))}
         {!!msgKey && <Text style={s.sheetError} accessibilityRole="alert">{t(msgKey, lang)}</Text>}
-        <Button title={t('evOrgPhotosAdd', lang)} icon="add" variant="outline" onPress={onAdd} disabled={full} fullWidth style={{ marginTop: 10 }} />
+        <Button title={t('evOrgPhotosAdd', lang)} icon="add" variant="outline" onPress={onAdd} disabled={full} disabledHint={full ? t('evOrgPhotosHint', lang) : undefined} fullWidth style={{ marginTop: 10 }} />
       </ScrollView>
     </BottomSheet>
   )
 }
 
-// iOS: the date and time spinner in a sheet of its own; the value is applied on "Tamam".
-function IosDateTimeModal({ visible, title, value, minimumDate, lang, onClose, onConfirm }) {
+// iOS: the date and time spinner in the shared bottom sheet; the value is applied on "Tamam".
+function IosDateTimeSheet({ visible, title, value, minimumDate, lang, onClose, onConfirm }) {
   const [v, setV] = useState(value)
   useEffect(() => { if (visible) setV(value) }, [visible])
-  if (!visible) return null
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={s.pickerBackdrop} activeOpacity={1} onPress={onClose} accessibilityLabel={t('uiClose', lang)} />
-      <View style={s.pickerSheet}>
-        <View style={s.pickerHeader}>
-          <Text style={s.pickerTitle}>{title}</Text>
-          <TouchableOpacity onPress={() => onConfirm(v)} style={s.pickerDone} accessibilityRole="button"><Text style={s.pickerDoneText}>{t('done', lang)}</Text></TouchableOpacity>
-        </View>
-        <DateTimePicker value={v} mode="datetime" display="spinner" minimumDate={minimumDate} onChange={(_, d) => { if (d) setV(d) }} style={{ alignSelf: 'stretch' }} />
-      </View>
-    </Modal>
+    <BottomSheet visible={visible === true} onClose={onClose} title={title} lang={lang}>
+      <DateTimePicker value={v} mode="datetime" display="spinner" minimumDate={minimumDate} onChange={(_, d) => { if (d) setV(d) }} style={{ alignSelf: 'stretch' }} />
+      <Button title={t('done', lang)} onPress={() => onConfirm(v)} fullWidth style={{ marginTop: 8 }} />
+    </BottomSheet>
   )
 }
 
@@ -404,6 +400,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const photosRef = useRef(photos)
   const [signed, setSigned] = useState({})        // private path → signed url
   const [photoMsg, setPhotoMsg] = useState(null)
+  const [removeAsk, setRemoveAsk] = useState(null)   // photo key waiting for "Kaldırılsın mı?"
   const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
   const [rulesOpen, setRulesOpen] = useState(false)
   const [venueOpen, setVenueOpen] = useState(false)   // screen B
@@ -797,7 +794,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               )}
           </TouchableOpacity>
           <View style={[s.posterTop, { top: insets.top + 8 }]} pointerEvents="box-none">
-            <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={s.round} />
             {!!posterItem && (
               <IconButton icon="crop-outline" variant="frosted" onPress={() => setCropFor({ uri: uris[posterItem.key], width: posterItem.width ?? null, height: posterItem.height ?? null })}
                 accessibilityLabel={t('evOrgCropTitle', lang)} style={s.round} />
@@ -819,7 +815,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
             <View style={s.titleCard}>
               <View style={s.chipLine}>
                 <View ref={regRow('category')} collapsable={false} style={{ flexShrink: 1 }}>
-                  <TouchableOpacity style={[s.catChip, isMarked('category') && s.catChipMarked]} onPress={() => setSheet('category')} activeOpacity={press.small}
+                  <TouchableOpacity style={[s.catChip, isMarked('category') && s.catChipMarked]} onPress={() => setSheet('category')} hitSlop={{ top: 4, bottom: 4 }} activeOpacity={press.small}
                     accessibilityRole="button" accessibilityLabel={cat ? `${t('evOrgFCategory', lang)}: ${t(CAT_LABEL[cat], lang)}` : t('evOrgCatPick', lang)}>
                     <Text style={[s.catChipText, !cat && s.catChipEmpty, isMarked('category') && s.catChipTextMarked]} numberOfLines={1}>{cat ? t(CAT_LABEL[cat], lang) : t('evOrgCatPick', lang)}</Text>
                     <Ionicons name="chevron-down" size={14} color={isMarked('category') ? colors.dangerInkOnPage : colors.primaryDark} />
@@ -830,9 +826,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
                 {!!saveLine && <Text style={s.savedText}>{t('evOrgDraftSaved', lang)}</Text>}
               </View>
               {saveState === 'error' && !!saveErr && (
-                <TouchableOpacity onPress={() => flush()} activeOpacity={press.small} accessibilityRole="button">
+                <View style={s.saveErrRow}>
                   <Text style={s.saveError} accessibilityRole="alert">{t(saveErr, lang)}</Text>
-                </TouchableOpacity>
+                  <Button title={t('evOrgPhotoRetry', lang)} variant="text" onPress={() => flush()} style={{ flexShrink: 0 }} />
+                </View>
               )}
               <View ref={regRow('title')} collapsable={false}>
                 <TextInput
@@ -845,7 +842,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
             </View>
 
             {/* Card rows */}
-            <View style={s.card}>
+            <View style={[s.card, s.cardRows]}>
               <FormRow rowRef={regRow('start')} icon="calendar-outline" lang={lang} required
                 value={fields.start_date ? dateLine(fields.start_date, lang) : ''} placeholder={t('evOrgDateRow', lang)} label={t('evOrgDateRow', lang)}
                 mark={startMarked} markText={pastMarked ? t('evOrgMarkPast', lang) : null} onPress={() => openPicker('start')} />
@@ -867,7 +864,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               )}
               {vis.performers && <PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} />}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
-                value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgOrgRow', lang)}
+                value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgFOrganiser', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
             </View>
 
@@ -897,6 +894,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </View>
       </KeyboardAvoidingView>
 
+      <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={[s.round, s.closeBtn, { top: insets.top + 8 }]} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
       <GenreSheet visible={sheet === 'genre'} value={fields.music_genre} genres={genres} failed={genresFail} lang={lang} onClose={() => setSheet(null)} onRetry={loadGenres}
         onDone={g => { if (g !== (fields.music_genre ?? null)) change({ music_genre: g }); setSheet(null) }} />
@@ -904,15 +902,17 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       <PriceSheet visible={sheet === 'price'} initial={fields} lang={lang} onClose={() => setSheet(null)} onDone={patch => { change(patch); setSheet(null) }} />
       <OrgNameSheet visible={sheet === 'name'} initial={orgName} lang={lang} busy={nameBusy} errKey={nameErr} onClose={() => setSheet(null)} onSave={saveOrgName} />
       <PhotosSheet visible={sheet === 'photos'} items={items} uris={uris} msgKey={photoMsg} lang={lang} onClose={() => setSheet(null)} onAdd={addPhoto}
-        onRetry={key => { patchPhoto(key, { path: null }); startUpload(key) }} onRemove={removePhoto} onMakePoster={makePoster}
+        onRetry={key => { patchPhoto(key, { path: null }); startUpload(key) }} onRemove={setRemoveAsk} onMakePoster={makePoster}
         onOpenRules={() => { setSheet(null); setRulesOpen(true) }} />
+      <ConfirmDialog visible={removeAsk != null} title={t('evOrgPhotoRemoveAsk', lang)} confirmLabel={t('evOrgPhotoRemove', lang)} destructive lang={lang}
+        onCancel={() => setRemoveAsk(null)} onConfirm={() => { const k = removeAsk; setRemoveAsk(null); if (k) removePhoto(k) }} />
       <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
         <Text style={s.soonBody}>{t('comingSoonBody', lang)}</Text>
         <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
       </BottomSheet>
-      <IosDateTimeModal visible={Platform.OS !== 'android' && sheet === 'pickStart'} title={t('evOrgDateRow', lang)} value={fields.start_date ? new Date(fields.start_date) : defaultStart()}
+      <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickStart'} title={t('evOrgDateRow', lang)} value={fields.start_date ? new Date(fields.start_date) : defaultStart()}
         minimumDate={new Date()} lang={lang} onClose={() => setSheet(null)} onConfirm={d => { change({ start_date: d.toISOString() }); setSheet(null) }} />
-      <IosDateTimeModal visible={Platform.OS !== 'android' && sheet === 'pickEnd'} title={t('evOrgDateEnd', lang)}
+      <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickEnd'} title={t('evOrgDateEnd', lang)}
         value={fields.end_date ? new Date(fields.end_date) : fields.start_date ? new Date(fields.start_date) : defaultStart()}
         minimumDate={fields.start_date ? new Date(fields.start_date) : new Date()} lang={lang} onClose={() => setSheet(null)}
         onConfirm={d => { change({ end_date: d.toISOString() }); setSheet(null) }} />
@@ -936,33 +936,36 @@ const s = StyleSheet.create({
   poster:      { height: 300, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   posterEmpty: { alignItems: 'center', gap: 8, paddingTop: 24 },
   posterEmptyText: { ...type.rowTitle, color: colors.textSecondary },
-  posterTop:   { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
+  posterTop:   { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'flex-end' },
+  closeBtn:    { position: 'absolute', left: 12 },
   round:       { width: 44, height: 44, borderRadius: 22 },
-  photosBtn:   { position: 'absolute', right: 12, top: 300 - 56, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, maxWidth: '80%', paddingHorizontal: 14,
-                 borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.94)' },
-  photosBtnText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
+  photosBtn:   { position: 'absolute', right: 12, top: 300 - TAP - 12, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TAP, maxWidth: '80%', paddingHorizontal: 14,
+                 borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  photosBtnText: { ...ellipsizeSlack, ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
 
   sheetBody:   { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   box:         { backgroundColor: colors.dangerLight, borderRadius: radii.md, padding: 12 },
   boxText:     { ...type.small, fontFamily: font.semibold, color: colors.dangerInkOnPage },
 
   titleCard:   { backgroundColor: colors.card, borderRadius: radii.card, padding: 14, ...elevation.card },
-  chipLine:    { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
+  chipLine:    { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: TAP },
   catChip:     { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.primaryLight, maxWidth: '100%' },
   catChipMarked: { backgroundColor: colors.dangerLight },
-  catChipText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
+  catChipText: { ...ellipsizeSlack, ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
   catChipEmpty: { fontFamily: font.medium },
   catChipTextMarked: { color: colors.dangerInkOnPage },
-  savedText:   { ...type.meta, color: colors.primaryDark, fontFamily: font.semibold },
-  saveError:   { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
+  savedText:   { ...ellipsizeSlack, ...type.meta, color: colors.primaryDark, fontFamily: font.semibold },
+  saveErrRow:  { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  saveError:   { flex: 1, minWidth: 0, ...type.small, color: colors.dangerInkOnPage },
   titleInput:  { ...type.sectionHeading, color: colors.textPrimary, paddingHorizontal: 0, paddingTop: 10, paddingBottom: 6, minHeight: 48 },
   titleInputMarked: { borderBottomWidth: 1.5, borderBottomColor: colors.dangerInkOnPage },
   markTextPlain: { ...type.small, color: colors.dangerInkOnPage, marginTop: 4 },
 
   card:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 14, ...elevation.card },
+  cardRows:    { paddingVertical: 4 },
   row:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
   rowDivider:  { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowMarked:   { backgroundColor: colors.dangerLight, marginHorizontal: -14, paddingHorizontal: 14, borderRadius: radii.md },
+  rowMarked:   { backgroundColor: colors.dangerLight, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: radii.md },
   rowDisabled: { opacity: 0.55 },
   well:        { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   wellDashed:  { backgroundColor: 'transparent', borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.fieldBorder },
@@ -972,11 +975,11 @@ const s = StyleSheet.create({
   rowPlaceholder: { color: colors.textSecondary, fontFamily: font.medium },
   rowLabel:    { ...type.meta, color: colors.textSecondary },
   perfRow:     { alignItems: 'flex-start' },
-  perfChips:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
-  perfChip:    { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, maxWidth: '100%', paddingLeft: 12, paddingRight: 8, borderRadius: 18, backgroundColor: colors.primaryLight },
+  perfChips:   { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 10, marginTop: 6 },
+  perfChip:    { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, maxWidth: '100%', paddingLeft: 12, paddingRight: 0, borderRadius: 18, backgroundColor: colors.primaryLight },
   perfAdd:     { paddingRight: 12 },
-  perfChipText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
-  perfX:       { minWidth: 24, minHeight: 24, alignItems: 'center', justifyContent: 'center' },
+  perfChipText: { ...ellipsizeSlack, ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
+  perfX:       { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   markText:    { ...type.small, color: colors.dangerInkOnPage, marginTop: 2 },
   requiredTag: { ...type.meta, color: colors.textSecondary },
   requiredTagMarked: { color: colors.dangerInkOnPage, fontFamily: font.semibold },
@@ -997,7 +1000,7 @@ const s = StyleSheet.create({
   sheetHint:   { ...type.small, color: colors.textSecondary, marginBottom: 10 },
   sheetError:  { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
   soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
-  input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: colors.card },
+  input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
   fieldLabel:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginBottom: 6 },
 
   catRow:      { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: TAP + 8 },
@@ -1029,13 +1032,6 @@ const s = StyleSheet.create({
   photoMeta:   { ...type.meta, color: colors.textSecondary },
   photoError:  { ...type.small, color: colors.dangerInkOnPage },
   photoActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  photoAct:    { minHeight: 36, paddingRight: 14, justifyContent: 'center' },
+  photoAct:    { minHeight: TAP, paddingRight: 14, justifyContent: 'center' },
   photoActText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
-
-  pickerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  pickerSheet: { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, paddingBottom: 24 },
-  pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 12 },
-  pickerTitle: { ...type.sheetTitle, color: colors.textPrimary, flex: 1 },
-  pickerDone:  { minHeight: TAP, justifyContent: 'center', paddingLeft: 12 },
-  pickerDoneText: { ...type.rowTitle, color: colors.primaryDark },
 })

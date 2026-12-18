@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { View, Text, ScrollView, Image, ActivityIndicator, PanResponder, Dimensions, useWindowDimensions, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { Button, IconButton, RemoteImage } from '../components/ui'
+import { Button, IconButton, ScreenHeader, RemoteImage } from '../components/ui'
+import { CARD_BG } from '../components/ui/ModuleScreen'
 import { PosterRulesLine } from '../components/events/PosterRules'
 import { BG_DARK } from '../components/home/redesign/OliBar'
 import { colors, category as CAT, type, radii, font, elevation } from '../constants/theme'
@@ -130,10 +131,7 @@ export default function PosterCropScreen({ lang, uri, width = null, height = nul
 
   return (
     <View style={s.layer}>
-      <View style={[s.head, { paddingTop: insets.top + 8 }]}>
-        <IconButton icon="chevron-back" iconSize={24} variant="frosted" onPress={onBack} accessibilityLabel={t('back', lang)} style={s.round} />
-        <Text style={s.title} numberOfLines={2} accessibilityRole="header">{t('evOrgCropTitle', lang)}</Text>
-      </View>
+      <ScreenHeader title={t('evOrgCropTitle', lang)} onBack={onBack} lang={lang} tone="light" inset style={s.head} />
 
       <ScrollView style={s.fill} contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <Text style={s.lead}>{t('evOrgCropLead', lang)}</Text>
@@ -141,7 +139,7 @@ export default function PosterCropScreen({ lang, uri, width = null, height = nul
         <View style={[s.stage, { width: winW, height: stageH }]} {...(crop ? responder.panHandlers : {})}
           accessible accessibilityLabel={t('evOrgCropLead', lang)}>
           {img && <RemoteImage source={{ uri }} style={{ ...img, left: img.left + fx, top: img.top + FRAME_PAD }} resizeMode="stretch" placeholderColor="transparent" accessibilityIgnoresInvertColors />}
-          {!crop && !sizeErr && <ActivityIndicator color="#FFFFFF" style={s.center} />}
+          {!crop && !sizeErr && <ActivityIndicator color={colors.onPrimary} style={s.center} />}
           {!crop && sizeErr && <Text style={[s.error, s.center]} accessibilityRole="alert">{t('evOrgErrNet', lang)}</Text>}
           {!!crop && (
             <>
@@ -178,7 +176,7 @@ export default function PosterCropScreen({ lang, uri, width = null, height = nul
       </ScrollView>
 
       <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
-        <Button title={t('evOrgCropUse', lang)} variant="inverse" onPress={() => crop && onUse(crop)} disabled={!crop} fullWidth style={s.useBtn} />
+        <Button title={t('evOrgCropUse', lang)} variant="inverse" size="lg" onPress={() => crop && onUse(crop)} disabled={!crop} fullWidth />
       </View>
     </View>
   )
@@ -187,34 +185,32 @@ export default function PosterCropScreen({ lang, uri, width = null, height = nul
 const s = StyleSheet.create({
   layer:       { ...StyleSheet.absoluteFillObject, zIndex: 20, elevation: 20, backgroundColor: BG_DARK },
   fill:        { flex: 1 },
-  head:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingBottom: 8 },
+  head:        { flexShrink: 0 },
   round:       { width: 44, height: 44, borderRadius: 22 },
-  title:       { flex: 1, ...type.sectionHeading, color: '#FFFFFF' },
   scroll:      { paddingBottom: 24 },
   lead:        { ...type.body, color: 'rgba(255,255,255,0.92)', textAlign: 'center', paddingHorizontal: 24, marginTop: 4 },
 
   stage:       { marginTop: 8, overflow: 'hidden', backgroundColor: 'transparent' },
   center:      { position: 'absolute', alignSelf: 'center', top: '45%' },
-  error:       { ...type.small, color: '#FFFFFF', textAlign: 'center', paddingHorizontal: 24 },
+  error:       { ...type.small, color: colors.onPrimary, textAlign: 'center', paddingHorizontal: 24 },
   dim:         { position: 'absolute', backgroundColor: DIM },
-  frame:       { position: 'absolute', borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'transparent' },
+  frame:       { position: 'absolute', borderWidth: 2, borderColor: colors.onPrimary, backgroundColor: 'transparent' },
   gridV:       { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.5)' },
   gridH:       { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.5)' },
 
   tools:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16, marginTop: 4 },
   fitBtn:      { flexShrink: 1 },
   notes:       { paddingHorizontal: 24, marginTop: 12, gap: 6 },
-  warn:        { ...type.small, fontFamily: font.semibold, color: '#FFFFFF', textAlign: 'center' },
+  warn:        { ...type.small, fontFamily: font.semibold, color: colors.onPrimary, textAlign: 'center' },
   note:        { ...type.small, color: 'rgba(255,255,255,0.8)', textAlign: 'center' },
 
-  previewLabel: { ...type.rowTitle, color: '#FFFFFF', paddingHorizontal: 16, marginTop: 20, marginBottom: 8 },
+  previewLabel: { ...type.rowTitle, color: colors.onPrimary, paddingHorizontal: 16, marginTop: 20, marginBottom: 8 },
   previewWrap: { paddingHorizontal: 16 },
   rules:       { paddingHorizontal: 16, marginTop: 16 },
 
   bar:         { flexShrink: 0, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.2)', backgroundColor: BG_DARK },
-  useBtn:      { minHeight: 52, borderRadius: 14 },
 
-  card:        { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, overflow: 'hidden', minHeight: CARD_H, ...elevation.card },
+  card:        { flexDirection: 'row', backgroundColor: CARD_BG, borderRadius: radii.card, overflow: 'hidden', minHeight: CARD_H, ...elevation.card },
   thumb:       { width: THUMB_W, height: CARD_H, overflow: 'hidden', backgroundColor: colors.soft },
   cardBody:    { flex: 1, paddingHorizontal: 13, paddingVertical: 10, justifyContent: 'center', minWidth: 0 },
   catLabel:    { ...type.caption, fontFamily: font.bold, lineHeight: 16, color: CAT.explore.ink, letterSpacing: 0.4 },

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import MapView from 'react-native-maps'
 import { supabase } from '../../lib/supabase'
-import { PageCanvas, IconButton, Button } from '../ui'
+import { PageCanvas, ScreenHeader, Button } from '../ui'
 import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { MAP_PROVIDER } from '../../utils/googleMap'
@@ -132,10 +132,7 @@ export default function VenuePage({ lang, current, currentName = '', userLocatio
 
   return (
     <PageCanvas style={s.layer}>
-      <View style={[s.head, { paddingTop: insets.top + 8 }]}>
-        <IconButton icon="chevron-back" iconSize={24} variant="frosted" onPress={onBack} accessibilityLabel={t('back', lang)} style={s.round} />
-        <Text style={s.title} numberOfLines={2} accessibilityRole="header">{t('evOrgFVenue', lang)}</Text>
-      </View>
+      <ScreenHeader title={t('evOrgFVenue', lang)} onBack={onBack} lang={lang} inset style={s.head} />
       <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scrollRef} style={s.fill} scrollEnabled={scrollOn} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           contentContainerStyle={[s.body, { paddingBottom: seg === 'pin' ? 24 : Math.max(insets.bottom, 12) + 24 }]}>
@@ -238,8 +235,8 @@ export default function VenuePage({ lang, current, currentName = '', userLocatio
         </ScrollView>
 
         {seg === 'pin' && (
-          <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <Button fullWidth icon="checkmark" title={t('evOrgVUse', lang)} onPress={usePin} disabled={!canUse}
+          <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+            <Button fullWidth size="lg" icon="checkmark" title={t('evOrgVUse', lang)} onPress={usePin} disabled={!canUse}
               disabledHint={!nameOk ? t('evOrgVNameNeeded', lang) : undefined} />
           </View>
         )}
@@ -251,9 +248,7 @@ export default function VenuePage({ lang, current, currentName = '', userLocatio
 const s = StyleSheet.create({
   layer:       { ...StyleSheet.absoluteFillObject, zIndex: 30, elevation: 30 },
   fill:        { flex: 1 },
-  head:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingBottom: 8 },
-  round:       { width: 44, height: 44, borderRadius: 22 },
-  title:       { flex: 1, ...type.sectionHeading, color: colors.textPrimary },
+  head:        { flexShrink: 0 },
   body:        { paddingHorizontal: 16, paddingTop: 8, gap: 12 },
 
   segs:        { flexDirection: 'row', backgroundColor: colors.card, borderRadius: radii.md, padding: 4, gap: 4, ...elevation.card },
@@ -287,10 +282,10 @@ const s = StyleSheet.create({
   field:       { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   fieldLast:   { borderBottomWidth: 0 },
   labelRow:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  label:       { ...type.meta, color: colors.textSecondary, flexShrink: 1 },
+  label:       { ...type.meta, color: colors.textSecondary, flexShrink: 1, marginBottom: 6 },
   counter:     { ...type.meta, color: colors.textSecondary },
-  input:       { minHeight: TAP, ...type.body, color: colors.textPrimary, paddingVertical: 8 },
-  inputBad:    { color: colors.dangerInk },
+  input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
+  inputBad:    { color: colors.dangerInk, borderColor: colors.dangerInk },
   error:       { ...type.small, color: colors.dangerInk, marginTop: 4 },
   note:        { ...type.small, color: colors.textSecondary, paddingHorizontal: 4 },
 

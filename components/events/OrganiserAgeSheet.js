@@ -13,7 +13,7 @@ export default function OrganiserAgeSheet({ kind, lang, onClose, onAddDob }) {
   if (kind) last.current = kind
   const k = kind ?? last.current
   return (
-    <BottomSheet visible={!!kind} onClose={onClose} title={t('evOrgRow', lang)} lang={lang}>
+    <BottomSheet visible={!!kind} onClose={onClose} title={t('evOrgAddEvent', lang)} lang={lang}>
       <Text style={s.body}>{t('evOrgAdultOnly', lang)}</Text>
       {k === 'adult' ? (
         <>
@@ -23,7 +23,7 @@ export default function OrganiserAgeSheet({ kind, lang, onClose, onAddDob }) {
       ) : (
         <>
           <Button title={t('evOrgAddDob', lang)} onPress={onAddDob} fullWidth style={{ marginTop: 16 }} />
-          <Button title={t('uiNevermind', lang)} variant="text" onPress={onClose} fullWidth style={{ marginTop: 4 }} />
+          <Button title={t('gateNotNow', lang)} variant="text" onPress={onClose} fullWidth style={{ marginTop: 4 }} />
         </>
       )}
     </BottomSheet>

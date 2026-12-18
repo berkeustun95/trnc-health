@@ -1,8 +1,8 @@
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { PageCanvas, IconButton } from '../ui'
-import { colors, type, radii, font, elevation, press } from '../../constants/theme'
+import { PageCanvas, ScreenHeader } from '../ui'
+import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 
 // Events organiser slice 2: the poster rules (plan 3.13). A one-line reminder with a "Kuralları gör" link, and the page it opens.
@@ -26,10 +26,7 @@ export default function PosterRulesPage({ lang, onBack }) {
   const insets = useSafeAreaInsets()
   return (
     <PageCanvas style={s.layer}>
-      <View style={[s.head, { paddingTop: insets.top + 8 }]}>
-        <IconButton icon="chevron-back" iconSize={24} variant="frosted" onPress={onBack} accessibilityLabel={t('back', lang)} style={s.round} />
-        <Text style={s.title} numberOfLines={2} accessibilityRole="header">{t('evOrgRulesTitle', lang)}</Text>
-      </View>
+      <ScreenHeader title={t('evOrgRulesTitle', lang)} onBack={onBack} lang={lang} inset style={s.head} />
       <ScrollView contentContainerStyle={[s.body, { paddingBottom: Math.max(insets.bottom, 12) + 24 }]} showsVerticalScrollIndicator={false}>
         <View style={s.card}>
           {RULE_KEYS.map((k, i) => (
@@ -46,9 +43,7 @@ export default function PosterRulesPage({ lang, onBack }) {
 
 const s = StyleSheet.create({
   layer:       { ...StyleSheet.absoluteFillObject, zIndex: 30, elevation: 30 },
-  head:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingBottom: 8 },
-  round:       { width: 44, height: 44, borderRadius: 22 },
-  title:       { flex: 1, ...type.sectionHeading, color: colors.textPrimary },
+  head:        { flexShrink: 0 },
   body:        { paddingHorizontal: 16, paddingTop: 8 },
   card:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 14, ...elevation.card },
   rule:        { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
@@ -59,7 +54,7 @@ const s = StyleSheet.create({
   line:        { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6 },
   lineText:    { ...type.small, color: colors.textSecondary, flexShrink: 1 },
   lineTextDark: { color: 'rgba(255,255,255,0.86)' },
-  link:        { minHeight: 36, justifyContent: 'center' },
+  link:        { minHeight: TAP, justifyContent: 'center' },
   linkText:    { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, textDecorationLine: 'underline' },
-  linkTextDark: { color: '#FFFFFF' },
+  linkTextDark: { color: colors.onPrimary },
 })
