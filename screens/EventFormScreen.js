@@ -16,6 +16,8 @@ import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, isHttpsTicketUrl, photoPath, nextPhotoNumber,
   draftErrorKey, uploadErrorKey, fieldsFromRow, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
 } from '../utils/eventDraft'
+import PosterCropScreen from './PosterCropScreen'
+import PosterRulesPage, { PosterRulesLine } from '../components/events/PosterRules'
 import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } from '../utils/eventPhotoUpload'
 
 // ─── Etkinlik ekle (events organiser, slice 2): the form IS the event page ───────────────────────────
@@ -26,7 +28,8 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 // Seams for the next runs:
 //   onPickVenue({ current, apply })  venue sheet B (run 3): `current` = { place_id, venue_name, latitude, longitude, venue_hint }; the sheet calls
 //                                    apply({ place_id, venue_name, latitude, longitude, venue_hint }) to write the choice. Absent = the row cannot be tapped.
-//   onEditCrop(photo)                crop screen A (run 2): photo = { uri, path, width, height }; the poster shows its button only when this is given.
+//   Screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
+//   from the crop button on the poster; the form's own back step closes them before anything else.
 //   EXTRA_ROWS                       rows after the price row (performers, music genre: slice 3+). Empty on purpose.
 
 const SAVE_DEBOUNCE_MS = 1200
@@ -235,12 +238,13 @@ function PhotoRow({ item, index, uri, lang, onRetry, onRemove, onMakePoster }) {
   )
 }
 
-function PhotosSheet({ visible, items, uris, msgKey, lang, onClose, onAdd, onRetry, onRemove, onMakePoster }) {
+function PhotosSheet({ visible, items, uris, msgKey, lang, onClose, onAdd, onRetry, onRemove, onMakePoster, onOpenRules }) {
   const full = items.length >= MAX_PHOTOS
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPhotosTitle', lang)} lang={lang}>
       <ScrollView showsVerticalScrollIndicator={false}>
         <Text style={s.sheetHint}>{t('evOrgPhotosHint', lang)}</Text>
+        <View style={s.rulesInSheet}><PosterRulesLine lang={lang} onOpen={onOpenRules} /></View>
         {items.map((it, i) => (
           <PhotoRow key={it.key} item={it} index={i} uri={uris[it.key]} lang={lang} onRetry={() => onRetry(it.key)} onRemove={() => onRemove(it.key)} onMakePoster={() => onMakePoster(it.key)} />
         ))}
@@ -272,7 +276,7 @@ function IosDateTimeModal({ visible, title, value, minimumDate, lang, onClose, o
 
 // ─── Screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, onPickVenue = null, onEditCrop = null, backRef = null }) {
+export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, onPickVenue = null, backRef = null }) {
   const insets = useSafeAreaInsets()
   const uid = session?.user?.id
 
@@ -302,6 +306,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const photosRef = useRef(photos)
   const [signed, setSigned] = useState({})        // private path → signed url
   const [photoMsg, setPhotoMsg] = useState(null)
+  const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
+  const [rulesOpen, setRulesOpen] = useState(false)
   const [orgProfileName, setOrgProfileName] = useState(null)
   const [nameBusy, setNameBusy] = useState(false)
   const [nameErr, setNameErr] = useState(null)
@@ -453,6 +459,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   useEffect(() => {
     if (!backRef) return
     backRef.current = () => {
+      if (rulesOpen) { setRulesOpen(false); return true }
+      if (cropFor) { setCropFor(null); return true }
       if (sheet) { setSheet(null); return true }
       requestClose()
       return true
@@ -507,8 +515,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     try { r = await pickEventPhoto() } catch { setPhotoMsg('evOrgUploadFailed'); return }
     if (!r.ok) { if (r.reason === 'denied') setPhotoMsg('evOrgPhotoPermission'); return }
     const key = photoKey()
+    const first = photosRef.current.length === 0
     setPhotoList(list => [...list, { key, path: null, ...r.asset, status: 'uploading', progress: 0 }])
     startUpload(key)
+    if (first) { setSheet(null); setCropFor({ uri: r.asset.uri, width: r.asset.width ?? null, height: r.asset.height ?? null }) }
   }
 
   function removePhoto(key) {
@@ -526,6 +536,15 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     setPhotoList(list => { const it = list.find(p => p.key === key); return it ? [it, ...list.filter(p => p.key !== key)] : list })
     savePhotoList()
   }
+
+  // A different poster (another photo made first, or the poster removed) starts again from the centred square.
+  const posterKey = photos[0]?.key ?? null
+  const posterSeen = useRef(posterKey)
+  useEffect(() => {
+    if (posterSeen.current === posterKey) return
+    posterSeen.current = posterKey
+    if (fieldsRef.current.poster_crop) change({ poster_crop: null })
+  }, [posterKey])
 
   // ── date and time ──
   function openPicker(which) {
@@ -640,9 +659,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
           </TouchableOpacity>
           <View style={[s.posterTop, { top: insets.top + 8 }]} pointerEvents="box-none">
             <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={s.round} />
-            {!!onEditCrop && !!posterItem && (
-              <IconButton icon="crop-outline" variant="frosted" onPress={() => onEditCrop({ uri: uris[posterItem.key], path: posterItem.path, width: posterItem.width ?? null, height: posterItem.height ?? null })}
-                accessibilityLabel={t('evOrgPhotosTitle', lang)} style={s.round} />
+            {!!posterItem && (
+              <IconButton icon="crop-outline" variant="frosted" onPress={() => setCropFor({ uri: uris[posterItem.key], width: posterItem.width ?? null, height: posterItem.height ?? null })}
+                accessibilityLabel={t('evOrgCropTitle', lang)} style={s.round} />
             )}
           </View>
           <TouchableOpacity style={s.photosBtn} onPress={() => setSheet('photos')} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={t('evOrgPhotosTitle', lang)}>
@@ -740,7 +759,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       <PriceSheet visible={sheet === 'price'} initial={fields} lang={lang} onClose={() => setSheet(null)} onDone={patch => { change(patch); setSheet(null) }} />
       <OrgNameSheet visible={sheet === 'name'} initial={orgName} lang={lang} busy={nameBusy} errKey={nameErr} onClose={() => setSheet(null)} onSave={saveOrgName} />
       <PhotosSheet visible={sheet === 'photos'} items={items} uris={uris} msgKey={photoMsg} lang={lang} onClose={() => setSheet(null)} onAdd={addPhoto}
-        onRetry={key => { patchPhoto(key, { path: null }); startUpload(key) }} onRemove={removePhoto} onMakePoster={makePoster} />
+        onRetry={key => { patchPhoto(key, { path: null }); startUpload(key) }} onRemove={removePhoto} onMakePoster={makePoster}
+        onOpenRules={() => { setSheet(null); setRulesOpen(true) }} />
       <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
         <Text style={s.soonBody}>{t('comingSoonBody', lang)}</Text>
         <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
@@ -751,6 +771,12 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         value={fields.end_date ? new Date(fields.end_date) : fields.start_date ? new Date(fields.start_date) : defaultStart()}
         minimumDate={fields.start_date ? new Date(fields.start_date) : new Date()} lang={lang} onClose={() => setSheet(null)}
         onConfirm={d => { change({ end_date: d.toISOString() }); setSheet(null) }} />
+      {!!cropFor && (
+        <PosterCropScreen lang={lang} uri={cropFor.uri} width={cropFor.width} height={cropFor.height} initialCrop={fields.poster_crop}
+          category={cat ? t(CAT_LABEL[cat], lang) : ''} title={fields.title ?? ''} venue={venueName} dateText={fields.start_date ? dateLine(fields.start_date, lang) : ''}
+          onBack={() => setCropFor(null)} onUse={c => { change({ poster_crop: c }); setCropFor(null) }} onOpenRules={() => setRulesOpen(true)} />
+      )}
+      {rulesOpen === true && <PosterRulesPage lang={lang} onBack={() => setRulesOpen(false)} />}
     </PageCanvas>
   )
 }
@@ -812,6 +838,7 @@ const s = StyleSheet.create({
   barLabels:   { ...type.meta, color: colors.textSecondary, marginTop: 1 },
   barBtn:      { flexShrink: 0, maxWidth: '58%' },
 
+  rulesInSheet: { marginBottom: 10 },
   sheetHint:   { ...type.small, color: colors.textSecondary, marginBottom: 10 },
   sheetError:  { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
   soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
