@@ -807,6 +807,14 @@
       "since": "2026-12-18",
       "cleared": false,
       "clear": "Only after Berke has seen 1B on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #810's head before its hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 811,
+      "commit": "0e68c28ff11005af491ff4f3bcda2be097590470",
+      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": false,
+      "clear": "Only after Berke's iPhone tap test and two-finger turn on Preview pass, his merge go, and his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
