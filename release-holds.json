@@ -831,6 +831,14 @@
       "since": "2026-12-18",
       "cleared": false,
       "clear": "Does nothing in production (IS_PREVIEW_BUILD gate, proven by __tests__/sampleLiveEvent.test.js). Clears with Berke's go for the production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #827's code commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 830,
+      "commit": "e2b84054f6dcd974179453ae68cf657604eb30bd",
+      "what": "Events organiser slice 2: the add/edit form (poster crop, venue, price, photos, autosave, age sheets, genre and artists rows; switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-18",
+      "cleared": false,
+      "clear": "Only after Berke has seen slice 2 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #830's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
