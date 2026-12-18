@@ -47,12 +47,15 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
             {live ? liveWhen(e, now ?? new Date(), d => eventShareDay(d, lang)) : eventShareDay(e.start_date, lang)}
           </Text>
           {!!e.location && <Text style={s.where} numberOfLines={2}>{venueLabel(e.location)}</Text>}
+          {/* The Preview-only sample event (utils/sampleLiveEvent.js) is not in the database: no Gidiyorum, no details page. */}
+          {e.sample !== true && (
           <GoingToggle eventId={e.id} startDate={e.start_date} lang={lang} session={session}
             onRequireAccount={key => { onClose(); return onRequireAccount?.(key) }} onGoingAdded={onGoingAdded} />
+          )}
           {e.ticket_url ? (
             <Button icon="ticket-outline" title={t('eventBuyTicket', lang)} onPress={() => openTicketUrl(e)} fullWidth style={s.gap} />
           ) : null}
-          <Button variant="text" icon="chevron-forward" title={t('evDetails', lang)} onPress={() => onOpenDetails(e)} fullWidth style={s.gap} />
+          {e.sample !== true && <Button variant="text" icon="chevron-forward" title={t('evDetails', lang)} onPress={() => onOpenDetails(e)} fullWidth style={s.gap} />}
         </ScrollView>
       )}
     </BottomSheet>
