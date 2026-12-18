@@ -818,7 +818,7 @@
     },
     {
       "pr": 827,
-      "commit": "2e65ee38e73e9b3ae20e16b7ff5d6ac3b16f2fcd",
+      "commit": "2e65ee38e73e432048e30efb58467ed72d9c8a65",
       "what": "Preview-only sample Şimdi event for map tap tests (Hakkında switch \"Örnek Şimdi etkinliği (test)\", memory only, IS_PREVIEW_BUILD gate; never in the store app)",
       "since": "2026-12-18",
       "cleared": false,
