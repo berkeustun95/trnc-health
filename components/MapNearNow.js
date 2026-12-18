@@ -28,7 +28,7 @@ export function NearNowPill({ onPress, lang, bottom }) {
 function rowLook(item, lang, nameOf) {
   if (item.kind === 'event') {
     const e = item.event
-    return { icon: eventIcon(e.category), ink: EVENT_INK, title: e.title, note: `${t('dateToday', lang)} ${hhmm(e.start_date)}` }
+    return { icon: eventIcon(e.category), ink: EVENT_INK, title: e.title, note: item.live ? `${t('mapNow', lang)} · ${hhmm(e.start_date)}` : `${t('dateToday', lang)} ${hhmm(e.start_date)}` }
   }
   const p = item.pin
   if (item.kind === 'duty') return { icon: 'medkit', ink: colors.accent, title: p.row.name, note: t('nearNowDuty', lang), ok: true }
