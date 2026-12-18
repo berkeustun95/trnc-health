@@ -34,7 +34,7 @@ describe('Events 1B (EVENTS_VIEWS) flag-off parity', () => {
   })
 
   test('the extra columns are selected only with the flag on', () => {
-    expect(read('screens/EventsScreen.js')).toMatch(/\$\{EVENTS_VIEWS \? ', created_at, source, last_seen_at' : ''\}/)
+    expect(read('screens/EventsScreen.js')).toMatch(/\$\{EVENTS_VIEWS \? ', created_at, source, last_seen_at, is_nightlife' : ''\}/)
   })
 
   test('positive control: removing the gate is seen', () => {

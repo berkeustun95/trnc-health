@@ -14,8 +14,7 @@ export const MIN_POPULAR_EVENTS = 3       // the view appears once this many eve
 export const NEW_DAYS = 14
 export const OFF_FEED_MS = 20 * 3600 * 1000   // private.event_off_sale: 20 h behind the newest Gişe sighting
 
-// The one nightlife test. is_nightlife arrives with 20261290; the app may select it only once that is live (an unknown column
-// fails the whole list query), and 1B must select it before it merges.
+// The one nightlife test: by category, or by venue (is_nightlife, set by 20261290's trigger; selected with the views columns).
 export const isNightlifeEvent = e => e?.category === 'nightlife' || e?.is_nightlife === true
 
 const ms = v => { const x = Date.parse(v); return Number.isFinite(x) ? x : null }
