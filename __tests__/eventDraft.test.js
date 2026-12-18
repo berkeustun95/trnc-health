@@ -1,6 +1,6 @@
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, hintHasContact, isHttpsTicketUrl,
-  photoPath, nextPhotoNumber, isOwnPhotoPath, draftErrorKey, uploadErrorKey, fieldsFromRow,
+  photoPath, nextPhotoNumber, isOwnPhotoPath, draftErrorKey, uploadErrorKey, classifyUploadFailure, fieldsFromRow,
 } from '../utils/eventDraft'
 
 const NOW = new Date('2026-12-18T10:00:00Z')
@@ -187,6 +187,18 @@ describe('eventDraft: errors map to i18n keys, never the raw message', () => {
     expect(uploadErrorKey('too_big')).toBe('evOrgPhotoTooBig')
     expect(uploadErrorKey('net')).toBe('evOrgErrNet')
     expect(uploadErrorKey('other')).toBe('evOrgUploadFailed')
+  })
+})
+
+describe('eventDraft: classifyUploadFailure', () => {
+  test('Storage answers', () => {
+    expect(classifyUploadFailure(403, '{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}')).toBe('refused')
+    expect(classifyUploadFailure(400, '{"message":"new row violates row-level security policy"}')).toBe('refused')
+    expect(classifyUploadFailure(413, '')).toBe('too_big')
+    expect(classifyUploadFailure(400, 'The object exceeded the maximum allowed size')).toBe('too_big')
+    expect(classifyUploadFailure(0, '')).toBe('net')
+    expect(classifyUploadFailure(409, '{"message":"The resource already exists"}')).toBe('other')
+    expect(classifyUploadFailure(500, '')).toBe('other')
   })
 })
 

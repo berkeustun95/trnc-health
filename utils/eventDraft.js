@@ -154,6 +154,16 @@ export function draftErrorKey(error) {
   return 'evOrgErrGeneric'   // BAD_FIELDS, AUTH_REQUIRED, anything unknown
 }
 
+// What Storage answered to an upload → 'refused' (403, or a row-level-security refusal in a 400 body: the draft is not the caller's, the switch is
+// closed, the account is banned or under 18, or a folder cap is reached), 'too_big' (413), 'net' (no answer), 'other'.
+export function classifyUploadFailure(status, bodyText = '') {
+  const body = String(bodyText ?? '')
+  if (!status) return 'net'
+  if (status === 413 || /exceeded the maximum allowed size/i.test(body)) return 'too_big'
+  if (status === 403 || /row-level security/i.test(body)) return 'refused'
+  return 'other'
+}
+
 // An upload failure kind ('refused' | 'too_big' | 'net' | 'other') → the i18n key to show.
 export function uploadErrorKey(kind) {
   if (kind === 'refused') return 'evOrgUploadRefused'
