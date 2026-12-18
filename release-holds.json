@@ -802,7 +802,7 @@
     },
     {
       "pr": 823,
-      "commit": "f435003efe1ccb404914b7f027be156d7be05e60",
+      "commit": "b2eb61c822521ad7b6765cf6f464a8f7bea8fcd7",
       "what": "Events organiser slice 1: My events, My place, Link your place, admin organiser settings and place tools (switched off by EVENTS_ORGANISER_LIVE)",
       "since": "2026-12-17",
       "cleared": false,
