@@ -314,6 +314,9 @@ const EXPECTED_SCALARS = {
   // Events round 2 (search, Ücretsiz, 05:00 date rule). Merged dark: a flip changes a LIVE module for every user.
   // ADA Preview and dev see it through EVENTS_FIND (constants/redesign.js) either way.
   EVENTS_FIND_LIVE:      false,
+  // Events 1B (Popüler + Yeni eklenenler). Merged dark: a flip adds a row and two reads to a LIVE module. ADA Preview and dev see it
+  // through EVENTS_VIEWS (constants/redesign.js) either way.
+  EVENTS_VIEWS_LIVE:     false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,
