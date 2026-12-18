@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Linking, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Linking, StyleSheet, Switch, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'
@@ -8,6 +8,7 @@ import { t, LANGUAGES } from '../../constants/i18n'
 import { MODULE_FLAGS } from '../../constants/flags'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
+import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
 
 // The shell's three popups, now BottomSheets (redesign Slice 2): emergency, municipal and
 // language — plus About, which was an English-only Alert.
@@ -159,7 +160,22 @@ export function AboutSheet({ visible, onClose, lang }) {
       <View style={s.kv}><Text style={s.k}>{t('hrAboutVersion', lang)}</Text><Text style={s.v} selectable>{version}</Text></View>
       <View style={s.kv}><Text style={s.k}>{t('hrAboutUpdate', lang)}</Text><Text style={s.v} selectable>{update}</Text></View>
       {diag ? <Text style={s.sub} selectable>{diag}</Text> : null}
+      {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
     </BottomSheet>
+  )
+}
+
+// ADA Preview only (utils/sampleLiveEvent.js): a Preview test tool, Turkish only, never in the store app.
+function SampleLiveSwitch() {
+  const on = useSampleLive()
+  return (
+    <View style={s.kv}>
+      <View style={s.rowText}>
+        <Text style={s.k}>Örnek Şimdi etkinliği (test)</Text>
+        <Text style={s.sub}>{`Keşfet haritasında Lefkoşa'da "${SAMPLE_TITLE}". Uygulama kapanınca kapanır.`}</Text>
+      </View>
+      <Switch value={on} onValueChange={setSampleLive} accessibilityLabel="Örnek Şimdi etkinliği (test)" />
+    </View>
   )
 }
 
