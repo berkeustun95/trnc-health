@@ -70,6 +70,7 @@ import { loadEateryPartners, EATERY_GATES } from '../utils/loadEateryPartners'
 import { CHIP_CAP, CHIP_CAP_NARROW } from '../components/home/redesign/RedesignHero'
 import { officialVisitView, officialFeeText } from '../utils/officialVisit'
 import { withReadableTitle } from '../utils/readableTitle'
+import { SAMPLE_ENABLED, useSampleLive, withSample } from '../utils/sampleLiveEvent'
 
 const TYPE_EMOJI = { pharmacy: '💊', clinic: '🩺', hospital: '🏥', dentist: '🦷' }
 const TYPE_ION = { pharmacy: 'medkit-outline', clinic: 'medical-outline', hospital: 'business-outline', dentist: 'medical-outline' }
@@ -545,7 +546,12 @@ export default function ExploreMapScreen({
   // EVENTS_SOCIAL it is the overlay LAYER (nothing hides). Everything below branches on these two.
   const eventsAsMode = !EVENTS_SOCIAL && eventsMode
   const eventsLayer  = EVENTS_SOCIAL && eventsMode
-  const [eventRows, setEventRows]         = useState([])
+  const [loadedEventRows, setEventRows]   = useState([])
+  // ADA Preview only: the sample live event for the Şimdi tap test joins the loaded rows in memory (utils/sampleLiveEvent.js).
+  const sampleOn = useSampleLive()
+  const [samplePartners, setSamplePartners] = useState([])
+  const eventRows = useMemo(() => (SAMPLE_ENABLED ? withSample(loadedEventRows, sampleOn, samplePartners) : loadedEventRows),
+    [loadedEventRows, sampleOn, samplePartners])
   const [eventsLoading, setEventsLoading] = useState(!!onSelectEvent)   // true until the first read returns, so the strip shows a spinner, not "no events"
   const [eventsError, setEventsError] = useState(false)   // the read failed: the strip shows "couldn't load" + retry, never "no events"
   const [eventsReload, setEventsReload] = useState(0)
@@ -1019,6 +1025,7 @@ export default function ExploreMapScreen({
 
   // Partner eateries never cluster: they are drawn after the cluster layer, on top (Berke 2026-11-08).
   const partnerPins = useMemo(() => pins.filter(p => p.kind === 'eatery'), [pins])
+  useEffect(() => { if (SAMPLE_ENABLED && sampleOn) setSamplePartners(partnerPins) }, [sampleOn, partnerPins])
   const iosMarkerKeys = useRef([])
   const index = useMemo(() => {
     const idx = new Supercluster(CLUSTER_OPTS)
@@ -1130,7 +1137,9 @@ export default function ExploreMapScreen({
   // The same the other way round: a tap on a logo that the map gives to the live pin beside it.
   const pressLive = (v, e) => { const on = pressedOn(e); if (on?.partner) setSelected(on.partner); else pickLiveVenue(on?.live ?? v) }
   const closeEventSheet = useCallback(() => setEventSheet(null), [])
-  const openEventDetails = useCallback(e => { setEventSheet(null); handOff(() => onSelectEvent?.(e)) }, [handOff, onSelectEvent])
+  // The Preview-only sample event has no page (it is not in the database): every way to an event page opens its sheet instead.
+  const openEventPage = useCallback(e => (e?.sample === true ? setEventSheet(e) : onSelectEvent?.(e)), [onSelectEvent])
+  const openEventDetails = useCallback(e => { setEventSheet(null); handOff(() => openEventPage(e)) }, [handOff, openEventPage])
 
   // Yakınımda şimdi: App's location, else the locate-me fix. Today's events come from the events read.
   const nearPos = nearUser ? userLocation : myFix
@@ -1146,13 +1155,13 @@ export default function ExploreMapScreen({
   const closeNear = useCallback(() => setNearOpen(false), [])
   const openNear = useCallback(item => {
     setNearOpen(false)
-    if (item.kind === 'event') { handOff(() => onSelectEvent?.(item.event)); return }
+    if (item.kind === 'event') { handOff(() => openEventPage(item.event)); return }
     const pin = item.pin
     if (pin.kind === 'place') { handOff(() => onSelectPlace?.(pin.row), pin.id); return }
     if (pin.kind === 'eatery') { handOff(() => onSelectEatery?.(pin.row), pin.id); return }
     if (pin.row.provider_id) handOff(() => onSelectFacility?.(pin.row), pin.id)
     else handOff(() => onSelectUnclaimed?.(pin.row), pin.id)
-  }, [handOff, onSelectEvent, onSelectPlace, onSelectEatery, onSelectFacility, onSelectUnclaimed])
+  }, [handOff, openEventPage, onSelectPlace, onSelectEatery, onSelectFacility, onSelectUnclaimed])
 
   const expandCluster = useCallback(cluster => {
     const [lng, lat] = cluster.geometry.coordinates
@@ -1423,7 +1432,7 @@ export default function ExploreMapScreen({
           onRange={k => { setEventVenue(null); setEventRange(k) }}
           venueKey={eventVenue}
           onClearVenue={() => setEventVenue(null)}
-          onOpen={e => handOff(() => onSelectEvent?.(e))}
+          onOpen={e => handOff(() => openEventPage(e))}
           onFree={EVENTS_FIND ? () => { setEventVenue(null); setEventFree(f => !f) } : null} freeOn={eventFree} freeAvail={freeAvail}
           lang={lang}
         />
