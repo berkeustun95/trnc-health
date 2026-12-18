@@ -50,10 +50,10 @@ describe('Events 1C (MAP_NOW) flag-off parity', () => {
     expect(presses.filter(l => !/aimed\(e|onPress=\{pressLive\}/.test(l))).toEqual([])
   })
 
-  test('the extra columns are selected only with the flag on, and never is_nightlife', () => {
+  test('the extra columns, is_nightlife included (20261290 is live), are selected only with the flag on', () => {
     const src = read('screens/ExploreMapScreen.js')
-    expect(src).toMatch(/\$\{MAP_NOW \? ', source, last_seen_at' : ''\}/)
-    expect(src.replace(/\/\/.*$/gm, '')).not.toMatch(/is_nightlife/)
+    expect(src).toMatch(/\$\{MAP_NOW \? ', source, last_seen_at, is_nightlife' : ''\}/)
+    expect(src.replace(/\/\/.*$/gm, '').match(/is_nightlife/g)).toHaveLength(1)
   })
 
   test('positive control: removing the gate is seen', () => {

@@ -452,8 +452,8 @@ ok('wiring: the rule is fed the loaded rows, never a search or range result, and
   assert.match(s, /venueCards\(\{\s*rows: eventRows,/)
   assert.match(s, /, adult,/)                                             // the prop reaches the calculation
   assert.match(s, /live=\{MAP_NOW && eventSheet != null && mapNow\.liveIds\.has\(eventSheet\.id\)\}/)
-  assert.match(s, /MAP_NOW \? ', source, last_seen_at' : ''/)
-  assert.ok(!/is_nightlife/.test(s.replace(/\/\/.*$/gm, '')))              // the column is not selected until 20261290 is live
+  assert.match(s, /MAP_NOW \? ', source, last_seen_at, is_nightlife' : ''/)   // nightlife by venue (20261290 live), flag-gated
+  assert.equal((s.replace(/\/\/.*$/gm, '').match(/is_nightlife/g) || []).length, 1)
 })
 ok('wiring: live pins are hidden in route and hotel modes, never clustered, and sit in the layer\'s marker group (partners stay on top)', () => {
   const s = read('screens/ExploreMapScreen.js')

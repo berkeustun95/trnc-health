@@ -713,7 +713,7 @@ export default function ExploreMapScreen({
     if (!onSelectEvent) return
     let active = true
     supabase.from('events')
-      .select(`id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text${MAP_NOW ? ', source, last_seen_at' : ''}`)
+      .select(`id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text${MAP_NOW ? ', source, last_seen_at, is_nightlife' : ''}`)
       .eq('status', 'approved')
       .or(maybeListedFilter(new Date()))
       .not('latitude', 'is', null)
