@@ -811,10 +811,10 @@
     {
       "pr": 811,
       "commit": "0e68c28ff11005af491ff4f3bcda2be097590470",
-      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag)",
+      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag); iPhone tap test + two-finger turn still owed before go-live",
       "since": "2026-12-18",
       "cleared": false,
-      "clear": "Only after Berke's iPhone tap test and two-finger turn on Preview pass, his merge go, and his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash."
+      "clear": "GO-LIVE CONDITION (Berke, 2026-12-18): 1C does NOT go live until a real iPhone has done the Şimdi tap test (icon, red tag, partner logo next to a pin) AND the two-finger map turn on a live event, on Preview, and Berke reports it passed. The merge is allowed without it; go-live is not. Then Berke's go for a production release that carries it, on the named commit; then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
