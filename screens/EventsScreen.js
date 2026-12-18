@@ -614,7 +614,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false, onAddEvent = null }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -848,7 +848,15 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     <ListFrame>
     <SafeAreaView style={s.safe} edges={['top']}>
       {REDESIGN ? (
-        <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+        <View>
+          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+          {/* Events organiser (EVENTS_ORGANISER): a quiet text button, never a floating one. App passes null when this account must not see it. */}
+          {!!onAddEvent && (
+            <TouchableOpacity style={find.addEvent} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
+              <Text style={find.addEventText} numberOfLines={1}>{t('evOrgAddEvent', lang)}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       ) : (<>
       <PageBackground topic="events" />
       <ScreenHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
@@ -991,6 +999,8 @@ const find = StyleSheet.create({
   item:       { flexShrink: 0 },
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
+  addEvent:   { position: 'absolute', right: 8, top: 0, bottom: 0, maxWidth: '45%', minWidth: 44, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'flex-end' },
+  addEventText: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
   // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
                 paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },

@@ -11,7 +11,7 @@ import OrganiserEventList, { AllowanceBar } from '../components/events/Organiser
 
 // ─── Etkinliklerim (events organiser, slice 1) ──────────────────────────────────────────────────────
 // The caller's own events and submissions through my_event_submissions() (20261290), grouped in three tabs. Read-only in this
-// slice: rows do not open anything yet (the add form, the sent / fix screens and edit are later slices).
+// slice 1: rows did not open anything. Slice 2: "Etkinlik ekle" and a draft row open the add form (EventFormScreen, through App); the sent / fix screens and edit are later slices.
 
 const NAME_MIN = 2
 const NAME_MAX = 60
@@ -114,7 +114,7 @@ function NameSheet({ visible, initial, lang, onClose, onSaved, onBanned }) {
 
 // ─── Screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-export default function MyEventsScreen({ session, lang, onBack }) {
+export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOpenDraft }) {
   const insets = useSafeAreaInsets()
   const uid = session?.user?.id
   const [rows, setRows] = useState(null)
@@ -123,7 +123,7 @@ export default function MyEventsScreen({ session, lang, onBack }) {
   const [name, setName] = useState(null)
   const [banned, setBanned] = useState(false)
   const [now, setNow] = useState(() => new Date())
-  const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | 'soon' | null
+  const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | null
 
   const load = useCallback(async () => {
     try {
@@ -171,12 +171,12 @@ export default function MyEventsScreen({ session, lang, onBack }) {
           >
             <OrganiserCard name={name} lang={lang} onEdit={editName} />
             {failed && <ErrorState lang={lang} compact onRetry={() => { setFailed(false); load() }} style={{ marginBottom: 12 }} />}
-            <OrganiserEventList rows={rows} now={now} lang={lang} />
+            <OrganiserEventList rows={rows} now={now} lang={lang} onOpenDraft={onOpenDraft} />
           </ScrollView>
         )}
         {!!rows && (
           <AllowanceBar left={ALLOWANCE.left} limit={ALLOWANCE.limit} lang={lang} bottomInset={insets.bottom}>
-            <Button title={t('evOrgAddEvent', lang)} icon="add" size="lg" onPress={() => setSheet('soon')} fullWidth wrap />
+            <Button title={t('evOrgAddEvent', lang)} icon="add" size="lg" onPress={() => onAddEvent?.()} fullWidth wrap />
           </AllowanceBar>
         )}
       </SafeAreaView>
@@ -184,10 +184,6 @@ export default function MyEventsScreen({ session, lang, onBack }) {
       <HowSheet visible={sheet === 'how'} lang={lang} onClose={() => setSheet(null)} />
       <NameSheet visible={sheet === 'name'} initial={name} lang={lang} onClose={() => setSheet(null)}
         onSaved={n => { setName(n); setSheet(null) }} onBanned={() => { setBanned(true); setSheet('banned') }} />
-      <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
-        <Text style={s.sheetBody}>{t('comingSoonBody', lang)}</Text>
-        <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
-      </BottomSheet>
       <BottomSheet visible={sheet === 'banned'} onClose={() => setSheet(null)} title={t('evOrgNameTitle', lang)} lang={lang}>
         <Text style={s.sheetBody}>{t('contentBannedUser', lang)}</Text>
         <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />

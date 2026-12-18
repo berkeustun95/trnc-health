@@ -13,8 +13,8 @@ import OrganiserEventList, { AllowanceBar } from '../components/events/Organiser
 
 // ─── İşletmem (events organiser, slice 1) ───────────────────────────────────────────────────────────
 // The hub of a place the account is linked to: the place card (Keşfet photo, name, category · region), the place's events (the same three
-// lists as Etkinliklerim, filtered to this place), the monthly allowance and the add button. The add form is slice 2: the button only
-// opens the "coming soon" sheet. "Bağlantıyı kaldır" sits in the ••• menu behind a confirm.
+// lists as Etkinliklerim, filtered to this place), the monthly allowance and the add button, which opens the add form (slice 2, through App;
+// a draft row opens it too). "Bağlantıyı kaldır" sits in the ••• menu behind a confirm.
 // `place` is the my_places() entry the Profil card was built from ({ place_id, name }); the numbers are read again here.
 
 const PLACE_COLS = 'id, name, category, region, cover_image_url, photos'
@@ -64,7 +64,7 @@ function PlaceCard({ name, row, lang, onSeePage, pageError }) {
   )
 }
 
-export default function OrganiserHubScreen({ session, lang, place, onBack, onUnlinked, onOpenPlacePage }) {
+export default function OrganiserHubScreen({ session, lang, place, onBack, onUnlinked, onOpenPlacePage, onAddEvent, onOpenDraft }) {
   const insets = useSafeAreaInsets()
   const placeId = place?.place_id
   const [info, setInfo] = useState(null)        // my_places() entry: { name, left, limit }
@@ -74,7 +74,7 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
   const [failed, setFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [now, setNow] = useState(() => new Date())
-  const [sheet, setSheet] = useState(null)      // 'menu' | 'soon' | 'adult' | null
+  const [sheet, setSheet] = useState(null)      // 'menu' | null
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [unlinkErr, setUnlinkErr] = useState(null)
@@ -154,12 +154,12 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
             <PlaceCard name={name} row={row} lang={lang} onSeePage={seePage} pageError={pageError} />
             {failed && <ErrorState lang={lang} compact onRetry={() => { setFailed(false); load() }} style={{ marginBottom: 12 }} />}
             <Text style={s.section} accessibilityRole="header">{t('evOrgEvents', lang)}</Text>
-            <OrganiserEventList rows={rows} now={now} lang={lang} />
+            <OrganiserEventList rows={rows} now={now} lang={lang} onOpenDraft={onOpenDraft ? raw => onOpenDraft(raw, { place_id: placeId, name }) : undefined} />
           </ScrollView>
         )}
         {ready && (
           <AllowanceBar left={info?.left} limit={info?.limit ?? null} lang={lang} bottomInset={insets.bottom}>
-            <Button title={addLabel} icon="add" size="lg" onPress={() => setSheet('soon')} fullWidth wrap />
+            <Button title={addLabel} icon="add" size="lg" onPress={() => onAddEvent?.({ place_id: placeId, name })} fullWidth wrap />
           </AllowanceBar>
         )}
       </SafeAreaView>
@@ -170,11 +170,6 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
           <Ionicons name="unlink-outline" size={20} color={colors.dangerInk} />
           <Text style={s.menuText}>{t('evOrgUnlink', lang)}</Text>
         </TouchableOpacity>
-      </BottomSheet>
-
-      <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
-        <Text style={s.sheetBody}>{t('comingSoonBody', lang)}</Text>
-        <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
       </BottomSheet>
 
       <ConfirmDialog visible={confirm === true} lang={lang} loading={busy} destructive
@@ -213,5 +208,4 @@ const s = StyleSheet.create({
 
   menuRow:     { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: TAP + 8 },
   menuText:    { ...type.rowTitle, color: colors.dangerInk },
-  sheetBody:   { ...type.body, color: colors.textPrimary, marginTop: 4 },
 })
