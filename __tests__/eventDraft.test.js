@@ -205,7 +205,9 @@ describe('eventDraft: errors map to i18n keys, never the raw message', () => {
 
 describe('eventDraft: photoNumbers', () => {
   test('the numbers of saved paths, other strings ignored', () => {
-    expect(photoNumbers([`${UID}/${SUB}/3.jpg`, `${UID}/${SUB}/12.png`, 'https://x/y.jpg', null])).toEqual([3, 12])
+    const U = '3f1c2b4a-0000-4000-8000-000000000001'
+    const S = '9a8b7c6d-0000-4000-8000-000000000002'
+    expect(photoNumbers([`${U}/${S}/3.jpg`, `${U}/${S}/12.png`, 'https://x/y.jpg', null])).toEqual([3, 12])
     expect(photoNumbers(null)).toEqual([])
   })
 })
