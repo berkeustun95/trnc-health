@@ -22,6 +22,8 @@ export default function OrganiserAgeSheet({ kind, lang, onClose, onAddDob }) {
         </>
       ) : (
         <>
+          <Text style={s.note}>{t('evOrgDobBody', lang)}</Text>
+          <Text style={s.fine}>{t('evOrgDobNote', lang)}</Text>
           <Button title={t('evOrgAddDob', lang)} onPress={onAddDob} fullWidth style={{ marginTop: 16 }} />
           <Button title={t('gateNotNow', lang)} variant="text" onPress={onClose} fullWidth style={{ marginTop: 4 }} />
         </>
@@ -33,4 +35,5 @@ export default function OrganiserAgeSheet({ kind, lang, onClose, onAddDob }) {
 const s = StyleSheet.create({
   body: { ...type.body, color: colors.textPrimary, marginTop: 4 },
   note: { ...type.small, color: colors.textSecondary, marginTop: 8 },
+  fine: { ...type.small, color: colors.textSecondary, marginTop: 10 },
 })

@@ -139,6 +139,7 @@ function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onR
         )}
         {genres !== null && (
           <>
+            <Text style={s.sheetHint}>{t('evOrgGenreHint', lang)}</Text>
             <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => setPick(null)} />
             {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => setPick(g.key)} />)}
           </>
