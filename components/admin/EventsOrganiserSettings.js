@@ -3,7 +3,7 @@
 // The two go-live switches ('all' write mode, 'on' nightlife gate) are migrations: this card never offers them.
 // Privacy: a tester is found by e-mail and shown by NAME only; the e-mail and the user id are never displayed, logged or kept past the call.
 import { useState, useCallback } from 'react'
-import { View, Text, TextInput, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
@@ -68,7 +68,6 @@ export function Block({ title, children }) {
 }
 
 export default function EventsOrganiserSettings() {
-  const { height } = useWindowDimensions()
   const [open, setOpen] = useState(false)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -207,7 +206,7 @@ export default function EventsOrganiserSettings() {
             <Button title="Try again" variant="secondary" onPress={load} style={{ marginTop: 10 }} />
           </View>
         ) : data ? (
-          <ScrollView style={{ maxHeight: height * 0.6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+          <View>
             <Block title="Add-event switch">
               <Text style={s.label}>Write mode</Text>
               <Segmented options={WRITE_OPTIONS} value={writeMode} onChange={setWriteMode} label="Write mode" />
@@ -275,7 +274,7 @@ export default function EventsOrganiserSettings() {
             <Block title="Nightlife">
               <Text style={s.body}>Live nightlife events: {Number(data.live_nightlife) || 0}</Text>
             </Block>
-          </ScrollView>
+          </View>
         ) : null
       )}
 

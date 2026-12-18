@@ -4,7 +4,7 @@
 // Privacy: an account is found by e-mail and shown by NAME only (admin_find_event_tester: it does not make anyone a tester); the e-mail,
 // user ids, link codes and phone numbers are never logged, and the e-mail is cleared right after the lookup.
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { View, Text, ScrollView, TouchableOpacity, Switch, ActivityIndicator, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, TouchableOpacity, Switch, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
@@ -422,7 +422,6 @@ function LinkRequests({ refreshKey }) {
 // ─── The card ────────────────────────────────────────────────────────────────────────────────────────
 
 export default function EventsPlaceTools() {
-  const { height } = useWindowDimensions()
   const [open, setOpen] = useState(false)
   const [qr, setQr] = useState(null)               // { placeId, name, meta, code } while the QR screen is up
   const [refreshKey, setRefreshKey] = useState(0)  // bumps the requests list after a link change
@@ -447,11 +446,11 @@ export default function EventsPlaceTools() {
       </TouchableOpacity>
 
       {open && (
-        <ScrollView style={{ maxHeight: height * 0.6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+        <View>
           <CreateVenue onCreated={setQr} />
           <PlaceSearch onCode={setQr} onChanged={() => setRefreshKey(k => k + 1)} />
           <LinkRequests refreshKey={refreshKey} />
-        </ScrollView>
+        </View>
       )}
 
       <PlaceLinkCode visible={!!qr} name={qr?.name ?? ''} meta={qr?.meta} code={qr?.code ?? ''} onNewCode={newCode} onClose={() => setQr(null)} />

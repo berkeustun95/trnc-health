@@ -2681,25 +2681,28 @@ function EventsTab() {
 
   return (
     <View style={{ flex: 1 }}>
-      {EVENTS_ORGANISER && <EventsOrganiserSettings />}
-      {EVENTS_ORGANISER && <EventsPlaceTools />}
-      <View style={[s.chipRow, { marginBottom: 12 }]}>
-        {['pending', 'approved', 'rejected', 'all'].map(f => (
-          <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
-            <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {loading
-        ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
-        : (
           <FlatList
-            data={events}
+            data={loading ? [] : events}
             keyExtractor={e => e.id}
-            contentContainerStyle={s.listContent}
+            contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={<SectionEmpty text={`No ${filter} events.`} />}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+                {EVENTS_ORGANISER && <EventsPlaceTools />}
+                <View style={[s.chipRow, { marginBottom: 12 }]}>
+                  {['pending', 'approved', 'rejected', 'all'].map(f => (
+                    <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
+                      <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            }
+            ListEmptyComponent={loading
+              ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+              : <SectionEmpty text={`No ${filter} events.`} />}
             renderItem={({ item }) => (
               <View style={s.card}>
                 <TouchableOpacity
@@ -2745,8 +2748,6 @@ function EventsTab() {
               </View>
             )}
           />
-        )
-      }
 
       <EventDetailModal
         event={detailTarget}
