@@ -153,7 +153,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null, dobFocusAt = null, onDobFocusDone = null, onDobSaved = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -714,6 +714,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       setForm(written)
       if (needsAgeTick && ageOk) setProfile(p => ({ ...p, age_confirmed_at: new Date().toISOString() }))
       setSaved(true)
+      if (dobParts === 3 && !(savedForm?.dobY && savedForm?.dobM && savedForm?.dobD)) onDobSaved?.()
       setSavedForm(written)
       setSavedCC(selectedCC)
       setTimeout(() => setSaved(false), 2000)
@@ -771,14 +772,20 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   const scrollRef = useRef(null)
   const dobRowRef = useRef(null)
   const setScrollRef = useCallback(n => { scrollRef.current = n; profileMem.ref?.(n) }, [profileMem.ref])
-  function showDobField() {
+  function showDobField(delay = 350) {
     setPersonalOpen(true)
     setTimeout(() => {
       const node = scrollRef.current
       if (!node || !dobRowRef.current) return
       dobRowRef.current.measureLayout(findNodeHandle(node), (_x, y) => node.scrollTo({ y: Math.max(y - 140, 0), animated: true }), () => {})
-    }, 350)
+    }, delay)
   }
+  // The "Etkinlik ekle" gate (E2) sends the person here for the date of birth: App passes a timestamp, handled once the form has loaded.
+  useEffect(() => {
+    if (!dobFocusAt || !savedForm) return
+    showDobField(600)
+    onDobFocusDone?.()
+  }, [dobFocusAt, !!savedForm])
   const confirmLeave = proceed => {
     if (!dirty) { proceed(); return }
     Alert.alert(t('unsavedTitle', lang), t('unsavedBody', lang), [
@@ -1392,7 +1399,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
           {!!onOpenMyEvents && isCustomer && (
-            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={s.sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={showDobField}
+            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={s.sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
               ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
           )}
 

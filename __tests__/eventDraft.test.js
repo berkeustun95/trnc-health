@@ -1,6 +1,7 @@
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, hintHasContact, isHttpsTicketUrl,
   photoPath, nextPhotoNumber, isOwnPhotoPath, draftErrorKey, uploadErrorKey, classifyUploadFailure, fieldsFromRow,
+  visibleExtraFields, hideFor, hiddenValuePatch, applyCategorySwitch, activeGenres, genreLabel, checkPerformer,
 } from '../utils/eventDraft'
 
 const NOW = new Date('2026-12-18T10:00:00Z')
@@ -64,9 +65,13 @@ describe('eventDraft: missingFields mirrors private.submission_problems', () => 
 })
 
 describe('eventDraft: toSavePayload', () => {
-  test('keeps only what save_event_draft accepts for this slice', () => {
+  test('keeps only what save_event_draft accepts for this slice (fixed_other stays out)', () => {
     const p = toSavePayload({ title: 'a', performers: ['x'], music_genre: 'rock', fixed_other: true, id: 'z', state: 'draft', version: 3, photos: ['u/s/1.jpg'] })
-    expect(p).toEqual({ title: 'a', photos: ['u/s/1.jpg'] })
+    expect(p).toEqual({ title: 'a', performers: ['x'], music_genre: 'rock', photos: ['u/s/1.jpg'] })
+  })
+  test('performers are trimmed and blanks dropped; genre blank or null is null', () => {
+    expect(toSavePayload({ performers: [' Ada ', '', '  '], music_genre: ' ' })).toEqual({ performers: ['Ada'], music_genre: null })
+    expect(toSavePayload({ performers: null })).toEqual({ performers: [] })
   })
   test('dates become ISO strings, undefined is dropped, null is kept (it clears a field)', () => {
     const p = toSavePayload({ start_date: new Date('2026-12-20T18:00:00Z'), end_date: null, venue_hint: undefined })
@@ -211,5 +216,107 @@ describe('eventDraft: fieldsFromRow', () => {
     expect(f.end_date).toBeNull()
     expect(f.id).toBeUndefined()
     expect(f.photos).toBeUndefined()
+  })
+})
+
+describe('eventDraft: visibleExtraFields', () => {
+  test('genre on music and nightlife, performers on music, nightlife and arts', () => {
+    expect(visibleExtraFields('music')).toEqual({ genre: true, performers: true })
+    expect(visibleExtraFields('nightlife')).toEqual({ genre: true, performers: true })
+    expect(visibleExtraFields('arts')).toEqual({ genre: false, performers: true })
+    for (const c of ['sports', 'family', 'other', null, undefined]) expect(visibleExtraFields(c)).toEqual({ genre: false, performers: false })
+  })
+})
+
+describe('eventDraft: applyCategorySwitch', () => {
+  const music = { category: 'music', music_genre: 'jazz', performers: ['Ada', 'Zed'] }
+  test('music -> sports -> music restores genre and performers', () => {
+    const a = applyCategorySwitch(music, 'sports', null)
+    expect(a.patch).toEqual({ category: 'sports', music_genre: null, performers: [] })
+    expect(a.stash).toEqual({ music_genre: 'jazz', performers: ['Ada', 'Zed'] })
+    const b = applyCategorySwitch({ ...music, ...a.patch }, 'music', a.stash)
+    expect(b.patch).toEqual({ category: 'music', music_genre: 'jazz', performers: ['Ada', 'Zed'] })
+    expect(b.stash).toEqual({ music_genre: null, performers: [] })
+  })
+  test('arts keeps performers but drops the genre (and brings it back on music)', () => {
+    const a = applyCategorySwitch(music, 'arts', null)
+    expect(a.patch).toEqual({ category: 'arts', music_genre: null })
+    expect(a.stash.music_genre).toBe('jazz')
+    const b = applyCategorySwitch({ ...music, ...a.patch }, 'music', a.stash)
+    expect(b.patch).toEqual({ category: 'music', music_genre: 'jazz' })
+  })
+  test('nightlife keeps both: nothing to send but the category', () => {
+    expect(applyCategorySwitch(music, 'nightlife', null).patch).toEqual({ category: 'nightlife' })
+  })
+  test('the saved payload for sports carries null and []', () => {
+    expect(toSavePayload(applyCategorySwitch(music, 'sports', null).patch)).toEqual({ category: 'sports', music_genre: null, performers: [] })
+  })
+  test('a value typed after coming back wins over the stash', () => {
+    const a = applyCategorySwitch(music, 'sports', null)
+    const b = applyCategorySwitch({ category: 'sports', music_genre: null, performers: [] }, 'arts', a.stash)
+    expect(b.patch).toEqual({ category: 'arts', music_genre: null, performers: ['Ada', 'Zed'] })
+    const c = applyCategorySwitch({ category: 'arts', music_genre: null, performers: ['New'] }, 'sports', b.stash)
+    expect(c.stash.performers).toEqual(['New'])
+  })
+  test('with no category picked yet nothing is shown', () => {
+    expect(applyCategorySwitch({ category: null, music_genre: null, performers: [] }, 'music', null).patch).toEqual({ category: 'music' })
+  })
+})
+
+describe('eventDraft: hidden values are cleaned', () => {
+  test('hideFor blanks only what the category hides, only for keys present', () => {
+    expect(hideFor('sports', { music_genre: 'jazz', performers: ['A'], title: 't' })).toEqual({ music_genre: null, performers: [], title: 't' })
+    expect(hideFor('sports', { title: 't' })).toEqual({ title: 't' })
+    expect(hideFor('arts', { music_genre: 'jazz', performers: ['Ada'] })).toEqual({ music_genre: null, performers: ['Ada'] })
+  })
+  test('hiddenValuePatch lists what a loaded draft holds against its category', () => {
+    expect(hiddenValuePatch('family', { music_genre: 'rock', performers: ['A'] })).toEqual({ music_genre: null, performers: [] })
+    expect(hiddenValuePatch('music', { music_genre: 'rock', performers: ['A'] })).toEqual({})
+    expect(hiddenValuePatch('family', { music_genre: null, performers: [] })).toEqual({})
+  })
+  test('fieldsFromRow carries genre and performers and cleans a hidden value', () => {
+    expect(fieldsFromRow({ category: 'music', music_genre: 'jazz', performers: ['Ada'] })).toMatchObject({ music_genre: 'jazz', performers: ['Ada'] })
+    expect(fieldsFromRow({ category: 'sports', music_genre: 'jazz', performers: ['Ada'] })).toMatchObject({ music_genre: null, performers: [] })
+    expect(fieldsFromRow(null).performers).toEqual([])
+  })
+})
+
+describe('eventDraft: genres', () => {
+  const rows = [
+    { key: 'b', sort_order: 2, is_active: true, labels: {} }, { key: 'x', sort_order: 1, is_active: false, labels: {} },
+    { key: 'a', sort_order: 1, is_active: true, labels: {} }, { key: 'c', sort_order: 3, is_active: true, labels: {} },
+  ]
+  test('activeGenres: active only, in sort_order', () => { expect(activeGenres(rows).map(r => r.key)).toEqual(['a', 'b', 'c']) })
+  test('activeGenres: no rows', () => { expect(activeGenres(null)).toEqual([]) })
+  test('genreLabel: language, then Turkish, then English; blank counts as missing', () => {
+    expect(genreLabel({ German: 'Jazz', Turkish: 'Caz', English: 'Jazz' }, 'German')).toBe('Jazz')
+    expect(genreLabel({ German: '  ', Turkish: 'Caz', English: 'Jazz' }, 'German')).toBe('Caz')
+    expect(genreLabel({ German: '', Turkish: '', English: 'Jazz' }, 'German')).toBe('Jazz')
+    expect(genreLabel({ English: 'Jazz' }, 'Turkish')).toBe('Jazz')
+    expect(genreLabel({}, 'Turkish')).toBeNull()
+    expect(genreLabel(null, 'Turkish')).toBeNull()
+  })
+})
+
+describe('eventDraft: checkPerformer', () => {
+  test('accepts 2 to 60 characters, trimmed', () => {
+    expect(checkPerformer('  DJ Ada ', [])).toEqual({ ok: true, name: 'DJ Ada' })
+    expect(checkPerformer('Jo', [])).toEqual({ ok: true, name: 'Jo' })
+    expect(checkPerformer('A', []).key).toBe('evOrgPerfShort')
+    expect(checkPerformer('   ', []).key).toBe('evOrgPerfShort')
+    expect(checkPerformer('x'.repeat(60), []).ok).toBe(true)
+    expect(checkPerformer('x'.repeat(61), []).key).toBe('evOrgPerfShort')
+  })
+  test('counts characters, not UTF-16 units', () => { expect(checkPerformer('😀'.repeat(60), []).ok).toBe(true) })
+  test('refuses a link or a phone number', () => {
+    expect(checkPerformer('ada@club', []).key).toBe('evOrgPerfContact')
+    expect(checkPerformer('instagram ada', []).key).toBe('evOrgPerfContact')
+    expect(checkPerformer('0533 123 45 67', []).key).toBe('evOrgPerfContact')
+    expect(checkPerformer('Studio 54', []).ok).toBe(true)
+  })
+  test('refuses a duplicate (any case) and more than 10', () => {
+    expect(checkPerformer('ada', ['Ada']).key).toBe('evOrgPerfDup')
+    expect(checkPerformer('New', Array.from({ length: 10 }, (_, i) => `Name ${i}`)).ok).toBe(false)
+    expect(checkPerformer('New', Array.from({ length: 9 }, (_, i) => `Name ${i}`)).ok).toBe(true)
   })
 })

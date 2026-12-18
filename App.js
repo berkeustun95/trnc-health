@@ -48,7 +48,7 @@ import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { viewerIsAdult } from './utils/eventViews'
 import { FloatingTabBar, PageCanvas } from './components/ui'
-import { font } from './constants/theme'
+import { font, type as typeTokens } from './constants/theme'
 import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, SPLASH_LAUNCH_BAR, claimSplash, applySplashPreviewLink } from './components/BootSplash'
 import { REGION_TO_DUTY } from './constants/regions'
 import { EXPLORE_REVIEW } from './utils/exploreReview'
@@ -99,6 +99,7 @@ import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
 import MyEventsScreen from './screens/MyEventsScreen'
 import EventFormScreen from './screens/EventFormScreen'
+import OrganiserAgeSheet from './components/events/OrganiserAgeSheet'
 import OrganiserHubScreen from './screens/OrganiserHubScreen'
 import LinkPlaceScreen from './screens/LinkPlaceScreen'
 import DealerScreen from './screens/DealerScreen'
@@ -842,6 +843,9 @@ export default function App() {
   const [orgAccess, setOrgAccess] = useState(false)        // my_event_access() = 'open' for this signed-in account (Events tab button)
   const eventFormBackRef = useRef(null)                    // the form's own back step (an open sheet closes first)
   const lastOrgSheetRef = useRef('closed')
+  const orgIntentRef = useRef(null)            // { ownerPlace, draft } of the "Etkinlik ekle" the gate last stopped (taken over by dobIntentRef on "Doğum tarihini ekle")
+  const dobIntentRef = useRef(null)            // { at, ownerPlace, draft }: waiting for the date of birth to be saved in Profil (30 min); then the form opens through openEventForm
+  const [dobFocusAt, setDobFocusAt] = useState(null)   // a timestamp: asks ProfileScreen to open Kişisel bilgiler on the date-of-birth row
   const [showEatery, setShowEatery] = useState(false)
   const [eateryPartner, setEateryPartner] = useState(null)   // the partner row open inside Yeme-İçme
   // Explore map pin -> partner page. The pin hands a slug (its row has no menu / contacts); EateryScreen
@@ -1280,6 +1284,7 @@ export default function App() {
   // intent is kept and resumes after sign-up); the server switch closed for this account; no date of birth; known under 18; banned. Only then the form opens.
   async function openEventForm({ ownerPlace = null, draft = null } = {}) {
     if (!EVENTS_ORGANISER) return
+    orgIntentRef.current = { ownerPlace, draft }
     if (isGuest(session)) {
       pendingEventFormRef.current = { at: Date.now() }
       requireAccount('evOrgAddGuest')
@@ -1906,7 +1911,7 @@ export default function App() {
       setShowNotifs(false)
     }
     if (!session) {
-      setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
+      dobIntentRef.current = null; orgIntentRef.current = null; setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
     }
     setProfileLoadFailedUid(null)
     profileRecoveryRef.current.load(session)
@@ -2558,6 +2563,18 @@ export default function App() {
   useEffect(() => { if (duyuruReady && pendingOrgLinkRef.current != null) runOrgLinkRef.current?.() }, [duyuruReady, session?.user?.id])
   // A parked "Etkinlik ekle" from the guest gate runs once the account is real and its profile has loaded.
   useEffect(() => { if (duyuruReady && pendingEventFormRef.current != null) runEventFormRef.current?.() }, [duyuruReady, session?.user?.id, profileUid])
+  // "Doğum tarihini ekle" (E2) took the person to Profil: once the date of birth is saved and `profile` has it, 18+ goes on to the form (every gate runs
+  // again through openEventForm), under 18 gets E1. Leaving Profil without saving drops nothing: the intent just expires (30 min) or is cleared on sign-out.
+  useEffect(() => {
+    const it = dobIntentRef.current
+    const dob = profile?.date_of_birth
+    if (!it || !dob || !EVENTS_ORGANISER || profileUid !== session?.user?.id) return
+    dobIntentRef.current = null
+    setDobFocusAt(null)
+    if (Date.now() - it.at > 30 * 60 * 1000) return
+    if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
+    openEventForm({ ownerPlace: it.ownerPlace ?? null, draft: it.draft ?? null })
+  }, [profile?.date_of_birth, profileUid])
   // The Events tab shows "Etkinlik ekle" to a signed-in account only while the server switch is open for it; asked again each time Events opens.
   useEffect(() => {
     const uid = session?.user?.id
@@ -3749,6 +3766,9 @@ export default function App() {
             onOpenOrgHub={EVENTS_ORGANISER ? p => setOrgHub({ place_id: p.place_id, name: p.name }) : null}
             onOpenOrgLink={EVENTS_ORGANISER ? () => setOrgLink({ code: '' }) : null}
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
+            dobFocusAt={EVENTS_ORGANISER ? dobFocusAt : null}
+            onDobFocusDone={() => setDobFocusAt(null)}
+            onDobSaved={EVENTS_ORGANISER ? reloadProfile : null}
           />
         )}
 
@@ -3871,6 +3891,7 @@ export default function App() {
     setShowDutyList(false); setShowEvents(false); setShowAccommodation(false); setShowHotels(false)
     setShowPets(false); setPetsSubScreen(null); setShowHomeServices(false)
     setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null); setShowMyEvents(false); setOrgHub(null); setOrgLink(null); setEventForm(null)
+    dobIntentRef.current = null
     setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setConnectivityOperator(null); setShowTowing(false)
     setShowNewcomerEssentials(false); setShowStudentHub(false); setShowExchangeRates(false); setShowLiveScores(false)
     setSelectedExplorePlace(null); setShowNotifs(false)
@@ -4274,17 +4295,23 @@ export default function App() {
         }}
       />
 
-      {/* Why "Etkinlik ekle" did not open (events organiser): the slice 1 wording, nothing new. In the final return, never in the selector. */}
-      <BottomSheet visible={orgFormSheet !== null} onClose={() => setOrgFormSheet(null)} title={t('evOrgRow', lang)} lang={lang}>
+      {/* Why "Etkinlik ekle" did not open (events organiser). E1 / E2 are the shared age sheet (also Profil's row); closed / banned / net stay plain. In the final return, never in the selector. */}
+      <OrganiserAgeSheet kind={orgFormSheet === 'adult' || orgFormSheet === 'nodob' ? orgFormSheet : null} lang={lang}
+        onClose={() => setOrgFormSheet(null)}
+        onAddDob={() => {
+          // The intent (place / draft) waits up to 30 min for the date of birth; saving it in Profil resumes through openEventForm (the effect below).
+          dobIntentRef.current = { at: Date.now(), ...(orgIntentRef.current ?? {}) }
+          setOrgFormSheet(null); closeEvents(); setActiveTab('profile'); setDobFocusAt(Date.now())
+        }} />
+      <BottomSheet visible={orgFormSheet === 'closed' || orgFormSheet === 'banned' || orgFormSheet === 'net'} onClose={() => setOrgFormSheet(null)} title={t('evOrgRow', lang)} lang={lang}>
         {(() => {
-          if (orgFormSheet) lastOrgSheetRef.current = orgFormSheet
-          const kind = orgFormSheet ?? lastOrgSheetRef.current
-          const text = kind === 'closed' ? 'evOrgErrClosed' : kind === 'banned' ? 'contentBannedUser' : kind === 'net' ? 'evOrgConnErr' : 'evOrgAdultOnly'
+          if (orgFormSheet === 'closed' || orgFormSheet === 'banned' || orgFormSheet === 'net') lastOrgSheetRef.current = orgFormSheet
+          const kind = lastOrgSheetRef.current
+          const text = kind === 'closed' ? 'evOrgErrClosed' : kind === 'banned' ? 'contentBannedUser' : 'evOrgConnErr'
           return (
             <>
-              <Text style={{ fontSize: 15, lineHeight: 22, fontFamily: 'Inter_400Regular', color: colors.textPrimary, marginTop: 4 }}>{t(text, lang)}</Text>
-              {kind === 'nodob' && <Button title={t('evOrgAddDob', lang)} onPress={() => { setOrgFormSheet(null); closeEvents(); setActiveTab('profile') }} fullWidth style={{ marginTop: 16 }} />}
-              <Button title={t('done', lang)} variant={kind === 'nodob' ? 'text' : 'primary'} onPress={() => setOrgFormSheet(null)} fullWidth style={{ marginTop: kind === 'nodob' ? 4 : 16 }} />
+              <Text style={{ ...typeTokens.body, color: colors.textPrimary, marginTop: 4 }}>{t(text, lang)}</Text>
+              <Button title={t('done', lang)} onPress={() => setOrgFormSheet(null)} fullWidth style={{ marginTop: 16 }} />
             </>
           )
         })()}

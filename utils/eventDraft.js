@@ -54,18 +54,105 @@ export function missingRows(missing) {
 
 // ─── What save_event_draft accepts ───────────────────────────────────────────────────────────────────
 
-// Never performers / music_genre / fixed_other from this slice.
+// Never fixed_other from this slice (performers and music_genre are in scope since run 4).
 const SAVE_KEYS = ['title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
-  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop', 'photos', 'owner_place_id']
+  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop', 'photos', 'owner_place_id', 'performers', 'music_genre']
 
 export function toSavePayload(changes) {
   const out = {}
   for (const k of SAVE_KEYS) {
     if (!changes || !Object.prototype.hasOwnProperty.call(changes, k) || changes[k] === undefined) continue
     const v = changes[k]
-    out[k] = v instanceof Date ? v.toISOString() : v
+    if (k === 'performers') out[k] = Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean) : []
+    else if (k === 'music_genre') out[k] = clean(v)
+    else out[k] = v instanceof Date ? v.toISOString() : v
   }
   return out
+}
+
+// ─── Music genre and performers: which categories show them, and the switch rule ─────────────────────
+
+export const PERFORMERS_MAX = 10
+export const PERFORMER_MIN = 2
+export const PERFORMER_MAX = 60
+
+// 20261290: GENRE_CATEGORY refuses a genre outside music / nightlife; performers sit on music, nightlife and arts (the plan's F1).
+export function visibleExtraFields(category) {
+  return {
+    genre: category === 'music' || category === 'nightlife',
+    performers: category === 'music' || category === 'nightlife' || category === 'arts',
+  }
+}
+
+const cleanList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [])
+
+// `obj` with the value of every field this category hides replaced by "none" (music_genre null, performers []). Only keys that are present are
+// touched, so it works on a whole form and on a patch alike. A draft loaded with a hidden value and a phone copy that still holds one are cleaned
+// with this; the saved draft never stores a value for a hidden field.
+export function hideFor(category, obj) {
+  const vis = visibleExtraFields(category)
+  const out = { ...(obj ?? {}) }
+  if (!vis.genre && Object.prototype.hasOwnProperty.call(out, 'music_genre')) out.music_genre = null
+  if (!vis.performers && Object.prototype.hasOwnProperty.call(out, 'performers')) out.performers = []
+  return out
+}
+
+// The fields that hold a value this category hides, as the patch that would clear them ({} when there are none).
+export function hiddenValuePatch(category, fields) {
+  const vis = visibleExtraFields(category)
+  const out = {}
+  if (!vis.genre && clean(fields?.music_genre)) out.music_genre = null
+  if (!vis.performers && cleanList(fields?.performers).length) out.performers = []
+  return out
+}
+
+// The category changes. In memory only (the form's own state, never AsyncStorage, never the server): a value a category hides is kept in `stash`
+// while the form stays open, and comes back when a category that shows it is chosen again and the field is still empty.
+// Returns { patch, stash }: `patch` is what to save with the new category (the same save carries null / [] for what is now hidden), `stash` the new memory.
+export function applyCategorySwitch(prev, nextCategory, stash) {
+  const vis = visibleExtraFields(nextCategory)
+  const st = { music_genre: stash?.music_genre ?? null, performers: cleanList(stash?.performers) }
+  const patch = { category: nextCategory }
+  const genre = clean(prev?.music_genre)
+  const perf = cleanList(prev?.performers)
+  if (vis.genre) {
+    if (!genre && st.music_genre) { patch.music_genre = st.music_genre; st.music_genre = null }
+  } else {
+    if (genre) st.music_genre = genre
+    patch.music_genre = null
+  }
+  if (vis.performers) {
+    if (!perf.length && st.performers.length) { patch.performers = st.performers; st.performers = [] }
+  } else {
+    if (perf.length) st.performers = perf
+    patch.performers = []
+  }
+  return { patch, stash: st }
+}
+
+// The genre rows the picker offers: active ones only, in sort_order (ties by key).
+export function activeGenres(rows) {
+  return (Array.isArray(rows) ? rows : []).filter(r => r && r.is_active === true && typeof r.key === 'string')
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+}
+
+// labels[lang] -> labels.Turkish -> labels.English; a blank string counts as missing. null when none reads.
+export function genreLabel(labels, lang) {
+  const pick = k => (labels && typeof labels[k] === 'string' && labels[k].trim() ? labels[k].trim() : null)
+  return pick(lang) ?? pick('Turkish') ?? pick('English')
+}
+
+// A performer name typed in the form → { ok: true, name } or { ok: false, key } with the i18n key of the draft message. 2-60 characters (Array.from),
+// no link or phone number (the same check as Tarif), no duplicate (case-insensitive), at most 10 in all.
+export function checkPerformer(text, existing) {
+  const name = String(text ?? '').trim().replace(/\s+/g, ' ')
+  const n = len(name)
+  if (n < PERFORMER_MIN || n > PERFORMER_MAX) return { ok: false, key: 'evOrgPerfShort' }
+  if (hintHasContact(name)) return { ok: false, key: 'evOrgPerfContact' }
+  const list = cleanList(existing)
+  if (list.some(x => x.toLowerCase() === name.toLowerCase())) return { ok: false, key: 'evOrgPerfDup' }
+  if (list.length >= PERFORMERS_MAX) return { ok: false, key: 'evOrgPerfShort' }
+  return { ok: true, name }
 }
 
 // ─── Price ───────────────────────────────────────────────────────────────────────────────────────────
@@ -175,7 +262,7 @@ export function uploadErrorKey(kind) {
 // ─── A saved row → the form's fields ─────────────────────────────────────────────────────────────────
 
 export const FORM_KEYS = ['title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
-  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop']
+  'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop', 'music_genre']
 
 export function fieldsFromRow(row) {
   const f = {}
@@ -183,5 +270,6 @@ export function fieldsFromRow(row) {
   if (f.price_amount != null) f.price_amount = Number(f.price_amount)
   if (f.latitude != null) f.latitude = Number(f.latitude)
   if (f.longitude != null) f.longitude = Number(f.longitude)
-  return f
+  f.performers = cleanList(row?.performers)
+  return hideFor(f.category, f)
 }

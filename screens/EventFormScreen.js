@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  View, Text, ScrollView, TouchableOpacity, TextInput, Modal, KeyboardAvoidingView, Platform, AppState, findNodeHandle, StyleSheet,
+  View, Text, ScrollView, TouchableOpacity, TextInput, Modal, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, findNodeHandle, StyleSheet,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -15,6 +15,7 @@ import { timeLabel } from '../utils/myEvents'
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, isHttpsTicketUrl, photoPath, nextPhotoNumber,
   draftErrorKey, uploadErrorKey, fieldsFromRow, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
+  visibleExtraFields, applyCategorySwitch, hideFor, hiddenValuePatch, activeGenres, genreLabel, checkPerformer, PERFORMERS_MAX, PERFORMER_MAX,
 } from '../utils/eventDraft'
 import PosterCropScreen from './PosterCropScreen'
 import VenuePage from '../components/events/VenuePage'
@@ -29,7 +30,9 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 // Seams for the next runs:
 //   Venue page B (components/events/VenuePage.js: Keşfet search or a map pin), screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
 //   from the crop button on the poster; the form's own back step closes them before anything else.
-//   EXTRA_ROWS                       rows after the price row (performers, music genre: slice 3+). Empty on purpose.
+//   Müzik türü (genre picker F2) and Sanatçılar (performers) sit after the price row. Optional: never "Gerekli", never in Eksikler or the count. The
+//   category switch rule (utils/eventDraft.js applyCategorySwitch): a value the new category hides is kept in memory (stashRef) while the form is open, and the
+//   same save sends null / [] for it.
 
 const SAVE_DEBOUNCE_MS = 1200
 const CLOSE_FLUSH_MS = 3500
@@ -39,7 +42,6 @@ const CAT_ICON = { music: 'musical-notes-outline', nightlife: 'moon-outline', sp
 const FIELD_LABEL = { title: 'evOrgFTitle', start: 'evOrgFStart', category: 'evOrgFCategory', venue: 'evOrgFVenue', price: 'evOrgFPrice', organiser: 'evOrgFOrganiser' }
 // The order the marked rows sit on the page: where "scroll to the first one" goes.
 const PAGE_ORDER = ['category', 'title', 'start', 'end', 'venue', 'price', 'organiser']
-const EXTRA_ROWS = []
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 let photoSeq = 0
@@ -105,6 +107,93 @@ function CategorySheet({ visible, value, lang, onClose, onPick }) {
         )
       })}
     </BottomSheet>
+  )
+}
+
+function RadioOption({ on, label, onPress }) {
+  return (
+    <TouchableOpacity style={s.catRow} onPress={onPress} activeOpacity={press.small} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+      <View style={[s.radio, on && s.radioOn]}>{on && <View style={s.radioDot} />}</View>
+      <Text style={[s.catText, on && s.catTextOn]} numberOfLines={2}>{label}</Text>
+    </TouchableOpacity>
+  )
+}
+
+// Music genre picker F2: one choice. "Boş bırak" clears; a draft that holds a switched-off genre keeps it until another is picked.
+function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onRetry }) {
+  const [pick, setPick] = useState(null)
+  useEffect(() => { if (visible === true) setPick(value ?? null) }, [visible])
+  const list = activeGenres(genres)
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgGenreRow', lang)} lang={lang}>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {genres === null && !failed && <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />}
+        {failed && (
+          <>
+            <Text style={s.sheetError} accessibilityRole="alert">{t('evOrgErrNet', lang)}</Text>
+            <Button title={t('evOrgPhotoRetry', lang)} variant="outline" onPress={onRetry} fullWidth style={{ marginTop: 10 }} />
+          </>
+        )}
+        {genres !== null && (
+          <>
+            <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => setPick(null)} />
+            {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => setPick(g.key)} />)}
+          </>
+        )}
+        <Button title={t('done', lang)} onPress={() => onDone(pick)} fullWidth style={{ marginTop: 14 }} />
+      </ScrollView>
+    </BottomSheet>
+  )
+}
+
+// One artist name per add: 2-60 characters, no link or phone number, no duplicate, at most 10 (the rules of 20261290, checked here first).
+function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
+  const [value, setValue] = useState('')
+  const [err, setErr] = useState(null)
+  useEffect(() => { if (visible === true) { setValue(''); setErr(null) } }, [visible])
+  function go() {
+    const r = checkPerformer(value, names)
+    if (!r.ok) { setErr(r.key); return }
+    onAdd(r.name)
+  }
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <TextInput style={s.input} value={value} onChangeText={v => { setValue(v); setErr(null) }} maxLength={PERFORMER_MAX} autoCapitalize="words" autoCorrect={false}
+          autoFocus returnKeyType="done" onSubmitEditing={go} placeholder={t('evOrgPerfName', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgPerfName', lang)} />
+        {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
+        <Button title={t('done', lang)} onPress={go} fullWidth style={{ marginTop: 14 }} />
+      </KeyboardAvoidingView>
+    </BottomSheet>
+  )
+}
+
+// Sanatçılar row: chips in the order typed, each removable, then "+ Sanatçı ekle" until there are 10.
+function PerformersRow({ names, lang, onAdd, onRemove }) {
+  return (
+    <View style={[s.row, s.rowDivider, s.perfRow]}>
+      <View style={s.well}><Ionicons name="mic-outline" size={20} color={colors.primaryDark} /></View>
+      <View style={s.rowBody}>
+        <Text style={names.length ? s.rowLabel : [s.rowValue, s.rowPlaceholder]} numberOfLines={1}>{t('evOrgPerfRow', lang)}</Text>
+        <View style={s.perfChips}>
+          {names.map((n, i) => (
+            <View key={`${n}-${i}`} style={s.perfChip}>
+              <Text style={s.perfChipText} numberOfLines={1}>{n}</Text>
+              <TouchableOpacity onPress={() => onRemove(i)} hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }} style={s.perfX} accessibilityRole="button"
+                accessibilityLabel={t('evOrgPerfRemove', lang).replace('{name}', n)}>
+                <Ionicons name="close" size={16} color={colors.primaryDark} />
+              </TouchableOpacity>
+            </View>
+          ))}
+          {names.length < PERFORMERS_MAX && (
+            <TouchableOpacity style={[s.perfChip, s.perfAdd]} onPress={onAdd} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={t('evOrgPerfAdd', lang)}>
+              <Ionicons name="add" size={16} color={colors.primaryDark} />
+              <Text style={s.perfChipText} numberOfLines={1}>{t('evOrgPerfAdd', lang)}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    </View>
   )
 }
 
@@ -282,6 +371,12 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   // What is on the form. A draft opened from a hub carries its place; a fresh form from a hub shows the place as the venue (not saved until the first real change).
   const prefill = !draft && ownerPlace?.place_id ? { place_id: ownerPlace.place_id } : {}
   const [fields, setFields] = useState(() => ({ ...fieldsFromRow(draft), ...prefill }))
+  const stashRef = useRef({ music_genre: null, performers: [] })     // what a category switch hid: in memory only, back when the category shows it again
+  // A draft that holds a value its category hides (should not happen) is cleaned by its first save.
+  const loadedCleanRef = useRef(draft ? hiddenValuePatch(draft.category, draft) : {})
+  const [genres, setGenres] = useState(null)      // null (not loaded) | event_music_genres rows, switched-off ones too
+  const [genresFail, setGenresFail] = useState(false)
+  const genresBusyRef = useRef(false)
   const fieldsRef = useRef(fields)
   const dirtyRef = useRef({})                 // changes the server has not confirmed yet
   const draftIdRef = useRef(draft?.id ?? null)
@@ -298,7 +393,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [saveState, setSaveState] = useState(draft?.id ? 'saved' : 'idle')   // 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
   const [saveErr, setSaveErr] = useState(null)
   const [tried, setTried] = useState(false)
-  const [sheet, setSheet] = useState(null)        // 'category' | 'photos' | 'price' | 'name' | 'soon' | 'pickStart' | 'pickEnd' | null
+  const [sheet, setSheet] = useState(null)        // 'category' | 'genre' | 'performer' | 'photos' | 'price' | 'name' | 'soon' | 'pickStart' | 'pickEnd' | null
   const [photos, setPhotos] = useState(() => (Array.isArray(draft?.photos) ? draft.photos : []).map(p => ({
     key: photoKey(), path: /^https?:/i.test(p) ? null : p, uri: /^https?:/i.test(p) ? p : null, status: 'done', progress: 1,
   })))
@@ -334,6 +429,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     dirtyRef.current = {}
     const creating = !draftIdRef.current
     let payload = toSavePayload(patch)
+    if (Object.keys(loadedCleanRef.current).length) payload = { ...loadedCleanRef.current, ...payload }
     if (creating) {
       payload = { ...toSavePayload(prefill), ...payload }
       if (ownerPlace?.place_id) payload.owner_place_id = ownerPlace.place_id
@@ -347,6 +443,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         AsyncStorage.removeItem(LOCAL_KEY(uid, null)).catch(() => {})
       }
       forceCreateRef.current = false
+      loadedCleanRef.current = {}
       const left = Object.keys(dirtyRef.current).length > 0
       persistLocal()
       if (Array.isArray(payload.photos)) sweepDeletes(payload.photos)
@@ -398,7 +495,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         const saved = raw ? JSON.parse(raw)?.dirty : null
         if (gone || !saved || typeof saved !== 'object' || !Object.keys(saved).length) return
         // The photo list is not restored: the screen's own list is the truth for it.
-        const { photos: _list, ...rest } = saved
+        const { photos: _list, ...restRaw } = saved
+        // The phone copy never keeps a value the category hides.
+        const rest = hideFor(restRaw.category ?? fieldsRef.current.category, restRaw)
         if (!Object.keys(rest).length) return
         fieldsRef.current = { ...fieldsRef.current, ...rest }
         setFields(fieldsRef.current)
@@ -435,6 +534,21 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     })()
     return () => { gone = true }
   }, [venueId])
+
+  // The genre list (public read), once, when the form shows the genre row. A failure shows a retry in the picker; the row itself keeps working.
+  async function loadGenres() {
+    if (genresBusyRef.current) return
+    genresBusyRef.current = true
+    setGenresFail(false)
+    try {
+      const { data, error } = await supabase.from('event_music_genres').select('key, sort_order, is_active, labels').order('sort_order')
+      if (error) throw error
+      if (aliveRef.current) setGenres(Array.isArray(data) ? data : [])
+    } catch { if (aliveRef.current) setGenresFail(true) }
+    genresBusyRef.current = false
+  }
+  const showGenre = visibleExtraFields(fields.category).genre
+  useEffect(() => { if (showGenre && genres === null) loadGenres() }, [showGenre])
 
   // Leaving the app saves at once; unmounting stops the uploads that are still running.
   useEffect(() => {
@@ -600,6 +714,18 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   }
   const regRow = k => el => { rowRefs.current[k] = el }
 
+  // ── category, music genre, performers ──
+  function pickCategory(c) {
+    setSheet(null)
+    if (c === fieldsRef.current.category) return
+    const r = applyCategorySwitch(fieldsRef.current, c, stashRef.current)
+    stashRef.current = r.stash
+    change(r.patch)
+  }
+  const performers = Array.isArray(fields.performers) ? fields.performers : []
+  const addPerformer = name => { change({ performers: [...(fieldsRef.current.performers ?? []), name] }); setSheet(null) }
+  const removePerformer = i => change({ performers: (fieldsRef.current.performers ?? []).filter((_, j) => j !== i) })
+
   // ── organiser name ──
   async function saveOrgName(v) {
     setNameErr(null)
@@ -628,6 +754,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const priceMark = isMarked('price') ? t(fields.is_free === false ? 'evOrgMarkPriceAmt' : 'evOrgMarkPriceNone', lang) : null
   const orgName = fields.organizer_name || orgFallback || ''
   const cat = fields.category
+  const vis = visibleExtraFields(cat)
+  const genreRow = genres?.find(g => g.key === fields.music_genre)
+  const genreText = fields.music_genre ? (genreLabel(genreRow?.labels, lang) ?? String(fields.music_genre).replace(/_/g, ' ')) : ''
   const saveLine = saveState === 'saved' && draftIdRef.current
 
   function applyVenue(v) {
@@ -721,7 +850,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               <FormRow rowRef={regRow('price')} icon="pricetag-outline" lang={lang} required
                 value={priceText ?? ''} placeholder={t('evOrgPriceQ', lang)} label={t('evOrgFPrice', lang)}
                 mark={isMarked('price')} markText={priceMark} onPress={() => setSheet('price')} />
-              {EXTRA_ROWS.map(r => r)}
+              {vis.genre && (
+                <FormRow icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
+              )}
+              {vis.performers && <PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} />}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
                 value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgOrgRow', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
@@ -753,7 +885,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </View>
       </KeyboardAvoidingView>
 
-      <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={c => { change({ category: c }); setSheet(null) }} />
+      <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
+      <GenreSheet visible={sheet === 'genre'} value={fields.music_genre} genres={genres} failed={genresFail} lang={lang} onClose={() => setSheet(null)} onRetry={loadGenres}
+        onDone={g => { if (g !== (fields.music_genre ?? null)) change({ music_genre: g }); setSheet(null) }} />
+      <PerformerSheet visible={sheet === 'performer'} names={performers} lang={lang} onClose={() => setSheet(null)} onAdd={addPerformer} />
       <PriceSheet visible={sheet === 'price'} initial={fields} lang={lang} onClose={() => setSheet(null)} onDone={patch => { change(patch); setSheet(null) }} />
       <OrgNameSheet visible={sheet === 'name'} initial={orgName} lang={lang} busy={nameBusy} errKey={nameErr} onClose={() => setSheet(null)} onSave={saveOrgName} />
       <PhotosSheet visible={sheet === 'photos'} items={items} uris={uris} msgKey={photoMsg} lang={lang} onClose={() => setSheet(null)} onAdd={addPhoto}
@@ -824,6 +959,12 @@ const s = StyleSheet.create({
   rowValue:    { ...type.rowTitle, color: colors.textPrimary },
   rowPlaceholder: { color: colors.textSecondary, fontFamily: font.medium },
   rowLabel:    { ...type.meta, color: colors.textSecondary },
+  perfRow:     { alignItems: 'flex-start' },
+  perfChips:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  perfChip:    { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, maxWidth: '100%', paddingLeft: 12, paddingRight: 8, borderRadius: 18, backgroundColor: colors.primaryLight },
+  perfAdd:     { paddingRight: 12 },
+  perfChipText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 1 },
+  perfX:       { minWidth: 24, minHeight: 24, alignItems: 'center', justifyContent: 'center' },
   markText:    { ...type.small, color: colors.dangerInkOnPage, marginTop: 2 },
   requiredTag: { ...type.meta, color: colors.textSecondary },
   requiredTagMarked: { color: colors.dangerInkOnPage, fontFamily: font.semibold },
