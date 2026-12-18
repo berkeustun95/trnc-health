@@ -5954,7 +5954,7 @@ const translations = {
     myPlansFailed: "Kaldırılamadı. Tekrar dene.",
     myPlansLoadFailed: "Planlar yüklenemedi. Yeniden dene.",
     evOrgRow: "Etkinliklerim",
-    evOrgAdultOnly: "Etkinlik eklemek için 18 yaşından büyük olman gerekiyor.",
+    evOrgAdultOnly: "Etkinlik eklemek için 18 yaş ve üzeri olman gerekiyor.",
     evOrgAddDob: "Doğum tarihini ekle",
     evOrgHow: "Nasıl çalışır?",
     evOrgHow1: "Etkinliğini ekle: afiş, tarih, yer ve fiyat.",
