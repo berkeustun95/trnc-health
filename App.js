@@ -2988,7 +2988,7 @@ export default function App() {
   // Duty list ABOVE Notifications: a notification opens it on top, and back returns to the
   // notifications at the same scroll (slice 10).
   } else if (eventForm && EVENTS_ORGANISER) {
-    content = <EventFormScreen key={eventForm.draft?.id ?? 'new'} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace}
+    content = <EventFormScreen key={eventForm.draft?.id ?? 'new'} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace} userLocation={userLocation}
       backRef={eventFormBackRef} onBack={() => setEventForm(null)} />
   } else if (showDutyList) {
     content = <DutyListScreen onBack={closeDutyList} lang={lang} userLocation={userLocation} locationDenied={locationDenied} locationCanAsk={locationCanAsk} onEnableLocation={enableLocation} initialRegion={dutyInitialRegion} />

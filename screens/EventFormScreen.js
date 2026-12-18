@@ -17,6 +17,7 @@ import {
   draftErrorKey, uploadErrorKey, fieldsFromRow, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
 } from '../utils/eventDraft'
 import PosterCropScreen from './PosterCropScreen'
+import VenuePage from '../components/events/VenuePage'
 import PosterRulesPage, { PosterRulesLine } from '../components/events/PosterRules'
 import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } from '../utils/eventPhotoUpload'
 
@@ -26,9 +27,7 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 // "İncelemeye gönder" never calls an RPC in this slice: with details missing it marks them (screen 3, Eksikler), with none it says "coming soon".
 //
 // Seams for the next runs:
-//   onPickVenue({ current, apply })  venue sheet B (run 3): `current` = { place_id, venue_name, latitude, longitude, venue_hint }; the sheet calls
-//                                    apply({ place_id, venue_name, latitude, longitude, venue_hint }) to write the choice. Absent = the row cannot be tapped.
-//   Screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
+//   Venue page B (components/events/VenuePage.js: Keşfet search or a map pin), screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
 //   from the crop button on the poster; the form's own back step closes them before anything else.
 //   EXTRA_ROWS                       rows after the price row (performers, music genre: slice 3+). Empty on purpose.
 
@@ -276,7 +275,7 @@ function IosDateTimeModal({ visible, title, value, minimumDate, lang, onClose, o
 
 // ─── Screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, onPickVenue = null, backRef = null }) {
+export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, userLocation = null, backRef = null }) {
   const insets = useSafeAreaInsets()
   const uid = session?.user?.id
 
@@ -308,6 +307,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [photoMsg, setPhotoMsg] = useState(null)
   const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
   const [rulesOpen, setRulesOpen] = useState(false)
+  const [venueOpen, setVenueOpen] = useState(false)   // screen B
   const [orgProfileName, setOrgProfileName] = useState(null)
   const [nameBusy, setNameBusy] = useState(false)
   const [nameErr, setNameErr] = useState(null)
@@ -460,6 +460,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     if (!backRef) return
     backRef.current = () => {
       if (rulesOpen) { setRulesOpen(false); return true }
+      if (venueOpen) { setVenueOpen(false); return true }
       if (cropFor) { setCropFor(null); return true }
       if (sheet) { setSheet(null); return true }
       requestClose()
@@ -626,17 +627,14 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const priceText = fields.is_free === true ? t('evOrgPriceFree', lang) : fields.is_free === false ? formatOrganiserPrice(fields.price_amount, fields.price_currency) : null
   const priceMark = isMarked('price') ? t(fields.is_free === false ? 'evOrgMarkPriceAmt' : 'evOrgMarkPriceNone', lang) : null
   const orgName = fields.organizer_name || orgFallback || ''
-  const venueTappable = !!onPickVenue
   const cat = fields.category
   const saveLine = saveState === 'saved' && draftIdRef.current
 
-  function pickVenue() {
-    onPickVenue?.({
-      current: { place_id: fields.place_id, venue_name: fields.venue_name, latitude: fields.latitude, longitude: fields.longitude, venue_hint: fields.venue_hint },
-      apply: v => change({
-        place_id: v?.place_id ?? null, venue_name: v?.venue_name ?? null, latitude: v?.latitude ?? null, longitude: v?.longitude ?? null, venue_hint: v?.venue_hint ?? null,
-      }),
+  function applyVenue(v) {
+    change({
+      place_id: v?.place_id ?? null, venue_name: v?.venue_name ?? null, latitude: v?.latitude ?? null, longitude: v?.longitude ?? null, venue_hint: v?.venue_hint ?? null,
     })
+    setVenueOpen(false)
   }
 
   const barLabels = rows.map(k => t(FIELD_LABEL[k], lang)).join(' · ')
@@ -719,7 +717,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               <FormRow rowRef={regRow('venue')} icon="location-outline" lang={lang} required
                 value={venueName} placeholder={t('evOrgVenueAdd', lang)} label={t('evOrgFVenue', lang)}
                 mark={isMarked('venue')} markText={isMarked('venue') ? t('evOrgMarkVenue', lang) : null}
-                onPress={venueTappable ? pickVenue : undefined} disabled={!venueTappable && !venueName} />
+                onPress={() => setVenueOpen(true)} />
               <FormRow rowRef={regRow('price')} icon="pricetag-outline" lang={lang} required
                 value={priceText ?? ''} placeholder={t('evOrgPriceQ', lang)} label={t('evOrgFPrice', lang)}
                 mark={isMarked('price')} markText={priceMark} onPress={() => setSheet('price')} />
@@ -777,6 +775,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
           onBack={() => setCropFor(null)} onUse={c => { change({ poster_crop: c }); setCropFor(null) }} onOpenRules={() => setRulesOpen(true)} />
       )}
       {rulesOpen === true && <PosterRulesPage lang={lang} onBack={() => setRulesOpen(false)} />}
+      {venueOpen === true && (
+        <VenuePage lang={lang} userLocation={userLocation} currentName={venueName} onApply={applyVenue} onBack={() => setVenueOpen(false)}
+          current={{ place_id: fields.place_id, venue_name: fields.venue_name, latitude: fields.latitude, longitude: fields.longitude, venue_hint: fields.venue_hint }} />
+      )}
     </PageCanvas>
   )
 }
