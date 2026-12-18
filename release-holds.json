@@ -799,6 +799,14 @@
       "since": "2026-12-17",
       "cleared": false,
       "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 810,
+      "commit": "2898df6e17f87401bfeebea8f3da0e6fa2ea4aba",
+      "what": "Events 1B: Popüler + Yeni eklenenler, the \"+N tarih\" date list, nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": false,
+      "clear": "Only after Berke has seen 1B on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #810's head before its hold commit. Merge with a merge commit, never squash."
     }
   ]
 }
