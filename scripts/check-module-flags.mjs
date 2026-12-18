@@ -313,16 +313,16 @@ const EXPECTED_SCALARS = {
   EVENTS_SOCIAL_LIVE:    true,
   // Events round 2 (search, Ücretsiz, 05:00 date rule). Merged dark: a flip changes a LIVE module for every user.
   // ADA Preview and dev see it through EVENTS_FIND (constants/redesign.js) either way.
-  EVENTS_FIND_LIVE:      false,
+  EVENTS_FIND_LIVE:      true,
   // Events organiser (Etkinliklerim, admin settings card). Merged dark. ADA Preview and dev see it through EVENTS_ORGANISER
   // (constants/redesign.js) either way.
   EVENTS_ORGANISER_LIVE: false,
   // Events 1B (Popüler + Yeni eklenenler). Merged dark: a flip adds a row and two reads to a LIVE module. ADA Preview and dev see it
   // through EVENTS_VIEWS (constants/redesign.js) either way.
-  EVENTS_VIEWS_LIVE:     false,
+  EVENTS_VIEWS_LIVE:     true,
   // Events 1C (Şimdi on the Keşfet map: live pins, chip, venue now/next card). Merged dark: a flip adds pins and a chip to a LIVE module.
   // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
-  MAP_NOW_LIVE:          false,
+  MAP_NOW_LIVE:          true,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,
