@@ -172,7 +172,10 @@ export function formatOrganiserPrice(amount, currency) {
 
 // What a person typed in the price box ("15", "15.5", "15,50") → a number, or null when it is not a usable price.
 export function parsePriceInput(text) {
-  const s = String(text ?? '').trim().replace(',', '.')
+  const AR = '٠١٢٣٤٥٦٧٨٩', FA = '۰۱۲۳۴۵۶۷۸۹'
+  const s = String(text ?? '').trim()
+    .replace(/[٠-٩۰-۹]/g, ch => String(AR.includes(ch) ? AR.indexOf(ch) : FA.indexOf(ch)))
+    .replace(/[,٫]/g, '.')
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) return null
   const n = Number(s)
   return n > 0 ? n : null
@@ -207,9 +210,9 @@ export function photoPath(uid, submissionId, n, mime) {
   return `${uid}/${submissionId}/${n}.${ext}`
 }
 
-// The next free file number in a submission's folder, counting every path already used (saved or still uploading / failed). null when 9999 are taken.
-export function nextPhotoNumber(paths) {
-  const used = new Set()
+// The next free file number in a submission's folder, counting every path already used (saved or still uploading / failed) and every number this form already tried (an aborted upload may have landed). null when 9999 are taken.
+export function nextPhotoNumber(paths, triedNumbers = []) {
+  const used = new Set(triedNumbers)
   for (const p of paths ?? []) {
     const m = typeof p === 'string' ? PATH_NUM.exec(p) : null
     if (m) used.add(Number(m[1]))
@@ -241,17 +244,18 @@ export function draftErrorKey(error) {
   return 'evOrgErrGeneric'   // BAD_FIELDS, AUTH_REQUIRED, anything unknown
 }
 
-// What Storage answered to an upload → 'refused' (403, or a row-level-security refusal in a 400 body: the draft is not the caller's, the switch is
+// What Storage answered to an upload → 'duplicate' (409, or "Duplicate" / "already exists" in a 400 body: that file number is taken), 'refused' (403, or a row-level-security refusal in a 400 body: the draft is not the caller's, the switch is
 // closed, the account is banned or under 18, or a folder cap is reached), 'too_big' (413), 'net' (no answer), 'other'.
 export function classifyUploadFailure(status, bodyText = '') {
   const body = String(bodyText ?? '')
   if (!status) return 'net'
+  if (status === 409 || /duplicate|already exists/i.test(body)) return 'duplicate'
   if (status === 413 || /exceeded the maximum allowed size/i.test(body)) return 'too_big'
   if (status === 403 || /row-level security/i.test(body)) return 'refused'
   return 'other'
 }
 
-// An upload failure kind ('refused' | 'too_big' | 'net' | 'other') → the i18n key to show.
+// An upload failure kind ('refused' | 'too_big' | 'net' | 'duplicate' | 'other') → the i18n key to show.
 export function uploadErrorKey(kind) {
   if (kind === 'refused') return 'evOrgUploadRefused'
   if (kind === 'too_big') return 'evOrgPhotoTooBig'
@@ -263,6 +267,32 @@ export function uploadErrorKey(kind) {
 
 export const FORM_KEYS = ['title', 'description', 'category', 'start_date', 'end_date', 'place_id', 'venue_name', 'latitude', 'longitude',
   'venue_hint', 'is_free', 'price_amount', 'price_currency', 'ticket_url', 'organizer_name', 'poster_crop', 'music_genre']
+
+// The numbers a draft's saved photo paths already use (seed for the form's tried-numbers set).
+export function photoNumbers(paths) {
+  const out = []
+  for (const p of paths ?? []) {
+    const m = typeof p === 'string' ? PATH_NUM.exec(p) : null
+    if (m) out.push(Number(m[1]))
+  }
+  return out
+}
+
+// Local copies of drafts (@ada_event_draft_local:<uid>:<id>) are removed at sign-out and account deletion. The uid is then blocked from writing a copy
+// again (a form that is still flushing at that moment must not bring it back) until a form opens for that uid again (allowLocalDrafts).
+const clearedUids = new Set()
+export const localDraftsAllowed = uid => !clearedUids.has(uid)
+export const allowLocalDrafts = uid => { clearedUids.delete(uid) }
+export async function clearLocalEventDrafts(uid) {
+  if (!uid) return
+  clearedUids.add(uid)
+  try {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default
+    const prefix = `@ada_event_draft_local:${uid}:`
+    const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(prefix))
+    if (keys.length) await AsyncStorage.multiRemove(keys)
+  } catch { /* best effort */ }
+}
 
 export function fieldsFromRow(row) {
   const f = {}

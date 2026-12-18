@@ -1,6 +1,6 @@
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, hintHasContact, isHttpsTicketUrl,
-  photoPath, nextPhotoNumber, isOwnPhotoPath, draftErrorKey, uploadErrorKey, classifyUploadFailure, fieldsFromRow,
+  photoPath, nextPhotoNumber, photoNumbers, isOwnPhotoPath, draftErrorKey, uploadErrorKey, classifyUploadFailure, fieldsFromRow,
   visibleExtraFields, hideFor, hiddenValuePatch, applyCategorySwitch, activeGenres, genreLabel, checkPerformer,
 } from '../utils/eventDraft'
 
@@ -107,6 +107,12 @@ describe('eventDraft: formatOrganiserPrice', () => {
     expect(parsePriceInput('0')).toBeNull()
     expect(parsePriceInput('')).toBeNull()
     expect(parsePriceInput('12 TL')).toBeNull()
+    expect(parsePriceInput('١٥')).toBe(15)
+    expect(parsePriceInput('۱۵٫۵')).toBe(15.5)
+    expect(parsePriceInput('١٥٫٢٥')).toBe(15.25)
+    expect(parsePriceInput('۱۵,۵')).toBe(15.5)
+    expect(parsePriceInput('٠')).toBeNull()
+    expect(parsePriceInput('١٥٫٢٥٥')).toBeNull()
   })
 })
 
@@ -161,6 +167,8 @@ describe('eventDraft: photo paths match event_submission_path_ok', () => {
     expect(nextPhotoNumber([`${UID}/${SUB}/1.jpg`, `${UID}/${SUB}/4.png`])).toBe(5)
     expect(nextPhotoNumber(['https://x.supabase.co/storage/v1/object/public/event-images/e/7.jpg'])).toBe(8)
     expect(nextPhotoNumber([`${UID}/${SUB}/9999.jpg`, `${UID}/${SUB}/1.jpg`])).toBe(2)
+    expect(nextPhotoNumber([`${UID}/${SUB}/1.jpg`], [2, 3])).toBe(4)
+    expect(nextPhotoNumber([], [1])).toBe(2)
   })
   test('isOwnPhotoPath', () => {
     expect(isOwnPhotoPath(`${UID}/${SUB}/2.jpg`, UID, SUB)).toBe(true)
@@ -195,6 +203,13 @@ describe('eventDraft: errors map to i18n keys, never the raw message', () => {
   })
 })
 
+describe('eventDraft: photoNumbers', () => {
+  test('the numbers of saved paths, other strings ignored', () => {
+    expect(photoNumbers([`${UID}/${SUB}/3.jpg`, `${UID}/${SUB}/12.png`, 'https://x/y.jpg', null])).toEqual([3, 12])
+    expect(photoNumbers(null)).toEqual([])
+  })
+})
+
 describe('eventDraft: classifyUploadFailure', () => {
   test('Storage answers', () => {
     expect(classifyUploadFailure(403, '{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}')).toBe('refused')
@@ -202,7 +217,10 @@ describe('eventDraft: classifyUploadFailure', () => {
     expect(classifyUploadFailure(413, '')).toBe('too_big')
     expect(classifyUploadFailure(400, 'The object exceeded the maximum allowed size')).toBe('too_big')
     expect(classifyUploadFailure(0, '')).toBe('net')
-    expect(classifyUploadFailure(409, '{"message":"The resource already exists"}')).toBe('other')
+    expect(classifyUploadFailure(409, '{"message":"The resource already exists"}')).toBe('duplicate')
+    expect(classifyUploadFailure(400, '{"statusCode":"409","error":"Duplicate","message":"The resource already exists"}')).toBe('duplicate')
+    expect(classifyUploadFailure(400, 'duplicate key')).toBe('duplicate')
+    expect(uploadErrorKey('duplicate')).toBe('evOrgUploadFailed')
     expect(classifyUploadFailure(500, '')).toBe('other')
   })
 })

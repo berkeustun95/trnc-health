@@ -12,6 +12,7 @@ import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase, isGuest } from '../lib/supabase'
+import { clearLocalEventDrafts } from '../utils/eventDraft'
 import { signOutThisDevice, signOutEverywhere } from '../utils/signOut'
 import { revokeGoogle, hasGoogleIdentity, revokeApple, revokeAppleWithPrompt, hasAppleIdentity } from '../utils/socialAuth'
 import { colors, shadow, radius, elevation, type, font, TAP } from '../constants/theme'
@@ -741,6 +742,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       setDeleting(false)
       return
     }
+    await clearLocalEventDrafts(session?.user?.id)   // this phone's copies of the account's event drafts
     await clearBook()   // delivery addresses live on this phone only; gone with the account (not on sign-out)
     // Safety sign-out: the account was just deleted, so end it on every device.
     await signOutEverywhere({ clearToken: false })

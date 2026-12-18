@@ -99,6 +99,7 @@ import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
 import MyEventsScreen from './screens/MyEventsScreen'
 import EventFormScreen from './screens/EventFormScreen'
+import { clearLocalEventDrafts } from './utils/eventDraft'
 import OrganiserAgeSheet from './components/events/OrganiserAgeSheet'
 import OrganiserHubScreen from './screens/OrganiserHubScreen'
 import LinkPlaceScreen from './screens/LinkPlaceScreen'
@@ -1302,7 +1303,7 @@ export default function App() {
       if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
       const until = ban.error ? null : ban.data?.ugc_banned_until
       if (until && Date.parse(until) > Date.now()) { setOrgFormSheet('banned'); return }
-      setEventForm({ draft, ownerPlace })
+      setEventForm({ draft, ownerPlace, uid: session.user.id })
     } catch { setOrgFormSheet('net') }
   }
 
@@ -1905,6 +1906,10 @@ export default function App() {
     // and the refresh that follows foregrounding closed Notifications under the user.
     const uid = session?.user?.id ?? null
     if (uid !== prevUidRef.current) {
+      // The add form, its sheets and the draft row they hold belong to the account that opened them; this phone's copies of its drafts go at sign-out / deletion.
+      // pendingEventFormRef stays: it holds only a guest's timestamp and has to outlive the guest's sign-out on the way to the sign-up form.
+      if (prevUidRef.current) clearLocalEventDrafts(prevUidRef.current)
+      setEventForm(null); setOrgFormSheet(null); dobIntentRef.current = null; orgIntentRef.current = null
       prevUidRef.current = uid
       menuAnim.setValue(260)
       setShowMenu(false)
@@ -3004,7 +3009,7 @@ export default function App() {
     content = <InsuranceDashboardScreen session={session} lang={lang} />
   // Duty list ABOVE Notifications: a notification opens it on top, and back returns to the
   // notifications at the same scroll (slice 10).
-  } else if (eventForm && EVENTS_ORGANISER) {
+  } else if (eventForm && EVENTS_ORGANISER && session?.user?.id === eventForm.uid) {
     content = <EventFormScreen key={eventForm.draft?.id ?? 'new'} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace} userLocation={userLocation}
       backRef={eventFormBackRef} onBack={() => setEventForm(null)} />
   } else if (showDutyList) {

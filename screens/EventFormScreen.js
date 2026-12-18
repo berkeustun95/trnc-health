@@ -14,7 +14,7 @@ import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, isHttpsTicketUrl, photoPath, nextPhotoNumber,
-  draftErrorKey, uploadErrorKey, fieldsFromRow, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
+  draftErrorKey, uploadErrorKey, fieldsFromRow, photoNumbers, localDraftsAllowed, allowLocalDrafts, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
   visibleExtraFields, applyCategorySwitch, hideFor, hiddenValuePatch, activeGenres, genreLabel, checkPerformer, PERFORMERS_MAX, PERFORMER_MAX,
 } from '../utils/eventDraft'
 import PosterCropScreen from './PosterCropScreen'
@@ -36,7 +36,8 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 
 const SAVE_DEBOUNCE_MS = 1200
 const CLOSE_FLUSH_MS = 3500
-const LOCAL_KEY = (uid, id) => `@ada_event_draft_local:${uid}:${id ?? 'new'}`
+// A fresh form's copy is kept per opener: the personal form and each hub's form never share one.
+const LOCAL_KEY = (uid, id, scope) => `@ada_event_draft_local:${uid}:${id ?? `new:${scope}`}`
 const CAT_LABEL = { music: 'catMusic', nightlife: 'catNightlife', sports: 'catSports', arts: 'catArts', family: 'catFamily', other: 'catOther' }
 const CAT_ICON = { music: 'musical-notes-outline', nightlife: 'moon-outline', sports: 'football-outline', arts: 'color-palette-outline', family: 'people-outline', other: 'sparkles-outline' }
 const FIELD_LABEL = { title: 'evOrgFTitle', start: 'evOrgFStart', category: 'evOrgFCategory', venue: 'evOrgFVenue', price: 'evOrgFPrice', organiser: 'evOrgFOrganiser' }
@@ -387,6 +388,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const closingRef = useRef(false)
   const pendingDeletesRef = useRef([])        // private objects of removed photos, deleted once the shorter list is saved
   const aborts = useRef({})                   // photo key → abort()
+  const triedNumbersRef = useRef(new Set(photoNumbers(draft?.photos)))   // every file number this form used: an aborted upload may have landed
+  const newScope = ownerPlace?.place_id ?? 'personal'
+  const localKey = id => LOCAL_KEY(uid, id, newScope)
   const scrollRef = useRef(null)
   const rowRefs = useRef({})
 
@@ -416,7 +420,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   // ── the phone copy ──
   function persistLocal() {
     const patch = dirtyRef.current
-    const key = LOCAL_KEY(uid, draftIdRef.current)
+    const key = localKey(draftIdRef.current)
+    if (!localDraftsAllowed(uid)) return
     if (!Object.keys(patch).length) AsyncStorage.removeItem(key).catch(() => {})
     else AsyncStorage.setItem(key, JSON.stringify({ dirty: patch, at: Date.now() })).catch(() => {})
   }
@@ -440,7 +445,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       if (error) throw error
       if (creating && typeof data === 'string') {
         draftIdRef.current = data
-        AsyncStorage.removeItem(LOCAL_KEY(uid, null)).catch(() => {})
+        AsyncStorage.removeItem(localKey(null)).catch(() => {})
       }
       forceCreateRef.current = false
       loadedCleanRef.current = {}
@@ -488,10 +493,11 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
 
   // The phone copy of an unsent change comes back (a crash, or no connection when the form was left).
   useEffect(() => {
+    allowLocalDrafts(uid)
     let gone = false
     ;(async () => {
       try {
-        const raw = await AsyncStorage.getItem(LOCAL_KEY(uid, draftIdRef.current))
+        const raw = await AsyncStorage.getItem(localKey(draftIdRef.current))
         const saved = raw ? JSON.parse(raw)?.dirty : null
         if (gone || !saved || typeof saved !== 'object' || !Object.keys(saved).length) return
         // The photo list is not restored: the screen's own list is the truth for it.
@@ -600,7 +606,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     return flush()
   }
 
-  async function startUpload(key) {
+  async function startUpload(key, retried = false) {
     const item = photosRef.current.find(p => p.key === key)
     if (!item) return
     // The age rule is checked again before EVERY upload; a known under-18 or a missing birth date sends nothing.
@@ -610,17 +616,23 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     const id = draftIdRef.current
     if (!id) { patchPhoto(key, { status: 'failed', errKey: saveErrRef.current || 'evOrgErrGeneric' }); return }
     const used = [...photosRef.current.map(p => p.path), ...pendingDeletesRef.current]
-    const path = photoPath(uid, id, nextPhotoNumber(used), item.mime)
+    const num = nextPhotoNumber(used, [...triedNumbersRef.current])
+    const path = num ? photoPath(uid, id, num, item.mime) : null
     if (!path) { patchPhoto(key, { status: 'failed', errKey: 'evOrgUploadFailed' }); return }
+    triedNumbersRef.current.add(num)
     patchPhoto(key, { path })
     const up = uploadEventPhoto({ path, uri: item.uri, mime: item.mime, fileSize: item.fileSize, onProgress: p => patchPhoto(key, { progress: p }) })
     aborts.current[key] = up.abort
     const res = await up.promise
     delete aborts.current[key]
-    if (res.kind === 'aborted' || !aliveRef.current) return
-    if (!photosRef.current.some(p => p.key === key)) return
-    if (res.ok) { patchPhoto(key, { status: 'done', progress: 1 }); savePhotoList() }
-    else patchPhoto(key, { status: 'failed', errKey: uploadErrorKey(res.kind), path: null })
+    // An upload that was stopped or failed may still have landed: the object goes (best effort), and its number stays used.
+    const maybeLanded = res.kind === 'aborted' || res.kind === 'net' || res.kind === 'other'
+    if (res.kind === 'aborted' || !aliveRef.current) { removeEventPhoto(path); return }
+    if (!photosRef.current.some(p => p.key === key)) { if (res.ok || maybeLanded) removeEventPhoto(path); return }
+    if (res.ok) { patchPhoto(key, { status: 'done', progress: 1 }); savePhotoList(); return }
+    if (res.kind === 'duplicate' && !retried) { startUpload(key, true); return }
+    if (maybeLanded) removeEventPhoto(path)
+    patchPhoto(key, { status: 'failed', errKey: uploadErrorKey(res.kind), path: null })
   }
   async function addPhoto() {
     setPhotoMsg(null)
