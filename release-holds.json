@@ -834,7 +834,7 @@
     },
     {
       "pr": 830,
-      "commit": "e2b84054f6dcd974179453ae68cf657604eb30bd",
+      "commit": "d8662c6b7e8c3481ff74195c52a1531c6e183cc7",
       "what": "Events organiser slice 2: the add/edit form (poster crop, venue, price, photos, autosave, age sheets, genre and artists rows; switched off by EVENTS_ORGANISER_LIVE)",
       "since": "2026-12-18",
       "cleared": false,
