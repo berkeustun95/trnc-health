@@ -4565,39 +4565,49 @@ WITH report AS (
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false) END
   -- 20261304-END
   -- 20261308-BEGIN
-  -- 20261308 (Events organiser: the monthly-limits switch, the own-allowance read, the Turkish + English fix note): event_admin_settings.limits_off boolean NOT NULL DEFAULT false (this token is the H token for the DEFAULT);
-  -- private.event_allowance is the 20261308 body (md5 of prosrc; reads limits_off exactly once; nobody but its owner can execute it); request_event_fix is the 20261308 body (md5 of prosrc; one function, authenticated-only);
+  -- 20261308 (Events organiser: the active-events limit, the limits-off switch, the own-allowance read, the Turkish + English fix note): event_admin_settings.limits_off boolean NOT NULL DEFAULT false (this token is the H token for the DEFAULT);
+  -- private.event_allowance is the 20261308 body (md5 of prosrc; counts active events, reads limits_off exactly once, calls event_listed_until, no month window; nobody but its owner can execute it);
+  -- request_event_fix, submit_event and withdraw_event_submission are the 20261308 bodies (md5 of prosrc; one function each, authenticated-only, no PUBLIC / anon); the comments of event_admin_settings, default_monthly and monthly_limit are 20261308's;
   -- set_event_limits_off(boolean) is SECURITY DEFINER (VOLATILE), my_event_allowance() SECURITY DEFINER STABLE, both search_path public + pg_temp, owner postgres, EXECUTE for authenticated only (no PUBLIC, no anon);
   -- set_event_admin_settings is still exactly ONE function with the 5 arguments. Red until 20261308 is applied. Filtered by report_f once 20261309 (its undo) is recorded and 20261308 is not, or once 20261291 has undone 20261290.
-  UNION ALL SELECT '20261308_events_organiser_limits','limits switch + own-allowance read + TR/EN fix note: limits_off boolean NOT NULL DEFAULT false; event_allowance = 20261308 body (limits_off read once); request_event_fix = 20261308 body; set_event_limits_off / my_event_allowance DEFINER + authenticated-only; set_event_admin_settings still one function',
+  UNION ALL SELECT '20261308_events_organiser_limits','active-events limit + limits switch + own-allowance read + TR/EN fix note: limits_off boolean NOT NULL DEFAULT false; event_allowance / request_event_fix / submit_event / withdraw_event_submission = 20261308 bodies; set_event_limits_off / my_event_allowance DEFINER + authenticated-only; comments; set_event_admin_settings still one function',
     COALESCE((SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false'
                 FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
                WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped), false)
-    AND COALESCE((SELECT md5(p.prosrc) = '0178f054d9b70e5894d3721b8bdb5fd7' AND (length(p.prosrc) - length(replace(p.prosrc, 'limits_off', ''))) = length('limits_off')
+    AND COALESCE((SELECT md5(p.prosrc) = '7f370ba9e666f215814b1b74cca92ef6' AND (length(p.prosrc) - length(replace(p.prosrc, 'limits_off', ''))) = length('limits_off')
                      AND p.prosecdef AND p.provolatile = 's' AND array_to_string(p.proconfig, ',') = 'search_path=""' AND pg_get_userbyid(p.proowner) = 'postgres'
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role')))
                 FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
-    AND COALESCE((SELECT md5(p.prosrc) = 'cdda1a99b546765cfafa4959bb45a8a2' AND p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+    AND COALESCE((SELECT count(*) = 3 AND bool_and(p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+                     AND md5(p.prosrc) = CASE p.proname WHEN 'request_event_fix' THEN 'cdda1a99b546765cfafa4959bb45a8a2' WHEN 'submit_event' THEN '1f2ab91b37f424a06314fa7ce8e1fac4' ELSE 'e41f6f8f8c3a81bdf19e15f92a20a4f2' END
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
-                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
-                FROM pg_proc p WHERE p.oid = to_regprocedure('public.request_event_fix(uuid,jsonb,integer)')), false)
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('request_event_fix', 'submit_event', 'withdraw_event_submission')), false)
     AND COALESCE((SELECT count(*) = 2 AND bool_and(p.prosecdef AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
                      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
                      AND p.provolatile = CASE p.proname WHEN 'my_event_allowance' THEN 's' ELSE 'v' END)
                 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('set_event_limits_off', 'my_event_allowance')), false)
+    AND COALESCE(obj_description(to_regclass('public.event_admin_settings'), 'pg_class') = 'One row. write_mode off|testers|all (starts testers), nightlife_gate off|testers|on (starts off), daily brake, default number of active events at once, summary times (Famagusta HH:MM). RLS on, no policy, no client grant: read and written only by the admin RPCs. 20261290. limits_off true = every active-events limit off (the count is still read, the stored numbers are kept). 20261308.', false)
+    AND COALESCE(col_description(to_regclass('public.event_admin_settings'), (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'default_monthly')) = 'Active events at once allowed for a place with no row of its own in place_event_terms (and for an account with no place). 20261308.', false)
+    AND COALESCE(col_description(to_regclass('public.place_event_terms'), (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = to_regclass('public.place_event_terms') AND a.attname = 'monthly_limit')) = 'Active events at once allowed for this place; NULL = no limit. 20261308.', false)
     AND COALESCE((SELECT count(*) = 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'set_event_admin_settings')
                  AND to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])') IS NOT NULL, false)
   -- 20261308-END
   -- 20261309-BEGIN
-  -- 20261309 (the undo of 20261308): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261308 is NOT recorded, the END STATE is asserted: event_allowance and request_event_fix are exactly the bodies 20261290
-  -- installed (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-limits-sql.mjs), set_event_limits_off / my_event_allowance and the limits_off column are gone. Green too while 20261290 itself is not recorded (20261291 removed them).
-  UNION ALL SELECT '20261309_undo_events_organiser_limits','undone state: pending until 20261309 is applied; then (20261308 not recorded) the two bodies are 20261290''s again, the two new functions and limits_off are gone',
+  -- 20261309 (the undo of 20261308): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261308 is NOT recorded, the END STATE is asserted: event_allowance, request_event_fix, submit_event and withdraw_event_submission are exactly the bodies 20261290
+  -- installed (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-limits-sql.mjs), the settings table comment is 20261290's, the two column comments are gone, set_event_limits_off / my_event_allowance and the limits_off column are gone. Green too while 20261290 itself is not recorded (20261291 removed them).
+  UNION ALL SELECT '20261309_undo_events_organiser_limits','undone state: pending until 20261309 is applied; then (20261308 not recorded) the four bodies are 20261290''s again, the comments are restored, the two new functions and limits_off are gone',
     CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') THEN true
          WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql') THEN true
          WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
     ELSE COALESCE((SELECT md5(p.prosrc) = '40f9e074926242bb45205dec1b770480' FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
          AND COALESCE((SELECT md5(p.prosrc) = '591116f37f17a1bd6d7731a05ae99ca3' FROM pg_proc p WHERE p.oid = to_regprocedure('public.request_event_fix(uuid,jsonb,integer)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = '3e5ae797fe2da44dcdcbe16e3a46c84e' FROM pg_proc p WHERE p.oid = to_regprocedure('public.submit_event(uuid)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = 'd378ac1510a557e6f1420b10687f6936' FROM pg_proc p WHERE p.oid = to_regprocedure('public.withdraw_event_submission(uuid)')), false)
+         AND COALESCE(md5(obj_description(to_regclass('public.event_admin_settings'), 'pg_class')) = 'f61190c252c2cb241f168503074c07e4', false)
+         AND col_description(to_regclass('public.event_admin_settings'), (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'default_monthly')) IS NULL
+         AND col_description(to_regclass('public.place_event_terms'), (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = to_regclass('public.place_event_terms') AND a.attname = 'monthly_limit')) IS NULL
          AND to_regprocedure('public.set_event_limits_off(boolean)') IS NULL AND to_regprocedure('public.my_event_allowance()') IS NULL
          AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped) END
   -- 20261309-END

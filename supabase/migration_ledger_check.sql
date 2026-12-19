@@ -403,8 +403,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261305_delete_stray_guest_20261218.sql', '7d8203572702edacb07f7f1f1c291fb14f10c9e8b52f8db95066ddc6f746e4bb'),
   ('20261306_events_gise_venue_pins_5.sql', '93fa5a956cad77f1600b3d78b7e33a4c98a123a820c316081b09f92be5d917a0'),
   ('20261307_undo_events_gise_venue_pins_5.sql', '4948dc8f7b12376224a45eb794b4cc04be90dfd79e78bb0de3978af77486b7d4'),
-  ('20261308_events_organiser_limits.sql', '90feed1986713704970a5cf1ed8849a661f29ad1d03676728008cb8d22016fc7'),
-  ('20261309_undo_events_organiser_limits.sql', '7601daaf7ef7802124eb9b2b307335aa249474199a234fd7547dc8db11079039')
+  ('20261308_events_organiser_limits.sql', 'e2a345f5e5e9878328e716a0e651f7c66e1d2fe9adf7ff692b4547aed185810b'),
+  ('20261309_undo_events_organiser_limits.sql', 'a531365daa9b5aee3ce8678a4c6b242a7dc1c16ae20ed539380ccb26b4fc2b80')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
