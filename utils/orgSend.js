@@ -5,7 +5,7 @@ import { draftErrorKey } from './eventDraft'
 
 // → { kind: 'sent', left, limit }            sent for review (left / limit only when the server gave a limit)
 //   { kind: 'brake' }                        the daily brake: nothing sent
-//   { kind: 'limit', limit }                 no spots left this month: nothing sent
+//   { kind: 'limit', limit }                 at the active-events limit: nothing sent
 //   { kind: 'fields', missing }              the server found required fields the phone did not
 //   { kind: 'unfixed', fields }              a fix request is not fully fixed yet
 //   { kind: 'error', key }                   anything else, key = i18n key to show

@@ -11,7 +11,8 @@ export async function readPersonalAllowance() {
     const row = Array.isArray(data) ? data[0] : data
     const limit = row?.limit
     const used = row?.used
-    if (!Number.isFinite(Number(limit)) || limit == null || !Number.isFinite(Number(used)) || used == null) return null
-    return { used: Number(used), limit: Number(limit) }
+    const num = v => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN)
+    if (!Number.isInteger(num(limit)) || !Number.isInteger(num(used))) return null
+    return { used: num(used), limit: num(limit) }
   } catch { return null }
 }
