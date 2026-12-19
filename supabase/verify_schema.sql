@@ -4577,7 +4577,7 @@ WITH report AS (
                      AND p.prosecdef AND p.provolatile = 's' AND array_to_string(p.proconfig, ',') = 'search_path=""' AND pg_get_userbyid(p.proowner) = 'postgres'
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role')))
                 FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
-    AND COALESCE((SELECT md5(p.prosrc) = 'bd8806fb509533324c63b917932769e8' AND p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+    AND COALESCE((SELECT md5(p.prosrc) = 'cdda1a99b546765cfafa4959bb45a8a2' AND p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
                      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.request_event_fix(uuid,jsonb,integer)')), false)

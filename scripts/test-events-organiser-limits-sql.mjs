@@ -64,6 +64,7 @@ const nFn = async (d, name) => (await d.query(`SELECT count(*)::int n FROM pg_pr
 const LIM_SQL = readFileSync(dir(LIM), 'utf8'), UNDO_SQL = readFileSync(dir(UNDO_LIM), 'utf8')
 const constOf = (sql, name) => new RegExp(`${name} constant text := '([0-9a-f]{32})'`).exec(sql)?.[1]
 const EA_OLD = constOf(LIM_SQL, 'v_ea_old'), EA_NEW = constOf(LIM_SQL, 'v_ea_new'), RF_OLD = constOf(LIM_SQL, 'v_rf_old'), RF_NEW = constOf(LIM_SQL, 'v_rf_new')
+const SL_NEW = constOf(LIM_SQL, 'v_sl_new'), MA_NEW = constOf(LIM_SQL, 'v_ma_new')
 const U_EA = constOf(UNDO_SQL, 'v_ea_new'), U_RF = constOf(UNDO_SQL, 'v_rf_new')
 const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
 
@@ -74,7 +75,7 @@ const RF_CHECK = `    -- note_tr / note_en: optional JSON strings of at most 300
     IF (v_item ? 'note_tr' AND jsonb_typeof(v_item -> 'note_tr') IS DISTINCT FROM 'string')
        OR (v_item ? 'note_en' AND jsonb_typeof(v_item -> 'note_en') IS DISTINCT FROM 'string')
        OR char_length(coalesce(v_item ->> 'note_tr', '')) > 300 OR char_length(coalesce(v_item ->> 'note_en', '')) > 300
-       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', '')), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', '')), '') IS NULL)) THEN
+       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', ''), E' \\t\\r\\n'), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', ''), E' \\t\\r\\n'), '') IS NULL)) THEN
       RAISE EXCEPTION 'BAD_ITEMS';
     END IF;\n`
 const expectRf = old => {
@@ -156,6 +157,7 @@ eq('the ledger records it', await ledger(d1, LIM), 1)
 eq('after: md5(prosrc) of both bodies are the constants the file carries', [await md5of(d1, EA), await md5of(d1, RF)], [EA_NEW, RF_NEW])
 eq('after: event_allowance = 20261290\'s body + exactly the one statement (typed here, not read from the file)', await prosrc(d1, EA), expectEa(eaOld))
 eq('after: request_event_fix = 20261290\'s body + exactly the note_tr / note_en edits (typed here)', await prosrc(d1, RF), expectRf(rfOld))
+eq('after: md5(prosrc) of set_event_limits_off and my_event_allowance are the constants the file carries (recomputed)', [await md5of(d1, 'public.set_event_limits_off(boolean)'), await md5of(d1, 'public.my_event_allowance()')], [SL_NEW, MA_NEW])
 eq('after: owner, ACL, attributes, comment, arguments of both replaced functions unchanged', [await attrs(d1, EA), await attrs(d1, RF)], [attrEaOld, attrRfOld])
 eq('after: the table comment names the switch neutrally and keeps 20261290\'s text', (await tableComment(d1)).startsWith(commentOld) && /limits_off true = every monthly limit off/.test(await tableComment(d1)), true)
 eq('after: the column is boolean NOT NULL DEFAULT false and the one settings row reads false', [(await q(d1, 'pg', `SELECT format_type(a.atttypid, a.atttypmod) t, a.attnotnull n, pg_get_expr(d.adbin, d.adrelid) dflt FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = 'public.event_admin_settings'::regclass AND a.attname = 'limits_off'`)).rows[0],
@@ -267,6 +269,10 @@ console.log('\n6. request_event_fix: the TR + EN note contract')
   await refuse('other with only note_tr', [O({ note_tr: 'merhaba' })])
   await refuse('other with only note_en', [O({ note_en: 'hello' })])
   await refuse('other with note_tr blank (spaces) and note_en set', [O({ note_tr: '   ', note_en: 'hello' })])
+  await refuse('other with note_tr a tab only', [O({ note_tr: '\t', note_en: 'hello' })])
+  await refuse('other with note_en a newline only', [O({ note_tr: 'merhaba', note_en: '\n' })])
+  await refuse('other with note_tr mixed blanks (space, tab, CR, LF)', [O({ note_tr: ' \t\r\n ', note_en: 'hello' })])
+  await refuse('other with note_en tabs and newlines only', [O({ note_tr: 'merhaba', note_en: '\t\n\t' })])
   await refuse('other with note_en empty string and note_tr set', [O({ note_tr: 'merhaba', note_en: '' })])
   await refuse('other with note_tr 301 characters', [O({ note_tr: long, note_en: 'hello' })])
   await refuse('other with note_en 301 characters', [O({ note_tr: 'merhaba', note_en: long })])
@@ -339,6 +345,18 @@ console.log('\n7. the file refuses, nothing applied, when the live objects are n
   {
     const d = await fresh(); await d.exec(`ALTER TABLE public.event_admin_settings ADD COLUMN limits_off boolean NOT NULL DEFAULT false`)
     const r = await applyFile(d, dir(LIM)); ok('control: limits_off present with exactly boolean NOT NULL DEFAULT false (a half-applied column) does NOT refuse', r.ok === true, r.msg)
+  }
+  // re-run with a tampered new function: refused, nothing applied
+  for (const [fn, sig, hdr, label] of [
+    ['public.set_event_limits_off(boolean)', 'public.set_event_limits_off(p_on boolean)', `RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'`, 'set_event_limits_off'],
+    ['public.my_event_allowance()', 'public.my_event_allowance()', `RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'`, 'my_event_allowance']]) {
+    const d = await fresh(LIM)
+    const s = await prosrc(d, fn)
+    await q(d, 'pg', `CREATE OR REPLACE FUNCTION ${sig} ${hdr} AS $f$${s}-- changed\n$f$`)
+    const before = [await md5of(d, EA), await md5of(d, RF), await md5of(d, fn), await ledger(d, LIM)]
+    ok(`control: the changed ${label} no longer hashes to the file's constant`, before[2] !== (label === 'set_event_limits_off' ? SL_NEW : MA_NEW), before[2])
+    refused(`re-run with a changed live ${label} body (a trailing comment)`, await applyFile(d, dir(LIM)), 'already exists with a body that is not this file')
+    eq('  ...and nothing changed (bodies, ledger)', [await md5of(d, EA), await md5of(d, RF), await md5of(d, fn), await ledger(d, LIM)], before)
   }
   // red first for the file's own proof and self-test
   {

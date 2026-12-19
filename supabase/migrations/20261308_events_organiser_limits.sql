@@ -74,7 +74,9 @@ DECLARE
   v_ea_old constant text := '40f9e074926242bb45205dec1b770480';  -- md5(prosrc) of private.event_allowance as 20261290 installs it
   v_ea_new constant text := '0178f054d9b70e5894d3721b8bdb5fd7';  -- ... as this file installs it
   v_rf_old constant text := '591116f37f17a1bd6d7731a05ae99ca3';  -- md5(prosrc) of public.request_event_fix as 20261290 installs it
-  v_rf_new constant text := 'bd8806fb509533324c63b917932769e8';  -- ... as this file installs it
+  v_rf_new constant text := 'cdda1a99b546765cfafa4959bb45a8a2';  -- ... as this file installs it
+  v_sl_new constant text := 'c233f45f08d641af59431fd91947fef0';  -- md5(prosrc) of public.set_event_limits_off as this file installs it
+  v_ma_new constant text := 'ae0c3b9c937d5153ed7e746133318ea9';  -- md5(prosrc) of public.my_event_allowance as this file installs it
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')
      OR NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261303_events_organiser_agegap.sql') THEN
@@ -121,6 +123,10 @@ BEGIN
   IF to_regprocedure('public.set_event_limits_off(boolean)') IS NOT NULL OR to_regprocedure('public.my_event_allowance()') IS NOT NULL THEN
     IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = v_rf) IS DISTINCT FROM v_rf_new OR (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = v_ea) IS DISTINCT FROM v_ea_new THEN
       RAISE EXCEPTION 'REFUSING: one of the two new functions already exists while the replaced bodies are 20261290''s. Nothing applied.';
+    END IF;
+    IF (to_regprocedure('public.set_event_limits_off(boolean)') IS NOT NULL AND (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_event_limits_off(boolean)')) IS DISTINCT FROM v_sl_new)
+       OR (to_regprocedure('public.my_event_allowance()') IS NOT NULL AND (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_event_allowance()')) IS DISTINCT FROM v_ma_new) THEN
+      RAISE EXCEPTION 'REFUSING: set_event_limits_off or my_event_allowance already exists with a body that is not this file''s. Nothing applied.';
     END IF;
   END IF;
   v_com := obj_description('public.event_admin_settings'::regclass, 'pg_class');
@@ -188,7 +194,7 @@ BEGIN
     IF (v_item ? 'note_tr' AND jsonb_typeof(v_item -> 'note_tr') IS DISTINCT FROM 'string')
        OR (v_item ? 'note_en' AND jsonb_typeof(v_item -> 'note_en') IS DISTINCT FROM 'string')
        OR char_length(coalesce(v_item ->> 'note_tr', '')) > 300 OR char_length(coalesce(v_item ->> 'note_en', '')) > 300
-       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', '')), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', '')), '') IS NULL)) THEN
+       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', ''), E' \t\r\n'), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', ''), E' \t\r\n'), '') IS NULL)) THEN
       RAISE EXCEPTION 'BAD_ITEMS';
     END IF;
     v_out := v_out || jsonb_build_array(jsonb_build_object('field', v_field, 'reason_key', v_item ->> 'reason_key', 'note', nullif(v_item ->> 'note', ''),
@@ -267,7 +273,7 @@ $a$;
     IF (v_item ? 'note_tr' AND jsonb_typeof(v_item -> 'note_tr') IS DISTINCT FROM 'string')
        OR (v_item ? 'note_en' AND jsonb_typeof(v_item -> 'note_en') IS DISTINCT FROM 'string')
        OR char_length(coalesce(v_item ->> 'note_tr', '')) > 300 OR char_length(coalesce(v_item ->> 'note_en', '')) > 300
-       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', '')), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', '')), '') IS NULL)) THEN
+       OR (v_field = 'other' AND (nullif(btrim(coalesce(v_item ->> 'note_tr', ''), E' \t\r\n'), '') IS NULL OR nullif(btrim(coalesce(v_item ->> 'note_en', ''), E' \t\r\n'), '') IS NULL)) THEN
       RAISE EXCEPTION 'BAD_ITEMS';
     END IF;
     v_out := v_out || jsonb_build_array(jsonb_build_object('field', v_field, 'reason_key', v_item ->> 'reason_key', 'note', nullif(v_item ->> 'note', ''),
@@ -298,7 +304,7 @@ BEGIN
   END IF;
   IF (length(v_src) - length(replace(v_src, 'limits_off', ''))) <> length('limits_off') * 1 THEN RAISE EXCEPTION 'LIMITS_OFF: limits_off is not read exactly once in event_allowance.'; END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_rf;
-  IF v_src IS DISTINCT FROM v_rf_want OR md5(v_src) IS DISTINCT FROM 'bd8806fb509533324c63b917932769e8' THEN
+  IF v_src IS DISTINCT FROM v_rf_want OR md5(v_src) IS DISTINCT FROM 'cdda1a99b546765cfafa4959bb45a8a2' THEN
     RAISE EXCEPTION 'LIMITS_OFF: the installed public.request_event_fix is not the previous body plus the note_tr / note_en edits (md5 %).', md5(v_src);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = v_ea AND p.prosecdef AND p.provolatile = 's' AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AND pg_get_userbyid(p.proowner) = 'postgres'
@@ -421,7 +427,7 @@ END $selftest$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261308_events_organiser_limits.sql', '31f79d20d2afed281db659dc437f3ca8a41c4a1ca72b0264e76868a8b11fa9b7')
+VALUES ('20261308_events_organiser_limits.sql', '90feed1986713704970a5cf1ed8849a661f29ad1d03676728008cb8d22016fc7')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

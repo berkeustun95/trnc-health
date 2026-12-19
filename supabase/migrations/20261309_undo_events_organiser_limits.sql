@@ -27,8 +27,9 @@ DO $pre$
 DECLARE
   v_ea oid := to_regprocedure('private.event_allowance(uuid,uuid)');
   v_rf oid := to_regprocedure('public.request_event_fix(uuid,jsonb,integer)');
+  v_off boolean;
   v_ea_new constant text := '0178f054d9b70e5894d3721b8bdb5fd7';  -- md5(prosrc) of 20261308's private.event_allowance
-  v_rf_new constant text := 'bd8806fb509533324c63b917932769e8';  -- md5(prosrc) of 20261308's public.request_event_fix
+  v_rf_new constant text := 'cdda1a99b546765cfafa4959bb45a8a2';  -- md5(prosrc) of 20261308's public.request_event_fix
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql') THEN
     RAISE EXCEPTION 'REFUSING: 20261308_events_organiser_limits.sql is not recorded in the ledger, there is nothing to undo. Nothing applied.';
@@ -67,7 +68,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.event_admin_settings'::regclass AND a.attname = 'limits_off' AND NOT a.attisdropped) THEN
     RAISE EXCEPTION 'REFUSING: event_admin_settings.limits_off is missing. Nothing applied.';
   END IF;
-  IF (SELECT st.limits_off FROM public.event_admin_settings st WHERE st.id) IS DISTINCT FROM false THEN
+  SELECT st.limits_off INTO v_off FROM public.event_admin_settings st WHERE st.id FOR UPDATE;
+  IF v_off IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'REFUSING: the monthly-limits switch is ON (or the settings row is missing). Switch the limits back on first (set_event_limits_off(false)). Nothing applied.';
   END IF;
   PERFORM set_config('limoff.ea_acl', (SELECT coalesce(p.proacl::text, '') FROM pg_proc p WHERE p.oid = v_ea), true);
@@ -182,7 +184,7 @@ DELETE FROM public.schema_migrations_applied WHERE filename = '20261308_events_o
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261309_undo_events_organiser_limits.sql', 'ddc53b6bb5beb0b530df6c6d3da2cf37cdac3f296008d2a251c98d95cbfc00f1')
+VALUES ('20261309_undo_events_organiser_limits.sql', '7601daaf7ef7802124eb9b2b307335aa249474199a234fd7547dc8db11079039')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
