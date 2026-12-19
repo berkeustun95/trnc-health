@@ -12,6 +12,10 @@ import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from
 import { t, tCount, localDigits, dateLocale } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
+import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, hasMonthlyLimit, fixFieldValue, nextOpenItem, sortFixItems } from '../utils/orgSend'
+import { getOrgStatePreview } from '../utils/orgStatePreview'
+import OrganiserSentView from '../components/events/OrganiserSentView'
+import OrganiserFixView from '../components/events/OrganiserFixView'
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, isHttpsTicketUrl, photoPath, nextPhotoNumber,
   draftErrorKey, uploadErrorKey, fieldsFromRow, photoNumbers, localDraftsAllowed, allowLocalDrafts, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
@@ -25,7 +29,9 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 // ─── Etkinlik ekle (events organiser, slice 2): the form IS the event page ───────────────────────────
 // Poster on top, a sheet with category / title, card rows (date, venue, price, organiser), "Hakkında". Everything saves itself: at once to the
 // phone (AsyncStorage), debounced to the server through save_event_draft. Opening the form never creates a draft; the first real change does.
-// "İncelemeye gönder" never calls an RPC in this slice: with details missing it marks them (screen 3, Eksikler), with none it says "coming soon".
+// "İncelemeye gönder" (slice 3): with details missing it marks them (screen 3, Eksikler); with none it saves, then calls submit_event. Sent → screen 4
+// (OrganiserSentView), a fix request → screen 5 (OrganiserFixView), both layers over the form that open from the draft's own state. The brake and the
+// no-spots-left answers are a sheet. The Preview test switches (utils/orgStatePreview.js) draw the brake / no-spots sheets WITHOUT calling the server.
 //
 // Seams for the next runs:
 //   Venue page B (components/events/VenuePage.js: Keşfet search or a map pin), screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
@@ -366,7 +372,7 @@ function IosDateTimeSheet({ visible, title, value, minimumDate, lang, onClose, o
 
 // ─── Screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, userLocation = null, backRef = null }) {
+export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, onAddAnother = null, userLocation = null, backRef = null }) {
   const insets = useSafeAreaInsets()
   const uid = session?.user?.id
 
@@ -398,13 +404,24 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [saveState, setSaveState] = useState(draft?.id ? 'saved' : 'idle')   // 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
   const [saveErr, setSaveErr] = useState(null)
   const [tried, setTried] = useState(false)
-  const [sheet, setSheet] = useState(null)        // 'category' | 'genre' | 'performer' | 'photos' | 'price' | 'name' | 'soon' | 'pickStart' | 'pickEnd' | null
+  const [sheet, setSheet] = useState(null)        // 'category' | 'genre' | 'performer' | 'photos' | 'price' | 'name' | 'pickStart' | 'pickEnd' | null
   const [photos, setPhotos] = useState(() => (Array.isArray(draft?.photos) ? draft.photos : []).map(p => ({
     key: photoKey(), path: /^https?:/i.test(p) ? null : p, uri: /^https?:/i.test(p) ? p : null, status: 'done', progress: 1,
   })))
   const photosRef = useRef(photos)
   const [signed, setSigned] = useState({})        // private path → signed url
   const [photoMsg, setPhotoMsg] = useState(null)
+  const [draftState, setDraftState] = useState(draft?.state ?? 'draft')   // 'draft' | 'pending' | 'needs_fix': where the server has this submission
+  const [layer, setLayer] = useState(() => (draft?.state === 'pending' ? 'sent' : draft?.state === 'needs_fix' ? 'fix' : null))   // screen 4 / screen 5 over the form
+  const [sendBusy, setSendBusy] = useState(false)
+  const [sendMsg, setSendMsg] = useState(null)    // the text of the last send problem
+  const [block, setBlock] = useState(null)        // { kind: 'brake' } | { kind: 'limit', limit }
+  const [cancelAsk, setCancelAsk] = useState(false)
+  const [otherFixed, setOtherFixed] = useState(false)
+  const [serverChanged, setServerChanged] = useState([])   // fix fields the server said are changed (it named the others as unfixed)
+  const fixBaseRef = useRef(null)            // the fix fields' values as the form opened: "changed" = different from these
+  const [placeLimit, setPlaceLimit] = useState(undefined)   // undefined = not read yet, null = no limit, number
+  const sendBusyRef = useRef(false)
   const [removeAsk, setRemoveAsk] = useState(null)   // photo key waiting for "Kaldırılsın mı?"
   const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
   const [rulesOpen, setRulesOpen] = useState(false)
@@ -543,6 +560,22 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     return () => { gone = true }
   }, [venueId])
 
+  // The place's monthly limit (my_places), only for a place's form: "no limit" hides the limit lines. Best effort: unknown hides them.
+  const placeId = ownerPlace?.place_id ?? draft?.owner_place_id ?? null
+  useEffect(() => {
+    if (!placeId) return
+    let gone = false
+    ;(async () => {
+      try {
+        const { data } = await supabase.rpc('my_places')
+        const e = Array.isArray(data) ? data.find(p => p?.place_id === placeId) : null
+        if (!gone && e) setPlaceLimit(e.limit ?? null)
+      } catch { /* the lines stay hidden */ }
+    })()
+    return () => { gone = true }
+  }, [placeId])
+  const hasLimit = placeId ? placeLimit !== undefined && hasMonthlyLimit({ placeId, placeLimit }) : true
+
   // The genre list (public read), once, when the form shows the genre row. A failure shows a retry in the picker; the row itself keeps working.
   async function loadGenres() {
     if (genresBusyRef.current) return
@@ -584,6 +617,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       if (rulesOpen) { setRulesOpen(false); return true }
       if (venueOpen) { setVenueOpen(false); return true }
       if (cropFor) { setCropFor(null); return true }
+      if (block) { setBlock(null); return true }
+      if (layer) { requestClose(); return true }
+      if (cancelAsk) { setCancelAsk(false); return true }
       if (sheet) { setSheet(null); return true }
       requestClose()
       return true
@@ -704,27 +740,117 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const missing = missingFields(fields, now, orgFallback)
   const rows = missingRows(missing)
   const n = rows.length
-  const marked = tried ? rows : []
+  const fixItemsNow = draftState === 'needs_fix' && Array.isArray(draft?.fix_items) ? sortFixItems(draft.fix_items) : []
+  const savedPaths = photos.filter(p => p.status === 'done' && p.path).map(p => p.path)
+  if (fixItemsNow.length && !fixBaseRef.current) {
+    fixBaseRef.current = Object.fromEntries(fixItemsNow.map(i => [i.field, fixFieldValue(i.field, fieldsFromRow(draft), draft.photos ?? [])]))
+  }
+  const fixChanged = fixItemsNow.filter(i => i.field !== 'other' && (serverChanged.includes(i.field)
+    || (fixBaseRef.current && fixFieldValue(i.field, fields, savedPaths) !== fixBaseRef.current[i.field]))).map(i => i.field)
+  const fixMarks = fixMarkedRows(fixItemsNow, fixChanged)
+  const marked = tried ? [...rows, ...fixMarks] : fixMarks
   const isMarked = k => marked.includes(k)
-  const startMarked = tried && (missing.includes('start') || missing.includes('start_past'))
+  const startMarked = (tried && (missing.includes('start') || missing.includes('start_past'))) || fixMarks.includes('start')
   const endMarked = tried && missing.includes('end')
   const pastMarked = tried && missing.includes('start_past')
 
   function onSend() {
     const cur = new Date()
+    const pv = getOrgStatePreview()
+    if (pv === 'brake') { setBlock({ kind: 'brake' }); return }
+    if (pv === 'zero') { setBlock({ kind: 'limit', limit: 8 }); return }
     setTried(true)
+    setSendMsg(null)
     flush()
     const missNow = missingFields(fieldsRef.current, cur, orgFallback)
     const rowsNow = missingRows(missNow)
     const endNow = missNow.includes('end')
-    if (!rowsNow.length) { setSheet('soon'); return }
-    const first = PAGE_ORDER.find(k => rowsNow.includes(k) || (k === 'end' && endNow))
+    if (!rowsNow.length) { submitNow(); return }
+    scrollToRow(PAGE_ORDER.find(k => rowsNow.includes(k) || (k === 'end' && endNow)))
+  }
+  function scrollToRow(first) {
     setTimeout(() => {
       const node = rowRefs.current[first]
       const sv = scrollRef.current
       if (!node || !sv) return
       node.measureLayout(findNodeHandle(sv), (_x, y) => sv.scrollTo({ y: Math.max(y - 90, 0), animated: true }), () => {})
     }, 80)
+  }
+
+  // Save what is waiting, then submit_event. Never a raw message: every answer is a layer, a sheet or a translated line.
+  async function submitNow() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true
+    setSendBusy(true); setSendMsg(null)
+    const stop = text => { sendBusyRef.current = false; if (aliveRef.current) { setSendBusy(false); setSendMsg(text) } }
+    if (photosRef.current.some(p => p.status === 'uploading')) { stop(t('evOrgSendWaitPhoto', lang)); return }
+    await flush()
+    if (!draftIdRef.current || Object.keys(dirtyRef.current).length) { stop(t(saveErrRef.current || 'evOrgErrNet', lang)); return }
+    let out
+    try {
+      const { data, error } = await supabase.rpc('submit_event', { p_id: draftIdRef.current })
+      out = sendOutcome(data, error)
+    } catch { out = { kind: 'error', key: 'evOrgErrNet' } }
+    sendBusyRef.current = false
+    if (!aliveRef.current) return
+    setSendBusy(false)
+    if (out.kind === 'sent') { setDraftState('pending'); setLayer('sent'); onChanged?.(); return }
+    if (out.kind === 'brake') { setBlock({ kind: 'brake' }); return }
+    if (out.kind === 'limit') { setBlock({ kind: 'limit', limit: out.limit }); return }
+    if (out.kind === 'fields') { setTried(true); setSendMsg(out.missing.length ? tCount('evOrgBox', out.missing.length, lang) : t('evOrgErrGeneric', lang)); return }
+    if (out.kind === 'unfixed') {
+      setServerChanged(fixItemsNow.map(i => i.field).filter(f => f !== 'other' && !out.fields.includes(f)))
+      setSendMsg(t('evOrgFixStill', lang).replace('{field}', out.fields.map(f => t(fixFieldKey(f), lang)).join(', ')))
+      return
+    }
+    setSendMsg(t(out.key, lang))
+  }
+
+  // Screen 4's Düzenle: a waiting submission goes back to an editable draft (withdraw; the first send stays counted).
+  async function editAgain() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
+    try {
+      const { error } = await supabase.rpc('withdraw_event_submission', { p_id: draftIdRef.current })
+      if (error) throw error
+      sendBusyRef.current = false; setSendBusy(false)
+      setDraftState('draft'); setLayer(null); onChanged?.()
+    } catch (e) { sendBusyRef.current = false; setSendBusy(false); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // "Etkinliği iptal et" after the confirm. An edit of a live event cancels the live event (cancel_my_event); a first submission still waiting for
+  // review is withdrawn (nothing else exists for it): it goes back to a draft that expires after 30 days, and the form closes.
+  async function cancelEvent() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
+    try {
+      const { error } = draft?.kind === 'edit' && draft?.event_id
+        ? await supabase.rpc('cancel_my_event', { p_event_id: draft.event_id })
+        : await supabase.rpc('withdraw_event_submission', { p_id: draftIdRef.current })
+      if (error) throw error
+      sendBusyRef.current = false
+      setCancelAsk(false)
+      onChanged?.(); onBack?.()
+    } catch (e) { sendBusyRef.current = false; setSendBusy(false); setCancelAsk(false); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // Screen 5's "Diğer" tick: the server keeps it on the submission (only accepted while a fix is open).
+  async function toggleOtherFixed() {
+    const next = !otherFixed
+    setOtherFixed(next)
+    try {
+      const { error } = await supabase.rpc('save_event_draft', { p_id: draftIdRef.current, p_fields: { fixed_other: next } })
+      if (error) throw error
+    } catch (e) { setOtherFixed(!next); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // Screen 5's jump button: close the layer and take the person to the row (or the photo sheet) the note is about.
+  function jumpToFix(item) {
+    setLayer(null)
+    if (!item) return
+    if (fixFieldOpensPhotos(item?.field)) { setTimeout(() => setSheet('photos'), 250); return }
+    const row = fixFieldRow(item?.field)
+    if (row) scrollToRow(row)
   }
   const regRow = k => el => { rowRefs.current[k] = el }
 
@@ -886,20 +1012,32 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </ScrollView>
 
         {/* Sticky bar */}
+        {!!sendMsg && <Text style={s.sendErr} accessibilityRole="alert">{sendMsg}</Text>}
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
           <View style={s.barLeft}>
-            {n > 0 && (
+            {draftState === 'needs_fix' ? (
+              hasLimit ? <Text style={s.barLabels}>{t('evOrgFixFree', lang)}</Text> : null
+            ) : n > 0 && (
               <>
                 <Text style={s.barCount}>{tCount('evOrgLeft', n, lang)}</Text>
                 <Text style={s.barLabels} numberOfLines={2}>{barLabels}</Text>
               </>
             )}
           </View>
-          <Button title={t('evOrgSendReview', lang)} onPress={onSend} wrap size="lg" style={s.barBtn} />
+          <Button title={t(draftState === 'needs_fix' ? 'evOrgFixResend' : 'evOrgSendReview', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" style={s.barBtn} />
         </View>
       </KeyboardAvoidingView>
 
       <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={[s.round, s.closeBtn, { top: insets.top + 8 }]} />
+      <BottomSheet visible={block != null} onClose={() => setBlock(null)} title={t('evOrgSendReview', lang)} lang={lang}>
+        <Text style={s.blockBody}>
+          {block?.kind === 'brake' ? t('evOrgBrake', lang) : t('evOrgAllowanceZero', lang).replace('{limit}', block?.limit != null ? localDigits(block.limit, lang) : '')}
+        </Text>
+        <Button title={t('done', lang)} onPress={() => setBlock(null)} fullWidth style={{ marginTop: 16 }} />
+      </BottomSheet>
+      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)} message={hasLimit ? t('evOrgCountsStill', lang) : undefined}
+        confirmLabel={t('evOrgCancelEvent', lang)} destructive loading={sendBusy} lang={lang}
+        onCancel={() => { if (!sendBusy) setCancelAsk(false) }} onConfirm={cancelEvent} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
       <GenreSheet visible={sheet === 'genre'} value={fields.music_genre} genres={genres} failed={genresFail} lang={lang} onClose={() => setSheet(null)} onRetry={loadGenres}
         onDone={g => { if (g !== (fields.music_genre ?? null)) change({ music_genre: g }); setSheet(null) }} />
@@ -911,10 +1049,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         onOpenRules={() => { setSheet(null); setRulesOpen(true) }} />
       <ConfirmDialog visible={removeAsk != null} title={t('evOrgPhotoRemoveAsk', lang)} confirmLabel={t('evOrgPhotoRemove', lang)} destructive lang={lang}
         onCancel={() => setRemoveAsk(null)} onConfirm={() => { const k = removeAsk; setRemoveAsk(null); if (k) removePhoto(k) }} />
-      <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
-        <Text style={s.soonBody}>{t('comingSoonBody', lang)}</Text>
-        <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
-      </BottomSheet>
       <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickStart'} title={t('evOrgDateRow', lang)} value={fields.start_date ? new Date(fields.start_date) : defaultStart()}
         minimumDate={new Date()} lang={lang} onClose={() => setSheet(null)} onConfirm={d => { change({ start_date: d.toISOString() }); setSheet(null) }} />
       <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickEnd'} title={t('evOrgDateEnd', lang)}
@@ -925,6 +1059,16 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         <PosterCropScreen lang={lang} uri={cropFor.uri} width={cropFor.width} height={cropFor.height} initialCrop={fields.poster_crop}
           category={cat ? t(CAT_LABEL[cat], lang) : ''} title={fields.title ?? ''} venue={venueName} dateText={fields.start_date ? dateLine(fields.start_date, lang) : ''}
           onBack={() => setCropFor(null)} onUse={c => { change({ poster_crop: c }); setCropFor(null) }} onOpenRules={() => setRulesOpen(true)} />
+      )}
+      {layer === 'sent' && (
+        <OrganiserSentView lang={lang} title={fields.title} startIso={fields.start_date} venue={venueName} kind={draft?.kind ?? 'new'} busy={sendBusy} errText={sendMsg}
+          onEdit={editAgain} onCancel={() => setCancelAsk(true)} onBack={requestClose}
+          onAddAnother={onAddAnother ? () => { onChanged?.(); onAddAnother() } : null} />
+      )}
+      {layer === 'fix' && (
+        <OrganiserFixView lang={lang} raw={{ ...(draft ?? {}), ...fields, photos: photos.filter(p => p.path).map(p => p.path) }} items={fixItemsNow} changed={fixChanged} hasLimit={hasLimit}
+          canCancel={draft?.kind === 'edit' && !!draft?.event_id} busy={sendBusy} errText={sendMsg} otherFixed={otherFixed}
+          onJump={jumpToFix} onToggleOther={toggleOtherFixed} onResend={submitNow} onCancel={() => setCancelAsk(true)} onBack={requestClose} />
       )}
       {rulesOpen === true && <PosterRulesPage lang={lang} onBack={() => setRulesOpen(false)} />}
       {venueOpen === true && (
@@ -1007,7 +1151,8 @@ const s = StyleSheet.create({
   perfInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   perfInput:   { flex: 1 },
   perfDone:    { minHeight: 48, paddingHorizontal: 18 },
-  soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
+  blockBody:   { ...type.body, color: colors.textPrimary, marginTop: 4 },
+  sendErr:     { flexShrink: 0, ...type.small, fontFamily: font.semibold, color: colors.dangerInkOnPage, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 8 },
   input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
   fieldLabel:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginBottom: 6 },
 

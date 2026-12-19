@@ -56,6 +56,15 @@ export function timeLabel(iso) {
   return p ? `${pad(p.hh)}:${pad(p.mm)}` : ''
 }
 
+// "Sat, 12 Dec · 20:00" (Famagusta clock), or '' when unreadable.
+export function dateLineOf(iso, lang) {
+  const p = famagustaParts(iso)
+  if (!p) return ''
+  let day = ''
+  try { day = new Date(Date.parse(iso)).toLocaleDateString(dateLocale(lang), { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ }) } catch { /* time only */ }
+  return [day, timeLabel(iso)].filter(Boolean).join(' · ')
+}
+
 // "12 Dec" in the reader's language (British order in English), from a plain { y, m, d }.
 function shortDate({ y, m, d }, lang) {
   try { return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short', timeZone: 'UTC' }) } catch { return `${d}/${m}` }
@@ -192,3 +201,23 @@ export function initialsOf(name) {
 
 // First private path of a submission's photos, or null.
 export const firstPhoto = raw => (Array.isArray(raw?.photos) && raw.photos.length ? raw.photos[0] : null)
+
+// What a row can do besides open: the actions its sheet offers (events organiser slice 3). A live event: edit (start_event_edit), cancel, copy; a past
+// one: copy. Rows of a draft, a waiting or a fix-requested submission open their own screen instead (no sheet), and a live event with an edit
+// waiting opens that edit. Hidden, removed and cancelled rows are not tappable (Berke, 19 Dec). Sample rows of the Preview switches (raw.preview) never have actions.
+export function rowActions(row) {
+  if (!row || row.raw?.preview) return []
+  if (row.type === 'event') {
+    if (row.kind === 'live') return ['edit', 'cancel', 'copy']
+    if (row.kind === 'past') return ['copy']
+  }
+  return []
+}
+
+// 'open' = the row opens its submission (draft form / screen 4 / screen 5), 'sheet' = the actions sheet, null = nothing.
+export function rowTap(row) {
+  if (!row || row.raw?.preview) return null
+  if (row.type === 'submission' && ['draft', 'pending', 'needs_fix'].includes(row.kind)) return 'open'
+  if (row.type === 'event' && row.kind === 'live' && row.edit) return 'open'
+  return rowActions(row).length ? 'sheet' : null
+}

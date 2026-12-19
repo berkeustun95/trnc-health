@@ -6,11 +6,13 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { EmptyState, RemoteImage } from '../ui'
 import { colors, category, type, radii, font, elevation, press } from '../../constants/theme'
-import { t, tCount, localDigits } from '../../constants/i18n'
+import { t, tCount, localDigits, hasOwnTranslation } from '../../constants/i18n'
+import { sortFixItems, fixReasonText } from '../../utils/orgSend'
 import {
   buildLists, groupByMonth, repeatCandidate, missingCount, draftDeleteInfo, fixItems, fixSource, metaLine,
-  firstPhoto, dayNumber, weekdayShort, monthTitle,
+  firstPhoto, dayNumber, weekdayShort, monthTitle, rowTap,
 } from '../../utils/myEvents'
+import OrganiserRowActions from './OrganiserRowActions'
 
 const POSTER_BUCKET = 'event-submissions'
 const POSTER_SIGN_SECONDS = 3600
@@ -52,16 +54,16 @@ function statusOf(row, lang) {
       const going = Number(raw.going) || 0
       return { text: going >= 3 ? `${t('evOrgSLive', lang)} · ${t('evGoingCount', lang).replace('{n}', String(going))}` : t('evOrgSLive', lang), color: colors.primaryDark }
     }
-    case 'hidden': return { text: t('evOrgSHidden', lang), color: colors.textSecondary }
+    case 'hidden': return { text: t('evOrgSHidden', lang), color: colors.textSecondary, icon: 'eye-off-outline' }
     case 'cancelled': return { text: t('evOrgSCancelled', lang), color: colors.textSecondary }
-    case 'removed': return { text: t('evOrgSRemoved', lang), color: colors.textSecondary }
+    case 'removed': return { text: t('evOrgSRemoved', lang), color: colors.dangerInkOnPage, dot: colors.dangerInkOnPage }
     default: return null
   }
 }
 
 function FixBox({ row, lang }) {
-  const items = fixItems(row)
-  const first = String(items[0]?.note ?? '').trim() || t('evOrgFixGeneric', lang)
+  const items = sortFixItems(fixItems(row))
+  const first = fixReasonText(items[0], k => hasOwnTranslation(k, lang), k => t(k, lang), lang) || t('evOrgFixGeneric', lang)
   const text = items.length > 1 ? t('evOrgFixMore', lang).replace('{first}', first).replace('{n}', String(items.length - 1)) : first
   return (
     <View style={s.fixBox}>
@@ -99,27 +101,35 @@ function EventRow({ row, lang, posterUri, onOpen }) {
         <View style={s.rowBody}>
           <Text style={s.rowTitle} numberOfLines={2}>{title}</Text>
           {!!meta && <Text style={s.rowMeta} numberOfLines={1}>{meta}</Text>}
-          {!!status && <Text style={[s.rowStatus, { color: status.color }]}>{status.text}</Text>}
+          {!!status && (
+            <View style={s.statusLine}>
+              {!!status.icon && <Ionicons name={status.icon} size={14} color={status.color} />}
+              {!!status.dot && <View style={[s.dot, { backgroundColor: status.dot }]} />}
+              <Text style={[s.rowStatus, { color: status.color }]}>{status.text}</Text>
+            </View>
+          )}
           {!!del && <Text style={s.rowMeta}>{del.today ? t('evOrgDeleteToday', lang) : t('evOrgDeleteOn', lang).replace('{date}', del.date)}</Text>}
         </View>
       </View>
       {(row.kind === 'needs_fix' || (row.kind === 'live' && fixSource(row))) && <FixBox row={row} lang={lang} />}
       {row.kind === 'live' && !fixSource(row) && row.edit?.state === 'pending' && <GreyBox text={t('evOrgEditInReview', lang)} />}
-      {row.kind === 'hidden' && <GreyBox text={t('evOrgHiddenNote', lang)} />}
-      {row.kind === 'removed' && <GreyBox text={note ? `${t('evOrgRemovedNote', lang)}\n${note}` : t('evOrgRemovedNote', lang)} />}
+      {row.kind === 'hidden' && <GreyBox text={`${t('evOrgHiddenNote', lang)}\n${t('evOrgHiddenNote2', lang)}`} />}
+      {row.kind === 'removed' && <GreyBox text={t('evOrgRemovedNote', lang)} />}
+      {row.kind === 'removed' && !!note && <View style={s.noteBox}><Text style={s.noteText}>{t('evOrgAdminNote', lang).replace('{note}', note)}</Text></View>}
     </Wrap>
   )
 }
 
-function RepeatCard({ row, lang }) {
+function RepeatCard({ row, lang, onPress }) {
+  const Wrap = onPress ? TouchableOpacity : View
   return (
-    <View style={s.repeat}>
+    <Wrap style={s.repeat} {...(onPress ? { onPress, activeOpacity: press.card, accessibilityRole: 'button' } : {})}>
       <Ionicons name="repeat" size={20} color={colors.primaryDark} />
       <View style={s.repeatBody}>
         <Text style={s.repeatQ}>{t('evOrgRepeatQ', lang).replace('{event}', String(row.raw.title).trim())}</Text>
         <Text style={s.repeatCta}>{t('evOrgRepeatCta', lang)}</Text>
       </View>
-    </View>
+    </Wrap>
   )
 }
 
@@ -131,10 +141,11 @@ export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = nu
   const text = limit == null || left == null ? null : left > 0
     ? tCount('evOrgAllowance', left, lang).replace('{limit}', lim)
     : t('evOrgAllowanceZero', lang).replace('{limit}', lim)
+  const blocked = limit != null && left === 0   // no spots left this month: the sentence, no button
   return (
     <View style={[s.bar, { paddingBottom: Math.max(bottomInset, 12) + 4 }]}>
-      {children}
-      {!!text && <Text style={[s.barText, !!children && { marginTop: 6 }]}>{text}</Text>}
+      {!blocked && children}
+      {!!text && <Text style={[s.barText, !!children && !blocked && { marginTop: 6 }]}>{text}</Text>}
     </View>
   )
 }
@@ -143,8 +154,11 @@ export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = nu
 const lastTab = { value: 'upcoming' }
 
 // rows = my_event_submissions() rows to show (already filtered by the caller). Poster links of private photos are signed here.
-// onOpenDraft(raw): a row in state 'draft' (a submission) opens the add form with it; every other row does nothing yet.
-export default function OrganiserEventList({ rows, now, lang, onOpenDraft }) {
+// onOpenDraft(raw): a draft, a waiting or a fix-requested submission (and a live event's waiting edit) opens in the form, which shows the right
+// screen for its state; a live / past event opens the actions sheet (utils/myEvents.js rowTap). onChanged() = reload, hasLimit = the place has a
+// monthly limit (the cancel confirm line), uid = the signed-in account, onPreview(row) = a Preview sample row was tapped (view only).
+export default function OrganiserEventList({ rows, now, lang, uid, hasLimit = true, onOpenDraft, onChanged, onPreview }) {
+  const [actionRow, setActionRow] = useState(null)
   const [tab, setTabState] = useState(lastTab.value)
   const setTab = k => { lastTab.value = k; setTabState(k) }
   const [posters, setPosters] = useState({})   // private path → signed url
@@ -177,6 +191,14 @@ export default function OrganiserEventList({ rows, now, lang, onOpenDraft }) {
     return /^https?:/i.test(p) ? p : posters[p] ?? null
   }
 
+  function openOf(r) {
+    if (r.raw?.preview) return onPreview && !['hidden', 'removed'].includes(r.kind) ? () => onPreview(r) : null
+    const tap = rowTap(r)
+    if (tap === 'open') return onOpenDraft ? () => onOpenDraft(r.type === 'event' ? r.edit : r.raw) : null
+    if (tap === 'sheet') return () => setActionRow(r)
+    return null
+  }
+
   const counts = { upcoming: lists.upcoming.length, drafts: lists.drafts.length, past: 0 }
   const allEmpty = !lists.upcoming.length && !lists.drafts.length && !lists.past.length
   const list = lists[tab]
@@ -193,10 +215,11 @@ export default function OrganiserEventList({ rows, now, lang, onOpenDraft }) {
         <View key={g.key ?? 'undated'}>
           {!!g.key && <Text style={s.month}>{cap(monthTitle(g.key, lang))}</Text>}
           {g.rows.map(r => <EventRow key={r.key} row={r} lang={lang} posterUri={posterOf(r)}
-            onOpen={onOpenDraft && r.kind === 'draft' && r.type === 'submission' && r.raw?.kind === 'new' ? () => onOpenDraft(r.raw) : null} />)}
+            onOpen={openOf(r)} />)}
         </View>
       ))}
-      {!!repeat && <RepeatCard row={repeat} lang={lang} />}
+      {!!repeat && <RepeatCard row={repeat} lang={lang} onPress={() => setActionRow(repeat)} />}
+      <OrganiserRowActions row={actionRow} uid={uid} lang={lang} hasLimit={hasLimit} onClose={() => setActionRow(null)} onOpenDraft={onOpenDraft} onChanged={onChanged} />
     </>
   )
 }
@@ -221,7 +244,11 @@ const s = StyleSheet.create({
   rowBody:     { flex: 1, minWidth: 0, gap: 2 },
   rowTitle:    { ...type.rowTitle, color: colors.textPrimary },
   rowMeta:     { ...type.small, color: colors.textSecondary },
-  rowStatus:   { ...type.small, fontFamily: font.semibold, marginTop: 2 },
+  rowStatus:   { ...type.small, fontFamily: font.semibold },
+  statusLine:  { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  dot:         { width: 8, height: 8, borderRadius: 4 },
+  noteBox:     { marginTop: 8, padding: 10, borderRadius: radii.md, backgroundColor: colors.dangerLight },
+  noteText:    { ...type.small, color: colors.textPrimary },
 
   fixBox:      { marginTop: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.dangerLight },
   fixText:     { ...type.small, color: colors.textPrimary },
