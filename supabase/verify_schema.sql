@@ -9619,7 +9619,13 @@ WITH report AS (
                    WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%')
                   = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')
                          -- 20261290 adds the organiser functions that legitimately read organizer_id (derived from the harness after applying it, never a remembered list)
-                         THEN 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, private.release_place_events, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
+                         -- 20261308 rewrites private.event_allowance(uuid,uuid): it counts the own approved organiser events with no place (organizer_id = the uid passed in) and returns two
+                         -- integers (used, lim), no row data; only its owner can EXECUTE it (the 20261308 H token pins its body md5 and that rule). It is on the list exactly while the 20261308 body is live:
+                         -- 20261309 (the undo) deletes the 20261308 ledger row and a re-apply records it again (the undo-filter convention), so "20261308 recorded" = "its body live".
+                         THEN CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql')
+                                   THEN 'private.event_allowance, '
+                                   ELSE '' END
+                              || 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, private.release_place_events, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
                          ELSE 'public.admin_event_organizers, public.ev_guard_write' END, false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.

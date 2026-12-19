@@ -605,6 +605,42 @@ eq('RED: the row notices 20261290\'s request_event_fix body', await (async () =>
     eq('after 20261291 (undo of 20261290, recorded; 20261290 not): the 20261308 rows are dropped by the filter (the settings table is gone there)', await kept(d), ['20261309H'])
     eq('and the undo-limits end-state row stays green when 20261290 is not recorded', await rows(d, TOK_U), [true])
   }
+  // 20261264 (b): the whole row (admin_event_organizers + the exact list of functions that read organizer_id), in every state it must be green in
+  {
+    const R64 = cut("UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER", '-- 20261264 (c)')
+    const liveList = async d => (await q(d, 'pg', `SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname) l FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%'`)).rows[0].l
+    const LIM_ARM = `filename = '${LIM}')`
+    eq('the 20261264 (b) cut is ONE `UNION ALL SELECT` row', R64.match(/^\s*UNION ALL SELECT /gm)?.length, 1)
+    eq('(i) 20261290 + 20261303 only: green', await rows(d0, R64), [true])
+    const dL = await fresh(LIM)
+    const live = await liveList(dL)
+    console.log(`  live list with 20261308 applied: ${live}`)
+    ok('(ii) the live list names private.event_allowance (it reads organizer_id = the uid passed in)', live.split(', ').includes('private.event_allowance'), live)
+    eq('(ii) + 20261308: green', await rows(dL, R64), [true])
+    const dU = await fresh(LIM); await applyFile(dU, dir(UNDO_LIM))
+    eq('(iii) 20261308 then its undo: green', await rows(dU, R64), [true])
+    const dR = await fresh(LIM); await applyFile(dR, dir(UNDO_LIM)); await applyFile(dR, dir(LIM))
+    eq('(iv) 20261308, undo, 20261308 again: green', await rows(dR, R64), [true])
+    const dB = await freshDb(FIXTURE)
+    for (const f of BASE) { const r = await applyFile(dB, dir(f)); if (!r.ok) throw new Error(`${f}: ${r.msg}`) }
+    eq('(v) before 20261290 (photos-security base only; the ELSE arm): green', [await ledger(dB, MIG), await rows(dB, R64)], [0, [true]])
+    // RED FIRST (a): the row as it was before the fix = the same row with the 20261308 arm never taken
+    if (R64.split(LIM_ARM).length !== 2) throw new Error('anchor not found exactly once: ' + LIM_ARM)
+    const OLD64 = R64.replace(LIM_ARM, `filename = '${LIM}' AND false)`)
+    eq('RED (a): the pre-fix row is false with 20261308 applied', await rows(dL, OLD64), [false])
+    eq('POSITIVE CONTROL for (a): the pre-fix row is still green without 20261308', await rows(d0, OLD64), [true])
+    // RED (b): a new function reading organizer_id, in public and in private, is noticed
+    for (const sch of ['public', 'private']) {
+      const d = await fresh(LIM)
+      await q(d, 'pg', `CREATE FUNCTION ${sch}.zz_probe() RETURNS int LANGUAGE sql AS $f$ SELECT count(*)::int FROM public.events WHERE organizer_id IS NULL $f$`)
+      eq(`RED (b): a new ${sch} function that reads organizer_id is false (20261308 applied)`, [await rows(d, R64), (await liveList(d)).includes(`${sch}.zz_probe`)], [[false], true])
+    }
+    // RED (c): event_allowance reads organizer_id but 20261308 is not recorded
+    const dC = await fresh(LIM)
+    await dC.exec(`DELETE FROM public.schema_migrations_applied WHERE filename = '${LIM}'`)
+    eq('RED (c): event_allowance live, 20261308 not recorded: false', [await ledger(dC, LIM), (await liveList(dC)).includes('private.event_allowance'), await rows(dC, R64)], [0, true, [false]])
+  }
 }
 
 console.log('\n11. THE ACTIVE-EVENTS RULE (20261308): what counts, what does not, what a send / withdraw does at the limit')
