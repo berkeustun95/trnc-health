@@ -4530,6 +4530,32 @@ WITH report AS (
       AND COALESCE((SELECT NOT public FROM storage.buckets WHERE id = 'event-submissions'), false)
     ) END
   -- 20261291-END
+  -- 20261303-BEGIN
+  -- 20261303 (Events organiser: the age check on private photo uploads, Berke 2026-12-17): event_submission_path_ok's 'insert' branch starts with public.i_am_adult(), and NO other branch asks the age
+  -- ('read' and 'delete' are 20261290's text: an account under 18 still sees and deletes its own draft photos). One mention of i_am_adult in the whole body; the switch call (checked by the 20261290 row above) stays;
+  -- SECURITY DEFINER, STABLE, search_path public + pg_temp, owner postgres, EXECUTE for authenticated only (no PUBLIC, no anon). Red until 20261303 is applied. Filtered by report_f once 20261304 (its undo) is recorded and
+  -- 20261303 is not, or once 20261291 has undone 20261290 (the function is gone then).
+  UNION ALL SELECT '20261303_events_organiser_agegap','event_submission_path_ok: the insert branch asks i_am_adult() first, read and delete do not (i_am_adult named exactly once); DEFINER + STABLE + search_path public, pg_temp; authenticated-only EXECUTE',
+    COALESCE((SELECT p.prosecdef AND p.provolatile = 's' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+                     AND position('WHEN ''insert'' THEN public.i_am_adult() AND v_state IN (''draft'', ''needs_fix'')' IN p.prosrc) > 0
+                     AND position('WHEN ''read''   THEN true' IN p.prosrc) > 0
+                     AND position('WHEN ''delete'' THEN v_state IN (''draft'', ''needs_fix'')' IN p.prosrc) > 0
+                     AND (length(p.prosrc) - length(replace(p.prosrc, 'i_am_adult', ''))) = length('i_am_adult')
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false)
+  -- 20261303-END
+  -- 20261304-BEGIN
+  -- 20261304 (the undo of 20261303): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261303 is NOT recorded, the END STATE is asserted: event_submission_path_ok is exactly the body 20261290
+  -- installed (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-agegap-sql.mjs) and does not name i_am_adult. Green too while 20261290 itself is not recorded (20261291 removed the function).
+  UNION ALL SELECT '20261304_undo_events_organiser_agegap','undone state: pending until 20261304 is applied; then (20261303 not recorded) event_submission_path_ok is 20261290''s body again, no age condition',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261304_undo_events_organiser_agegap.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261303_events_organiser_agegap.sql') THEN true
+         WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
+    ELSE COALESCE((SELECT md5(p.prosrc) = 'e9527fd317dfaab8a50c1689d3b11d2e' AND position('i_am_adult' IN p.prosrc) = 0 AND p.prosecdef AND p.provolatile = 's'
+                     AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false) END
+  -- 20261304-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -10178,6 +10204,8 @@ WITH report AS (
    WHERE NOT (r.migration = '20261264_events_photos_security' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql')))
      AND NOT (r.migration = '20261266_place_photo_changes' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')))
      AND NOT (r.migration = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
+     AND NOT (r.migration = '20261303_events_organiser_agegap' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261304_undo_events_organiser_agegap.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261303_events_organiser_agegap.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────

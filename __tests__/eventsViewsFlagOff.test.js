@@ -21,9 +21,9 @@ function ungated(src, needles) {
 const NEEDLES = ['baseSet(', 'loadGoingCounts(', "rpc('event_going_counts'", 'newShows(', 'created_at, source, last_seen_at', '<EventViewRow', 'groupNew(', 'orderPopular(', 'setCountsEpoch(']
 
 describe('Events 1B (EVENTS_VIEWS) flag-off parity', () => {
-  test('flag is false, mirrored in the flag guard, and the switch needs EVENTS_FIND too', () => {
-    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_VIEWS_LIVE = false\s*$/m)
-    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*EVENTS_VIEWS_LIVE:\s+false,/m)
+  test('flag is on (go-live 2026-12-18), mirrored in the flag guard, and the switch needs EVENTS_FIND too', () => {
+    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_VIEWS_LIVE = true\s*$/m)
+    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*EVENTS_VIEWS_LIVE:\s+true,/m)
     expect(read('constants/redesign.js')).toMatch(/export const EVENTS_VIEWS = EVENTS_FIND && \(EVENTS_VIEWS_LIVE \|\| \(typeof __DEV__ !== 'undefined' && __DEV__\) \|\| IS_PREVIEW_BUILD\)\s*$/m)
   })
 

@@ -321,3 +321,8 @@ hotel;kitob-sunport-hotel-kyrenia;Sunport Hotel;kyrenia;Alsancak;Google Places, 
 hotel;kitob-the-pine-bay-club-hotel-kyrenia;The Pine Bay Club Hotel;kyrenia;Alsancak;Google Places, corroborated: region_audit+address_town+name_match
 hotel;kitob-velmer-hotel-lefke;Velmer Hotel;lefke;Gemikonağı;Google Places, corroborated: region_audit+address_town+phone_match+name_match
 event_venue;gisekibris-ada-kent-universitesi-konferans-salonu;Ada Kent Üniversitesi Konferans Salonu;gazimagusa;Kurtuluş Sk 21/A;Google Maps link from the university site (adakent.edu.tr), address matches OSM way/91642800; approved 2026-12-07
+event_venue;gisekibris-kolektif;kolektif;girne;Karaoğlanoğlu Cd 323;Point read off Google Maps by Berke, street checked against OSM; approved 2026-12-16 (2B go 2026-12-19)
+event_venue;gisekibris-kapi-lefkosa;KAPI Lefkoşa;lefkosa;Tanzimat Sk;Point read off Google Maps by Berke, street checked against OSM; approved 2026-12-16 (2B go 2026-12-19)
+event_venue;gisekibris-elizabeth-club;Elizabeth Club;girne;Dr. Fazıl Küçük Cd;Point read off Google Maps by Berke, street checked against OSM; approved 2026-12-16 (2B go 2026-12-19)
+event_venue;gisekibris-cheetah-club;Cheetah Club;girne;Ecevit Cd 176;Point read off Google Maps by Berke, street checked against OSM; approved 2026-12-16 (2B go 2026-12-19)
+event_venue;gisekibris-red-moon;Red Moon;lefkosa;Bedrettin Demirel Cd;Point read off Google Maps by Berke, street checked against OSM; approved 2026-12-16 (2B go 2026-12-19)

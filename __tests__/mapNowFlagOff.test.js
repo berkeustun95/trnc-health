@@ -21,9 +21,9 @@ function ungated(src, needles) {
 const NEEDLES = ['composeMapNow(', 'venueCards(', 'stripTags(', ', source, last_seen_at', 'liveLabel=', 'live={', 'tags={stripTagMap}', 'mapNow.']
 
 describe('Events 1C (MAP_NOW) flag-off parity', () => {
-  test('flag is false, mirrored in the flag guard, and the switch needs EVENTS_FIND and EVENTS_SOCIAL too', () => {
-    expect(read('constants/flags.js')).toMatch(/^export const MAP_NOW_LIVE = false\s*$/m)
-    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*MAP_NOW_LIVE:\s+false,/m)
+  test('flag is on (go-live 2026-12-18), mirrored in the flag guard, and the switch needs EVENTS_FIND and EVENTS_SOCIAL too', () => {
+    expect(read('constants/flags.js')).toMatch(/^export const MAP_NOW_LIVE = true\s*$/m)
+    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*MAP_NOW_LIVE:\s+true,/m)
     expect(read('constants/redesign.js')).toMatch(/export const MAP_NOW = EVENTS_FIND && EVENTS_SOCIAL && \(MAP_NOW_LIVE \|\| \(typeof __DEV__ !== 'undefined' && __DEV__\) \|\| IS_PREVIEW_BUILD\)\s*$/m)
   })
 
