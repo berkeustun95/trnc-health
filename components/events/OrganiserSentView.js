@@ -13,15 +13,19 @@ const SOON_MS = 24 * 60 * 60 * 1000
 
 function Steps({ lang }) {
   const steps = [['evOrgSentTitle', 'done'], ['evOrgStepReview', 'now'], ['evOrgSLive', 'next']]
+  const label = steps.map(([key, st]) => `${t(key, lang)}${st === 'now' ? ` (${t('evOrgStepNow', lang)})` : ''}`).join(', ')
   return (
-    <View style={s.steps} accessibilityRole="progressbar">
+    <View style={s.steps} accessible accessibilityLabel={label}>
       {steps.map(([key, st], i) => (
         <View key={key} style={s.step}>
-          <View style={[s.dot, st === 'done' && s.dotDone, st === 'now' && s.dotNow]}>
-            {st === 'done' && <Ionicons name="checkmark" size={14} color={colors.card} />}
+          <View style={s.dotRow}>
+            {i > 0 ? <View style={[s.line, steps[i - 1][1] === 'done' && s.lineDone]} /> : <View style={s.lineGap} />}
+            <View style={[s.dot, st === 'done' && s.dotDone, st === 'now' && s.dotNow]}>
+              {st === 'done' && <Ionicons name="checkmark" size={14} color={colors.card} />}
+            </View>
+            {i < steps.length - 1 ? <View style={[s.line, st === 'done' && s.lineDone]} /> : <View style={s.lineGap} />}
           </View>
-          <Text style={[s.stepText, st !== 'next' && s.stepTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t(key, lang)}</Text>
-          {i < steps.length - 1 && <View style={[s.line, st === 'done' && s.lineDone]} />}
+          <Text style={[s.stepText, st !== 'next' && s.stepTextOn]}>{t(key, lang)}</Text>
         </View>
       ))}
     </View>
@@ -59,8 +63,8 @@ export default function OrganiserSentView({ lang, title, startIso, venue, kind, 
               <Text style={s.linkText}>{t('uiEdit', lang)}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={onCancel} disabled={busy} style={s.link} activeOpacity={press.small} accessibilityRole="button">
-              <Ionicons name="close-circle-outline" size={18} color={colors.dangerInkOnPage} />
-              <Text style={[s.linkText, { color: colors.dangerInkOnPage }]}>{t('evOrgCancelEvent', lang)}</Text>
+              <Ionicons name="close-circle-outline" size={18} color={colors.dangerInk} />
+              <Text style={[s.linkText, { color: colors.dangerInk }]}>{t('evOrgCancelEvent', lang)}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -85,19 +89,21 @@ const s = StyleSheet.create({
   sentHead:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sentTitle: { ...type.rowTitle, color: colors.textPrimary },
   body:      { ...type.body, color: colors.textPrimary, marginTop: 8 },
-  steps:     { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
-  step:      { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  steps:     { flexDirection: 'row', marginTop: 16 },
+  step:      { flex: 1, alignItems: 'center', gap: 6 },
+  dotRow:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
   dot:       { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.fieldBorder, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   dotDone:   { backgroundColor: colors.primary, borderColor: colors.primary },
   dotNow:    { borderColor: colors.primary },
-  stepText:  { ...type.meta, color: colors.textSecondary, flexShrink: 1 },
+  stepText:  { ...type.meta, color: colors.textSecondary, textAlign: 'center' },
   stepTextOn:{ color: colors.textPrimary, fontFamily: font.semibold },
-  line:      { flex: 1, height: 2, minWidth: 6, backgroundColor: colors.border },
+  line:      { flex: 1, height: 2, backgroundColor: colors.border },
+  lineGap:   { flex: 1, height: 2 },
   lineDone:  { backgroundColor: colors.primary },
   soon:      { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, marginTop: 12 },
   grey:      { padding: 12, borderRadius: radii.md, backgroundColor: colors.soft },
   greyText:  { ...type.small, color: colors.textSecondary },
-  err:       { ...type.small, color: colors.dangerInkOnPage },
+  err:       { ...type.small, color: colors.dangerInk },
   links:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   link:      { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TAP, paddingHorizontal: 12 },
   linkText:  { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },

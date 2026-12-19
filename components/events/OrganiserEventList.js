@@ -10,7 +10,7 @@ import { t, tCount, localDigits, hasOwnTranslation } from '../../constants/i18n'
 import { sortFixItems, fixReasonText } from '../../utils/orgSend'
 import {
   buildLists, groupByMonth, repeatCandidate, missingCount, draftDeleteInfo, fixItems, fixSource, metaLine,
-  firstPhoto, dayNumber, weekdayShort, monthTitle, rowTap,
+  firstPhoto, dayNumber, weekdayShort, monthTitle, rowTap, rowActions,
 } from '../../utils/myEvents'
 import OrganiserRowActions from './OrganiserRowActions'
 
@@ -48,23 +48,27 @@ function statusOf(row, lang) {
       return { text: n > 0 ? `${t('evOrgSDraft', lang)} · ${tCount('evOrgMissing', n, lang)}` : t('evOrgSDraft', lang), color: colors.textSecondary }
     }
     case 'pending': return { text: t('evOrgSReview', lang), color: category.explore.ink }
-    case 'needs_fix': return { text: t('evOrgSFix', lang), color: colors.dangerInkOnPage }
+    case 'needs_fix': return { text: t('evOrgSFix', lang), color: colors.dangerInk }
     case 'live': {
-      if (fixSource(row)) return { text: t('evOrgSFix', lang), color: colors.dangerInkOnPage }
+      if (fixSource(row)) return { text: t('evOrgSFix', lang), color: colors.dangerInk }
       const going = Number(raw.going) || 0
       return { text: going >= 3 ? `${t('evOrgSLive', lang)} · ${t('evGoingCount', lang).replace('{n}', String(going))}` : t('evOrgSLive', lang), color: colors.primaryDark }
     }
     case 'hidden': return { text: t('evOrgSHidden', lang), color: colors.textSecondary, icon: 'eye-off-outline' }
     case 'cancelled': return { text: t('evOrgSCancelled', lang), color: colors.textSecondary }
-    case 'removed': return { text: t('evOrgSRemoved', lang), color: colors.dangerInkOnPage, dot: colors.dangerInkOnPage }
+    case 'removed': return { text: t('evOrgSRemoved', lang), color: colors.dangerInk, dot: colors.dangerInk }
     default: return null
   }
 }
 
-function FixBox({ row, lang }) {
+function fixBoxText(row, lang) {
   const items = sortFixItems(fixItems(row))
   const first = fixReasonText(items[0], k => hasOwnTranslation(k, lang), k => t(k, lang), lang) || t('evOrgFixGeneric', lang)
-  const text = items.length > 1 ? t('evOrgFixMore', lang).replace('{first}', first).replace('{n}', String(items.length - 1)) : first
+  return items.length > 1 ? t('evOrgFixMore', lang).replace('{first}', first).replace('{n}', String(items.length - 1)) : first
+}
+
+function FixBox({ row, lang }) {
+  const text = fixBoxText(row, lang)
   return (
     <View style={s.fixBox}>
       <Text style={s.fixText}>{text}</Text>
@@ -86,8 +90,14 @@ function EventRow({ row, lang, posterUri, onOpen }) {
   const del = row.kind === 'draft' ? draftDeleteInfo(raw.last_touched_at, lang) : null
   const note = String(raw.admin_note ?? '').trim()
   const Wrap = onOpen ? TouchableOpacity : View
+  const hasFix = row.kind === 'needs_fix' || (row.kind === 'live' && !!fixSource(row))
+  const a11y = [title, meta, status?.text, hasFix ? fixBoxText(row, lang) : null,
+    row.kind === 'live' && !hasFix && row.edit?.state === 'pending' ? t('evOrgEditInReview', lang) : null,
+    row.kind === 'hidden' ? `${t('evOrgHiddenNote', lang)} ${t('evOrgHiddenNote2', lang)}` : null,
+    row.kind === 'removed' ? [t('evOrgRemovedNote', lang), note ? t('evOrgAdminNote', lang).replace('{note}', note) : null].filter(Boolean).join(' ') : null,
+  ].filter(Boolean).join(', ')
   return (
-    <Wrap style={s.row} {...(onOpen ? { onPress: onOpen, activeOpacity: press.card, accessibilityRole: 'button', accessibilityLabel: title } : {})}>
+    <Wrap style={s.row} accessible={!onOpen ? true : undefined} accessibilityLabel={a11y} {...(onOpen ? { onPress: onOpen, activeOpacity: press.card, accessibilityRole: 'button' } : {})}>
       <View style={s.rowTop}>
         <View style={s.dayBlock}>
           <Text style={s.dayNum}>{dated ? dayNumber(row.startIso) : '–'}</Text>
@@ -110,6 +120,7 @@ function EventRow({ row, lang, posterUri, onOpen }) {
           )}
           {!!del && <Text style={s.rowMeta}>{del.today ? t('evOrgDeleteToday', lang) : t('evOrgDeleteOn', lang).replace('{date}', del.date)}</Text>}
         </View>
+        {!!onOpen && <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} style={{ alignSelf: 'center' }} accessibilityElementsHidden importantForAccessibility="no" />}
       </View>
       {(row.kind === 'needs_fix' || (row.kind === 'live' && fixSource(row))) && <FixBox row={row} lang={lang} />}
       {row.kind === 'live' && !fixSource(row) && row.edit?.state === 'pending' && <GreyBox text={t('evOrgEditInReview', lang)} />}
@@ -218,7 +229,7 @@ export default function OrganiserEventList({ rows, now, lang, uid, hasLimit = tr
             onOpen={openOf(r)} />)}
         </View>
       ))}
-      {!!repeat && <RepeatCard row={repeat} lang={lang} onPress={() => setActionRow(repeat)} />}
+      {!!repeat && <RepeatCard row={repeat} lang={lang} onPress={rowActions(repeat).length ? () => setActionRow(repeat) : null} />}
       <OrganiserRowActions row={actionRow} uid={uid} lang={lang} hasLimit={hasLimit} onClose={() => setActionRow(null)} onOpenDraft={onOpenDraft} onChanged={onChanged} />
     </>
   )
@@ -252,7 +263,7 @@ const s = StyleSheet.create({
 
   fixBox:      { marginTop: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.dangerLight },
   fixText:     { ...type.small, color: colors.textPrimary },
-  fixCta:      { ...type.small, fontFamily: font.semibold, color: colors.dangerInkOnPage, marginTop: 6 },
+  fixCta:      { ...type.small, fontFamily: font.semibold, color: colors.dangerInk, marginTop: 6 },
   greyBox:     { marginTop: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.soft },
   greyText:    { ...type.small, color: colors.textSecondary },
 

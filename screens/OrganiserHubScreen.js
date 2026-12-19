@@ -83,6 +83,7 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
   const [pageError, setPageError] = useState(false)
   const pv = useOrgStatePreview()
   const [pvRow, setPvRow] = useState(null)
+  const closePv = useCallback(() => setPvRow(null), [])
 
   const load = useCallback(async () => {
     try {
@@ -172,7 +173,7 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
         )}
       </SafeAreaView>
 
-      <OrganiserStatePreview row={pvRow} lang={lang} onClose={() => setPvRow(null)} />
+      <OrganiserStatePreview row={pvRow} lang={lang} onClose={closePv} />
       <BottomSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={t('evOrgMoreOptions', lang)} lang={lang}>
         <TouchableOpacity style={s.menuRow} activeOpacity={press.small} accessibilityRole="button"
           onPress={() => { setSheet(null); setUnlinkErr(null); setConfirm(true) }}>

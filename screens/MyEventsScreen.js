@@ -132,6 +132,7 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
   const [personal, setPersonal] = useState(null)   // { left, limit } of an account without a place, null = unknown
   const pv = useOrgStatePreview()
   const [pvRow, setPvRow] = useState(null)
+  const closePv = useCallback(() => setPvRow(null), [])
 
   const load = useCallback(async () => {
     try {
@@ -193,7 +194,7 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
         )}
       </SafeAreaView>
 
-      <OrganiserStatePreview row={pvRow} lang={lang} onClose={() => setPvRow(null)} />
+      <OrganiserStatePreview row={pvRow} lang={lang} onClose={closePv} />
       <HowSheet visible={sheet === 'how'} lang={lang} onClose={() => setSheet(null)} />
       <NameSheet visible={sheet === 'name'} initial={name} lang={lang} onClose={() => setSheet(null)}
         onSaved={n => { setName(n); setSheet(null) }} onBanned={() => { setBanned(true); setSheet('banned') }} />

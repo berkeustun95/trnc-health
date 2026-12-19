@@ -169,6 +169,37 @@ function runHome(state){
     return undefined }})
   return {r:hfn(ctx), calls:calls.join(' ')}
 }
+// EventFormScreen's own backRef body (what eventFormBackRef.current runs): the layers inside the add form close in this order, innermost first,
+// and only then does the form itself close (requestClose). cancelAsk must close BEFORE the sent / fix layer it was opened from.
+const FORM=path.join(__dirname,'..','screens','EventFormScreen.js')
+const fsrc=fs.readFileSync(FORM,'utf8')
+const FANCHOR='backRef.current = () => {'
+const fs0=fsrc.indexOf(FANCHOR)
+if(fs0===-1){ console.error('back chain: EventFormScreen backRef anchor not found: '+FANCHOR); process.exit(1) }
+let fi=fs0+FANCHOR.length-1, fd=0, fj=fi
+for(;fj<fsrc.length;fj++){ if(fsrc[fj]==='{')fd++; else if(fsrc[fj]==='}'){fd--; if(!fd)break} }
+const fbody=fsrc.slice(fi+1,fj)
+if(!/requestClose\(\)\s*return true\s*$/.test(fbody)){ console.error('back chain: extracted form body is not the backRef\n'+fbody.slice(0,200)); process.exit(1) }
+const ffn=new Function('ctx',`with(ctx){ ${fbody} }`)
+function runForm(state){
+  const calls=[]
+  const ctx=new Proxy({}, {has:()=>true, get:(_,k)=>{
+    if(k===Symbol.unscopables) return undefined
+    if(k in state) return state[k]
+    if(k==='requestClose') return ()=>calls.push('requestClose')
+    if(typeof k==='string' && /^set/.test(k)) return (...a)=>calls.push(k+'('+a.map(x=>JSON.stringify(x)).join(',')+')')
+    return undefined }})
+  return {r:ffn(ctx), calls:calls.join(' ')}
+}
+const formCases=[
+ ['Form: block sheet open over the sent layer -> closes the sheet only', {block:{kind:'brake'}, layer:'sent', cancelAsk:false}, r=>r.r===true && r.calls==='setBlock(null)'],
+ ['Form: cancel confirm open over the sent layer -> closes the confirm, NOT the layer', {block:null, cancelAsk:true, layer:'sent'}, r=>r.r===true && r.calls==='setCancelAsk(false)'],
+ ['Form: cancel confirm open over the fix layer -> closes the confirm, NOT the layer', {block:null, cancelAsk:true, layer:'fix'}, r=>r.r===true && r.calls==='setCancelAsk(false)'],
+ ['Form: sent / fix layer, nothing above it -> the form closes', {block:null, cancelAsk:false, layer:'sent'}, r=>r.r===true && r.calls==='requestClose'],
+ ['Form: a sheet open, no layer -> closes the sheet', {block:null, cancelAsk:false, layer:null, sheet:'photos'}, r=>r.r===true && r.calls==='setSheet(null)'],
+ ['Form: nothing open -> the form closes', {block:null, cancelAsk:false, layer:null, sheet:null}, r=>r.r===true && r.calls==='requestClose'],
+]
+for (const [n,st,ok] of formCases){ let r; try{ r=runForm(st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
 const homeCases=[
  ['HomeScreen backRef: Tüm hizmetler open -> closeAllServices, true', {allServicesOpen:true}, r=>r.r===true && r.calls==='closeAllServices'],
  ['HomeScreen backRef: search open -> closeSearch only', {searchOpen:true}, r=>r.r===true && r.calls==='closeSearch'],
@@ -178,5 +209,5 @@ const homeCases=[
  ['HomeScreen backRef: nothing open -> false (exit chain continues)', {}, r=>r.r===false && r.calls===''],
 ]
 for (const [n,st,ok] of homeCases){ let r; try{ r=runHome(st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
-console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length}/${cases4.length+cases.length+homeCases.length})`)
+console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length+formCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length+formCases.length}/${cases4.length+cases.length+homeCases.length+formCases.length})`)
 if(bad) process.exit(1)

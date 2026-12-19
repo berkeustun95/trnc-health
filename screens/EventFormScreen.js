@@ -430,10 +430,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [nameBusy, setNameBusy] = useState(false)
   const [nameErr, setNameErr] = useState(null)
   const [placeNames, setPlaceNames] = useState({})
-  const saveErrRef = useRef(null)
+  const saveKeyRef = useRef(null)          // the i18n key of the last save's failure, written the moment it fails (state would still be the old one after an await)
 
   fieldsRef.current = fields
-  saveErrRef.current = saveErr
   photosRef.current = photos
 
   // ── the phone copy ──
@@ -466,6 +465,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         draftIdRef.current = data
         AsyncStorage.removeItem(localKey(null)).catch(() => {})
       }
+      saveKeyRef.current = null
       forceCreateRef.current = false
       loadedCleanRef.current = {}
       const left = Object.keys(dirtyRef.current).length > 0
@@ -476,7 +476,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     } catch (e) {
       dirtyRef.current = { ...patch, ...dirtyRef.current }
       persistLocal()
-      if (aliveRef.current) { setSaveErr(draftErrorKey(e)); setSaveState('error') }
+      saveKeyRef.current = draftErrorKey(e)
+      if (aliveRef.current) { setSaveErr(saveKeyRef.current); setSaveState('error') }
     }
   }
 
@@ -618,8 +619,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       if (venueOpen) { setVenueOpen(false); return true }
       if (cropFor) { setCropFor(null); return true }
       if (block) { setBlock(null); return true }
-      if (layer) { requestClose(); return true }
       if (cancelAsk) { setCancelAsk(false); return true }
+      if (layer) { requestClose(); return true }
       if (sheet) { setSheet(null); return true }
       requestClose()
       return true
@@ -652,7 +653,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     patchPhoto(key, { status: 'uploading', progress: 0, errKey: null })
     if (!draftIdRef.current) await flush({ create: true })
     const id = draftIdRef.current
-    if (!id) { patchPhoto(key, { status: 'failed', errKey: saveErrRef.current || 'evOrgErrGeneric' }); return }
+    if (!id) { patchPhoto(key, { status: 'failed', errKey: saveKeyRef.current || 'evOrgErrGeneric' }); return }
     const used = [...photosRef.current.map(p => p.path), ...pendingDeletesRef.current]
     const num = nextPhotoNumber(used, [...triedNumbersRef.current])
     const path = num ? photoPath(uid, id, num, item.mime) : null
@@ -785,7 +786,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     const stop = text => { sendBusyRef.current = false; if (aliveRef.current) { setSendBusy(false); setSendMsg(text) } }
     if (photosRef.current.some(p => p.status === 'uploading')) { stop(t('evOrgSendWaitPhoto', lang)); return }
     await flush()
-    if (!draftIdRef.current || Object.keys(dirtyRef.current).length) { stop(t(saveErrRef.current || 'evOrgErrNet', lang)); return }
+    if (!draftIdRef.current || Object.keys(dirtyRef.current).length) { stop(t(saveKeyRef.current || 'evOrgErrNet', lang)); return }
     let out
     try {
       const { data, error } = await supabase.rpc('submit_event', { p_id: draftIdRef.current })
@@ -991,16 +992,16 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
                 value={priceText ?? ''} placeholder={t('evOrgPriceQ', lang)} label={t('evOrgFPrice', lang)}
                 mark={isMarked('price')} markText={priceMark} onPress={() => setSheet('price')} />
               {vis.genre && (
-                <FormRow icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
+                <FormRow rowRef={regRow('genre')} mark={isMarked('genre')} icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
               )}
-              {vis.performers && <PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} />}
+              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
                 value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgFOrganiser', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
             </View>
 
             {/* Hakkında */}
-            <View style={s.card}>
+            <View ref={regRow('about')} collapsable={false} style={s.card}>
               <View style={s.aboutHead}>
                 <Text style={s.aboutTitle}>{t('evOrgAbout', lang)}</Text>
                 <Text style={s.counter}>{`${Array.from(fields.description ?? '').length} / ${ABOUT_MAX}`}</Text>
@@ -1013,19 +1014,24 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
 
         {/* Sticky bar */}
         {!!sendMsg && <Text style={s.sendErr} accessibilityRole="alert">{sendMsg}</Text>}
-        <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
-          <View style={s.barLeft}>
-            {draftState === 'needs_fix' ? (
-              hasLimit ? <Text style={s.barLabels}>{t('evOrgFixFree', lang)}</Text> : null
-            ) : n > 0 && (
-              <>
-                <Text style={s.barCount}>{tCount('evOrgLeft', n, lang)}</Text>
-                <Text style={s.barLabels} numberOfLines={2}>{barLabels}</Text>
-              </>
-            )}
+        {draftState === 'needs_fix' ? (
+          <View style={[s.bar, s.barStacked, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+            <Button title={t('evOrgFixResend', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" fullWidth />
+            {hasLimit && <Text style={s.barHint}>{t('evOrgFixFree', lang)}</Text>}
           </View>
-          <Button title={t(draftState === 'needs_fix' ? 'evOrgFixResend' : 'evOrgSendReview', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" style={s.barBtn} />
-        </View>
+        ) : (
+          <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+            <View style={s.barLeft}>
+              {n > 0 && (
+                <>
+                  <Text style={s.barCount}>{tCount('evOrgLeft', n, lang)}</Text>
+                  <Text style={s.barLabels} numberOfLines={2}>{barLabels}</Text>
+                </>
+              )}
+            </View>
+            <Button title={t('evOrgSendReview', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" style={s.barBtn} />
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={[s.round, s.closeBtn, { top: insets.top + 8 }]} />
@@ -1140,6 +1146,8 @@ const s = StyleSheet.create({
 
   bar:         { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 12,
                  borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  barStacked:  { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
+  barHint:     { ...type.small, color: colors.textSecondary, textAlign: 'center', marginTop: 6 },
   barLeft:     { flex: 1, minWidth: 0 },
   barCount:    { ...type.small, fontFamily: font.bold, color: colors.textPrimary },
   barLabels:   { ...type.meta, color: colors.textSecondary, marginTop: 1 },

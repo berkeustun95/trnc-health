@@ -32,6 +32,7 @@ describe('orgSend: fix fields and the limit line', () => {
     expect(fixFieldKey('nope')).toBe('evOrgFOther')
     expect(fixFieldRow('ticket')).toBe('price')
     expect(fixFieldRow('poster')).toBeNull()
+    expect(['description', 'performers', 'genre'].map(fixFieldRow)).toEqual(['about', 'performers', 'genre'])
     expect(fixFieldOpensPhotos('photos')).toBe(true)
     expect(fixMarkedRows([{ field: 'hint' }, { field: 'venue' }, { field: 'poster' }])).toEqual(['venue'])
   })

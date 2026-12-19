@@ -68,9 +68,9 @@ export default function OrganiserRowActions({ row, uid, lang, hasLimit, onClose,
       <BottomSheet visible={!!row && actions.length > 0 && !confirm} onClose={() => { if (!busy) onClose() }} title={title} lang={lang}>
         {actions.map(a => {
           const danger = a === 'cancel'
-          const color = danger ? colors.dangerInkOnPage : colors.primaryDark
+          const color = danger ? colors.dangerInk : colors.primaryDark
           return (
-            <TouchableOpacity key={a} style={s.row} disabled={!!busy} activeOpacity={press.small} accessibilityRole="button"
+            <TouchableOpacity key={a} style={[s.row, danger && s.rowDanger]} disabled={!!busy} activeOpacity={press.small} accessibilityRole="button"
               onPress={() => (a === 'cancel' ? setConfirm(true) : run(a))}>
               {busy === a ? <ActivityIndicator color={color} /> : <Ionicons name={ICON[a]} size={22} color={color} />}
               <Text style={[s.text, danger && { color }]}>{t(LABEL[a], lang)}</Text>
@@ -87,7 +87,8 @@ export default function OrganiserRowActions({ row, uid, lang, hasLimit, onClose,
 }
 
 const s = StyleSheet.create({
+  rowDanger: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   row:  { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: TAP + 8 },
   text: { ...type.rowTitle, color: colors.textPrimary, flexShrink: 1 },
-  err:  { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
+  err:  { ...type.small, color: colors.dangerInk, marginTop: 8 },
 })

@@ -43,7 +43,7 @@ const FIELD_KEY = {
 export const fixFieldKey = field => FIELD_KEY[field] ?? 'evOrgFOther'
 
 // Where the form scrolls to for a fix field: the row key of the form ('photos' opens the photo sheet, null = nothing to scroll to).
-const FIELD_ROW = { title: 'title', category: 'category', start: 'start', venue: 'venue', hint: 'venue', price: 'price', ticket: 'price', organiser: 'organiser' }
+const FIELD_ROW = { description: 'about', performers: 'performers', genre: 'genre', title: 'title', category: 'category', start: 'start', venue: 'venue', hint: 'venue', price: 'price', ticket: 'price', organiser: 'organiser' }
 export const fixFieldRow = field => FIELD_ROW[field] ?? null
 export const fixFieldOpensPhotos = field => field === 'poster' || field === 'photos'
 
