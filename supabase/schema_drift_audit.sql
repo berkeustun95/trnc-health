@@ -1450,6 +1450,7 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('event_admin_settings', 'summary_times', true, 'ARRAY[''09:00''', 'text[]'),
     ('event_admin_settings', 'approvals_open', true, 'false', 'boolean'),
     ('event_admin_settings', 'updated_at', true, 'now()', 'timestamp with time zone'),
+    ('event_admin_settings', 'limits_off', true, 'false', 'boolean'),
     ('event_testers', 'user_id', true, NULL, 'uuid'),
     ('event_testers', 'added_by', false, NULL, 'uuid'),
     ('event_testers', 'added_at', true, 'now()', 'timestamp with time zone'),
