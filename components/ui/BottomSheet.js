@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions,
+  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, type, radii, motion } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
+import useKeyboardTop from '../../utils/useKeyboardTop'
 
 // White, radius 28, grabber, drag-to-close, bottom safe-area padding. ALWAYS slides.
 //
@@ -18,7 +19,9 @@ import IconButton from './IconButton'
 // `overlay`: a node rendered as the Modal's last child (a root overlay draws under a Modal), e.g. a
 // permission primer hosted by the sheet. `onBackFirst`: called on Android back before the sheet closes;
 // returning true means it handled the press and the sheet stays.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst }) {
+// `liftForKeyboard`: Android only. The Modal is statusBarTranslucent, so the keyboard does not resize it and a
+// sheet with a text field stays behind the keyboard (organiser form, 19 Dec). Opt-in, so other sheets keep their look.
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -26,6 +29,13 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const y = useRef(new Animated.Value(winH)).current
   const fade = useRef(new Animated.Value(0)).current
   const closing = useRef(false)
+  const rootRef = useRef(null)
+  const kbTop = useKeyboardTop()
+  const [lift, setLift] = useState(0)
+  useEffect(() => {
+    if (!liftForKeyboard || Platform.OS !== 'android' || kbTop == null) { setLift(0); return }
+    rootRef.current?.measureInWindow((x, yy, w, h) => setLift(Math.max(0, Math.round(yy + h - kbTop))))
+  }, [kbTop, liftForKeyboard])
 
   useEffect(() => {
     if (shown) {
@@ -66,12 +76,13 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   if (!mounted) return null
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => { if (onBackFirst?.()) return; requestClose() }}>
-      <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
+      <Animated.View ref={rootRef} collapsable={false} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={requestClose}
           accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
       </Animated.View>
       <Animated.View
-        style={[s.sheet, { maxHeight: winH * maxHeight, paddingBottom: Math.max(insets.bottom, 16),
+        style={[s.sheet, { maxHeight: lift > 0 ? Math.min(winH * maxHeight, winH - lift - insets.top - 8) : winH * maxHeight,
+          bottom: lift, paddingBottom: lift > 0 ? 16 : Math.max(insets.bottom, 16),
           transform: [{ translateY: y }] }]}
         accessibilityViewIsModal
       >

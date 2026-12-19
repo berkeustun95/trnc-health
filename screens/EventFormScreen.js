@@ -161,7 +161,7 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
     onAdd(r.name)
   }
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang} liftForKeyboard>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* Tamam sits beside the field, not under it: the field is always above the keyboard, so Tamam is too (Android keyboards covered it, 19 Dec). */}
         <View style={s.perfInputRow}>
@@ -216,7 +216,7 @@ function OrgNameSheet({ visible, initial, lang, busy, errKey, onClose, onSave })
   }
   const err = local || errKey
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang} liftForKeyboard>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Text style={s.sheetHint}>{t('evOrgNameHint', lang)}</Text>
         <TextInput style={s.input} value={value} onChangeText={v => { setValue(v); setLocal(null) }} maxLength={ORG_NAME_MAX} autoCapitalize="words"
@@ -271,7 +271,7 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
   }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPriceTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPriceTitle', lang)} lang={lang} liftForKeyboard>
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Text style={s.sheetHint}>{t('evOrgPriceLine', lang)}</Text>
