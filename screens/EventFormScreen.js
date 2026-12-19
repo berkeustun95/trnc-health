@@ -122,10 +122,10 @@ function RadioOption({ on, label, onPress }) {
   )
 }
 
-// Music genre picker F2: one choice. "Boş bırak" clears; a draft that holds a switched-off genre keeps it until another is picked.
+// Music genre picker F2: one tap picks and closes, like the Kategori sheet, so ✕ never throws a pick away (Berke, 19 Dec).
+// "Boş bırak" clears; a draft that holds a switched-off genre keeps it until another is picked.
 function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onRetry }) {
-  const [pick, setPick] = useState(null)
-  useEffect(() => { if (visible === true) setPick(value ?? null) }, [visible])
+  const pick = value ?? null
   const list = activeGenres(genres)
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('evOrgGenreRow', lang)} lang={lang}>
@@ -140,11 +140,10 @@ function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onR
         {genres !== null && (
           <>
             <Text style={s.sheetHint}>{t('evOrgGenreHint', lang)}</Text>
-            <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => setPick(null)} />
-            {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => setPick(g.key)} />)}
+            <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => onDone(null)} />
+            {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => onDone(g.key)} />)}
           </>
         )}
-        <Button title={t('done', lang)} onPress={() => onDone(pick)} fullWidth style={{ marginTop: 14 }} />
       </ScrollView>
     </BottomSheet>
   )
