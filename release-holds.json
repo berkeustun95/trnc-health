@@ -853,8 +853,8 @@
     },
     {
       "pr": 833,
-      "commit": "b06d76ca98c3d62d3fb67837635753174ddec7f5",
-      "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
+      "commit": "080b7c561b0f505a79494708d2c0fc28c529a03d",
+      "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed, text-field sheets lift above the Android keyboard (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
       "since": "2026-12-19",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
