@@ -163,10 +163,13 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <TextInput style={s.input} value={value} onChangeText={v => { setValue(v); setErr(null) }} maxLength={PERFORMER_MAX} autoCapitalize="words" autoCorrect={false}
-          autoFocus returnKeyType="done" onSubmitEditing={go} placeholder={t('evOrgPerfName', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgPerfName', lang)} />
+        {/* Tamam sits beside the field, not under it: the field is always above the keyboard, so Tamam is too (Android keyboards covered it, 19 Dec). */}
+        <View style={s.perfInputRow}>
+          <TextInput style={[s.input, s.perfInput]} value={value} onChangeText={v => { setValue(v); setErr(null) }} maxLength={PERFORMER_MAX} autoCapitalize="words" autoCorrect={false}
+            autoFocus returnKeyType="done" onSubmitEditing={go} placeholder={t('evOrgPerfName', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgPerfName', lang)} />
+          <Button title={t('done', lang)} onPress={go} style={s.perfDone} />
+        </View>
         {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
-        <Button title={t('done', lang)} onPress={go} fullWidth style={{ marginTop: 14 }} />
       </KeyboardAvoidingView>
     </BottomSheet>
   )
@@ -1000,6 +1003,9 @@ const s = StyleSheet.create({
   rulesInSheet: { marginBottom: 10 },
   sheetHint:   { ...type.small, color: colors.textSecondary, marginBottom: 10 },
   sheetError:  { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
+  perfInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  perfInput:   { flex: 1 },
+  perfDone:    { minHeight: 48, paddingHorizontal: 18 },
   soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
   input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
   fieldLabel:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginBottom: 6 },
