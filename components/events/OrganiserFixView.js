@@ -120,8 +120,8 @@ export default function OrganiserFixView({
                 </View>
               )
             })}
-            {strays.map(it => (
-              <View key={`stray:${it.field}`} style={[s.row, s.rowDivider]}>
+            {strays.map((it, i) => (
+              <View key={`stray:${i}:${it.field}`} style={[s.row, s.rowDivider]}>
                 <Ionicons name="alert-circle" size={22} color={colors.dangerInk} accessibilityElementsHidden importantForAccessibility="no" />
                 <View style={s.rowBody}>
                   <Text style={s.rowLabel} numberOfLines={1}>{t(fixFieldKey(it.field), lang)}</Text>

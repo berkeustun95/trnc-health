@@ -182,9 +182,9 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
 }
 
 // Sanatçılar row: chips in the order typed, each removable, then "+ Sanatçı ekle" until there are 10.
-function PerformersRow({ names, lang, onAdd, onRemove }) {
+function PerformersRow({ names, lang, onAdd, onRemove, mark }) {
   return (
-    <View style={[s.row, s.rowDivider, s.perfRow]}>
+    <View style={[s.row, s.rowDivider, s.perfRow, mark && s.rowMarked]}>
       <View style={s.well}><Ionicons name="mic-outline" size={20} color={colors.primaryDark} /></View>
       <View style={s.rowBody}>
         <Text style={names.length ? s.rowLabel : [s.rowValue, s.rowPlaceholder]} numberOfLines={1}>{t('evOrgPerfRow', lang)}</Text>
@@ -994,14 +994,14 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               {vis.genre && (
                 <FormRow rowRef={regRow('genre')} mark={isMarked('genre')} icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
               )}
-              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
+              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow mark={isMarked('performers')} names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
                 value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgFOrganiser', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
             </View>
 
             {/* Hakkında */}
-            <View ref={regRow('about')} collapsable={false} style={s.card}>
+            <View ref={regRow('about')} collapsable={false} style={[s.card, isMarked('about') && s.aboutMarked]}>
               <View style={s.aboutHead}>
                 <Text style={s.aboutTitle}>{t('evOrgAbout', lang)}</Text>
                 <Text style={s.counter}>{`${Array.from(fields.description ?? '').length} / ${ABOUT_MAX}`}</Text>
@@ -1120,6 +1120,7 @@ const s = StyleSheet.create({
   cardRows:    { paddingVertical: 4 },
   row:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
   rowDivider:  { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  aboutMarked: { backgroundColor: colors.dangerLight },
   rowMarked:   { backgroundColor: colors.dangerLight, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: radii.md },
   rowDisabled: { opacity: 0.55 },
   well:        { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
