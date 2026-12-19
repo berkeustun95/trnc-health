@@ -1095,7 +1095,9 @@ WITH report AS (
     ('20261290_events_organiser','profiles','nightlife_confirmed_at'),
     ('20261290_events_organiser','profiles','organiser_terms_at'),
     ('20261290_events_organiser','profiles','organiser_terms_version'),
-    ('20261290_events_organiser','profiles','organizer_display_name')
+    ('20261290_events_organiser','profiles','organizer_display_name'),
+    -- 20261308: the monthly-limits switch column; red until it runs (filtered once 20261309 undoes it).
+    ('20261308_events_organiser_limits','event_admin_settings','limits_off')
   ) e(m,t,c)
 
   UNION ALL
@@ -1494,7 +1496,10 @@ WITH report AS (
     ('20261290_events_organiser','start_event_edit'),
     ('20261290_events_organiser','submit_event'),
     ('20261290_events_organiser','unlink_my_place'),
-    ('20261290_events_organiser','withdraw_event_submission')
+    ('20261290_events_organiser','withdraw_event_submission'),
+    -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
+    ('20261308_events_organiser_limits','my_event_allowance'),
+    ('20261308_events_organiser_limits','set_event_limits_off')
   ) e(m,o)
 
   UNION ALL
@@ -2828,7 +2833,10 @@ WITH report AS (
     ('20261290_events_organiser','start_event_edit'),
     ('20261290_events_organiser','submit_event'),
     ('20261290_events_organiser','unlink_my_place'),
-    ('20261290_events_organiser','withdraw_event_submission')
+    ('20261290_events_organiser','withdraw_event_submission'),
+    -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
+    ('20261308_events_organiser_limits','my_event_allowance'),
+    ('20261308_events_organiser_limits','set_event_limits_off')
   ) e(m,o)
 
   UNION ALL
@@ -4556,6 +4564,43 @@ WITH report AS (
                      AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
                 FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_submission_path_ok(text,text)')), false) END
   -- 20261304-END
+  -- 20261308-BEGIN
+  -- 20261308 (Events organiser: the monthly-limits switch, the own-allowance read, the Turkish + English fix note): event_admin_settings.limits_off boolean NOT NULL DEFAULT false (this token is the H token for the DEFAULT);
+  -- private.event_allowance is the 20261308 body (md5 of prosrc; reads limits_off exactly once; nobody but its owner can execute it); request_event_fix is the 20261308 body (md5 of prosrc; one function, authenticated-only);
+  -- set_event_limits_off(boolean) is SECURITY DEFINER (VOLATILE), my_event_allowance() SECURITY DEFINER STABLE, both search_path public + pg_temp, owner postgres, EXECUTE for authenticated only (no PUBLIC, no anon);
+  -- set_event_admin_settings is still exactly ONE function with the 5 arguments. Red until 20261308 is applied. Filtered by report_f once 20261309 (its undo) is recorded and 20261308 is not, or once 20261291 has undone 20261290.
+  UNION ALL SELECT '20261308_events_organiser_limits','limits switch + own-allowance read + TR/EN fix note: limits_off boolean NOT NULL DEFAULT false; event_allowance = 20261308 body (limits_off read once); request_event_fix = 20261308 body; set_event_limits_off / my_event_allowance DEFINER + authenticated-only; set_event_admin_settings still one function',
+    COALESCE((SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false'
+                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+               WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped), false)
+    AND COALESCE((SELECT md5(p.prosrc) = '0178f054d9b70e5894d3721b8bdb5fd7' AND (length(p.prosrc) - length(replace(p.prosrc, 'limits_off', ''))) = length('limits_off')
+                     AND p.prosecdef AND p.provolatile = 's' AND array_to_string(p.proconfig, ',') = 'search_path=""' AND pg_get_userbyid(p.proowner) = 'postgres'
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role')))
+                FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
+    AND COALESCE((SELECT md5(p.prosrc) = 'bd8806fb509533324c63b917932769e8' AND p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.request_event_fix(uuid,jsonb,integer)')), false)
+    AND COALESCE((SELECT count(*) = 2 AND bool_and(p.prosecdef AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                     AND p.provolatile = CASE p.proname WHEN 'my_event_allowance' THEN 's' ELSE 'v' END)
+                FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('set_event_limits_off', 'my_event_allowance')), false)
+    AND COALESCE((SELECT count(*) = 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'set_event_admin_settings')
+                 AND to_regprocedure('public.set_event_admin_settings(text,text,integer,integer,text[])') IS NOT NULL, false)
+  -- 20261308-END
+  -- 20261309-BEGIN
+  -- 20261309 (the undo of 20261308): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261308 is NOT recorded, the END STATE is asserted: event_allowance and request_event_fix are exactly the bodies 20261290
+  -- installed (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-limits-sql.mjs), set_event_limits_off / my_event_allowance and the limits_off column are gone. Green too while 20261290 itself is not recorded (20261291 removed them).
+  UNION ALL SELECT '20261309_undo_events_organiser_limits','undone state: pending until 20261309 is applied; then (20261308 not recorded) the two bodies are 20261290''s again, the two new functions and limits_off are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql') THEN true
+         WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
+    ELSE COALESCE((SELECT md5(p.prosrc) = '40f9e074926242bb45205dec1b770480' FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = '591116f37f17a1bd6d7731a05ae99ca3' FROM pg_proc p WHERE p.oid = to_regprocedure('public.request_event_fix(uuid,jsonb,integer)')), false)
+         AND to_regprocedure('public.set_event_limits_off(boolean)') IS NULL AND to_regprocedure('public.my_event_allowance()') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped) END
+  -- 20261309-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -10205,6 +10250,8 @@ WITH report AS (
      AND NOT (r.migration = '20261266_place_photo_changes' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261266_place_photo_changes.sql')))
      AND NOT (r.migration = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
      AND NOT (r.migration = '20261303_events_organiser_agegap' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261304_undo_events_organiser_agegap.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261303_events_organiser_agegap.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261308_events_organiser_limits' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
   -- undo-filter:end
 )
