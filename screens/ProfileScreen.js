@@ -1,10 +1,10 @@
 import SplashStatusBar from '../components/SplashStatusBar'
 import { REDESIGN, CHECKINS, EVENTS_SOCIAL } from '../constants/redesign'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useScrollMemory } from '../utils/scrollMemory'
 import {
   View, Text, Image, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, FlatList, ActivityIndicator, Platform,
+  ScrollView, FlatList, ActivityIndicator, Platform, findNodeHandle,
   Modal, LayoutAnimation, UIManager, Switch, Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -45,6 +45,7 @@ import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constan
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
 import MyPlans from '../components/MyPlans'
+import EventsOrganiserRow from '../components/events/EventsOrganiserRow'
 import MuseumPassport from '../components/MuseumPassport'
 import { PRESET_AVATARS } from '../constants/avatars'
 import Avatar, { prefetchAvatars, invalidateAvatar } from '../components/Avatar'
@@ -152,7 +153,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -765,6 +766,19 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // sent every return to the top (Berke, 2026-11-08: back keeps your place). Keyed per account, so
   // another sign-in on the same phone starts at the top.
   const profileMem = useScrollMemory(`profile:main:${session?.user?.id ?? 'none'}`)
+  // Etkinliklerim's "Doğum tarihini ekle": opens Kişisel bilgiler and scrolls to the date-of-birth row. The ScrollView's ref is
+  // shared with the scroll memory above, so one stable callback hands the node to both.
+  const scrollRef = useRef(null)
+  const dobRowRef = useRef(null)
+  const setScrollRef = useCallback(n => { scrollRef.current = n; profileMem.ref?.(n) }, [profileMem.ref])
+  function showDobField() {
+    setPersonalOpen(true)
+    setTimeout(() => {
+      const node = scrollRef.current
+      if (!node || !dobRowRef.current) return
+      dobRowRef.current.measureLayout(findNodeHandle(node), (_x, y) => node.scrollTo({ y: Math.max(y - 140, 0), animated: true }), () => {})
+    }, 350)
+  }
   const confirmLeave = proceed => {
     if (!dirty) { proceed(); return }
     Alert.alert(t('unsavedTitle', lang), t('unsavedBody', lang), [
@@ -966,6 +980,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
       <KeyboardAwareForm>
         <ScrollView
           {...profileMem}
+          ref={setScrollRef}
           contentContainerStyle={[s.container, underTabBar && { paddingBottom: tabFoot + FADE_H + 16 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -1106,7 +1121,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
               <View style={s.fieldGroup}>
                 <Text style={s.fieldLabel}>{isCustomer ? t('pgDobOptional', lang) : t('pgDob', lang)}</Text>
-                <View style={s.dobRow}>
+                <View ref={dobRowRef} collapsable={false} style={s.dobRow}>
                   <TouchableOpacity style={[s.pickerBtn, { flex: 1 }]} onPress={() => setPicker('day')} activeOpacity={0.7}>
                     <Text style={[s.pickerBtnText, !form.dobD && s.pickerBtnPlaceholder]} numberOfLines={1}>
                       {form.dobD ? String(form.dobD) : t('pgDay', lang)}
@@ -1373,6 +1388,12 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {EVENTS_SOCIAL && (
             <MyPlans session={session} lang={lang} sectionStyle={s.marketingSection}
               titleStyle={s.sectionTitle} hintStyle={s.fieldHint} onOpenEvent={onOpenEvent} />
+          )}
+
+          {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
+          {!!onOpenMyEvents && isCustomer && (
+            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={s.sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={showDobField}
+              ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
           )}
 
           {CHECKINS && (

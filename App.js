@@ -31,6 +31,7 @@ import { PENDING_GOING_KEY, parsePendingGoing, holdGoingReads } from './utils/ev
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
+import { parseLinkPlaceDeepLink } from './utils/placeLink'
 import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
@@ -42,9 +43,10 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
+import { viewerIsAdult } from './utils/eventViews'
 import { FloatingTabBar, PageCanvas } from './components/ui'
 import { font } from './constants/theme'
 import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, SPLASH_LAUNCH_BAR, claimSplash, applySplashPreviewLink } from './components/BootSplash'
@@ -95,6 +97,9 @@ import CarsScreen from './screens/CarsScreen'
 import CarDetailScreen from './screens/CarDetailScreen'
 import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
+import MyEventsScreen from './screens/MyEventsScreen'
+import OrganiserHubScreen from './screens/OrganiserHubScreen'
+import LinkPlaceScreen from './screens/LinkPlaceScreen'
 import DealerScreen from './screens/DealerScreen'
 import RentalFirmScreen from './screens/RentalFirmScreen'
 import MarketplaceScreen from './screens/MarketplaceScreen'
@@ -825,6 +830,11 @@ export default function App() {
   }
   // Bandabuliya: null | 'browse' | 'mine' (Profil's İlanlarım row opens straight into the seller's list).
   const [showMarketplace, setShowMarketplace] = useState(null)
+  // Profil → Etkinliklerim (events organiser, slice 1). Only reachable while EVENTS_ORGANISER is on.
+  const [showMyEvents, setShowMyEvents] = useState(false)
+  // Profil → İşletmem (the hub of a linked place: { place_id, name }) and İşletmeni bağla ({ code } prefilled from a link, '' otherwise).
+  const [orgHub, setOrgHub] = useState(null)
+  const [orgLink, setOrgLink] = useState(null)
   const [showEatery, setShowEatery] = useState(false)
   const [eateryPartner, setEateryPartner] = useState(null)   // the partner row open inside Yeme-İçme
   // Explore map pin -> partner page. The pin hands a slug (its row has no menu / contacts); EateryScreen
@@ -983,6 +993,9 @@ export default function App() {
   const openDuyuruRef = useRef(null)           // set beside oliNavigate
   const pendingEventLinkRef = useRef(null)     // an ada://etkinlik/<uuid> (the id) or ada://etkinlikler (true) link parked the same way
   const openEventLinkRef = useRef(null)        // set beside oliNavigate
+  const pendingOrgLinkRef = useRef(null)       // an ada://isletme-bagla/<code> link ({ code, at }): kept in memory only, through the guest sign-in gate, and dropped after 30 min
+  const orgLinkGatedRef = useRef(false)        // the guest gate was shown for the parked link
+  const runOrgLinkRef = useRef(null)           // set beside oliNavigate
   const pendingPushRef = useRef(null)          // a tap that arrived before the session restored; drained by the cold-start effect
   const handledPushIdsRef = useRef(new Set())  // notification ids already routed this runtime
   const prevUidRef = useRef(undefined)
@@ -1441,6 +1454,13 @@ export default function App() {
         else pendingEventLinkRef.current = target
         return
       }
+      // ada://isletme-bagla/<code>: the link screen with the code filled in. The code is never logged.
+      const orgLinkTarget = EVENTS_ORGANISER ? parseLinkPlaceDeepLink(url) : null
+      if (orgLinkTarget) {
+        pendingOrgLinkRef.current = { code: orgLinkTarget.code, at: Date.now() }
+        if (duyuruReadyRef.current && runOrgLinkRef.current) runOrgLinkRef.current()
+        return
+      }
       try {
         const parsed     = new URL(url.replace('ada://', 'https://x/'))
         const qp         = parsed.searchParams
@@ -1538,6 +1558,7 @@ export default function App() {
         return true
       }
       if (showCars) { setShowCars(false); return true }
+      if (showMyEvents) { setShowMyEvents(false); return true }
       if (showMarketplace) { if (marketplaceBackRef.current?.()) return true; setShowMarketplace(null); return true }
       // Partner page before the list: back steps partner -> list -> Home.
       if (eateryPartner) { if (eateryPartnerBackRef.current?.()) return true; if (eateryFromMap) setShowEatery(false); setEateryPartner(null); return true }
@@ -1553,6 +1574,9 @@ export default function App() {
       // Explore module's layers — submit, my submissions (+ its edit form), saved, group —
       // exactly as their buttons do, before the module itself closes.
       if (selectedExplorePlace) { if (placeBackRef.current?.()) return true; setSelectedExplorePlace(null); return true }
+      // İşletmem / İşletmeni bağla sit under the Keşfet place page they can open ("Keşfet sayfanı gör").
+      if (orgLink) { setOrgLink(null); return true }
+      if (orgHub) { setOrgHub(null); return true }
       if ((showExploreBeach || showExplore) && exploreBackRef.current?.()) return true
       if (showExploreBeach)     { closeExploreBeach(); return true }
       if (showExplore)          { setShowExplore(false); return true }
@@ -1577,7 +1601,7 @@ export default function App() {
       return false
     })
     return () => sub.remove()
-  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
+  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMyEvents, orgHub, orgLink, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
 
   useEffect(() => {
     Promise.all([
@@ -2493,6 +2517,9 @@ export default function App() {
       } catch {}
     })())
   }, [duyuruReady, session?.user?.id])
+  // A parked ada://isletme-bagla link opens the link screen once the user is in the app as a real account; a guest meets the
+  // sign-in gate first and the link resumes after sign-up (App never unmounts, so the ref survives). Closing the gate drops it.
+  useEffect(() => { if (duyuruReady && pendingOrgLinkRef.current != null) runOrgLinkRef.current?.() }, [duyuruReady, session?.user?.id])
   useEffect(() => {
     if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
     const target = pendingEventLinkRef.current
@@ -2936,7 +2963,8 @@ export default function App() {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
           session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
-          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
+          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))}
+          adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
   // caller was the "become an agent" CTA on AccommodationScreen, removed in Slice 3c
@@ -3372,6 +3400,21 @@ export default function App() {
         ))}
       </View>
     )
+  } else if (showMyEvents && EVENTS_ORGANISER) {
+    content = <MyEventsScreen session={session} lang={lang} onBack={() => setShowMyEvents(false)} />
+  } else if (orgLink && EVENTS_ORGANISER) {
+    content = <LinkPlaceScreen session={session} lang={lang} initialCode={orgLink.code} onBack={() => setOrgLink(null)}
+      onLinked={p => { setOrgLink(null); setOrgHub({ place_id: p.place_id, name: p.name }) }} />
+  } else if (orgHub && EVENTS_ORGANISER) {
+    content = <OrganiserHubScreen session={session} lang={lang} place={orgHub} onBack={() => setOrgHub(null)} onUnlinked={() => setOrgHub(null)}
+      onOpenPlacePage={async id => {
+        try {
+          const { data, error } = await supabase.from('places').select(PLACE_COLS).eq('id', id).eq('status', 'active').maybeSingle()
+          if (error || !data) return false
+          setSelectedExplorePlace(data)
+          return true
+        } catch { return false }
+      }} />
   } else if (showMarketplace && MARKETPLACE) {
     // Bandabuliya. Dark module: no ComingSoon fallback (NO_WAITLIST). MARKETPLACE is true only when live or on dev / ADA Preview.
     content = <MarketplaceScreen lang={lang} session={session} profile={profile} backRef={marketplaceBackRef}
@@ -3603,6 +3646,8 @@ export default function App() {
                 initialRoutesMode={mapRoutesMode}
                 initialEventsMode={mapEventsMode}
                 initialEventRange={mapEventRange}
+                // `=== true` keeps this a different string from EventsScreen's mount: scripts/test-event-views.mjs counts that one.
+                adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder) === true}
               />
               </BLErrorBoundary>
             ) : (
@@ -3644,6 +3689,9 @@ export default function App() {
             onLangChange={newLang => setProfile(prev => ({ ...prev, preferred_language: newLang }))}
             onAvatarChange={url => setProfile(prev => ({ ...prev, avatar_url: url }))}
             onOpenMyListings={MARKETPLACE ? () => setShowMarketplace('mine') : null}
+            onOpenMyEvents={EVENTS_ORGANISER ? () => setShowMyEvents(true) : null}
+            onOpenOrgHub={EVENTS_ORGANISER ? p => setOrgHub({ place_id: p.place_id, name: p.name }) : null}
+            onOpenOrgLink={EVENTS_ORGANISER ? () => setOrgLink({ code: '' }) : null}
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
           />
         )}
@@ -3766,7 +3814,7 @@ export default function App() {
     console.log(`[push-route] reset oliNavigate ${target}`)
     setShowDutyList(false); setShowEvents(false); setShowAccommodation(false); setShowHotels(false)
     setShowPets(false); setPetsSubScreen(null); setShowHomeServices(false)
-    setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null)
+    setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null); setShowMyEvents(false); setOrgHub(null); setOrgLink(null)
     setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setConnectivityOperator(null); setShowTowing(false)
     setShowNewcomerEssentials(false); setShowStudentHub(false); setShowExchangeRates(false); setShowLiveScores(false)
     setSelectedExplorePlace(null); setShowNotifs(false)
@@ -3801,6 +3849,19 @@ export default function App() {
   }
   oliNavigateRef.current = oliNavigate
   openDuyuruRef.current = id => { oliNavigate('duyurular'); setDuyuruOpenId(id) }
+  runOrgLinkRef.current = () => {
+    const link = pendingOrgLinkRef.current
+    if (!link || !EVENTS_ORGANISER) return
+    if (Date.now() - link.at > 30 * 60 * 1000) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
+    if (isAdmin) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
+    if (isGuest(session)) {
+      if (!orgLinkGatedRef.current) { orgLinkGatedRef.current = true; requireAccount('evOrgLinkGuest') }
+      return
+    }
+    pendingOrgLinkRef.current = null
+    orgLinkGatedRef.current = false
+    oliNavigate(null); setShowMyEvents(false); setOrgHub(null); setOrgLink({ code: link.code })
+  }
   openEventLinkRef.current = target => { if (target === true) { oliNavigate('events'); setOpenedEvent(null); setEventFromHome(false) } else { oliNavigate(null); openEventFromHome(target) } }
 
   // City-welcome routing: same reset-then-open shape as oliNavigate, but it also
@@ -4141,7 +4202,10 @@ export default function App() {
         ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : gateKey === 'lsFollowGuestGate' ? 'lsFollowGuestCta' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
-        onClose={() => { gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null) }}
+        onClose={() => {
+          if (gateKey === 'evOrgLinkGuest') { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false }
+          gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null)
+        }}
       />
 
       {/* In the FINAL return, next to PolicyUpdateNotice — never in the content selector.

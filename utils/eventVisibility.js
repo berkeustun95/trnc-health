@@ -28,7 +28,7 @@ try {
   })
 } catch { CY_FMT = null }
 
-function cyprusParts(instant) {
+export function cyprusParts(instant) {
   try {
     const parts = CY_FMT.formatToParts(instant)
     const get = t => Number(parts.find(p => p.type === t)?.value)

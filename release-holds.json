@@ -797,8 +797,51 @@
       "commit": "d3b2bab6e949e41a362befae1ce27ec3efb783f5",
       "what": "Events 1A: search, Ücretsiz and the 05:00 date rule (switched off by flag)",
       "since": "2026-12-17",
-      "cleared": false,
-      "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 823,
+      "commit": "b2eb61c822521ad7b6765cf6f464a8f7bea8fcd7",
+      "what": "Events organiser slice 1: My events, My place, Link your place, admin organiser settings and place tools (switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-17",
+      "cleared": true,
+      "clear": "Only after Berke has seen slice 1 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #823's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along switched off (EVENTS_ORGANISER_LIVE false + the my_event_access() server switch). Clearing does not switch it on."
+    },
+    {
+      "pr": 810,
+      "commit": "2898df6e17f87401bfeebea8f3da0e6fa2ea4aba",
+      "what": "Events 1B: Popüler + Yeni eklenenler, the \"+N tarih\" date list, nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Only after Berke has seen 1B on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #810's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 811,
+      "commit": "0e68c28ff11005af491ff4f3bcda2be097590470",
+      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "GO-LIVE CONDITION (Berke, 2026-12-18): 1C does NOT go live until a real iPhone has done the Şimdi tap test (icon, red tag, partner logo next to a pin) AND the two-finger map turn on a live event, on Preview, and Berke reports it passed. The merge is allowed without it; go-live is not. Then Berke's go for a production release that carries it, on the named commit; then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit.",
+      "iphoneCondition": "MET (Berke, in chat 18 Dec 2026): tap test on combined Preview 5afb1489 (iOS 01a288e2-b776-7490, Android 01a288e2-b776-725b, from 1f222163) with the Preview-only sample event: icon, red Şimdi tag, partner logo beside it, whole-island pin, two-finger turn, all passed on iPhone and S25. Not tested (accepted by Berke for this release): a real live event on iPhone, small phones, large text."
+    },
+    {
+      "pr": 827,
+      "commit": "2e65ee38e73e432048e30efb58467ed72d9c8a65",
+      "what": "Preview-only sample Şimdi event for map tap tests (Hakkında switch \"Örnek Şimdi etkinliği (test)\", memory only, IS_PREVIEW_BUILD gate; never in the store app)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Does nothing in production (IS_PREVIEW_BUILD gate, proven by __tests__/sampleLiveEvent.test.js). Clears with Berke's go for the production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #827's code commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along Preview-only (IS_PREVIEW_BUILD gate; the production preflight refuses any appVariant). Clearing does not switch it on."
     }
   ]
 }

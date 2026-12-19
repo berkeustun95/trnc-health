@@ -25,9 +25,9 @@ const SITES = [
 ]
 
 describe('Events 1A (EVENTS_FIND) flag-off parity', () => {
-  test('flag is false, mirrored in the flag guard, and the preview/dev switch derives from it', () => {
-    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_FIND_LIVE = false\s*$/m)
-    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*EVENTS_FIND_LIVE:\s+false,/m)
+  test('flag is on (go-live 2026-12-18), mirrored in the flag guard, and the preview/dev switch derives from it', () => {
+    expect(read('constants/flags.js')).toMatch(/^export const EVENTS_FIND_LIVE = true\s*$/m)
+    expect(read('scripts/check-module-flags.mjs')).toMatch(/^\s*EVENTS_FIND_LIVE:\s+true,/m)
     expect(read('constants/redesign.js')).toMatch(/export const EVENTS_FIND = EVENTS_FIND_LIVE \|\| \(typeof __DEV__ !== 'undefined' && __DEV__\) \|\| IS_PREVIEW_BUILD\s*$/m)
   })
 
