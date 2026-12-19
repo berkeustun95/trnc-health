@@ -9,10 +9,10 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { supabase } from '../lib/supabase'
 import { PageCanvas, Button, IconButton, BottomSheet, ConfirmDialog, RemoteImage } from '../components/ui'
 import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from '../constants/theme'
-import { t, tCount, localDigits, dateLocale } from '../constants/i18n'
+import { t, tCount, localDigits, dateLocale, hasOwnTranslation } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
-import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, hasMonthlyLimit, fixFieldValue, nextOpenItem, sortFixItems } from '../utils/orgSend'
+import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, hasMonthlyLimit, fixFieldValue, nextOpenItem, sortFixItems, fixReasonText } from '../utils/orgSend'
 import { getOrgStatePreview } from '../utils/orgStatePreview'
 import OrganiserSentView from '../components/events/OrganiserSentView'
 import OrganiserFixView from '../components/events/OrganiserFixView'
@@ -182,7 +182,7 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
 }
 
 // Sanatçılar row: chips in the order typed, each removable, then "+ Sanatçı ekle" until there are 10.
-function PerformersRow({ names, lang, onAdd, onRemove, mark }) {
+function PerformersRow({ names, lang, onAdd, onRemove, mark, markText }) {
   return (
     <View style={[s.row, s.rowDivider, s.perfRow, mark && s.rowMarked]}>
       <View style={s.well}><Ionicons name="mic-outline" size={20} color={colors.primaryDark} /></View>
@@ -205,6 +205,7 @@ function PerformersRow({ names, lang, onAdd, onRemove, mark }) {
             </TouchableOpacity>
           )}
         </View>
+        {!!markText && <Text style={s.markText} accessibilityRole="alert">{markText}</Text>}
       </View>
     </View>
   )
@@ -751,6 +752,11 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const fixMarks = fixMarkedRows(fixItemsNow, fixChanged)
   const marked = tried ? [...rows, ...fixMarks] : fixMarks
   const isMarked = k => marked.includes(k)
+  // The ADA reason for a fix row that has no FormRow of its own (Sanatçılar, Hakkında): colour is never the only signal.
+  const fixReasonFor = row => {
+    const it = fixMarks.includes(row) ? fixItemsNow.find(i => fixFieldRow(i.field) === row) : null
+    return it ? (fixReasonText(it, k => hasOwnTranslation(k, lang), k => t(k, lang), lang) || t('evOrgFixGeneric', lang)) : null
+  }
   const startMarked = (tried && (missing.includes('start') || missing.includes('start_past'))) || fixMarks.includes('start')
   const endMarked = tried && missing.includes('end')
   const pastMarked = tried && missing.includes('start_past')
@@ -994,7 +1000,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
               {vis.genre && (
                 <FormRow rowRef={regRow('genre')} mark={isMarked('genre')} icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
               )}
-              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow mark={isMarked('performers')} names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
+              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow mark={isMarked('performers')} markText={fixReasonFor('performers')} names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
                 value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgFOrganiser', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
@@ -1006,6 +1012,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
                 <Text style={s.aboutTitle}>{t('evOrgAbout', lang)}</Text>
                 <Text style={s.counter}>{`${Array.from(fields.description ?? '').length} / ${ABOUT_MAX}`}</Text>
               </View>
+              {!!fixReasonFor('about') && <Text style={s.markTextPlain} accessibilityRole="alert">{fixReasonFor('about')}</Text>}
               <TextInput style={s.aboutInput} value={fields.description ?? ''} onChangeText={v => change({ description: v })} maxLength={ABOUT_MAX} multiline textAlignVertical="top"
                 placeholder={t('evOrgAboutPh', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgAbout', lang)} />
             </View>
