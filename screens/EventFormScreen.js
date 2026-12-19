@@ -272,7 +272,8 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPriceTitle', lang)} lang={lang} liftForKeyboard>
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      {/* Tamam and the error sit under the ScrollView, not in it: with the keyboard up the fields scroll and Tamam stays in view. */}
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Text style={s.sheetHint}>{t('evOrgPriceLine', lang)}</Text>
           <ChoiceCard on={mode === 'free'} title={t('evOrgPriceFree', lang)} body={t('evOrgPriceFreeD', lang)} onPress={() => { setMode('free'); setErr(null) }} />
@@ -298,10 +299,10 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
               <Text style={s.sheetHint}>{t('evOrgTicketHint', lang)}</Text>
             </View>
           )}
-          {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
-          <Button title={t('done', lang)} onPress={done} fullWidth style={{ marginTop: 14 }} />
         </KeyboardAvoidingView>
       </ScrollView>
+      {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
+      <Button title={t('done', lang)} onPress={done} fullWidth style={{ marginTop: 14 }} />
     </BottomSheet>
   )
 }

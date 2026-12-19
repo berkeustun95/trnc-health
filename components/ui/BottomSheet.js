@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform,
+  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform, AccessibilityInfo, Keyboard,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, type, radii, motion } from '../../constants/theme'
@@ -30,12 +30,21 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const fade = useRef(new Animated.Value(0)).current
   const closing = useRef(false)
   const rootRef = useRef(null)
-  const kbTop = useKeyboardTop()
   const [lift, setLift] = useState(0)
+  const [layoutTick, setLayoutTick] = useState(0)
+  const liftY = useRef(new Animated.Value(0)).current
+  const lifting = liftForKeyboard && Platform.OS === 'android'
+  const shiftY = useRef(Animated.add(y, liftY)).current
   useEffect(() => {
-    if (!liftForKeyboard || Platform.OS !== 'android' || kbTop == null) { setLift(0); return }
-    rootRef.current?.measureInWindow((x, yy, w, h) => setLift(Math.max(0, Math.round(yy + h - kbTop))))
-  }, [kbTop, liftForKeyboard])
+    if (!lifting) return
+    let live = true
+    AccessibilityInfo.isReduceMotionEnabled().then(reduce => {
+      if (!live) return
+      if (reduce) liftY.setValue(-lift)
+      else Animated.timing(liftY, { toValue: -lift, duration: motion.fast, useNativeDriver: true }).start()
+    }).catch(() => liftY.setValue(-lift))
+    return () => { live = false }
+  }, [lift])
 
   useEffect(() => {
     if (shown) {
@@ -76,14 +85,14 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   if (!mounted) return null
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => { if (onBackFirst?.()) return; requestClose() }}>
-      <Animated.View ref={rootRef} collapsable={false} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
+      <Animated.View ref={rootRef} collapsable={false} onLayout={lifting ? () => setLayoutTick(n => n + 1) : undefined} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={requestClose}
           accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
       </Animated.View>
       <Animated.View
         style={[s.sheet, { maxHeight: lift > 0 ? Math.min(winH * maxHeight, winH - lift - insets.top - 8) : winH * maxHeight,
-          bottom: lift, paddingBottom: lift > 0 ? 16 : Math.max(insets.bottom, 16),
-          transform: [{ translateY: y }] }]}
+          paddingBottom: lift > 0 ? 16 : Math.max(insets.bottom, 16),
+          transform: [{ translateY: lifting ? shiftY : y }] }]}
         accessibilityViewIsModal
       >
         <View {...pan.panHandlers} style={s.handleZone}>
@@ -97,9 +106,28 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
         </View>
         {children}
       </Animated.View>
+      {lifting && <KeyboardLift rootRef={rootRef} tick={layoutTick} onLift={setLift} />}
       {overlay}
     </Modal>
   )
+}
+
+// Mounted only by lifting sheets, so the other sheets never subscribe to the keyboard. Re-measures on the backdrop's
+// layout too: a sheet opened while the keyboard is already up gets no new keyboard event.
+function KeyboardLift({ rootRef, tick, onLift }) {
+  const evTop = useKeyboardTop()
+  const [openTop] = useState(() => {
+    const m = Keyboard.isVisible?.() ? Keyboard.metrics?.() : null
+    return m && m.screenY > 0 ? Math.round(m.screenY) : null
+  })
+  const [seen, setSeen] = useState(false)
+  useEffect(() => { if (evTop != null) setSeen(true) }, [evTop])
+  const kbTop = seen ? evTop : (evTop ?? openTop)
+  useEffect(() => {
+    if (kbTop == null) { onLift(0); return }
+    rootRef.current?.measureInWindow((x, y, w, h) => onLift(Math.max(0, Math.round(y + h - kbTop))))
+  }, [kbTop, tick])
+  return null
 }
 
 const s = StyleSheet.create({
