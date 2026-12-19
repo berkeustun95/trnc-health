@@ -1,4 +1,4 @@
-// 20261308 (Events organiser: the monthly-limits switch, the own-allowance read, the Turkish + English fix note) and its undo 20261309
+// 20261308 (Events organiser: the limits-off switch, the own-allowance read, the Turkish + English fix note) and its undo 20261309
 // against the PGlite harness (PostgreSQL 18; prod is 17.6). Fixture: scripts/lib/events-organiser-fixture.mjs (fabricated accounts only).
 //
 // THE QUESTION: with only 20261290 + 20261303 applied the count is per calendar month (a withdrawn event keeps its slot) and a needs_fix submission cannot be withdrawn;

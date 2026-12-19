@@ -1096,7 +1096,7 @@ WITH report AS (
     ('20261290_events_organiser','profiles','organiser_terms_at'),
     ('20261290_events_organiser','profiles','organiser_terms_version'),
     ('20261290_events_organiser','profiles','organizer_display_name'),
-    -- 20261308: the monthly-limits switch column; red until it runs (filtered once 20261309 undoes it).
+    -- 20261308: the limits-off switch column; red until it runs (filtered once 20261309 undoes it).
     ('20261308_events_organiser_limits','event_admin_settings','limits_off')
   ) e(m,t,c)
 
