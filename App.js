@@ -101,6 +101,7 @@ import MyEventsScreen from './screens/MyEventsScreen'
 import EventFormScreen from './screens/EventFormScreen'
 import { clearLocalEventDrafts } from './utils/eventDraft'
 import OrganiserAgeSheet from './components/events/OrganiserAgeSheet'
+import { onAgeSheetRequest } from './utils/orgAgePreview'
 import OrganiserHubScreen from './screens/OrganiserHubScreen'
 import LinkPlaceScreen from './screens/LinkPlaceScreen'
 import DealerScreen from './screens/DealerScreen'
@@ -2580,6 +2581,8 @@ export default function App() {
     if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
     openEventForm({ ownerPlace: it.ownerPlace ?? null, draft: it.draft ?? null })
   }, [profile?.date_of_birth, profileUid])
+  // ADA Preview only: Hakkında's E1 / E2 test buttons open the age sheet without touching the account (utils/orgAgePreview.js).
+  useEffect(() => onAgeSheetRequest(kind => setOrgFormSheet(kind)), [])
   // The Events tab shows "Etkinlik ekle" to a signed-in account only while the server switch is open for it; asked again each time Events opens.
   useEffect(() => {
     const uid = session?.user?.id

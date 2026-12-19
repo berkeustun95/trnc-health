@@ -113,19 +113,20 @@ function CategorySheet({ visible, value, lang, onClose, onPick }) {
   )
 }
 
-function RadioOption({ on, label, onPress }) {
+// A row that applies on tap and closes its sheet, with a checkmark on the current value (the Kategori sheet's shape, without the icon).
+function PickRow({ on, label, onPress }) {
   return (
-    <TouchableOpacity style={s.catRow} onPress={onPress} activeOpacity={press.small} accessibilityRole="radio" accessibilityState={{ selected: on }}>
-      <View style={[s.radio, on && s.radioOn]}>{on && <View style={s.radioDot} />}</View>
+    <TouchableOpacity style={s.catRow} onPress={onPress} activeOpacity={press.small} accessibilityRole="button" accessibilityState={{ selected: on }}>
       <Text style={[s.catText, on && s.catTextOn]} numberOfLines={2}>{label}</Text>
+      {on && <Ionicons name="checkmark" size={20} color={colors.primaryDark} />}
     </TouchableOpacity>
   )
 }
 
-// Music genre picker F2: one choice. "Boş bırak" clears; a draft that holds a switched-off genre keeps it until another is picked.
+// Music genre picker F2: one tap picks and closes, like the Kategori sheet, so ✕ never throws a pick away (Berke, 19 Dec).
+// "Boş bırak" clears; a draft that holds a switched-off genre keeps it until another is picked.
 function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onRetry }) {
-  const [pick, setPick] = useState(null)
-  useEffect(() => { if (visible === true) setPick(value ?? null) }, [visible])
+  const pick = value ?? null
   const list = activeGenres(genres)
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('evOrgGenreRow', lang)} lang={lang}>
@@ -140,11 +141,10 @@ function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onR
         {genres !== null && (
           <>
             <Text style={s.sheetHint}>{t('evOrgGenreHint', lang)}</Text>
-            <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => setPick(null)} />
-            {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => setPick(g.key)} />)}
+            <PickRow on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => onDone(null)} />
+            {list.map(g => <PickRow key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => onDone(g.key)} />)}
           </>
         )}
-        <Button title={t('done', lang)} onPress={() => onDone(pick)} fullWidth style={{ marginTop: 14 }} />
       </ScrollView>
     </BottomSheet>
   )
@@ -161,12 +161,15 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
     onAdd(r.name)
   }
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPerfAdd', lang)} lang={lang} liftForKeyboard>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <TextInput style={s.input} value={value} onChangeText={v => { setValue(v); setErr(null) }} maxLength={PERFORMER_MAX} autoCapitalize="words" autoCorrect={false}
-          autoFocus returnKeyType="done" onSubmitEditing={go} placeholder={t('evOrgPerfName', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgPerfName', lang)} />
+        {/* Tamam sits beside the field, not under it: the field is always above the keyboard, so Tamam is too (Android keyboards covered it, 19 Dec). */}
+        <View style={s.perfInputRow}>
+          <TextInput style={[s.input, s.perfInput]} value={value} onChangeText={v => { setValue(v); setErr(null) }} maxLength={PERFORMER_MAX} autoCapitalize="words" autoCorrect={false}
+            autoFocus returnKeyType="done" onSubmitEditing={go} placeholder={t('evOrgPerfName', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgPerfName', lang)} />
+          <Button title={t('done', lang)} onPress={go} style={s.perfDone} />
+        </View>
         {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
-        <Button title={t('done', lang)} onPress={go} fullWidth style={{ marginTop: 14 }} />
       </KeyboardAvoidingView>
     </BottomSheet>
   )
@@ -213,7 +216,7 @@ function OrgNameSheet({ visible, initial, lang, busy, errKey, onClose, onSave })
   }
   const err = local || errKey
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang} liftForKeyboard>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Text style={s.sheetHint}>{t('evOrgNameHint', lang)}</Text>
         <TextInput style={s.input} value={value} onChangeText={v => { setValue(v); setLocal(null) }} maxLength={ORG_NAME_MAX} autoCapitalize="words"
@@ -268,8 +271,9 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
   }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPriceTitle', lang)} lang={lang}>
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgPriceTitle', lang)} lang={lang} liftForKeyboard>
+      {/* Tamam and the error sit under the ScrollView, not in it: with the keyboard up the fields scroll and Tamam stays in view. */}
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Text style={s.sheetHint}>{t('evOrgPriceLine', lang)}</Text>
           <ChoiceCard on={mode === 'free'} title={t('evOrgPriceFree', lang)} body={t('evOrgPriceFreeD', lang)} onPress={() => { setMode('free'); setErr(null) }} />
@@ -295,10 +299,10 @@ function PriceSheet({ visible, initial, lang, onClose, onDone }) {
               <Text style={s.sheetHint}>{t('evOrgTicketHint', lang)}</Text>
             </View>
           )}
-          {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
-          <Button title={t('done', lang)} onPress={done} fullWidth style={{ marginTop: 14 }} />
         </KeyboardAvoidingView>
       </ScrollView>
+      {!!err && <Text style={s.sheetError} accessibilityRole="alert">{t(err, lang)}</Text>}
+      <Button title={t('done', lang)} onPress={done} fullWidth style={{ marginTop: 14 }} />
     </BottomSheet>
   )
 }
@@ -1000,6 +1004,9 @@ const s = StyleSheet.create({
   rulesInSheet: { marginBottom: 10 },
   sheetHint:   { ...type.small, color: colors.textSecondary, marginBottom: 10 },
   sheetError:  { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
+  perfInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  perfInput:   { flex: 1 },
+  perfDone:    { minHeight: 48, paddingHorizontal: 18 },
   soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
   input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
   fieldLabel:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginBottom: 6 },

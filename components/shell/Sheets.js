@@ -9,6 +9,7 @@ import { MODULE_FLAGS } from '../../constants/flags'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
 import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
+import { AGE_PREVIEW_ENABLED, requestAgeSheet } from '../../utils/orgAgePreview'
 
 // The shell's three popups, now BottomSheets (redesign Slice 2): emergency, municipal and
 // language — plus About, which was an English-only Alert.
@@ -161,7 +162,27 @@ export function AboutSheet({ visible, onClose, lang }) {
       <View style={s.kv}><Text style={s.k}>{t('hrAboutUpdate', lang)}</Text><Text style={s.v} selectable>{update}</Text></View>
       {diag ? <Text style={s.sub} selectable>{diag}</Text> : null}
       {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
+      {AGE_PREVIEW_ENABLED ? <AgeSheetButtons onClose={onClose} /> : null}
     </BottomSheet>
+  )
+}
+
+// ADA Preview only (utils/orgAgePreview.js): opens E1 / E2 without changing the account. Turkish only, never in the store app.
+function AgeSheetButtons({ onClose }) {
+  const open = kind => { onClose(); setTimeout(() => requestAgeSheet(kind), 350) }
+  return (
+    <View style={s.testRow}>
+      <View style={s.rowText}>
+        <Text style={s.k}>Organizatör yaş sayfaları (test)</Text>
+        <Text style={s.sub}>Hesabı değiştirmeden açar.</Text>
+      </View>
+      <TouchableOpacity onPress={() => open('adult')} style={s.testBtn} accessibilityRole="button" accessibilityLabel="E1 göster (test)">
+        <Text style={s.testBtnText}>E1</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => open('nodob')} style={s.testBtn} accessibilityRole="button" accessibilityLabel="E2 göster (test)">
+        <Text style={s.testBtnText}>E2</Text>
+      </TouchableOpacity>
+    </View>
   )
 }
 
@@ -201,4 +222,8 @@ const s = StyleSheet.create({
                borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   k:         { ...type.body, color: colors.textSecondary },
   v:         { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  testRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  testBtn:   { minWidth: TAP, minHeight: TAP, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary,
+               backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  testBtnText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
 })

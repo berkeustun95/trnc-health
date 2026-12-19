@@ -247,7 +247,6 @@ export default function EventsOrganiserSettings() {
                   </TouchableOpacity>
                 </View>
               ))}
-              <Text style={s.warn}>Don't add testers until the age-check migration is applied (condition C1).</Text>
 
               <Field label="Find tester by email" value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="name@example.com" style={{ marginTop: 14 }} />
               <Button title="Find" variant="secondary" onPress={findTester} loading={finding} disabled={!email.trim()} />
@@ -302,7 +301,6 @@ const s = StyleSheet.create({
   hint:      { ...type.meta, color: colors.textSecondary, marginTop: 6 },
   hintBad:   { color: colors.dangerInk },
   body:      { ...type.body, color: colors.textPrimary },
-  warn:      { ...type.small, color: colors.dangerInk, marginTop: 10 },
   msg:       { ...type.small, marginTop: 10 },
   ok:        { color: colors.successInk },
   error:     { color: colors.dangerInk },
