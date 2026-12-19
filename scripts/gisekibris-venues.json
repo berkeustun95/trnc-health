@@ -87,6 +87,16 @@
     { "venue": "Big Chefs", "city": "Lefkoşa", "event_count": 0, "latitude": 35.189404, "longitude": 33.358276,
       "note": "OSM node/14230060669. Medium. Approved by Berke 2026-12-07." },
     { "venue": "Leo Club (eski Lions Garden)", "city": "Gazimağusa", "event_count": 0, "latitude": null, "longitude": null, "aliases": ["LEO Club"],
-      "note": "Feed spelling of the renamed LEO Club ('eski Lions Garden' = formerly Lions Garden). No pin of its own: inherits LEO Club's owner-given pin through `aliases` (single hop, same as Lions Garden). Approved by Berke 2026-12-07." }
+      "note": "Feed spelling of the renamed LEO Club ('eski Lions Garden' = formerly Lions Garden). No pin of its own: inherits LEO Club's owner-given pin through `aliases` (single hop, same as Lions Garden). Approved by Berke 2026-12-07." },
+    { "venue": "kolektif", "city": "Girne", "event_count": 0, "latitude": 35.342681, "longitude": 33.2481882,
+      "note": "Karaoğlanoğlu Cd 323. Point read off Google Maps by Berke; 36 m from Karaoğlanoğlu Cd in OSM. Google-derived: listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-16 (step 2B go 2026-12-19)." },
+    { "venue": "KAPI Lefkoşa", "city": "Lefkoşa", "event_count": 0, "latitude": 35.1802749, "longitude": 33.3590582,
+      "note": "Tanzimat Sk. Point read off Google Maps by Berke; 7 m from Tanzimat Sk in OSM. Google-derived: listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-16 (step 2B go 2026-12-19)." },
+    { "venue": "Elizabeth Club", "city": "Girne", "event_count": 0, "latitude": 35.3305554, "longitude": 33.3341724,
+      "note": "Dr. Fazıl Küçük Cd (Google's 'Kurtuluş Cd' label is wrong, Berke). Point read off Google Maps by Berke; 1 m from Dr. Fazıl Küçük Cd in OSM. Google-derived: listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-16 (step 2B go 2026-12-19)." },
+    { "venue": "Cheetah Club", "city": "Girne", "event_count": 0, "latitude": 35.3217273, "longitude": 33.3194,
+      "note": "Ecevit Cd 176 (Google: 'Cheetah'). Point read off Google Maps by Berke; 96 m from Ecevit Cd in OSM, less exact. Google-derived: listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-16 (step 2B go 2026-12-19)." },
+    { "venue": "Red Moon", "city": "Lefkoşa", "event_count": 0, "latitude": 35.1943762, "longitude": 33.3475422,
+      "note": "Google lists it as 'MOON Nicosia', Ortaköy (OSM calls the area Kumsal). Point read off Google Maps by Berke; 26 m from Bedrettin Demirel Cd in OSM. Google-derived: listed in data/geocode-exceptions/google-pins.csv. Approved by Berke 2026-12-16 (step 2B go 2026-12-19)." }
   ]
 }
