@@ -861,7 +861,7 @@
     },
     {
       "pr": 835,
-      "commit": "5acd4e0f1c546deb6ea6baede8ba05beb120d5c7",
+      "commit": "f3798c87729f215a4147aceff93628636678a50d",
       "what": "Events organiser slice 3: send for review, Gonderildi and Duzeltme istendi screens, brake and no-spots sentences, edit a live event, cancel, Kopyala, row status lines, Preview-only state switches in Hakkinda (the screens are switched off by EVENTS_ORGANISER_LIVE; the state switches are gated on IS_PREVIEW_BUILD, not on EVENTS_ORGANISER_LIVE)",
       "since": "2026-12-19",
       "cleared": false,
