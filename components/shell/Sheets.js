@@ -189,7 +189,7 @@ function AgeSheetButtons({ onClose }) {
 }
 
 // ADA Preview only (utils/orgStatePreview.js): shows organiser states that need an admin action, without any server call. Turkish only, never in the store app.
-const ORG_STATE_BUTTONS = [['zero', '0 hak'], ['brake', 'Fren'], ['fix', 'Düzeltme'], ['fixmulti', 'Çoklu düzeltme'], ['editlive', 'Düzenleme'], ['hidden', 'Görünmüyor'], ['removed', 'Kaldırıldı']]
+const ORG_STATE_BUTTONS = [['zero', 'Sınırda'], ['brake', 'Fren'], ['fix', 'Düzeltme'], ['fixmulti', 'Çoklu düzeltme'], ['editlive', 'Düzenleme'], ['hidden', 'Görünmüyor'], ['removed', 'Kaldırıldı']]
 function OrgStateButtons() {
   const on = useOrgStatePreview()
   return (

@@ -15,7 +15,7 @@ import { useOrgStatePreview, previewRows } from '../utils/orgStatePreview'
 
 // ─── İşletmem (events organiser, slice 1) ───────────────────────────────────────────────────────────
 // The hub of a place the account is linked to: the place card (Keşfet photo, name, category · region), the place's events (the same three
-// lists as Etkinliklerim, filtered to this place), the monthly allowance and the add button, which opens the add form (slice 2, through App;
+// lists as Etkinliklerim, filtered to this place), the active-events line and the add button, which opens the add form (slice 2, through App;
 // a draft row opens it too). "Bağlantıyı kaldır" sits in the ••• menu behind a confirm.
 // `place` is the my_places() entry the Profil card was built from ({ place_id, name }); the numbers are read again here.
 
@@ -69,7 +69,7 @@ function PlaceCard({ name, row, lang, onSeePage, pageError }) {
 export default function OrganiserHubScreen({ session, lang, place, onBack, onUnlinked, onOpenPlacePage, onAddEvent, onOpenDraft }) {
   const insets = useSafeAreaInsets()
   const placeId = place?.place_id
-  const [info, setInfo] = useState(null)        // my_places() entry: { name, left, limit }
+  const [info, setInfo] = useState(null)        // my_places() entry: { name, used, limit }
   const [gone, setGone] = useState(false)       // no longer linked
   const [row, setRow] = useState(null)          // the places row (photo, category, region); null = placeholder
   const [rows, setRows] = useState(null)
@@ -133,7 +133,7 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
   const addLabel = t('evOrgAddFor', lang).replace('{place}', () => shortName)
   const ready = !!rows && !gone
   const shownRows = rows && (pv && pv !== 'zero' && pv !== 'brake') ? [...previewRows(pv, now), ...rows] : rows
-  const left = pv === 'zero' ? 0 : info?.left
+  const used = pv === 'zero' ? 8 : info?.used ?? null
   const limit = pv === 'zero' ? 8 : info?.limit ?? null
 
   return (
@@ -162,12 +162,12 @@ export default function OrganiserHubScreen({ session, lang, place, onBack, onUnl
             <PlaceCard name={name} row={row} lang={lang} onSeePage={seePage} pageError={pageError} />
             {failed && <ErrorState lang={lang} compact onRetry={() => { setFailed(false); load() }} style={{ marginBottom: 12 }} />}
             <Text style={s.section} accessibilityRole="header">{t('evOrgEvents', lang)}</Text>
-            <OrganiserEventList rows={shownRows} now={now} lang={lang} uid={session?.user?.id} hasLimit={(info?.limit ?? null) != null} onChanged={load} onPreview={setPvRow}
+            <OrganiserEventList rows={shownRows} now={now} lang={lang} uid={session?.user?.id} onChanged={load} onPreview={setPvRow}
               onOpenDraft={onOpenDraft ? raw => onOpenDraft(raw, { place_id: placeId, name }) : undefined} />
           </ScrollView>
         )}
         {ready && (
-          <AllowanceBar left={left} limit={limit} lang={lang} bottomInset={insets.bottom}>
+          <AllowanceBar used={used} limit={limit} lang={lang} bottomInset={insets.bottom}>
             <Button title={addLabel} icon="add" size="lg" onPress={() => onAddEvent?.({ place_id: placeId, name })} fullWidth wrap />
           </AllowanceBar>
         )}

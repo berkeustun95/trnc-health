@@ -66,7 +66,7 @@ function ItemLine({ item, lang, changed, otherFixed, busy, onToggleOther }) {
 }
 
 export default function OrganiserFixView({
-  lang, raw, items, changed = [], hasLimit, canCancel, busy, errText, otherFixed,
+  lang, raw, items, changed = [], canCancel, busy, errText, otherFixed,
   onJump, onToggleOther, onResend, onCancel, onBack,
 }) {
   const insets = useSafeAreaInsets()
@@ -140,7 +140,6 @@ export default function OrganiserFixView({
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
           {!!errText && <Text style={s.barErr} accessibilityRole="alert">{errText}</Text>}
           <Button title={t('evOrgFixResend', lang)} onPress={onResend} loading={busy} fullWidth wrap size="lg" />
-          {hasLimit && <Text style={s.barHint}>{t('evOrgFixFree', lang)}</Text>}
         </View>
         <IconButton icon="close" variant="frosted" iconSize={22} onPress={onBack} accessibilityLabel={t('uiClose', lang)} style={[s.close, { top: insets.top + 8 }]} />
       </PageCanvas>
@@ -178,5 +177,4 @@ const s = StyleSheet.create({
   link:      { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TAP, alignSelf: 'flex-start', paddingHorizontal: 12 },
   linkText:  { ...type.small, fontFamily: font.semibold, color: colors.dangerInk },
   bar:       { flexShrink: 0, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  barHint:   { ...type.small, color: colors.textSecondary, textAlign: 'center', marginTop: 6 },
 })

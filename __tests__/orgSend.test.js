@@ -1,4 +1,4 @@
-import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, hasMonthlyLimit, sortFixItems, fixReasonText, fixFieldValue, nextOpenItem } from '../utils/orgSend'
+import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, sortFixItems, fixReasonText, fixFieldValue, nextOpenItem } from '../utils/orgSend'
 
 describe('orgSend: what submit_event answered', () => {
   test('ok with a limit gives what is left; ok without one gives none', () => {
@@ -35,11 +35,6 @@ describe('orgSend: fix fields and the limit line', () => {
     expect(['description', 'performers', 'genre'].map(fixFieldRow)).toEqual(['about', 'performers', 'genre'])
     expect(fixFieldOpensPhotos('photos')).toBe(true)
     expect(fixMarkedRows([{ field: 'hint' }, { field: 'venue' }, { field: 'poster' }])).toEqual(['venue'])
-  })
-  test('a place with no limit has no limit lines; an account without a place always has one', () => {
-    expect(hasMonthlyLimit({ placeId: 'p', placeLimit: null })).toBe(false)
-    expect(hasMonthlyLimit({ placeId: 'p', placeLimit: 8 })).toBe(true)
-    expect(hasMonthlyLimit({ placeId: null, placeLimit: null })).toBe(true)
   })
 })
 

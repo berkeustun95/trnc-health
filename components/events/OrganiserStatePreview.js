@@ -17,7 +17,7 @@ export default function OrganiserStatePreview({ row, lang, onClose }) {
   const raw = row.raw
   if (raw.preview === 'fix' || raw.preview === 'fixmulti') {
     return (
-      <OrganiserFixView lang={lang} raw={raw} items={raw.fix_items} changed={raw.preview === 'fixmulti' ? ['title'] : []} hasLimit canCancel busy={false} errText={null} otherFixed={otherFixed}
+      <OrganiserFixView lang={lang} raw={raw} items={raw.fix_items} changed={raw.preview === 'fixmulti' ? ['title'] : []} canCancel busy={false} errText={null} otherFixed={otherFixed}
         onJump={onClose} onToggleOther={() => setOtherFixed(v => !v)} onResend={onClose} onCancel={onClose} onBack={onClose} />
     )
   }

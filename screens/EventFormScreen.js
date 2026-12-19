@@ -12,7 +12,7 @@ import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from
 import { t, tCount, localDigits, dateLocale, hasOwnTranslation } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
-import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, hasMonthlyLimit, fixFieldValue, nextOpenItem, sortFixItems, fixReasonText } from '../utils/orgSend'
+import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, fixFieldValue, nextOpenItem, sortFixItems, fixReasonText } from '../utils/orgSend'
 import { getOrgStatePreview } from '../utils/orgStatePreview'
 import OrganiserSentView from '../components/events/OrganiserSentView'
 import OrganiserFixView from '../components/events/OrganiserFixView'
@@ -421,7 +421,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [otherFixed, setOtherFixed] = useState(false)
   const [serverChanged, setServerChanged] = useState([])   // fix fields the server said are changed (it named the others as unfixed)
   const fixBaseRef = useRef(null)            // the fix fields' values as the form opened: "changed" = different from these
-  const [placeLimit, setPlaceLimit] = useState(undefined)   // undefined = not read yet, null = no limit, number
   const sendBusyRef = useRef(false)
   const [removeAsk, setRemoveAsk] = useState(null)   // photo key waiting for "Kaldırılsın mı?"
   const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
@@ -561,22 +560,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     })()
     return () => { gone = true }
   }, [venueId])
-
-  // The place's monthly limit (my_places), only for a place's form: "no limit" hides the limit lines. Best effort: unknown hides them.
-  const placeId = ownerPlace?.place_id ?? draft?.owner_place_id ?? null
-  useEffect(() => {
-    if (!placeId) return
-    let gone = false
-    ;(async () => {
-      try {
-        const { data } = await supabase.rpc('my_places')
-        const e = Array.isArray(data) ? data.find(p => p?.place_id === placeId) : null
-        if (!gone && e) setPlaceLimit(e.limit ?? null)
-      } catch { /* the lines stay hidden */ }
-    })()
-    return () => { gone = true }
-  }, [placeId])
-  const hasLimit = placeId ? placeLimit !== undefined && hasMonthlyLimit({ placeId, placeLimit }) : true
 
   // The genre list (public read), once, when the form shows the genre row. A failure shows a retry in the picker; the row itself keeps working.
   async function loadGenres() {
@@ -813,7 +796,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     setSendMsg(t(out.key, lang))
   }
 
-  // Screen 4's Düzenle: a waiting submission goes back to an editable draft (withdraw; the first send stays counted).
+  // Screen 4's Düzenle: a waiting submission goes back to an editable draft (withdraw_event_submission).
   async function editAgain() {
     if (sendBusyRef.current) return
     sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
@@ -825,8 +808,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     } catch (e) { sendBusyRef.current = false; setSendBusy(false); setSendMsg(t(draftErrorKey(e), lang)) }
   }
 
-  // "Etkinliği iptal et" after the confirm. An edit of a live event cancels the live event (cancel_my_event); a first submission still waiting for
-  // review is withdrawn (nothing else exists for it): it goes back to a draft that expires after 30 days, and the form closes.
+  // "Etkinliği iptal et" after the confirm. An edit of a live event cancels the live event (cancel_my_event); a first submission (waiting for review or
+  // sent back for a fix) is withdrawn: it goes back to a draft and frees its slot, and the form closes. If the server refuses, the generic line shows.
   async function cancelEvent() {
     if (sendBusyRef.current) return
     sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
@@ -1024,7 +1007,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         {draftState === 'needs_fix' ? (
           <View style={[s.bar, s.barStacked, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
             <Button title={t('evOrgFixResend', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" fullWidth />
-            {hasLimit && <Text style={s.barHint}>{t('evOrgFixFree', lang)}</Text>}
           </View>
         ) : (
           <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
@@ -1044,11 +1026,11 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={[s.round, s.closeBtn, { top: insets.top + 8 }]} />
       <BottomSheet visible={block != null} onClose={() => setBlock(null)} title={t('evOrgSendReview', lang)} lang={lang}>
         <Text style={s.blockBody}>
-          {block?.kind === 'brake' ? t('evOrgBrake', lang) : t('evOrgAllowanceZero', lang).replace('{limit}', block?.limit != null ? localDigits(block.limit, lang) : '')}
+          {block?.kind === 'brake' ? t('evOrgBrake', lang) : t('evOrgAtLimit', lang).replace('{limit}', block?.limit != null ? localDigits(block.limit, lang) : '')}
         </Text>
         <Button title={t('done', lang)} onPress={() => setBlock(null)} fullWidth style={{ marginTop: 16 }} />
       </BottomSheet>
-      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)} message={hasLimit ? t('evOrgCountsStill', lang) : undefined}
+      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)}
         confirmLabel={t('evOrgCancelEvent', lang)} destructive loading={sendBusy} lang={lang}
         onCancel={() => { if (!sendBusy) setCancelAsk(false) }} onConfirm={cancelEvent} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
@@ -1079,8 +1061,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
           onAddAnother={onAddAnother ? () => { onChanged?.(); onAddAnother() } : null} />
       )}
       {layer === 'fix' && (
-        <OrganiserFixView lang={lang} raw={{ ...(draft ?? {}), ...fields, photos: photos.filter(p => p.path).map(p => p.path) }} items={fixItemsNow} changed={fixChanged} hasLimit={hasLimit}
-          canCancel={draft?.kind === 'edit' && !!draft?.event_id} busy={sendBusy} errText={sendMsg} otherFixed={otherFixed}
+        <OrganiserFixView lang={lang} raw={{ ...(draft ?? {}), ...fields, photos: photos.filter(p => p.path).map(p => p.path) }} items={fixItemsNow} changed={fixChanged}
+          canCancel busy={sendBusy} errText={sendMsg} otherFixed={otherFixed}
           onJump={jumpToFix} onToggleOther={toggleOtherFixed} onResend={submitNow} onCancel={() => setCancelAsk(true)} onBack={requestClose} />
       )}
       {rulesOpen === true && <PosterRulesPage lang={lang} onBack={() => setRulesOpen(false)} />}
@@ -1155,7 +1137,6 @@ const s = StyleSheet.create({
   bar:         { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 12,
                  borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   barStacked:  { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
-  barHint:     { ...type.small, color: colors.textSecondary, textAlign: 'center', marginTop: 6 },
   barLeft:     { flex: 1, minWidth: 0 },
   barCount:    { ...type.small, fontFamily: font.bold, color: colors.textPrimary },
   barLabels:   { ...type.meta, color: colors.textSecondary, marginTop: 1 },

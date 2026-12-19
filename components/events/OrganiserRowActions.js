@@ -22,7 +22,7 @@ async function submissionById(id) {
   return data.find(r => r?.type === 'submission' && r.id === id) ?? null
 }
 
-export default function OrganiserRowActions({ row, uid, lang, hasLimit, onClose, onOpenDraft, onChanged }) {
+export default function OrganiserRowActions({ row, uid, lang, onClose, onOpenDraft, onChanged }) {
   const [busy, setBusy] = useState(null)        // 'edit' | 'copy' | 'cancel' | null
   const [errKey, setErrKey] = useState(null)
   const [confirm, setConfirm] = useState(false)
@@ -79,7 +79,7 @@ export default function OrganiserRowActions({ row, uid, lang, hasLimit, onClose,
         })}
         {!!errKey && <Text style={s.err} accessibilityRole="alert">{t(errKey, lang)}</Text>}
       </BottomSheet>
-      <ConfirmDialog visible={confirm === true} title={t('evOrgCancelAsk', lang)} message={hasLimit ? t('evOrgCountsStill', lang) : undefined}
+      <ConfirmDialog visible={confirm === true} title={t('evOrgCancelAsk', lang)}
         confirmLabel={t('evOrgCancelEvent', lang)} destructive loading={busy === 'cancel'} lang={lang}
         onCancel={() => { if (!busy) setConfirm(false) }} onConfirm={() => run('cancel')} />
     </>

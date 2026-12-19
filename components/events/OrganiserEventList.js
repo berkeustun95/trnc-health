@@ -144,15 +144,15 @@ function RepeatCard({ row, lang, onPress }) {
   )
 }
 
-// Sticky white bar: the monthly allowance line, under `children` (the hub's add button) when given. `limit` null = the place has no
-// limit (or it is unknown): no line; with no children either, no bar.
-export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = null }) {
+// Sticky white bar: how many events are active at once (live, in review, sent back, hidden), under `children` (the hub's add button) when given.
+// `limit` null = no limit (or unknown): no line; with no children either, no bar. At the limit the sentence replaces the button.
+export function AllowanceBar({ used, limit, lang, bottomInset = 0, children = null }) {
   if (limit == null && !children) return null
   const lim = limit == null ? '' : localDigits(limit, lang)
-  const text = limit == null || left == null ? null : left > 0
-    ? tCount('evOrgAllowance', left, lang).replace('{limit}', lim)
-    : t('evOrgAllowanceZero', lang).replace('{limit}', lim)
-  const blocked = limit != null && left === 0   // no spots left this month: the sentence, no button
+  const blocked = limit != null && used != null && used >= limit
+  const text = limit == null || used == null ? null : blocked
+    ? t('evOrgAtLimit', lang).replace('{limit}', lim)
+    : t('evOrgActive', lang).replace('{n}', localDigits(used, lang)).replace('{limit}', lim)
   return (
     <View style={[s.bar, { paddingBottom: Math.max(bottomInset, 12) + 4 }]}>
       {!blocked && children}
@@ -166,9 +166,8 @@ const lastTab = { value: 'upcoming' }
 
 // rows = my_event_submissions() rows to show (already filtered by the caller). Poster links of private photos are signed here.
 // onOpenDraft(raw): a draft, a waiting or a fix-requested submission (and a live event's waiting edit) opens in the form, which shows the right
-// screen for its state; a live / past event opens the actions sheet (utils/myEvents.js rowTap). onChanged() = reload, hasLimit = the place has a
-// monthly limit (the cancel confirm line), uid = the signed-in account, onPreview(row) = a Preview sample row was tapped (view only).
-export default function OrganiserEventList({ rows, now, lang, uid, hasLimit = true, onOpenDraft, onChanged, onPreview }) {
+// screen for its state; a live / past event opens the actions sheet (utils/myEvents.js rowTap). onChanged() = reload, uid = the signed-in account, onPreview(row) = a Preview sample row was tapped (view only).
+export default function OrganiserEventList({ rows, now, lang, uid, onOpenDraft, onChanged, onPreview }) {
   const [actionRow, setActionRow] = useState(null)
   const [tab, setTabState] = useState(lastTab.value)
   const setTab = k => { lastTab.value = k; setTabState(k) }
@@ -230,7 +229,7 @@ export default function OrganiserEventList({ rows, now, lang, uid, hasLimit = tr
         </View>
       ))}
       {!!repeat && <RepeatCard row={repeat} lang={lang} onPress={rowActions(repeat).length ? () => setActionRow(repeat) : null} />}
-      <OrganiserRowActions row={actionRow} uid={uid} lang={lang} hasLimit={hasLimit} onClose={() => setActionRow(null)} onOpenDraft={onOpenDraft} onChanged={onChanged} />
+      <OrganiserRowActions row={actionRow} uid={uid} lang={lang} onClose={() => setActionRow(null)} onOpenDraft={onOpenDraft} onChanged={onChanged} />
     </>
   )
 }

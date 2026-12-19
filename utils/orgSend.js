@@ -50,9 +50,6 @@ export const fixFieldOpensPhotos = field => field === 'poster' || field === 'pho
 // The form rows a fix request marks red: [title, start ...] keys used by the form's isMarked.
 export const fixMarkedRows = (items, changed = []) => [...new Set((items ?? []).filter(i => !changed.includes(i?.field)).map(i => fixFieldRow(i?.field)).filter(Boolean))]
 
-// A place with no limit shows no count line and no "resending is free" line. An account without a place always has a limit.
-export const hasMonthlyLimit = ({ placeId, placeLimit }) => (placeId ? placeLimit != null : true)
-
 // ─── Screen 5, several items ─────────────────────────────────────────────────────────────────────────
 // Fix items as request_event_fix stores them: { field, reason_key (preset, i18n key evOrgReason_<reason_key>), note (ONE free text, max 300), before_hash }.
 const FIELD_ORDER = ['poster', 'photos', 'category', 'title', 'start', 'venue', 'hint', 'price', 'ticket', 'genre', 'performers', 'organiser', 'description', 'other']

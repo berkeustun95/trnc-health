@@ -18,10 +18,10 @@ import { readPersonalAllowance } from '../utils/orgAllowance'
 
 const NAME_MIN = 2
 const NAME_MAX = 60
-// The monthly allowance has no read RPC for a personal (unlinked) account, so the bar gets null and draws no line (a place's hub reads it from my_places).
-// After a send, the form shows the limit sentence only when the server refuses (no spots left). A Preview switch can show the 0-left bar.
-const ALLOWANCE = { left: null, limit: null }
-const ALLOWANCE_ZERO_PREVIEW = { left: 0, limit: 8 }
+// An account without a place reads how many events are active from my_event_allowance() (utils/orgAllowance.js; null = unknown, no line); a place's hub reads my_places.
+// A Preview switch shows the at-the-limit bar.
+const ALLOWANCE = { used: null, limit: null }
+const ALLOWANCE_ZERO_PREVIEW = { used: 8, limit: 8 }
 
 // An RPC error → the i18n key to show. Never the raw message.
 function nameErrorKey(error) {
@@ -129,7 +129,7 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
   const [banned, setBanned] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | null
-  const [personal, setPersonal] = useState(null)   // { left, limit } of an account without a place, null = unknown
+  const [personal, setPersonal] = useState(null)   // { used, limit } of an account without a place, null = unknown
   const pv = useOrgStatePreview()
   const [pvRow, setPvRow] = useState(null)
   const closePv = useCallback(() => setPvRow(null), [])
@@ -188,7 +188,7 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
           </ScrollView>
         )}
         {!!rows && (
-          <AllowanceBar left={allowance.left} limit={allowance.limit} lang={lang} bottomInset={insets.bottom}>
+          <AllowanceBar used={allowance.used} limit={allowance.limit} lang={lang} bottomInset={insets.bottom}>
             <Button title={t('evOrgAddEvent', lang)} icon="add" size="lg" onPress={() => onAddEvent?.()} fullWidth wrap />
           </AllowanceBar>
         )}
