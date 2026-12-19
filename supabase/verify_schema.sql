@@ -4579,7 +4579,7 @@ WITH report AS (
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role')))
                 FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_allowance(uuid,uuid)')), false)
     AND COALESCE((SELECT count(*) = 3 AND bool_and(p.prosecdef AND p.provolatile = 'v' AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres'
-                     AND md5(p.prosrc) = CASE p.proname WHEN 'request_event_fix' THEN 'cdda1a99b546765cfafa4959bb45a8a2' WHEN 'submit_event' THEN '1f2ab91b37f424a06314fa7ce8e1fac4' ELSE 'e41f6f8f8c3a81bdf19e15f92a20a4f2' END
+                     AND md5(p.prosrc) = CASE p.proname WHEN 'request_event_fix' THEN 'cdda1a99b546765cfafa4959bb45a8a2' WHEN 'submit_event' THEN 'dcd69944da953951964c861bb19a2c90' ELSE '7cef4f3c7cf4715263b976cf66fb18de' END
                      AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
                      AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
                 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('request_event_fix', 'submit_event', 'withdraw_event_submission')), false)

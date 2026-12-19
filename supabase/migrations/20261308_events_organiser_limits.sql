@@ -26,13 +26,11 @@
 --    public.submit_event(p_id): a kind-'new' submission that moves draft -> pending (first send, or a resend after a withdraw) is checked against the limit, for v_place as submit_event
 --      computes it (the place it belongs to, else the sender's own account). LIMIT_REACHED answers with used / limit as before. needs_fix -> pending is NOT checked (the row holds its slot).
 --      The check runs after the three locks (submission, account, place), so concurrent sends for one place or account queue up. After a successful send used / limit are returned
---      whenever the check ran. The DAILY BRAKE is unchanged (first sends only, first_submitted_at, Famagusta day) and is checked first. One more edit: a resent draft whose
---      row has no owner_place_id yet but belongs to a place the sender is a member of takes that place as owner on the send (as a first send does), so the slot that is
---      checked is the slot that is taken.
+--      whenever the check ran. The slot checked is the slot the row occupies: a resend (first_submitted_at set) is counted against its own owner_place_id, or the sender's account
+--      when that is NULL; a first send is counted against v_place, which is also what is stored. The place counted is the place locked. owner_place_id is never changed after the first send.
 --    public.withdraw_event_submission(p_id): now also accepts state 'needs_fix' (same gate and signature): new or edit -> draft, which frees the slot at once; urgent / warned stamps reset
---      as before. FIX ITEMS: kept, so the resend still has to address them (submit_event checks fix_items whatever the state), EXCEPT an "other" item that is not ticked: the tick
---      (fixed_other) is accepted only in needs_fix, so in a draft it could never be given and the row could be neither sent nor deleted. Those items are dropped; every item goes to
---      prev_fix_items (what a resend does). A ticked "other" item is kept with its tick. A pending row has no fix items: nothing changes there.
+--      as before. FIX ITEMS: moved as a resend moves them (prev_fix_items = the list when it is not empty, fix_items = '[]', fixed_other = false), so a withdrawn row is a plain draft
+--      exactly like one withdrawn from pending, and the resend is reviewed fresh. A pending row has no fix items: nothing changes there.
 --    public.delete_my_draft is NOT changed: a draft that was sent once is still refused (COUNTS_ALREADY). Deleting it would no longer give a slot back, but it would lower the daily-brake count
 --      (it reads first_submitted_at), so the refusal still holds.
 --    my_places and admin_event_settings read private.event_allowance and need no change; my_places and my_event_allowance keep answering {left, limit, used} with used = the active count.
@@ -107,9 +105,9 @@ DECLARE
   v_rf_old constant text := '591116f37f17a1bd6d7731a05ae99ca3';  -- md5(prosrc) of public.request_event_fix as 20261290 installs it
   v_rf_new constant text := 'cdda1a99b546765cfafa4959bb45a8a2';  -- ... as this file installs it
   v_sm_old constant text := '3e5ae797fe2da44dcdcbe16e3a46c84e';  -- md5(prosrc) of public.submit_event as 20261290 installs it
-  v_sm_new constant text := '1f2ab91b37f424a06314fa7ce8e1fac4';  -- ... as this file installs it
+  v_sm_new constant text := 'dcd69944da953951964c861bb19a2c90';  -- ... as this file installs it
   v_wd_old constant text := 'd378ac1510a557e6f1420b10687f6936';  -- md5(prosrc) of public.withdraw_event_submission as 20261290 installs it
-  v_wd_new constant text := 'e41f6f8f8c3a81bdf19e15f92a20a4f2';  -- ... as this file installs it
+  v_wd_new constant text := '7cef4f3c7cf4715263b976cf66fb18de';  -- ... as this file installs it
   v_sl_new constant text := 'c233f45f08d641af59431fd91947fef0';  -- md5(prosrc) of public.set_event_limits_off as this file installs it
   v_ma_new constant text := 'ae0c3b9c937d5153ed7e746133318ea9';  -- md5(prosrc) of public.my_event_allowance as this file installs it
   v_tbl_old constant text := 'f61190c252c2cb241f168503074c07e4';  -- md5 of the comment of event_admin_settings as 20261290 sets it
@@ -310,7 +308,7 @@ DECLARE
   v_pname text; v_plat numeric; v_plng numeric;
   v_path text;
   v_used int; v_lim int; v_brake int; v_today_n int;
-  v_first boolean; v_slot boolean;
+  v_first boolean; v_slot boolean; v_cplace uuid;
 BEGIN
   SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
   IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
@@ -320,7 +318,9 @@ BEGIN
   PERFORM 1 FROM public.profiles p WHERE p.id = v_uid FOR UPDATE;
   v_place := s.owner_place_id;
   IF s.kind = 'new' AND v_place IS NULL AND s.place_id IS NOT NULL AND private.is_place_member(v_uid, s.place_id) THEN v_place := s.place_id; END IF;
-  IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;
+  -- the place counted against the limit: a resend of a new event counts for the place it already belongs to (none = the account), a first send for v_place
+  v_cplace := CASE WHEN s.kind = 'new' AND s.first_submitted_at IS NOT NULL THEN s.owner_place_id ELSE v_place END;
+  IF v_cplace IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_cplace FOR UPDATE; END IF;
 
   -- a Keşfet venue is its place's own name and point as of this send (the admin publishes exactly this copy); copied BEFORE the checks so the
   -- word filter reads the real name. A place that is not active and visible is left alone: the venue check below names it.
@@ -371,7 +371,7 @@ BEGIN
   END IF;
   -- a new event takes a slot when it goes draft -> pending (first send, or a resend after a withdraw); needs_fix -> pending keeps the slot it holds
   IF v_slot THEN
-    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;
     IF v_lim IS NOT NULL AND v_used >= v_lim THEN
       RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);
     END IF;
@@ -379,7 +379,7 @@ BEGIN
 
   UPDATE public.event_submissions u
      SET state = 'pending', submitted_at = now(), last_touched_at = now(), warned_at = NULL,
-         owner_place_id = CASE WHEN v_first OR (v_slot AND u.owner_place_id IS NULL) THEN v_place ELSE u.owner_place_id END,
+         owner_place_id = CASE WHEN v_first THEN v_place ELSE u.owner_place_id END,
          first_submitted_at = CASE WHEN v_first THEN now() ELSE u.first_submitted_at END,
          first_submitted_by = CASE WHEN v_first THEN v_uid ELSE u.first_submitted_by END,
          organizer_name = v_name, private_object_ids = v_oids, private_object_etags = v_etags,
@@ -388,7 +388,7 @@ BEGIN
          fix_items = '[]'::jsonb, fixed_other = false, urgent_alerted_at = NULL, summarised_at = NULL
    WHERE u.id = s.id;
   IF v_slot THEN
-    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;
   END IF;
   RETURN jsonb_build_object('ok', true, 'state', 'pending', 'used', v_used, 'limit', v_lim);
 END
@@ -404,12 +404,11 @@ BEGIN
   SELECT * INTO s FROM public.event_submissions WHERE id = p_id FOR UPDATE;
   IF NOT FOUND OR NOT private.row_accessible(v_uid, s.owner_place_id, s.author_id) THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
   IF s.state NOT IN ('pending', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
-  -- back to a draft, which frees the slot. Fix items stay (the resend must still address them), except an unticked "other" item: the tick is accepted only
-  -- in needs_fix, so in a draft it could never be given. The items go to prev_fix_items, as a resend does. A pending row has no fix items: nothing changes there.
+  -- back to a draft, which frees the slot. The fix items move to prev_fix_items, as a resend does, so a withdrawn row is a plain draft and the resend is reviewed fresh.
+  -- A pending row has no fix items: nothing changes there.
   UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL,
          prev_fix_items = CASE WHEN jsonb_array_length(fix_items) > 0 THEN fix_items ELSE prev_fix_items END,
-         fix_items = CASE WHEN fixed_other THEN fix_items
-                          ELSE coalesce((SELECT jsonb_agg(i.x ORDER BY i.o) FROM jsonb_array_elements(fix_items) WITH ORDINALITY i(x, o) WHERE i.x ->> 'field' IS DISTINCT FROM 'other'), '[]'::jsonb) END
+         fix_items = '[]'::jsonb, fixed_other = false
    WHERE id = s.id;
 END
 $f$;
@@ -482,7 +481,7 @@ $a$;
   v_sm_from1 constant text := $a$  v_first boolean;
 BEGIN
 $a$;
-  v_sm_to1   constant text := $a$  v_first boolean; v_slot boolean;
+  v_sm_to1   constant text := $a$  v_first boolean; v_slot boolean; v_cplace uuid;
 BEGIN
 $a$;
   v_sm_from2 constant text := $a$  v_first := s.kind = 'new' AND s.first_submitted_at IS NULL;
@@ -501,34 +500,35 @@ $a$;
   END IF;
   -- a new event takes a slot when it goes draft -> pending (first send, or a resend after a withdraw); needs_fix -> pending keeps the slot it holds
   IF v_slot THEN
-    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;
     IF v_lim IS NOT NULL AND v_used >= v_lim THEN
       RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);
     END IF;
   END IF;
 $a$;
-  v_sm_from4 constant text := $a$         owner_place_id = CASE WHEN v_first THEN v_place ELSE u.owner_place_id END,
+  v_sm_from4 constant text := $a$  IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;
 $a$;
-  v_sm_to4   constant text := $a$         owner_place_id = CASE WHEN v_first OR (v_slot AND u.owner_place_id IS NULL) THEN v_place ELSE u.owner_place_id END,
+  v_sm_to4   constant text := $a$  -- the place counted against the limit: a resend of a new event counts for the place it already belongs to (none = the account), a first send for v_place
+  v_cplace := CASE WHEN s.kind = 'new' AND s.first_submitted_at IS NOT NULL THEN s.owner_place_id ELSE v_place END;
+  IF v_cplace IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_cplace FOR UPDATE; END IF;
 $a$;
   v_sm_from5 constant text := $a$  IF v_first THEN
     SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
   END IF;
   RETURN jsonb_build_object('ok', true$a$;
   v_sm_to5   constant text := $a$  IF v_slot THEN
-    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;
+    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;
   END IF;
   RETURN jsonb_build_object('ok', true$a$;
   v_wd_from1 constant text := $a$  IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
   UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL WHERE id = s.id;
 $a$;
   v_wd_to1   constant text := $a$  IF s.state NOT IN ('pending', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;
-  -- back to a draft, which frees the slot. Fix items stay (the resend must still address them), except an unticked "other" item: the tick is accepted only
-  -- in needs_fix, so in a draft it could never be given. The items go to prev_fix_items, as a resend does. A pending row has no fix items: nothing changes there.
+  -- back to a draft, which frees the slot. The fix items move to prev_fix_items, as a resend does, so a withdrawn row is a plain draft and the resend is reviewed fresh.
+  -- A pending row has no fix items: nothing changes there.
   UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL,
          prev_fix_items = CASE WHEN jsonb_array_length(fix_items) > 0 THEN fix_items ELSE prev_fix_items END,
-         fix_items = CASE WHEN fixed_other THEN fix_items
-                          ELSE coalesce((SELECT jsonb_agg(i.x ORDER BY i.o) FROM jsonb_array_elements(fix_items) WITH ORDINALITY i(x, o) WHERE i.x ->> 'field' IS DISTINCT FROM 'other'), '[]'::jsonb) END
+         fix_items = '[]'::jsonb, fixed_other = false
    WHERE id = s.id;
 $a$;
   v_rf_want text; v_sm_want text; v_wd_want text; v_src text; r record;
@@ -561,11 +561,11 @@ BEGIN
     RAISE EXCEPTION 'LIMITS_OFF: the installed public.request_event_fix is not the previous body plus the note_tr / note_en edits (md5 %).', md5(v_src);
   END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_sm;
-  IF v_src IS DISTINCT FROM v_sm_want OR md5(v_src) IS DISTINCT FROM '1f2ab91b37f424a06314fa7ce8e1fac4' THEN
+  IF v_src IS DISTINCT FROM v_sm_want OR md5(v_src) IS DISTINCT FROM 'dcd69944da953951964c861bb19a2c90' THEN
     RAISE EXCEPTION 'LIMITS_OFF: the installed public.submit_event is not the previous body plus the limit-check edits (md5 %).', md5(v_src);
   END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_wd;
-  IF v_src IS DISTINCT FROM v_wd_want OR md5(v_src) IS DISTINCT FROM 'e41f6f8f8c3a81bdf19e15f92a20a4f2' THEN
+  IF v_src IS DISTINCT FROM v_wd_want OR md5(v_src) IS DISTINCT FROM '7cef4f3c7cf4715263b976cf66fb18de' THEN
     RAISE EXCEPTION 'LIMITS_OFF: the installed public.withdraw_event_submission is not the previous body plus the needs_fix edit (md5 %).', md5(v_src);
   END IF;
   FOR r IN SELECT * FROM (VALUES (v_ea, 'event_allowance', 'ea', 's', 'search_path=""', 'void'), (v_rf, 'request_event_fix', 'rf', 'v', 'search_path=public, pg_temp', 'jsonb'),
@@ -690,7 +690,7 @@ END $selftest$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261308_events_organiser_limits.sql', 'e2a345f5e5e9878328e716a0e651f7c66e1d2fe9adf7ff692b4547aed185810b')
+VALUES ('20261308_events_organiser_limits.sql', '68e2d6551dbb938a74f955c35421dc453eaa3f6ddee412d6924405e1856c5c9f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

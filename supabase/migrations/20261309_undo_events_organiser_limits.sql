@@ -34,8 +34,8 @@ DECLARE
   v_off boolean;
   v_ea_new constant text := '7f370ba9e666f215814b1b74cca92ef6';  -- md5(prosrc) of 20261308's private.event_allowance
   v_rf_new constant text := 'cdda1a99b546765cfafa4959bb45a8a2';  -- md5(prosrc) of 20261308's public.request_event_fix
-  v_sm_new constant text := '1f2ab91b37f424a06314fa7ce8e1fac4';  -- md5(prosrc) of 20261308's public.submit_event
-  v_wd_new constant text := 'e41f6f8f8c3a81bdf19e15f92a20a4f2';  -- md5(prosrc) of 20261308's public.withdraw_event_submission
+  v_sm_new constant text := 'dcd69944da953951964c861bb19a2c90';  -- md5(prosrc) of 20261308's public.submit_event
+  v_wd_new constant text := '7cef4f3c7cf4715263b976cf66fb18de';  -- md5(prosrc) of 20261308's public.withdraw_event_submission
   v_tbl_new constant text := 'One row. write_mode off|testers|all (starts testers), nightlife_gate off|testers|on (starts off), daily brake, default number of active events at once, summary times (Famagusta HH:MM). RLS on, no policy, no client grant: read and written only by the admin RPCs. 20261290. limits_off true = every active-events limit off (the count is still read, the stored numbers are kept). 20261308.';
   v_col_def constant text := 'Active events at once allowed for a place with no row of its own in place_event_terms (and for an account with no place). 20261308.';
   v_col_lim constant text := 'Active events at once allowed for this place; NULL = no limit. 20261308.';
@@ -332,7 +332,7 @@ DELETE FROM public.schema_migrations_applied WHERE filename = '20261308_events_o
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261309_undo_events_organiser_limits.sql', 'a531365daa9b5aee3ce8678a4c6b242a7dc1c16ae20ed539380ccb26b4fc2b80')
+VALUES ('20261309_undo_events_organiser_limits.sql', 'd6ae1ee5849181ac6c2ea9062879b9a7034e7e41daedfce1954b52caf924113b')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

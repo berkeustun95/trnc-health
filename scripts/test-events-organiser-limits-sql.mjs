@@ -74,15 +74,15 @@ const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql
 // the edits, typed here independently of the file. event_allowance is REWRITTEN: its proof is the exact md5 plus the features below (section 3).
 const edit = (old, pairs) => pairs.reduce((b, [f, t]) => { if (b.split(f).length !== 2) throw new Error('anchor ' + f); return b.replace(f, t) }, old)
 const expectSm = old => edit(old, [
-  [`  v_first boolean;\nBEGIN\n`, `  v_first boolean; v_slot boolean;\nBEGIN\n`],
+  [`  v_first boolean;\nBEGIN\n`, `  v_first boolean; v_slot boolean; v_cplace uuid;\nBEGIN\n`],
   [`  v_first := s.kind = 'new' AND s.first_submitted_at IS NULL;\n`, `  v_first := s.kind = 'new' AND s.first_submitted_at IS NULL;\n  v_slot := s.kind = 'new' AND s.state = 'draft';\n`],
   [`'DAILY_BRAKE'); END IF;\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;\n    IF v_lim IS NOT NULL AND v_used >= v_lim THEN\n      RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);\n    END IF;\n  END IF;\n`,
-   `'DAILY_BRAKE'); END IF;\n  END IF;\n  -- a new event takes a slot when it goes draft -> pending (first send, or a resend after a withdraw); needs_fix -> pending keeps the slot it holds\n  IF v_slot THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;\n    IF v_lim IS NOT NULL AND v_used >= v_lim THEN\n      RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);\n    END IF;\n  END IF;\n`],
-  [`owner_place_id = CASE WHEN v_first THEN v_place ELSE`, `owner_place_id = CASE WHEN v_first OR (v_slot AND u.owner_place_id IS NULL) THEN v_place ELSE`],
-  [`  IF v_first THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;\n  END IF;\n  RETURN`, `  IF v_slot THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;\n  END IF;\n  RETURN`]])
+   `'DAILY_BRAKE'); END IF;\n  END IF;\n  -- a new event takes a slot when it goes draft -> pending (first send, or a resend after a withdraw); needs_fix -> pending keeps the slot it holds\n  IF v_slot THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;\n    IF v_lim IS NOT NULL AND v_used >= v_lim THEN\n      RETURN jsonb_build_object('ok', false, 'code', 'LIMIT_REACHED', 'used', v_used, 'limit', v_lim);\n    END IF;\n  END IF;\n`],
+  [`  IF v_place IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_place FOR UPDATE; END IF;\n`, `  -- the place counted against the limit: a resend of a new event counts for the place it already belongs to (none = the account), a first send for v_place\n  v_cplace := CASE WHEN s.kind = 'new' AND s.first_submitted_at IS NOT NULL THEN s.owner_place_id ELSE v_place END;\n  IF v_cplace IS NOT NULL THEN PERFORM 1 FROM public.places pl WHERE pl.id = v_cplace FOR UPDATE; END IF;\n`],
+  [`  IF v_first THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_place) a;\n  END IF;\n  RETURN`, `  IF v_slot THEN\n    SELECT a.used, a.lim INTO v_used, v_lim FROM private.event_allowance(v_uid, v_cplace) a;\n  END IF;\n  RETURN`]])
 const expectWd = old => edit(old, [
   [`  IF s.state IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;\n  UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL WHERE id = s.id;\n`,
-   `  IF s.state NOT IN ('pending', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;\n  -- back to a draft, which frees the slot. Fix items stay (the resend must still address them), except an unticked "other" item: the tick is accepted only\n  -- in needs_fix, so in a draft it could never be given. The items go to prev_fix_items, as a resend does. A pending row has no fix items: nothing changes there.\n  UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL,\n         prev_fix_items = CASE WHEN jsonb_array_length(fix_items) > 0 THEN fix_items ELSE prev_fix_items END,\n         fix_items = CASE WHEN fixed_other THEN fix_items\n                          ELSE coalesce((SELECT jsonb_agg(i.x ORDER BY i.o) FROM jsonb_array_elements(fix_items) WITH ORDINALITY i(x, o) WHERE i.x ->> 'field' IS DISTINCT FROM 'other'), '[]'::jsonb) END\n   WHERE id = s.id;\n`]])
+   `  IF s.state NOT IN ('pending', 'needs_fix') THEN RAISE EXCEPTION 'NOT_EDITABLE'; END IF;\n  -- back to a draft, which frees the slot. The fix items move to prev_fix_items, as a resend does, so a withdrawn row is a plain draft and the resend is reviewed fresh.\n  -- A pending row has no fix items: nothing changes there.\n  UPDATE public.event_submissions SET state = 'draft', last_touched_at = now(), warned_at = NULL, urgent_alerted_at = NULL,\n         prev_fix_items = CASE WHEN jsonb_array_length(fix_items) > 0 THEN fix_items ELSE prev_fix_items END,\n         fix_items = '[]'::jsonb, fixed_other = false\n   WHERE id = s.id;\n`]])
 const RF_CHECK = `    -- note_tr / note_en: optional JSON strings of at most 300 characters; for field 'other' both are required and not blank
     IF (v_item ? 'note_tr' AND jsonb_typeof(v_item -> 'note_tr') IS DISTINCT FROM 'string')
        OR (v_item ? 'note_en' AND jsonb_typeof(v_item -> 'note_en') IS DISTINCT FROM 'string')
@@ -424,8 +424,8 @@ console.log('\n7. the file refuses, nothing applied, when the live objects are n
   }
   {
     const d = await fresh()
-    const r = await applyFile(d, mutant(LIM, "(v_slot AND u.owner_place_id IS NULL) THEN v_place", "(v_slot AND u.owner_place_id IS NOT NULL) THEN v_place"))
-    ok('RED FIRST for the submit_event proof: a CREATE with a different owner rule is stopped by the proof', r.ok === false && /LIMITS_OFF: the installed public\.submit_event is not the previous body/.test(r.msg), r.msg)
+    const r = await applyFile(d, mutant(LIM, "THEN s.owner_place_id ELSE v_place END;", "THEN v_place ELSE v_place END;"))
+    ok('RED FIRST for the submit_event proof: a CREATE that counts a resend against another place is stopped by the proof', r.ok === false && /LIMITS_OFF: the installed public\.submit_event is not the previous body/.test(r.msg), r.msg)
     eq('  ...and the whole file rolled back (20261290\'s submit_event, no ledger row)', [await md5of(d, SM), await ledger(d, LIM)], [SM_OLD, 0])
   }
   {
@@ -741,30 +741,28 @@ console.log('\n11c. withdraw: who, which states, what is kept')
   await q(d, 'pg', `UPDATE public.event_submissions SET warned_at = now(), urgent_alerted_at = now() WHERE id = '${s2.id}'`)
   await wd(d, 'u6', s2.id)
   eq('...and on a withdraw from needs_fix', (await q(d, 'pg', `SELECT warned_at IS NULL w, urgent_alerted_at IS NULL u FROM public.event_submissions WHERE id = '${s2.id}'`)).rows[0], { w: true, u: true })
-  // fix items on a withdraw from needs_fix
+  // fix items on a withdraw from needs_fix: the whole list moves to prev_fix_items, as a resend does
   const items = id => q(d, 'pg', `SELECT fix_items f, prev_fix_items p, fixed_other o FROM public.event_submissions WHERE id = '${id}'`).then(r => r.rows[0])
   const O = { field: 'other', reason_key: 'other', note_tr: 'Merhaba', note_en: 'Hello' }, T = { field: 'title', reason_key: 'unclear' }
   const g1 = await send(d, 'u6'); await fixSub(d, g1.id, [O]); await wd(d, 'u6', g1.id)
   const i1 = await items(g1.id)
-  eq('only an unticked "other": the item cannot be ticked in a draft, so it is dropped (fix_items empty) and kept in prev_fix_items', [i1.f, i1.p.map(x => x.field)], [[], ['other']])
-  eq('...and the resend is not stuck on it', (await reSend(d, 'u6', g1.id)).ok, true)
+  eq('only an unticked "other": fix_items empty, the item is in prev_fix_items, no tick', [i1.f, i1.p.map(x => x.field), i1.o], [[], ['other'], false])
+  eq('...and the resend is not stuck on it (no dead end)', (await reSend(d, 'u6', g1.id)).ok, true)
   const g2 = await send(d, 'u6'); await fixSub(d, g2.id, [T, O]); await wd(d, 'u6', g2.id)
   const i2 = await items(g2.id)
-  eq('title + unticked "other": the title item stays, the other item goes (both in prev_fix_items)', [i2.f.map(x => x.field), i2.p.map(x => x.field)], [['title'], ['title', 'other']])
+  eq('title + other: the whole list moved: fix_items empty, prev_fix_items holds both', [i2.f, i2.p.map(x => x.field)], [[], ['title', 'other']])
   const r2 = await reSend(d, 'u6', g2.id)
-  eq('the resend must still fix the title: FIX_INCOMPLETE (positive control below)', [r2.ok, r2.code, r2.unfixed], [false, 'FIX_INCOMPLETE', ['title']])
-  await retitle(d, 'u6', g2.id, 'Fixed title')
-  eq('POSITIVE CONTROL: with the title changed the resend goes through', (await reSend(d, 'u6', g2.id)).ok, true)
+  eq('the resend is NOT blocked by FIX_INCOMPLETE (the admin reviews it fresh)', [r2.ok, r2.code ?? null], [true, null])
   const g3 = await send(d, 'u6'); await fixSub(d, g3.id, [O])
   await rpc(d, 'u6', `public.save_event_draft('${g3.id}', '{"fixed_other": true}'::jsonb)`)
   await wd(d, 'u6', g3.id)
   const i3 = await items(g3.id)
-  eq('a TICKED "other" is kept with its tick', [i3.f.map(x => x.field), i3.o], [['other'], true])
+  eq('a TICKED "other" moves too: fix_items empty, prev_fix_items holds it, the tick is reset', [i3.f, i3.p.map(x => x.field), i3.o], [[], ['other'], false])
   eq('...and the resend goes through', (await reSend(d, 'u6', g3.id)).ok, true)
   const g4 = await send(d, 'u6'); const before4 = await items(g4.id); await wd(d, 'u6', g4.id)
   eq('a withdraw from pending changes no fix item (there are none)', [await items(g4.id)], [before4])
   const i5 = await items(g3.id)
-  eq('after a resend the fix items are cleared as before (and moved to prev_fix_items)', [i5.f, i5.p.map(x => x.field), i5.o], [[], ['other'], false])
+  eq('after a resend the fix items stay cleared and prev_fix_items keeps the list', [i5.f, i5.p.map(x => x.field), i5.o], [[], ['other'], false])
 }
 
 console.log('\n11d. place and account are counted apart, both ways')
@@ -791,7 +789,7 @@ console.log('\n11d. place and account are counted apart, both ways')
   eq('an account\'s own approved event counts for the account, not for the place', [un.r.ok, (await approveSub(d, un.id)).err, await usedOf(d, 'u7'), await placeUsed(d, 'u5')], [true, undefined, 1, [1]])
 }
 
-console.log('\n11e. the resend takes the slot of the place it is checked against')
+console.log('\n11e. a resend is counted against the slot the row occupies (its own owner, else the account); ownership never changes')
 {
   const d = await fresh11()
   const placeX = await mkPlace(d, 'Venue X')
@@ -800,11 +798,8 @@ console.log('\n11e. the resend takes the slot of the place it is checked against
   await wd(d, 'u5', s.id)
   await rpc(d, 'admin', `public.admin_link_place('${placeX}', '${U5}')`)
   await rpc(d, 'admin', `public.set_place_terms('${placeX}', false, 0, false)`)
-  const r0 = await reSend(d, 'u5', s.id)
-  eq('u5 is now a member and the place has limit 0: the resend is checked against the PLACE (refused, limit 0)', [r0.code, r0.used, r0.limit], ['LIMIT_REACHED', 0, 0])
-  await rpc(d, 'admin', `public.set_place_terms('${placeX}', false, 3, false)`)
   const r1 = await reSend(d, 'u5', s.id)
-  eq('POSITIVE CONTROL: with room it goes through and the row now belongs to the place (the slot checked is the slot taken)', [r1.ok, r1.used, r1.limit, await one(d, 'pg', `SELECT owner_place_id = '${placeX}' FROM public.event_submissions WHERE id = '${s.id}'`), await placeUsed(d, 'u5'), await usedOf(d, 'u5')], [true, 1, 3, true, [1], 0])
+  eq('u5 is now a member of a place with limit 0: the resend is counted against the ACCOUNT (goes through), owner_place_id still NULL, the place count unchanged (0)', [r1.ok, r1.used, r1.limit, await one(d, 'pg', `SELECT owner_place_id IS NULL FROM public.event_submissions WHERE id = '${s.id}'`), await placeUsed(d, 'u5'), await usedOf(d, 'u5')], [true, 1, 50, true, [0], 1])
 }
 
 console.log('\n11f. the daily brake is unchanged and separate from the limit')
