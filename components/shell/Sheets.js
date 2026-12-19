@@ -171,7 +171,7 @@ export function AboutSheet({ visible, onClose, lang }) {
 function AgeSheetButtons({ onClose }) {
   const open = kind => { onClose(); setTimeout(() => requestAgeSheet(kind), 350) }
   return (
-    <View style={s.kv}>
+    <View style={s.testRow}>
       <View style={s.rowText}>
         <Text style={s.k}>Organizatör yaş sayfaları (test)</Text>
         <Text style={s.sub}>Hesabı değiştirmeden açar.</Text>
@@ -222,7 +222,8 @@ const s = StyleSheet.create({
                borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   k:         { ...type.body, color: colors.textSecondary },
   v:         { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
-  testBtn:   { minWidth: TAP, minHeight: TAP, marginLeft: 8, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary,
+  testRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  testBtn:   { minWidth: TAP, minHeight: TAP, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary,
                backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   testBtnText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
 })

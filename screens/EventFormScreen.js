@@ -113,11 +113,12 @@ function CategorySheet({ visible, value, lang, onClose, onPick }) {
   )
 }
 
-function RadioOption({ on, label, onPress }) {
+// A row that applies on tap and closes its sheet, with a checkmark on the current value (the Kategori sheet's shape, without the icon).
+function PickRow({ on, label, onPress }) {
   return (
-    <TouchableOpacity style={s.catRow} onPress={onPress} activeOpacity={press.small} accessibilityRole="radio" accessibilityState={{ selected: on }}>
-      <View style={[s.radio, on && s.radioOn]}>{on && <View style={s.radioDot} />}</View>
+    <TouchableOpacity style={s.catRow} onPress={onPress} activeOpacity={press.small} accessibilityRole="button" accessibilityState={{ selected: on }}>
       <Text style={[s.catText, on && s.catTextOn]} numberOfLines={2}>{label}</Text>
+      {on && <Ionicons name="checkmark" size={20} color={colors.primaryDark} />}
     </TouchableOpacity>
   )
 }
@@ -140,8 +141,8 @@ function GenreSheet({ visible, value, genres, failed, lang, onClose, onDone, onR
         {genres !== null && (
           <>
             <Text style={s.sheetHint}>{t('evOrgGenreHint', lang)}</Text>
-            <RadioOption on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => onDone(null)} />
-            {list.map(g => <RadioOption key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => onDone(g.key)} />)}
+            <PickRow on={pick == null} label={t('evOrgGenreNone', lang)} onPress={() => onDone(null)} />
+            {list.map(g => <PickRow key={g.key} on={pick === g.key} label={genreLabel(g.labels, lang) ?? g.key} onPress={() => onDone(g.key)} />)}
           </>
         )}
       </ScrollView>
