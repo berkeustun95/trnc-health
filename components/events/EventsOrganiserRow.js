@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
-import { BottomSheet, Button } from '../ui'
+import OrganiserAgeSheet from './OrganiserAgeSheet'
 import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { isAdultForOrder } from '../../constants/eatery'
@@ -72,11 +72,7 @@ export default function EventsOrganiserRow({ session, lang, dob, ready, sectionS
       </TouchableOpacity>
       </View>
 
-      <BottomSheet visible={sheet === true} onClose={() => setSheet(false)} title={t('evOrgRow', lang)} lang={lang}>
-        <Text style={s.body}>{t('evOrgAdultOnly', lang)}</Text>
-        <Button title={t('evOrgAddDob', lang)} onPress={() => { setSheet(false); onAddDob?.() }} fullWidth style={{ marginTop: 16 }} />
-        <Button title={t('done', lang)} variant="text" onPress={() => setSheet(false)} fullWidth style={{ marginTop: 4 }} />
-      </BottomSheet>
+      <OrganiserAgeSheet kind={sheet === true ? 'nodob' : null} lang={lang} onClose={() => setSheet(false)} onAddDob={() => { setSheet(false); onAddDob?.() }} />
     </View>
   )
 }
@@ -86,5 +82,4 @@ const s = StyleSheet.create({
   row:   { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: TAP + 8 },
   well:  { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   label: { flex: 1, ...type.rowTitle, color: colors.textPrimary },
-  body:  { ...type.body, color: colors.textPrimary, marginTop: 4 },
 })

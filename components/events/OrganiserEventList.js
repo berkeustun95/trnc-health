@@ -75,7 +75,7 @@ function GreyBox({ text }) {
   return <View style={s.greyBox}><Text style={s.greyText}>{text}</Text></View>
 }
 
-function EventRow({ row, lang, posterUri }) {
+function EventRow({ row, lang, posterUri, onOpen }) {
   const raw = row.raw
   const status = statusOf(row, lang)
   const dated = !!row.startIso
@@ -83,8 +83,9 @@ function EventRow({ row, lang, posterUri }) {
   const meta = metaLine(row)
   const del = row.kind === 'draft' ? draftDeleteInfo(raw.last_touched_at, lang) : null
   const note = String(raw.admin_note ?? '').trim()
+  const Wrap = onOpen ? TouchableOpacity : View
   return (
-    <View style={s.row}>
+    <Wrap style={s.row} {...(onOpen ? { onPress: onOpen, activeOpacity: press.card, accessibilityRole: 'button', accessibilityLabel: title } : {})}>
       <View style={s.rowTop}>
         <View style={s.dayBlock}>
           <Text style={s.dayNum}>{dated ? dayNumber(row.startIso) : '–'}</Text>
@@ -106,7 +107,7 @@ function EventRow({ row, lang, posterUri }) {
       {row.kind === 'live' && !fixSource(row) && row.edit?.state === 'pending' && <GreyBox text={t('evOrgEditInReview', lang)} />}
       {row.kind === 'hidden' && <GreyBox text={t('evOrgHiddenNote', lang)} />}
       {row.kind === 'removed' && <GreyBox text={note ? `${t('evOrgRemovedNote', lang)}\n${note}` : t('evOrgRemovedNote', lang)} />}
-    </View>
+    </Wrap>
   )
 }
 
@@ -138,9 +139,14 @@ export function AllowanceBar({ left, limit, lang, bottomInset = 0, children = nu
   )
 }
 
+// The tab last used survives the add form (it takes the screen over and this list remounts when the form closes).
+const lastTab = { value: 'upcoming' }
+
 // rows = my_event_submissions() rows to show (already filtered by the caller). Poster links of private photos are signed here.
-export default function OrganiserEventList({ rows, now, lang }) {
-  const [tab, setTab] = useState('upcoming')
+// onOpenDraft(raw): a row in state 'draft' (a submission) opens the add form with it; every other row does nothing yet.
+export default function OrganiserEventList({ rows, now, lang, onOpenDraft }) {
+  const [tab, setTabState] = useState(lastTab.value)
+  const setTab = k => { lastTab.value = k; setTabState(k) }
   const [posters, setPosters] = useState({})   // private path → signed url
   const lists = useMemo(() => buildLists(rows, now), [rows, now])
 
@@ -186,7 +192,8 @@ export default function OrganiserEventList({ rows, now, lang }) {
       {list.length === 0 ? <Text style={s.emptyTab}>{t('evOrgEmptyTab', lang)}</Text> : groupByMonth(list).map(g => (
         <View key={g.key ?? 'undated'}>
           {!!g.key && <Text style={s.month}>{cap(monthTitle(g.key, lang))}</Text>}
-          {g.rows.map(r => <EventRow key={r.key} row={r} lang={lang} posterUri={posterOf(r)} />)}
+          {g.rows.map(r => <EventRow key={r.key} row={r} lang={lang} posterUri={posterOf(r)}
+            onOpen={onOpenDraft && r.kind === 'draft' && r.type === 'submission' && r.raw?.kind === 'new' ? () => onOpenDraft(r.raw) : null} />)}
         </View>
       ))}
       {!!repeat && <RepeatCard row={repeat} lang={lang} />}
