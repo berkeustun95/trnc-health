@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform, AccessibilityInfo, Keyboard,
+  Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform, AccessibilityInfo, Keyboard, Dimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, type, radii, motion } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
-import useKeyboardTop from '../../utils/useKeyboardTop'
 
 // White, radius 28, grabber, drag-to-close, bottom safe-area padding. ALWAYS slides.
 //
@@ -35,6 +34,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const liftY = useRef(new Animated.Value(0)).current
   const lifting = liftForKeyboard && Platform.OS === 'android'
   const shiftY = useRef(Animated.add(y, liftY)).current
+  useEffect(() => { if (!mounted) liftY.setValue(0) }, [mounted])
   useEffect(() => {
     if (!lifting) return
     let live = true
@@ -115,14 +115,20 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
 // Mounted only by lifting sheets, so the other sheets never subscribe to the keyboard. Re-measures on the backdrop's
 // layout too: a sheet opened while the keyboard is already up gets no new keyboard event.
 function KeyboardLift({ rootRef, tick, onLift }) {
-  const evTop = useKeyboardTop()
-  const [openTop] = useState(() => {
+  // Own listeners, not useKeyboardTop: a sheet opened over an open keyboard starts from Keyboard.metrics(), and the
+  // hide must still clear it (useKeyboardTop's null -> null on hide would not re-render).
+  const [kbTop, setKbTop] = useState(() => {
     const m = Keyboard.isVisible?.() ? Keyboard.metrics?.() : null
     return m && m.screenY > 0 ? Math.round(m.screenY) : null
   })
-  const [seen, setSeen] = useState(false)
-  useEffect(() => { if (evTop != null) setSeen(true) }, [evTop])
-  const kbTop = seen ? evTop : (evTop ?? openTop)
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', e => {
+      const { height, screenY } = e.endCoordinates
+      setKbTop(screenY > 0 ? Math.round(screenY) : Math.round(Dimensions.get('screen').height - height))
+    })
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKbTop(null))
+    return () => { show.remove(); hide.remove(); onLift(0) }
+  }, [])
   useEffect(() => {
     if (kbTop == null) { onLift(0); return }
     rootRef.current?.measureInWindow((x, y, w, h) => onLift(Math.max(0, Math.round(y + h - kbTop))))
