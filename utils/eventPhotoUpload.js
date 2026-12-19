@@ -38,7 +38,11 @@ export function uploadEventPhoto({ path, uri, mime, fileSize = null, onProgress 
     try { token = (await supabase.auth.getSession())?.data?.session?.access_token ?? null } catch { token = null }
     if (!token || !supabaseUrl || !supabaseAnonKey) return fail('other')
     let blob
-    try { blob = await (await fetch(uri)).blob() } catch { return fail('other') }
+    try {
+      const res = await fetch(uri)
+      if (!res.ok) return fail('other')
+      blob = await res.blob()
+    } catch { return fail('other') }
     if (blob.size > PHOTO_MAX_BYTES) return fail('too_big')
     if (aborted) return fail('aborted')
     return new Promise(resolve => {
