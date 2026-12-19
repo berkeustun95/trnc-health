@@ -853,7 +853,7 @@
     },
     {
       "pr": 833,
-      "commit": "450f3d4f762176ba391597dbd2b4a26c8076cd8c",
+      "commit": "d5f6f58dac5fbe8bd8f9a98b6f91e959511f6da0",
       "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed, text-field sheets lift above the Android keyboard (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
       "since": "2026-12-19",
       "cleared": false,
