@@ -81,7 +81,9 @@ export function buildReminderMessages(
     const time = hhmm(new Date(e.start_date))
     const lat = e.latitude == null ? NaN : Number(e.latitude), lng = e.longitude == null ? NaN : Number(e.longitude)
     const cancelled = g.kind === 'off_sale' && e.source === 'organizer'
-    const data: Record<string, unknown> = cancelled ? { ...CANCEL_DATA } : g.kind === 'three_hours'
+    const hiddenGise = giseLive && e.source === 'gisekibris' && !!(e as Partial<OrganiserEventRow>).hidden_at
+    const toPlans = cancelled || g.kind === 'plan_check' || (g.kind === 'off_sale' && hiddenGise)
+    const data: Record<string, unknown> = toPlans ? { ...CANCEL_DATA } : g.kind === 'three_hours'
       ? { screen: 'event_directions', event_id: e.id, ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}) }
       : { screen: 'event', event_id: e.id }
     for (const p of onePerToken(g.people as { id: string; push_token: string | null; preferred_language: string | null }[], signIns)) {
