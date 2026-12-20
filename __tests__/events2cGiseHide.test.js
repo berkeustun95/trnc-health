@@ -144,6 +144,19 @@ describe('flag true: the RPC paths', () => {
     expect(screen.getByText(/Hidden: Gişe: cancelled · .* · auto/)).toBeTruthy()
     expect(screen.getAllByText('Göster')).toHaveLength(2)
   })
+  test('admin Gizlenen pill: storage hidden reads "hidden" (Göster only, never Gizle), storage rejected reads "rejected"; never undefined', async () => {
+    mockFlag.on = true
+    mockRpcData.current.admin_gise_hidden_events = [
+      { ...ev('h1', 'STORAGE HIDDEN'), status: undefined, hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' },
+      { ...ev('r1', 'STORAGE REJECTED'), status: undefined, rejection_reason: 'ADA-GIZLE|iptal|2026-12-20T10:00:00.000Z|u1', storage: 'rejected' }]
+    await render(<EventsTab />)
+    await tab('Gizlenen')
+    await screen.findByText('STORAGE HIDDEN')
+    expect(screen.getByText('hidden')).toBeTruthy()
+    expect(screen.getByText('rejected')).toBeTruthy()
+    expect(screen.queryByLabelText('Hide STORAGE HIDDEN')).toBeNull()
+    expect(screen.getByLabelText('Show STORAGE HIDDEN')).toBeTruthy()
+  })
   test('Gizle calls admin_hide_event(id, kind); Göster calls admin_show_event(id); Approved leaves hidden rows out', async () => {
     mockFlag.on = true
     const spy = jest.spyOn(Alert, 'alert')

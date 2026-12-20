@@ -2732,7 +2732,7 @@ export function EventsTab() {
       total = (up.count ?? 0) + (past.count ?? 0)
     } else if (filter === 'hidden' && EVENTS_GISE_HIDE_LIVE) {
       const { data, error } = await supabase.rpc('admin_gise_hidden_events', { p_q: term || null })
-      rows = error ? [] : (data ?? [])
+      rows = error ? [] : (data ?? []).map(r => ({ ...r, status: r.storage === 'rejected' ? 'rejected' : 'approved' }))
       total = rows.length
     } else {
       let q = base().order('created_at', { ascending: false }).limit(LIST_LIMIT)
@@ -2903,8 +2903,8 @@ export function EventsTab() {
                     {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
                     {!item.sample && <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>}
                   </View>
-                  <View style={[s.pillGrey, { backgroundColor: eventStatusColor(item.status) + '20', marginLeft: 8 }]}>
-                    <Text style={[s.pillText, { color: eventStatusColor(item.status) }]}>{item.status}</Text>
+                  <View style={[s.pillGrey, { backgroundColor: (item.storage === 'hidden' ? colors.danger : eventStatusColor(item.status)) + '20', marginLeft: 8 }]}>
+                    <Text style={[s.pillText, { color: item.storage === 'hidden' ? colors.danger : eventStatusColor(item.status) }]}>{item.storage === 'hidden' ? 'hidden' : item.status}</Text>
                   </View>
                 </TouchableOpacity>
 
