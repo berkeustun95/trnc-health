@@ -861,7 +861,7 @@
     },
     {
       "pr": 837,
-      "commit": "a0d499def7fd006f089f84ac76fe08e2b6da2de8",
+      "commit": "8d64a4b39c32eb1ea3a96deca1a175d87e32eac7",
       "what": "Events 2A: admin Events search on every tab, Approved by date (upcoming then past), Gizlenen tab, Gizle/Göster switch (admin only, no schema change, no push)",
       "since": "2026-12-20",
       "cleared": false,
