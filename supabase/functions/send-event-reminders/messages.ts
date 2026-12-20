@@ -13,8 +13,11 @@ const COMMA: Record<Lang, string> = {
   English: ', ', Turkish: ', ', Arabic: '، ', Russian: ', ', Greek: ', ', French: ', ', Spanish: ', ', German: ', ', Persian: '، ',
 }
 
+// 'cancelled' is the text of the off_sale claim once the Gişe-hide server switch is live (the claim kind stays 'off_sale').
+export type MessageKind = Kind | 'cancelled'
+
 // Notification titles (short).
-const TITLE: Record<Kind, Record<Lang, string>> = {
+const TITLE: Record<MessageKind, Record<Lang, string>> = {
   day_before: {
     English: 'Your plan for tomorrow', Turkish: 'Yarınki planın', Arabic: 'خطتك لغدٍ', Russian: 'Твой план на завтра',
     Greek: 'Το πλάνο σου για αύριο', French: 'Ton plan de demain', Spanish: 'Tu plan de mañana', German: 'Dein Plan für morgen',
@@ -29,6 +32,16 @@ const TITLE: Record<Kind, Record<Lang, string>> = {
     English: 'Tickets off sale', Turkish: 'Bilet satışı durdu', Arabic: 'توقّف بيع التذاكر', Russian: 'Продажа билетов закрыта',
     Greek: 'Τέλος πώλησης εισιτηρίων', French: 'Fin de la vente de billets', Spanish: 'Fin de la venta de entradas', German: 'Ticketverkauf beendet',
     Persian: 'فروش بلیت متوقف شد',
+  },
+  // Berke-approved 20 Dec 2026 (Events 2C contract): the label is also the push title.
+  cancelled: {
+    English: 'Cancelled', Turkish: 'İptal edildi', Arabic: 'أُلغيت', Russian: 'Отменено', Greek: 'Ακυρώθηκε',
+    French: 'Annulé', Spanish: 'Cancelado', German: 'Abgesagt', Persian: 'لغو شد',
+  },
+  plan_check: {
+    English: 'Check an event in your plans', Turkish: 'Planındaki etkinliği kontrol et', Arabic: 'تحقّق من فعالية في خطتك',
+    Russian: 'Проверь событие в своих планах', Greek: 'Έλεγξε μια εκδήλωση στο πλάνο σου', French: 'Vérifie un événement de ton plan',
+    Spanish: 'Revisa un evento de tu plan', German: 'Prüfe ein Event in deinem Plan', Persian: 'رویداد برنامه‌ات را بررسی کن',
   },
 }
 
@@ -67,18 +80,43 @@ const OFF_SALE: Record<Lang, (title: string) => string> = {
   Persian: e => `فروش بلیت ${e} متوقف شد. برای جزئیات به Gişe Kıbrıs سر بزن.`,
 }
 
+const CANCELLED: Record<Lang, (title: string) => string> = {
+  English: e => `${e} has been cancelled.`,
+  Turkish: e => `${e} iptal edildi.`,
+  Arabic: e => `أُلغيت فعالية ${e}.`,
+  Russian: e => `Мероприятие ${e} отменено.`,
+  Greek: e => `Η εκδήλωση ${e} ακυρώθηκε.`,
+  French: e => `L'événement ${e} est annulé.`,
+  Spanish: e => `${e} se ha cancelado.`,
+  German: e => `${e} wurde abgesagt.`,
+  Persian: e => `${e} لغو شد.`,
+}
+const PLAN_CHECK: Record<Lang, (title: string) => string> = {
+  English: e => `${e} no longer appears on Gişe Kıbrıs. Check before you go.`,
+  Turkish: e => `${e} artık Gişe Kıbrıs'ta görünmüyor. Gitmeden önce kontrol et.`,
+  Arabic: e => `لم تعد ${e} تظهر على Gişe Kıbrıs. تحقّق قبل أن تذهب.`,
+  Russian: e => `${e} больше не отображается на Gişe Kıbrıs. Проверь перед выходом.`,
+  Greek: e => `Η εκδήλωση ${e} δεν εμφανίζεται πια στο Gişe Kıbrıs. Έλεγξε πριν πας.`,
+  French: e => `${e} n'apparaît plus sur Gişe Kıbrıs. Vérifie avant d'y aller.`,
+  Spanish: e => `${e} ya no aparece en Gişe Kıbrıs. Compruébalo antes de ir.`,
+  German: e => `${e} ist auf Gişe Kıbrıs nicht mehr zu sehen. Prüfe es, bevor du hingehst.`,
+  Persian: e => `${e} دیگر در Gişe Kıbrıs دیده نمی‌شود. پیش از رفتن بررسی کن.`,
+}
+
 export interface MessageEvent { title: string; location: string | null }
 
 export const langOf = (lang: string | null | undefined): Lang => ((LANGS as readonly string[]).includes(lang ?? '') ? lang as Lang : 'English')
 
 // `time` is the local HH:MM of the event start ("20:00"). A missing venue is left out rather than printed as a hole.
-export function reminderMessage(kind: Kind, lang: string | null | undefined, e: MessageEvent, time: string): { title: string; body: string } {
+export function reminderMessage(kind: MessageKind, lang: string | null | undefined, e: MessageEvent, time: string): { title: string; body: string } {
   const L = langOf(lang)
   const name = readableTitle(e.title)
   const venue = (e.location ?? '').trim()
   let body: string
   if (kind === 'day_before') body = DAY_BEFORE[L](name, COMMA[L] + time + (venue ? COMMA[L] + venue : ''))
   else if (kind === 'three_hours') body = THREE_HOURS[L](name, time)
+  else if (kind === 'cancelled') body = CANCELLED[L](name)
+  else if (kind === 'plan_check') body = PLAN_CHECK[L](name)
   else body = OFF_SALE[L](name)
   return { title: TITLE[kind][L], body }
 }

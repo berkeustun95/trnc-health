@@ -9,6 +9,7 @@ import { MODULE_FLAGS } from '../../constants/flags'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
 import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
+import { SAMPLE_GISE_ENABLED, useSampleGiseHide, setSampleGiseHide } from '../../utils/sampleGiseHide'
 import { AGE_PREVIEW_ENABLED, requestAgeSheet } from '../../utils/orgAgePreview'
 import { ORG_STATE_PREVIEW_ENABLED, useOrgStatePreview, setOrgStatePreview } from '../../utils/orgStatePreview'
 
@@ -163,6 +164,7 @@ export function AboutSheet({ visible, onClose, lang }) {
       <View style={s.kv}><Text style={s.k}>{t('hrAboutUpdate', lang)}</Text><Text style={s.v} selectable>{update}</Text></View>
       {diag ? <Text style={s.sub} selectable>{diag}</Text> : null}
       {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
+      {SAMPLE_GISE_ENABLED ? <SampleGiseSwitch /> : null}
       {AGE_PREVIEW_ENABLED ? <AgeSheetButtons onClose={onClose} /> : null}
       {ORG_STATE_PREVIEW_ENABLED ? <OrgStateButtons /> : null}
     </BottomSheet>
@@ -218,6 +220,20 @@ function SampleLiveSwitch() {
         <Text style={s.sub}>{`Keşfet haritasında Lefkoşa'da "${SAMPLE_TITLE}". Uygulama kapanınca kapanır.`}</Text>
       </View>
       <Switch value={on} onValueChange={setSampleLive} accessibilityLabel="Örnek Şimdi etkinliği (test)" />
+    </View>
+  )
+}
+
+// ADA Preview only (utils/sampleGiseHide.js): Events 2C sample data (hidden + cancelled plan, auto hide, one local notification).
+function SampleGiseSwitch() {
+  const on = useSampleGiseHide()
+  return (
+    <View style={s.kv}>
+      <View style={s.rowText}>
+        <Text style={s.k}>Örnek Gişe'den kalkan etkinlik (test)</Text>
+        <Text style={s.sub}>Planlarım'da bir uyarılı ve bir iptal edilen plan, admin Gizlenen'de bir otomatik gizleme, bir yerel bildirim. Uygulama kapanınca kapanır.</Text>
+      </View>
+      <Switch value={on} onValueChange={setSampleGiseHide} accessibilityLabel="Örnek Gişe'den kalkan etkinlik (test)" />
     </View>
   )
 }

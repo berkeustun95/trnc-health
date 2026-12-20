@@ -40,6 +40,19 @@ export function weekendWindow(now: Date): { from: Date; to: Date } {
   return { from, to: cyprusMidnight(monDate.getUTCFullYear(), monDate.getUTCMonth() + 1, monDate.getUTCDate()) }
 }
 
+// The weekend's events. A hidden Gişe event is status 'approved' + hidden_at (20261310) and the service key bypasses the read rule,
+// so hidden_at IS NULL is part of the query, always.
+export function weekendEventsQuery(supabase: any, w: { from: Date; to: Date }) {
+  return supabase.from('events')
+    .select('title, start_date, end_date, is_test, hidden_at, is_nightlife')   // hidden_at also filtered in code (rules.ts digestEvents)
+    .eq('status', 'approved')
+    .is('hidden_at', null)
+    .lt('start_date', w.to.toISOString())
+    .or(`end_date.gte.${w.from.toISOString()},and(end_date.is.null,start_date.gte.${new Date(w.from.getTime() - 18 * 3600_000).toISOString()})`)
+    .order('start_date', { ascending: true })
+    .limit(500)   // one weekend: tens of rows
+}
+
 export interface DigestEvent { title: string; start_date: string; end_date: string | null }
 export interface DigestPlace { name: string; name_i18n: Record<string, string> | null }
 

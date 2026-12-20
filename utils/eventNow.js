@@ -45,8 +45,8 @@ export function isLiveNow(e, now, { off, adult }) {
 }
 
 // Every live event that can be pinned, soonest start first. `rows` is the loaded list, never a search or date result.
-export function liveEvents(rows, now, { adult = false } = {}) {
-  const off = offFeedIds(rows)
+export function liveEvents(rows, now, { adult = false, gisehide = false } = {}) {
+  const off = offFeedIds(rows, { gisehide })
   return rows.filter(e => hasCoords(e) && isLiveNow(e, now, { off, adult })).sort(byStart)
 }
 
@@ -65,8 +65,8 @@ export const sameVenues = (a, b) => a === b || (Array.isArray(a) && Array.isArra
 //   pinVenues   = what is drawn: layer off = the live venues only; layer on = the range's venues plus live venues outside it,
 //                 one venue once. A venue carries live: true when something there is on now.
 //   rangedVenues = the range's own venues (the camera frames these, never the live extras)
-export function composeMapNow({ rows, now, adult = false, range, rangeEvents, free = false, isFree = () => false, layer = false, fallback = 'week' }) {
-  const live = liveEvents(rows, now, { adult })
+export function composeMapNow({ rows, now, adult = false, gisehide = false, range, rangeEvents, free = false, isFree = () => false, layer = false, fallback = 'week' }) {
+  const live = liveEvents(rows, now, { adult, gisehide })
   const liveFree = live.filter(isFree)
   const eff = effectiveRange(range, live.length, fallback)
   const inRange = eff === NOW_RANGE_KEY ? live : rangeEvents
@@ -91,8 +91,8 @@ export function composeMapNow({ rows, now, adult = false, range, rangeEvents, fr
 // A selected venue's cards: what is on now there (tag 'now'), otherwise its next event (tag 'next', looking past the chosen date),
 // then the venue's in-range events, none twice. The lead follows the same rules as the pins: no event missing from Gişe's feed, nightlife
 // only for adults, Ücretsiz when it is on.
-export function venueCards({ rows, venueKey, now, adult = false, ranged = [], free = false, isFree = () => false }) {
-  const off = offFeedIds(rows)
+export function venueCards({ rows, venueKey, now, adult = false, gisehide = false, ranged = [], free = false, isFree = () => false }) {
+  const off = offFeedIds(rows, { gisehide })
   const pass = e => hasCoords(e) && venueKeyOf(e) === venueKey && !off.has(e.id) && (adult || !isNightlifeEvent(e)) && (!free || isFree(e))
   const liveHere = rows.filter(e => pass(e) && isLiveNow(e, now, { off, adult })).sort(byStart)
   let lead = liveHere.map(event => ({ event, tag: 'now' }))

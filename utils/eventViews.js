@@ -22,7 +22,10 @@ const ms = v => { const x = Date.parse(v); return Number.isFinite(x) ? x : null 
 // Same rule as private.event_off_sale for a loaded list: a Gişe event whose last_seen_at is more than 20 h older than the newest
 // Gişe last_seen_at among these rows. A missing last_seen_at is unknown, not off the feed. When the whole feed is stale the newest
 // is stale too, so nothing is left out.
-export function offFeedIds(events) {
+// Events 2C (EVENTS_GISE_HIDE_LIVE, passed in as `gisehide`): leaving Gişe's feed hides nothing; only a real hide does (the server drops
+// hidden rows), so the set is empty. gisehide false = exactly the rule above.
+export function offFeedIds(events, { gisehide = false } = {}) {
+  if (gisehide) return new Set()
   let newest = null
   for (const e of events) if (e?.source === 'gisekibris') { const t = ms(e.last_seen_at); if (t != null && (newest == null || t > newest)) newest = t }
   const off = new Set()
@@ -31,8 +34,8 @@ export function offFeedIds(events) {
   return off
 }
 
-export function baseSet(events, { now = new Date(), adult = false } = {}) {
-  const off = offFeedIds(events)
+export function baseSet(events, { now = new Date(), adult = false, gisehide = false } = {}) {
+  const off = offFeedIds(events, { gisehide })
   return events.filter(e => !isEventOver(e, now) && !off.has(e.id) && (adult || !isNightlifeEvent(e)))
 }
 

@@ -4,12 +4,25 @@ import { gateApplies, isKnownMinor, toGate, type Gate } from '../_shared/nightli
 import { readableTitle } from '../send-weekend-digest/digest.ts'
 import { onePerToken } from '../send-duty-notification/push.ts'
 import { langOf, LANGS, reminderMessage } from './messages.ts'
-import { hhmm, type EventRow, type Planned } from './window.ts'
+import { hhmm, hideKind, type EventRow, type Planned } from './window.ts'
 
 export interface OrganiserEventRow extends EventRow { hidden_at: string | null; is_test: boolean | null; is_nightlife: boolean | null }
 export interface Recipient { id: string; push_token: string | null; preferred_language: string | null; date_of_birth?: string | null }
-export interface Rules { gate: Gate; testers: ReadonlySet<string>; today: string }
+export interface Rules { gate: Gate; testers: ReadonlySet<string>; today: string; giseLive?: boolean; giseLiveSince?: string | null }
 export interface SkipCounts { skipped_hidden: number; skipped_test: number; skipped_nightlife: number }
+
+// The only sends a hidden event may still make: an organiser event's cancel news, and (Events 2C, server switch live only) a Gişe event's
+// plan_check, and its cancelled push when the hide counts as cancelled (kind iptal / gise_iptal). Everything else on a hidden event is dropped.
+const hiddenMayStillSend = (s: Planned, e: OrganiserEventRow, rules: Rules): boolean => {
+  if (s.kind === 'off_sale' && e.source === 'organizer' && e.status === 'cancelled') return true
+  if (!rules.giseLive || e.source !== 'gisekibris') return false
+  // A hide from before go-live stays silent (the state function only returns hides at or after live_since; this holds the line for any other row).
+  const h = Date.parse(e.hidden_at ?? ''), l = Date.parse(rules.giseLiveSince ?? '')
+  if (!Number.isFinite(h) || !Number.isFinite(l) || h < l) return false
+  if (s.kind === 'plan_check') return true
+  const k = hideKind(e.hidden_reason)
+  return s.kind === 'off_sale' && (k === 'iptal' || k === 'gise_iptal')
+}
 
 // Hidden: only the cancel/removal news of an organiser event still goes out. Test: testers only. Nightlife: a known minor, while the gate applies to them.
 export function filterSends(
@@ -20,9 +33,12 @@ export function filterSends(
   for (const s of sends) {
     const e = eventsById.get(s.eventId)
     if (!e) { kept.push(s); continue }
-    if (e.hidden_at && !(s.kind === 'off_sale' && e.source === 'organizer' && e.status === 'cancelled')) { counts.skipped_hidden++; continue }
-    if (e.is_test && !rules.testers.has(s.userId)) { counts.skipped_test++; continue }
-    if (e.is_nightlife && gateApplies(rules.gate, s.userId, rules.testers)
+    if (e.hidden_at && !hiddenMayStillSend(s, e, rules)) { counts.skipped_hidden++; continue }
+    // Fail closed: a hidden Gişe row whose flags are missing counts as test AND nightlife.
+    const gh = e.source === 'gisekibris' && !!e.hidden_at
+    const isTest = e.is_test == null ? gh : e.is_test, isNight = e.is_nightlife == null ? gh : e.is_nightlife
+    if (isTest && !rules.testers.has(s.userId)) { counts.skipped_test++; continue }
+    if (isNight && gateApplies(rules.gate, s.userId, rules.testers)
         && isKnownMinor(profiles.get(s.userId)?.date_of_birth, rules.today)) { counts.skipped_nightlife++; continue }
     kept.push(s)
   }
@@ -55,7 +71,7 @@ export function organiserCancelMessage(lang: string | null | undefined, title: s
 
 // Claimed reminder sends → push messages, one per phone per (kind, event). Gişe and legacy events: exactly the text and data as before slice 4.
 export function buildReminderMessages(
-  claimed: Planned[], profiles: ReadonlyMap<string, Recipient>, eventsById: ReadonlyMap<string, EventRow>, signIns: Map<string, number>,
+  claimed: Planned[], profiles: ReadonlyMap<string, Recipient>, eventsById: ReadonlyMap<string, EventRow>, signIns: Map<string, number>, giseLive = false,
 ): unknown[] {
   const groups = new Map<string, { kind: Planned['kind']; eventId: string; people: Recipient[] }>()
   for (const c of claimed) {
@@ -71,11 +87,13 @@ export function buildReminderMessages(
     const time = hhmm(new Date(e.start_date))
     const lat = e.latitude == null ? NaN : Number(e.latitude), lng = e.longitude == null ? NaN : Number(e.longitude)
     const cancelled = g.kind === 'off_sale' && e.source === 'organizer'
-    const data: Record<string, unknown> = cancelled ? { ...CANCEL_DATA } : g.kind === 'three_hours'
+    const hiddenGise = giseLive && e.source === 'gisekibris' && !!(e as Partial<OrganiserEventRow>).hidden_at
+    const toPlans = cancelled || g.kind === 'plan_check' || (g.kind === 'off_sale' && hiddenGise)
+    const data: Record<string, unknown> = toPlans ? { ...CANCEL_DATA } : g.kind === 'three_hours'
       ? { screen: 'event_directions', event_id: e.id, ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}) }
       : { screen: 'event', event_id: e.id }
     for (const p of onePerToken(g.people as { id: string; push_token: string | null; preferred_language: string | null }[], signIns)) {
-      const text = cancelled ? organiserCancelMessage(p.preferred_language, e.title) : reminderMessage(g.kind, p.preferred_language, e, time)
+      const text = cancelled ? organiserCancelMessage(p.preferred_language, e.title) : reminderMessage(giseLive && g.kind === 'off_sale' ? 'cancelled' : g.kind, p.preferred_language, e, time)
       messages.push({ to: p.push_token, ...text, data, sound: 'default', channelId: 'default' })
     }
   }

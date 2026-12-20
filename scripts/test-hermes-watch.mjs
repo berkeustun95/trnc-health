@@ -377,7 +377,7 @@ t('parsePrNumber: only our repo URL, #n or n', core.parsePrNumber(`https://githu
   const run = (id, wf, at) => ({ id, head_branch: 'main', event: 'workflow_dispatch', display_title: `${wf} (timer slot)`, created_at: at, status: 'completed', conclusion: 'success' })
   const served = { 'daily-health': [run(1, 'daily-health', '2026-12-03T05:07:02Z')], 'gisekibris-feed': [run(2, 'gisekibris-feed', '2026-12-03T04:15:01Z')],
     'araclar-photo-cleanup': [run(3, 'araclar-photo-cleanup', '2026-12-03T03:10:01Z')], 'novest-images': [run(4, 'novest-images', '2026-12-03T05:20:01Z')] }
-  const yesterday = { 'daily-health': [run(11, 'daily-health', '2026-12-02T05:07:01Z')], 'gisekibris-feed': [run(12, 'gisekibris-feed', '2026-12-02T04:15:00Z')],
+  const yesterday = { 'daily-health': [run(11, 'daily-health', '2026-12-02T05:07:01Z')], 'gisekibris-feed': [run(12, 'gisekibris-feed', '2026-12-02T04:15:00Z'), run(17, 'gisekibris-feed', '2026-12-02T16:15:01Z')],
     'araclar-photo-cleanup': [run(13, 'araclar-photo-cleanup', '2026-12-02T03:10:00Z')], 'novest-images': [run(16, 'novest-images', '2026-12-02T05:20:00Z'), run(14, 'novest-images', '2026-12-02T15:20:00Z'), run(15, 'novest-images', '2026-12-03T05:20:01Z')] }
   const merge = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, [...a[k], ...(b[k] ?? [])]]))
   const all = merge(served, yesterday)
@@ -386,7 +386,7 @@ t('parsePrNumber: only our repo URL, #n or n', core.parsePrNumber(`https://githu
     w.t = now; w.slots = { ...parsed, active }; w.slotRuns = runs; await tick(w.d, st)
     return { w, st, out: w.sent.filter(m => /Hermes timer missed/.test(m)) }
   }
-  t('slots.json parses (the real file)', parsed.ok === true && parsed.slots.length === 5)
+  t('slots.json parses (the real file)', parsed.ok === true && parsed.slots.length === 6)
   let r = await go({ active: false, runs: {} })
   t('inactive: nothing, even with no runs', r.out.length === 0 && r.w.notes[0].includes('Hermes timer check: off'))
   r = await go({ active: true, runs: all })
