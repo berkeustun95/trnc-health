@@ -25,11 +25,13 @@ function fakeTable(rows: { id: number; recipient: string; title: string; start_d
         },
         update: (v: { sent_at: string }) => {
           let ids: number[] = []
+          let unsentOnly = false
           const q: any = {
-            in: (_c: string, a: number[]) => { ids = a; return q }, is: () => q,
+            in: (_c: string, a: number[]) => { ids = a; return q },
+            is: (c: string, v: null) => { if (c === 'sent_at' && v === null) unsentOnly = true; return q },
             select: async () => {
               if (o.failUpdate) return { data: null, error: { code: 'x' } }
-              const got = rows.filter(r => ids.includes(r.id) && r.sent_at === null)
+              const got = rows.filter(r => ids.includes(r.id) && (!unsentOnly || r.sent_at === null))
               for (const r of got) r.sent_at = v.sent_at
               return { data: got.map(r => ({ id: r.id })), error: null }
             },
