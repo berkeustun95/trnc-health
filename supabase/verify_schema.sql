@@ -4611,6 +4611,61 @@ WITH report AS (
          AND to_regprocedure('public.set_event_limits_off(boolean)') IS NULL AND to_regprocedure('public.my_event_allowance()') IS NULL
          AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped) END
   -- 20261309-END
+  -- 20261312-BEGIN
+  -- 20261312 (Events organiser, admin review): the five bodies it replaces are 20261312's (md5 of prosrc) AND carry the code shapes that matter (remove_event queues the to_private photo move and names the six reasons;
+  -- restore_hidden_event answers jsonb; the queue reads prev_fix_items through event_field_hash; the hidden list counts going without the organiser; my_event_submissions reads the removal reason); DEFINER, search_path public + pg_temp,
+  -- owner postgres, EXECUTE for authenticated only (no PUBLIC, no anon); remove_event is ONE function with the 6 arguments, restore_hidden_event ONE function returning jsonb; the approval lock is OPEN (approvals_open true, its CHECK gone: the
+  -- 20261290 lock token accepts both end states, this one requires the open one while 20261312 is recorded); approve_event_submission still raises APPROVALS_LOCKED first. Red until 20261312 is applied. Filtered by report_f once 20261313
+  -- (its undo) is recorded and 20261312 is not, or once 20261291 has undone 20261290.
+  -- No new notifications writer: the admin app sends its pushes through the existing insert_notification, so the 1066_notification_type writer count does NOT change with this file.
+  UNION ALL SELECT '20261312_events_organiser_review','admin review: remove_event (6 args) / restore_hidden_event (jsonb) / queue / hidden list / my_event_submissions = 20261312 bodies; authenticated-only; lock open; approve still raises APPROVALS_LOCKED first',
+    COALESCE((SELECT count(*) = 5 AND bool_and(p.prosecdef AND array_to_string(p.proconfig, ',') = 'search_path=public, pg_temp' AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prorettype = 'jsonb'::regtype
+                     AND p.provolatile = CASE p.proname WHEN 'remove_event' THEN 'v' WHEN 'restore_hidden_event' THEN 'v' ELSE 's' END
+                     AND md5(p.prosrc) = CASE p.proname WHEN 'remove_event' THEN '3f23d30975f30cc9694fc53f03400197' WHEN 'restore_hidden_event' THEN 'f10d437e2e084b1e33309c3459e5b75b' WHEN 'admin_event_review_queue' THEN 'ecb3389e88cdcdb67b7730d9bd6aeb7e'
+                                                       WHEN 'admin_hidden_events' THEN '4277487957f499f25be93273f25d2ab5' ELSE 'b98762544b51bf912150efe480edfb4b' END
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) = 'anon')
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.remove_event(uuid,text,text,integer,text,text)'), to_regprocedure('public.restore_hidden_event(uuid)'), to_regprocedure('public.admin_event_review_queue()'),
+                                               to_regprocedure('public.admin_hidden_events()'), to_regprocedure('public.my_event_submissions()'))), false)
+    AND COALESCE((SELECT count(*) = 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'remove_event') AND to_regprocedure('public.remove_event(uuid,text,text,integer,text,text)') IS NOT NULL
+                 AND (SELECT count(*) = 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'restore_hidden_event'), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%INSERT INTO public.event_photo_moves (event_id, direction, reason) VALUES (e.id, ''to_private'', ''cancelled'')%'
+                         AND p.prosrc LIKE '%p_reason NOT IN (''spam'', ''not_real'', ''not_allowed'', ''duplicate'', ''poster_rules'', ''other'')%'
+                         AND p.prosrc LIKE '%jsonb_build_object(''reason'', p_reason, ''note'', v_note, ''note_tr'', v_tr, ''note_en'', v_en)%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.remove_event(uuid,text,text,integer,text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%RETURN jsonb_build_object(''author_id'', e.organizer_id, ''kind'', ''restored'', ''title'', e.title)%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.restore_hidden_event(uuid)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.event_field_hash(s, i ->> ''field'') IS DISTINCT FROM (i ->> ''before_hash'')%' AND p.prosrc LIKE '%''last_fix_by_me'', coalesce(%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_event_review_queue()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%''going'', (SELECT count(*)::int FROM public.event_going g WHERE g.event_id = e.id AND g.user_id IS DISTINCT FROM e.organizer_id)%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_hidden_events()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%''admin_reason'', CASE WHEN s.state = ''removed'' THEN%' AND p.prosrc LIKE '%''admin_reason'', CASE WHEN e.removed_by_admin THEN%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_event_submissions()')), false)
+    AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                      THEN (xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'true'
+                           AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked') END, false)
+    AND COALESCE((SELECT p.prosrc LIKE '%IS NOT TRUE THEN RAISE EXCEPTION ''APPROVALS_LOCKED''%' AND position('APPROVALS_LOCKED' IN p.prosrc) < position('FOR UPDATE' IN p.prosrc)
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.approve_event_submission(uuid,integer)')), false)
+  -- 20261312-END
+  -- 20261313-BEGIN
+  -- 20261313 (the undo of 20261312, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261312 is NOT recorded, the END STATE is asserted: the five bodies are exactly the ones 20261290 installed (md5 of prosrc,
+  -- derived from 20261290 by scripts/test-events-organiser-review-sql.mjs), remove_event is the 4-argument function, restore_hidden_event returns void, the lock is closed again (false + its CHECK). Green too while 20261290 itself is not recorded.
+  UNION ALL SELECT '20261313_undo_events_organiser_review','undone state: pending until 20261313 is applied; then (20261312 not recorded) the five bodies are 20261290''s again, remove_event has 4 arguments, restore returns void, the lock is closed',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261313_undo_events_organiser_review.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261312_events_organiser_review.sql') THEN true
+         WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
+    ELSE COALESCE((SELECT md5(p.prosrc) = '3ca2a5614f4b5ffc009bd8f9251b3ecb' FROM pg_proc p WHERE p.oid = to_regprocedure('public.remove_event(uuid,text,text,integer)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = 'bbda0d5d719b986e16ab5b4634236681' AND p.prorettype = 'void'::regtype FROM pg_proc p WHERE p.oid = to_regprocedure('public.restore_hidden_event(uuid)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = '73c14954d219d8a900ba74e3f6998015' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_event_review_queue()')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = 'b27d706cd06b515f035f20abfa9114b1' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_hidden_events()')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = '0cf45f07d97b02c533ff02a4dc0ec13d' FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_event_submissions()')), false)
+         AND to_regprocedure('public.remove_event(uuid,text,text,integer,text,text)') IS NULL
+         AND COALESCE((SELECT count(*) = 2 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('remove_event', 'restore_hidden_event')), false)
+         AND COALESCE(CASE WHEN to_regclass('public.event_admin_settings') IS NOT NULL
+                           THEN (xpath('/row/v/text()', query_to_xml('SELECT approvals_open::text AS v FROM public.event_admin_settings', false, true, '')))[1]::text = 'false'
+                                AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
+                                             AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false) END
+  -- 20261313-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -9625,7 +9680,10 @@ WITH report AS (
                          THEN CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql')
                                    THEN 'private.event_allowance, '
                                    ELSE '' END
-                              || 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, private.release_place_events, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, public.start_event_edit'
+                              || 'private.events_before_delete, private.guard_event_report, private.reassign_place_rows, private.release_place_events, public.admin_delete_event, public.admin_event_delete_count, public.admin_event_organizers, public.admin_hidden_events, public.approve_event_submission, public.cancel_my_event, public.copy_event, public.ev_guard_write, public.my_event_submissions, public.remove_event, '
+                              -- 20261312 rewrites public.restore_hidden_event(uuid): it answers the organiser's account (events.organizer_id) to push "live again" to. It is on the list exactly while the 20261312 body is live (20261313 deletes the 20261312 ledger row).
+                              || CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261312_events_organiser_review.sql') THEN 'public.restore_hidden_event, ' ELSE '' END
+                              || 'public.start_event_edit'
                          ELSE 'public.admin_event_organizers, public.ev_guard_write' END, false)
   -- 20261264 (c): the photo buckets. event-images admin-only writes, no limits (unchanged); place-submissions PRIVATE 5 MB; photo-quarantine PRIVATE and reached by NO
   -- policy; the old event-images pair gone; every permissive storage.objects policy names a bucket; the place-submissions set is exactly insert / select / delete / admin_move.
@@ -10268,6 +10326,8 @@ WITH report AS (
      AND NOT (r.migration = '20261303_events_organiser_agegap' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261304_undo_events_organiser_agegap.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261303_events_organiser_agegap.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261308_events_organiser_limits' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261312_events_organiser_review' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261313_undo_events_organiser_review.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261312_events_organiser_review.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
   -- undo-filter:end
 )

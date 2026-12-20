@@ -1901,7 +1901,6 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('estate_agents_status_check', 'active|pending|rejected', 'status'),
     ('estate_agents_user_id_fkey', '', ''),
     ('estate_agents_user_id_key', '', ''),
-    ('event_admin_settings_approvals_locked', '', 'approvals_open'),
     ('event_admin_settings_brake_check', '1|50', 'daily_brake'),
     ('event_admin_settings_gate_check', 'off|on|testers', 'nightlife_gate'),
     ('event_admin_settings_monthly_check', '0|500', 'default_monthly'),

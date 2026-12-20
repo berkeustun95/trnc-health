@@ -631,7 +631,12 @@ eq('RED: the row notices 20261290\'s request_event_fix body', await (async () =>
     const I2 = "                              || 'private.events_before_delete, "
     for (const A of [I1, I2]) if (R64.split(A).length !== 2) throw new Error('anchor not found exactly once: ' + A)
     const i1 = R64.indexOf(I1), i2 = R64.indexOf(I2)
-    const OLD64 = R64.slice(0, i1) + "                         THEN 'private.events_before_delete, " + R64.slice(i2 + I2.length)
+    const OLD64a = R64.slice(0, i1) + "                         THEN 'private.events_before_delete, " + R64.slice(i2 + I2.length)
+    // 20261312 later added one conditional entry (public.restore_hidden_event) to the same list: take exactly that text out again to get main's row
+    const J1 = "public.remove_event, '\n", J2 = "|| 'public.start_event_edit'"
+    for (const A of [J1, J2]) if (OLD64a.split(A).length !== 2) throw new Error('anchor not found exactly once: ' + A)
+    const j1 = OLD64a.indexOf(J1), j2 = OLD64a.indexOf(J2)
+    const OLD64 = OLD64a.slice(0, j1) + "public.remove_event, public.start_event_edit'" + OLD64a.slice(j2 + J2.length)
     // md5 of main's row text (22a1cd29), computed once from `git show 22a1cd29:supabase/verify_schema.sql`, cut from the row's first line up to the `-- 20261264 (c)` anchor
     const MAIN_ROW_MD5 = '3af8f2ae98f5a4f7b21b2e6ea84f1d2c'
     eq('OLD64 (R64 minus the inserted text) is byte-identical to origin/main 22a1cd29\'s row (md5)', createHash('md5').update(OLD64).digest('hex'), MAIN_ROW_MD5)
