@@ -1,5 +1,6 @@
 // send-event-reminders: the event reads. A service-key read bypasses the app's read rule (events_select: hidden_at IS NULL), and since
-// 20261310 a hidden Gişe event is status 'approved' + hidden_at. Every read here therefore filters hidden_at IS NULL, ALWAYS (switch on or off).
+// 20261310 a hidden Gişe event is status 'approved' + hidden_at. Every read here filters hidden_at IS NULL (switch on or off), EXCEPT the cancelled
+// read: it deliberately has no hidden_at filter, because a hidden organiser event that was cancelled must still send its cancel news (organiser.ts).
 // Hidden rows enter a plan only through gise.ts hiddenToEvents (switch on). Deno-testable: takes the client as an argument.
 import { OFF_SALE_STALE_HOURS, type EventRow } from './window.ts'
 

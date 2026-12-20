@@ -8,7 +8,7 @@ import { hhmm, hideKind, type EventRow, type Planned } from './window.ts'
 
 export interface OrganiserEventRow extends EventRow { hidden_at: string | null; is_test: boolean | null; is_nightlife: boolean | null }
 export interface Recipient { id: string; push_token: string | null; preferred_language: string | null; date_of_birth?: string | null }
-export interface Rules { gate: Gate; testers: ReadonlySet<string>; today: string; giseLive?: boolean }
+export interface Rules { gate: Gate; testers: ReadonlySet<string>; today: string; giseLive?: boolean; giseLiveSince?: string | null }
 export interface SkipCounts { skipped_hidden: number; skipped_test: number; skipped_nightlife: number }
 
 // The only sends a hidden event may still make: an organiser event's cancel news, and (Events 2C, server switch live only) a Gişe event's
@@ -16,6 +16,9 @@ export interface SkipCounts { skipped_hidden: number; skipped_test: number; skip
 const hiddenMayStillSend = (s: Planned, e: OrganiserEventRow, rules: Rules): boolean => {
   if (s.kind === 'off_sale' && e.source === 'organizer' && e.status === 'cancelled') return true
   if (!rules.giseLive || e.source !== 'gisekibris') return false
+  // A hide from before go-live stays silent (the state function only returns hides at or after live_since; this holds the line for any other row).
+  const h = Date.parse(e.hidden_at ?? ''), l = Date.parse(rules.giseLiveSince ?? '')
+  if (!Number.isFinite(h) || !Number.isFinite(l) || h < l) return false
   if (s.kind === 'plan_check') return true
   const k = hideKind(e.hidden_reason)
   return s.kind === 'off_sale' && (k === 'iptal' || k === 'gise_iptal')
@@ -31,8 +34,11 @@ export function filterSends(
     const e = eventsById.get(s.eventId)
     if (!e) { kept.push(s); continue }
     if (e.hidden_at && !hiddenMayStillSend(s, e, rules)) { counts.skipped_hidden++; continue }
-    if (e.is_test && !rules.testers.has(s.userId)) { counts.skipped_test++; continue }
-    if (e.is_nightlife && gateApplies(rules.gate, s.userId, rules.testers)
+    // Fail closed: a hidden Gişe row whose flags are missing counts as test AND nightlife.
+    const gh = e.source === 'gisekibris' && !!e.hidden_at
+    const isTest = e.is_test == null ? gh : e.is_test, isNight = e.is_nightlife == null ? gh : e.is_nightlife
+    if (isTest && !rules.testers.has(s.userId)) { counts.skipped_test++; continue }
+    if (isNight && gateApplies(rules.gate, s.userId, rules.testers)
         && isKnownMinor(profiles.get(s.userId)?.date_of_birth, rules.today)) { counts.skipped_nightlife++; continue }
     kept.push(s)
   }

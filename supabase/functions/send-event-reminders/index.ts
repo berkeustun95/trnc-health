@@ -140,7 +140,7 @@ serve(async (req) => {
   if (results.some(r => r.short)) note('events_truncated')
   const eventsById = new Map<string, OrganiserEventRow>()
   for (const r of results) for (const e of r.rows) eventsById.set(e.id, e as OrganiserEventRow)
-  for (const e of hiddenToEvents(swRead.hidden)) eventsById.set(e.id, e as OrganiserEventRow)
+  for (const e of hiddenToEvents(swRead.hidden)) if (!eventsById.has(e.id)) eventsById.set(e.id, e)
   const events = [...eventsById.values()]
 
   const { rules, error: rulesErr } = await readRules(supabase, famagustaToday(now))
@@ -187,6 +187,7 @@ serve(async (req) => {
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
   rules.giseLive = sw.live
+  rules.giseLiveSince = sw.liveSince
   const filtered = filterSends(planned.sends, eventsById, profiles, rules)
   const reachable: Planned[] = filtered.sends.filter(s => profiles.get(s.userId)?.push_token)
   const reachableNotes = reachableNotices(notices, profiles)

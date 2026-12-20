@@ -62,12 +62,13 @@ Deno.test('state: missing function (PGRST202 / 42883) = not live, not failed; ot
 
 Deno.test('state: live returns notices and hidden rows; hidden become approved + hidden_at events with the kind', async () => {
   const data = { live: true, live_since: '2026-12-20T00:00:00Z', notices: [{ id: 'n1', kind: 'back', event_id: null, title: null, start_date: null, page_url: null, page_up: null }],
-    hidden: [{ event_id: 'h1', title: 'T', start_date: '2026-12-22T10:00:00Z', ends_at: '2026-12-22T14:00:00Z', hidden_at: '2026-12-20T05:00:00.000Z', kind: 'iptal', auto: true, cancelled: true },
-             { event_id: 'h2', title: 'U', start_date: '2026-12-22T10:00:00Z', ends_at: null, hidden_at: '2026-12-20T05:00:00.000Z', kind: null, auto: false, cancelled: false }] }
+    hidden: [{ event_id: 'h1', title: 'T', start_date: '2026-12-22T10:00:00Z', ends_at: '2026-12-22T14:00:00Z', hidden_at: '2026-12-20T05:00:00.000Z', kind: 'iptal', auto: true, cancelled: true, is_test: false, is_nightlife: true },
+             { event_id: 'h2', title: 'U', start_date: '2026-12-22T10:00:00Z', ends_at: null, hidden_at: '2026-12-20T05:00:00.000Z', kind: null, auto: false, cancelled: false, is_test: true, is_nightlife: false }] }
   const r = await readGiseState(fakeClient({}, { event_reminder_gise_state: () => ({ data }) }))
   assertEquals([r.failed, r.sw.live, r.sw.liveSince, r.notices.length], [false, true, '2026-12-20T00:00:00Z', 1])
   const evs = hiddenToEvents(r.hidden)
   assertEquals(evs.map(e => [e.status, e.hidden_reason]), [['approved', 'ADA-GIZLE|iptal|2026-12-20T05:00:00.000Z|auto'], ['approved', null]])
+  assertEquals(evs.map(e => [e.is_test, e.is_nightlife]), [[false, true], [true, false]])
   const p = plan({ now, events: evs, going: [{ user_id: 'u', event_id: 'h1', created_at: '2026-12-19T00:00:00Z' }, { user_id: 'u', event_id: 'h2', created_at: '2026-12-19T00:00:00Z' }],
     newestGisekibrisSeen: null, upcomingGisekibris: 10, gise: r.sw })
   assertEquals(p.sends.map(s => [s.eventId, s.kind]).sort(), [['h1', 'off_sale'], ['h2', 'plan_check']])

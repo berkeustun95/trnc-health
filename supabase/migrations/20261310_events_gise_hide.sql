@@ -545,7 +545,7 @@ $f$;
 
 -- ─── 11. What send-event-reminders reads and marks (service_role only) ───────────────────────────
 -- event_reminder_gise_state() -> {live, live_since, notices:[{id,kind,event_id,title,start_date,page_url,page_up,created_at}] (unsent, oldest first, at most 100),
---   hidden:[{event_id,title,start_date,ends_at,hidden_at,kind,auto,cancelled}] (Gişe events hidden at or after live_since that have not ended; at most 500)}.
+--   hidden:[{event_id,title,start_date,ends_at,hidden_at,kind,auto,cancelled,is_test,is_nightlife}] (Gişe events hidden at or after live_since that have not ended; at most 500)}.
 -- With the switch off: {live:false, live_since:null, notices:[], hidden:[]}.
 CREATE FUNCTION public.event_reminder_gise_state()
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
@@ -562,9 +562,11 @@ BEGIN
                                                            'page_url', n.page_url, 'page_up', n.page_up, 'created_at', n.created_at) ORDER BY n.created_at, n.id)
                            FROM (SELECT * FROM private.gise_admin_notices WHERE sent_at IS NULL ORDER BY created_at, id LIMIT 100) n), '[]'::jsonb),
     'hidden', coalesce((SELECT jsonb_agg(jsonb_build_object('event_id', h.id, 'title', h.title, 'start_date', h.start_date, 'ends_at', h.ends_at, 'hidden_at', h.hidden_at,
-                                                          'kind', h.kind, 'auto', h.auto, 'cancelled', h.cancelled) ORDER BY h.hidden_at, h.id)
+                                                          'kind', h.kind, 'auto', h.auto, 'cancelled', h.cancelled,
+                                                          'is_test', h.is_test, 'is_nightlife', h.is_nightlife) ORDER BY h.hidden_at, h.id)
                           FROM (SELECT e.id, e.title, e.start_date, public.event_listed_until(e) AS ends_at, e.hidden_at, private.gise_hide_kind(e.hidden_reason) AS kind,
-                                       coalesce(e.hidden_reason LIKE '%|auto', false) AS auto, private.event_counts_cancelled(e) AS cancelled
+                                       coalesce(e.hidden_reason LIKE '%|auto', false) AS auto, private.event_counts_cancelled(e) AS cancelled,
+                                       e.is_test, e.is_nightlife
                                   FROM public.events e
                                  WHERE e.source = 'gisekibris' AND e.hidden_at IS NOT NULL AND e.hidden_at >= s.live_since AND public.event_listed_until(e) > now()
                                  ORDER BY e.hidden_at, e.id LIMIT 500) h), '[]'::jsonb));
@@ -651,7 +653,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261310_events_gise_hide.sql', '0f69e6e277405b7f52a342715efb31c0c7e976aca638a16edcd4f48a70824ef0')
+VALUES ('20261310_events_gise_hide.sql', '8c92b9d02bef0cbec593902e24a781d4fdb39f2e9d800baf603ff2b1eeffad35')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

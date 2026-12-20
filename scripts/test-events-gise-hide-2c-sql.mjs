@@ -303,6 +303,11 @@ const suite = async (mig, label) => {   // mig = the full path of the file under
   // the live-only state
   const stt = (await q(fr, 'svc', `SELECT public.event_reminder_gise_state() AS v`)).rows[0].v
   eq('event_reminder_gise_state: live, two hidden events since live_since (x-0 sayfa_yok not cancelled, x-1 gise_iptal cancelled), unsent notices', [stt.live, stt.hidden.map(h => `${h.title}:${h.kind}:${h.auto}:${h.cancelled}`).sort(), stt.notices.length > 0], [true, ['x0:sayfa_yok:true:false', 'x1:gise_iptal:true:true'], true])
+  eq('event_reminder_gise_state: every hidden item carries is_test and is_nightlife as booleans (the reminder job fails closed without them)', stt.hidden.map(h => `${h.title}:${h.is_test}:${h.is_nightlife}`).sort(), ['x0:false:false', 'x1:false:false'])
+  await q(fr, 'pg', `UPDATE public.events SET is_test = true WHERE external_id = 'x-0'`)
+  await q(fr, 'pg', `UPDATE public.events SET is_nightlife = true WHERE external_id = 'x-1'`)
+  eq('...and they follow the event row (x-0 test, x-1 nightlife)', (await q(fr, 'svc', `SELECT public.event_reminder_gise_state() AS v`)).rows[0].v.hidden.map(h => `${h.title}:${h.is_test}:${h.is_nightlife}`).sort(), ['x0:true:false', 'x1:false:true'])
+  await q(fr, 'pg', `UPDATE public.events SET is_test = false, is_nightlife = false WHERE external_id IN ('x-0', 'x-1')`)
   const ids = stt.notices.map(x => x.id)
   eq('event_reminder_gise_mark_sent marks them (count back), a second call marks none, state then shows none', [(await q(fr, 'svc', `SELECT public.event_reminder_gise_mark_sent(ARRAY[${ids.map(i => `'${i}'::uuid`).join(',')}]) AS v`)).rows[0].v === ids.length, (await q(fr, 'svc', `SELECT public.event_reminder_gise_mark_sent(ARRAY[${ids.map(i => `'${i}'::uuid`).join(',')}]) AS v`)).rows[0].v, (await q(fr, 'svc', `SELECT public.event_reminder_gise_state() AS v`)).rows[0].v.notices.length], [true, 0, 0])
   // un-hide: only |auto, only when seen again
@@ -504,6 +509,7 @@ console.log('7. the undo')
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('8. mutants: each broken copy of 20261310 must make a named check fail')
 const MUTANTS = [
+  ['the state function drops is_test / is_nightlife', `'is_test', h.is_test, 'is_nightlife', h.is_nightlife`, `'x', 1`, 'event_reminder_gise_state: every hidden item carries is_test and is_nightlife as booleans (the reminder job fails closed without them)'],
   ['page "up" is ignored for left_feed', `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END)`, `CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END`, 'up true + unknown -> page_up true; absent + unknown -> NULL; up false + unknown -> false; up true beats a gone verdict'],
   ['an unknown verdict is written as page up', `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END)`, `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false ELSE true END)`, 'up true + unknown -> page_up true; absent + unknown -> NULL; up false + unknown -> false; up true beats a gone verdict'],
   ['a non-boolean up is accepted', `(x ? 'up' AND jsonb_typeof(x -> 'up') IS DISTINCT FROM 'boolean')`, `false`, 'up: "yes" is refused (BAD_INPUT)'],
