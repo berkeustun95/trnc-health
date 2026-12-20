@@ -35,7 +35,8 @@ export interface ReadArgs {
 
 export function buildReads(supabase: any, a: ReadArgs) {
   const { cols, now, range, slot, live, newestSeen } = a
-  const sel = () => visible(supabase.from('events').select(cols, { count: 'exact' })) // unpaged-ok: every caller adds .limit(1000) and readEvents compares count: 'exact' to rows received
+  // unpaged-ok: every caller adds .limit(1000) and readEvents compares count: 'exact' to rows received
+  const sel = () => visible(supabase.from('events').select(cols, { count: 'exact' }))
   const reads = [
     readEvents(sel().eq('status', 'approved')
       .gt('start_date', range.after.toISOString()).lte('start_date', range.upTo.toISOString()).order('start_date').limit(1000)),
