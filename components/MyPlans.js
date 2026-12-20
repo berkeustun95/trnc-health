@@ -10,6 +10,8 @@ import { t } from '../constants/i18n'
 import { eventShareDay } from '../constants/eventShare'
 import { sortPlans } from '../utils/eventGoing'
 import { readableTitle } from '../utils/readableTitle'
+import { EVENTS_GISE_HIDE_LIVE } from '../constants/flags'
+import { useSampleGiseHide, withSamplePlans } from '../utils/sampleGiseHide'
 
 
 export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintStyle, onOpenEvent }) {
@@ -19,6 +21,7 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
   const [error, setError] = useState(null)
   const [loadError, setLoadError] = useState(false)
   const [tries, setTries] = useState(0)
+  const sampleGise = useSampleGiseHide()
 
   useEffect(() => {
     if (!signedIn) return
@@ -26,16 +29,17 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
     setLoadError(false)
     ;(async () => {
       try {
-        const { data, error: e } = await supabase.rpc('my_event_plans')
+        const { data, error: e } = await supabase.rpc(EVENTS_GISE_HIDE_LIVE ? 'my_event_plans_v2' : 'my_event_plans')
         if (gone) return
         if (e) { setLoadError(true); setRows([]); return }
-        setRows(sortPlans(data))
+        setRows(data ?? [])
       } catch { if (!gone) { setLoadError(true); setRows([]) } }
     })()
     return () => { gone = true }
   }, [uid, signedIn, tries])
 
   async function remove(row) {
+    if (row.sample) return
     setError(null)
     const before = rows
     setRows(r => r.filter(x => x.event_id !== row.event_id))
@@ -46,6 +50,7 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
   }
 
   if (!signedIn) return null
+  const shown = rows === null ? null : withSamplePlans(sortPlans(rows), sampleGise)
   return (
     <View style={sectionStyle}>
       <Text style={titleStyle}>{t('myPlans', lang)}</Text>
@@ -58,10 +63,14 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
             <Text style={[hintStyle, s.retryText]}>{t('myPlansLoadFailed', lang)}</Text>
           </TouchableOpacity>
         )
-        : rows.length === 0
+        : shown.length === 0
         ? <Text style={hintStyle}>{t('myPlansEmpty', lang)}</Text>
-        : rows.map(r => {
-          const past = r.ended === true
+        : shown.map(r => {
+          // Events 2C (v2 rows only): a plan that counts as cancelled says so; a hidden Gişe plan shows the note and never opens an
+          // event page (it cannot load under RLS). A cancelled plan wins over the note.
+          const cancelled = r.cancelled === true
+          const hidden = r.hidden === true && !cancelled
+          const past = r.ended === true || cancelled || hidden
           return (
             <View key={r.event_id} style={s.row}>
               <TouchableOpacity style={s.open} disabled={past || !onOpenEvent} onPress={() => onOpenEvent?.(r.event_id)}
@@ -71,10 +80,12 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
                   <Text style={[s.title, past && s.pastText]} numberOfLines={2}>{readableTitle(r.title)}</Text>
                   <Text style={s.meta} numberOfLines={1}>{eventShareDay(r.start_date, lang)}</Text>
                   {!!r.location && <Text style={s.meta} numberOfLines={1}>{r.location}</Text>}
-                  {past && <Text style={s.ended}>{t('myPlansEnded', lang)}</Text>}
+                  {cancelled ? <Text style={s.ended}>{t('evOrgSCancelled', lang)}</Text>
+                    : hidden ? <Text style={s.note}>{t('myPlansHidden', lang)}</Text>
+                    : past && <Text style={s.ended}>{t('myPlansEnded', lang)}</Text>}
                 </View>
               </TouchableOpacity>
-              <IconButton icon="close" color={colors.textSecondary} onPress={() => remove(r)} accessibilityLabel={t('myPlansRemove', lang)} />
+              {!r.sample && <IconButton icon="close" color={colors.textSecondary} onPress={() => remove(r)} accessibilityLabel={t('myPlansRemove', lang)} />}
             </View>
           )
         })}
@@ -99,5 +110,6 @@ const s = StyleSheet.create({
   title: { ...type.rowTitle, color: colors.textPrimary },
   meta:  { ...type.meta, color: colors.textSecondary },
   ended: { ...type.meta, color: colors.textSecondary },
+  note:  { ...type.meta, color: colors.dangerInk, marginTop: 2 },
   error: { ...type.meta, color: colors.dangerInk, marginTop: 8 },
 })

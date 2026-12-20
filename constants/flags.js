@@ -804,3 +804,10 @@ export const EVENTS_VIEWS_LIVE = true
 // exactly what it does today: no extra columns, pins, chip or labels. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it
 // through MAP_NOW in constants/redesign.js, and only where EVENTS_FIND and EVENTS_SOCIAL are on too.
 export const MAP_NOW_LIVE = true
+
+// Events 2C (Gişe events that leave the feed): the admin hide switch on the admin_* RPCs, Gizlenen, auto hides, Planlarım
+// my_event_plans_v2 with its note, and "leaving Gişe's feed hides nothing" in Tümü / Popüler / Yeni / Şimdi. false = every path
+// behaves exactly as before 2C. Read DIRECTLY, with NO dev / ADA Preview override (unlike EVENTS_VIEWS): Preview runs against the
+// production database, where 20261310 is not applied, so only the Preview sample switch (utils/sampleGiseHide.js) shows the new UI.
+// Flip it only together with the server switch (gise_hide_settings.live), on Berke's go. NOT a MODULE_FLAGS key.
+export const EVENTS_GISE_HIDE_LIVE = false

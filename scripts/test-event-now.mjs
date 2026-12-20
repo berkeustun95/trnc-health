@@ -113,6 +113,20 @@ ok('missing from Gişe feed: never live, judged over ALL loaded rows; a whole st
   const stale = [mk('a', { source: 'gisekibris', last_seen_at: iso(T0 - 5 * 24 * H) }), mk('b', { source: 'gisekibris', last_seen_at: iso(T0 - 5 * 24 * H - 3 * H) })]
   assert.equal(liveEvents(stale, new Date(T0 + MIN)).length, 2)
 })
+ok('Events 2C: gisehide — a Gişe event that left the feed is still live, still pinned and still on the venue card; off = today', () => {
+  const rows = [mk('fresh', { source: 'gisekibris', last_seen_at: iso(T0) }), mk('gone', { source: 'gisekibris', last_seen_at: iso(T0 - 20 * H - 1000) })]
+  const at = new Date(T0 + MIN)
+  assert.deepEqual(liveEvents(rows, at).map(e => e.id), ['fresh'])
+  assert.deepEqual(liveEvents(rows, at, { gisehide: false }).map(e => e.id), ['fresh'])
+  assert.deepEqual(liveEvents(rows, at, { gisehide: true }).map(e => e.id).sort(), ['fresh', 'gone'])
+  const base = { rows, now: at, range: 'week', rangeEvents: [], fallback: 'week' }
+  assert.equal(composeMapNow(base).live.length, 1)
+  assert.equal(composeMapNow({ ...base, gisehide: true }).live.length, 2)
+  assert.equal(composeMapNow({ ...base, gisehide: true }).chip.count, 2)
+  const key = venueKeyOf(rows[1])
+  assert.equal(venueCards({ rows, venueKey: key, now: at }).some(c => c.event.id === 'gone'), false)
+  assert.equal(venueCards({ rows, venueKey: key, now: at, gisehide: true }).some(c => c.event.id === 'gone'), true)
+})
 ok('a row without coordinates cannot be a pin', () => {
   assert.deepEqual(liveEvents([mk('a', { latitude: null })], new Date(T0 + MIN)), [])
 })

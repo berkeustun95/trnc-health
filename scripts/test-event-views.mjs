@@ -190,7 +190,7 @@ ok('the screen step: view, then filters, then order or grouping; İlçe numbers 
 ok('wiring: App passes the real 18+ answer, the base set comes from the loaded events (not the search), the list uses the open view', () => {
   const app = readFileSync(new URL('../App.js', import.meta.url), 'utf8'), scr = readFileSync(new URL('../screens/EventsScreen.js', import.meta.url), 'utf8')
   assert.equal(app.split('adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)}').length, 2)
-  assert.equal(scr.split('baseSet(events, { now, adult })').length, 2)
+  assert.equal(scr.split('baseSet(events, { now, adult, gisehide: EVENTS_GISE_HIDE_LIVE })').length, 2)
   assert.equal(scr.split('searched, view: activeView, base, counts: goingCounts, idx: newIdx').length, 2)
   assert.equal(scr.split('<EventDatesSheet dates={openDates}').length, 2); assert.equal(scr.split('openDateIds(datesById, datesOf).map(').length, 2); assert.equal(scr.split('if (datesGone) setDatesOf(null)').length, 2)   // the list shows only composeView's dates
   assert.equal(scr.split("<RemoteImage key={more > 0 ? 'tall' : 'base'}").length, 2)   // a resized poster goes blank on Android
@@ -204,6 +204,16 @@ ok('wiring: App passes the real 18+ answer, the base set comes from the loaded e
     [sheet, "onPress={() => open && onPick(e)}"],
   ]) assert.equal(file.split(pin).length, 2, pin)   // card tap, tag tap, pick closes the list, screen-reader action, flag gate, closing sheet
   assert.equal(scr.split('fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc(').length, 2)   // and no test counts left behind
+})
+
+ok('Events 2C: gisehide (EVENTS_GISE_HIDE_LIVE) — leaving the feed hides nothing; off = exactly the 20 h rule', () => {
+  const ev = [mk('fresh', { source: 'gisekibris', last_seen_at: iso(now.getTime()) }), mk('gone', { source: 'gisekibris', last_seen_at: iso(now.getTime() - 20 * 3600e3 - 1000) })]
+  assert.deepEqual([...offFeedIds(ev)], ['gone'])
+  assert.deepEqual([...offFeedIds(ev, { gisehide: false })], ['gone'])
+  assert.equal(offFeedIds(ev, { gisehide: true }).size, 0)
+  assert.deepEqual(baseSet(ev, { now, adult: true }).map(e => e.id), ['fresh'])
+  assert.deepEqual(baseSet(ev, { now, adult: true, gisehide: false }).map(e => e.id), ['fresh'])
+  assert.deepEqual(baseSet(ev, { now, adult: true, gisehide: true }).map(e => e.id), ['fresh', 'gone'])
 })
 
 console.log(`\nevent views: OK (${n} checks)`)
