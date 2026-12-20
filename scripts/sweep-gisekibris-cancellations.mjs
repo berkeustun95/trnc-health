@@ -191,10 +191,19 @@ export function pageVerdict(probe) {
 
 // One gone read is one moment (pages flipped 200 -> 404 within minutes on 2026-11-25): 'gone'
 // is reported only when the re-read is dead too, with reads=2. A flap is 'unknown', never 'gone'.
+// `up` (gise_feed_record's page_up, only for the admin note): true = the LAST read answered 200 with a real
+// page, false = it was dead, omitted = that read failed or was not a verdict (5xx, timeout). Never changes a verdict.
+export function pageUp(probe) {
+  if (!probe) return undefined
+  if (linkHealth(probe).verdict === 'dead') return false
+  return probe.ok === true ? true : undefined
+}
 export async function settlePage(first, reread) {
   const v = pageVerdict(first)
-  if (v !== 'gone') return { verdict: v, reads: 1 }
-  return { verdict: pageVerdict(await reread()) === 'gone' ? 'gone' : 'unknown', reads: 2 }
+  const withUp = (o, probe) => { const up = pageUp(probe); return up === undefined ? o : { ...o, up } }
+  if (v !== 'gone') return withUp({ verdict: v, reads: 1 }, first)
+  const second = await reread()
+  return withUp({ verdict: pageVerdict(second) === 'gone' ? 'gone' : 'unknown', reads: 2 }, second)
 }
 
 export const FEED_RECORD_MISSING = ['PGRST202', '42883']
@@ -319,19 +328,19 @@ if (selftest) {
     })
     await new Promise(r => srv.listen(0, '127.0.0.1', r))
     const origin = `http://127.0.0.1:${srv.address().port}`
-    const V = async (label, path, want, wantReads, wantHits) => {
+    const V = async (label, path, want, wantReads, wantHits, wantUp) => {
       const r = await settlePage(await readFlag(origin + path), () => readFlag(origin + path))
-      const ok = r.verdict === want && r.reads === wantReads && hits[path] === wantHits
+      const ok = r.verdict === want && r.reads === wantReads && hits[path] === wantHits && r.up === wantUp
       if (!ok) FAILS++
-      console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(52)} ${r.verdict} reads=${r.reads} requests=${hits[path]}${ok ? '' : `  wanted ${want} reads=${wantReads} requests=${wantHits}`}`)
+      console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(52)} ${r.verdict} reads=${r.reads} up=${r.up} requests=${hits[path]}${ok ? '' : `  wanted ${want} reads=${wantReads} requests=${wantHits}`}`)
     }
-    await V('"iptal edildi" + "Tükendi", NO isCancelled field', '/words', 'unknown', 1, 1)
-    await V('both isCancelled values on one page',            '/both',  'unknown', 1, 1)
-    await V('isCancelled true (the only cancelled)',          '/true',  'cancelled', 1, 1)
-    await V('isCancelled false',                              '/false', 'live', 1, 1)
-    await V('HTTP 503 is not a verdict',                      '/five',  'unknown', 1, 1)
-    await V('gone needs a SECOND read, and it is dead too',   '/gone',  'gone', 2, 2)
-    await V('404 then 200 (flap): never gone',                '/flap',  'unknown', 2, 2)
+    await V('"iptal edildi" + "Tükendi", NO isCancelled field', '/words', 'unknown', 1, 1, true)
+    await V('both isCancelled values on one page',            '/both',  'unknown', 1, 1, true)
+    await V('isCancelled true (the only cancelled)',          '/true',  'cancelled', 1, 1, true)
+    await V('isCancelled false',                              '/false', 'live', 1, 1, true)
+    await V('HTTP 503 is not a verdict',                      '/five',  'unknown', 1, 1, undefined)
+    await V('gone needs a SECOND read, and it is dead too',   '/gone',  'gone', 2, 2, false)
+    await V('404 then 200 (flap): never gone',                '/flap',  'unknown', 2, 2, true)
     srv.close()
   }
 
@@ -401,7 +410,10 @@ const RECHECK_MS = 3000
 let feedRecordFailed = false
 process.on('exit', () => { if (feedRecordFailed && !process.exitCode) process.exitCode = 1 })
 
-// Rows with no ticket_url have no page to read: unknown (reads is 1 only to satisfy the contract's 1|2).
+// Rows with no ticket_url have no page to read: unknown (reads is 1 only to satisfy the contract's 1|2), no `up`.
+// The Gişe page URL is NOT rebuilt from external_id: the importer stores ticket_url as sent (slug--id or slug-only,
+// prepare-gisekibris-feed.mjs "stored AS SENT"), the site routes on the slug, and external_id alone carries no slug,
+// so any rebuilt URL would be a guess and a new kind of request to Gişe. A nulled link stays 'unknown' (never 'gone').
 // `first` = page reads already made by this run (the morning sweep), reused so a page is read once.
 async function pagesFor(list, first) {
   const out = new Array(list.length)
@@ -424,7 +436,7 @@ async function recordFeed(pages) {
   const seen = [...new Set([...feedIds, ...held])].filter(id => id !== simulateId)
   console.log(`\n  ── Gişe feed absence record${dry ? ' (DRY: p_dry=true, nothing written)' : ''} ──`)
   console.log(`    feed ids ${seen.length} · pages reported ${pages.length}`)
-  for (const p of pages) console.log(`      read  ${p.external_id}  ${p.verdict}  reads=${p.reads}`)
+  for (const p of pages) console.log(`      read  ${p.external_id}  ${p.verdict}  reads=${p.reads}  up=${p.up ?? 'n/a'}`)
   const { data, error: rpcErr } = await sb.rpc('gise_feed_record', { p_seen: seen, p_pages: pages, p_dry: dry })
   if (rpcErr) {
     if (FEED_RECORD_MISSING.includes(rpcErr.code)) {
