@@ -1030,8 +1030,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </Text>
         <Button title={t('done', lang)} onPress={() => setBlock(null)} fullWidth style={{ marginTop: 16 }} />
       </BottomSheet>
-      {/* Stacked, full width: "Etkinliği iptal et" is too long for the side-by-side pair in Turkish and several other languages. */}
-      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)} lang={lang}
+      {/* Stacked, full width: "Etkinliği iptal et" is too long for the side-by-side pair in Turkish and several other languages. The dismiss is "Vazgeç" (uiNevermind), never "İptal", so it cannot be read as "cancel the event". */}
+      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)} lang={lang} cancelLabel={t('uiNevermind', lang)}
         actions={[{ label: t('evOrgCancelEvent', lang), variant: 'danger', loading: sendBusy, onPress: cancelEvent }]}
         onCancel={() => { if (!sendBusy) setCancelAsk(false) }} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />

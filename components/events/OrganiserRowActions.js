@@ -79,8 +79,8 @@ export default function OrganiserRowActions({ row, uid, lang, onClose, onOpenDra
         })}
         {!!errKey && <Text style={s.err} accessibilityRole="alert">{t(errKey, lang)}</Text>}
       </BottomSheet>
-      {/* Stacked, full width: the long cancel label does not fit the side-by-side pair in every language. */}
-      <ConfirmDialog visible={confirm === true} title={t('evOrgCancelAsk', lang)} lang={lang}
+      {/* Stacked, full width: the long cancel label does not fit the side-by-side pair in every language. Dismiss = uiNevermind ("Vazgeç"), not "İptal". */}
+      <ConfirmDialog visible={confirm === true} title={t('evOrgCancelAsk', lang)} lang={lang} cancelLabel={t('uiNevermind', lang)}
         actions={[{ label: t('evOrgCancelEvent', lang), variant: 'danger', loading: busy === 'cancel', onPress: () => run('cancel') }]}
         onCancel={() => { if (!busy) setConfirm(false) }} />
     </>
