@@ -2542,7 +2542,7 @@ function HiddenLine({ hide, names }) {
   const who = hide.legacy ? 'database (migration)' : hide.by === 'auto' ? 'auto' : (names[hide.by] || 'admin')
   const when = hide.legacy ? hide.text.replace(/^.*hidden /, '') : eventWhen(hide.at.toISOString())
   return (
-    <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>
+    <Text style={[s.cardSub, { color: colors.dangerInk, marginTop: 6 }]}>
       Hidden: {hide.label} · {when} · {who}
     </Text>
   )
@@ -2556,8 +2556,6 @@ const EVENT_FILTERS = [
   { key: 'all', label: 'All' },
 ]
 const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
-// Events 2C: hidden_at / hidden_reason exist in production already, but are read only under EVENTS_GISE_HIDE_LIVE.
-const EVENT_COLS_HIDE = `${EVENT_COLS}, hidden_at, hidden_reason`
 const UP_LIMIT = 300
 const PAST_LIMIT = 100
 const LIST_LIMIT = 300
@@ -2704,6 +2702,7 @@ export function EventsTab() {
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
   const [hideTarget, setHideTarget] = useState(null)
+  const [hiddenWarn, setHiddenWarn] = useState(false)
   const sampleGise = useSampleGiseHide()
 
   useEffect(() => {
@@ -2715,18 +2714,17 @@ export function EventsTab() {
     setLoading(true)
     const or = searchOr(term)
     const base = () => {
-      let q = supabase.from('events').select(EVENTS_GISE_HIDE_LIVE ? EVENT_COLS_HIDE : EVENT_COLS, { count: 'exact' })
+      let q = supabase.from('events').select(EVENT_COLS, { count: 'exact' })
       if (or) q = q.or(or)
       return q
     }
-    const approvedBase = () => (EVENTS_GISE_HIDE_LIVE ? base().is('hidden_at', null) : base())
     const nowIso = new Date().toISOString()
     let rows = []
     let total = 0
     if (filter === 'approved') {
       const [up, past] = await Promise.all([
-        approvedBase().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
-        approvedBase().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+        base().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+        base().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
       ])
       rows = [...(up.data ?? []), ...(past.data ?? [])]
       total = (up.count ?? 0) + (past.count ?? 0)
@@ -2742,6 +2740,21 @@ export function EventsTab() {
       rows = data ?? []
       total = count ?? rows.length
     }
+    // hidden_at / hidden_reason are private columns: hidden events are dropped by id from the admin-only RPC.
+    let dropped = 0
+    let warn = false
+    if (EVENTS_GISE_HIDE_LIVE && (filter === 'approved' || filter === 'all')) {
+      const { data: hid, error: hidErr } = await supabase.rpc('admin_gise_hidden_events', { p_q: null })
+      if (hidErr) warn = true
+      else {
+        const hiddenIds = new Map((hid ?? []).filter(r => r.storage === 'hidden').map(r => [r.id, r]))
+        const before = rows.length
+        rows = rows.filter(e => !hiddenIds.has(e.id))
+        dropped = before - rows.length
+        total = Math.max(0, total - dropped)
+      }
+    }
+    setHiddenWarn(warn)
     const received = rows.length
     if (filter === 'hidden') rows = sortHidden(rows.filter(isHiddenEvent))
     if (filter === 'rejected') rows = rows.filter(e => !isHiddenEvent(e))
@@ -2874,6 +2887,9 @@ export function EventsTab() {
                   clearButtonMode="while-editing"
                   accessibilityLabel="Search events"
                 />
+                {hiddenWarn && (
+                  <Text style={[s.cardSub, { color: colors.dangerInk, marginBottom: 8 }]}>Could not read hidden events; hidden ones may be listed.</Text>
+                )}
                 {shown && (
                   <Text style={[s.cardSub, { marginBottom: 8 }]}>Showing {shown.received} of {shown.total}. Search to narrow.</Text>
                 )}
@@ -2903,8 +2919,8 @@ export function EventsTab() {
                     {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
                     {!item.sample && <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>}
                   </View>
-                  <View style={[s.pillGrey, { backgroundColor: (item.storage === 'hidden' ? colors.danger : eventStatusColor(item.status)) + '20', marginLeft: 8 }]}>
-                    <Text style={[s.pillText, { color: item.storage === 'hidden' ? colors.danger : eventStatusColor(item.status) }]}>{item.storage === 'hidden' ? 'hidden' : item.status}</Text>
+                  <View style={[s.pillGrey, { backgroundColor: (item.storage === 'hidden' ? colors.dangerInk : eventStatusColor(item.status)) + '20', marginLeft: 8 }]}>
+                    <Text style={[s.pillText, { color: item.storage === 'hidden' ? colors.dangerInk : eventStatusColor(item.status) }]}>{item.storage === 'hidden' ? 'hidden' : item.status}</Text>
                   </View>
                 </TouchableOpacity>
 
@@ -2914,6 +2930,7 @@ export function EventsTab() {
                   <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>Reason: {item.rejection_reason}</Text>
                 ) : null}
 
+                {!item.sample && (
                 <View style={[s.rowActions, { marginTop: 10, marginLeft: 0 }]}>
                   {canHide(item) && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => setHideTarget(item)} accessibilityLabel={`Hide ${item.title}`}>
@@ -2939,6 +2956,7 @@ export function EventsTab() {
                     <Text style={s.dangerGhostText}>Delete</Text>
                   </TouchableOpacity>
                 </View>
+                )}
               </View>
             )}
           />
