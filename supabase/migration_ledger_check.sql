@@ -405,7 +405,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261307_undo_events_gise_venue_pins_5.sql', '4948dc8f7b12376224a45eb794b4cc04be90dfd79e78bb0de3978af77486b7d4'),
   ('20261308_events_organiser_limits.sql', '68e2d6551dbb938a74f955c35421dc453eaa3f6ddee412d6924405e1856c5c9f'),
   ('20261309_undo_events_organiser_limits.sql', 'd6ae1ee5849181ac6c2ea9062879b9a7034e7e41daedfce1954b52caf924113b'),
-  ('20261310_events_gise_hide.sql', '06b092466568af904135c03cb9a8520cb47858578c9960880c2dfa21fb67f672'),
+  ('20261310_events_gise_hide.sql', '0f69e6e277405b7f52a342715efb31c0c7e976aca638a16edcd4f48a70824ef0'),
   ('20261311_undo_events_gise_hide.sql', '38f2b6ab136af8bed2e6af45a9d82e1335c8965318c8d64953e661a440acf443')
 )
 SELECT * FROM (

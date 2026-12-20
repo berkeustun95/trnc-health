@@ -446,7 +446,8 @@ ALTER TABLE public.event_reminder_sends ADD CONSTRAINT event_reminder_sends_kind
 
 -- ─── 10. gise_feed_record: the daily feed job reports, ADA decides ───────────────────────────────
 -- p_seen  = every external_id in today's feed.
--- p_pages = [{"external_id": "...", "verdict": "live"|"gone"|"cancelled"|"unknown", "reads": 1|2}] for upcoming approved Gişe events absent from the feed.
+-- p_pages = [{"external_id": "...", "verdict": "live"|"gone"|"cancelled"|"unknown", "reads": 1|2, "up": true|false (optional)}] for upcoming approved Gişe events absent from the feed.
+-- "up" = the page answered (true) or is gone (false); absent = not read / fetch failed; any other type is BAD_INPUT. It sets gise_admin_notices.page_up; without it page_up follows the verdict (gone false, live / cancelled true, unknown NULL).
 -- Returns {live, run_key, absent:[{external_id,title,start_date,misses,verdict,action}], hidden:[{external_id,title,start_date,kind}],
 --          unhidden:[{external_id,title,start_date}], capped}. action: wait | hide | capped. No user data of any kind.
 CREATE FUNCTION public.gise_feed_record(p_seen text[], p_pages jsonb, p_dry boolean DEFAULT true)
@@ -464,10 +465,11 @@ DECLARE
   v_unhid uuid[] := ARRAY[]::uuid[];
   v_eligible int; v_cap int; v_n_hide int := 0; v_capped boolean := false;
   r record;
-  v_page jsonb; v_verdict text; v_reads int; v_misses int; v_kind text; v_action text;
+  v_page jsonb; v_up boolean; v_verdict text; v_reads int; v_misses int; v_kind text; v_action text;
 BEGIN
   IF p_seen IS NULL OR cardinality(p_seen) = 0 THEN RAISE EXCEPTION 'EMPTY_FEED'; END IF;
   IF cardinality(p_seen) > 5000 OR jsonb_typeof(v_pages) IS DISTINCT FROM 'array' OR jsonb_array_length(v_pages) > 2000 THEN RAISE EXCEPTION 'BAD_INPUT'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_pages) x WHERE (x ? 'up' AND jsonb_typeof(x -> 'up') IS DISTINCT FROM 'boolean')) THEN RAISE EXCEPTION 'BAD_INPUT'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.events e WHERE e.source = 'gisekibris' AND e.external_id = ANY (p_seen)) THEN RAISE EXCEPTION 'FEED_MISMATCH'; END IF;
   PERFORM pg_advisory_xact_lock(hashtext('gise_feed_record'));
 
@@ -500,6 +502,7 @@ BEGIN
               ORDER BY e.start_date, e.id LOOP
       SELECT x INTO v_page FROM jsonb_array_elements(v_pages) x WHERE x ->> 'external_id' = r.external_id LIMIT 1;
       v_verdict := CASE WHEN v_page ->> 'verdict' IN ('live', 'gone', 'cancelled', 'unknown') THEN v_page ->> 'verdict' ELSE 'unknown' END;
+      v_up := CASE WHEN v_page ? 'up' THEN (v_page ->> 'up')::boolean END;
       v_reads := CASE WHEN v_page ->> 'reads' IN ('1', '2') THEN (v_page ->> 'reads')::int ELSE 1 END;
       v_misses := CASE WHEN NOT r.had_row THEN 1 WHEN r.prev_key IS DISTINCT FROM v_run THEN r.prev_misses + 1 ELSE r.prev_misses END;
       INSERT INTO private.gise_feed_absence (event_id, misses, first_missed_at, last_run_key, last_verdict, notified_left_at)
@@ -507,7 +510,7 @@ BEGIN
       ON CONFLICT (event_id) DO UPDATE SET misses = v_misses, last_run_key = v_run, last_verdict = v_verdict;
       IF NOT r.had_row OR r.notified_left_at IS NULL THEN
         INSERT INTO private.gise_admin_notices (kind, event_id, title, start_date, page_url, page_up)
-        VALUES ('left_feed', r.id, r.title, r.start_date, r.ticket_url, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END);
+        VALUES ('left_feed', r.id, r.title, r.start_date, r.ticket_url, coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END));
         UPDATE private.gise_feed_absence SET notified_left_at = v_now WHERE event_id = r.id;
       END IF;
       v_kind := CASE WHEN v_verdict = 'gone' AND v_reads = 2 AND v_misses >= 2 THEN 'sayfa_yok' WHEN v_verdict = 'cancelled' THEN 'gise_iptal' END;
@@ -517,7 +520,7 @@ BEGIN
         v_action := 'hide'; v_n_hide := v_n_hide + 1;
         UPDATE public.events SET hidden_at = v_now, hidden_reason = 'ADA-GIZLE|' || v_kind || '|' || v_iso || '|auto' WHERE id = r.id;
         INSERT INTO private.gise_admin_notices (kind, event_id, title, start_date, page_url, page_up)
-        VALUES ('auto_hidden', r.id, r.title, r.start_date, r.ticket_url, v_verdict = 'cancelled');
+        VALUES ('auto_hidden', r.id, r.title, r.start_date, r.ticket_url, coalesce(v_up, v_verdict = 'cancelled'));
         INSERT INTO private.admin_audit (actor_id, action, target_kind, target_ref, detail) VALUES (NULL, 'event_hide', 'event', r.id::text, jsonb_build_object('kind', v_kind, 'auto', true));
         v_hidden := v_hidden || jsonb_build_object('external_id', r.external_id, 'title', r.title, 'start_date', r.start_date, 'kind', v_kind);
       ELSE
@@ -648,7 +651,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261310_events_gise_hide.sql', '06b092466568af904135c03cb9a8520cb47858578c9960880c2dfa21fb67f672')
+VALUES ('20261310_events_gise_hide.sql', '0f69e6e277405b7f52a342715efb31c0c7e976aca638a16edcd4f48a70824ef0')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

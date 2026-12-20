@@ -4692,6 +4692,7 @@ WITH report AS (
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_gise_hidden_events(text)')), false)
     AND COALESCE((SELECT strpos(p.prosrc, 'v_misses >= 2') > 0 AND strpos(p.prosrc, 'v_reads = 2') > 0 AND strpos(p.prosrc, 'v_n_hide < v_cap') > 0 AND strpos(p.prosrc, 'least(5, floor(v_eligible * 0.25)::int)') > 0
                      AND strpos(p.prosrc, 'e.hidden_reason LIKE ''%|auto''') > 0 AND strpos(p.prosrc, 'AD001') > 0 AND strpos(p.prosrc, 'private.gise_hide_live() AND NOT coalesce(p_dry, true)') > 0
+                     AND strpos(p.prosrc, 'coalesce(v_up,') > 0 AND strpos(p.prosrc, '''boolean''') > 0
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.gise_feed_record(text[],jsonb,boolean)')), false)
     AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%day_before%' AND pg_get_constraintdef(c.oid) LIKE '%three_hours%' AND pg_get_constraintdef(c.oid) LIKE '%off_sale%' AND pg_get_constraintdef(c.oid) LIKE '%plan_check%'
                   FROM pg_constraint c WHERE c.conname = 'event_reminder_sends_kind_check' AND c.conrelid = to_regclass('public.event_reminder_sends')), false)

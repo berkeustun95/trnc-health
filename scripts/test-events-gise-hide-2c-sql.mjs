@@ -348,6 +348,24 @@ const suite = async (mig, label) => {   // mig = the full path of the file under
   eq('25%: 12 visible events, 4 qualify → at most 3 are hidden', [r25.hidden.length, r25.capped], [3, true])
 
   // ── 6. the reminder ledger ────────────────────────────────────────────────────────────────────────────────────────
+  // ── 5b. the optional "up" key of a page ───────────────────────────────────────────────────────────
+  section('5b. page "up" sets page_up')
+  const up = await base()
+  await up.exec(`DELETE FROM public.events`)
+  await applyFile(up, mig)
+  await live(up)
+  const uf = []; for (let i = 0; i < 46; i++) uf.push(await ev(up, { title: `u${i}`, external_id: `u-${i}` }))
+  for (const t of ['a', 'b', 'c', 'd']) await ev(up, { title: t, external_id: `m-${t}` })
+  const USEEN = Array.from({ length: 46 }, (_, i) => `u-${i}`)
+  const bad1 = await rec(up, 'svc', USEEN, [{ external_id: 'm-a', verdict: 'unknown', up: 'yes' }], false)
+  ok('up: "yes" is refused (BAD_INPUT)', !bad1.ok && /BAD_INPUT/.test(bad1.msg), bad1.msg)
+  const bad2 = await rec(up, 'svc', USEEN, [{ external_id: 'm-a', verdict: 'unknown', up: null }], false)
+  ok('up: null is refused (BAD_INPUT)', !bad2.ok && /BAD_INPUT/.test(bad2.msg), bad2.msg)
+  eq('...and a refused call wrote no notice', await one(up, 'pg', `SELECT count(*)::int FROM private.gise_admin_notices`), 0)
+  await recv(up, USEEN, [{ external_id: 'm-a', verdict: 'unknown', up: true }, { external_id: 'm-b', verdict: 'unknown' }, { external_id: 'm-c', verdict: 'unknown', up: false }, { external_id: 'm-d', verdict: 'gone', reads: 1, up: true }], false)
+  eq('up true + unknown -> page_up true; absent + unknown -> NULL; up false + unknown -> false; up true beats a gone verdict',
+    await rows(up, 'pg', `SELECT title, page_up FROM private.gise_admin_notices WHERE kind = 'left_feed' ORDER BY title`), [{ title: 'a', page_up: true }, { title: 'b', page_up: null }, { title: 'c', page_up: false }, { title: 'd', page_up: true }])
+
   section('6. event_reminder_sends accepts plan_check')
   const evId = await one(d, 'pg', `SELECT id FROM public.events WHERE title = 'Plan normal'`)
   eq('a plan_check claim is accepted; an unknown kind is refused (the CHECK still bites)', [await call(d, 'pg', `INSERT INTO public.event_reminder_sends (user_id, event_id, kind) VALUES ('${CUST}', '${evId}', 'plan_check')`), (await call(d, 'pg', `INSERT INTO public.event_reminder_sends (user_id, event_id, kind) VALUES ('${CUST}', '${evId}', 'bogus')`)).includes('event_reminder_sends_kind_check')], ['ok', true])
@@ -486,6 +504,9 @@ console.log('7. the undo')
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('8. mutants: each broken copy of 20261310 must make a named check fail')
 const MUTANTS = [
+  ['page "up" is ignored for left_feed', `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END)`, `CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END`, 'up true + unknown -> page_up true; absent + unknown -> NULL; up false + unknown -> false; up true beats a gone verdict'],
+  ['an unknown verdict is written as page up', `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false WHEN 'unknown' THEN NULL ELSE true END)`, `coalesce(v_up, CASE v_verdict WHEN 'gone' THEN false ELSE true END)`, 'up true + unknown -> page_up true; absent + unknown -> NULL; up false + unknown -> false; up true beats a gone verdict'],
+  ['a non-boolean up is accepted', `(x ? 'up' AND jsonb_typeof(x -> 'up') IS DISTINCT FROM 'boolean')`, `false`, 'up: "yes" is refused (BAD_INPUT)'],
   ['un-hide ignores the auto marker (a hand hide comes back)', `AND e.hidden_reason LIKE '%|auto'
                 AND e.external_id = ANY (p_seen)`, `AND e.external_id = ANY (p_seen)`, 'x-0 (hand hide) and x-1 (auto hide) are both in the feed again: only the AUTO one comes back'],
   ['one miss is enough for a gone page', `v_verdict = 'gone' AND v_reads = 2 AND v_misses >= 2`, `v_verdict = 'gone' AND v_reads = 2`, 'run 1: only the cancelled page hides (kind gise_iptal, by auto)'],
