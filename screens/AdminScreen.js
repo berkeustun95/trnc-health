@@ -5,7 +5,7 @@ import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
@@ -2505,12 +2505,14 @@ function eventCategoryLabel(key) {
 function HideEventModal({ event, onConfirm, onCancel }) {
   const [kind, setKind] = useState('iptal')
   const [busy, setBusy] = useState(false)
+  // The Modal draws under Android's navigation bar; without the inset Cancel and Gizle sit half behind it (seen on the S20, 20 Dec).
+  const { bottom } = useSafeAreaInsets()
   useEffect(() => { if (event) { setKind('iptal'); setBusy(false) } }, [event])
   async function confirm() { setBusy(true); await onConfirm(event, kind); setBusy(false) }
   return (
     <Modal visible={event != null} transparent animationType="fade" onRequestClose={onCancel}>
       <TouchableOpacity style={s.rejectOverlay} activeOpacity={1} onPress={busy ? undefined : onCancel}>
-        <TouchableOpacity style={s.rejectSheet} activeOpacity={1}>
+        <TouchableOpacity style={[s.rejectSheet, { paddingBottom: 36 + bottom }]} activeOpacity={1}>
           <Text style={s.rejectTitle}>Hide "{event?.title}"?</Text>
           <Text style={s.rejectSub}>It stops showing in the app. You can show it again from Gizlenen. Why?</Text>
           {HIDE_KINDS.map(k => (
