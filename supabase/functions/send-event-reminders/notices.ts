@@ -26,7 +26,7 @@ export function noticeMessage(n: NoticeRow): { title: string; body: string } {
   const head = [n.title ? readableTitle(n.title) : 'An event', when(n.start_date)].filter(Boolean).join(' · ')
   switch (n.kind) {
     case 'left_feed':
-      return { title: 'Gişe: event left the feed', body: `${head} left the Gişe feed. Page: ${n.page_up ? 'up' : 'gone'}.${n.page_url ? ` ${n.page_url}` : ''}` }
+      return { title: 'Gişe: event left the feed', body: `${head} left the Gişe feed. Page: ${n.page_up === false ? 'gone' : n.page_up === true ? 'up' : 'not checked'}.${n.page_url ? ` ${n.page_url}` : ''}` }
     case 'auto_hidden':
       return { title: 'Gişe: event hidden', body: `${head} was hidden automatically.` }
     case 'back':

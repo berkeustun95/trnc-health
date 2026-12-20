@@ -8,6 +8,10 @@ Deno.test('left_feed: title · local date, page up|gone, url', () => {
   assertEquals(noticeMessage(row({ page_up: true, page_url: null })).body, 'Murda Konseri · 20 Dec, 21:00 left the Gişe feed. Page: up.')
 })
 
+Deno.test('left_feed: page_up null says not checked', () => {
+  assertEquals(noticeMessage(row({ page_up: null, page_url: null })).body, 'Murda Konseri · 20 Dec, 21:00 left the Gişe feed. Page: not checked.')
+})
+
 Deno.test('auto_hidden, back and cap_stopped are English and carry no counts', () => {
   assertEquals(noticeMessage(row({ kind: 'auto_hidden' })).body, 'Murda Konseri · 20 Dec, 21:00 was hidden automatically.')
   assertEquals(noticeMessage(row({ kind: 'back' })).body, 'Murda Konseri · 20 Dec, 21:00 is back on the Gişe feed and is visible again.')

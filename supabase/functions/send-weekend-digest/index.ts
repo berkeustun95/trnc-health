@@ -15,7 +15,7 @@ import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { readAllById } from '../send-duty-notification/page.ts'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
-import { weekendWindow, inWindow, weekPick, digestMessage, type DigestEvent, type DigestPlace } from './digest.ts'
+import { weekendWindow, weekendEventsQuery, inWindow, weekPick, digestMessage, type DigestEvent, type DigestPlace } from './digest.ts'
 
 const MAX_ERROR_KINDS = 20
 
@@ -51,13 +51,7 @@ serve(async (req) => {
 
   const now = new Date()
   const w = weekendWindow(now)
-  const { data: evRows, error: evErr } = await supabase.from('events')
-    .select('title, start_date, end_date')
-    .eq('status', 'approved')
-    .lt('start_date', w.to.toISOString())
-    .or(`end_date.gte.${w.from.toISOString()},and(end_date.is.null,start_date.gte.${new Date(w.from.getTime() - 18 * 3600_000).toISOString()})`)
-    .order('start_date', { ascending: true })
-    .limit(500)   // one weekend: tens of rows
+  const { data: evRows, error: evErr } = await weekendEventsQuery(supabase, w)
   if (evErr) {
     await finishRun(supabase, runId, { outcome: 'events_query_failed' })
     return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })

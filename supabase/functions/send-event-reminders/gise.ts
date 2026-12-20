@@ -1,36 +1,56 @@
 // send-event-reminders: the ONE place that reads the Gişe-hide state from the database (migration 20261310, Events 2C).
-// If the shape of the server-side read changes, only this file changes. Nothing here throws: a missing switch means "not live".
-import type { GiseSwitch } from './window.ts'
+// It talks to two service_role functions only: public.event_reminder_gise_state() and public.event_reminder_gise_mark_sent(uuid[]).
+// gise_hide_settings has no client privilege at all, so nothing here selects from it. Nothing here throws: a missing function means "not live".
+import type { EventRow, GiseSwitch } from './window.ts'
 import type { NoticeRow } from './notices.ts'
 
-// Missing table / schema cache / function = 20261310 not applied yet.
-const MISSING = new Set(['42P01', 'PGRST205', 'PGRST202'])
+// 42883 = undefined function (Postgres), PGRST202 = function not in the schema cache (PostgREST): 20261310 is not applied yet.
+const MISSING = new Set(['42883', 'PGRST202'])
 
-export type SwitchRead = { sw: GiseSwitch; failed: false } | { sw: GiseSwitch; failed: true }
+export interface HiddenRow {
+  event_id: string
+  title: string
+  start_date: string
+  ends_at: string | null
+  hidden_at: string
+  kind: string | null
+  auto: boolean
+  cancelled: boolean
+}
+export interface GiseState { sw: GiseSwitch; notices: NoticeRow[]; hidden: HiddenRow[] }
+export type StateRead = ({ failed: false } | { failed: true }) & GiseState
 
-export async function readSwitch(supabase: any): Promise<SwitchRead> {
-  const off: GiseSwitch = { live: false, liveSince: null }
+const OFF: GiseState = { sw: { live: false, liveSince: null }, notices: [], hidden: [] }
+
+export async function readGiseState(supabase: any): Promise<StateRead> {
   try {
-    const { data, error } = await supabase.from('gise_hide_settings').select('live, live_since').maybeSingle()
-    if (error) return { sw: off, failed: !MISSING.has(error.code) }
-    if (!data || data.live !== true || !data.live_since) return { sw: off, failed: false }
-    return { sw: { live: true, liveSince: data.live_since as string }, failed: false }
-  } catch { return { sw: off, failed: true } }
+    const { data, error } = await supabase.rpc('event_reminder_gise_state')
+    if (error) return { ...OFF, failed: !MISSING.has(error.code) }
+    if (!data || data.live !== true || !data.live_since) return { ...OFF, failed: false }
+    return {
+      failed: false,
+      sw: { live: true, liveSince: data.live_since as string },
+      notices: Array.isArray(data.notices) ? data.notices as NoticeRow[] : [],
+      hidden: Array.isArray(data.hidden) ? data.hidden as HiddenRow[] : [],
+    }
+  } catch { return { ...OFF, failed: true } }
 }
 
-export async function readNotices(supabase: any): Promise<{ rows: NoticeRow[]; error: boolean }> {
-  try {
-    const { data, error } = await supabase.schema('private').from('gise_admin_notices')
-      .select('id, kind, event_id, title, start_date, page_url, page_up').is('sent_at', null).order('created_at').limit(200)
-    if (error) return { rows: [], error: !MISSING.has(error.code) }
-    return { rows: (data ?? []) as NoticeRow[], error: false }
-  } catch { return { rows: [], error: true } }
+// The hidden Gişe events the state function returns, shaped as event rows for plan(): approved + hidden_at (+ the reason's kind).
+// The service key bypasses the app's read rule, so this is the only way a hidden row ever enters a plan.
+export function hiddenToEvents(hidden: HiddenRow[]): EventRow[] {
+  return hidden.map(h => ({
+    id: h.event_id, title: h.title, start_date: h.start_date, end_date: h.ends_at ?? null, location: null,
+    status: 'approved', source: 'gisekibris', last_seen_at: null, latitude: null, longitude: null,
+    hidden_at: h.hidden_at,
+    hidden_reason: h.kind ? `ADA-GIZLE|${h.kind}|${h.hidden_at}|${h.auto ? 'auto' : 'hand'}` : null,
+  }))
 }
 
 export async function markNoticesSent(supabase: any, ids: (number | string)[]): Promise<boolean> {
   if (!ids.length) return true
   try {
-    const { error } = await supabase.schema('private').from('gise_admin_notices').update({ sent_at: new Date().toISOString() }).in('id', ids)
+    const { error } = await supabase.rpc('event_reminder_gise_mark_sent', { p_ids: ids })
     return !error
   } catch { return false }
 }
