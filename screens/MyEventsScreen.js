@@ -8,6 +8,9 @@ import { colors, type, radii, font, elevation, press, TAP } from '../constants/t
 import { t } from '../constants/i18n'
 import { initialsOf } from '../utils/myEvents'
 import OrganiserEventList, { AllowanceBar } from '../components/events/OrganiserEventList'
+import OrganiserStatePreview from '../components/events/OrganiserStatePreview'
+import { useOrgStatePreview, previewRows } from '../utils/orgStatePreview'
+import { readPersonalAllowance } from '../utils/orgAllowance'
 
 // ─── Etkinliklerim (events organiser, slice 1) ──────────────────────────────────────────────────────
 // The caller's own events and submissions through my_event_submissions() (20261290), grouped in three tabs. Read-only in this
@@ -15,8 +18,10 @@ import OrganiserEventList, { AllowanceBar } from '../components/events/Organiser
 
 const NAME_MIN = 2
 const NAME_MAX = 60
-// The monthly allowance has no RPC for a personal (unlinked) account, so the bar gets null and draws nothing. Slice 3 wires data in.
-const ALLOWANCE = { left: null, limit: null }
+// An account without a place reads how many events are active from my_event_allowance() (utils/orgAllowance.js; null = unknown, no line); a place's hub reads my_places.
+// A Preview switch shows the at-the-limit bar.
+const ALLOWANCE = { used: null, limit: null }
+const ALLOWANCE_ZERO_PREVIEW = { used: 8, limit: 8 }
 
 // An RPC error → the i18n key to show. Never the raw message.
 function nameErrorKey(error) {
@@ -124,6 +129,10 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
   const [banned, setBanned] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const [sheet, setSheet] = useState(null)      // 'how' | 'name' | 'banned' | null
+  const [personal, setPersonal] = useState(null)   // { used, limit } of an account without a place, null = unknown
+  const pv = useOrgStatePreview()
+  const [pvRow, setPvRow] = useState(null)
+  const closePv = useCallback(() => setPvRow(null), [])
 
   const load = useCallback(async () => {
     try {
@@ -138,6 +147,7 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
       if (!prof.error) setName(prof.data?.organizer_display_name ?? null)
       // Best effort: a failed read just means the ban shows up as the server's answer when the name is saved.
       if (!ban.error) setBanned(!!ban.data?.ugc_banned_until && Date.parse(ban.data.ugc_banned_until) > Date.now())
+      try { setPersonal(await readPersonalAllowance()) } catch { setPersonal(null) }
       setNow(new Date())
       setFailed(false)
     } catch { setFailed(true) }
@@ -145,6 +155,9 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
   useEffect(() => { load() }, [load])
 
   async function refresh() { setRefreshing(true); await load(); setRefreshing(false) }
+
+  const shownRows = rows && (pv && pv !== 'zero' && pv !== 'brake') ? [...previewRows(pv, now), ...rows] : rows
+  const allowance = pv === 'zero' ? ALLOWANCE_ZERO_PREVIEW : personal ?? ALLOWANCE
 
   function editName() {
     if (banned) { setSheet('banned'); return }
@@ -171,16 +184,17 @@ export default function MyEventsScreen({ session, lang, onBack, onAddEvent, onOp
           >
             <OrganiserCard name={name} lang={lang} onEdit={editName} />
             {failed && <ErrorState lang={lang} compact onRetry={() => { setFailed(false); load() }} style={{ marginBottom: 12 }} />}
-            <OrganiserEventList rows={rows} now={now} lang={lang} onOpenDraft={onOpenDraft} />
+            <OrganiserEventList rows={shownRows} now={now} lang={lang} uid={uid} onOpenDraft={onOpenDraft} onChanged={load} onPreview={setPvRow} />
           </ScrollView>
         )}
         {!!rows && (
-          <AllowanceBar left={ALLOWANCE.left} limit={ALLOWANCE.limit} lang={lang} bottomInset={insets.bottom}>
+          <AllowanceBar used={allowance.used} limit={allowance.limit} lang={lang} bottomInset={insets.bottom}>
             <Button title={t('evOrgAddEvent', lang)} icon="add" size="lg" onPress={() => onAddEvent?.()} fullWidth wrap />
           </AllowanceBar>
         )}
       </SafeAreaView>
 
+      <OrganiserStatePreview row={pvRow} lang={lang} onClose={closePv} />
       <HowSheet visible={sheet === 'how'} lang={lang} onClose={() => setSheet(null)} />
       <NameSheet visible={sheet === 'name'} initial={name} lang={lang} onClose={() => setSheet(null)}
         onSaved={n => { setName(n); setSheet(null) }} onBanned={() => { setBanned(true); setSheet('banned') }} />

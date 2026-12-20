@@ -9,9 +9,13 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { supabase } from '../lib/supabase'
 import { PageCanvas, Button, IconButton, BottomSheet, ConfirmDialog, RemoteImage } from '../components/ui'
 import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from '../constants/theme'
-import { t, tCount, localDigits, dateLocale } from '../constants/i18n'
+import { t, tCount, localDigits, dateLocale, hasOwnTranslation } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
 import { timeLabel } from '../utils/myEvents'
+import { sendOutcome, fixFieldKey, fixFieldRow, fixFieldOpensPhotos, fixMarkedRows, fixFieldValue, nextOpenItem, sortFixItems, fixReasonText } from '../utils/orgSend'
+import { getOrgStatePreview } from '../utils/orgStatePreview'
+import OrganiserSentView from '../components/events/OrganiserSentView'
+import OrganiserFixView from '../components/events/OrganiserFixView'
 import {
   missingFields, missingRows, toSavePayload, formatOrganiserPrice, parsePriceInput, isHttpsTicketUrl, photoPath, nextPhotoNumber,
   draftErrorKey, uploadErrorKey, fieldsFromRow, photoNumbers, localDraftsAllowed, allowLocalDrafts, ABOUT_MAX, TITLE_MAX, ORG_NAME_MIN, ORG_NAME_MAX, MAX_PHOTOS, CATEGORIES,
@@ -25,7 +29,9 @@ import { pickEventPhoto, uploadEventPhoto, removeEventPhoto, signEventPhotos } f
 // ─── Etkinlik ekle (events organiser, slice 2): the form IS the event page ───────────────────────────
 // Poster on top, a sheet with category / title, card rows (date, venue, price, organiser), "Hakkında". Everything saves itself: at once to the
 // phone (AsyncStorage), debounced to the server through save_event_draft. Opening the form never creates a draft; the first real change does.
-// "İncelemeye gönder" never calls an RPC in this slice: with details missing it marks them (screen 3, Eksikler), with none it says "coming soon".
+// "İncelemeye gönder" (slice 3): with details missing it marks them (screen 3, Eksikler); with none it saves, then calls submit_event. Sent → screen 4
+// (OrganiserSentView), a fix request → screen 5 (OrganiserFixView), both layers over the form that open from the draft's own state. The brake and the
+// no-spots-left answers are a sheet. The Preview test switches (utils/orgStatePreview.js) draw the brake / no-spots sheets WITHOUT calling the server.
 //
 // Seams for the next runs:
 //   Venue page B (components/events/VenuePage.js: Keşfet search or a map pin), screen A ("Afişi yerleştir", screens/PosterCropScreen.js) and the poster rules page are layers the form owns: opened after the FIRST photo is picked and
@@ -176,9 +182,9 @@ function PerformerSheet({ visible, names, lang, onClose, onAdd }) {
 }
 
 // Sanatçılar row: chips in the order typed, each removable, then "+ Sanatçı ekle" until there are 10.
-function PerformersRow({ names, lang, onAdd, onRemove }) {
+function PerformersRow({ names, lang, onAdd, onRemove, mark, markText }) {
   return (
-    <View style={[s.row, s.rowDivider, s.perfRow]}>
+    <View style={[s.row, s.rowDivider, s.perfRow, mark && s.rowMarked]}>
       <View style={s.well}><Ionicons name="mic-outline" size={20} color={colors.primaryDark} /></View>
       <View style={s.rowBody}>
         <Text style={names.length ? s.rowLabel : [s.rowValue, s.rowPlaceholder]} numberOfLines={1}>{t('evOrgPerfRow', lang)}</Text>
@@ -199,6 +205,7 @@ function PerformersRow({ names, lang, onAdd, onRemove }) {
             </TouchableOpacity>
           )}
         </View>
+        {!!markText && <Text style={s.markText} accessibilityRole="alert">{markText}</Text>}
       </View>
     </View>
   )
@@ -366,7 +373,7 @@ function IosDateTimeSheet({ visible, title, value, minimumDate, lang, onClose, o
 
 // ─── Screen ──────────────────────────────────────────────────────────────────────────────────────────
 
-export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, userLocation = null, backRef = null }) {
+export default function EventFormScreen({ session, lang, profile, draft = null, ownerPlace = null, onBack, onChanged, onAddAnother = null, userLocation = null, backRef = null }) {
   const insets = useSafeAreaInsets()
   const uid = session?.user?.id
 
@@ -398,13 +405,23 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [saveState, setSaveState] = useState(draft?.id ? 'saved' : 'idle')   // 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
   const [saveErr, setSaveErr] = useState(null)
   const [tried, setTried] = useState(false)
-  const [sheet, setSheet] = useState(null)        // 'category' | 'genre' | 'performer' | 'photos' | 'price' | 'name' | 'soon' | 'pickStart' | 'pickEnd' | null
+  const [sheet, setSheet] = useState(null)        // 'category' | 'genre' | 'performer' | 'photos' | 'price' | 'name' | 'pickStart' | 'pickEnd' | null
   const [photos, setPhotos] = useState(() => (Array.isArray(draft?.photos) ? draft.photos : []).map(p => ({
     key: photoKey(), path: /^https?:/i.test(p) ? null : p, uri: /^https?:/i.test(p) ? p : null, status: 'done', progress: 1,
   })))
   const photosRef = useRef(photos)
   const [signed, setSigned] = useState({})        // private path → signed url
   const [photoMsg, setPhotoMsg] = useState(null)
+  const [draftState, setDraftState] = useState(draft?.state ?? 'draft')   // 'draft' | 'pending' | 'needs_fix': where the server has this submission
+  const [layer, setLayer] = useState(() => (draft?.state === 'pending' ? 'sent' : draft?.state === 'needs_fix' ? 'fix' : null))   // screen 4 / screen 5 over the form
+  const [sendBusy, setSendBusy] = useState(false)
+  const [sendMsg, setSendMsg] = useState(null)    // the text of the last send problem
+  const [block, setBlock] = useState(null)        // { kind: 'brake' } | { kind: 'limit', limit }
+  const [cancelAsk, setCancelAsk] = useState(false)
+  const [otherFixed, setOtherFixed] = useState(false)
+  const [serverChanged, setServerChanged] = useState([])   // fix fields the server said are changed (it named the others as unfixed)
+  const fixBaseRef = useRef(null)            // the fix fields' values as the form opened: "changed" = different from these
+  const sendBusyRef = useRef(false)
   const [removeAsk, setRemoveAsk] = useState(null)   // photo key waiting for "Kaldırılsın mı?"
   const [cropFor, setCropFor] = useState(null)    // { uri, width, height }: screen A is open for this poster
   const [rulesOpen, setRulesOpen] = useState(false)
@@ -413,10 +430,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const [nameBusy, setNameBusy] = useState(false)
   const [nameErr, setNameErr] = useState(null)
   const [placeNames, setPlaceNames] = useState({})
-  const saveErrRef = useRef(null)
+  const saveKeyRef = useRef(null)          // the i18n key of the last save's failure, written the moment it fails (state would still be the old one after an await)
 
   fieldsRef.current = fields
-  saveErrRef.current = saveErr
   photosRef.current = photos
 
   // ── the phone copy ──
@@ -449,6 +465,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         draftIdRef.current = data
         AsyncStorage.removeItem(localKey(null)).catch(() => {})
       }
+      saveKeyRef.current = null
       forceCreateRef.current = false
       loadedCleanRef.current = {}
       const left = Object.keys(dirtyRef.current).length > 0
@@ -459,7 +476,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     } catch (e) {
       dirtyRef.current = { ...patch, ...dirtyRef.current }
       persistLocal()
-      if (aliveRef.current) { setSaveErr(draftErrorKey(e)); setSaveState('error') }
+      saveKeyRef.current = draftErrorKey(e)
+      if (aliveRef.current) { setSaveErr(saveKeyRef.current); setSaveState('error') }
     }
   }
 
@@ -584,6 +602,9 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
       if (rulesOpen) { setRulesOpen(false); return true }
       if (venueOpen) { setVenueOpen(false); return true }
       if (cropFor) { setCropFor(null); return true }
+      if (block) { setBlock(null); return true }
+      if (cancelAsk) { setCancelAsk(false); return true }
+      if (layer) { requestClose(); return true }
       if (sheet) { setSheet(null); return true }
       requestClose()
       return true
@@ -616,7 +637,7 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
     patchPhoto(key, { status: 'uploading', progress: 0, errKey: null })
     if (!draftIdRef.current) await flush({ create: true })
     const id = draftIdRef.current
-    if (!id) { patchPhoto(key, { status: 'failed', errKey: saveErrRef.current || 'evOrgErrGeneric' }); return }
+    if (!id) { patchPhoto(key, { status: 'failed', errKey: saveKeyRef.current || 'evOrgErrGeneric' }); return }
     const used = [...photosRef.current.map(p => p.path), ...pendingDeletesRef.current]
     const num = nextPhotoNumber(used, [...triedNumbersRef.current])
     const path = num ? photoPath(uid, id, num, item.mime) : null
@@ -704,27 +725,122 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
   const missing = missingFields(fields, now, orgFallback)
   const rows = missingRows(missing)
   const n = rows.length
-  const marked = tried ? rows : []
+  const fixItemsNow = draftState === 'needs_fix' && Array.isArray(draft?.fix_items) ? sortFixItems(draft.fix_items) : []
+  const savedPaths = photos.filter(p => p.status === 'done' && p.path).map(p => p.path)
+  if (fixItemsNow.length && !fixBaseRef.current) {
+    fixBaseRef.current = Object.fromEntries(fixItemsNow.map(i => [i.field, fixFieldValue(i.field, fieldsFromRow(draft), draft.photos ?? [])]))
+  }
+  const fixChanged = fixItemsNow.filter(i => i.field !== 'other' && (serverChanged.includes(i.field)
+    || (fixBaseRef.current && fixFieldValue(i.field, fields, savedPaths) !== fixBaseRef.current[i.field]))).map(i => i.field)
+  const fixMarks = fixMarkedRows(fixItemsNow, fixChanged)
+  const marked = tried ? [...rows, ...fixMarks] : fixMarks
   const isMarked = k => marked.includes(k)
-  const startMarked = tried && (missing.includes('start') || missing.includes('start_past'))
+  // The ADA reason for a fix row that has no FormRow of its own (Sanatçılar, Hakkında): colour is never the only signal.
+  const fixReasonFor = row => {
+    const it = fixMarks.includes(row) ? fixItemsNow.find(i => fixFieldRow(i.field) === row) : null
+    return it ? (fixReasonText(it, k => hasOwnTranslation(k, lang), k => t(k, lang), lang) || t('evOrgFixGeneric', lang)) : null
+  }
+  const startMarked = (tried && (missing.includes('start') || missing.includes('start_past'))) || fixMarks.includes('start')
   const endMarked = tried && missing.includes('end')
   const pastMarked = tried && missing.includes('start_past')
 
   function onSend() {
     const cur = new Date()
+    const pv = getOrgStatePreview()
+    if (pv === 'brake') { setBlock({ kind: 'brake' }); return }
+    if (pv === 'zero') { setBlock({ kind: 'limit', limit: 8 }); return }
     setTried(true)
+    setSendMsg(null)
     flush()
     const missNow = missingFields(fieldsRef.current, cur, orgFallback)
     const rowsNow = missingRows(missNow)
     const endNow = missNow.includes('end')
-    if (!rowsNow.length) { setSheet('soon'); return }
-    const first = PAGE_ORDER.find(k => rowsNow.includes(k) || (k === 'end' && endNow))
+    if (!rowsNow.length) { submitNow(); return }
+    scrollToRow(PAGE_ORDER.find(k => rowsNow.includes(k) || (k === 'end' && endNow)))
+  }
+  function scrollToRow(first) {
     setTimeout(() => {
       const node = rowRefs.current[first]
       const sv = scrollRef.current
       if (!node || !sv) return
       node.measureLayout(findNodeHandle(sv), (_x, y) => sv.scrollTo({ y: Math.max(y - 90, 0), animated: true }), () => {})
     }, 80)
+  }
+
+  // Save what is waiting, then submit_event. Never a raw message: every answer is a layer, a sheet or a translated line.
+  async function submitNow() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true
+    setSendBusy(true); setSendMsg(null)
+    const stop = text => { sendBusyRef.current = false; if (aliveRef.current) { setSendBusy(false); setSendMsg(text) } }
+    if (photosRef.current.some(p => p.status === 'uploading')) { stop(t('evOrgSendWaitPhoto', lang)); return }
+    await flush()
+    if (!draftIdRef.current || Object.keys(dirtyRef.current).length) { stop(t(saveKeyRef.current || 'evOrgErrNet', lang)); return }
+    let out
+    try {
+      const { data, error } = await supabase.rpc('submit_event', { p_id: draftIdRef.current })
+      out = sendOutcome(data, error)
+    } catch { out = { kind: 'error', key: 'evOrgErrNet' } }
+    sendBusyRef.current = false
+    if (!aliveRef.current) return
+    setSendBusy(false)
+    if (out.kind === 'sent') { setDraftState('pending'); setLayer('sent'); onChanged?.(); return }
+    if (out.kind === 'brake') { setBlock({ kind: 'brake' }); return }
+    if (out.kind === 'limit') { setBlock({ kind: 'limit', limit: out.limit }); return }
+    if (out.kind === 'fields') { setTried(true); setSendMsg(out.missing.length ? tCount('evOrgBox', out.missing.length, lang) : t('evOrgErrGeneric', lang)); return }
+    if (out.kind === 'unfixed') {
+      setServerChanged(fixItemsNow.map(i => i.field).filter(f => f !== 'other' && !out.fields.includes(f)))
+      setSendMsg(t('evOrgFixStill', lang).replace('{field}', out.fields.map(f => t(fixFieldKey(f), lang)).join(', ')))
+      return
+    }
+    setSendMsg(t(out.key, lang))
+  }
+
+  // Screen 4's Düzenle: a waiting submission goes back to an editable draft (withdraw_event_submission).
+  async function editAgain() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
+    try {
+      const { error } = await supabase.rpc('withdraw_event_submission', { p_id: draftIdRef.current })
+      if (error) throw error
+      sendBusyRef.current = false; setSendBusy(false)
+      setDraftState('draft'); setLayer(null); onChanged?.()
+    } catch (e) { sendBusyRef.current = false; setSendBusy(false); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // "Etkinliği iptal et" after the confirm. An edit of a live event cancels the live event (cancel_my_event); a first submission (waiting for review or
+  // sent back for a fix) is withdrawn: it goes back to a draft and frees its slot, and the form closes. If the server refuses, the generic line shows.
+  async function cancelEvent() {
+    if (sendBusyRef.current) return
+    sendBusyRef.current = true; setSendBusy(true); setSendMsg(null)
+    try {
+      const { error } = draft?.kind === 'edit' && draft?.event_id
+        ? await supabase.rpc('cancel_my_event', { p_event_id: draft.event_id })
+        : await supabase.rpc('withdraw_event_submission', { p_id: draftIdRef.current })
+      if (error) throw error
+      sendBusyRef.current = false
+      setCancelAsk(false)
+      onChanged?.(); onBack?.()
+    } catch (e) { sendBusyRef.current = false; setSendBusy(false); setCancelAsk(false); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // Screen 5's "Diğer" tick: the server keeps it on the submission (only accepted while a fix is open).
+  async function toggleOtherFixed() {
+    const next = !otherFixed
+    setOtherFixed(next)
+    try {
+      const { error } = await supabase.rpc('save_event_draft', { p_id: draftIdRef.current, p_fields: { fixed_other: next } })
+      if (error) throw error
+    } catch (e) { setOtherFixed(!next); setSendMsg(t(draftErrorKey(e), lang)) }
+  }
+
+  // Screen 5's jump button: close the layer and take the person to the row (or the photo sheet) the note is about.
+  function jumpToFix(item) {
+    setLayer(null)
+    if (!item) return
+    if (fixFieldOpensPhotos(item?.field)) { setTimeout(() => setSheet('photos'), 250); return }
+    const row = fixFieldRow(item?.field)
+    if (row) scrollToRow(row)
   }
   const regRow = k => el => { rowRefs.current[k] = el }
 
@@ -865,20 +981,21 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
                 value={priceText ?? ''} placeholder={t('evOrgPriceQ', lang)} label={t('evOrgFPrice', lang)}
                 mark={isMarked('price')} markText={priceMark} onPress={() => setSheet('price')} />
               {vis.genre && (
-                <FormRow icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
+                <FormRow rowRef={regRow('genre')} mark={isMarked('genre')} icon="disc-outline" lang={lang} value={genreText} placeholder={t('evOrgGenreRow', lang)} label={t('evOrgGenreRow', lang)} onPress={() => setSheet('genre')} />
               )}
-              {vis.performers && <PerformersRow names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} />}
+              {vis.performers && <View ref={regRow('performers')} collapsable={false}><PerformersRow mark={isMarked('performers')} markText={fixReasonFor('performers')} names={performers} lang={lang} onAdd={() => setSheet('performer')} onRemove={removePerformer} /></View>}
               <FormRow rowRef={regRow('organiser')} icon="person-outline" lang={lang} required last
                 value={orgName} placeholder={t('evOrgOrgRow', lang)} label={t('evOrgFOrganiser', lang)}
                 mark={isMarked('organiser')} onPress={() => { setNameErr(null); setSheet('name') }} />
             </View>
 
             {/* Hakkında */}
-            <View style={s.card}>
+            <View ref={regRow('about')} collapsable={false} style={[s.card, isMarked('about') && s.aboutMarked]}>
               <View style={s.aboutHead}>
                 <Text style={s.aboutTitle}>{t('evOrgAbout', lang)}</Text>
                 <Text style={s.counter}>{`${Array.from(fields.description ?? '').length} / ${ABOUT_MAX}`}</Text>
               </View>
+              {!!fixReasonFor('about') && <Text style={s.markTextPlain} accessibilityRole="alert">{fixReasonFor('about')}</Text>}
               <TextInput style={s.aboutInput} value={fields.description ?? ''} onChangeText={v => change({ description: v })} maxLength={ABOUT_MAX} multiline textAlignVertical="top"
                 placeholder={t('evOrgAboutPh', lang)} placeholderTextColor={colors.textSecondary} accessibilityLabel={t('evOrgAbout', lang)} />
             </View>
@@ -886,20 +1003,36 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </ScrollView>
 
         {/* Sticky bar */}
-        <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
-          <View style={s.barLeft}>
-            {n > 0 && (
-              <>
-                <Text style={s.barCount}>{tCount('evOrgLeft', n, lang)}</Text>
-                <Text style={s.barLabels} numberOfLines={2}>{barLabels}</Text>
-              </>
-            )}
+        {!!sendMsg && <Text style={s.sendErr} accessibilityRole="alert">{sendMsg}</Text>}
+        {draftState === 'needs_fix' ? (
+          <View style={[s.bar, s.barStacked, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+            <Button title={t('evOrgFixResend', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" fullWidth />
           </View>
-          <Button title={t('evOrgSendReview', lang)} onPress={onSend} wrap size="lg" style={s.barBtn} />
-        </View>
+        ) : (
+          <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+            <View style={s.barLeft}>
+              {n > 0 && (
+                <>
+                  <Text style={s.barCount}>{tCount('evOrgLeft', n, lang)}</Text>
+                  <Text style={s.barLabels} numberOfLines={2}>{barLabels}</Text>
+                </>
+              )}
+            </View>
+            <Button title={t('evOrgSendReview', lang)} onPress={onSend} loading={sendBusy} wrap size="lg" style={s.barBtn} />
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       <IconButton icon="close" variant="frosted" iconSize={22} onPress={requestClose} accessibilityLabel={t('uiClose', lang)} style={[s.round, s.closeBtn, { top: insets.top + 8 }]} />
+      <BottomSheet visible={block != null} onClose={() => setBlock(null)} title={t('evOrgSendReview', lang)} lang={lang}>
+        <Text style={s.blockBody}>
+          {block?.kind === 'brake' ? t('evOrgBrake', lang) : t('evOrgAtLimit', lang).replace('{limit}', block?.limit != null ? localDigits(block.limit, lang) : '')}
+        </Text>
+        <Button title={t('done', lang)} onPress={() => setBlock(null)} fullWidth style={{ marginTop: 16 }} />
+      </BottomSheet>
+      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)}
+        confirmLabel={t('evOrgCancelEvent', lang)} destructive loading={sendBusy} lang={lang}
+        onCancel={() => { if (!sendBusy) setCancelAsk(false) }} onConfirm={cancelEvent} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
       <GenreSheet visible={sheet === 'genre'} value={fields.music_genre} genres={genres} failed={genresFail} lang={lang} onClose={() => setSheet(null)} onRetry={loadGenres}
         onDone={g => { if (g !== (fields.music_genre ?? null)) change({ music_genre: g }); setSheet(null) }} />
@@ -911,10 +1044,6 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         onOpenRules={() => { setSheet(null); setRulesOpen(true) }} />
       <ConfirmDialog visible={removeAsk != null} title={t('evOrgPhotoRemoveAsk', lang)} confirmLabel={t('evOrgPhotoRemove', lang)} destructive lang={lang}
         onCancel={() => setRemoveAsk(null)} onConfirm={() => { const k = removeAsk; setRemoveAsk(null); if (k) removePhoto(k) }} />
-      <BottomSheet visible={sheet === 'soon'} onClose={() => setSheet(null)} title={t('comingSoonBadge', lang)} lang={lang}>
-        <Text style={s.soonBody}>{t('comingSoonBody', lang)}</Text>
-        <Button title={t('done', lang)} onPress={() => setSheet(null)} fullWidth style={{ marginTop: 16 }} />
-      </BottomSheet>
       <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickStart'} title={t('evOrgDateRow', lang)} value={fields.start_date ? new Date(fields.start_date) : defaultStart()}
         minimumDate={new Date()} lang={lang} onClose={() => setSheet(null)} onConfirm={d => { change({ start_date: d.toISOString() }); setSheet(null) }} />
       <IosDateTimeSheet visible={Platform.OS !== 'android' && sheet === 'pickEnd'} title={t('evOrgDateEnd', lang)}
@@ -925,6 +1054,16 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         <PosterCropScreen lang={lang} uri={cropFor.uri} width={cropFor.width} height={cropFor.height} initialCrop={fields.poster_crop}
           category={cat ? t(CAT_LABEL[cat], lang) : ''} title={fields.title ?? ''} venue={venueName} dateText={fields.start_date ? dateLine(fields.start_date, lang) : ''}
           onBack={() => setCropFor(null)} onUse={c => { change({ poster_crop: c }); setCropFor(null) }} onOpenRules={() => setRulesOpen(true)} />
+      )}
+      {layer === 'sent' && (
+        <OrganiserSentView lang={lang} title={fields.title} startIso={fields.start_date} venue={venueName} kind={draft?.kind ?? 'new'} busy={sendBusy} errText={sendMsg}
+          onEdit={editAgain} onCancel={() => setCancelAsk(true)} onBack={requestClose}
+          onAddAnother={onAddAnother ? () => { onChanged?.(); onAddAnother() } : null} />
+      )}
+      {layer === 'fix' && (
+        <OrganiserFixView lang={lang} raw={{ ...(draft ?? {}), ...fields, photos: photos.filter(p => p.path).map(p => p.path) }} items={fixItemsNow} changed={fixChanged}
+          canCancel busy={sendBusy} errText={sendMsg} otherFixed={otherFixed}
+          onJump={jumpToFix} onToggleOther={toggleOtherFixed} onResend={submitNow} onCancel={() => setCancelAsk(true)} onBack={requestClose} />
       )}
       {rulesOpen === true && <PosterRulesPage lang={lang} onBack={() => setRulesOpen(false)} />}
       {venueOpen === true && (
@@ -970,6 +1109,7 @@ const s = StyleSheet.create({
   cardRows:    { paddingVertical: 4 },
   row:         { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
   rowDivider:  { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  aboutMarked: { backgroundColor: colors.dangerLight },
   rowMarked:   { backgroundColor: colors.dangerLight, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: radii.md },
   rowDisabled: { opacity: 0.55 },
   well:        { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
@@ -996,6 +1136,7 @@ const s = StyleSheet.create({
 
   bar:         { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 12,
                  borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  barStacked:  { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
   barLeft:     { flex: 1, minWidth: 0 },
   barCount:    { ...type.small, fontFamily: font.bold, color: colors.textPrimary },
   barLabels:   { ...type.meta, color: colors.textSecondary, marginTop: 1 },
@@ -1007,7 +1148,8 @@ const s = StyleSheet.create({
   perfInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   perfInput:   { flex: 1 },
   perfDone:    { minHeight: 48, paddingHorizontal: 18 },
-  soonBody:    { ...type.body, color: colors.textPrimary, marginTop: 4 },
+  blockBody:   { ...type.body, color: colors.textPrimary, marginTop: 4 },
+  sendErr:     { flexShrink: 0, ...type.small, fontFamily: font.semibold, color: colors.dangerInkOnPage, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 8 },
   input:       { minHeight: 48, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 14, ...type.body, color: colors.textPrimary, backgroundColor: 'transparent' },
   fieldLabel:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary, marginBottom: 6 },
 

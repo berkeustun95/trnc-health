@@ -1304,7 +1304,7 @@ export default function App() {
       if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
       const until = ban.error ? null : ban.data?.ugc_banned_until
       if (until && Date.parse(until) > Date.now()) { setOrgFormSheet('banned'); return }
-      setEventForm({ draft, ownerPlace, uid: session.user.id })
+      setEventForm({ draft, ownerPlace, uid: session.user.id, at: Date.now() })
     } catch { setOrgFormSheet('net') }
   }
 
@@ -3013,8 +3013,8 @@ export default function App() {
   // Duty list ABOVE Notifications: a notification opens it on top, and back returns to the
   // notifications at the same scroll (slice 10).
   } else if (eventForm && EVENTS_ORGANISER && session?.user?.id === eventForm.uid) {
-    content = <EventFormScreen key={eventForm.draft?.id ?? 'new'} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace} userLocation={userLocation}
-      backRef={eventFormBackRef} onBack={() => setEventForm(null)} />
+    content = <EventFormScreen key={`${eventForm.draft?.id ?? 'new'}:${eventForm.at ?? 0}`} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace} userLocation={userLocation}
+      backRef={eventFormBackRef} onBack={() => setEventForm(null)} onAddAnother={() => openEventForm({ ownerPlace: eventForm.ownerPlace })} />
   } else if (showDutyList) {
     content = <DutyListScreen onBack={closeDutyList} lang={lang} userLocation={userLocation} locationDenied={locationDenied} locationCanAsk={locationCanAsk} onEnableLocation={enableLocation} initialRegion={dutyInitialRegion} />
   } else if (showNotifs) {
