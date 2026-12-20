@@ -35,6 +35,11 @@ import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
 import EventsPlaceTools from '../components/admin/EventsPlaceTools'
+import OrganiserReviewList from '../components/admin/OrganiserReviewList'
+import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
+import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
+import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
+import { eventRowActions } from '../utils/organiserReviewActions'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -2563,8 +2568,9 @@ function eventWhen(iso) {
   return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
 }
 
-function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory }) {
+function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory, onRemove, onDeleteNow }) {
   if (!event) return null
+  const act = eventRowActions(event)
 
   const fmt = (iso, withTime) => iso
     ? new Date(iso).toLocaleString('en-GB', {
@@ -2669,19 +2675,22 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
           ) : null}
 
           <View style={[s.rowActions, { marginLeft: 0, marginTop: 4 }]}>
-            {event.status !== 'approved' && (
+            {act.approve && (
               <TouchableOpacity style={s.ghostBtn} onPress={() => onApprove(event.id)}>
                 <Text style={s.ghostBtnText}>Approve</Text>
               </TouchableOpacity>
             )}
-            {event.status !== 'rejected' && (
+            {act.reject && (
               <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onReject(event)}>
                 <Text style={s.dangerGhostText}>Reject</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
-              <Text style={s.dangerGhostText}>Delete</Text>
-            </TouchableOpacity>
+            {act.directDelete && (
+              <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
+                <Text style={s.dangerGhostText}>Delete</Text>
+              </TouchableOpacity>
+            )}
+            {act.organiser && <OrganiserAdminRowActions item={event} remove={act.remove} onRemove={onRemove} onDeleteNow={onDeleteNow} />}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -2700,6 +2709,11 @@ export function EventsTab() {
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
   const [hideTarget, setHideTarget] = useState(null)
+  const [removeT, setRemoveT] = useState(null)
+  const [deleteT, setDeleteT] = useState(null)
+  const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
+  const openRemove = ev => { setDetailTarget(null); setRemoveT({ live: true, id: ev.id, title: ev.title }) }
+  const openDeleteNow = ev => { setDetailTarget(null); setDeleteT({ id: ev.id, title: ev.title }) }
 
   useEffect(() => {
     const id = setTimeout(() => setTerm(query.trim()), 300)
@@ -2824,6 +2838,7 @@ export function EventsTab() {
             ListHeaderComponent={
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+                {EVENTS_ORGANISER && <OrganiserReviewList />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
                 <View style={[s.chipRow, { marginBottom: 10 }]}>
                   {EVENT_FILTERS.map(f => (
@@ -2884,29 +2899,32 @@ export function EventsTab() {
                 ) : null}
 
                 <View style={[s.rowActions, { marginTop: 10, marginLeft: 0 }]}>
-                  {canHide(item) && (
+                  {rowActions(item).hide && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => setHideTarget(item)} accessibilityLabel={`Hide ${item.title}`}>
                       <Text style={s.ghostBtnText}>Gizle</Text>
                     </TouchableOpacity>
                   )}
-                  {canShow(item) && (
+                  {rowActions(item).show && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => showEvent(item)} accessibilityLabel={`Show ${item.title}`}>
                       <Text style={s.ghostBtnText}>Göster</Text>
                     </TouchableOpacity>
                   )}
-                  {item.status !== 'approved' && !isHiddenEvent(item) && (
+                  {rowActions(item).approve && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => approve(item.id)}>
                       <Text style={s.ghostBtnText}>Approve</Text>
                     </TouchableOpacity>
                   )}
-                  {item.status !== 'rejected' && (
+                  {rowActions(item).reject && (
                     <TouchableOpacity style={s.dangerGhostBtn} onPress={() => setRejectTarget(item)}>
                       <Text style={s.dangerGhostText}>Reject</Text>
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
-                    <Text style={s.dangerGhostText}>Delete</Text>
-                  </TouchableOpacity>
+                  {rowActions(item).directDelete && (
+                    <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
+                      <Text style={s.dangerGhostText}>Delete</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).organiser && <OrganiserAdminRowActions item={item} remove={rowActions(item).remove} onRemove={openRemove} onDeleteNow={openDeleteNow} />}
                 </View>
               </View>
             )}
@@ -2920,7 +2938,12 @@ export function EventsTab() {
         onReject={ev => { setDetailTarget(null); setRejectTarget(ev) }}
         onDelete={deleteEvent}
         onSetCategory={setCategory}
+        onRemove={openRemove}
+        onDeleteNow={openDeleteNow}
       />
+
+      <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onDone={() => { setRemoveT(null); load() }} />
+      <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onDone={() => { setDeleteT(null); load() }} />
 
       <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 

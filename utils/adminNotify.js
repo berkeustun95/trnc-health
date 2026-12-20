@@ -24,14 +24,20 @@ export async function recordNotification(userId, title, body) {
 
 // Push + inbox row to one user, in THEIR preferred_language (not the admin's). titleKey/bodyKey are i18n keys, or plain text
 // (t() returns an unknown key as it is). Never throws: a notification failure must not undo a committed decision.
-export async function notifyUser(userId, titleKey, bodyKey) {
+// `params` ({ event, n } ...) replaces {event} / {n} in the recipient-language text; without it nothing changes.
+export function fillParams(text, params) {
+  if (!params) return text
+  return Object.keys(params).reduce((out, k) => out.split(`{${k}}`).join(String(params[k] ?? '')), text)
+}
+
+export async function notifyUser(userId, titleKey, bodyKey, params) {
   try {
     if (!userId) return
     const { data: p } = await supabase.from('profiles')
       .select('push_token, preferred_language').eq('id', userId).maybeSingle()
     const lang = p?.preferred_language || 'English'
-    const title = t(titleKey, lang)
-    const body = t(bodyKey, lang)
+    const title = fillParams(t(titleKey, lang), params)
+    const body = fillParams(t(bodyKey, lang), params)
     if (p?.push_token) await sendPushNotification(p.push_token, title, body)
     await recordNotification(userId, title, body)
   } catch {}

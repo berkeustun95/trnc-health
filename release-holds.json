@@ -882,6 +882,14 @@
       "since": "2026-12-20",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": "TBD",
+      "commit": "cd12d11e4672a36495973cf2216888c7b7b4362a",
+      "what": "Events organiser slice 4: admin review screens (dark: organiser flag off)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
