@@ -327,6 +327,18 @@ if (selftest) {
     console.log(`    ${refused === 'unknown' ? '✓' : '✗'} ${'connection refused'.padEnd(52)} ${refused}`)
   }
 
+  console.log('\n  Events 2C: who owns the cancel step')
+  for (const [label, summary, want] of [
+    ['RPC live:true -> old cancel skipped', { live: true }, true],
+    ['RPC live:false -> old cancel runs', { live: false }, false],
+    ['RPC missing (null) -> old cancel runs', null, false],
+    ['RPC returned no live field -> old cancel runs', {}, false],
+  ]) {
+    const got = cancelOwnedByRpc(summary), ok = got === want
+    if (!ok) FAILS++
+    console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(52)} owned=${got}`)
+  }
+
   console.log('\n  Events 2C: the verdict gise_feed_record is given (localhost)')
   {
     const { createServer } = await import('node:http')
@@ -426,6 +438,11 @@ const { data: rows, error } = await readAllResult((a, b) => sb.from('events')
   .eq('source', SOURCE).eq('status','approved').gte('start_date', nowIso).order('start_date').order('id').range(a, b))
 if (error) fail(`read failed: ${error.message}`)
 
+// When the server switch is live the RPC hides an isCancelled:true page itself (gise_iptal); the old
+// status='cancelled' UPDATE would then find 0 hidden-filtered rows (exit 1) or split one cause over two
+// storages. Missing RPC (null) or live:false = the old step runs exactly as before.
+function cancelOwnedByRpc(summary) { return summary?.live === true }
+
 // ─── Events 2C: report page verdicts to gise_feed_record ────────────────────
 const RECHECK_MS = 3000
 let feedRecordFailed = false
@@ -462,11 +479,11 @@ async function recordFeed(pages) {
   if (rpcErr) {
     if (FEED_RECORD_MISSING.includes(rpcErr.code)) {
       console.log('    gise_feed_record is not installed (20261310 not applied): absence record skipped; the rest of this run is unchanged.')
-      return
+      return null
     }
     feedRecordFailed = true
     console.error(`    ✗ gise_feed_record failed (${rpcErr.code ?? 'no code'}): ${rpcErr.message}`)
-    return
+    return null
   }
   const arr = k => Array.isArray(data?.[k]) ? data[k] : []
   console.log(`    switch live=${data?.live === true} · run ${data?.run_key ?? '?'} · absent ${arr('absent').length} · hidden ${arr('hidden').length} · unhidden ${arr('unhidden').length} · capped ${data?.capped === true}`)
@@ -474,6 +491,7 @@ async function recordFeed(pages) {
   for (const r of arr('absent')) console.log(`      ABSENT   ${r.external_id}  ${line(r)}  misses=${r.misses ?? '?'} verdict=${r.verdict ?? '?'} -> ${r.action ?? '?'}`)
   for (const r of arr('hidden')) console.log(`      HIDDEN   ${r.external_id ?? ''}  ${line(r)}  ${r.action ?? r.kind ?? ''}`)
   for (const r of arr('unhidden')) console.log(`      UNHIDDEN ${r.external_id ?? ''}  ${line(r)}`)
+  return data ?? null
 }
 
 // Evening run (--absence-only) and --simulate: page reads + the record, nothing else.
@@ -558,7 +576,8 @@ if (unknown.length) {
   for (const d of unknown) console.log(`      ${d.row.external_id}  ${d.row.title.slice(0,44)}  (${d.why})`)
 }
 
-await recordFeed(await pagesFor(...pending))
+const feedSummary = await recordFeed(await pagesFor(...pending))
+const rpcOwnsCancel = cancelOwnedByRpc(feedSummary)
 
 // ─── Dead links ─────────────────────────────────────────────────────────────
 const dead = decided.filter(d => !isHidden(d.row)).map(d => ({ d, h: linkHealth(d.probe) })).filter(x => x.h.verdict === 'dead')
@@ -596,6 +615,11 @@ if (nullDead && dead.length > MAX_NULL)
 else if (dead.length && !nullDead)
   console.log('\n    Reported only. Hide them with --null-dead-links (workflow input null_dead_links).')
 
+if (rpcOwnsCancel) {
+  console.log(`\n  Server switch is live: gise_feed_record owns cancelled pages (${toCancel.length} read as cancelled, hidden there as gise_iptal${dry ? ', dry' : ''}).`)
+  console.log('  The old status=\'cancelled\' step does nothing; rows over the RPC cap wait for the next run.\n')
+  process.exit(0)
+}
 if (!toCancel.length) { console.log('\n  Nothing to cancel.\n'); process.exit(0) }
 
 // ─── The cap ────────────────────────────────────────────────────────────────
