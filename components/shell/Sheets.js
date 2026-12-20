@@ -11,6 +11,7 @@ import { BottomSheet, CategoryIcon, IconButton } from '../ui'
 import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
 import { SAMPLE_GISE_ENABLED, useSampleGiseHide, setSampleGiseHide } from '../../utils/sampleGiseHide'
 import { AGE_PREVIEW_ENABLED, requestAgeSheet } from '../../utils/orgAgePreview'
+import { ORG_STATE_PREVIEW_ENABLED, useOrgStatePreview, setOrgStatePreview } from '../../utils/orgStatePreview'
 
 // The shell's three popups, now BottomSheets (redesign Slice 2): emergency, municipal and
 // language — plus About, which was an English-only Alert.
@@ -165,6 +166,7 @@ export function AboutSheet({ visible, onClose, lang }) {
       {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
       {SAMPLE_GISE_ENABLED ? <SampleGiseSwitch /> : null}
       {AGE_PREVIEW_ENABLED ? <AgeSheetButtons onClose={onClose} /> : null}
+      {ORG_STATE_PREVIEW_ENABLED ? <OrgStateButtons /> : null}
     </BottomSheet>
   )
 }
@@ -184,6 +186,26 @@ function AgeSheetButtons({ onClose }) {
       <TouchableOpacity onPress={() => open('nodob')} style={s.testBtn} accessibilityRole="button" accessibilityLabel="E2 göster (test)">
         <Text style={s.testBtnText}>E2</Text>
       </TouchableOpacity>
+    </View>
+  )
+}
+
+// ADA Preview only (utils/orgStatePreview.js): shows organiser states that need an admin action, without any server call. Turkish only, never in the store app.
+const ORG_STATE_BUTTONS = [['zero', 'Sınırda'], ['brake', 'Fren'], ['fix', 'Düzeltme'], ['fixmulti', 'Çoklu düzeltme'], ['editlive', 'Düzenleme'], ['hidden', 'Görünmüyor'], ['removed', 'Kaldırıldı']]
+function OrgStateButtons() {
+  const on = useOrgStatePreview()
+  return (
+    <View style={[s.testRow, { flexWrap: 'wrap' }]}>
+      <View style={[s.rowText, { flexBasis: '100%' }]}>
+        <Text style={s.k}>Organizatör durumları (test)</Text>
+        <Text style={s.sub}>Etkinliklerim'de örnek gösterir, sunucuya bir şey göndermez.</Text>
+      </View>
+      {ORG_STATE_BUTTONS.map(([kind, label]) => (
+        <TouchableOpacity key={kind} onPress={() => setOrgStatePreview(kind)} style={[s.testBtn, { paddingHorizontal: 12 }, on === kind && s.testBtnOn]} accessibilityRole="button"
+          accessibilityState={{ selected: on === kind }} accessibilityLabel={`${label} (test)`}>
+          <Text style={s.testBtnText}>{label}</Text>
+        </TouchableOpacity>
+      ))}
     </View>
   )
 }
@@ -241,5 +263,6 @@ const s = StyleSheet.create({
   testRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   testBtn:   { minWidth: TAP, minHeight: TAP, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary,
                backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  testBtnOn:   { backgroundColor: colors.primaryLight },
   testBtnText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
 })
