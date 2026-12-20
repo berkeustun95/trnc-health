@@ -52,6 +52,7 @@
  "test-event-jobs-sql.mjs": 48,
  "test-events-gise-hide-bottega-sql.mjs": 75,
  "test-events-gise-hide-celik-sql.mjs": 72,
+ "test-events-gise-hide-2c-sql.mjs": 60,
  "test-events-gise-hide-sql.mjs": 30,
  "test-events-organiser-agegap-sql.mjs": 35,
  "test-events-organiser-sql.mjs": 381,
