@@ -866,6 +866,14 @@
       "since": "2026-12-19",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 837,
+      "commit": "a0d499def7fd006f089f84ac76fe08e2b6da2de8",
+      "what": "Events 2A: admin Events search on every tab, Approved by date (upcoming then past), Gizlenen tab, Gizle/Göster switch (admin only, no schema change, no push)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
     }
   ]
 }
