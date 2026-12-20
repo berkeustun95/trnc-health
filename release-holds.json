@@ -869,7 +869,7 @@
     },
     {
       "pr": 840,
-      "commit": "8c4e2ffa525eddee2ce892dd8ad5aa812dc92f21",
+      "commit": "2b574e2a0e5513dda73a11681e2dac56c7b73ca4",
       "what": "Events 2C: Gişe hide (events.hidden_at), admin hide RPCs, Planlarım v2 note, off-feed rule, plan_check + cancelled push, Preview-only sample switch. Merged dark (EVENTS_GISE_HIDE_LIVE false, gise_hide_settings.live false)",
       "since": "2026-12-20",
       "cleared": false,
