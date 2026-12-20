@@ -13,7 +13,7 @@ export async function readEvents(q: PromiseLike<{ data: any[] | null; error: { m
 export const visible = (q: any) => q.is('hidden_at', null)
 
 export async function readFeedStats(supabase: any, now: Date) {
-  const newest = await visible(supabase.from('events').select('last_seen_at')
+  const newest = await visible(supabase.from('events').select('last_seen_at') // unpaged-ok: .limit(1).maybeSingle() below
     .eq('source', 'gisekibris').not('last_seen_at', 'is', null)).order('last_seen_at', { ascending: false }).limit(1).maybeSingle()
   const upcoming = await visible(supabase.from('events').select('id', { count: 'exact', head: true })
     .eq('source', 'gisekibris').eq('status', 'approved')).gt('start_date', now.toISOString())
@@ -35,7 +35,7 @@ export interface ReadArgs {
 
 export function buildReads(supabase: any, a: ReadArgs) {
   const { cols, now, range, slot, live, newestSeen } = a
-  const sel = () => visible(supabase.from('events').select(cols, { count: 'exact' }))
+  const sel = () => visible(supabase.from('events').select(cols, { count: 'exact' })) // unpaged-ok: every caller adds .limit(1000) and readEvents compares count: 'exact' to rows received
   const reads = [
     readEvents(sel().eq('status', 'approved')
       .gt('start_date', range.after.toISOString()).lte('start_date', range.upTo.toISOString()).order('start_date').limit(1000)),
