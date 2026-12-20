@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
+import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
@@ -2500,6 +2501,68 @@ function eventCategoryLabel(key) {
   return EVENT_CATEGORIES.find(c => c.key === key)?.label ?? 'Other'
 }
 
+// Events 2A: "Gizle" asks first and stores why. Defined outside EventsTab so typing in the list never remounts it.
+function HideEventModal({ event, onConfirm, onCancel }) {
+  const [kind, setKind] = useState('iptal')
+  const [busy, setBusy] = useState(false)
+  // The Modal draws under Android's navigation bar; without the inset Cancel and Gizle sit half behind it (seen on the S20, 20 Dec).
+  const { bottom } = useSafeAreaInsets()
+  useEffect(() => { if (event) { setKind('iptal'); setBusy(false) } }, [event])
+  async function confirm() { setBusy(true); await onConfirm(event, kind); setBusy(false) }
+  return (
+    <Modal visible={event != null} transparent animationType="fade" onRequestClose={onCancel}>
+      <TouchableOpacity style={s.rejectOverlay} activeOpacity={1} onPress={busy ? undefined : onCancel}>
+        <TouchableOpacity style={[s.rejectSheet, { paddingBottom: 36 + bottom }]} activeOpacity={1}>
+          <Text style={s.rejectTitle}>Hide "{event?.title}"?</Text>
+          <Text style={s.rejectSub}>It stops showing in the app. You can show it again from Gizlenen. Why?</Text>
+          {HIDE_KINDS.map(k => (
+            <TouchableOpacity key={k.key} onPress={() => setKind(k.key)} style={[s.cardRow, { paddingVertical: 10 }]}
+              accessibilityRole="radio" accessibilityState={{ checked: kind === k.key }}>
+              <Ionicons name={kind === k.key ? 'radio-button-on' : 'radio-button-off'} size={22} color={kind === k.key ? colors.primary : colors.textSecondary} />
+              <Text style={[s.cardTitle, { marginLeft: 10 }]}>{k.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <View style={s.rejectBtnRow}>
+            <TouchableOpacity style={s.rejectCancelBtn} onPress={onCancel} disabled={busy}>
+              <Text style={s.rejectCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.rejectConfirmBtn} onPress={confirm} disabled={busy}>
+              <Text style={s.rejectConfirmText}>{busy ? 'Hiding…' : 'Gizle'}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  )
+}
+
+function HiddenLine({ hide, names }) {
+  const who = hide.legacy ? 'database (migration)' : (names[hide.by] || 'admin')
+  const when = hide.legacy ? hide.text.replace(/^.*hidden /, '') : eventWhen(hide.at.toISOString())
+  return (
+    <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>
+      Hidden: {hide.label} · {when} · {who}
+    </Text>
+  )
+}
+
+const EVENT_FILTERS = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'hidden', label: 'Gizlenen' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'all', label: 'All' },
+]
+const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
+const UP_LIMIT = 300
+const PAST_LIMIT = 100
+const LIST_LIMIT = 300
+
+function eventWhen(iso) {
+  const d = new Date(iso)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory }) {
   if (!event) return null
 
@@ -2626,33 +2689,95 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
   )
 }
 
-function EventsTab() {
+export function EventsTab() {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('pending')
+  const [query, setQuery] = useState('')
+  const [term, setTerm] = useState('')
+  const [shown, setShown] = useState(null)
+  const [hiderNames, setHiderNames] = useState({})
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
+  const [hideTarget, setHideTarget] = useState(null)
+
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(query.trim()), 300)
+    return () => clearTimeout(id)
+  }, [query])
 
   const load = useCallback(async () => {
     setLoading(true)
-    let query = supabase
-      .from('events')
-      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at')
-      .order('created_at', { ascending: false })
-    if (filter !== 'all') query = query.eq('status', filter)
-    const { data } = await query
-    const rows = data ?? []
+    const or = searchOr(term)
+    const base = () => {
+      let q = supabase.from('events').select(EVENT_COLS, { count: 'exact' })
+      if (or) q = q.or(or)
+      return q
+    }
+    const nowIso = new Date().toISOString()
+    let rows = []
+    let total = 0
+    if (filter === 'approved') {
+      const [up, past] = await Promise.all([
+        base().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+        base().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+      ])
+      rows = [...(up.data ?? []), ...(past.data ?? [])]
+      total = (up.count ?? 0) + (past.count ?? 0)
+    } else {
+      let q = base().order('created_at', { ascending: false }).limit(LIST_LIMIT)
+      if (filter === 'hidden' || filter === 'rejected') q = q.eq('status', 'rejected')
+      else if (filter !== 'all') q = q.eq('status', filter)
+      const { data, count } = await q
+      rows = data ?? []
+      total = count ?? rows.length
+    }
+    const received = rows.length
+    if (filter === 'hidden') rows = sortHidden(rows.filter(isHiddenEvent))
+    if (filter === 'rejected') rows = rows.filter(e => !isHiddenEvent(e))
+    // The server wildcard is loose on Turkish letters; this keeps only real matches.
+    if (term) rows = rows.filter(e => searchMatch([e.title, e.organizer_name, e.location].filter(Boolean).join(' '), term))
     // organizer_id is private; admins get contact through the admin-only RPC
     let byEvent = {}
     if (rows.length) {
       const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
       byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
     }
+    const hiders = [...new Set(rows.map(e => parseHide(e.rejection_reason)?.by).filter(Boolean))]
+    if (hiders.length) {
+      const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', hiders)
+      setHiderNames(Object.fromEntries((ps ?? []).map(p => [p.id, p.full_name])))
+    }
     setEvents(rows.map(e => ({ ...e, profiles: byEvent[e.id] ?? null })))
+    setShown(total > received ? { received, total } : null)
     setLoading(false)
-  }, [filter])
+  }, [filter, term])
 
   useEffect(() => { load() }, [load])
+
+  async function hideEvent(ev, kind) {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { Alert.alert('Could not hide', 'No signed-in session.'); return }
+    const { error } = await supabase.from('events')
+      .update({ status: 'rejected', rejection_reason: buildHideReason(kind, new Date(), user.id) })
+      .eq('id', ev.id).eq('status', 'approved')
+    if (error) { Alert.alert('Could not hide', error.message); return }
+    setHideTarget(null)
+    setDetailTarget(null)
+    load()
+  }
+
+  function showEvent(ev) {
+    Alert.alert(`Show "${ev.title}" again?`, 'It shows in the app again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Göster', onPress: async () => {
+        const { error } = await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
+        if (error) { Alert.alert('Could not show', error.message); return }
+        setDetailTarget(null)
+        load()
+      } },
+    ])
+  }
 
   async function approve(id) {
     await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', id)
@@ -2679,11 +2804,20 @@ function EventsTab() {
     ])
   }
 
+  let listData = events
+  if (filter === 'approved') {
+    const { up, past } = splitByDate(events, Date.now())
+    listData = [
+      ...(up.length ? [{ _h: `Upcoming (${up.length})` }, ...up] : []),
+      ...(past.length ? [{ _h: `Past (${past.length})` }, ...past] : []),
+    ]
+  }
+
   return (
     <View style={{ flex: 1 }}>
           <FlatList
-            data={loading ? [] : events}
-            keyExtractor={e => e.id}
+            data={loading ? [] : listData}
+            keyExtractor={e => e.id ?? e._h}
             contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -2691,19 +2825,35 @@ function EventsTab() {
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
-                <View style={[s.chipRow, { marginBottom: 12 }]}>
-                  {['pending', 'approved', 'rejected', 'all'].map(f => (
-                    <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
-                      <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
+                <View style={[s.chipRow, { marginBottom: 10 }]}>
+                  {EVENT_FILTERS.map(f => (
+                    <TouchableOpacity key={f.key} style={[s.chip, filter === f.key && s.chipActive]} onPress={() => setFilter(f.key)}>
+                      <Text style={[s.chipText, filter === f.key && s.chipTextActive]}>{f.label}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
+                <TextInput
+                  style={[s.input, { marginBottom: 12 }]}
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search: event, venue, town"
+                  placeholderTextColor={colors.textSecondary}
+                  returnKeyType="search"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  accessibilityLabel="Search events"
+                />
+                {shown && (
+                  <Text style={[s.cardSub, { marginBottom: 8 }]}>Showing {shown.received} of {shown.total}. Search to narrow.</Text>
+                )}
               </>
             }
             ListEmptyComponent={loading
               ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
-              : <SectionEmpty text={`No ${filter} events.`} />}
-            renderItem={({ item }) => (
+              : <SectionEmpty text={term ? `No events match "${term}".` : filter === 'hidden' ? 'No hidden events.' : `No ${filter} events.`} />}
+            renderItem={({ item }) => item._h ? (
+              <Text style={[s.sectionTitle, { marginTop: 8 }]}>{item._h}</Text>
+            ) : (
               <View style={s.card}>
                 <TouchableOpacity
                   activeOpacity={0.7}
@@ -2715,10 +2865,11 @@ function EventsTab() {
                     <Text style={s.cardSub}>{item.organizer_name || item.profiles?.full_name || 'Unknown organiser'}</Text>
                     {item.start_date && (
                       <Text style={[s.cardSub, { marginTop: 2 }]}>
-                        {new Date(item.start_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {eventWhen(item.start_date)}
                         {' · '}{eventCategoryLabel(item.category)}
                       </Text>
                     )}
+                    {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
                     <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>
                   </View>
                   <View style={[s.pillGrey, { backgroundColor: eventStatusColor(item.status) + '20', marginLeft: 8 }]}>
@@ -2726,12 +2877,24 @@ function EventsTab() {
                   </View>
                 </TouchableOpacity>
 
-                {item.status === 'rejected' && item.rejection_reason ? (
+                {isHiddenEvent(item) ? (
+                  <HiddenLine hide={parseHide(item.rejection_reason)} names={hiderNames} />
+                ) : item.status === 'rejected' && item.rejection_reason ? (
                   <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>Reason: {item.rejection_reason}</Text>
                 ) : null}
 
                 <View style={[s.rowActions, { marginTop: 10, marginLeft: 0 }]}>
-                  {item.status !== 'approved' && (
+                  {canHide(item) && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => setHideTarget(item)} accessibilityLabel={`Hide ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Gizle</Text>
+                    </TouchableOpacity>
+                  )}
+                  {canShow(item) && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => showEvent(item)} accessibilityLabel={`Show ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Göster</Text>
+                    </TouchableOpacity>
+                  )}
+                  {item.status !== 'approved' && !isHiddenEvent(item) && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => approve(item.id)}>
                       <Text style={s.ghostBtnText}>Approve</Text>
                     </TouchableOpacity>
@@ -2758,6 +2921,8 @@ function EventsTab() {
         onDelete={deleteEvent}
         onSetCategory={setCategory}
       />
+
+      <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 
       <RejectModal
         visible={!!rejectTarget}
