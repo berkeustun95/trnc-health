@@ -874,6 +874,14 @@
       "since": "2026-12-20",
       "cleared": false,
       "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 841,
+      "commit": "d894a1353eba9e6d9fab3590c8418ef7ac4bb910",
+      "what": "Events organiser slice 3 follow-up: the cancel confirm shows Etkinliği iptal et in full (stacked full-width buttons), and the Hakkında sheet scrolls so every Preview-only test switch sits above the Android navigation bar (screens switched off by EVENTS_ORGANISER_LIVE; About sheet scroll applies to every build)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
     }
   ]
 }
