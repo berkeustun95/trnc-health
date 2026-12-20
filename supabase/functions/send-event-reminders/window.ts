@@ -4,7 +4,7 @@
 export const TZ = 'Asia/Famagusta'
 const H = 3600_000
 
-export type Kind = 'day_before' | 'three_hours' | 'off_sale'
+export type Kind = 'day_before' | 'three_hours' | 'off_sale' | 'plan_check'
 
 export interface EventRow {
   id: string
@@ -17,6 +17,8 @@ export interface EventRow {
   last_seen_at: string | null
   latitude: number | string | null
   longitude: number | string | null
+  hidden_at?: string | null      // only read when the server switch is live (20261290 columns)
+  hidden_reason?: string | null
 }
 export interface GoingRow { user_id: string; event_id: string; created_at: string }
 export interface Planned { userId: string; eventId: string; kind: Kind }
@@ -113,12 +115,64 @@ const byEvent = (going: GoingRow[]) => {
   return m
 }
 
+// ── Gişe hide (Events 2C): everything below runs only when the server switch is live ─────────────────────────
+export interface GiseSwitch { live: boolean; liveSince: string | null }
+export const GISE_OFF: GiseSwitch = { live: false, liveSince: null }
+
+// hidden_reason = 'ADA-GIZLE|<kind>|<ISO time>|<by>'. Legacy texts and anything unrecognised have no kind.
+export function hideKind(reason: string | null | undefined): string | null {
+  const p = (reason ?? '').split('|')
+  return p[0] === 'ADA-GIZLE' && p[1] ? p[1] : null
+}
+
+const isGiseHidden = (e: Pick<EventRow, 'source' | 'hidden_at'>) => e.source === 'gisekibris' && !!e.hidden_at
+const hiddenAfterLive = (e: Pick<EventRow, 'hidden_at'>, sw: GiseSwitch) => {
+  const h = Date.parse(e.hidden_at ?? ''), l = Date.parse(sw.liveSince ?? '')
+  return Number.isFinite(h) && Number.isFinite(l) && h >= l
+}
+
+// "Counts as cancelled": the organiser cancelled it, or a Gişe event hidden as iptal / gise_iptal (at or after live_since).
+export function countsAsCancelled(e: Pick<EventRow, 'status' | 'source' | 'hidden_at' | 'hidden_reason'>, sw: GiseSwitch): boolean {
+  if (!sw.live) return false
+  if (e.status === 'cancelled') return true
+  if (!isGiseHidden(e) || !hiddenAfterLive(e, sw)) return false
+  const k = hideKind(e.hidden_reason)
+  return k === 'iptal' || k === 'gise_iptal'
+}
+
+// ── plan_check: a hidden (not cancelled) Gişe event in someone's plan ─────────────────────────────────────────
+export const PLAN_CHECK_FROM_HOUR = 10   // window 10:00-19:59 local
+export const PLAN_CHECK_TO_HOUR = 20     // exclusive
+export const PLAN_CHECK_URGENT_HOURS = 2 // starts before the next window opens + 2 h -> send at once
+
+// The next instant the 10:00 window opens, strictly looking forward from a time outside it.
+export function nextPlanCheckOpening(now: Date): Date {
+  const l = localParts(now)
+  const day = l.hh < PLAN_CHECK_FROM_HOUR ? addDays(l.y, l.m, l.d, 0) : addDays(l.y, l.m, l.d, 1)
+  return zonedInstant(day.y, day.m, day.d, PLAN_CHECK_FROM_HOUR)
+}
+export function inPlanCheckWindow(now: Date): boolean {
+  const h = localParts(now).hh
+  return h >= PLAN_CHECK_FROM_HOUR && h < PLAN_CHECK_TO_HOUR
+}
+
+export function planCheckDue(e: EventRow, now: Date, sw: GiseSwitch): boolean {
+  if (!sw.live || e.status !== 'approved' || !isGiseHidden(e) || !hiddenAfterLive(e, sw)) return false
+  if (countsAsCancelled(e, sw)) return false
+  const start = Date.parse(e.start_date), nowMs = now.getTime()
+  if (!Number.isFinite(start) || start <= nowMs) return false
+  if (e.end_date && Date.parse(e.end_date) <= nowMs) return false
+  if (inPlanCheckWindow(now)) return true
+  return start < nextPlanCheckOpening(now).getTime() + PLAN_CHECK_URGENT_HOURS * H
+}
+
 export interface PlanInput {
   now: Date
   events: EventRow[]                 // approved or cancelled, already limited to the windows by the query; every rule is re-checked here
   going: GoingRow[]
   newestGisekibrisSeen: string | null
   upcomingGisekibris: number
+  gise?: GiseSwitch                  // absent or live=false: exactly the behaviour before Events 2C
 }
 export interface Plan { sends: Planned[]; offSaleEvents: number; offSaleCapped: boolean }
 
@@ -131,11 +185,14 @@ export function plan(i: PlanInput): Plan {
 
   // off_sale first: the cap decides whether it sends, and the day_before rule skips an off-sale event
   // ("No ticket yet? There's still time" would be wrong for it).
+  const sw = i.gise ?? GISE_OFF
   const offSaleEvents = i.events.filter(e => {
     const s = Date.parse(e.start_date)
+    if (sw.live) return (e.status === 'approved' || e.status === 'cancelled') && Number.isFinite(s) && s > nowMs && countsAsCancelled(e, sw)
     return (e.status === 'approved' || e.status === 'cancelled') && Number.isFinite(s) && s > nowMs && offSale(e, i.newestGisekibrisSeen)
   })
-  const capped = offSaleCapped(offSaleEvents.length, i.upcomingGisekibris)
+  // Live: an event leaves the feed only through a hide, which has its own server-side cap; the stale-feed cap no longer applies.
+  const capped = sw.live ? false : offSaleCapped(offSaleEvents.length, i.upcomingGisekibris)
   const offSaleIds = new Set(offSaleEvents.map(e => e.id))
   if (!capped) {
     for (const e of offSaleEvents) for (const g of going.get(e.id) ?? []) sends.push({ userId: g.user_id, eventId: e.id, kind: 'off_sale' })
@@ -145,6 +202,10 @@ export function plan(i: PlanInput): Plan {
     if (e.status !== 'approved') continue
     const start = new Date(e.start_date)
     if (!Number.isFinite(start.getTime())) continue
+    if (sw.live && isGiseHidden(e)) {
+      if (planCheckDue(e, i.now, sw)) for (const g of going.get(e.id) ?? []) sends.push({ userId: g.user_id, eventId: e.id, kind: 'plan_check' })
+      continue   // a hidden event gets no "No ticket yet?" / "Starting soon"
+    }
     if (slot && !offSaleIds.has(e.id) && eveningDate(start) === slot.tomorrow
         && start.getTime() >= slot.startFrom.getTime() && start.getTime() < slot.startTo.getTime()) {
       for (const g of going.get(e.id) ?? []) {
