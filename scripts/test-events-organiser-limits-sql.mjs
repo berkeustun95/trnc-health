@@ -10,6 +10,7 @@
 // NOT evidence of: PostgREST / the app, PG 17 renderings of pg_get_functiondef.
 // Run by hand: node scripts/test-events-organiser-limits-sql.mjs
 import { readFileSync, writeFileSync, mkdtempSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -610,7 +611,7 @@ eq('RED: the row notices 20261290\'s request_event_fix body', await (async () =>
     const R64 = cut("UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER", '-- 20261264 (c)')
     const liveList = async d => (await q(d, 'pg', `SELECT string_agg(n.nspname || '.' || p.proname, ', ' ORDER BY n.nspname, p.proname) l FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE p.prokind = 'f' AND n.nspname IN ('public', 'private') AND p.prosrc ILIKE '%organizer_id%'`)).rows[0].l
-    const LIM_ARM = `filename = '${LIM}')`
+    eq('verify_schema.sql has exactly ONE row that lists the functions reading organizer_id (no other row needs the same fix)', (VERIFY.match(/prosrc\s+I?LIKE\s+'%organizer_id%'/g) || []).length, 1)
     eq('the 20261264 (b) cut is ONE `UNION ALL SELECT` row', R64.match(/^\s*UNION ALL SELECT /gm)?.length, 1)
     eq('(i) 20261290 + 20261303 only: green', await rows(d0, R64), [true])
     const dL = await fresh(LIM)
@@ -625,21 +626,34 @@ eq('RED: the row notices 20261290\'s request_event_fix body', await (async () =>
     const dB = await freshDb(FIXTURE)
     for (const f of BASE) { const r = await applyFile(dB, dir(f)); if (!r.ok) throw new Error(`${f}: ${r.msg}`) }
     eq('(v) before 20261290 (photos-security base only; the ELSE arm): green', [await ledger(dB, MIG), await rows(dB, R64)], [0, [true]])
-    // RED FIRST (a): the row as it was before the fix = the same row with the 20261308 arm never taken
-    if (R64.split(LIM_ARM).length !== 2) throw new Error('anchor not found exactly once: ' + LIM_ARM)
-    const OLD64 = R64.replace(LIM_ARM, `filename = '${LIM}' AND false)`)
-    eq('RED (a): the pre-fix row is false with 20261308 applied', await rows(dL, OLD64), [false])
-    eq('POSITIVE CONTROL for (a): the pre-fix row is still green without 20261308', await rows(d0, OLD64), [true])
-    // RED (b): a new function reading organizer_id, in public and in private, is noticed
+    // RED FIRST (a): OLD64 = the row as origin/main 22a1cd29 had it, rebuilt from R64 by removing exactly the inserted text (CI checks out depth 1: no `git show` here)
+    const I1 = "                         -- 20261308 rewrites private.event_allowance(uuid,uuid)"
+    const I2 = "                              || 'private.events_before_delete, "
+    for (const A of [I1, I2]) if (R64.split(A).length !== 2) throw new Error('anchor not found exactly once: ' + A)
+    const i1 = R64.indexOf(I1), i2 = R64.indexOf(I2)
+    const OLD64 = R64.slice(0, i1) + "                         THEN 'private.events_before_delete, " + R64.slice(i2 + I2.length)
+    // md5 of main's row text (22a1cd29), computed once from `git show 22a1cd29:supabase/verify_schema.sql`, cut from the row's first line up to the `-- 20261264 (c)` anchor
+    const MAIN_ROW_MD5 = '3af8f2ae98f5a4f7b21b2e6ea84f1d2c'
+    eq('OLD64 (R64 minus the inserted text) is byte-identical to origin/main 22a1cd29\'s row (md5)', createHash('md5').update(OLD64).digest('hex'), MAIN_ROW_MD5)
+    console.log(`  live list with 20261308 applied (pre-fix row sees it as unexpected): ${live}`)
+    eq('RED (a): main\'s pre-fix row is false with 20261308 applied', await rows(dL, OLD64), [false])
+    eq('POSITIVE CONTROL for (a): main\'s pre-fix row is green without 20261308 (20261290 + 20261303 only)', await rows(d0, OLD64), [true])
+    console.log(`  live list without 20261308: ${await liveList(d0)}`)
+    ok('the live list without 20261308 does NOT name private.event_allowance', !(await liveList(d0)).split(', ').includes('private.event_allowance'))
+    console.log(`  live list after 20261308 then undo: ${await liveList(dU)}`)
+    eq('after the undo the pre-fix (main) row is green again (the old body is back)', await rows(dU, OLD64), [true])
+    // RED (c): a new function reading organizer_id, in public and in private, is noticed
     for (const sch of ['public', 'private']) {
       const d = await fresh(LIM)
       await q(d, 'pg', `CREATE FUNCTION ${sch}.zz_probe() RETURNS int LANGUAGE sql AS $f$ SELECT count(*)::int FROM public.events WHERE organizer_id IS NULL $f$`)
-      eq(`RED (b): a new ${sch} function that reads organizer_id is false (20261308 applied)`, [await rows(d, R64), (await liveList(d)).includes(`${sch}.zz_probe`)], [[false], true])
+      console.log(`  live list with a ${sch} probe: ${await liveList(d)}`)
+      eq(`RED (c): a new ${sch} function that reads organizer_id is false (20261308 applied)`, [await rows(d, R64), (await liveList(d)).includes(`${sch}.zz_probe`)], [[false], true])
     }
-    // RED (c): event_allowance reads organizer_id but 20261308 is not recorded
+    // RED (d): event_allowance reads organizer_id but 20261308 is not recorded
     const dC = await fresh(LIM)
     await dC.exec(`DELETE FROM public.schema_migrations_applied WHERE filename = '${LIM}'`)
-    eq('RED (c): event_allowance live, 20261308 not recorded: false', [await ledger(dC, LIM), (await liveList(dC)).includes('private.event_allowance'), await rows(dC, R64)], [0, true, [false]])
+    console.log(`  live list, 20261308 not recorded: ${await liveList(dC)}`)
+    eq('RED (d): event_allowance live, 20261308 not recorded: false', [await ledger(dC, LIM), (await liveList(dC)).includes('private.event_allowance'), await rows(dC, R64)], [0, true, [false]])
   }
 }
 
