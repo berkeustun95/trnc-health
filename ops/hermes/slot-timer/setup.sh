@@ -9,7 +9,7 @@ ENVF=/etc/ada/github.env
 [[ -f $ENVF ]] || { echo "REFUSED: $ENVF is missing" >&2; exit 3; }
 grep -q '^GITHUB_DISPATCH_TOKEN=.' "$ENVF" || { echo "REFUSED: $ENVF has no GITHUB_DISPATCH_TOKEN line" >&2; exit 3; }
 [[ $(stat -c '%u:%a' "$ENVF") == "0:600" ]] || { echo "REFUSED: $ENVF is not root-owned mode 600" >&2; exit 3; }
-for f in ada-slot-dispatch 'ada-slot@.service' ada-slot-araclar-photo-cleanup.timer ada-slot-gisekibris-feed.timer ada-slot-daily-health.timer ada-slot-novest-images-am.timer ada-slot-novest-images-pm.timer; do
+for f in ada-slot-dispatch 'ada-slot@.service' ada-slot-araclar-photo-cleanup.timer ada-slot-gisekibris-feed.timer ada-slot-gisekibris-feed-pm.timer ada-slot-daily-health.timer ada-slot-novest-images-am.timer ada-slot-novest-images-pm.timer; do
   [[ -f $STG/$f ]] || { echo "REFUSED: $f missing from staging" >&2; exit 3; }
 done
 install -o root -g root -m 0755 "$STG/ada-slot-dispatch" /usr/local/sbin/ada-slot-dispatch

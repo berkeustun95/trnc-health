@@ -51,6 +51,10 @@ on:
     # 04:15 UTC = 06:15 in TRNC in winter (EET, UTC+2), 07:15 in summer. After the
     # partner's overnight edits and before anyone is using the app. Cron here is always UTC.
     - cron: '15 4 * * *'
+    # Events 2C evening check: 16:15 UTC = 18:15 in TRNC in winter, 19:15 in summer, so an admin push can still go out
+    # before 20:00. Reads the feed and the pages of events that left it, and records the miss (gise_feed_record).
+    # It imports nothing and writes no event row: see SLOT_MODE below.
+    - cron: '15 16 * * *'
   workflow_dispatch:         # manual trigger, so a human can force a sync
     inputs:
       dry:
@@ -65,6 +69,10 @@ on:
         description: 'Hermes timer only. Never set by hand: it makes this run count as the 04:15 UTC slot (see ops/hermes/slot-timer/README.md)'
         type: boolean
         default: false
+      simulate:
+        description: 'external_id of an upcoming approved Gişe event. FORCES dry: fetches the feed, treats that id as absent from it, reads its page, calls gise_feed_record with p_dry=true and prints the summary. Writes nothing, opens no issue.'
+        type: string
+        default: ''
 
 concurrency:
   # Two overlapping runs would both upsert and both mirror images. Harmless but
@@ -112,7 +120,7 @@ jobs:
   # only the exact output `false` stops it. See scripts/data-job-gate.mjs.
   gate:
     needs: slot
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false && inputs.simulate == '')) && (!cancelled() && needs.slot.outputs.run != 'false') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 5
@@ -145,7 +153,7 @@ jobs:
     # sharp's native binary, and Node 24 from setup-node on the new image.
     runs-on: ubuntu-24.04
     needs: [slot, gate]
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false && inputs.simulate == '')) && (!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false') }}
     environment: production
     # Setting this block zeroes every scope it does not list, so contents: read is
     # what keeps checkout working. issues: write is for the three issue steps
@@ -162,14 +170,36 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
       # A schedule has no inputs, so it always resolves to a real sync.
-      DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry == true && 'true' || 'false' }}
+      DRY: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry == true || inputs.simulate != '') && 'true' || 'false' }}
+      SIMULATE: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate || '' }}
     steps:
       # A timer-slot run is the scheduled sync and nothing else: dry / null_dead_links are for hand runs.
       - name: Timer slot runs take the defaults only
-        if: ${{ inputs.timer_slot == true && (inputs.dry == true || inputs.null_dead_links == true) }}
+        if: ${{ inputs.timer_slot == true && (inputs.dry == true || inputs.null_dead_links == true || inputs.simulate != '') }}
         run: |
-          echo "::error::a timer-slot run takes no dry / null_dead_links; dispatch by hand without timer_slot"
+          echo "::error::a timer-slot run takes no dry / null_dead_links / simulate; dispatch by hand without timer_slot"
           exit 1
+
+      # ─── Which run is this? (Events 2C) ───────────────────────────────────
+      # morning  = the 04:15 UTC sync and every hand dispatch: everything below, exactly as before.
+      # evening  = the 16:15 UTC run: fetch + prepare + the absence check only (page reads and gise_feed_record).
+      #            No ticket-URL probe, no import, no issue steps, no heartbeat row: a second full sync adds Gişe
+      #            requests and writes nothing the morning one does not, and an evening green must never close a
+      #            morning red issue. The Hermes timer sends the same body for both slots, so a timer run is told
+      #            apart by the clock (UTC 12 or later); a GitHub cron run by the cron that fired.
+      # simulate = a hand dispatch with `simulate`: forced dry, one event, same fetch + prepare, then the check.
+      - name: Which run is this?
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
+        run: |
+          mode=morning
+          if [ -n "$SIMULATE" ]; then mode=simulate
+          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then [ "$SCHEDULE" = '15 16 * * *' ] && mode=evening
+          elif [ "$TIMER_SLOT" = "true" ]; then [ "$(date -u +%H)" -ge 12 ] && mode=evening
+          fi
+          echo "SLOT_MODE=$mode" >> "$GITHUB_ENV"
+          echo "mode=$mode dry=$DRY"
 
       # ─── Actions are pinned to COMMIT SHAs, not to a moving tag ─────────
       # A major tag is MUTABLE: whoever controls it can change what runs here
@@ -260,7 +290,7 @@ jobs:
       # The raw value is partner-controlled text: it only ever travels as a quoted
       # argument or a jq --arg, never interpolated into shell source.
       - name: Report unmapped categories
-        if: env.DRY != 'true'
+        if: env.DRY != 'true' && env.SLOT_MODE == 'morning'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -291,9 +321,11 @@ jobs:
       # partner marks cancelled OUT of the seed (meta.feed_cancelled) instead of
       # halting the job (Berke, 2026-11-14). It is listed in the issue below.
       - name: Probe ticket URLs and cancellation flags
+        if: env.SLOT_MODE == 'morning'
         run: node scripts/check-gisekibris-urls.mjs --apply
 
       - name: Import
+        if: env.SLOT_MODE == 'morning'
         env:
           TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
         run: |
@@ -318,12 +350,14 @@ jobs:
           flags=()
           [ "$DRY" = "true" ] && flags+=(--dry)
           [ "$NULL_DEAD" = "true" ] && flags+=(--null-dead-links)
+          [ "$SLOT_MODE" = "evening" ] && flags+=(--absence-only)
+          [ "$SLOT_MODE" = "simulate" ] && flags+=(--simulate "$SIMULATE")
           node scripts/sweep-gisekibris-cancellations.mjs "${flags[@]}" --report "$RUNNER_TEMP/gk-held.json"
 
       # The content question the exit codes above cannot answer.
       # Skipped on a dry run: it signs in (and deletes) one guest, and would read a DB this run did not update.
       - name: Content health
-        if: env.DRY != 'true'
+        if: env.DRY != 'true' && env.SLOT_MODE == 'morning'
         run: node scripts/check-gisekibris-staleness.mjs
 
       # One issue, "Gişe Kıbrıs: rows need a decision", for every row this run left
@@ -334,7 +368,7 @@ jobs:
       # Only after THIS run's prepare succeeded: otherwise the seed on disk is the committed
       # one, which carries no skipped rows, and the step would close the issue on a red sync.
       - name: Report rows that need a decision
-        if: always() && steps.prepare.outcome == 'success' && env.DRY != 'true'
+        if: always() && steps.prepare.outcome == 'success' && env.DRY != 'true' && env.SLOT_MODE == 'morning'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -386,7 +420,7 @@ jobs:
           title='Gişe Kıbrıs sync is red'
           num=$(gh issue list --state open --limit 200 --json number,title,author | jq -r --arg t "$title" '[.[] | select(.title == $t and .author.login == "app/github-actions")][0].number // empty')
           if [ -z "$failing" ]; then
-            [ -z "$num" ] || gh issue close "$num" --comment 'The sync is green again.'
+            [ "$SLOT_MODE" != "morning" ] || [ -z "$num" ] || gh issue close "$num" --comment 'The sync is green again.'
             exit 0
           fi
           body=$(printf 'Failing steps:\n\n%s\n\nRun: %s/%s/actions/runs/%s' "$failing" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
@@ -409,7 +443,7 @@ jobs:
       # One heartbeat row per sync run (schedule and dispatch are both real syncs). Never the
       # weekly-heartbeat job below. Non-fatal: a failure to record is one warning (data jobs, slice 2).
       - name: Record the run (data_job_runs)
-        if: always() && env.DRY != 'true'
+        if: always() && env.DRY != 'true' && env.SLOT_MODE == 'morning'
         timeout-minutes: 2
         env:
           JOB_STATUS: ${{ job.status }}
@@ -439,7 +473,7 @@ jobs:
   #   `npm run gisekibris:health` no longer runs locally: it needs the service key,
   #   and no Mac holds one since 2026-10-01.
   weekly-heartbeat:
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false)) && (github.event_name == 'schedule') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.dry == false && inputs.null_dead_links == false && inputs.timer_slot == false && inputs.simulate == '')) && (github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04   # pinned with sync — see the note there
     environment: production
     timeout-minutes: 10
@@ -448,9 +482,12 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
     steps:
+      # Only the 04:15 cron counts: the 16:15 evening cron must not write a second Monday line.
       - name: Is it Monday?
         id: day
-        run: echo "monday=$([ "$(date -u +%u)" = "1" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: echo "monday=$([ "$(date -u +%u)" = "1" ] && [ "$SCHEDULE" = '15 4 * * *' ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         if: steps.day.outputs.monday == 'yes'
