@@ -44,7 +44,7 @@ export function weekendWindow(now: Date): { from: Date; to: Date } {
 // so hidden_at IS NULL is part of the query, always.
 export function weekendEventsQuery(supabase: any, w: { from: Date; to: Date }) {
   return supabase.from('events')
-    .select('title, start_date, end_date')
+    .select('title, start_date, end_date, is_test, hidden_at, is_nightlife')   // hidden_at also filtered in code (rules.ts digestEvents)
     .eq('status', 'approved')
     .is('hidden_at', null)
     .lt('start_date', w.to.toISOString())

@@ -5,6 +5,11 @@
 //   three_hours  start in (now+1h, now+3h];
 //   off_sale     the event is cancelled or has dropped out of the Gişe Kıbrıs feed (20 h behind the newest sync); once per person,
 //                and NOTHING is sent when more than 5 events, or more than 25% of the upcoming feed, qualify at once (a broken feed).
+// ORGANISER EVENTS (slice 4, organiser.ts): a hidden event gets no reminder (only its cancel/removal news, to the people going); a test event goes
+// to event_testers only; a nightlife event is skipped for a known minor while event_admin_settings.nightlife_gate applies to them. An organiser event
+// that was cancelled or removed says "Etkinlik iptal edildi" (data.screen 'plans') instead of the Gişe "off sale" text; the claim kind stays off_sale.
+// CANCEL QUEUE (cancel_queue.ts): event_cancel_notices (an organiser event deleted while approved) is drained each run, one push per notice, claimed
+// (sent_at) before sending; people with no push token stay queued. A failed queue read never stops the reminders. Counts-only log line per run.
 // A plan made after the reminder moment (after 18:00 for day_before, inside the last 3 h for three_hours) does not get it.
 // Each push is CLAIMED first: INSERT ... ON CONFLICT DO NOTHING into event_reminder_sends, and only the rows that came back are sent
 // (a retry, an overlapping run or a second account on the same phone can never send it twice). A failed send is not retried.
@@ -17,20 +22,21 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
-import { reminderMessage, type MessageKind } from './messages.ts'
+import { famagustaToday } from '../_shared/nightlife-rules.ts'
+import { buildNoticeMessages, claimNotices, readNotices, reachableNotices, type Notice } from './cancel_queue.ts'
+import { buildReminderMessages, filterSends, readRules, type OrganiserEventRow, type Recipient } from './organiser.ts'
 import { hiddenToEvents, markNoticesSent, readGiseState, type GiseState } from './gise.ts'
 import { buildReads, readFeedStats } from './reads.ts'
 import { inNoticeWindow, noticeMessage } from './notices.ts'
 import {
-  dayBeforeSlot, hhmm, OFF_SALE_STALE_HOURS, plan, threeHoursStartRange,
+  dayBeforeSlot, OFF_SALE_STALE_HOURS, plan, threeHoursStartRange,
   type EventRow, type GoingRow, type Planned,
 } from './window.ts'
 
 const MAX_ERROR_KINDS = 20
-const EVENT_COLS = 'id, title, start_date, end_date, location, status, source, last_seen_at, latitude, longitude'
-const EVENT_COLS_LIVE = `${EVENT_COLS}, hidden_at, hidden_reason`
+const EVENT_COLS = 'id, title, start_date, end_date, location, status, source, last_seen_at, latitude, longitude, hidden_at, hidden_reason, is_test, is_nightlife'
 
-interface Profile { id: string; push_token: string | null; preferred_language: string | null }
+type Profile = Recipient
 
 async function finishRun(supabase: any, id: number | null, fields: Record<string, unknown>) {
   if (id == null) return
@@ -123,20 +129,25 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
   }
   const sw = swRead.sw
-  const cols: string = sw.live ? EVENT_COLS_LIVE : EVENT_COLS
 
   // ── the events that could be due now ──────────────────────────────────────────────────────────────────────
-  const reads = buildReads(supabase, { cols, now, range, slot, live: sw.live, newestSeen })
+  const reads = buildReads(supabase, { cols: EVENT_COLS, now, range, slot, live: sw.live, newestSeen })
   const results = await Promise.all(reads)
   if (results.some(r => r.error)) {
     await finishRun(supabase, runId, { outcome: 'events_query_failed' })
     return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
   }
   if (results.some(r => r.short)) note('events_truncated')
-  const eventsById = new Map<string, EventRow>()
-  for (const r of results) for (const e of r.rows) eventsById.set(e.id, e)
-  for (const e of hiddenToEvents(swRead.hidden)) eventsById.set(e.id, e)
+  const eventsById = new Map<string, OrganiserEventRow>()
+  for (const r of results) for (const e of r.rows) eventsById.set(e.id, e as OrganiserEventRow)
+  for (const e of hiddenToEvents(swRead.hidden)) eventsById.set(e.id, e as OrganiserEventRow)
   const events = [...eventsById.values()]
+
+  const { rules, error: rulesErr } = await readRules(supabase, famagustaToday(now))
+  if (rulesErr || !rules) {
+    await finishRun(supabase, runId, { outcome: 'events_query_failed' })
+    return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+  }
 
   // ── who is going to them ──────────────────────────────────────────────────────────────────────────────────
   const going: GoingRow[] = []
@@ -152,7 +163,14 @@ serve(async (req) => {
   const planned = plan({ now, events, going, newestGisekibrisSeen: newestSeen, upcomingGisekibris: upcomingGk ?? 0, gise: sw })
   if (planned.offSaleCapped) note('off_sale_capped')
   if (sw.live) { try { await sendAdminNotices(supabase, swRead.notices, now, runStartMs, note) } catch { note('notices_threw') } }
-  if (!planned.sends.length) {
+
+  // ── the cancel-notice queue (a failed read is noted; the reminders carry on) ───────────────────────────────
+  let notices: Notice[] = []
+  const nr = await readNotices(supabase, now.toISOString())
+  if (nr.error) { note('cancel_notices_read_failed'); console.error('event_cancel_notices read failed') }
+  else { notices = nr.rows; if (nr.short) note('cancel_notices_truncated') }
+
+  if (!planned.sends.length && !notices.length) {
     const outcome = planned.offSaleCapped ? 'off_sale_capped' : 'nothing_due'
     await finishRun(supabase, runId, { outcome, off_sale_events: planned.offSaleEvents, error_kinds: errorKinds })
     return new Response(JSON.stringify({ ok: true, caller, outcome }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -160,15 +178,18 @@ serve(async (req) => {
 
   // ── profiles first (a failed read must not burn a claim); people with no push token are left unclaimed ─────
   const profiles = new Map<string, Profile>()
-  for (const ids of chunks([...new Set(planned.sends.map(s => s.userId))], 100)) {
-    const { data, error } = await supabase.from('profiles').select('id, push_token, preferred_language').in('id', ids).limit(100)
+  for (const ids of chunks([...new Set([...planned.sends.map(s => s.userId), ...notices.map(n => n.recipient)])], 100)) {
+    const { data, error } = await supabase.from('profiles').select('id, push_token, preferred_language, date_of_birth').in('id', ids).limit(100)
     if (error) {
       await finishRun(supabase, runId, { outcome: 'profiles_query_failed', off_sale_events: planned.offSaleEvents, error_kinds: errorKinds })
       return new Response(JSON.stringify({ ok: false, caller, error: 'profiles read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
-  const reachable: Planned[] = planned.sends.filter(s => profiles.get(s.userId)?.push_token)
+  rules.giseLive = sw.live
+  const filtered = filterSends(planned.sends, eventsById, profiles, rules)
+  const reachable: Planned[] = filtered.sends.filter(s => profiles.get(s.userId)?.push_token)
+  const reachableNotes = reachableNotices(notices, profiles)
 
   // ── claim, then send only what was claimed ────────────────────────────────────────────────────────────────
   const claimed: Planned[] = []
@@ -180,44 +201,29 @@ serve(async (req) => {
     if (error) { claimChunksFailed++; note('claim_failed'); console.error('event_reminder_sends claim failed', error.code); continue }
     for (const r of (data ?? []) as { user_id: string; event_id: string; kind: Planned['kind'] }[]) claimed.push({ userId: r.user_id, eventId: r.event_id, kind: r.kind })
   }
-  if (!claimed.length) {
+  const noticeClaim = reachableNotes.length ? await claimNotices(supabase, reachableNotes.map(n => n.id), now.toISOString()) : null
+  if (noticeClaim?.failedChunks) { note('cancel_notices_claim_failed', noticeClaim.failedChunks); console.error('event_cancel_notices claim failed') }
+  const claimedNotices = noticeClaim ? reachableNotes.filter(n => noticeClaim.claimed.has(n.id)) : []
+  const c = filtered.counts
+  console.log(`send-event-reminders counts: planned=${planned.sends.length} skipped_hidden=${c.skipped_hidden} skipped_test=${c.skipped_test} skipped_nightlife=${c.skipped_nightlife} claimed=${claimed.length} notices_queued=${notices.length} notices_sent=${claimedNotices.length}`)
+  if (!claimed.length && !claimedNotices.length) {
     const outcome = claimChunksFailed > 0 ? 'claim_failed' : planned.offSaleCapped && !reachable.length ? 'off_sale_capped' : 'nothing_due'
     await finishRun(supabase, runId, { outcome, off_sale_events: planned.offSaleEvents, error_kinds: errorKinds })
     return new Response(JSON.stringify({ ok: outcome !== 'claim_failed', caller, outcome }), { status: outcome === 'claim_failed' ? 500 : 200, headers: { 'Content-Type': 'application/json' } })
   }
 
   // One push per phone: two accounts on the same token get ONE message per (event, kind) (push.ts onePerToken).
-  const claimedProfiles = [...new Set(claimed.map(c => c.userId))].map(id => profiles.get(id)!)
+  const claimedProfiles = [...new Set([...claimed.map(c => c.userId), ...claimedNotices.map(n => n.recipient)])].map(id => profiles.get(id)!)
   const signIns = await lastSignIns(sharedTokenIds(claimedProfiles),
     async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
-  const groups = new Map<string, { kind: Planned['kind']; eventId: string; people: Profile[] }>()
-  for (const c of claimed) {
-    const k = `${c.kind}|${c.eventId}`
-    const g = groups.get(k) ?? { kind: c.kind, eventId: c.eventId, people: [] }
-    g.people.push(profiles.get(c.userId)!)
-    groups.set(k, g)
-  }
-  const messages: unknown[] = []
-  for (const g of groups.values()) {
-    const e = eventsById.get(g.eventId)
-    if (!e) continue
-    const time = hhmm(new Date(e.start_date))
-    const messageKind: MessageKind = sw.live && g.kind === 'off_sale' ? 'cancelled' : g.kind
-    const lat = e.latitude == null ? NaN : Number(e.latitude), lng = e.longitude == null ? NaN : Number(e.longitude)
-    const data: Record<string, unknown> = g.kind === 'three_hours'
-      ? { screen: 'event_directions', event_id: e.id, ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}) }
-      : { screen: 'event', event_id: e.id }
-    for (const p of onePerToken(g.people, signIns)) {
-      messages.push({ to: p.push_token, ...reminderMessage(messageKind, p.preferred_language, e, time), data, sound: 'default', channelId: 'default' })
-    }
-  }
+  const messages = [...buildReminderMessages(claimed, profiles, eventsById, signIns, sw.live), ...buildNoticeMessages(claimedNotices, profiles, signIns)]
 
   const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'events' } })
   let pushErrors = 0
   for (const [kind, n] of Object.entries(sent.kinds)) { pushErrors += n; note(kind, n) }
   const outcome = pushOutcome(messages.length, sent.groupsAccepted, sent.groupsFailed)
   await finishRun(supabase, runId, {
-    outcome, claimed: claimed.length, off_sale_events: planned.offSaleEvents,
+    outcome, claimed: claimed.length + claimedNotices.length, off_sale_events: planned.offSaleEvents,
     push_attempted: messages.length, push_ok: sent.ok, push_errors: pushErrors, error_kinds: errorKinds,
   })
   return new Response(JSON.stringify({ ok: outcome !== 'push_failed', caller, outcome }), { status: outcome === 'push_failed' ? 502 : 200, headers: { 'Content-Type': 'application/json' } })

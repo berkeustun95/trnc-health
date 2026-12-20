@@ -40,11 +40,14 @@ export function buildReads(supabase: any, a: ReadArgs) {
   const reads = [
     readEvents(sel().eq('status', 'approved')
       .gt('start_date', range.after.toISOString()).lte('start_date', range.upTo.toISOString()).order('start_date').limit(1000)),
-    newestSeen && !live
-      ? readEvents(sel().in('status', ['approved', 'cancelled']).gt('start_date', now.toISOString())
-          .or(`status.eq.cancelled,and(source.eq.gisekibris,last_seen_at.lt.${new Date(Date.parse(newestSeen) - OFF_SALE_STALE_HOURS * 3600_000).toISOString()})`)
-          .order('start_date').limit(1000))
-      : readEvents(sel().eq('status', 'cancelled').gt('start_date', now.toISOString()).order('start_date').limit(1000)),
+    // The cancelled read is NOT filtered on hidden_at: a hidden organiser event that was cancelled still owes its going-people the news
+    // (organiser.ts filterSends keeps exactly that row and drops every other hidden one). Only the approved reads and the stale rule stay visible-only.
+    readEvents(supabase.from('events').select(cols, { count: 'exact' }).eq('status', 'cancelled').gt('start_date', now.toISOString()).order('start_date').limit(1000)),
+    ...(newestSeen && !live
+      ? [readEvents(sel().eq('status', 'approved').eq('source', 'gisekibris').gt('start_date', now.toISOString())
+          .lt('last_seen_at', new Date(Date.parse(newestSeen) - OFF_SALE_STALE_HOURS * 3600_000).toISOString())
+          .order('start_date').limit(1000))]
+      : []),
   ]
   if (slot) {
     reads.push(readEvents(sel().eq('status', 'approved')

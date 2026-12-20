@@ -6,6 +6,9 @@
 //
 // Content: this weekend's listed events (first two named, the rest counted) + one EEMD site a week.
 // Nothing listed this weekend → nothing is sent ('no_events'): a digest that says "nothing on" is spam.
+// Test events and hidden events are never listed (one digest for everyone). NIGHTLIFE (slice 4, rules.ts): while event_admin_settings.nightlife_gate
+// applies to a person (on, or testers + event_testers), a known minor, an account with no date of birth and no age confirmation, and a guest get the
+// digest over the non-nightlife events only (none left = no row, no push). Gate off (the default): everyone gets the full list, no guest lookups.
 // Writes the in-app Bildirimler row (type 'weekend') and the push (data.screen 'weekend' → Keşfet,
 // events mode, Bu hafta sonu). Run log: weekend_digest_runs, counts only.
 // CALLER: only the cron's service key (Vault novest_sync_key). 'role' is sound only while verify_jwt stays true (deploy-config.json).
@@ -14,8 +17,10 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { readAllById } from '../send-duty-notification/page.ts'
-import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
-import { weekendWindow, weekendEventsQuery, inWindow, weekPick, digestMessage, type DigestEvent, type DigestPlace } from './digest.ts'
+import { lastSignIns, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
+import { famagustaToday, toGate, type Gate } from '../_shared/nightlife-rules.ts'
+import { digestMessage, weekendEventsQuery, weekendWindow, weekPick, type DigestPlace } from './digest.ts'
+import { digestEvents, planDigest, pushPlan, type Candidate, type RuleEvent } from './rules.ts'
 
 const MAX_ERROR_KINDS = 20
 
@@ -56,7 +61,7 @@ serve(async (req) => {
     await finishRun(supabase, runId, { outcome: 'events_query_failed' })
     return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
   }
-  const events = ((evRows ?? []) as DigestEvent[]).filter(e => inWindow(e, w))
+  const events = digestEvents((evRows ?? []) as RuleEvent[], w)
   if (!events.length) {
     await finishRun(supabase, runId, { outcome: 'no_events' })
     return new Response(JSON.stringify({ ok: true, caller, message: 'no events this weekend', from: w.from, to: w.to }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -67,9 +72,29 @@ serve(async (req) => {
   const place = weekPick(((placeRows ?? []) as (DigestPlace & { official_visit: { status?: string } })[])
     .filter(p => p.official_visit?.status !== 'closed'), now)
 
-  const { rows: allProfiles, error: profilesError } = await readAllById<{ id: string; push_token: string | null; preferred_language: string | null }>(
+  let gate: Gate = 'off'
+  const testerIds = new Set<string>()
+  {
+    const { data: st, error: stErr } = await supabase.from('event_admin_settings').select('nightlife_gate').eq('id', true).maybeSingle()
+    let bad: string | null = stErr ? stErr.message : null
+    if (!bad) {
+      gate = toGate(st?.nightlife_gate)
+      if (gate === 'testers') {
+        const { data: tr, error: trErr, count } = await supabase.from('event_testers').select('user_id', { count: 'exact' }).order('user_id').limit(1000)
+        if (trErr) bad = trErr.message
+        else if (count != null && count > (tr ?? []).length) bad = 'event_testers read short'
+        else for (const t of (tr ?? []) as { user_id: string }[]) testerIds.add(t.user_id)
+      }
+    }
+    if (bad) {
+      await finishRun(supabase, runId, { outcome: 'events_query_failed' })
+      return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+    }
+  }
+
+  const { rows: allProfiles, error: profilesError } = await readAllById<Candidate>(
     (after) => {
-      let q = supabase.from('profiles').select('id, push_token, preferred_language', { count: 'exact' })
+      let q = supabase.from('profiles').select('id, push_token, preferred_language, date_of_birth, nightlife_confirmed_at', { count: 'exact' })
         .eq('weekend_digest', true).order('id').limit(1000)
       if (after) q = q.gt('id', after)
       return q
@@ -92,10 +117,20 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: true, caller, message: 'no recipients' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
-  const msgOf = (lang: string | null) => digestMessage(lang || 'English', events, place)
+  const plannedDigest = await planDigest({
+    events, people: profiles, place, gate, testers: testerIds, today: famagustaToday(now),
+    isGuest: async (id) => {
+      const r = await supabase.auth.admin.getUserById(id)
+      if (r.error || !r.data?.user) throw new Error('lookup failed')
+      return r.data.user.is_anonymous === true
+    },
+  })
+  console.log(`send-weekend-digest counts: events=${events.length} nightlife_free_events=${plannedDigest.nightlifeFreeEvents} nightlife_free_recipients=${plannedDigest.nightlifeFreeRecipients} guest_lookups=${plannedDigest.guestLookups}`)
+  const recipients = profiles.filter(p => plannedDigest.messages.get(p.id))
+  const msgOf = (id: string) => plannedDigest.messages.get(id)!
 
   let notified = 0, notifBatchesFailed = 0
-  const notifRows = profiles.map(p => ({ user_id: p.id, type: 'weekend', ...msgOf(p.preferred_language) }))
+  const notifRows = recipients.map(p => ({ user_id: p.id, type: 'weekend', ...msgOf(p.id) }))
   for (let i = 0; i < notifRows.length; i += 500) {
     const { error } = await supabase.from('notifications').insert(notifRows.slice(i, i + 500))
     if (error) { notifBatchesFailed++; console.error('notifications insert failed', error.message) }
@@ -105,9 +140,10 @@ serve(async (req) => {
   // ONE push per token (push.ts onePerToken); the in-app rows above still go to every account.
   const signIns = await lastSignIns(sharedTokenIds(profiles),
     async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
-  const messages = onePerToken(profiles, signIns).map(p => ({
-    to: p.push_token, ...msgOf(p.preferred_language),
-    data: { screen: 'weekend' }, sound: 'default', channelId: 'default',
+  const calm = events.filter(e => !e.is_nightlife)
+  const messages = pushPlan(profiles, plannedDigest.free, signIns, (id) => plannedDigest.messages.get(id) ?? null,
+    (lang) => (calm.length ? digestMessage(lang, calm, place) : null)).map(m => ({
+    ...m, data: { screen: 'weekend' }, sound: 'default', channelId: 'default',
   }))
   let pushErrors = 0
   const errorKinds: Record<string, number> = Object.create(null)

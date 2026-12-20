@@ -12,17 +12,30 @@ const ev = (id: string, o: Record<string, unknown> = {}) => ({
 })
 const rows = [ev('visible'), ev('hidden', { hidden_at: '2026-12-19T09:00:00Z', hidden_reason: 'ADA-GIZLE|iptal|2026-12-19T09:00:00.000Z|auto' })]
 
-Deno.test('every reminder read drops a hidden approved row, switch on or off', async () => {
+Deno.test('every approved / stale read drops a hidden approved row, switch on or off', async () => {
   for (const live of [false, true]) {
     const c = fakeClient({ events: rows })
     const reads = buildReads(c, {
       cols: '*', now, live, newestSeen: '2026-12-20T04:00:00Z',
       range: { after: now, upTo: now }, slot: { startFrom: now, startTo: now },
     })
-    assertEquals(reads.length, 3)
+    assertEquals(reads.length, live ? 3 : 4)
     const done = await Promise.all(reads)
     for (const r of done) assertEquals(r.rows.map((e: any) => e.id).includes('hidden'), false)
     assertEquals(done[0].rows.map((e: any) => e.id), ['visible'])
+  }
+})
+
+Deno.test('the cancelled read still returns a hidden CANCELLED organiser row (#842 exception), and no hidden approved row', async () => {
+  const orgHidden = ev('org-hidden-cancelled', { source: 'organizer', status: 'cancelled', hidden_at: '2026-12-19T09:00:00Z' })
+  const orgVisible = ev('org-visible-cancelled', { source: 'organizer', status: 'cancelled' })
+  for (const live of [false, true]) {
+    const c = fakeClient({ events: [...rows, orgHidden, orgVisible] })
+    const reads = buildReads(c, { cols: '*', now, live, newestSeen: '2026-12-20T04:00:00Z', range: { after: now, upTo: now }, slot: null })
+    const ids = (await Promise.all(reads)).flatMap(r => r.rows.map((e: any) => e.id))
+    assertEquals(ids.includes('org-hidden-cancelled'), true)
+    assertEquals(ids.includes('org-visible-cancelled'), true)
+    assertEquals(ids.includes('hidden'), false)   // switch on or off, a hidden approved Gişe row never comes from a DB read
   }
 })
 
