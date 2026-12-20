@@ -2731,7 +2731,7 @@ export function EventsTab() {
       rows = [...(up.data ?? []), ...(past.data ?? [])]
       total = (up.count ?? 0) + (past.count ?? 0)
     } else if (filter === 'hidden' && EVENTS_GISE_HIDE_LIVE) {
-      const { data, error } = await supabase.rpc('admin_hidden_events', { p_q: term || null })
+      const { data, error } = await supabase.rpc('admin_gise_hidden_events', { p_q: term || null })
       rows = error ? [] : (data ?? [])
       total = rows.length
     } else {
@@ -2765,10 +2765,20 @@ export function EventsTab() {
 
   useEffect(() => { load() }, [load])
 
+  function gisePlainError(error, verb) {
+    const m = error?.message ?? ''
+    if (m.includes('NOT_ALLOWED')) return 'Only a signed-in admin account can do this. Guest sessions cannot.'
+    if (m.includes('NOT_FOUND')) return 'This event no longer exists. Pull to refresh the list.'
+    if (m.includes('NOT_HIDEABLE')) return verb === 'hide'
+      ? 'Only an approved Gişe event that is not already hidden can be hidden. Refresh the list.'
+      : 'Only a hidden Gişe event can be shown again. Refresh the list.'
+    return m
+  }
+
   async function hideEvent(ev, kind) {
     if (EVENTS_GISE_HIDE_LIVE) {
       const { error } = await supabase.rpc('admin_hide_event', { p_event: ev.id, p_kind: kind })
-      if (error) { Alert.alert('Could not hide', error.message); return }
+      if (error) { Alert.alert('Could not hide', gisePlainError(error, 'hide')); return }
       setHideTarget(null)
       setDetailTarget(null)
       load()
@@ -2792,7 +2802,7 @@ export function EventsTab() {
         const { error } = EVENTS_GISE_HIDE_LIVE
           ? await supabase.rpc('admin_show_event', { p_event: ev.id })
           : await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
-        if (error) { Alert.alert('Could not show', error.message); return }
+        if (error) { Alert.alert('Could not show', EVENTS_GISE_HIDE_LIVE ? gisePlainError(error, 'show') : error.message); return }
         setDetailTarget(null)
         load()
       } },

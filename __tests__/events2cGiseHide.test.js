@@ -45,7 +45,7 @@ const { t } = require('../constants/i18n')
 jest.setTimeout(30000)
 
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
-const NEW_RPCS = ['admin_hide_event', 'admin_show_event', 'admin_hidden_events', 'my_event_plans_v2']
+const NEW_RPCS = ['admin_hide_event', 'admin_show_event', 'admin_gise_hidden_events', 'my_event_plans_v2']
 const names = () => mockRpcCalls.map(c => c[0])
 
 beforeEach(() => { mockCalls.length = 0; mockRpcCalls.length = 0; mockRpcData.current = {}; mockFlag.on = false })
@@ -132,14 +132,14 @@ describe('flag true: the RPC paths', () => {
     await act(async () => { fireEvent.press(screen.getByLabelText('Normal plan')) })
     expect(opened.mock.calls).toEqual([['ok']])
   })
-  test('admin Gizlenen reads admin_hidden_events; an auto hide shows "Gişe page gone · auto"', async () => {
+  test('admin Gizlenen reads admin_gise_hidden_events; an auto hide shows "Gişe page gone · auto"', async () => {
     mockFlag.on = true
-    mockRpcData.current.admin_hidden_events = [{ ...ev('a1', 'AUTO HIDDEN'), hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' },
+    mockRpcData.current.admin_gise_hidden_events = [{ ...ev('a1', 'AUTO HIDDEN'), hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' },
       { ...ev('a2', 'AUTO CANCELLED'), hide_reason: 'ADA-GIZLE|gise_iptal|2026-12-19T10:00:00.000Z|auto', hidden_at: '2026-12-19T10:00:00.000Z', storage: 'hidden' }]
     await render(<EventsTab />)
     await tab('Gizlenen')
     await screen.findByText('AUTO HIDDEN')
-    expect(mockRpcCalls.find(c => c[0] === 'admin_hidden_events')[1]).toEqual({ p_q: null })
+    expect(mockRpcCalls.find(c => c[0] === 'admin_gise_hidden_events')[1]).toEqual({ p_q: null })
     expect(screen.getByText(/Hidden: Gişe page gone · .* · auto/)).toBeTruthy()
     expect(screen.getByText(/Hidden: Gişe: cancelled · .* · auto/)).toBeTruthy()
     expect(screen.getAllByText('Göster')).toHaveLength(2)
@@ -150,7 +150,7 @@ describe('flag true: the RPC paths', () => {
     await render(<EventsTab />)
     await tab('Approved')
     expect(mockCalls.filter(c => c.table === 'events').some(c => c.ops.some(o => o[0] === 'is' && o[1] === 'hidden_at' && o[2] === null))).toBe(true)
-    mockRpcData.current.admin_hidden_events = [{ ...ev('a1', 'AUTO HIDDEN'), hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' }]
+    mockRpcData.current.admin_gise_hidden_events = [{ ...ev('a1', 'AUTO HIDDEN'), hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' }]
     await tab('Gizlenen')
     await screen.findByText('AUTO HIDDEN')
     await act(async () => { fireEvent.press(screen.getByLabelText('Show AUTO HIDDEN')) })

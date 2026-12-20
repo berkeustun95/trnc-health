@@ -56,7 +56,7 @@ export function samplePlans(now = Date.now()) {
 }
 export const withSamplePlans = (rows, flag, now) => (SAMPLE_GISE_ENABLED && flag ? [...samplePlans(now), ...rows] : rows)
 
-// The admin Gizlenen row: an automatic hide ("Gişe page gone", by auto), the shape admin_hidden_events returns.
+// The admin Gizlenen row: an automatic hide ("Gişe page gone", by auto), the shape admin_gise_hidden_events returns.
 export function sampleHiddenRow(now = Date.now()) {
   return {
     id: SAMPLE_HIDDEN_ID, sample: true, title: SAMPLE_HIDDEN_TITLE, organizer_name: 'Örnek (test)', start_date: new Date(now + 3 * DAY).toISOString(),
