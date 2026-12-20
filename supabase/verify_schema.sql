@@ -214,7 +214,9 @@ WITH report AS (
     ('20261290_events_organiser','place_link_attempts'),
     ('20261290_events_organiser','place_link_codes'),
     ('20261290_events_organiser','place_link_requests'),
-    ('20261290_events_organiser','place_members')
+    ('20261290_events_organiser','place_members'),
+    -- 20261310 (Events 2C): the server switch of the Gişe hide; red until it runs. The three private tables (gise_feed_absence, gise_admin_notices, gise_hide_moved) are owned by the H token.
+    ('20261310_events_gise_hide','gise_hide_settings')
   ) e(m,o)
 
   UNION ALL
@@ -1097,7 +1099,11 @@ WITH report AS (
     ('20261290_events_organiser','profiles','organiser_terms_version'),
     ('20261290_events_organiser','profiles','organizer_display_name'),
     -- 20261308: the limits-off switch column; red until it runs (filtered once 20261309 undoes it).
-    ('20261308_events_organiser_limits','event_admin_settings','limits_off')
+    ('20261308_events_organiser_limits','event_admin_settings','limits_off'),
+    -- 20261310: the switch row's three columns; red until it runs.
+    ('20261310_events_gise_hide','gise_hide_settings','id'),
+    ('20261310_events_gise_hide','gise_hide_settings','live'),
+    ('20261310_events_gise_hide','gise_hide_settings','live_since')
   ) e(m,t,c)
 
   UNION ALL
@@ -1499,7 +1505,16 @@ WITH report AS (
     ('20261290_events_organiser','withdraw_event_submission'),
     -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
     ('20261308_events_organiser_limits','my_event_allowance'),
-    ('20261308_events_organiser_limits','set_event_limits_off')
+    ('20261308_events_organiser_limits','set_event_limits_off'),
+    -- 20261310 (Events 2C): the three admin RPCs, the v2 plans list, the feed recorder and the two reads of the reminder function (G + H tokens carry grants and bodies); red until it runs.
+    -- NOTE: admin_gise_hidden_events, not admin_hidden_events: 20261290 already owns a no-argument admin_hidden_events() (the organiser's report-hidden list).
+    ('20261310_events_gise_hide','admin_hide_event'),
+    ('20261310_events_gise_hide','admin_show_event'),
+    ('20261310_events_gise_hide','admin_gise_hidden_events'),
+    ('20261310_events_gise_hide','my_event_plans_v2'),
+    ('20261310_events_gise_hide','gise_feed_record'),
+    ('20261310_events_gise_hide','event_reminder_gise_state'),
+    ('20261310_events_gise_hide','event_reminder_gise_mark_sent')
   ) e(m,o)
 
   UNION ALL
@@ -2401,7 +2416,13 @@ WITH report AS (
     ('20261290_events_organiser','place_link_requests_code_check'),
     ('20261290_events_organiser','place_link_requests_status_check'),
     ('20261290_events_organiser','place_members_via_check'),
-    ('20261290_events_organiser','profiles_organizer_display_name_check')
+    ('20261290_events_organiser','profiles_organizer_display_name_check'),
+    -- 20261310: the switch row (one row; live needs live_since) and the three private tables' CHECKs; red until it runs. event_reminder_sends_kind_check keeps its name (the H token owns plan_check).
+    ('20261310_events_gise_hide','gise_hide_settings_one_row'),
+    ('20261310_events_gise_hide','gise_hide_settings_live_since_check'),
+    ('20261310_events_gise_hide','gise_feed_absence_misses_check'),
+    ('20261310_events_gise_hide','gise_feed_absence_verdict_check'),
+    ('20261310_events_gise_hide','gise_admin_notices_kind_check')
   ) e(m,o)
 
   UNION ALL
@@ -2609,7 +2630,9 @@ WITH report AS (
     ('20261290_events_organiser','place_link_requests_place_idx'),
     ('20261290_events_organiser','place_members_one_per_place'),
     ('20261290_events_organiser','place_members_pkey'),
-    ('20261290_events_organiser','place_members_user_idx')
+    ('20261290_events_organiser','place_members_user_idx'),
+    -- 20261310: the switch row's primary key (public); the private tables' indexes belong to the H token.
+    ('20261310_events_gise_hide','gise_hide_settings_pkey')
   ) e(m,o)
 
   UNION ALL
@@ -2836,7 +2859,12 @@ WITH report AS (
     ('20261290_events_organiser','withdraw_event_submission'),
     -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
     ('20261308_events_organiser_limits','my_event_allowance'),
-    ('20261308_events_organiser_limits','set_event_limits_off')
+    ('20261308_events_organiser_limits','set_event_limits_off'),
+    -- 20261310: the three admin RPCs and the v2 plans list are EXECUTE for authenticated (the H token asserts nobody else has it and that the other three functions are service_role only); red until it runs.
+    ('20261310_events_gise_hide','admin_hide_event'),
+    ('20261310_events_gise_hide','admin_show_event'),
+    ('20261310_events_gise_hide','admin_gise_hidden_events'),
+    ('20261310_events_gise_hide','my_event_plans_v2')
   ) e(m,o)
 
   UNION ALL
@@ -4611,6 +4639,78 @@ WITH report AS (
          AND to_regprocedure('public.set_event_limits_off(boolean)') IS NULL AND to_regprocedure('public.my_event_allowance()') IS NULL
          AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_admin_settings') AND a.attname = 'limits_off' AND NOT a.attisdropped) END
   -- 20261309-END
+  -- 20261310-BEGIN
+  -- 20261310 (Events 2C database part). No notifications writer: the functions queue admin notes in private.gise_admin_notices and the push function sends them, so the 1066_notification_type writer count is NOT changed.
+  -- Tables: public.gise_hide_settings (columns id,live,live_since; live boolean NOT NULL DEFAULT false; exactly one row; the switch VALUE is not asserted: a later migration flips it) and private.gise_feed_absence / gise_admin_notices / gise_hide_moved:
+  -- RLS on, ZERO policies, no privilege (table or column) for anon, authenticated or service_role, nothing for PUBLIC. Functions: one overload each; the four client functions (admin_hide_event, admin_show_event, admin_gise_hidden_events, my_event_plans_v2) are DEFINER,
+  -- owner postgres, pinned path, EXECUTE for authenticated only; gise_feed_record / event_reminder_gise_state / event_reminder_gise_mark_sent EXECUTE for service_role only; the six private helpers and private.event_off_sale are owner-only.
+  -- Bodies: private.event_off_sale and public.event_public_card are the 20261310 bodies (md5 of prosrc, derived by scripts/test-events-gise-hide-2c-sql.mjs); the card ends with `hidden` (19 outputs); the admin RPCs gate on is_admin() and not a guest and write a private.admin_audit row;
+  -- gise_feed_record carries the rule (two misses, cap 5 / 25%, only |auto un-hidden, dry-run sentinel); my_event_plans_v2 starts with the 11 columns of my_event_plans and reads the switch; event_reminder_sends_kind_check carries plan_check. Red until 20261310 is applied.
+  -- Filtered by report_f once 20261311 (its undo) is recorded and 20261310 is not.
+  UNION ALL SELECT '20261310_events_gise_hide','2C hidden Gişe events: switch table + 3 private tables closed (RLS on, 0 policies, no client privilege); 4 client functions authenticated-only DEFINER, 3 service_role-only, helpers owner-only; event_off_sale / event_public_card are the 20261310 bodies; plan_check in the kind check',
+    COALESCE((SELECT count(*) = 4 AND bool_and(c.relrowsecurity
+                       AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                       AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES') AND NOT has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT has_any_column_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE a.grantee = 0))
+                  FROM pg_class c WHERE c.oid IN (to_regclass('public.gise_hide_settings'), to_regclass('private.gise_feed_absence'), to_regclass('private.gise_admin_notices'), to_regclass('private.gise_hide_moved'))), false)
+    AND (SELECT count(*) FROM pg_policies WHERE (schemaname || '.' || tablename) IN ('public.gise_hide_settings', 'private.gise_feed_absence', 'private.gise_admin_notices', 'private.gise_hide_moved')) = 0
+    AND COALESCE((SELECT string_agg(a.attname, ',' ORDER BY a.attnum) = 'id,live,live_since' FROM pg_attribute a WHERE a.attrelid = to_regclass('public.gise_hide_settings') AND a.attnum > 0 AND NOT a.attisdropped), false)
+    AND COALESCE((SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false' FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                   WHERE a.attrelid = to_regclass('public.gise_hide_settings') AND a.attname = 'live' AND NOT a.attisdropped), false)
+    AND COALESCE(CASE WHEN to_regclass('public.gise_hide_settings') IS NOT NULL
+                      THEN (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.gise_hide_settings', false, true, '')))[1]::text = '1' END, false)
+    AND COALESCE((SELECT count(*) = 8 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_hide_event(uuid,text)'), to_regprocedure('public.admin_show_event(uuid)'), to_regprocedure('public.admin_gise_hidden_events(text)'),
+                       to_regprocedure('public.my_event_plans_v2()'), to_regprocedure('public.gise_feed_record(text[],jsonb,boolean)'), to_regprocedure('public.event_reminder_gise_state()'),
+                       to_regprocedure('public.event_reminder_gise_mark_sent(uuid[])'), to_regprocedure('private.gise_hide_live()'))), false)
+    AND COALESCE((SELECT count(*) = 4 AND bool_and(has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.admin_hide_event(uuid,text)'), to_regprocedure('public.admin_show_event(uuid)'), to_regprocedure('public.admin_gise_hidden_events(text)'),
+                       to_regprocedure('public.my_event_plans_v2()'))), false)
+    AND COALESCE((SELECT count(*) = 3 AND bool_and(has_function_privilege('service_role', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.gise_feed_record(text[],jsonb,boolean)'), to_regprocedure('public.event_reminder_gise_state()'), to_regprocedure('public.event_reminder_gise_mark_sent(uuid[])'))), false)
+    AND COALESCE((SELECT count(*) = 7 AND bool_and(NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0))
+                  FROM pg_proc p WHERE p.oid IN (to_regprocedure('private.gise_hide_live()'), to_regprocedure('private.gise_hide_kind(text)'), to_regprocedure('private.gise_hide_recognised(text)'), to_regprocedure('private.gise_hide_at(text)'),
+                       to_regprocedure('private.tr_fold(text)'), to_regprocedure('private.event_counts_cancelled(public.events)'), to_regprocedure('private.event_off_sale(public.events)'))), false)
+    AND (SELECT count(*) FROM pg_proc p WHERE (p.pronamespace = 'public'::regnamespace AND p.proname IN ('admin_hide_event','admin_show_event','admin_gise_hidden_events','my_event_plans_v2','gise_feed_record','event_reminder_gise_state','event_reminder_gise_mark_sent'))
+                                              OR (p.pronamespace = to_regnamespace('private') AND p.proname IN ('gise_hide_live','gise_hide_kind','gise_hide_recognised','gise_hide_at','tr_fold','event_counts_cancelled','event_off_sale'))) = 14
+    AND COALESCE((SELECT md5(p.prosrc) = '25e8907dda3b7ca82531bcfcb30c0d61' FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_off_sale(public.events)')), false)
+    AND COALESCE((SELECT md5(p.prosrc) = '273232da0e9833bc21de6675c9fdc263' AND cardinality(p.proargnames) = 20 AND p.proargnames[20] = 'hidden' FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_public_card(uuid)')), false)
+    AND COALESCE((SELECT p.proargnames[1:11] = (SELECT q.proargnames FROM pg_proc q WHERE q.oid = to_regprocedure('public.my_event_plans()'))
+                     AND strpos(p.prosrc, 'private.gise_hide_live()') > 0 AND strpos(p.prosrc, 'g.user_id = (select auth.uid())') > 0 AND strpos(p.prosrc, 'NOT (select public.is_anonymous_session())') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_event_plans_v2()')), false)
+    AND COALESCE((SELECT strpos(p.prosrc, 'NOT_ALLOWED') > 0 AND strpos(p.prosrc, 'public.is_anonymous_session()') > 0 AND strpos(p.prosrc, 'public.is_admin()') > 0 AND strpos(p.prosrc, 'INSERT INTO private.admin_audit') > 0
+                     AND strpos(p.prosrc, '''event_hide''') > 0 AND strpos(p.prosrc, '''ADA-GIZLE|''') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_hide_event(uuid,text)')), false)
+    AND COALESCE((SELECT strpos(p.prosrc, 'NOT_ALLOWED') > 0 AND strpos(p.prosrc, 'public.is_anonymous_session()') > 0 AND strpos(p.prosrc, 'public.is_admin()') > 0 AND strpos(p.prosrc, 'INSERT INTO private.admin_audit') > 0
+                     AND strpos(p.prosrc, '''event_show''') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_show_event(uuid)')), false)
+    AND COALESCE((SELECT strpos(p.prosrc, 'NOT_ALLOWED') > 0 AND strpos(p.prosrc, 'public.is_anonymous_session()') > 0 AND strpos(p.prosrc, 'public.is_admin()') > 0 AND strpos(p.prosrc, 'LIMIT 300') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_gise_hidden_events(text)')), false)
+    AND COALESCE((SELECT strpos(p.prosrc, 'v_misses >= 2') > 0 AND strpos(p.prosrc, 'v_reads = 2') > 0 AND strpos(p.prosrc, 'v_n_hide < v_cap') > 0 AND strpos(p.prosrc, 'least(5, floor(v_eligible * 0.25)::int)') > 0
+                     AND strpos(p.prosrc, 'e.hidden_reason LIKE ''%|auto''') > 0 AND strpos(p.prosrc, 'AD001') > 0 AND strpos(p.prosrc, 'private.gise_hide_live() AND NOT coalesce(p_dry, true)') > 0
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.gise_feed_record(text[],jsonb,boolean)')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%day_before%' AND pg_get_constraintdef(c.oid) LIKE '%three_hours%' AND pg_get_constraintdef(c.oid) LIKE '%off_sale%' AND pg_get_constraintdef(c.oid) LIKE '%plan_check%'
+                  FROM pg_constraint c WHERE c.conname = 'event_reminder_sends_kind_check' AND c.conrelid = to_regclass('public.event_reminder_sends')), false)
+  -- 20261310-END
+  -- 20261311-BEGIN
+  -- 20261311 (the undo of 20261310): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261310 is NOT recorded, the END STATE is asserted: event_off_sale and event_public_card are 20261261's / 20261290's bodies again (md5 of prosrc),
+  -- the card has its 18 columns, every 20261310 function and table is gone, the kind check has no plan_check, and no Gişe event is hidden by hidden_at. Green again while 20261310 is recorded.
+  UNION ALL SELECT '20261311_undo_events_gise_hide','undone state: pending until 20261311 is applied; then (20261310 not recorded) the old bodies are back, the 20261310 objects are gone, no Gişe event is hidden by hidden_at',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261311_undo_events_gise_hide.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261310_events_gise_hide.sql') THEN true
+    ELSE COALESCE((SELECT md5(p.prosrc) = 'd92f10c54e6f8ab8884c43ed6f8bcdf2' FROM pg_proc p WHERE p.oid = to_regprocedure('private.event_off_sale(public.events)')), false)
+         AND COALESCE((SELECT md5(p.prosrc) = '0f08bcd6560f9176190ca4e5563678be' AND cardinality(p.proargnames) = 19 FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_public_card(uuid)')), false)
+         AND to_regclass('public.gise_hide_settings') IS NULL AND to_regclass('private.gise_feed_absence') IS NULL AND to_regclass('private.gise_admin_notices') IS NULL AND to_regclass('private.gise_hide_moved') IS NULL
+         AND to_regprocedure('public.my_event_plans_v2()') IS NULL AND to_regprocedure('public.admin_hide_event(uuid,text)') IS NULL AND to_regprocedure('public.admin_show_event(uuid)') IS NULL
+         AND to_regprocedure('public.admin_gise_hidden_events(text)') IS NULL AND to_regprocedure('public.gise_feed_record(text[],jsonb,boolean)') IS NULL AND to_regprocedure('public.event_reminder_gise_state()') IS NULL
+         AND to_regprocedure('public.event_reminder_gise_mark_sent(uuid[])') IS NULL AND to_regprocedure('private.gise_hide_live()') IS NULL AND to_regprocedure('private.event_counts_cancelled(public.events)') IS NULL
+         AND COALESCE((SELECT pg_get_constraintdef(c.oid) NOT LIKE '%plan_check%' FROM pg_constraint c WHERE c.conname = 'event_reminder_sends_kind_check' AND c.conrelid = to_regclass('public.event_reminder_sends')), false)
+         AND NOT EXISTS (SELECT 1 FROM public.events e WHERE e.source = 'gisekibris' AND e.hidden_at IS NOT NULL) END
+  -- 20261311-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -4719,8 +4819,9 @@ WITH report AS (
       AND COALESCE((SELECT strpos(d, 'g.user_id = (select auth.uid())') > 0 AND strpos(d, 'NOT (select public.is_anonymous_session())') > 0
                        AND strpos(d, 'e.status IN (''approved'', ''cancelled'')') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.my_event_plans()')) d) f), false)
-      AND COALESCE((SELECT strpos(d, 'CASE WHEN x.ended THEN NULL ELSE e.ticket_url END') > 0
-                       AND strpos(d, 'CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END') > 0
+      -- 20261310 appends `OR x.hid` to both conditions (a hidden Gişe row shows no ticket and no count); until it is applied (or after 20261311 undoes it) the old text is the live one. One count, one owner: the 20261310 token pins the new body.
+      AND COALESCE((SELECT (strpos(d, 'CASE WHEN x.ended THEN NULL ELSE e.ticket_url END') > 0 OR strpos(d, 'CASE WHEN x.ended OR x.hid THEN NULL ELSE e.ticket_url END') > 0)
+                       AND (strpos(d, 'CASE WHEN x.ended THEN NULL ELSE public.event_going_count(e.id) END') > 0 OR strpos(d, 'CASE WHEN x.ended OR x.hid THEN NULL ELSE public.event_going_count(e.id) END') > 0)
                        AND strpos(d, 'e.status IN (''approved'', ''cancelled'')') > 0
                   FROM (SELECT pg_get_functiondef(to_regprocedure('public.event_public_card(uuid)')) d) f), false)
       AND COALESCE((SELECT strpos(d, 'Asia/Famagusta') > 0 AND strpos(d, 'interval ''6 hours''') > 0
@@ -10269,6 +10370,7 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261308_events_organiser_limits' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261310_events_gise_hide' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261311_undo_events_gise_hide.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261310_events_gise_hide.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────

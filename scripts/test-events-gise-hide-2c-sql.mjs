@@ -10,6 +10,7 @@
 // Run by hand: node scripts/test-events-gise-hide-2c-sql.mjs
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { freshDb, applyFile as applyRaw } from './migration-harness.mjs'
@@ -390,6 +391,59 @@ console.log('apply, re-run, refusals')
 }
 
 const real = await suite(dir(HIDE), 'real')
+
+console.log('9. verify_schema.sql pieces (cut from the real file, run in the harness)')
+{
+  const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
+  const cut = (from, to) => { const a = VERIFY.indexOf(from), b = VERIFY.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error(`verify_schema anchor missing: ${from}`); return VERIFY.slice(a, b) }
+  const TOK = cut('  -- 20261310-BEGIN', '  -- 20261310-END'), TOK_U = cut('  -- 20261311-BEGIN', '  -- 20261311-END'), FILTER = cut('-- undo-filter:begin', '-- undo-filter:end')
+  const vrows = async (d, tok) => { const r = await q(d, 'pg', `SELECT status FROM (SELECT ''::text AS migration, ''::text AS object, false AS status WHERE false ${tok}\n) z`); return r.ok ? r.rows.map(x => x.status) : [`ERROR ${r.msg}`] }
+  const kept = async d => (await q(d, 'pg', `WITH report(section, migration, object, status) AS (VALUES
+      ('H','20261290_events_organiser','x','OK'),('H','20261310_events_gise_hide','x','OK'),('B','20261310_events_gise_hide','y','OK'),('H','20261311_undo_events_gise_hide','x','OK'))
+      ${FILTER} ORDER BY r.migration, r.section`)).rows?.map(r => r.migration.slice(0, 8) + r.section)
+  const cnt = (re) => (VERIFY.match(re) || []).length
+  eq('A, B, C, E, F and G carry the new rows (1 table; 3 columns; 7 functions; 5 constraints; 1 index; 4 grants)', [cnt(/\('20261310_events_gise_hide','gise_hide_settings'\)/g), cnt(/\('20261310_events_gise_hide','gise_hide_settings','(id|live|live_since)'\)/g), cnt(/\('20261310_events_gise_hide','(admin_hide_event|admin_show_event|admin_gise_hidden_events|my_event_plans_v2|gise_feed_record|event_reminder_gise_state|event_reminder_gise_mark_sent)'\)/g), cnt(/\('20261310_events_gise_hide','(gise_hide_settings_one_row|gise_hide_settings_live_since_check|gise_feed_absence_misses_check|gise_feed_absence_verdict_check|gise_admin_notices_kind_check)'\)/g), cnt(/\('20261310_events_gise_hide','gise_hide_settings_pkey'\)/g)], [1, 3, 11, 5, 1].map((x, i) => i === 2 ? 11 : x))
+  eq('the two pieces are each ONE `UNION ALL SELECT` row', [TOK.match(/^  UNION ALL SELECT /gm)?.length, TOK_U.match(/^  UNION ALL SELECT /gm)?.length], [1, 1])
+  // the names the A/B/C/E/F/G rows list exist after the apply (derived from the catalogs)
+  const dA = await base(); await applyFile(dA, dir(HIDE))
+  const names = async (sql) => (await q(dA, 'pg', sql)).rows.map(r => r.n)
+  const listed = re => [...VERIFY.matchAll(re)].map(m => m[1])
+  const fnNames = [...new Set(listed(/\('20261310_events_gise_hide','([a-z_0-9]+)'\)/g))]
+  const have = new Set(await names(`SELECT proname AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION SELECT conname FROM pg_constraint UNION SELECT indexname FROM pg_indexes WHERE schemaname = 'public' UNION SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace`))
+  eq('every name the A / C / E / F rows list for 20261310 exists in the catalogs after the apply', fnNames.filter(n => !have.has(n)), [])
+  eq('RED: with 20261290 only, the 20261310 row is false', await vrows(await base(), TOK), [false])
+  eq('with 20261310 applied it is true', await vrows(dA, TOK), [true])
+  eq('the undo row is green while the undo is not recorded', await vrows(dA, TOK_U), [true])
+  const mut = async (sql, tok = TOK) => { const d = await base(); await applyFile(d, dir(HIDE)); await q(d, 'pg', sql); return vrows(d, tok) }
+  for (const [name, sql] of [
+    ['anon EXECUTE on gise_feed_record', `GRANT EXECUTE ON FUNCTION public.gise_feed_record(text[], jsonb, boolean) TO anon`],
+    ['authenticated EXECUTE on gise_feed_record', `GRANT EXECUTE ON FUNCTION public.gise_feed_record(text[], jsonb, boolean) TO authenticated`],
+    ['PUBLIC EXECUTE on admin_hide_event', `GRANT EXECUTE ON FUNCTION public.admin_hide_event(uuid, text) TO PUBLIC`],
+    ['service_role EXECUTE on admin_show_event', `GRANT EXECUTE ON FUNCTION public.admin_show_event(uuid) TO service_role`],
+    ['anon EXECUTE on my_event_plans_v2', `GRANT EXECUTE ON FUNCTION public.my_event_plans_v2() TO anon`],
+    ['authenticated EXECUTE on the private helper', `GRANT EXECUTE ON FUNCTION private.gise_hide_kind(text) TO authenticated`],
+    ['authenticated SELECT on the switch table', `GRANT SELECT ON public.gise_hide_settings TO authenticated`],
+    ['service_role UPDATE on one private table', `GRANT UPDATE ON private.gise_feed_absence TO service_role`],
+    ['a policy on a private table', `CREATE POLICY p ON private.gise_admin_notices FOR SELECT TO authenticated USING (true)`],
+    ['RLS off on the moved-set table', `ALTER TABLE private.gise_hide_moved DISABLE ROW LEVEL SECURITY`],
+    ['a changed event_off_sale body', `CREATE OR REPLACE FUNCTION private.event_off_sale(e public.events) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $f$ SELECT false $f$`],
+    ['a changed card body (same columns)', `DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.event_public_card(uuid)'::regprocedure), 'x.hid', 'false'); END $x$`],
+    ['the kind check without plan_check', `ALTER TABLE public.event_reminder_sends DROP CONSTRAINT event_reminder_sends_kind_check, ADD CONSTRAINT event_reminder_sends_kind_check CHECK (kind IN ('day_before', 'three_hours', 'off_sale'))`],
+    ['a second my_event_plans_v2 overload', `CREATE FUNCTION public.my_event_plans_v2(p_x int) RETURNS int LANGUAGE sql AS $f$ SELECT 1 $f$`],
+    ['live without a default (DEFAULT dropped)', `ALTER TABLE public.gise_hide_settings ALTER COLUMN live DROP DEFAULT`],
+    ['the feed recorder losing its dry-run sentinel', `DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.gise_feed_record(text[],jsonb,boolean)'::regprocedure), 'AD001', 'AD002'); END $x$`],
+    ['an admin RPC without its audit row', `DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_show_event(uuid)'::regprocedure), 'INSERT INTO private.admin_audit', 'INSERT INTO private.x_audit'); END $x$`],
+  ]) eq(`RED: the row notices ${name}`, await mut(sql), [false])
+  eq('the filter keeps every row while nothing is undone', await kept(dA), ['20261290H', '20261310B', '20261310H', '20261311H'])
+  {
+    const d = await base(); await applyFile(d, dir(HIDE)); await q(d, 'pg', `INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('${HIDE}', 'x') ON CONFLICT (filename) DO NOTHING`)
+    const u = await applyFile(d, dir(UNDO)); ok('the undo applies for the verify check', u.ok, u.msg)
+    eq('after the undo: the 20261310 row reads false, the filter drops its rows, the undo row (end state) is true', [await vrows(d, TOK), await kept(d), await vrows(d, TOK_U)], [[false], ['20261290H', '20261311H'], [true]])
+    await q(d, 'pg', `CREATE OR REPLACE FUNCTION private.event_off_sale(e public.events) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $f$ SELECT false $f$`)
+    eq('RED: the undo row notices a body that is not the 20261261 one', await vrows(d, TOK_U), [false])
+  }
+}
+
 // the undo, on a database with rows moved and rows hidden after
 console.log('7. the undo')
 {
