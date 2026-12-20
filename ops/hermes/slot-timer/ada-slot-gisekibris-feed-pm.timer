@@ -1,0 +1,11 @@
+[Unit]
+Description=ADA timer slot ada-slot-gisekibris-feed-pm (16:15 UTC, evening absence check)
+
+[Timer]
+OnCalendar=*-*-* 16:15:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=ada-slot@gisekibris-feed.service
+
+[Install]
+WantedBy=timers.target
