@@ -49,7 +49,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
 
-prodWriteGuard({ wouldWrite: true, workflow: 'gisekibris-feed' })
+prodWriteGuard({ wouldWrite: !process.argv.includes('--selftest'), workflow: 'gisekibris-feed' })
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SOURCE = 'gisekibris'
@@ -58,6 +58,18 @@ const SOURCE = 'gisekibris'
 // paging on it would train the reader to ignore this. Two consecutive misses is.
 const MAX_AGE_H = 48
 const warnOnly = process.argv.includes('--warn')
+
+// Events 2C: a hidden row (hidden_at set, status still 'approved' since 20261310) is never in the app, so the
+// service-key count below leaves it out. Filter on the column, not on status alone.
+export const approvedVisible = q => q.eq('status','approved').is('hidden_at', null)
+if (process.argv.includes('--selftest')) {
+  const calls = []
+  const q = { eq: (...a) => (calls.push(['eq', ...a]), q), is: (...a) => (calls.push(['is', ...a]), q) }
+  approvedVisible(q)
+  const ok = calls.some(c => c[0]==='eq' && c[1]==='status' && c[2]==='approved') && calls.some(c => c[0]==='is' && c[1]==='hidden_at' && c[2]===null)
+  console.log(`  ${ok ? '✓' : '✗'} approved count filters hidden_at IS NULL`)
+  process.exit(ok ? 0 : 1)
+}
 
 function loadEnv() {
   const p = resolve(ROOT, '.env')
@@ -107,8 +119,8 @@ if (fresh?.length) {
 }
 
 const { count: total } = await admin.from('events').select('*', {count:'exact', head:true}).eq('source', SOURCE)
-const { count: approved } = await admin.from('events').select('*', {count:'exact', head:true}).eq('source', SOURCE).eq('status','approved')
-console.log(`    ${total} rows · ${approved} approved`)
+const { count: approved } = await approvedVisible(admin.from('events').select('*', {count:'exact', head:true}).eq('source', SOURCE))
+console.log(`    ${total} rows · ${approved} approved and not hidden`)
 
 // ── 2. can a user still SEE anything? ──────────────────────────────────────
 // A guest, because that is what the app is: signInAnonymously() carries a real

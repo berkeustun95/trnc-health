@@ -138,8 +138,16 @@ prodWriteGuard({ wouldWrite: !dry && !selftest, workflow: 'gisekibris-feed',
 //   probe = { ok:boolean, status:number|null, flag:true|false|null, error?:string }
 // flag === null means absent OR contradictory — both unknown, deliberately merged
 // because neither is evidence.
+// Events 2C: a hand or auto hide keeps status 'approved' and sets hidden_at (20261310). The service key
+// reads such a row, so every count and write below decides what hidden means: it is never cancelled,
+// never part of the cap's base and never "in app". It still goes to gise_feed_record (seen / absent).
+export const isHidden = r => r?.hidden_at != null
+export const capBase = rows => rows.filter(r => !isHidden(r)).length
+export const inApp = (d, over) => !!d && d.status === 'approved' && !isHidden(d) && !over
+
 export function decide(row, probe) {
   if (row.status !== 'approved')      return { verdict: 'skip',    why: `status is ${row.status}, not approved` }
+  if (isHidden(row))                  return { verdict: 'skip',    why: 'hidden (hidden_at set): not in the app, never cancelled here' }
   if (row.source !== SOURCE)          return { verdict: 'skip',    why: `source is ${row.source}` }
   if (!(new Date(row.start_date) >= new Date(row.now ?? Date.now())))
                                       return { verdict: 'skip',    why: 'past-dated' }
@@ -227,6 +235,19 @@ if (selftest) {
   T('flag TRUE but a draft row',     {...base, status:'draft'},                    {ok:true,status:200,flag:true}, 'skip')
   T('flag TRUE but not our source',  {...base, source:'manual'},                   {ok:true,status:200,flag:true}, 'skip')
   T('flag TRUE but HELD (skipped / feed-cancelled)', {...base, held:true}, {ok:true,status:200,flag:true}, 'skip')
+  T('flag TRUE but HIDDEN (hidden_at set, still approved)', {...base, hidden_at:'2026-12-20T00:00:00Z'}, {ok:true,status:200,flag:true}, 'skip')
+  T('flag TRUE, hidden_at null is not hidden', {...base, hidden_at:null}, {ok:true,status:200,flag:true}, 'cancel')
+  {
+    const rs = [...Array(8)].map(() => ({ hidden_at: null })).concat([...Array(4)].map(() => ({ hidden_at: '2026-12-20T00:00:00Z' })))
+    const base8 = capBase(rs), share = 2 / base8
+    const ok = base8 === 8 && share <= MAX_SHARE && 3 / base8 > MAX_SHARE && 3 / rs.length <= MAX_SHARE
+    if (!ok) FAILS++
+    console.log(`    ${ok ? '✓' : '✗'} ${'cap base excludes hidden rows (8 visible + 4 hidden)'.padEnd(52)} base ${base8}`)
+    const a = inApp({ status:'approved', hidden_at:null }, false), b = inApp({ status:'approved', hidden_at:'x' }, false)
+    const ok2 = a === true && b === false
+    if (!ok2) FAILS++
+    console.log(`    ${ok2 ? '✓' : '✗'} ${'in_app is false for a hidden row'.padEnd(52)} visible ${a} hidden ${b}`)
+  }
   {
     const h = heldIds({ skipped: [{ external_id: 'gk-A', also_external_id: 'gk-C' }, { external_id: null }], feed_cancelled: [{ external_id: 'gk-B' }] })
     const ok = [...h].sort().join(',') === 'gk-A,gk-B,gk-C'
@@ -401,7 +422,7 @@ async function readFlag(url) {
 
 const nowIso = new Date().toISOString()
 const { data: rows, error } = await readAllResult((a, b) => sb.from('events')
-  .select('external_id,title,start_date,status,source,ticket_url', { count: 'exact' })
+  .select('external_id,title,start_date,status,source,ticket_url,hidden_at', { count: 'exact' })
   .eq('source', SOURCE).eq('status','approved').gte('start_date', nowIso).order('start_date').order('id').range(a, b))
 if (error) fail(`read failed: ${error.message}`)
 
@@ -475,11 +496,11 @@ if (held.size) {
   const { isEventOver } = await import('../utils/eventVisibility.js')
   // unpaged-ok: .in() over this run's held ids, at most the feed's own size (tens of rows)
   const { data: heldRows, error: hErr } = await sb.from('events')
-    .select('external_id,title,start_date,end_date,status').eq('source', SOURCE).in('external_id', [...held])
+    .select('external_id,title,start_date,end_date,status,hidden_at').eq('source', SOURCE).in('external_id', [...held])
   if (hErr) fail(`read of held rows failed: ${hErr.message}`)
   const byId = new Map((heldRows ?? []).map(r => [r.external_id, r]))
   const tag = r => { const d = byId.get(r.external_id)
-    return { ...r, in_app: !!d && d.status === 'approved' && !isEventOver(d), db_status: d?.status ?? null } }
+    return { ...r, in_app: inApp(d, d && isEventOver(d)), db_status: d?.status ?? null } }
   report = { skipped: (seedJson.meta?.skipped ?? []).map(r => r.external_id ? tag(r) : { ...r, in_app: false, db_status: null }),
                    feed_cancelled: (seedJson.meta?.feed_cancelled ?? []).map(tag) }
   console.log(`\n  held (never swept): ${held.size}`)
@@ -498,7 +519,7 @@ const absent = rows.filter(r => !feedIds.has(r.external_id))
 const eligible = absent.filter(r => !held.has(r.external_id))
 console.log('')
 console.log(`Gişe Kıbrıs cancellation sweep${dry ? '  (DRY RUN — nothing written)' : ''}`)
-console.log(`  feed: ${feedIds.size} events · approved & future-dated in DB: ${rows.length}`)
+console.log(`  feed: ${feedIds.size} events · approved & future-dated in DB: ${rows.length} (${capBase(rows)} visible, ${rows.length - capBase(rows)} hidden)`)
 console.log(`  candidates (absent from the feed, not held): ${eligible.length} · link-checked (held included): ${absent.length}`)
 if (!absent.length) { await recordFeed([]); console.log('\n  Nothing to consider.\n'); process.exit(0) }
 
@@ -540,7 +561,7 @@ if (unknown.length) {
 await recordFeed(await pagesFor(...pending))
 
 // ─── Dead links ─────────────────────────────────────────────────────────────
-const dead = decided.map(d => ({ d, h: linkHealth(d.probe) })).filter(x => x.h.verdict === 'dead')
+const dead = decided.filter(d => !isHidden(d.row)).map(d => ({ d, h: linkHealth(d.probe) })).filter(x => x.h.verdict === 'dead')
 console.log(`\n  ── Buy Ticket links (absent from the feed) ──`)
 console.log(`    dead ${dead.length}  (404 / not-found page; a 5xx or timeout is not dead)`)
 const mayNull = mayNullDead({ nullDead, dry, deadCount: dead.length })
@@ -557,7 +578,7 @@ for (const { d, h } of dead) {
     // ticket_url only. Matching the probed URL means a link changed since the read is left alone.
     const { data, error: nErr } = await sb.from('events')
       .update({ ticket_url: null, updated_at: new Date().toISOString() })
-      .eq('external_id', d.row.external_id).eq('source', SOURCE).eq('status', 'approved')
+      .eq('external_id', d.row.external_id).eq('source', SOURCE).eq('status', 'approved').is('hidden_at', null)
       .eq('ticket_url', d.row.ticket_url).select('external_id')
     if (nErr) fail(`nulling ticket_url failed for ${d.row.external_id}: ${nErr.message}`)
     entry.nulled = data.length === 1
@@ -578,14 +599,15 @@ else if (dead.length && !nullDead)
 if (!toCancel.length) { console.log('\n  Nothing to cancel.\n'); process.exit(0) }
 
 // ─── The cap ────────────────────────────────────────────────────────────────
-const share = toCancel.length / Math.max(rows.length, 1)
+const visibleCount = capBase(rows)
+const share = toCancel.length / Math.max(visibleCount, 1)
 if (toCancel.length > MAX_CANCEL || share > MAX_SHARE) {
   console.error('')
   const nulled = report.dead_links.filter(e => e.nulled).length
   console.error(`  ⛔ STOPPING — the cap refused this run. NO ROW WAS CANCELLED` +
                 (nulled ? ` (the ${nulled} dead-link null(s) above were written).` : '.'))
   console.error(`     would cancel ${toCancel.length} row(s); cap is ${MAX_CANCEL} absolute and ${Math.round(MAX_SHARE*100)}% of the`)
-  console.error(`     ${rows.length} approved future-dated rows (this run: ${Math.round(share*100)}%).`)
+  console.error(`     ${visibleCount} visible approved future-dated rows (this run: ${Math.round(share*100)}%).`)
   console.error('')
   console.error('     A batch this large is more likely a truncated feed than a real wave of')
   console.error('     cancellations — and a truncated feed that passes the fetch guard is exactly')
@@ -605,7 +627,7 @@ if (dry) {
 const ids = toCancel.map(d => d.row.external_id)
 const { data: moved, error: wErr } = await sb.from('events')
   .update({ status:'cancelled', updated_at:new Date().toISOString() })
-  .in('external_id', ids).eq('source', SOURCE).eq('status','approved')
+  .in('external_id', ids).eq('source', SOURCE).eq('status','approved').is('hidden_at', null)
   .select('external_id,title,start_date,status')
 if (wErr) fail(`write failed: ${wErr.message}`)
 
