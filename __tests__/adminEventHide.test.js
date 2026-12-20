@@ -1,4 +1,4 @@
-import { HIDE_TAG, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchPattern, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
+import { HIDE_TAG, buildHideReason, parseHide, hideOf, isHiddenEvent, canHide, canShow, searchPattern, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
 import { searchMatch } from '../utils/searchFold'
 
 const ADMIN = '11111111-1111-4111-8111-111111111111'
@@ -93,5 +93,28 @@ describe('order', () => {
       { id: 'c', rejection_reason: 'Gişe page gone, hidden 17 Dec' },
     ]
     expect(sortHidden(rows).map(e => e.id)).toEqual(['b', 'c', 'a'])
+  })
+})
+
+describe('Events 2C: automatic hides and the hidden_at storage', () => {
+  const auto = k => `${HIDE_TAG}|${k}|2026-12-20T09:41:00.000Z|auto`
+  test('sayfa_yok and gise_iptal by auto read as "Gişe page gone" / "Gişe: cancelled", by auto', () => {
+    expect(parseHide(auto('sayfa_yok'))).toEqual({ kind: 'sayfa_yok', label: 'Gişe page gone', at: AT, by: 'auto', legacy: false, text: 'Gişe page gone' })
+    expect(parseHide(auto('gise_iptal'))).toMatchObject({ kind: 'gise_iptal', label: 'Gişe: cancelled', by: 'auto' })
+  })
+  test('the auto kinds are never accepted from an admin id, nor a hand kind from auto', () => {
+    expect(parseHide(`${HIDE_TAG}|sayfa_yok|2026-12-20T09:41:00.000Z|${ADMIN}`)).toBeNull()
+    expect(parseHide(`${HIDE_TAG}|iptal|2026-12-20T09:41:00.000Z|auto`)).toBeNull()
+    expect(() => buildHideReason('sayfa_yok', AT, ADMIN)).toThrow()
+  })
+  test('hidden_reason / hide_reason (flag on) win over the 2A rejection_reason; a hidden_at row cannot be hidden again; samples cannot be shown', () => {
+    const h = { status: 'approved', source: 'gisekibris', hidden_at: AT.toISOString(), hidden_reason: auto('sayfa_yok') }
+    expect(hideOf(h).by).toBe('auto')
+    expect(isHiddenEvent(h)).toBe(true)
+    expect(isHiddenEvent({ status: 'approved', source: 'gisekibris', hide_reason: auto('gise_iptal') })).toBe(true)
+    expect(canHide(h)).toBe(false)
+    expect(canShow(h)).toBe(true)
+    expect(canShow({ ...h, sample: true })).toBe(false)
+    expect(isHiddenEvent({ status: 'approved', hidden_at: null, hidden_reason: null })).toBe(false)
   })
 })

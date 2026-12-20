@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
-import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
+import { HIDE_KINDS, buildHideReason, hideOf, isHiddenEvent, canHide, canShow, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
+import { EVENTS_GISE_HIDE_LIVE } from '../constants/flags'
+import { useSampleGiseHide, sampleHiddenRow } from '../utils/sampleGiseHide'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
@@ -2537,7 +2539,7 @@ function HideEventModal({ event, onConfirm, onCancel }) {
 }
 
 function HiddenLine({ hide, names }) {
-  const who = hide.legacy ? 'database (migration)' : (names[hide.by] || 'admin')
+  const who = hide.legacy ? 'database (migration)' : hide.by === 'auto' ? 'auto' : (names[hide.by] || 'admin')
   const when = hide.legacy ? hide.text.replace(/^.*hidden /, '') : eventWhen(hide.at.toISOString())
   return (
     <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>
@@ -2554,6 +2556,8 @@ const EVENT_FILTERS = [
   { key: 'all', label: 'All' },
 ]
 const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
+// Events 2C: hidden_at / hidden_reason exist in production already, but are read only under EVENTS_GISE_HIDE_LIVE.
+const EVENT_COLS_HIDE = `${EVENT_COLS}, hidden_at, hidden_reason`
 const UP_LIMIT = 300
 const PAST_LIMIT = 100
 const LIST_LIMIT = 300
@@ -2700,6 +2704,7 @@ export function EventsTab() {
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
   const [hideTarget, setHideTarget] = useState(null)
+  const sampleGise = useSampleGiseHide()
 
   useEffect(() => {
     const id = setTimeout(() => setTerm(query.trim()), 300)
@@ -2710,20 +2715,25 @@ export function EventsTab() {
     setLoading(true)
     const or = searchOr(term)
     const base = () => {
-      let q = supabase.from('events').select(EVENT_COLS, { count: 'exact' })
+      let q = supabase.from('events').select(EVENTS_GISE_HIDE_LIVE ? EVENT_COLS_HIDE : EVENT_COLS, { count: 'exact' })
       if (or) q = q.or(or)
       return q
     }
+    const approvedBase = () => (EVENTS_GISE_HIDE_LIVE ? base().is('hidden_at', null) : base())
     const nowIso = new Date().toISOString()
     let rows = []
     let total = 0
     if (filter === 'approved') {
       const [up, past] = await Promise.all([
-        base().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
-        base().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+        approvedBase().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+        approvedBase().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
       ])
       rows = [...(up.data ?? []), ...(past.data ?? [])]
       total = (up.count ?? 0) + (past.count ?? 0)
+    } else if (filter === 'hidden' && EVENTS_GISE_HIDE_LIVE) {
+      const { data, error } = await supabase.rpc('admin_gise_hidden_events', { p_q: term || null })
+      rows = error ? [] : (data ?? [])
+      total = rows.length
     } else {
       let q = base().order('created_at', { ascending: false }).limit(LIST_LIMIT)
       if (filter === 'hidden' || filter === 'rejected') q = q.eq('status', 'rejected')
@@ -2743,7 +2753,7 @@ export function EventsTab() {
       const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
       byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
     }
-    const hiders = [...new Set(rows.map(e => parseHide(e.rejection_reason)?.by).filter(Boolean))]
+    const hiders = [...new Set(rows.map(e => hideOf(e)?.by).filter(b => b && b !== 'auto'))]
     if (hiders.length) {
       const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', hiders)
       setHiderNames(Object.fromEntries((ps ?? []).map(p => [p.id, p.full_name])))
@@ -2755,7 +2765,25 @@ export function EventsTab() {
 
   useEffect(() => { load() }, [load])
 
+  function gisePlainError(error, verb) {
+    const m = error?.message ?? ''
+    if (m.includes('NOT_ALLOWED')) return 'Only a signed-in admin account can do this. Guest sessions cannot.'
+    if (m.includes('NOT_FOUND')) return 'This event no longer exists. Pull to refresh the list.'
+    if (m.includes('NOT_HIDEABLE')) return verb === 'hide'
+      ? 'Only an approved Gişe event that is not already hidden can be hidden. Refresh the list.'
+      : 'Only a hidden Gişe event can be shown again. Refresh the list.'
+    return m
+  }
+
   async function hideEvent(ev, kind) {
+    if (EVENTS_GISE_HIDE_LIVE) {
+      const { error } = await supabase.rpc('admin_hide_event', { p_event: ev.id, p_kind: kind })
+      if (error) { Alert.alert('Could not hide', gisePlainError(error, 'hide')); return }
+      setHideTarget(null)
+      setDetailTarget(null)
+      load()
+      return
+    }
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { Alert.alert('Could not hide', 'No signed-in session.'); return }
     const { error } = await supabase.from('events')
@@ -2771,8 +2799,10 @@ export function EventsTab() {
     Alert.alert(`Show "${ev.title}" again?`, 'It shows in the app again.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Göster', onPress: async () => {
-        const { error } = await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
-        if (error) { Alert.alert('Could not show', error.message); return }
+        const { error } = EVENTS_GISE_HIDE_LIVE
+          ? await supabase.rpc('admin_show_event', { p_event: ev.id })
+          : await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
+        if (error) { Alert.alert('Could not show', EVENTS_GISE_HIDE_LIVE ? gisePlainError(error, 'show') : error.message); return }
         setDetailTarget(null)
         load()
       } },
@@ -2805,6 +2835,7 @@ export function EventsTab() {
   }
 
   let listData = events
+  if (filter === 'hidden' && sampleGise && !term) listData = [sampleHiddenRow(), ...events]
   if (filter === 'approved') {
     const { up, past } = splitByDate(events, Date.now())
     listData = [
@@ -2857,7 +2888,7 @@ export function EventsTab() {
               <View style={s.card}>
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  onPress={() => setDetailTarget(item)}
+                  onPress={() => { if (!item.sample) setDetailTarget(item) }}
                   style={[s.cardRow, { justifyContent: 'space-between', alignItems: 'flex-start' }]}
                 >
                   <View style={{ flex: 1 }}>
@@ -2870,7 +2901,7 @@ export function EventsTab() {
                       </Text>
                     )}
                     {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
-                    <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>
+                    {!item.sample && <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>}
                   </View>
                   <View style={[s.pillGrey, { backgroundColor: eventStatusColor(item.status) + '20', marginLeft: 8 }]}>
                     <Text style={[s.pillText, { color: eventStatusColor(item.status) }]}>{item.status}</Text>
@@ -2878,7 +2909,7 @@ export function EventsTab() {
                 </TouchableOpacity>
 
                 {isHiddenEvent(item) ? (
-                  <HiddenLine hide={parseHide(item.rejection_reason)} names={hiderNames} />
+                  <HiddenLine hide={hideOf(item)} names={hiderNames} />
                 ) : item.status === 'rejected' && item.rejection_reason ? (
                   <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>Reason: {item.rejection_reason}</Text>
                 ) : null}

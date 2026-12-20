@@ -23,6 +23,7 @@ import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
 import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
+import { EVENTS_GISE_HIDE_LIVE } from '../constants/flags'
 import EventViewRow from '../components/events/EventViewRow'
 import EventDatesSheet from '../components/events/EventDatesSheet'
 import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
@@ -661,7 +662,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
   // EVENTS_VIEWS: the base set (utils/eventViews.js) and which views exist. Availability comes from the base set alone, so a search
   // or a filter can never make a view disappear. The counts are read once per set of ids (and on refresh); a failed first read hides Popüler.
-  const base = useStable(useMemo(() => (EVENTS_VIEWS ? baseSet(events, { now, adult }) : []), [events, now, adult]))
+  const base = useStable(useMemo(() => (EVENTS_VIEWS ? baseSet(events, { now, adult, gisehide: EVENTS_GISE_HIDE_LIVE }) : []), [events, now, adult]))
   const fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc('event_going_counts', { p_ids: chunk })) : null
   const baseIdsKey = useMemo(() => base.map(e => e.id).join(','), [base])
   useEffect(() => {

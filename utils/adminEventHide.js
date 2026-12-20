@@ -10,6 +10,8 @@ export const HIDE_KINDS = [
   { key: 'diger', label: 'Diğer' },
 ]
 const KIND_LABEL = Object.fromEntries(HIDE_KINDS.map(k => [k.key, k.label]))
+// Automatic hides (Events 2C, written by gise_feed_record, by = 'auto'). Never offered as a Gizle choice.
+const AUTO_LABEL = { sayfa_yok: 'Gişe page gone', gise_iptal: 'Gişe: cancelled' }
 
 // The reasons the hide migrations stored (20261292: 3 rows, 20261301: 1 row). Exact text, nothing looser.
 const LEGACY_RE = /^(Left Gişe feed|Gişe page gone), hidden (\d{1,2}) (Dec)$/
@@ -27,10 +29,11 @@ export function parseHide(reason, { year = 2026 } = {}) {
   if (typeof reason !== 'string') return null
   const parts = reason.split('|')
   if (parts[0] === HIDE_TAG) {
-    if (parts.length !== 4 || !KIND_LABEL[parts[1]]) return null
+    const label = parts[3] === 'auto' ? AUTO_LABEL[parts[1]] : KIND_LABEL[parts[1]]
+    if (parts.length !== 4 || !label) return null
     const at = new Date(parts[2])
     if (Number.isNaN(at.getTime())) return null
-    return { kind: parts[1], label: KIND_LABEL[parts[1]], at, by: parts[3] || null, legacy: false, text: KIND_LABEL[parts[1]] }
+    return { kind: parts[1], label, at, by: parts[3] || null, legacy: false, text: label }
   }
   const m = LEGACY_RE.exec(reason)
   if (m) {
@@ -40,9 +43,12 @@ export function parseHide(reason, { year = 2026 } = {}) {
   return null
 }
 
-export const isHiddenEvent = e => e?.status === 'rejected' && parseHide(e.rejection_reason) != null
-export const canHide = e => e?.status === 'approved' && e?.source !== 'organizer'
-export const canShow = e => isHiddenEvent(e) && e?.source !== 'organizer'
+// The reason a row is hidden for: hidden_reason / hide_reason (Events 2C, only present with EVENTS_GISE_HIDE_LIVE), else the 2A
+// storage (status 'rejected' + rejection_reason).
+export const hideOf = e => parseHide(e?.hidden_reason ?? e?.hide_reason ?? (e?.status === 'rejected' ? e.rejection_reason : null))
+export const isHiddenEvent = e => hideOf(e) != null
+export const canHide = e => e?.status === 'approved' && e?.source !== 'organizer' && !e?.hidden_at
+export const canShow = e => isHiddenEvent(e) && e?.source !== 'organizer' && !e?.sample
 
 // A search term made safe for PostgREST ilike inside or=(…): characters that would break the filter syntax go, and
 // letters Turkish case/accents make unequal (İ/i/ı/I, ş/s, ç/c, ğ/g, ö/o, ü/u) become the one-character wildcard,
@@ -69,6 +75,6 @@ export function splitByDate(rows, now) {
 
 // Gizlenen: newest hide first.
 export function sortHidden(rows) {
-  const at = e => parseHide(e.rejection_reason)?.at?.getTime() ?? 0
+  const at = e => hideOf(e)?.at?.getTime() ?? 0
   return [...rows].sort((a, b) => at(b) - at(a) || String(a.id).localeCompare(String(b.id)))
 }
