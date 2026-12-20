@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertNotEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import { inWindow, digestMessage, weekendWindow, type DigestEvent } from './digest.ts'
-import { digestEvents, nightlifeFreeIds, planDigest, type Candidate, type RuleEvent } from './rules.ts'
+import { onePerToken } from '../send-duty-notification/push.ts'
+import { digestEvents, nightlifeFreeIds, planDigest, pushPlan, type Candidate, type RuleEvent } from './rules.ts'
 
 const W = weekendWindow(new Date('2026-12-04T15:00:00Z'))   // Sat 5 - Mon 7 Dec
 const TODAY = '2026-12-04'
@@ -90,5 +91,40 @@ Deno.test('OLD vs NEW (gate off) with a test and a hidden event listed: differs 
   for (const p of PEOPLE) {
     assertNotEquals(r.messages.get(p.id), oldMsg(rows, p.preferred_language))
     assertEquals(r.messages.get(p.id), oldMsg([e('A'), e('B')], p.preferred_language))
+  }
+})
+
+// ── shared phone (one push per token) ────────────────────────────────────────────────────────────────────────
+const sp = (id: string, token: string | null, lang: string | null) => ({ id, push_token: token, preferred_language: lang })
+const own = (id: string) => ({ title: `own-${id}`, body: 'full' })
+const calmOf = (lang: string) => ({ title: `calm-${lang}`, body: 'free' })
+
+Deno.test('pushPlan: shared token minor + adult gets the nightlife-free version, language from the account onePerToken picks (either order)', () => {
+  const ps = [sp('adult', 'T', 'Turkish'), sp('minor', 'T', 'German')]
+  const adultLast = pushPlan(ps, new Set(['minor']), new Map([['adult', 2], ['minor', 1]]), own, calmOf)
+  assertEquals(adultLast, [{ to: 'T', title: 'calm-Turkish', body: 'free' }])
+  const minorLast = pushPlan(ps, new Set(['minor']), new Map([['adult', 1], ['minor', 2]]), own, calmOf)
+  assertEquals(minorLast, [{ to: 'T', title: 'calm-German', body: 'free' }])
+})
+
+Deno.test('pushPlan: nightlife-free list empty = no push for the shared phone, others unaffected', () => {
+  const ps = [sp('adult', 'T', 'Turkish'), sp('minor', 'T', null), sp('other', 'U', 'Turkish')]
+  const r = pushPlan(ps, new Set(['minor']), new Map(), own, () => null)
+  assertEquals(r, [{ to: 'U', title: 'own-other', body: 'full' }])
+})
+
+Deno.test('pushPlan: shared token of two adults is unchanged from onePerToken', () => {
+  const ps = [sp('a1', 'T', 'Turkish'), sp('a2', 'T', 'German'), sp('x', 'U', 'Arabic')]
+  const si = new Map([['a1', 1], ['a2', 2]])
+  const r = pushPlan(ps, new Set(), si, own, calmOf)
+  assertEquals(r, onePerToken(ps, si).map(p => ({ to: p.push_token!, ...own(p.id) })))
+  assertEquals(r.map(m => m.title), ['own-a2', 'own-x'])
+})
+
+Deno.test('pushPlan: gate off (free empty) is byte-identical to today onePerToken output, including no-token and unknown sign-ins', () => {
+  const ps = [sp('a', 'T', 'Turkish'), sp('b', 'T', 'German'), sp('n', null, 'Turkish'), sp('c', 'V', null), sp('d', 'V', 'French')]
+  for (const si of [new Map<string, number>(), new Map([['b', 5]]), new Map([['a', 9], ['b', 5], ['d', 1]])]) {
+    const old = onePerToken(ps, si).map(p => ({ to: p.push_token, ...own(p.id) }))
+    assertEquals(pushPlan(ps, new Set(), si, own, calmOf), old)
   }
 })

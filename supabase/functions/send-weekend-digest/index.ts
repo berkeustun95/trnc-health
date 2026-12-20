@@ -17,10 +17,10 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { readAllById } from '../send-duty-notification/page.ts'
-import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
+import { lastSignIns, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { famagustaToday, toGate, type Gate } from '../_shared/nightlife-rules.ts'
-import { weekendWindow, weekPick, type DigestPlace } from './digest.ts'
-import { digestEvents, planDigest, type Candidate, type RuleEvent } from './rules.ts'
+import { digestMessage, weekendWindow, weekPick, type DigestPlace } from './digest.ts'
+import { digestEvents, planDigest, pushPlan, type Candidate, type RuleEvent } from './rules.ts'
 
 const MAX_ERROR_KINDS = 20
 
@@ -144,11 +144,12 @@ serve(async (req) => {
   }
 
   // ONE push per token (push.ts onePerToken); the in-app rows above still go to every account.
-  const signIns = await lastSignIns(sharedTokenIds(recipients),
+  const signIns = await lastSignIns(sharedTokenIds(profiles),
     async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
-  const messages = onePerToken(recipients, signIns).map(p => ({
-    to: p.push_token, ...msgOf(p.id),
-    data: { screen: 'weekend' }, sound: 'default', channelId: 'default',
+  const calm = events.filter(e => !e.is_nightlife)
+  const messages = pushPlan(profiles, plannedDigest.free, signIns, (id) => plannedDigest.messages.get(id) ?? null,
+    (lang) => (calm.length ? digestMessage(lang, calm, place) : null)).map(m => ({
+    ...m, data: { screen: 'weekend' }, sound: 'default', channelId: 'default',
   }))
   let pushErrors = 0
   const errorKinds: Record<string, number> = Object.create(null)

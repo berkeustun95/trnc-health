@@ -1,5 +1,6 @@
 // send-weekend-digest: which events and which version each recipient gets (Events organiser slice 4). Pure apart from the injected guest lookup,
 // no remote imports, so rules_test.ts runs under `deno test`. digest.ts is untouched.
+import { onePerToken } from '../send-duty-notification/push.ts'
 import { gateApplies, isKnownMinor, type Gate } from '../_shared/nightlife-rules.ts'
 import { digestMessage, inWindow, type DigestEvent, type DigestPlace } from './digest.ts'
 
@@ -50,7 +51,7 @@ export async function nightlifeFreeIds(
 export async function planDigest(i: {
   events: RuleEvent[]; people: Candidate[]; place: DigestPlace | null
   gate: Gate; testers: ReadonlySet<string>; today: string; isGuest: (id: string) => Promise<boolean>
-}): Promise<{ messages: Map<string, { title: string; body: string } | null>; nightlifeFreeEvents: number; nightlifeFreeRecipients: number; guestLookups: number }> {
+}): Promise<{ messages: Map<string, { title: string; body: string } | null>; nightlifeFreeEvents: number; nightlifeFreeRecipients: number; guestLookups: number; free: Set<string> }> {
   const calm = i.events.filter(e => !e.is_nightlife)
   const { free, lookups } = await nightlifeFreeIds(i.people, { gate: i.gate, testers: i.testers, today: i.today, isGuest: i.isGuest })
   const messages = new Map<string, { title: string; body: string } | null>()
@@ -58,5 +59,22 @@ export async function planDigest(i: {
     const list = free.has(p.id) ? calm : i.events
     messages.set(p.id, list.length ? digestMessage(p.preferred_language || 'English', list, i.place) : null)
   }
-  return { messages, nightlifeFreeEvents: calm.length, nightlifeFreeRecipients: free.size, guestLookups: lookups }
+  return { messages, nightlifeFreeEvents: calm.length, nightlifeFreeRecipients: free.size, guestLookups: lookups, free }
+}
+
+// One push per token. Where ANY weekend_digest account on a token is nightlife-free, that phone gets the nightlife-free version (language from the account
+// onePerToken picks); an empty nightlife-free list = no push for it. Otherwise the picked account's own message, exactly as before. `profiles` must be ALL
+// weekend_digest profiles, not only those with a row, so a free account whose own list is empty still protects a shared phone.
+export function pushPlan<T extends { id: string; push_token: string | null; preferred_language: string | null }>(
+  profiles: T[], free: ReadonlySet<string>, lastSignIn: Map<string, number>,
+  ownMsg: (id: string) => { title: string; body: string } | null, calmMsg: (lang: string) => { title: string; body: string } | null,
+): { to: string; title: string; body: string }[] {
+  const freeTokens = new Set<string>()
+  for (const p of profiles) if (p.push_token && free.has(p.id)) freeTokens.add(p.push_token)
+  const out: { to: string; title: string; body: string }[] = []
+  for (const p of onePerToken(profiles, lastSignIn)) {
+    const m = freeTokens.has(p.push_token!) ? calmMsg(p.preferred_language || 'English') : ownMsg(p.id)
+    if (m) out.push({ to: p.push_token!, ...m })
+  }
+  return out
 }

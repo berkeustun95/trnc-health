@@ -38,12 +38,12 @@ const CANCEL_TITLE: Record<Lang, string> = {
 const CANCEL_BODY: Record<Lang, (title: string) => string> = {
   English: e => `${e} has been cancelled. You were planning to go, so we wanted to let you know.`,
   Turkish: e => `${e} iptal edildi. Gitmeyi planladığın için haber vermek istedik.`,
-  Arabic: e => `تم إلغاء ${e}. كنت تخطط للذهاب، لذلك أردنا إعلامك.`,
-  Russian: e => `Событие «${e}» отменено. Ты собирался пойти, поэтому сообщаем.`,
+  Arabic: e => `تم إلغاء ${e}. كان الذهاب ضمن خططك، لذلك أردنا إعلامك.`,
+  Russian: e => `Событие «${e}» отменено. У тебя были планы пойти, поэтому сообщаем.`,
   Greek: e => `Η εκδήλωση ${e} ακυρώθηκε. Σκόπευες να πας, γι' αυτό θέλαμε να σε ενημερώσουμε.`,
-  French: e => `${e} a été annulé. Tu comptais y aller, alors on a voulu te prévenir.`,
+  French: e => `L'événement ${e} a été annulé. Tu comptais y aller, alors on a voulu te prévenir.`,
   Spanish: e => `${e} se ha cancelado. Tenías pensado ir, así que quisimos avisarte.`,
-  German: e => `${e} wurde abgesagt. Du wolltest hingehen, deshalb wollten wir dir Bescheid geben.`,
+  German: e => `${e} wurde abgesagt. Du wolltest hingehen, deshalb möchten wir dir Bescheid geben.`,
   Persian: e => `${e} لغو شد. چون قصد رفتن داشتی، خواستیم خبرت کنیم.`,
 }
 export const CANCEL_DATA = { screen: 'plans' } as const
