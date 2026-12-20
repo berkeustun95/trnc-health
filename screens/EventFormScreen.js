@@ -1030,9 +1030,10 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
         </Text>
         <Button title={t('done', lang)} onPress={() => setBlock(null)} fullWidth style={{ marginTop: 16 }} />
       </BottomSheet>
-      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)}
-        confirmLabel={t('evOrgCancelEvent', lang)} destructive loading={sendBusy} lang={lang}
-        onCancel={() => { if (!sendBusy) setCancelAsk(false) }} onConfirm={cancelEvent} />
+      {/* Stacked, full width: "Etkinliği iptal et" is too long for the side-by-side pair in Turkish and several other languages. */}
+      <ConfirmDialog visible={cancelAsk === true} title={t('evOrgCancelAsk', lang)} lang={lang}
+        actions={[{ label: t('evOrgCancelEvent', lang), variant: 'danger', loading: sendBusy, onPress: cancelEvent }]}
+        onCancel={() => { if (!sendBusy) setCancelAsk(false) }} />
       <CategorySheet visible={sheet === 'category'} value={cat} lang={lang} onClose={() => setSheet(null)} onPick={pickCategory} />
       <GenreSheet visible={sheet === 'genre'} value={fields.music_genre} genres={genres} failed={genresFail} lang={lang} onClose={() => setSheet(null)} onRetry={loadGenres}
         onDone={g => { if (g !== (fields.music_genre ?? null)) change({ music_genre: g }); setSheet(null) }} />

@@ -156,8 +156,11 @@ export function AboutSheet({ visible, onClose, lang }) {
   const version = Constants.expoConfig?.version ?? '—'
   const update = !Updates.isEmbeddedLaunch && Updates.updateId ? Updates.updateId.slice(0, 8) : t('hrAboutEmbedded', lang)
   const diag = useUpdatesDiagnostics(visible)
+  const { height } = useWindowDimensions()
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('menuAbout', lang)} lang={lang}>
+      {/* Scrolls: with the Preview test rows the content is taller than the sheet, and the last row ran under Android's navigation bar. */}
+      <ScrollView style={{ maxHeight: height * 0.7 }} showsVerticalScrollIndicator={false}>
       <Text style={s.aboutBody}>{t('aboutDescription', lang)}</Text>
       <View style={s.kv}><Text style={s.k}>{t('hrAboutVersion', lang)}</Text><Text style={s.v} selectable>{version}</Text></View>
       <View style={s.kv}><Text style={s.k}>{t('hrAboutUpdate', lang)}</Text><Text style={s.v} selectable>{update}</Text></View>
@@ -165,6 +168,7 @@ export function AboutSheet({ visible, onClose, lang }) {
       {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
       {AGE_PREVIEW_ENABLED ? <AgeSheetButtons onClose={onClose} /> : null}
       {ORG_STATE_PREVIEW_ENABLED ? <OrgStateButtons /> : null}
+      </ScrollView>
     </BottomSheet>
   )
 }
