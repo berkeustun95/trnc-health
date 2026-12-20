@@ -40,6 +40,7 @@ describe('who gets which button', () => {
   })
   test('organiser events never get the switch (ev_guard_write refuses an admin status write on them)', () => {
     expect(canHide({ status: 'approved', source: 'organizer' })).toBe(false)
+    expect(canHide({ status: 'approved', source: 'gisekibris', sample: true })).toBe(false)
     expect(canShow({ ...hidden, source: 'organizer' })).toBe(false)
   })
   test('pending, rejected and hidden events cannot be hidden again', () => {
@@ -88,9 +89,9 @@ describe('order', () => {
   })
   test('Gizlenen: newest hide first, legacy hides by their stored day', () => {
     const rows = [
-      { id: 'a', rejection_reason: 'Left Gişe feed, hidden 15 Dec' },
-      { id: 'b', rejection_reason: buildHideReason('iptal', new Date('2026-12-20T09:00:00Z'), ADMIN) },
-      { id: 'c', rejection_reason: 'Gişe page gone, hidden 17 Dec' },
+      { status: 'rejected', id: 'a', rejection_reason: 'Left Gişe feed, hidden 15 Dec' },
+      { status: 'rejected', id: 'b', rejection_reason: buildHideReason('iptal', new Date('2026-12-20T09:00:00Z'), ADMIN) },
+      { status: 'rejected', id: 'c', rejection_reason: 'Gişe page gone, hidden 17 Dec' },
     ]
     expect(sortHidden(rows).map(e => e.id)).toEqual(['b', 'c', 'a'])
   })

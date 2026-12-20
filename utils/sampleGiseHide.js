@@ -62,6 +62,6 @@ export function sampleHiddenRow(now = Date.now()) {
     id: SAMPLE_HIDDEN_ID, sample: true, title: SAMPLE_HIDDEN_TITLE, organizer_name: 'Örnek (test)', start_date: new Date(now + 3 * DAY).toISOString(),
     end_date: null, location: 'Örnek mekân (test), Lefkoşa', images: [], category: 'music', source: 'gisekibris', status: 'approved',
     created_at: new Date(now - 10 * DAY).toISOString(), hide_reason: `ADA-GIZLE|sayfa_yok|${new Date(now - 3600 * 1000).toISOString()}|auto`,
-    hidden_at: new Date(now - 3600 * 1000).toISOString(), storage: 'hidden',
+    storage: 'hidden',
   }
 }

@@ -47,7 +47,7 @@ export function parseHide(reason, { year = 2026 } = {}) {
 // storage (status 'rejected' + rejection_reason).
 export const hideOf = e => parseHide(e?.hidden_reason ?? e?.hide_reason ?? (e?.status === 'rejected' ? e.rejection_reason : null))
 export const isHiddenEvent = e => hideOf(e) != null
-export const canHide = e => e?.status === 'approved' && e?.source !== 'organizer' && !e?.hidden_at
+export const canHide = e => e?.status === 'approved' && e?.source !== 'organizer' && !e?.hidden_at && !e?.sample
 export const canShow = e => isHiddenEvent(e) && e?.source !== 'organizer' && !e?.sample
 
 // A search term made safe for PostgREST ilike inside or=(…): characters that would break the filter syntax go, and

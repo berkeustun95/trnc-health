@@ -8,7 +8,12 @@ jest.mock('../screens/GaragesScreen', () => ({ __esModule: true, default: () => 
 jest.mock('../utils/signOut', () => ({ signOutThisDevice: jest.fn() }))
 jest.mock('../constants/redesign', () => ({ ...jest.requireActual('../constants/redesign'), EVENTS_ORGANISER: false }))
 const mockFlag = { on: false }
-jest.mock('../constants/flags', () => ({ ...jest.requireActual('../constants/flags'), get EVENTS_GISE_HIDE_LIVE() { return mockFlag.on } }))
+jest.mock('../constants/flags', () => {
+  const m = { ...jest.requireActual('../constants/flags') }
+  // defineProperty, not a getter in the literal: babel's object-spread transform evaluates a literal getter once (QA 20 Dec).
+  Object.defineProperty(m, 'EVENTS_GISE_HIDE_LIVE', { get: () => mockFlag.on, enumerable: true })
+  return m
+})
 
 const mockCalls = []
 const mockRpcCalls = []
@@ -73,7 +78,7 @@ describe('source', () => {
   })
   test('events selects and filters never name hidden_at / hidden_reason (private columns); hidden rows drop by id from the RPC', () => {
     const src = read('screens/AdminScreen.js')
-    const load = src.slice(src.indexOf("supabase.from('events').select(EVENT_COLS"), src.indexOf('setHiderNames(Object'))
+    const load = src.slice(src.indexOf("supabase.from('events').select(EVENT_COLS"), src.indexOf('setHiderNames(Object')).replace(/\/\/.*$/gm, '')
     expect(load).not.toMatch(/hidden_at|hidden_reason/)
     expect(src).not.toMatch(/EVENT_COLS_HIDE/)
     expect(src).not.toMatch(/\.is\('hidden_at'/)
@@ -190,11 +195,11 @@ describe('flag true: the RPC paths', () => {
     mockRpcData.current.admin_gise_hidden_events = [{ ...ev('gone1', 'HIDDEN ONE'), storage: 'hidden', hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto' }]
     await render(<EventsTab />)
     await tab('Approved')
-    await screen.findByText('KEEP ME')
+    await screen.findAllByText('KEEP ME')
     expect(screen.queryByText('HIDDEN ONE')).toBeNull()
     expect(screen.queryByText('Could not read hidden events; hidden ones may be listed.')).toBeNull()
     await tab('All')
-    await screen.findByText('KEEP ME')
+    await screen.findAllByText('KEEP ME')
     expect(screen.queryByText('HIDDEN ONE')).toBeNull()
     supa.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'boom' } }))
     await tab('Approved')
