@@ -71,10 +71,13 @@ describe('source', () => {
       expect(bad).toEqual([])
     }
   })
-  test('hidden_at / hidden_reason are selected only under the flag', () => {
+  test('events selects and filters never name hidden_at / hidden_reason (private columns); hidden rows drop by id from the RPC', () => {
     const src = read('screens/AdminScreen.js')
-    expect(src).toMatch(/select\(EVENTS_GISE_HIDE_LIVE \? EVENT_COLS_HIDE : EVENT_COLS,/)
-    expect(src).toMatch(/EVENTS_GISE_HIDE_LIVE \? base\(\)\.is\('hidden_at', null\) : base\(\)/)
+    const load = src.slice(src.indexOf("supabase.from('events').select(EVENT_COLS"), src.indexOf('setHiderNames(Object'))
+    expect(load).not.toMatch(/hidden_at|hidden_reason/)
+    expect(src).not.toMatch(/EVENT_COLS_HIDE/)
+    expect(src).not.toMatch(/\.is\('hidden_at'/)
+    expect(load).toMatch(/EVENTS_GISE_HIDE_LIVE && \(filter === 'approved' \|\| filter === 'all'\)/)
   })
   test('the views and the map pass the flag into the pure rules', () => {
     expect(read('screens/EventsScreen.js')).toMatch(/baseSet\(events, \{ now, adult, gisehide: EVENTS_GISE_HIDE_LIVE \}\)/)
@@ -162,7 +165,10 @@ describe('flag true: the RPC paths', () => {
     const spy = jest.spyOn(Alert, 'alert')
     await render(<EventsTab />)
     await tab('Approved')
-    expect(mockCalls.filter(c => c.table === 'events').some(c => c.ops.some(o => o[0] === 'is' && o[1] === 'hidden_at' && o[2] === null))).toBe(true)
+    const evOps = mockCalls.filter(c => c.table === 'events').flatMap(c => c.ops)
+    expect(evOps.some(o => o[0] === 'is')).toBe(false)
+    expect(evOps.filter(o => o[0] === 'select').every(o => !/hidden_/.test(o[1]))).toBe(true)
+    expect(names()).toContain('admin_gise_hidden_events')
     mockRpcData.current.admin_gise_hidden_events = [{ ...ev('a1', 'AUTO HIDDEN'), hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto', hidden_at: '2026-12-20T10:00:00.000Z', storage: 'hidden' }]
     await tab('Gizlenen')
     await screen.findByText('AUTO HIDDEN')
@@ -171,5 +177,28 @@ describe('flag true: the RPC paths', () => {
     await act(async () => { await ok.onPress() })
     expect(mockRpcCalls.find(c => c[0] === 'admin_show_event')[1]).toEqual({ p_event: 'a1' })
     spy.mockRestore()
+  })
+  test('Approved and All drop hidden ids client-side; an RPC failure shows the warning and keeps the list', async () => {
+    mockFlag.on = true
+    const supa = require('../lib/supabase').supabase
+    const origFrom = supa.from.getMockImplementation()
+    const rows = [ev('keep1', 'KEEP ME'), ev('gone1', 'HIDDEN ONE')].map(e => ({ ...e, status: 'approved', start_date: '2099-01-01T10:00:00.000Z' }))
+    supa.from.mockImplementation(table => {
+      const c = new Proxy({}, { get: (_, k) => (k === 'then' ? res => res({ data: table === 'events' ? rows : [], error: null, count: table === 'events' ? rows.length : 0 }) : () => c) })
+      return c
+    })
+    mockRpcData.current.admin_gise_hidden_events = [{ ...ev('gone1', 'HIDDEN ONE'), storage: 'hidden', hide_reason: 'ADA-GIZLE|sayfa_yok|2026-12-20T10:00:00.000Z|auto' }]
+    await render(<EventsTab />)
+    await tab('Approved')
+    await screen.findByText('KEEP ME')
+    expect(screen.queryByText('HIDDEN ONE')).toBeNull()
+    expect(screen.queryByText('Could not read hidden events; hidden ones may be listed.')).toBeNull()
+    await tab('All')
+    await screen.findByText('KEEP ME')
+    expect(screen.queryByText('HIDDEN ONE')).toBeNull()
+    supa.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'boom' } }))
+    await tab('Approved')
+    await screen.findByText('Could not read hidden events; hidden ones may be listed.')
+    supa.from.mockImplementation(origFrom)
   })
 })

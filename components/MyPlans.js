@@ -80,7 +80,7 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
                   <Text style={[s.title, past && s.pastText]} numberOfLines={2}>{readableTitle(r.title)}</Text>
                   <Text style={s.meta} numberOfLines={1}>{eventShareDay(r.start_date, lang)}</Text>
                   {!!r.location && <Text style={s.meta} numberOfLines={1}>{r.location}</Text>}
-                  {cancelled ? <Text style={s.ended}>{t('evOrgSCancelled', lang)}</Text>
+                  {cancelled ? <Text style={s.note}>{t('evOrgSCancelled', lang)}</Text>
                     : hidden ? <Text style={s.note}>{t('myPlansHidden', lang)}</Text>
                     : past && <Text style={s.ended}>{t('myPlansEnded', lang)}</Text>}
                 </View>
@@ -110,6 +110,6 @@ const s = StyleSheet.create({
   title: { ...type.rowTitle, color: colors.textPrimary },
   meta:  { ...type.meta, color: colors.textSecondary },
   ended: { ...type.meta, color: colors.textSecondary },
-  note:  { ...type.meta, color: colors.dangerInk, marginTop: 2 },
+  note:  { ...type.meta, color: colors.dangerInk, marginTop: 4 },
   error: { ...type.meta, color: colors.dangerInk, marginTop: 8 },
 })
