@@ -1,6 +1,6 @@
 import { assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import {
-  addDays, dayBeforeSlot, eveningDate, hhmm, offSale, offSaleCapped, plan, threeHoursStartRange, zonedInstant,
+  addDays, countsAsCancelled, dayBeforeSlot, hideKind, nextPlanCheckOpening, planCheckDue, type GiseSwitch, eveningDate, hhmm, offSale, offSaleCapped, plan, threeHoursStartRange, zonedInstant,
   type EventRow, type GoingRow,
 } from './window.ts'
 
@@ -160,4 +160,127 @@ Deno.test('plan: a capped off_sale still lets the other reminders through', () =
   const soon = ev('soon', '2026-12-10T12:00:00Z')
   const p = run(now, [...six, soon], [go('u', 'soon', '2026-12-01T00:00:00Z'), go('u', 'x0', '2026-12-01T00:00:00Z')])
   assertEquals([key(p), p.offSaleCapped], [['three_hours:soon:u'], true])
+})
+
+// ── Events 2C: the server switch ─────────────────────────────────────────────────────────────────────────────
+const LIVE: GiseSwitch = { live: true, liveSince: '2026-12-01T00:00:00Z' }
+const hid = (id: string, start: string, kind: string | null, at = '2026-12-09T10:00:00Z', o: Partial<EventRow> = {}): EventRow =>
+  ev(id, start, { source: 'gisekibris', hidden_at: at, hidden_reason: kind ? `ADA-GIZLE|${kind}|${at}|auto` : 'Left Gişe feed, hidden 15 Dec', last_seen_at: '2026-12-01T00:00:00Z', ...o })
+const runSw = (sw: GiseSwitch | undefined, now: string, events: EventRow[], going: GoingRow[], newest: string | null = null, upcomingGk = 100) =>
+  plan({ now: new Date(now), events, going, newestGisekibrisSeen: newest, upcomingGisekibris: upcomingGk, gise: sw })
+
+Deno.test('hideKind reads ADA-GIZLE|kind|…; legacy texts and null have no kind', () => {
+  assertEquals(hideKind('ADA-GIZLE|iptal|2026-12-20T10:00:00Z|auto'), 'iptal')
+  assertEquals(hideKind('ADA-GIZLE|sayfa_yok|x|auto'), 'sayfa_yok')
+  assertEquals(hideKind('Left Gişe feed, hidden 15 Dec'), null)
+  assertEquals(hideKind(null), null)
+})
+
+Deno.test('countsAsCancelled: organiser cancelled, or a Gişe hide iptal / gise_iptal at or after live_since; never when not live', () => {
+  const c = (o: Partial<EventRow>, sw = LIVE) => countsAsCancelled({ status: 'approved', source: 'gisekibris', hidden_at: null, hidden_reason: null, ...o }, sw)
+  assertEquals(c({ status: 'cancelled', source: 'manual' }), true)
+  assertEquals(c({ hidden_at: '2026-12-09T10:00:00Z', hidden_reason: 'ADA-GIZLE|iptal|x|u' }), true)
+  assertEquals(c({ hidden_at: '2026-12-09T10:00:00Z', hidden_reason: 'ADA-GIZLE|gise_iptal|x|auto' }), true)
+  assertEquals(c({ hidden_at: '2026-12-09T10:00:00Z', hidden_reason: 'ADA-GIZLE|ertelendi|x|u' }), false)
+  assertEquals(c({ hidden_at: '2026-12-09T10:00:00Z', hidden_reason: 'ADA-GIZLE|sayfa_yok|x|auto' }), false)
+  assertEquals(c({ hidden_at: '2026-11-30T23:59:59Z', hidden_reason: 'ADA-GIZLE|iptal|x|u' }), false)   // before live_since
+  assertEquals(c({ hidden_at: '2026-12-09T10:00:00Z', hidden_reason: 'ADA-GIZLE|iptal|x|u', source: 'manual' }), false)
+  assertEquals(c({ status: 'cancelled' }, { live: false, liveSince: null }), false)
+})
+
+Deno.test('planCheckDue: inside 10:00-19:59 local at once; the 09:59 / 10:00 / 19:59 / 20:00 edges', () => {
+  const e = hid('H', '2026-12-14T18:00:00Z', 'sayfa_yok')   // far away: only the window matters
+  const due = (now: string) => planCheckDue(e, new Date(now), LIVE)
+  assertEquals(due('2026-12-10T07:59:00Z'), false)   // 09:59 local
+  assertEquals(due('2026-12-10T08:00:00Z'), true)    // 10:00
+  assertEquals(due('2026-12-10T17:59:00Z'), true)    // 19:59
+  assertEquals(due('2026-12-10T18:00:00Z'), false)   // 20:00
+})
+
+Deno.test('planCheckDue: outside the window only when the event starts before the next opening + 2 h (before 12:00 next morning)', () => {
+  const now = new Date('2026-12-10T19:00:00Z')   // 21:00 local; next opening 11 Dec 10:00 local = 08:00Z
+  const at = (start: string) => planCheckDue(hid('H', start, 'ertelendi'), now, LIVE)
+  assertEquals(at('2026-12-11T09:59:00Z'), true)    // 11:59 local
+  assertEquals(at('2026-12-11T10:00:00Z'), false)   // 12:00 local
+  assertEquals(at('2026-12-10T21:00:00Z'), true)    // 23:00 tonight
+  const early = new Date('2026-12-10T05:00:00Z')    // 07:00 local: opening is TODAY 10:00 (08:00Z), +2 h = 10:00Z
+  assertEquals(planCheckDue(hid('H', '2026-12-10T09:59:00Z', 'diger'), early, LIVE), true)
+  assertEquals(planCheckDue(hid('H', '2026-12-10T10:00:00Z', 'diger'), early, LIVE), false)
+})
+
+Deno.test('planCheckDue: nothing when started, ended, un-hidden, cancelled-kind, hidden before live_since, or not approved', () => {
+  const now = new Date('2026-12-10T09:00:00Z')   // 11:00 local, in the window
+  const ok = hid('H', '2026-12-10T18:00:00Z', 'sayfa_yok')
+  assertEquals(planCheckDue(ok, now, LIVE), true)
+  assertEquals(planCheckDue(hid('H', '2026-12-10T08:59:00Z', 'sayfa_yok'), now, LIVE), false)                                // started
+  assertEquals(planCheckDue(hid('H', '2026-12-10T18:00:00Z', 'sayfa_yok', undefined, { end_date: '2026-12-10T08:00:00Z' }), now, LIVE), false) // ended
+  assertEquals(planCheckDue({ ...ok, hidden_at: null }, now, LIVE), false)                                                    // un-hidden
+  assertEquals(planCheckDue(hid('H', '2026-12-10T18:00:00Z', 'iptal'), now, LIVE), false)
+  assertEquals(planCheckDue(hid('H', '2026-12-10T18:00:00Z', 'gise_iptal'), now, LIVE), false)
+  assertEquals(planCheckDue(hid('H', '2026-12-10T18:00:00Z', 'sayfa_yok', '2026-11-30T23:59:59Z'), now, LIVE), false)       // before live_since
+  assertEquals(planCheckDue({ ...ok, status: 'rejected' }, now, LIVE), false)
+  assertEquals(planCheckDue({ ...ok, source: 'manual' }, now, LIVE), false)
+  assertEquals(planCheckDue(ok, now, { live: false, liveSince: null }), false)
+  assertEquals(planCheckDue(ok, now, { live: false, liveSince: '2026-12-01T00:00:00Z' }), false)   // switch off wins over a stale live_since
+})
+
+Deno.test('DST spring-forward (Sun 28 Mar 2027, 03:00 -> 04:00): the opening is UTC+3, the 2 h limit is in real time', () => {
+  const sat2000 = new Date('2027-03-27T18:00:00Z')   // 20:00 local, UTC+2
+  assertEquals(nextPlanCheckOpening(sat2000).toISOString(), '2027-03-28T07:00:00.000Z')   // 10:00 at UTC+3
+  assertEquals(planCheckDue(hid('H', '2027-03-28T08:59:00Z', 'diger', '2027-03-27T10:00:00Z'), sat2000, { live: true, liveSince: '2027-03-01T00:00:00Z' }), true)    // 11:59 local
+  assertEquals(planCheckDue(hid('H', '2027-03-28T09:00:00Z', 'diger', '2027-03-27T10:00:00Z'), sat2000, { live: true, liveSince: '2027-03-01T00:00:00Z' }), false)   // 12:00 local
+  const sw = { live: true, liveSince: '2027-03-01T00:00:00Z' }
+  const e = hid('H', '2027-03-30T10:00:00Z', 'diger', '2027-03-27T10:00:00Z')
+  assertEquals(planCheckDue(e, new Date('2027-03-28T06:59:00Z'), sw), false)   // 09:59 local (UTC+3)
+  assertEquals(planCheckDue(e, new Date('2027-03-28T07:00:00Z'), sw), true)    // 10:00
+  assertEquals(planCheckDue(e, new Date('2027-03-28T16:59:00Z'), sw), true)    // 19:59
+  assertEquals(planCheckDue(e, new Date('2027-03-28T17:00:00Z'), sw), false)   // 20:00
+})
+
+Deno.test('DST fall-back (Sun 31 Oct 2027, 04:00 -> 03:00): the opening is UTC+2, the 2 h limit is in real time', () => {
+  const sw = { live: true, liveSince: '2027-10-01T00:00:00Z' }
+  const sat2000 = new Date('2027-10-30T17:00:00Z')   // 20:00 local, UTC+3
+  assertEquals(nextPlanCheckOpening(sat2000).toISOString(), '2027-10-31T08:00:00.000Z')   // 10:00 at UTC+2
+  assertEquals(planCheckDue(hid('H', '2027-10-31T09:59:00Z', 'diger', '2027-10-30T10:00:00Z'), sat2000, sw), true)    // 11:59 local
+  assertEquals(planCheckDue(hid('H', '2027-10-31T10:00:00Z', 'diger', '2027-10-30T10:00:00Z'), sat2000, sw), false)   // 12:00 local
+  const e = hid('H', '2027-11-02T10:00:00Z', 'diger', '2027-10-30T10:00:00Z')
+  assertEquals(planCheckDue(e, new Date('2027-10-31T07:59:00Z'), sw), false)   // 09:59 local (UTC+2)
+  assertEquals(planCheckDue(e, new Date('2027-10-31T08:00:00Z'), sw), true)    // 10:00
+  assertEquals(planCheckDue(e, new Date('2027-10-31T17:59:00Z'), sw), true)    // 19:59
+  assertEquals(planCheckDue(e, new Date('2027-10-31T18:00:00Z'), sw), false)   // 20:00
+})
+
+Deno.test('plan live: plan_check goes to everyone going, and a hidden event gets no day_before / three_hours', () => {
+  const now = '2026-12-10T16:01:00Z'   // 18:01 local: in the window, and a day_before slot
+  const events = [hid('H', '2026-12-11T18:00:00Z', 'sayfa_yok'), ev('N', '2026-12-11T18:00:00Z')]
+  const going = [go('a', 'H', '2026-12-05T10:00:00Z'), go('b', 'H', '2026-12-10T16:00:30Z'), go('a', 'N', '2026-12-05T10:00:00Z')]
+  assertEquals(key(runSw(LIVE, now, events, going)), ['day_before:N:a', 'plan_check:H:a', 'plan_check:H:b'])
+  assertEquals(key(runSw(undefined, now, events, going)), ['day_before:H:a', 'day_before:N:a'])   // not live: the hide is invisible to the function
+})
+
+Deno.test('plan live: off_sale only for counts-as-cancelled, no stale-feed rule, no cap', () => {
+  const newest = '2026-12-10T12:00:00Z'
+  const events = [
+    hid('stale', '2026-12-20T18:00:00Z', null, undefined, { hidden_at: null, hidden_reason: null, last_seen_at: '2026-12-01T00:00:00Z' }),  // stale in the feed: no longer off sale
+    hid('iptal', '2026-12-20T18:00:00Z', 'iptal'), hid('giptal', '2026-12-20T18:00:00Z', 'gise_iptal'),
+    ev('org', '2026-12-20T18:00:00Z', { status: 'cancelled' }),
+    ev('o2', '2026-12-21T18:00:00Z', { status: 'cancelled' }), ev('o3', '2026-12-22T18:00:00Z', { status: 'cancelled' }),
+    ev('o4', '2026-12-23T18:00:00Z', { status: 'cancelled' }), ev('o5', '2026-12-24T18:00:00Z', { status: 'cancelled' }),
+  ]
+  const going = events.map(e => go('u', e.id, '2026-12-05T10:00:00Z'))
+  const p = runSw(LIVE, '2026-12-10T12:00:00Z', events, going, newest, 10)
+  assertEquals(key(p).filter(k => k.startsWith('off_sale')), ['off_sale:giptal:u', 'off_sale:iptal:u', 'off_sale:o2:u', 'off_sale:o3:u', 'off_sale:o4:u', 'off_sale:o5:u', 'off_sale:org:u'])
+  assertEquals(p.offSaleCapped, false)
+})
+
+Deno.test('plan NOT live: the stale-feed rule and the cap are exactly as before', () => {
+  const newest = '2026-12-10T12:00:00Z'
+  const stale = ev('S', '2026-12-20T18:00:00Z', { source: 'gisekibris', last_seen_at: '2026-12-01T00:00:00Z' })
+  const going = [go('u', 'S', '2026-12-05T10:00:00Z')]
+  for (const sw of [undefined, { live: false, liveSince: null }]) {
+    assertEquals(key(runSw(sw, '2026-12-10T12:00:00Z', [stale], going, newest)), ['off_sale:S:u'])
+    const many = Array.from({ length: 6 }, (_, i) => ev('c' + i, '2026-12-20T18:00:00Z', { status: 'cancelled' }))
+    const p = runSw(sw, '2026-12-10T12:00:00Z', many, many.map(e => go('u', e.id, '2026-12-05T10:00:00Z')), newest)
+    assertEquals([p.sends.length, p.offSaleCapped], [0, true])
+  }
 })
