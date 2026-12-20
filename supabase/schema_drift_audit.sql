@@ -1562,6 +1562,9 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('event_alert_state', 'last_headsup_on', false, NULL, 'date'),
     ('data_jobs_alert_recipients', 'user_id', true, NULL, 'uuid'),
     ('data_jobs_alert_recipients', 'added_at', true, 'now()', 'timestamp with time zone'),
+    ('gise_hide_settings', 'id', true, 'true CONSTRAINT gise_hide_settings_one_row', 'boolean'),
+    ('gise_hide_settings', 'live', true, 'false', 'boolean'),
+    ('gise_hide_settings', 'live_since', false, NULL, 'timestamp with time zone'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
 expected_constraint (cname, litsig, colsig) AS (VALUES
@@ -1930,7 +1933,7 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('event_reminder_runs_outcome_check', 'claim_failed|events_query_failed|going_query_failed|nothing_due|off_sale_capped|partial|profiles_query_failed|push_failed|running|sent', 'outcome'),
     ('event_reminder_runs_pkey', '', 'id'),
     ('event_reminder_sends_event_id_fkey', '', 'event_id'),
-    ('event_reminder_sends_kind_check', 'day_before|off_sale|three_hours', 'kind'),
+    ('event_reminder_sends_kind_check', 'day_before|off_sale|plan_check|three_hours', 'kind'),
     ('event_reminder_sends_pkey', '', 'event_id|kind|user_id'),
     ('event_reminder_sends_user_id_fkey', '', 'user_id'),
     ('event_review_log_detail_check', 'object', 'detail'),
@@ -2015,6 +2018,9 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('facility_change_requests_pkey', '', 'id'),
     ('facility_change_requests_provider_id_fkey', '', 'id|provider_id'),
     ('facility_change_requests_status_check', 'approved|pending|rejected', 'status'),
+    ('gise_hide_settings_live_since_check', '', 'live|live_since'),
+    ('gise_hide_settings_one_row', '', 'id'),
+    ('gise_hide_settings_pkey', '', ''),
     ('google_place_pins_coords', '-180|-90|180|90', 'latitude|longitude'),
     ('google_place_pins_id_shape', '16|255|^[A-Za-z0-9_-]{16,255}$', 'google_place_id'),
     ('google_place_pins_pkey', '', 'google_place_id'),
