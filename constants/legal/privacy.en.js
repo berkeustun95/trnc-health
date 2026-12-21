@@ -96,8 +96,6 @@ Welcome screen and notification counts: we count which steps of the welcome scre
 
 App update pop-ups: when ADA shows a pop-up about a new version of the app, we count that it was shown. We save only whether the update was optional or required, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier. We use these counts to check that the pop-ups work. They are deleted automatically after 90 days.
 
-Car rental firm pages: when you open a car rental firm's page in ADA, tap to call the firm, start a WhatsApp request, or scan the firm's ADA QR code, we count it. We save only which firm, which car if it is about one, what was tapped, opened or scanned, and the time, never your name, account, a device identifier or your location; unlike other contact taps, we do not save a district. We use these counts to tell the firm how many visits, calls, requests and QR scans it gets through ADA. They have no automatic deletion date.
-
 2. WHY WE PROCESS YOUR DATA, AND ON WHAT LEGAL BASIS
 
 • Create and run your account — To give you the service you asked for. Legal basis: Performance of a contract with you
@@ -114,7 +112,6 @@ Car rental firm pages: when you open a car rental firm's page in ADA, tap to cal
 • Count booking requests sent to partners (apartment, dates, guests) — To show partners how many requests they get through ADA. Legal basis: Our legitimate interest in running and funding the service
 • Count the steps and answers on the welcome and notification screens — To improve these screens. Legal basis: Our legitimate interest in improving the service
 • Count how often the app update pop-up is shown — To check that it works. Legal basis: Our legitimate interest in keeping the app up to date
-• Count visits to car rental firm pages, the calls and requests from them, and scans of firms' QR codes — To show firms how many visits, calls, requests and QR scans they get through ADA. Legal basis: Our legitimate interest in running and funding the service
 • Save your Ask Oli chat history so you can see it again — To give you the feature you use. Legal basis: Performance of a contract with you
 • Record the walking routes you complete and show your route badges — To give you the feature you use. Legal basis: Performance of a contract with you
 • Save events you say you are going to, show them in My plans, send up to three reminders and show others a total from 3 up — To give you the feature you use. Legal basis: Performance of a contract with you

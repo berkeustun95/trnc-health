@@ -170,10 +170,6 @@ const MARKERS = [
     why: 'the legal-basis row beside the paragraph' },
   { key: 'update legal basis', re: /Count how often the app update pop-up is shown/,
     why: 'the legal-basis row beside the paragraph' },
-  { key: 'rental counts', re: /when you open a car rental firm's page in ADA, tap to call the firm, start a WhatsApp request, or scan the firm's ADA QR code, we count it\. We save only which firm, which car if it is about one, what was tapped, opened or scanned, and the time, never your name, account, a device identifier or your location; unlike other contact taps, we do not save a district\. We use these counts to tell the firm how many visits, calls, requests and QR scans it gets through ADA\. They have no automatic deletion date\./,
-    why: 'contact_events module cars: firm, car, action, time (20261255); no purge exists' },
-  { key: 'rental legal basis', re: /Count visits to car rental firm pages, the calls and requests from them, and scans of firms' QR codes/,
-    why: 'the legal-basis row beside the paragraph' },
 ]
 
 // ── The field list is DERIVED from App.js PROFILE_COLUMNS, not typed here. A column
@@ -448,8 +444,6 @@ const TR_SENTENCES = [
   { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
   { key: 'TR onboarding legal basis', text: "• Karşılama ve bildirim ekranlarındaki adımları ve yanıtları saymak — Bu ekranları iyileştirmek için. Hukuki dayanak: Hizmeti iyileştirmeye ilişkin meşru menfaatimiz" },
   { key: 'TR update legal basis', text: "• Uygulama güncelleme penceresinin kaç kez gösterildiğini saymak — Doğru çalıştığını kontrol etmek için. Hukuki dayanak: Uygulamayı güncel tutmaya ilişkin meşru menfaatimiz" },
-  { key: 'TR rental counts', text: "Araç kiralama firması sayfaları: ADA'da bir araç kiralama firmasının sayfasını açtığınızda, firmayı aramak için dokunduğunuzda, WhatsApp'tan talep başlattığınızda ya da firmanın ADA QR kodunu okuttuğunuzda bunu sayarız. Yalnızca hangi firma olduğunu, bir araçla ilgiliyse hangi araç olduğunu, neyin açıldığını, neye dokunulduğunu veya kodun okutulduğunu ve zamanı kaydederiz; adınızı, hesabınızı, bir cihaz tanımlayıcısını veya konumunuzu asla kaydetmeyiz; diğer iletişim dokunuşlarından farklı olarak bölge de kaydetmeyiz. Bu sayıları, firmaya ADA üzerinden kaç ziyaret, arama, talep ve QR taraması aldığını bildirmek için kullanırız. Bu sayıların otomatik silinme süresi yoktur." },
-  { key: 'TR rental legal basis', text: "• Araç kiralama firması sayfalarına yapılan ziyaretleri, oradan yapılan telefon aramalarını ve talepleri ve firmaların QR kodlarının okutulmasını saymak — Firmalara ADA üzerinden kaç ziyaret, arama, talep ve QR taraması aldıklarını gösterebilmek için. Hukuki dayanak: Hizmeti yürütme ve finanse etmeye ilişkin meşru menfaatimiz" },
 ]
 const squash = t => t.replace(/\s+/g, ' ')
 function loadTr() {
