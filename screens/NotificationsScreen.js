@@ -1,6 +1,6 @@
 import { useScrollMemory } from '../utils/scrollMemory'
 import { useEffect, useState } from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, useWindowDimensions } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -45,6 +45,7 @@ function timeAgoLocal(isoString, lang) {
 // nothing registers at launch: the row stays, and its tap registers (no OS ask needed).
 // This account said yes to event reminders only ("Gidiyorum"): the row says so, and "Hepsini aç" turns on the rest.
 function PushOffRow({ lang, onEnablePush, offerLater, uid }) {
+  const { fontScale } = useWindowDimensions()
   const [state, setState] = useState(null)
   useEffect(() => {
     let gone = false
@@ -62,9 +63,9 @@ function PushOffRow({ lang, onEnablePush, offerLater, uid }) {
   if (!kind) return null
   const events = kind === 'eventOnly', settings = kind === 'settings'
   return (
-    <View style={r.pushOff}>
+    <View style={[r.pushOff, fontScale > 1.4 && r.pushOffBig]}>
       <Ionicons name={events ? 'notifications-outline' : 'notifications-off-outline'} size={18} color={C.textSecondary} />
-      <Text style={r.pushOffText}>{t(events ? 'notifEventOnly' : 'permNotifOff', lang)}</Text>
+      <Text style={[r.pushOffText, fontScale > 1.4 && r.pushOffTextBig]}>{t(events ? 'notifEventOnly' : 'permNotifOff', lang)}</Text>
       <Button variant="text" title={t(events ? 'notifTurnOnAll' : settings ? 'openSettings' : 'permNotifTurnOn', lang)}
         onPress={() => (settings ? Linking.openSettings().catch(() => {}) : onEnablePush?.())} />
     </View>
@@ -238,6 +239,8 @@ const r = StyleSheet.create({
   actions:     { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, marginBottom: 8 },
   pushOff:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 8,
                  paddingLeft: 14, paddingRight: 4, paddingVertical: 4, minHeight: 48, borderRadius: radii.card, backgroundColor: CARD_BG, ...elevation.card },
+  pushOffBig:  { flexWrap: 'wrap', justifyContent: 'flex-end', paddingTop: 8 },
+  pushOffTextBig: { flex: 0, flexBasis: '85%', flexGrow: 1 },
   pushOffText: { ...type.small, color: C.textSecondary, flex: 1 },
   list:        { paddingHorizontal: 16, paddingBottom: 32 },
   card:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 14, marginBottom: 8,

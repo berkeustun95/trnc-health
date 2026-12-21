@@ -30,6 +30,7 @@ function update() { snapshot = { request, top: hosts[hosts.length - 1] ?? null }
 export const primerStore = {
   subscribe: f => { subs.add(f); return () => subs.delete(f) },
   get: () => snapshot,
+  isUp: () => request !== null,
 }
 let hostWaiters = []
 export function registerHost(id) {
