@@ -80,6 +80,7 @@
  "test-notifications-conversation-sql.mjs": 11,
  "test-notifications-listing-id-sql.mjs": 12,
  "test-oli-messages-sql.mjs": 10,
+ "test-onboarding-direct-retention-sql.mjs": 13,
  "test-onboarding-events-weekly-sql.mjs": 2,
  "test-onboarding-push-asks-sql.mjs": 13,
  "test-onboarding-s1-sql.mjs": 69,
