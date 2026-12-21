@@ -8,44 +8,20 @@ const P = require('../utils/organiserReviewPhotos')
 const SUB = '11111111-1111-4111-8111-111111111111'
 const EV = '22222222-2222-4222-8222-222222222222'
 
-// A fake client that records every storage and rpc call, in order.
-function makeClient(o = {}) {
-  const calls = []
-  const rows = o.tables ?? {}
-  const chain = table => {
-    const api = {
-      select: () => api, eq: () => api, in: () => api,
-      maybeSingle: async () => ({ data: typeof rows[table] === 'function' ? rows[table]() : (rows[table] ?? null), error: o.readError ?? null }),
-      then: res => res({ data: typeof rows[table] === 'function' ? rows[table]() : (rows[table] ?? []), error: null }),
-    }
-    return api
-  }
-  const client = {
-    calls,
-    rpc: async (name, args) => { calls.push(['rpc', name, args]); return o.rpc?.[name] ? o.rpc[name](args) : { data: null, error: null } },
-    from: table => chain(table),
-    storage: {
-      from: bucket => ({
-        move: async (from, to, opts) => { calls.push(['move', bucket, from, to, opts?.destinationBucket]); return o.move ? o.move(bucket, from, to) : { data: {}, error: null } },
-        remove: async paths => { calls.push(['remove', bucket, paths]); return o.remove ? o.remove(bucket, paths) : { data: [], error: null } },
-        list: async (dir, opts) => { calls.push(['list', bucket, dir]); return { data: o.list ? o.list(bucket, dir, opts) : [], error: null } },
-        createSignedUrl: async path => ({ data: { signedUrl: `https://signed.test/${path}` }, error: null }),
-      }),
-    },
-  }
-  return client
-}
-const moves = c => c.calls.filter(x => x[0] === 'move')
-const rpcs = (c, name) => c.calls.filter(x => x[0] === 'rpc' && x[1] === name)
+const { makeFake, moves, rpcs } = require('./helpers/organiserFake')
+const makeClient = makeFake
 const open = v => ({ admin_event_settings: async () => ({ data: { settings: { approvals_open: v } }, error: null }) })
 const shown = (...paths) => paths.map(path => ({ path, status: 'ok', uri: 'data:image/jpeg;base64,AA', etag: 'abc' }))
 const reviewed = (photos, extra = {}) => ({ id: SUB, version: 4, kind: 'new', title: 'Jazz Night', photos, ...extra })
+// the submission row the pre-move read sees: pending, at the version the admin looked at
+const subRow = (extra = {}) => ({ id: SUB, author_id: 'a1', owner_place_id: null, event_id: null, kind: 'new', state: 'pending', version: 4, photos: [], ...extra })
+const privFiles = (...p) => p
 
 beforeEach(() => mockNotify.mockClear())
 
 describe('C2(a): the lock is read before any photo moves', () => {
   test('approvals locked: zero storage calls, no approve RPC, a plain line', async () => {
-    const c = makeClient({ rpc: open(false) })
+    const c = makeClient({ rpc: open(false), private: ['u/s/1.jpg', 'u/s/2.jpg'] })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg', 'u/s/2.jpg')))
     expect(r).toEqual({ status: 'locked', message: 'Approvals are locked for now. Nothing was moved.' })
     expect(moves(c)).toHaveLength(0)
@@ -54,7 +30,7 @@ describe('C2(a): the lock is read before any photo moves', () => {
     expect(mockNotify).not.toHaveBeenCalled()
   })
   test('settings that cannot be read are never read as open', async () => {
-    const c = makeClient({ rpc: { admin_event_settings: async () => ({ data: null, error: { message: 'boom' } }) } })
+    const c = makeClient({ rpc: { admin_event_settings: async () => ({ data: null, error: { message: 'boom' } }) }, private: ['u/s/1.jpg'] })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg')))
     expect(r.status).toBe('error')
     expect(moves(c)).toHaveLength(0)
@@ -65,6 +41,7 @@ describe('C2(b): what is approved is what was shown', () => {
   const fakeFetch = etag => async () => ({ ok: true, headers: { get: k => (k === 'etag' ? etag : null) }, blob: async () => 'BYTES' })
   const deps = etag => ({ fetch: fakeFetch(etag), toDataUri: async () => 'data:image/jpeg;base64,QQ' })
   const item = { photos: ['u/s/1.jpg', 'https://x.test/storage/v1/object/public/event-images/organiser/a/b.jpg'], private_object_etags: ['"abc"'] }
+  const approveOk = (extra = {}) => ({ ...open(true), approve_event_submission: async () => ({ data: { author_id: 'a1', kind: 'approved', title: 'Jazz Night', ...extra }, error: null }) })
 
   test('normEtag strips W/ and quotes', () => {
     expect(P.normEtag('W/"abc"')).toBe('abc')
@@ -72,7 +49,7 @@ describe('C2(b): what is approved is what was shown', () => {
     expect(P.normEtag(null)).toBe('')
   })
   test('a tag that differs from the recorded one: the photo is unchecked, no move, no RPC', async () => {
-    const c = makeClient({ rpc: open(true) })
+    const c = makeClient({ rpc: open(true), private: ['u/s/1.jpg'], tables: { event_submissions: [subRow()] } })
     const photos = await P.loadReviewPhotos(c, item, deps('"other"'))
     expect(photos[0].status).toBe('unchecked')
     expect(photos[1].status).toBe('kept')
@@ -87,7 +64,7 @@ describe('C2(b): what is approved is what was shown', () => {
     expect(photos[0].status).toBe('unchecked')
   })
   test('the same tag (weak or quoted) proceeds: moved to the public path, approve sent with the shown version', async () => {
-    const c = makeClient({ rpc: { ...open(true), approve_event_submission: async () => ({ data: { author_id: 'a1', kind: 'approved', title: 'Jazz Night' }, error: null }) } })
+    const c = makeClient({ rpc: approveOk(), private: ['u/s/1.jpg'], tables: { event_submissions: [subRow()] } })
     const photos = await P.loadReviewPhotos(c, item, deps('W/"abc"'))
     expect(photos[0].status).toBe('ok')
     const r = await A.approveSubmission(c, reviewed(photos))
@@ -97,22 +74,30 @@ describe('C2(b): what is approved is what was shown', () => {
     expect(mockNotify).toHaveBeenCalledWith('a1', 'evOrgPushApprovedTitle', 'evOrgPushApprovedBody', { event: 'Jazz Night', n: undefined })
   })
   test('an edit uses the change-approved push; no recipient means no push', async () => {
-    const c = makeClient({ rpc: { ...open(true), approve_event_submission: async () => ({ data: { author_id: 'a1', kind: 'approved', title: 'T' }, error: null }) } })
+    const c = makeClient({ rpc: approveOk({ title: 'T' }), tables: { event_submissions: [subRow()] } })
     await A.approveSubmission(c, reviewed([], { kind: 'edit' }))
     expect(mockNotify.mock.calls[0].slice(1, 3)).toEqual(['evOrgPushEditApprovedTitle', 'evOrgPushEditApprovedBody'])
     mockNotify.mockClear()
-    const c2 = makeClient({ rpc: { ...open(true), approve_event_submission: async () => ({ data: { author_id: null, kind: 'approved', title: 'T' }, error: null }) } })
+    const c2 = makeClient({ rpc: approveOk({ author_id: null, title: 'T' }), tables: { event_submissions: [subRow()] } })
     const r = await A.approveSubmission(c2, reviewed([]))
     expect(r.status).toBe('done')
+    expect(r.sticky).toBeUndefined()
     expect(mockNotify).not.toHaveBeenCalled()
   })
 })
 
 describe('C2(c): photos never stay public after a refusal', () => {
+  // the server's approve: the submission row is pending until the call, then the given state
+  const later = (state, error, extra = {}) => async (_a, st) => {
+    st.tables.event_submissions[0].state = state
+    st.rpcDone = true
+    if (extra.log) st.tables.event_review_log.push({ id: 1, submission_id: SUB, event_id: null, actor: 'admin-me', action: extra.log, detail: {} })
+    return { data: null, error }
+  }
   test('refused approve (event still pending): every moved file goes back to its private path', async () => {
     const c = makeClient({
-      rpc: { ...open(true), approve_event_submission: async () => ({ data: null, error: { message: 'PHOTO_CHANGED' } }) },
-      tables: { event_submissions: { state: 'pending' } },
+      rpc: { ...open(true), approve_event_submission: later('pending', { message: 'PHOTO_CHANGED' }) },
+      private: ['u/s/1.jpg', 'u/s/2.jpg'], tables: { event_submissions: [subRow()] },
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg', 'u/s/2.jpg')))
     expect(r).toEqual({ status: 'error', message: 'A photo changed after it was sent. Look again.' })
@@ -129,8 +114,8 @@ describe('C2(c): photos never stay public after a refusal', () => {
   })
   test('a move that fails half-way: the moved ones go back, no approve RPC', async () => {
     const c = makeClient({
-      rpc: open(true),
-      move: (bucket, from) => (from === 'u/s/2.jpg' ? { data: null, error: { message: 'x' } } : { data: {}, error: null }),
+      rpc: open(true), private: ['u/s/1.jpg', 'u/s/2.jpg'], tables: { event_submissions: [subRow()] },
+      move: (bucket, from) => (from === 'u/s/2.jpg' ? { error: { message: 'x' } } : {}),
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg', 'u/s/2.jpg')))
     expect(r.status).toBe('error')
@@ -143,8 +128,8 @@ describe('C2(c): photos never stay public after a refusal', () => {
   })
   test('a lost response after the commit (state approved): success, nothing is moved back', async () => {
     const c = makeClient({
-      rpc: { ...open(true), approve_event_submission: async () => ({ data: null, error: { message: 'Network request failed' } }) },
-      tables: { event_submissions: { state: 'approved' } },
+      rpc: { ...open(true), approve_event_submission: later('approved', { message: 'Network request failed' }, { log: 'approve' }) },
+      private: ['u/s/1.jpg'], tables: { event_submissions: [subRow()] },
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg')))
     expect(r.status).toBe('done')
@@ -152,8 +137,9 @@ describe('C2(c): photos never stay public after a refusal', () => {
   })
   test('a state that cannot be read: nothing is moved back and the admin is told to check', async () => {
     const c = makeClient({
-      rpc: { ...open(true), approve_event_submission: async () => ({ data: null, error: { message: 'Network request failed' } }) },
-      readError: { message: 'down' },
+      rpc: { ...open(true), approve_event_submission: async (_a, st) => { st.rpcDone = true; return { data: null, error: { message: 'Network request failed' } } } },
+      readError: (t, q, st) => (st.rpcDone ? { message: 'down' } : null),
+      private: ['u/s/1.jpg'], tables: { event_submissions: [subRow()] },
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg')))
     expect(r.status).toBe('unsure')
@@ -162,9 +148,9 @@ describe('C2(c): photos never stay public after a refusal', () => {
   test('a move back that fails says so and can be retried', async () => {
     let backOk = false
     const c = makeClient({
-      rpc: { ...open(true), approve_event_submission: async () => ({ data: null, error: { message: 'NOT_PENDING' } }) },
-      tables: { event_submissions: { state: 'removed' } },
-      move: bucket => (bucket === 'event-images' && !backOk ? { data: null, error: { message: 'x' } } : { data: {}, error: null }),
+      rpc: { ...open(true), approve_event_submission: later('removed', { message: 'NOT_PENDING' }) },
+      private: ['u/s/1.jpg'], tables: { event_submissions: [subRow()] },
+      move: bucket => (bucket === 'event-images' && !backOk ? { error: { message: 'x' } } : {}),
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg')))
     expect(r).toMatchObject({ status: 'stuck', message: 'Photos may still be public. Tap to retry.' })
@@ -176,21 +162,24 @@ describe('C2(c): photos never stay public after a refusal', () => {
 
 describe('remove, restore, delete', () => {
   const liveImages = [`https://p.test/storage/v1/object/public/event-images/organiser/${SUB}/1.jpg`]
-  const tables = { events: { images: liveImages }, event_submissions: [{ id: SUB, photos: ['u/s/1.jpg'] }] }
+  const live = (extra = {}) => ({ id: EV, status: 'approved', images: liveImages, organizer_id: 'a1', hidden_at: null, removed_by_admin: false, ...extra })
+  const sub = (extra = {}) => ({ id: SUB, author_id: 'u', event_id: EV, kind: 'new', state: 'approved', version: 1, owner_place_id: null, photos: ['u/s/1.jpg'], ...extra })
+  const tables = (ev = {}) => ({ events: [live(ev)], event_submissions: [sub()] })
   const target = { live: true, id: EV, title: 'Techno' }
   const form = { reason: 'spam', note: 'Sent again and again.' }
+  const notList = c => c.calls.filter(x => x[0] !== 'list')
 
   test('a live event: the public photos go private first, then remove_event, then the removed push', async () => {
-    const c = makeClient({ tables, rpc: { remove_event: async () => ({ data: { author_id: 'a1', kind: 'removed', title: 'Techno' }, error: null }) } })
+    const c = makeClient({ tables: tables(), public: [`organiser/${SUB}/1.jpg`], rpc: { remove_event: async () => ({ data: { author_id: 'a1', kind: 'removed', title: 'Techno' }, error: null }) } })
     const r = await A.removeEvent(c, target, form)
     expect(r.status).toBe('done')
-    expect(c.calls.filter(x => x[0] !== 'list').map(x => x[0] + ':' + (x[1] ?? ''))).toEqual(['move:event-images', 'rpc:remove_event'])
+    expect(notList(c).map(x => x[0] + ':' + (x[1] ?? ''))).toEqual(['move:event-images', 'rpc:remove_event'])
     expect(moves(c)[0].slice(1)).toEqual(['event-images', `organiser/${SUB}/1.jpg`, 'u/s/1.jpg', 'event-submissions'])
     expect(rpcs(c, 'remove_event')[0][2]).toEqual({ p_id: EV, p_reason: 'spam', p_note: 'Sent again and again.', p_version: null, p_note_tr: null, p_note_en: null })
     expect(mockNotify).toHaveBeenCalledWith('a1', 'evOrgPushRemovedTitle', 'evOrgPushRemovedBody', { event: 'Techno', n: undefined })
   })
   test('a refused removal moves the photos back to public', async () => {
-    const c = makeClient({ tables: { ...tables, events: { images: liveImages, removed_by_admin: false } }, rpc: { remove_event: async () => ({ data: null, error: { message: 'NOT_EDITABLE' } }) } })
+    const c = makeClient({ tables: tables(), public: [`organiser/${SUB}/1.jpg`], rpc: { remove_event: async () => ({ data: null, error: { message: 'NOT_EDITABLE' } }) } })
     const r = await A.removeEvent(c, target, form)
     expect(r.status).toBe('error')
     expect(moves(c).map(x => x.slice(1))).toEqual([
@@ -201,30 +190,31 @@ describe('remove, restore, delete', () => {
   test('a pending submission: only remove_event with the shown version; Other sends both texts', async () => {
     const c = makeClient({ rpc: { remove_event: async () => ({ data: { author_id: null, kind: 'removed', title: 'T' }, error: null }) } })
     await A.removeEvent(c, { live: false, id: SUB, version: 7, title: 'T' }, { reason: 'other', note_tr: ' Metin ', note_en: 'Text' })
-    expect(c.calls.map(x => x[0])).toEqual(['rpc'])
+    expect(notList(c).map(x => x[0])).toEqual(['rpc'])
     expect(rpcs(c, 'remove_event')[0][2]).toEqual({ p_id: SUB, p_reason: 'other', p_note: null, p_version: 7, p_note_tr: 'Metin', p_note_en: 'Text' })
     expect(mockNotify).not.toHaveBeenCalled()
   })
-  test('restore moves back only the files found in private, then restore_hidden_event, then the push', async () => {
-    const c = makeClient({
-      tables, list: () => [{ name: '1.jpg' }],
-      rpc: { restore_hidden_event: async () => ({ data: { author_id: 'a1', kind: 'restored', title: 'Techno' }, error: null }) },
-    })
+  test('restore: restore_hidden_event first, then only the files found in private move back, then the push', async () => {
+    const hidden = () => tables({ hidden_at: '2026-12-20T08:00:00Z' })
+    const restore = async (_a, st) => { st.tables.events[0].hidden_at = null; return { data: { author_id: 'a1', kind: 'restored', title: 'Techno' }, error: null } }
+    const c = makeClient({ tables: hidden(), private: ['u/s/1.jpg'], rpc: { restore_hidden_event: restore } })
     const r = await A.restoreEvent(c, EV)
     expect(r.status).toBe('done')
+    expect(notList(c)[0].slice(0, 2)).toEqual(['rpc', 'restore_hidden_event'])
     expect(moves(c)[0].slice(1)).toEqual(['event-submissions', 'u/s/1.jpg', `organiser/${SUB}/1.jpg`, 'event-images'])
     expect(mockNotify.mock.calls[0].slice(1, 3)).toEqual(['evOrgPushRestoredTitle', 'evOrgPushRestoredBody'])
-    const c2 = makeClient({ tables, list: () => [], rpc: { restore_hidden_event: async () => ({ data: { author_id: 'a1' }, error: null }) } })
+    const c2 = makeClient({ tables: hidden(), private: [], rpc: { restore_hidden_event: restore } })
     await A.restoreEvent(c2, EV)
     expect(moves(c2)).toHaveLength(0)
   })
   test('delete now: public files first, then the RPC, then the private files; a failed erase aborts', async () => {
-    const c = makeClient({ tables, rpc: { admin_delete_event: async () => ({ data: { author_id: 'a1', kind: 'deleted', title: 'Techno' }, error: null }) } })
+    const files = { public: [`organiser/${SUB}/1.jpg`], private: ['u/s/1.jpg'] }
+    const c = makeClient({ tables: tables(), ...files, rpc: { admin_delete_event: async () => ({ data: { author_id: 'a1', kind: 'deleted', title: 'Techno' }, error: null }) } })
     const r = await A.deleteEventNow(c, target, 'A private person is on the poster.')
     expect(r.status).toBe('done')
-    expect(c.calls.map(x => (x[0] === 'rpc' ? x[1] : x[0] + ':' + x[1]))).toEqual(['remove:event-images', 'admin_delete_event', 'remove:event-submissions'])
+    expect(notList(c).map(x => (x[0] === 'rpc' ? x[1] : x[0] + ':' + x[1]))).toEqual(['remove:event-images', 'admin_delete_event', 'remove:event-submissions'])
     expect(mockNotify).toHaveBeenCalledWith('a1', 'evOrgPushDeletedTitle', 'evOrgPushDeletedBody', {})
-    const c2 = makeClient({ tables, remove: () => ({ data: null, error: { message: 'x' } }) })
+    const c2 = makeClient({ tables: tables(), ...files, remove: () => ({ message: 'x' }) })
     const r2 = await A.deleteEventNow(c2, target, 'A private person is on the poster.')
     expect(r2.status).toBe('error')
     expect(rpcs(c2, 'admin_delete_event')).toHaveLength(0)

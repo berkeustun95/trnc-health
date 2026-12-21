@@ -20,7 +20,8 @@ import IconButton from './IconButton'
 // returning true means it handled the press and the sheet stays.
 // `liftForKeyboard`: Android only. The Modal is statusBarTranslucent, so the keyboard does not resize it and a
 // sheet with a text field stays behind the keyboard (organiser form, 19 Dec). Opt-in, so other sheets keep their look.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false }) {
+// `locked`: opt-in. While true the backdrop, the X, the drag and Android back do nothing (a decision is running and must not be walked away from).
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -28,6 +29,8 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const y = useRef(new Animated.Value(winH)).current
   const fade = useRef(new Animated.Value(0)).current
   const closing = useRef(false)
+  const lockedRef = useRef(false)
+  lockedRef.current = locked === true
   const rootRef = useRef(null)
   const [lift, setLift] = useState(0)
   const [layoutTick, setLayoutTick] = useState(0)
@@ -68,13 +71,13 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   }
 
   function requestClose() {
-    if (closing.current) return
+    if (closing.current || lockedRef.current) return
     closing.current = true
     animateOut(() => { setMounted(false); onClose?.() })
   }
 
   const pan = useRef(PanResponder.create({
-    onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onMoveShouldSetPanResponder: (_, g) => !lockedRef.current && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
     onPanResponderMove: (_, g) => { if (g.dy > 0) y.setValue(g.dy) },
     onPanResponderRelease: (_, g) => {
       if (g.dy > 110 || g.vy > 0.9) requestClose()

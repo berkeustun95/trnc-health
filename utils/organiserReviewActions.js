@@ -3,12 +3,16 @@
 // Photos (C2): approving needs the files ALREADY public; they are moved only after the lock is read as open and every photo was checked against what was shown.
 import { notifyUser } from './adminNotify'
 import {
-  PRIVATE_BUCKET, PUBLIC_BUCKET, COULDNT_CHECK, fileName, publicPathOf, isKeptPhoto, privatePhotos,
-  moveAll, moveBack, makeRetry, livePhotoPlan, normEtag,
+  PRIVATE_BUCKET, PUBLIC_BUCKET, COULDNT_CHECK, fileName, publicPathOf, isKeptPhoto, SUB_COLS, readRow, readFlags, listNames, moveOne,
+  hideSubmission, publishLive, recoverSubmission, eventSubmissions, normEtag,
 } from './organiserReviewPhotos'
 
 export const LOCKED_TEXT = 'Approvals are locked for now. Nothing was moved.'
 export const STUCK_TEXT = 'Photos may still be public. Tap to retry.'
+export const UNSURE_TEXT = 'We couldn’t confirm the result. Try again to check.'
+export const LIVE_HIDDEN_TEXT = 'The event is still live but some photos are hidden. Try again.'
+export const LIVE_PARTIAL_TEXT = 'The event is live, but some photos are not back yet. Try again.'
+export const TOLD_TEXT = 'The organiser may not have been told.'
 const GENERIC = 'Something went wrong. Try again.'
 const NO_CONNECTION = 'No connection. Try again.'
 
@@ -34,6 +38,14 @@ export function adminErrorText(error) {
 }
 
 const fail = (error, extra = {}) => ({ status: 'error', message: adminErrorText(error), ...extra })
+const err = message => ({ status: 'error', message })
+
+// A result that needs another go: `resume` re-reads the state, finishes the job and answers in the same shape (idempotent). `retry` = resume as a boolean.
+const retryOf = resume => async () => { const r = await resume(); return r.status !== 'stuck' && r.status !== 'unsure' }
+const stuck = (message, resume) => ({ status: 'stuck', message, resume, retry: retryOf(resume) })
+const unsure = resume => ({ status: 'unsure', message: UNSURE_TEXT, resume, retry: retryOf(resume) })
+// done; when no push could be confirmed for OUR decision the line says so and stays on screen
+const doneResult = (message, warn) => (warn ? { status: 'done', message: `${message} ${TOLD_TEXT}`, sticky: true, pushed: false } : { status: 'done', message, pushed: true })
 
 // ─── pushes (after a committed decision; a failure never undoes it) ──────────────────────────────────────
 export function pushKeys(kind, { itemKind, n } = {}) {
@@ -47,28 +59,75 @@ export function pushKeys(kind, { itemKind, n } = {}) {
   }
 }
 
-export async function sendDecisionPush(notify, result, opts = {}) {
+// true = told (inbox row written or push accepted; a notify that answers nothing counts as told). Never throws.
+async function sendTo(notify, userId, kind, { itemKind, n, title } = {}) {
   try {
-    const keys = pushKeys(opts.kind ?? result?.kind, { itemKind: opts.itemKind, n: result?.n })
-    if (!keys || !result?.author_id) return false
-    const params = (opts.kind ?? result.kind) === 'deleted' ? {} : { event: result.title ?? opts.title ?? '', n: result.n }
-    await (notify ?? notifyUser)(result.author_id, keys[0], keys[1], params)
-    return true
+    const keys = pushKeys(kind, { itemKind, n })
+    if (!keys || !userId) return false
+    const params = kind === 'deleted' ? {} : { event: title ?? '', n }
+    return (await (notify ?? notifyUser)(userId, keys[0], keys[1], params)) !== false
   } catch { return false }
+}
+
+// The normal path: the server answered, so it names who to tell. No account to tell (author_id null) = no warning.
+async function pushNormal(opts, ctx, data, kind, extra = {}) {
+  if (!data?.author_id) return { warn: false }
+  ctx.pushed = true
+  const ok = await sendTo(opts.notify, data.author_id, kind, { itemKind: extra.itemKind, n: data.n ?? extra.n, title: data.title ?? extra.title })
+  return { warn: !ok }
+}
+
+async function myUid(client) {
+  try { return (await client.auth.getSession())?.data?.session?.user?.id ?? null } catch { return null }
+}
+// The newest review-log row of a decision: by submission or by event, or (a delete logs neither) by action alone. undefined = unreadable, null = none.
+async function newestLog(client, { submissionId, eventId, actions }) {
+  try {
+    let q = client.from('event_review_log').select('id, event_id, submission_id, actor, action, detail').in('action', actions)
+    if (submissionId) q = q.eq('submission_id', submissionId)
+    else if (eventId) q = q.eq('event_id', eventId)
+    const { data, error } = await q.order('id', { ascending: false }).limit(1).maybeSingle()
+    return error ? undefined : (data ?? null)
+  } catch { return undefined }
+}
+// who made the newest decision: 'mine' | 'other' | 'none' (no such row) | 'unknown' (a read failed)
+async function prove(client, key) {
+  const me = await myUid(client)
+  const row = await newestLog(client, key)
+  if (row === undefined) return { who: 'unknown' }
+  if (!row || !key.actions.includes(row.action)) return { who: 'none' }
+  if (!me) return { who: 'unknown', row }
+  return { who: row.actor === me ? 'mine' : 'other', row }
+}
+// After a lost response: the push goes out ONLY when the log proves the commit is mine (another admin's app sent theirs). warn = the organiser may not know.
+async function pushIfProven(proof, opts, ctx, kind, extra, recipient) {
+  if (proof.who === 'other') return { warn: false }
+  if (proof.who !== 'mine') return { warn: true }
+  if (ctx.pushed) return { warn: false }
+  const to = await recipient()
+  if (to === undefined) return { warn: true }
+  if (to === null) return { warn: false }
+  ctx.pushed = true
+  return { warn: !(await sendTo(opts.notify, to, kind, extra)) }
+}
+// notice_recipient, mirrored: a place-owned row tells the place's current member, any other row its author. null = nobody to tell, undefined = unreadable.
+async function submissionRecipient(client, row) {
+  if (!row?.owner_place_id) return row?.author_id ?? null
+  try {
+    const { data, error } = await client.from('place_members').select('user_id').eq('place_id', row.owner_place_id).limit(1)
+    return error ? undefined : (data?.[0]?.user_id ?? null)
+  } catch { return undefined }
+}
+async function eventOrganiser(client, eventId) {
+  try {
+    const { data, error } = await client.rpc('admin_event_organizers', { p_ids: [eventId] })
+    if (error || !Array.isArray(data)) return undefined
+    return data.find(r => r?.event_id === eventId)?.organizer_id ?? null
+  } catch { return undefined }
 }
 
 // ─── approve ─────────────────────────────────────────────────────────────────────────────────────────────
 // reviewed = { id, version, kind, photos }: exactly what the admin looked at. photos = loadReviewPhotos() result (never re-fetched here).
-async function readState(client, table, id, col) {
-  for (let i = 0; i < 2; i++) {
-    try {
-      const { data, error } = await client.from(table).select(col).eq('id', id).maybeSingle()
-      if (!error) return data ?? null
-    } catch { /* second try */ }
-  }
-  return undefined
-}
-
 export async function approveSubmission(client, reviewed, opts = {}) {
   // C2(a): the lock is read FIRST. Nothing is moved and no approve is sent unless approvals are open.
   let open = false
@@ -84,38 +143,83 @@ export async function approveSubmission(client, reviewed, opts = {}) {
   const priv = shown.filter(p => p.status !== 'kept')
   if (priv.some(p => p.status !== 'ok' || !normEtag(p.etag))) return { status: 'unchecked', message: COULDNT_CHECK }
 
+  // right before the move: an item another admin already refused or changed is never published, not even for a moment
   const sub = reviewed.id
-  const pairs = priv.map(p => ({ from: p.path, to: publicPathOf(sub, p.path) }))
-  const moved = await moveAll(client, PRIVATE_BUCKET, PUBLIC_BUCKET, pairs)
-  if (!moved.ok) {
-    return moved.stuck
-      ? { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PRIVATE_BUCKET, PUBLIC_BUCKET, moved.moved) }
-      : { status: 'error', message: GENERIC }
+  const row = await readRow(client, 'event_submissions', sub, SUB_COLS)
+  if (row === undefined) return err(GENERIC)
+  if (!row || row.state !== 'pending') return err(ERROR_LINES.NOT_PENDING)
+  if (row.version !== reviewed.version) return err(ERROR_LINES.CHANGED_SINCE_REVIEW)
+  const info = { ...row, id: sub, photos: [...(Array.isArray(row.photos) ? row.photos : []), ...priv.map(p => p.path)] }
+  const ctx = { pushed: false }
+
+  for (const p of priv) {
+    const to = publicPathOf(sub, p.path)
+    if (await moveOne(client, PRIVATE_BUCKET, PUBLIC_BUCKET, p.path, to)) continue
+    // a move that errors is unknown: look where the file is
+    let there = false
+    try { there = (await listNames(client, PUBLIC_BUCKET, `organiser/${sub}`)).has(fileName(to)) } catch { there = false }
+    if (there) continue
+    return settleApprove(client, reviewed, info, opts, ctx, null)
   }
 
   let res
   try { res = await client.rpc('approve_event_submission', { p_id: sub, p_version: reviewed.version }) } catch (e) { res = { error: e } }
   if (!res.error) {
-    const pushed = await sendDecisionPush(opts.notify, res.data, { kind: 'approved', itemKind: reviewed.kind, title: reviewed.title })
-    return { status: 'done', message: 'Approved. It’s live now.', pushed }
+    const p = await pushNormal(opts, ctx, res.data, 'approved', { itemKind: reviewed.kind, title: reviewed.title })
+    return doneResult('Approved. It’s live now.', p.warn)
   }
-  // C2(c): any error. Read the state first: 'approved' = the commit happened and only the answer was lost -> success, files stay.
-  const row = await readState(client, 'event_submissions', sub, 'state')
-  if (row === undefined) return { status: 'unsure', message: 'We couldn’t confirm the result. Check the list before you try again.' }
-  if (row?.state === 'approved') return { status: 'done', message: 'Approved. It’s live now.', pushed: false }
-  const stuck = await moveBack(client, PRIVATE_BUCKET, PUBLIC_BUCKET, moved.moved)
-  if (stuck.length) return { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PRIVATE_BUCKET, PUBLIC_BUCKET, stuck) }
-  return fail(res.error)
+  return settleApprove(client, reviewed, info, opts, ctx, res.error)
+}
+
+// Server state decides, never memory: approved = the commit happened (files stay); anything else = the files go back to private (verified by listing);
+// and if it became approved while we moved them, the live event's files are published again.
+async function settleApprove(client, reviewed, info, opts, ctx, error) {
+  const resume = () => settleApprove(client, reviewed, info, opts, ctx, error)
+  const committed = async row => {
+    const proof = await prove(client, { submissionId: reviewed.id, actions: ['approve'] })
+    const p = await pushIfProven(proof, opts, ctx, 'approved', { itemKind: reviewed.kind, title: reviewed.title }, () => submissionRecipient(client, row))
+    return doneResult('Approved. It’s live now.', p.warn)
+  }
+  const row = await readRow(client, 'event_submissions', reviewed.id, SUB_COLS)
+  if (row === undefined) return unsure(resume)
+  if (row?.state === 'approved') return committed(row)
+  const h = await hideSubmission(client, info)
+  if (!h.ok) return stuck(STUCK_TEXT, resume)
+  const again = await readRow(client, 'event_submissions', reviewed.id, SUB_COLS)
+  if (again === undefined) return unsure(resume)
+  if (again?.state === 'approved') {
+    const p = await publishLive(client, again.event_id)
+    if (!p.ok) return stuck(LIVE_PARTIAL_TEXT, resume)
+    return committed(again)
+  }
+  return fail(error)
 }
 
 // ─── ask for a fix ───────────────────────────────────────────────────────────────────────────────────────
-export async function requestFix(client, reviewed, items, opts = {}) {
+export async function requestFix(client, reviewed, items, opts = {}, ctx = { pushed: false }) {
+  // files left public by an interrupted approve go private first: after the fix request the item leaves the queue and nobody would open it again
+  const rec = await recoverSubmission(client, reviewed.id)
+  if (rec.status === 'stuck') return stuck(STUCK_TEXT, () => requestFix(client, reviewed, items, opts, ctx))
   let res
   try { res = await client.rpc('request_event_fix', { p_id: reviewed.id, p_items: items, p_version: reviewed.version }) } catch (e) { res = { error: e } }
-  if (res.error) return fail(res.error)
-  const out = { ...(res.data ?? {}), n: res.data?.n ?? items.length }
-  const pushed = await sendDecisionPush(opts.notify, out, { kind: 'fix', title: reviewed.title })
-  return { status: 'done', message: 'Sent to the organiser.', pushed }
+  if (!res.error) {
+    const out = { ...(res.data ?? {}), n: res.data?.n ?? items.length }
+    const p = await pushNormal(opts, ctx, out, 'fix', { title: reviewed.title })
+    return doneResult('Sent to the organiser.', p.warn)
+  }
+  return settleFix(client, reviewed, items, opts, ctx, res.error)
+}
+
+async function settleFix(client, reviewed, items, opts, ctx, error) {
+  const resume = () => settleFix(client, reviewed, items, opts, ctx, error)
+  const row = await readRow(client, 'event_submissions', reviewed.id, SUB_COLS)
+  if (row === undefined) return unsure(resume)
+  if (row?.state !== 'needs_fix') return fail(error)
+  const proof = await prove(client, { submissionId: reviewed.id, actions: ['fix'] })
+  if (proof.who === 'unknown') return unsure(resume)
+  if (proof.who === 'none') return fail(error)
+  const p = await pushIfProven(proof, opts, ctx, 'fix', { n: items.length, title: reviewed.title }, () => submissionRecipient(client, row))
+  return proof.who === 'other' ? fail(error) : doneResult('Sent to the organiser.', p.warn)
 }
 
 // ─── remove ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -132,93 +236,155 @@ export function removeArgs(target, form) {
   }
 }
 
-export async function removeEvent(client, target, form, opts = {}) {
-  let moved = { moved: [] }
-  if (target.live) {
-    // the public photos go back to private BEFORE the removal; refused -> they go back to public
-    let plan
-    try { plan = await livePhotoPlan(client, target.id) } catch { return { status: 'error', message: GENERIC } }
-    if (plan.some(p => !p.private)) return { status: 'error', message: 'A photo of this event can’t be made private from here. Nothing was changed. Use Delete now if it must go.' }
-    moved = await moveAll(client, PUBLIC_BUCKET, PRIVATE_BUCKET, plan.map(p => ({ from: p.publicPath, to: p.private })))
-    if (!moved.ok) {
-      return moved.stuck
-        ? { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PUBLIC_BUCKET, PRIVATE_BUCKET, moved.moved) }
-        : { status: 'error', message: GENERIC }
-    }
-  }
+export async function removeEvent(client, target, form, opts = {}, ctx = { pushed: false }) {
+  return target.live ? removeLive(client, target, form, opts, ctx) : removePending(client, target, form, opts, ctx)
+}
+
+async function removeLive(client, target, form, opts, ctx) {
+  // every submission of the event (new + edits, superseded posters included) goes private BEFORE the removal; files already private are fine
+  let col
+  try { col = await eventSubmissions(client, target.id) } catch { return err(GENERIC) }
+  if (col.noRow.length) return err('A photo of this event can’t be made private from here. Nothing was changed. Use Delete now if it must go.')
+  let all = true
+  for (const sub of col.subs) if (!(await hideSubmission(client, sub)).ok) all = false
+  if (!all) return stuck(STUCK_TEXT, () => removeLive(client, target, form, opts, ctx))
   let res
   try { res = await client.rpc('remove_event', removeArgs(target, form)) } catch (e) { res = { error: e } }
   if (!res.error) {
-    const pushed = await sendDecisionPush(opts.notify, res.data, { kind: 'removed', title: target.title })
-    return { status: 'done', message: 'Removed.', pushed }
+    const p = await pushNormal(opts, ctx, res.data, 'removed', { title: target.title })
+    return doneResult('Removed.', p.warn)
   }
-  if (target.live) {
-    const row = await readState(client, 'events', target.id, 'removed_by_admin')
-    if (row === undefined) return { status: 'unsure', message: 'We couldn’t confirm the result. Check the list before you try again.' }
-    if (row?.removed_by_admin === true) return { status: 'done', message: 'Removed.', pushed: false }
-    const stuck = await moveBack(client, PUBLIC_BUCKET, PRIVATE_BUCKET, moved.moved)
-    if (stuck.length) return { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PUBLIC_BUCKET, PRIVATE_BUCKET, stuck) }
+  return settleRemoveLive(client, target, opts, ctx, res.error)
+}
+
+async function settleRemoveLive(client, target, opts, ctx, error) {
+  const resume = () => settleRemoveLive(client, target, opts, ctx, error)
+  const ev = await readRow(client, 'events', target.id, 'status')
+  if (ev === undefined) return unsure(resume)
+  if (ev === null) return err(ERROR_LINES.NOT_FOUND)   // the photos stay private
+  if (ev.status === 'cancelled') {
+    const proof = await prove(client, { eventId: target.id, actions: ['remove'] })
+    if (proof.who === 'unknown') return unsure(resume)
+    if (proof.who === 'none') return err('This event is already off ADA. Its photos are private.')
+    const p = await pushIfProven(proof, opts, ctx, 'removed', { title: target.title }, () => eventOrganiser(client, target.id))
+    return doneResult('Removed.', p.warn)
   }
-  return fail(res.error)
+  if (ev.status === 'approved') {
+    const p = await publishLive(client, target.id)
+    if (!p.ok) return stuck(LIVE_HIDDEN_TEXT, resume)
+  }
+  return fail(error)
+}
+
+async function removePending(client, target, form, opts, ctx) {
+  const rec = await recoverSubmission(client, target.id)
+  if (rec.status === 'stuck') return stuck(STUCK_TEXT, () => removePending(client, target, form, opts, ctx))
+  if (rec.status === 'notPending') return err(ERROR_LINES.NOT_PENDING)
+  let res
+  try { res = await client.rpc('remove_event', removeArgs(target, form)) } catch (e) { res = { error: e } }
+  if (!res.error) {
+    const p = await pushNormal(opts, ctx, res.data, 'removed', { title: target.title })
+    return doneResult('Removed.', p.warn)
+  }
+  return settleRemovePending(client, target, opts, ctx, res.error)
+}
+
+async function settleRemovePending(client, target, opts, ctx, error) {
+  const resume = () => settleRemovePending(client, target, opts, ctx, error)
+  const row = await readRow(client, 'event_submissions', target.id, SUB_COLS)
+  if (row === undefined) return unsure(resume)
+  if (row?.state !== 'removed') return fail(error)
+  const proof = await prove(client, { submissionId: target.id, actions: ['remove'] })
+  if (proof.who === 'unknown') return unsure(resume)
+  if (proof.who === 'none') return fail(error)
+  const p = await pushIfProven(proof, opts, ctx, 'removed', { title: target.title }, () => submissionRecipient(client, row))
+  return doneResult('Removed.', p.warn)
 }
 
 // ─── restore (A5) ────────────────────────────────────────────────────────────────────────────────────────
-async function inPrivate(client, privatePath) {
-  const dir = privatePath.slice(0, privatePath.lastIndexOf('/'))
-  const { data, error } = await client.storage.from(PRIVATE_BUCKET).list(dir, { search: fileName(privatePath) })
-  if (error) throw new Error('list')
-  return (data ?? []).some(o => o.name === fileName(privatePath))
-}
-
-export async function restoreEvent(client, eventId, opts = {}) {
-  let pairs = []
-  try {
-    const plan = await livePhotoPlan(client, eventId)
-    for (const p of plan) if (p.private && await inPrivate(client, p.private)) pairs.push({ from: p.private, to: p.publicPath })
-  } catch { return { status: 'error', message: GENERIC } }
-  const moved = await moveAll(client, PRIVATE_BUCKET, PUBLIC_BUCKET, pairs)
-  if (!moved.ok) {
-    return moved.stuck
-      ? { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PRIVATE_BUCKET, PUBLIC_BUCKET, moved.moved) }
-      : { status: 'error', message: GENERIC }
-  }
+// The server first, the photos after: a restore that did not commit moves nothing.
+export async function restoreEvent(client, eventId, opts = {}, ctx = { pushed: false }) {
   let res
   try { res = await client.rpc('restore_hidden_event', { p_event_id: eventId }) } catch (e) { res = { error: e } }
-  if (res.error) {
-    const stuck = await moveBack(client, PRIVATE_BUCKET, PUBLIC_BUCKET, moved.moved)
-    if (stuck.length) return { status: 'stuck', message: STUCK_TEXT, retry: makeRetry(client, PRIVATE_BUCKET, PUBLIC_BUCKET, stuck) }
-    return fail(res.error)
-  }
-  const pushed = await sendDecisionPush(opts.notify, res.data, { kind: 'restored' })
-  return { status: 'done', message: 'Restored. It’s live again.', pushed }
+  if (res.error) return settleRestore(client, eventId, opts, ctx, res.error)
+  const p = await pushNormal(opts, ctx, res.data, 'restored', { title: opts.title })
+  return restoreTail(client, eventId, p.warn)
+}
+
+async function restoreTail(client, eventId, warn) {
+  const p = await publishLive(client, eventId)
+  if (!p.ok) return stuck(warn ? `${LIVE_PARTIAL_TEXT} ${TOLD_TEXT}` : LIVE_PARTIAL_TEXT, () => restoreTail(client, eventId, warn))
+  return doneResult('Restored. It’s live again.', warn)
+}
+
+async function settleRestore(client, eventId, opts, ctx, error) {
+  const resume = () => settleRestore(client, eventId, opts, ctx, error)
+  const flags = await readFlags(client, eventId)
+  const ev = await readRow(client, 'events', eventId, 'status')
+  if (flags === undefined || ev === undefined) return unsure(resume)
+  if (ev?.status !== 'approved' || !flags || flags.hidden_at || flags.removed_by_admin) return fail(error)
+  const proof = await prove(client, { eventId, actions: ['restore'] })
+  if (proof.who === 'unknown') return unsure(resume)
+  if (proof.who !== 'mine') return fail(error)
+  const p = await pushIfProven(proof, opts, ctx, 'restored', { title: opts.title }, () => eventOrganiser(client, eventId))
+  return restoreTail(client, eventId, p.warn)
 }
 
 // ─── delete now (A6) ─────────────────────────────────────────────────────────────────────────────────────
-export async function deleteEventNow(client, target, reason, opts = {}) {
+async function erasePrivate(client, paths) {
+  if (!paths.length) return true
+  for (let i = 0; i < 2; i++) {
+    try { const { error } = await client.storage.from(PRIVATE_BUCKET).remove(paths); if (!error) return true } catch { /* second try */ }
+  }
+  return false
+}
+
+export async function deleteEventNow(client, target, reason, opts = {}, ctx = { pushed: false }) {
   const text = String(reason ?? '').trim()
-  if (text.length < 3 || text.length > 300) return { status: 'error', message: ERROR_LINES.REASON_REQUIRED }
-  let publicPaths = []
-  let privatePaths = []
+  if (text.length < 3 || text.length > 300) return err(ERROR_LINES.REASON_REQUIRED)
+  // everything that must go is collected BEFORE anything is erased; a failed read stops here
+  const gone = { text, publicPaths: [], privatePaths: [], ownerId: undefined }
   try {
-    publicPaths = (await livePhotoPlan(client, target.id)).map(p => p.publicPath)
-    const { data: subs, error } = await client.from('event_submissions').select('id, photos').eq('event_id', target.id)
-    if (error) throw error
-    privatePaths = (subs ?? []).flatMap(r => (r.photos ?? []).filter(p => !isKeptPhoto(p)))
-  } catch { return { status: 'error', message: GENERIC } }
+    const col = await eventSubmissions(client, target.id)
+    if (!col.event) return err(ERROR_LINES.NOT_FOUND)
+    const pub = new Set(col.images.map(i => i.publicPath))
+    for (const sub of col.subs) for (const n of await listNames(client, PUBLIC_BUCKET, `organiser/${sub.id}`)) pub.add(`organiser/${sub.id}/${n}`)
+    gone.publicPaths = [...pub]
+    gone.privatePaths = [...new Set(col.subs.flatMap(r => (r.photos ?? []).filter(p => !isKeptPhoto(p))))]
+    const first = col.subs.find(r => r.kind === 'new')
+    gone.ownerId = first ? await submissionRecipient(client, first) : undefined
+  } catch { return err(GENERIC) }
   // the public files first: if they cannot go, nothing is deleted (a public file with no row would be worse)
-  if (publicPaths.length) {
-    const { error } = await client.storage.from(PUBLIC_BUCKET).remove(publicPaths)
-    if (error) return { status: 'error', message: 'The public photos could not be erased. Nothing was deleted.' }
+  if (gone.publicPaths.length) {
+    let bad = false
+    try { const { error } = await client.storage.from(PUBLIC_BUCKET).remove(gone.publicPaths); bad = !!error } catch { bad = true }
+    if (bad) return err('The public photos could not be erased. Nothing was deleted.')
   }
   let res
   try { res = await client.rpc('admin_delete_event', { p_event_id: target.id, p_reason: text }) } catch (e) { res = { error: e } }
-  if (res.error) return fail(res.error, { message: `${adminErrorText(res.error)} The public photos were already erased.` })
-  const pushed = await sendDecisionPush(opts.notify, res.data, { kind: 'deleted' })
-  if (privatePaths.length) {
-    const { error } = await client.storage.from(PRIVATE_BUCKET).remove(privatePaths)
-    if (error) return { status: 'done', message: 'Deleted. Some private photos could not be erased.', pushed, leftovers: true }
+  if (res.error) return settleDelete(client, target, gone, opts, ctx, res.error)
+  const p = await pushNormal(opts, ctx, res.data, 'deleted')
+  return deleteTail(client, gone, p.warn)
+}
+
+async function deleteTail(client, gone, warn) {
+  const clean = await erasePrivate(client, gone.privatePaths)
+  if (!clean) return { status: 'done', message: `Deleted. Some private photos could not be erased.${warn ? ` ${TOLD_TEXT}` : ''}`, sticky: true, leftovers: true, pushed: !warn }
+  return doneResult('Deleted.', warn)
+}
+
+async function settleDelete(client, target, gone, opts, ctx, error) {
+  const resume = () => settleDelete(client, target, gone, opts, ctx, error)
+  const ev = await readRow(client, 'events', target.id, 'status')
+  if (ev === undefined) return unsure(resume)
+  if (ev) return fail(error, { message: `${adminErrorText(error)} The public photos were already erased.` })
+  // the event is gone: the delete went through and only the answer was lost. A delete logs no event or submission, so it is matched on action, reason and owner.
+  let proof = await prove(client, { actions: ['delete'] })
+  if (proof.who === 'mine' && !(proof.row?.detail?.reason === gone.text && gone.ownerId != null && proof.row?.detail?.owner_id === gone.ownerId)) {
+    proof = gone.ownerId === undefined ? { who: 'unknown' } : { who: 'other' }
   }
-  return { status: 'done', message: 'Deleted.', pushed }
+  const p = await pushIfProven(proof, opts, ctx, 'deleted', {}, async () => gone.ownerId)
+  return deleteTail(client, gone, p.warn)
 }
 
 // the number the Remove / Delete sheets show: people going, the organiser not counted

@@ -141,7 +141,7 @@ export function organiserImages(images) {
   return out
 }
 
-async function readFlags(client, eventId) {
+export async function readFlags(client, eventId) {
   try {
     const { data, error } = await client.rpc('admin_event_flags', { p_ids: [eventId] })
     if (error || !Array.isArray(data)) return undefined
