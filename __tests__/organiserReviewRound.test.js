@@ -93,13 +93,21 @@ describe('A: hide again after a committed Remove', () => {
     expect(where(c, PRIVATE, 'u/s/1.jpg')).toBe(true)
     expect(where(c, PUBLIC, pub(SUB2, '2.jpg'))).toBe(true)
   })
-  test('A6 the sweep re-reads the status right before hiding: an event that is no longer cancelled is left alone; unreadable rows are left alone', async () => {
-    let flip = false
+  test('A6 the sweep re-reads the status right before hiding: an event that is no longer cancelled is left alone', async () => {
+    let reads = 0
     const c = makeFake({
       tables: { events: [evRow({ status: 'cancelled' })], event_submissions: [subRow({ state: 'approved', event_id: EV })] }, public: [pub(SUB, '1.jpg')],
-      readError: (t, q, st) => { if (t === 'events' && q.filters.length === 1 && flip) return { message: 'down' }; return null },
+      readError: (t, q, st) => { if (t === 'events' && ++reads === 2) st.tables.events[0].status = 'approved'; return null },
     })
-    flip = true
+    expect(await P.sweepLeftovers(c)).toEqual({ status: 'clean' })
+    expect(reads).toBeGreaterThanOrEqual(2)
+    expect(where(c, PUBLIC, pub(SUB, '1.jpg'))).toBe(true)
+  })
+  test('A7 rows that cannot be read are left alone (never hide a live event), and the sweep says it is stuck', async () => {
+    const c = makeFake({
+      tables: { events: [evRow({ status: 'cancelled' })], event_submissions: [subRow({ state: 'approved', event_id: EV })] }, public: [pub(SUB, '1.jpg')],
+      readError: t => (t === 'events' ? { message: 'down' } : null),
+    })
     expect((await P.sweepLeftovers(c)).status).toBe('stuck')
     expect(where(c, PUBLIC, pub(SUB, '1.jpg'))).toBe(true)
   })
