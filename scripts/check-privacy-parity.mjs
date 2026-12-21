@@ -164,6 +164,8 @@ const MARKERS = [
   // The whole paragraph, word for word: both periods and "never your name" are the promise (onboarding_events, 20261315).
   { key: 'onboarding counts',               re: /we count which steps of the welcome screens and which notification questions are shown, which buttons are tapped on them, and how people answer when ADA asks to send notifications\. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to improve these screens\. They are deleted automatically after 90 days; the counts for one notification question we are testing on Android \(when it is shown and how it is answered\) are deleted after 180 days\./,
     why: 'what is counted, what is saved, and the 90 / 180 days of the nightly purge' },
+  { key: 'update counts', re: /when ADA shows a pop-up about a new version of the app, we count that it was shown\. We save only whether the update was optional or required, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to check that the pop-ups work\. They are deleted automatically after 90 days\./,
+    why: 'app_update_events: tier, platform, version, time; 90-day purge (20261051)' },
 ]
 
 // ── The field list is DERIVED from App.js PROFILE_COLUMNS, not typed here. A column
@@ -435,6 +437,7 @@ const TR_SENTENCES = [
   { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
   { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, restorana gönderdiğiniz WhatsApp mesajına harita bağlantısı olarak eklenir ve o adresle birlikte telefonunuzda saklanır. Bize gönderilmez.' },
   { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
+  { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
 ]
 const squash = t => t.replace(/\s+/g, ' ')
 function loadTr() {
