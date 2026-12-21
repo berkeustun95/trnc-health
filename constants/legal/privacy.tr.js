@@ -96,6 +96,8 @@ Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adı
 
 Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler.
 
+Araç kiralama firması sayfaları: ADA'da bir araç kiralama firmasının sayfasını açtığınızda, firmayı aramak için dokunduğunuzda ya da WhatsApp'tan talep başlattığınızda bunu sayarız. Yalnızca hangi firma olduğunu, bir araçla ilgiliyse hangi araç olduğunu, neyin açıldığını veya neye dokunulduğunu ve zamanı kaydederiz; adınızı, hesabınızı, bir cihaz tanımlayıcısını veya konumunuzu asla kaydetmeyiz. Bu sayıları, firmaya ADA üzerinden kaç ziyaret ve talep aldığını bildirmek için kullanırız. Bu sayıların otomatik silinme süresi yoktur.
+
 2. VERİLERİNİZİ NEDEN VE HANGİ HUKUKİ DAYANAKLA İŞLİYORUZ
 
 • Hesabınızı oluşturmak ve işletmek — Talep ettiğiniz hizmeti sunmak için. Hukuki dayanak: Sözleşmenin ifası
@@ -112,6 +114,7 @@ Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında
 • İş ortaklarına gönderilen rezervasyon taleplerini saymak (daire, tarihler, misafir sayısı) — İş ortaklarına ADA üzerinden kaç talep aldıklarını gösterebilmek için. Hukuki dayanak: Hizmeti yürütme ve finanse etmeye ilişkin meşru menfaatimiz
 • Karşılama ve bildirim ekranlarındaki adımları ve yanıtları saymak — Bu ekranları iyileştirmek için. Hukuki dayanak: Hizmeti iyileştirmeye ilişkin meşru menfaatimiz
 • Uygulama güncelleme penceresinin kaç kez gösterildiğini saymak — Doğru çalıştığını kontrol etmek için. Hukuki dayanak: Uygulamayı güncel tutmaya ilişkin meşru menfaatimiz
+• Araç kiralama firması sayfalarına yapılan ziyaretleri, oradan yapılan aramaları ve talepleri saymak — Firmalara ADA üzerinden kaç ziyaret ve talep aldıklarını gösterebilmek için. Hukuki dayanak: Hizmeti yürütme ve finanse etmeye ilişkin meşru menfaatimiz
 • Oli'ye sor sohbet geçmişinizi tekrar görebilmeniz için saklamak — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
 • Tamamladığınız yürüyüş rotalarını kaydetmek ve rota rozetlerinizi göstermek — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
 • “Gidiyorum” dediğiniz etkinlikleri kaydetmek, Planlarım'da göstermek, en fazla üç hatırlatma göndermek ve diğer kişilere 3'ten itibaren toplam sayıyı göstermek — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
