@@ -48,7 +48,7 @@ export const DUY_PHOTO_CREDIT = {
   source:     'commons',
 }
 
-export const DUY_COLUMNS = 'id, title, excerpt, official_url, institution, category, region, kind, published_at, deadline_at'
+export const DUY_COLUMNS = 'id, title, excerpt, official_url, institution, category, region, kind, published_at, deadline_at, expires_at'
 export const DUY_PAGE = 500
 
 const DAY = 864e5

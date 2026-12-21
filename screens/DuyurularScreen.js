@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { View, Text, FlatList, ScrollView, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -6,11 +6,13 @@ import { supabase } from '../lib/supabase'
 import { t, tCount } from '../constants/i18n'
 import { colors, category as CAT, type, radii, elevation, press } from '../constants/theme'
 import {
-  ScreenHeader, FilterBar, Dropdown, InfoBanner, ListCard, ErrorState, EmptyState, CardSkeleton,
+  ScreenHeader, FilterBar, Dropdown, InfoBanner, ListCard, ErrorState, EmptyState, ListCardSkeleton, UpdatedLabel,
   ModuleScreen, OnPhotoLabel, InlineAlert,
 } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
+import { peekList, readList, saveList } from '../utils/listCache'
+import { withTimeout } from '../utils/withTimeout'
 import {
   DUY_CATEGORY, DUY_DISTRICTS, DUY_COLUMNS, DUY_PAGE, daysLeft, isClosingSoon, matchesQuery, matchesDistrict, formatDuyDate,
   visibleCategories, DUY_PHOTO_CREDIT,
@@ -109,13 +111,22 @@ function ListHeader({ lang, closingSoon, onOpen, showIntro, gone }) {
   )
 }
 
-async function fetchAll() {
+const SAVED_KEY = 'duyurular'
+const SAVED = { maxAgeMs: 7 * 864e5 }
+const LOAD_TIMEOUT_MS = 20000
+
+// RLS hides an expired row, so a saved copy has to drop it itself.
+export function savedItems(rows, now = Date.now()) {
+  return groupDuyurular(rows.filter(r => new Date(r.expires_at).getTime() > now))
+}
+
+async function fetchAll(signal) {
   const rows = []
   for (let from = 0; ; from += DUY_PAGE) {
     const { data, error, count } = await supabase.from('announcements')
       .select(DUY_COLUMNS, { count: 'exact' })
       .order('published_at', { ascending: false }).order('id', { ascending: false })
-      .range(from, from + DUY_PAGE - 1)
+      .range(from, from + DUY_PAGE - 1).abortSignal(signal)
     if (error) throw error
     rows.push(...data)
     // The server's max-rows can cap a page below DUY_PAGE; compare against the exact count.
@@ -124,9 +135,14 @@ async function fetchAll() {
 }
 
 export default function DuyurularScreen({ lang, onBack, backRef = null, openId = null, onOpenIdConsumed = null }) {
-  const [items, setItems]       = useState([])
-  const [loading, setLoading]   = useState(true)
+  const [first]                 = useState(() => { const m = peekList(SAVED_KEY, SAVED); return m && { at: m.at, items: savedItems(m.data) } })
+  const [items, setItems]       = useState(first?.items ?? [])
+  const [loading, setLoading]   = useState(!first?.items.length)   // nothing to show yet: placeholders
+  const [refresh, setRefresh]   = useState('updating')             // 'updating' | 'updated' | 'failed', with rows on screen
+  const [updatedAt, setUpdatedAt] = useState(first?.at ?? null)
   const [error, setError]       = useState(false)
+  const shownRef = useRef(!!first?.items.length)                   // rows are on screen: a failed or empty read keeps them
+  const freshRef = useRef(false)
   const [category, setCategory] = useState(null)
   const [district, setDistrict] = useState(null)
   const [sort, setSort]         = useState('new')
@@ -148,22 +164,47 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
   })
 
   const load = useCallback(async () => {
-    setLoading(true); setError(false)
-    try { setItems(groupDuyurular(await fetchAll())) } catch { setError(true) }
+    if (!shownRef.current) setLoading(true)
+    setError(false); setRefresh('updating')
+    try {
+      const rows = await withTimeout(fetchAll, LOAD_TIMEOUT_MS)
+      // An empty read is never legitimate here (see ListEmptyComponent), so it never replaces saved rows.
+      if (!rows.length && shownRef.current) throw new Error('empty read')
+      freshRef.current = rows.length > 0
+      const at = Date.now()
+      setItems(groupDuyurular(rows)); setUpdatedAt(at); setRefresh('updated')
+      if (rows.length) { shownRef.current = true; saveList(SAVED_KEY, rows, { at }) }
+    } catch {
+      setRefresh('failed')
+      if (!shownRef.current) setError(true)
+    }
     setLoading(false)
   }, [])
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    let gone = false
+    load()
+    if (!shownRef.current) {
+      readList(SAVED_KEY, SAVED).then(m => {
+        const saved = m && !gone && !freshRef.current ? savedItems(m.data) : []
+        if (!saved.length) return
+        shownRef.current = true
+        setItems(saved); setUpdatedAt(m.at); setLoading(false); setError(false)
+        setRefresh(r => (r === 'updating' ? r : 'failed'))   // the read already ended without rows
+      })
+    }
+    return () => { gone = true }
+  }, [load])
 
   // An ada://duyuru/<id> link: open that card (a hidden older stage opens its newest stage), or say it is gone.
-  // Waits for a good load; a failed load keeps the link for the retry.
+  // Waits for a good load, never the saved copy (a new announcement is not in it); a failed load keeps the link for the retry.
   useEffect(() => {
-    if (openId == null || loading || error) return
+    if (openId == null || loading || error || refresh !== 'updated') return
     const id = String(openId)
     const card = items.find(it => String(it.id) === id || (it.earlier || []).some(e => String(e.id) === id))
     setGone(!card)
     if (card) setOpened(card)
     onOpenIdConsumed?.()
-  }, [openId, loading, error, items])
+  }, [openId, loading, error, refresh, items])
   useEffect(() => () => onOpenIdConsumed?.(), [])
 
   const categories = useMemo(() => visibleCategories(items), [items])
@@ -222,11 +263,12 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
             value={sort} onChange={v => { setGone(false); setSort(v || 'new') }} allowAll={false} lang={lang}
           />
         </FilterBar>
+        {!loading && !error && items.length > 0 && (
+          <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={load} style={s.updated} />
+        )}
         {loading ? (
           <View style={s.list}>
-            <CardSkeleton height={96} />
-            <CardSkeleton height={96} />
-            <CardSkeleton height={96} />
+            {[0, 1, 2, 3].map(i => <ListCardSkeleton key={i} />)}
           </View>
         ) : error ? (
           <ErrorState onRetry={load} lang={lang} />
@@ -266,6 +308,7 @@ const s = StyleSheet.create({
                   backgroundColor: CARD_BG, paddingHorizontal: 14, ...elevation.card },
   searchInput:  { flex: 1, ...type.body, color: colors.textPrimary, paddingVertical: 8 },
   list:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40, gap: 12 },
+  updated:      { marginHorizontal: 16, marginBottom: 8 },
   header:       { gap: 12, marginBottom: 4 },
   soonWrap:     { gap: 8 },
   soonRow:      { gap: 10, paddingRight: 16 },
