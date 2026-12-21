@@ -909,7 +909,7 @@
     },
     {
       "pr": 860,
-      "commit": "064be508",
+      "commit": "bcf14162",
       "what": "Gidiyorum asks for event reminders only (dark flag EVENT_REMINDER_ASK_LIVE, off): ask screen + Settings message in 9 languages, event-only push address, sign-out forget and retry",
       "since": "2026-12-21",
       "cleared": false,
