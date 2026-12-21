@@ -14,8 +14,8 @@
 // sha256 of the source at generation: 22ce677e7f68e27fa6ee8fa823f9010e8c2a09d46f13b970cc84a20d56cd08db
 export default `ADA – North Cyprus Assistant (Android package com.berkeustun95.ada), published on Google Play by P&D Digital, operated by Astarte Digital Trading Ltd. (TRNC, company no. MŞ29454).
 
-Version: 2026-12-15
-Last updated: December 15, 2026
+Version: 2026-12-22
+Last updated: December 22, 2026
 
 WHO WE ARE
 
@@ -92,6 +92,8 @@ Ask Oli chat: Ask Oli answers only from ADA's own information — listings, duty
 
 Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app. When content such as an announcement or an event is shared and the shared page is opened, we keep only daily totals, without knowing who you are.
 
+Welcome screen and notification counts: we count which steps of the welcome screens are shown and which buttons are tapped, and how people answer when ADA asks to send notifications. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier. We use these counts to improve these screens. They are deleted automatically after 90 days; the answers to one notification question we are testing on Android are deleted after 180 days.
+
 2. WHY WE PROCESS YOUR DATA, AND ON WHAT LEGAL BASIS
 
 • Create and run your account — To give you the service you asked for. Legal basis: Performance of a contract with you
@@ -106,6 +108,7 @@ Usage data: we do not use analytics SDKs or third-party trackers. Section 5 desc
 • Use your location to show what is near you: distance order, the map, search order and local weather — To give you the service you asked for. Legal basis: Performance of a contract with you
 • Count taps on businesses' contact buttons, with the district — To show businesses how many people contact them through ADA. Legal basis: Our legitimate interest in running and funding the service
 • Count booking requests sent to partners (apartment, dates, guests) — To show partners how many requests they get through ADA. Legal basis: Our legitimate interest in running and funding the service
+• Count the steps and answers on the welcome and notification screens — To improve these screens. Legal basis: Our legitimate interest in improving the service
 • Save your Ask Oli chat history so you can see it again — To give you the feature you use. Legal basis: Performance of a contract with you
 • Record the walking routes you complete and show your route badges — To give you the feature you use. Legal basis: Performance of a contract with you
 • Save events you say you are going to, show them in My plans, send up to three reminders and show others a total from 3 up — To give you the feature you use. Legal basis: Performance of a contract with you
