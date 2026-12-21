@@ -1,9 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import PhotoFade, { CONTENT_MAX_W } from './ui/PhotoFade'
 import Button from './ui/Button'
 import { t } from '../constants/i18n'
+import { colors, radii } from '../constants/theme'
 import { addBackListener } from '../utils/backHandler'
 import { primerStore, registerHost, answerPrimer } from '../utils/permissionPrimer'
 
@@ -27,6 +29,14 @@ const KIND = {
     variants: {
       eventGoing: { title: 'permNotifGoingTitle', body: 'permNotifGoingBody' },
       ktffFollow: { title: 'permNotifFollowTitle', body: 'permNotifFollowBody' },
+      // "Gidiyorum" asks for event reminders only: the events photo and Oli & Maki's calendar scene.
+      eventAsk: {
+        title: 'eventAskTitle', body: 'eventAskBody',
+        photo: require('../assets/backgrounds/ada-bg-events.jpg'),
+        scene: require('../assets/oli-scenes/events.png'),
+      },
+      // The phone's notifications are off: a light sheet over the screen, "Ayarları aç" / "Şimdi değil".
+      eventSettings: { title: 'eventAskOffTitle', body: 'eventAskOffBody', sheet: true, go: 'openSettings' },
     },
   },
 }
@@ -49,9 +59,22 @@ export default function PermissionPrimer({ lang }) {
   if (!visible) return null
   const k = KIND[request.kind]
   const copy = k.variants?.[request.variant] ?? k
+  if (copy.sheet) {
+    return (
+      <View style={[s.root, s.dim]} accessibilityViewIsModal>
+        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={s.sheetIcon}><Ionicons name="notifications-off-outline" size={28} color={colors.primaryDark} /></View>
+          <Text style={s.sheetTitle} accessibilityRole="header">{t(copy.title, lang)}</Text>
+          <Text style={s.sheetBody}>{t(copy.body, lang)}</Text>
+          <Button size="lg" fullWidth style={s.go} title={t(copy.go, lang)} onPress={() => answerPrimer('continue')} />
+          <Button variant="text" fullWidth style={s.later} title={t('permPrimerNotNow', lang)} onPress={() => answerPrimer('later')} />
+        </View>
+      </View>
+    )
+  }
   return (
     <View style={s.root} accessibilityViewIsModal>
-      <PhotoFade photo={k.photo} focus={k.focus} mascot={k.scene}>
+      <PhotoFade photo={copy.photo ?? k.photo} focus={copy.focus ?? k.focus} mascot={copy.scene ?? k.scene}>
         <View style={[s.content, { paddingBottom: insets.bottom + 16 }]}>
           <Text style={s.title} accessibilityRole="header">{t(copy.title, lang)}</Text>
           <Text style={s.body}>{t(copy.body, lang)}</Text>
@@ -72,4 +95,9 @@ const s = StyleSheet.create({
   body:    { fontSize: 16, lineHeight: 23, fontFamily: 'Inter_400Regular', color: '#FFFFFF', textAlign: 'center' },
   go:      { marginTop: 24 },
   later:   { marginTop: 8 },
+  dim:     { backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet:   { backgroundColor: colors.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 24, alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_W, alignSelf: 'center' },
+  sheetIcon: { width: 56, height: 56, borderRadius: radii.pill, backgroundColor: '#E6F4F3', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  sheetTitle: { fontSize: 20, lineHeight: 26, fontFamily: 'Inter_700Bold', color: colors.textPrimary, textAlign: 'center', marginBottom: 6 },
+  sheetBody:  { fontSize: 15, lineHeight: 22, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
 })
