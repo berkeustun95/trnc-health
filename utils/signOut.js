@@ -6,16 +6,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
 import { canGetMatchPush } from './ktffFollow'
+import { KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING } from './eventAsk'
 
 const TOKEN_KEY = 'ada_registered_push_token'
 // The Canlı Skor follow-only token (ktff_follow_settings) is kept apart from TOKEN_KEY on purpose: TOKEN_KEY is the token the
 // PROFILE holds, and saveGuestPushLang / registeredPushToken must never re-send or compare the follow-only one.
 const FOLLOW_TOKEN_KEY = 'ada_registered_follow_push_token'
+// The event-reminder address (event_push_tokens, 20261318): its own token, kept apart from TOKEN_KEY on purpose. The profile never holds it,
+// and no profiles.push_token writer in this file may ever be given it (a profile write would delete the event row by trigger).
+const EVENT_TOKEN_KEY = 'ada_registered_event_push_token'
+const EVENT_FORGET_KEY = 'ada_event_push_forget'   // a sign-out whose forget_event_push did not go through: retried until it does
 const LANG_KEY = '@trnc_lang'
 const CLEAR_TIMEOUT_MS = 3000
 
 let rememberedToken = null
 let rememberedFollowToken = null
+let rememberedEventToken = null
+let forgetArmed = false
 let signingOut = false
 
 // The token THIS device registered, kept in AsyncStorage too so a launch where registration could
@@ -28,6 +35,8 @@ let signingOut = false
 // A's row). Order: flag, session check, remember (only for the right user), flag again, write; nothing but the
 // flag check sits right before the write.
 export async function savePushToken(token, userId) {
+  if (signingOut) return
+  await boxed(retryEventForget)
   if (signingOut) return
   const { data: { session } } = await supabase.auth.getSession()
   if (isGuest(session) || session?.user?.id !== userId) return
@@ -109,6 +118,65 @@ export async function clearPartnerFollowToken(userId) {
   try { await AsyncStorage.removeItem(FOLLOW_TOKEN_KEY) } catch {}
 }
 
+// Event-reminder address. Signed-in accounts only (the server also refuses guests and partner roles). Same order as savePushToken: flag,
+// session identity, remember, flag again, write; never profiles. A new save of the token a failed sign-out still has to forget drops that
+// retry first, or the retry would delete the row just written. Calls run one at a time so a forget and a save of one token cannot cross.
+// true = saved; false = refused or failed (the caller keeps the yes and tries again later).
+let eventChain = Promise.resolve()
+let eventSaves = 0   // saves queued or running: a general phone must not delete a row while this phone's own save is pending
+function eventSerial(fn) {
+  const p = eventChain.then(fn)
+  eventChain = p.catch(() => {})
+  return p
+}
+
+export function saveEventPushToken(token, userId, lang) {
+  eventSaves++
+  return eventSerial(async () => {
+    if (signingOut) return false
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session || isGuest(session) || session.user?.id !== userId) return false
+    if (signingOut) return false
+    rememberedEventToken = token
+    try { await AsyncStorage.setItem(EVENT_TOKEN_KEY, token) } catch {}
+    try { if ((await AsyncStorage.getItem(EVENT_FORGET_KEY)) === token) await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {}
+    if (signingOut) return false
+    const { error } = await supabase.rpc('save_event_push', { p_token: token, p_lang: lang })
+    return !error
+  }).finally(() => { eventSaves-- })
+}
+
+// Two phones, one account: the event row holds ONE phone, and a wiped event-only phone would keep it (the general phone's same-value profile
+// write fires no trigger). So a phone with GENERAL notifications, once per launch after it registered, deletes the account's own event row
+// (RLS: own-row DELETE); an event-only phone saves its row again at its own launch. Never from an event-only phone or while its save is
+// pending; customer and admin accounts only. Silent on every failure, and when the table is missing.
+let eventRowDropped = false
+export async function dropEventRowFromGeneralPhone(userId) {
+  if (eventRowDropped || signingOut || eventSaves > 0) return
+  try {
+    if ((await AsyncStorage.getItem(KEY_EVENT_PUSH_ON)) === 'true') return
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session || isGuest(session) || session.user?.id !== userId) return
+    if (!(await accountGetsMatchPush(userId)) || signingOut || eventSaves > 0) return
+    eventRowDropped = true
+    await supabase.from('event_push_tokens').delete().eq('user_id', userId)
+  } catch {}
+}
+
+// Runs the forget a failed sign-out left behind (forget_event_push is open to anon, so no session is needed). Nothing stored = nothing happens.
+export function retryEventForget() {
+  return eventSerial(async () => {
+    let token
+    try { token = await AsyncStorage.getItem(EVENT_FORGET_KEY) } catch { return }
+    if (!token) return
+    try {
+      const { error } = await supabase.rpc('forget_event_push', { p_token: token })
+      if (error) return
+      if ((await AsyncStorage.getItem(EVENT_FORGET_KEY)) === token) await AsyncStorage.removeItem(EVENT_FORGET_KEY)
+    } catch {}
+  })
+}
+
 // The token this device registered for the signed-in account (null if none). Read-only; the order-status card compares it to
 // the profile's push_token to know whether status pushes already reach this phone (20261194 falls back to that token).
 export async function registeredPushToken() {
@@ -125,6 +193,8 @@ export async function registeredFollowPushToken() {
 // Guest: the RPC also sets preferred_language, which the duty push reads. RPC errors are silent; the next
 // launch's silent registration (permission already granted) retries.
 export async function saveGuestPushToken(token, userId, lang) {
+  if (signingOut) return
+  await boxed(retryEventForget)
   if (signingOut) return
   const { data: { session } } = await supabase.auth.getSession()
   if (!isGuest(session) || session?.user?.id !== userId) return
@@ -150,6 +220,8 @@ export async function saveGuestPushLang(userId, lang) {
 async function forgetPushToken() {
   rememberedToken = null
   rememberedFollowToken = null
+  rememberedEventToken = null
+  for (const k of [EVENT_TOKEN_KEY, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING]) { try { await AsyncStorage.removeItem(k) } catch {} }
   try { await AsyncStorage.removeItem(TOKEN_KEY) } catch {}
   try { await AsyncStorage.removeItem(FOLLOW_TOKEN_KEY) } catch {}
 }
@@ -177,10 +249,27 @@ async function clearFollowToken(session, onlyThisDevice) {
   await query
 }
 
+// The event address. This phone's token only on a local sign-out; every phone on a global one (the account's own row, which RLS lets it delete).
+// The forget marker is written BEFORE the call and removed after it went through, so a timeout or a failure leaves it for retryEventForget.
+// Nothing stored = nothing happens.
+async function clearEventToken(session, onlyThisDevice) {
+  if (isGuest(session)) return
+  if (!onlyThisDevice) {
+    await supabase.from('event_push_tokens').delete().eq('user_id', session.user.id)
+    return
+  }
+  const token = rememberedEventToken ?? await AsyncStorage.getItem(EVENT_TOKEN_KEY).catch(() => null)
+  if (!token) return
+  forgetArmed = true
+  try { await AsyncStorage.setItem(EVENT_FORGET_KEY, token) } catch {}
+  const { error } = await supabase.rpc('forget_event_push', { p_token: token })
+  if (!error) { forgetArmed = false; try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
+}
+
 async function clearPushToken({ onlyThisDevice }) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return
-  await Promise.allSettled([clearProfileToken(session, onlyThisDevice), clearFollowToken(session, onlyThisDevice)])
+  await Promise.allSettled([clearProfileToken(session, onlyThisDevice), clearFollowToken(session, onlyThisDevice), clearEventToken(session, onlyThisDevice)])
 }
 
 async function clearProfileToken(session, onlyThisDevice) {
@@ -205,8 +294,12 @@ async function finish(signOutCall) {
   try {
     result = await signOutCall
     if (!result?.error) await forgetPushToken()
+    // The user stays signed in (offline): the forget this attempt armed must not delete their still-wanted address at the next launch.
+    else if (forgetArmed) { try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
     return result
   } finally {
+    forgetArmed = false
+    eventRowDropped = false
     // The flag only covers clear -> end of the sign-out call. After it there is no session (the effect returns
     // on !session, savePushToken's session check and RLS refuse), and a recovery-link session that emits no
     // SIGNED_IN must still be able to register.
