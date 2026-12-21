@@ -16,6 +16,7 @@ import IconButton from './IconButton'
 //
 // The Modal stays mounted through the exit animation, then onClose fires.
 // `overlay`: a node rendered as the Modal's last child (a root overlay draws under a Modal), e.g. a
+// `covered`: the overlay is up, so screen readers skip the sheet under it.
 // permission primer hosted by the sheet. `onBackFirst`: called on Android back before the sheet closes;
 // returning true means it handled the press and the sheet stays.
 // `liftForKeyboard`: Android only. The Modal is statusBarTranslucent, so the keyboard does not resize it and a
@@ -23,7 +24,7 @@ import IconButton from './IconButton'
 // `titleLabel`: opt-in spoken label when the visible title is shortened.
 // `locked`: opt-in. While true the backdrop, the X (shown dimmed), the drag and Android back do nothing (a decision is running and must not be walked away
 // from). A sheet that becomes locked while it is being dragged, or is let go while locked, springs back to its place.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel }) {
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, covered = false, onBackFirst, liftForKeyboard = false, locked = false, titleLabel }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -98,7 +99,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   if (!mounted) return null
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => { if (onBackFirst?.()) return; requestClose() }}>
-      <Animated.View ref={rootRef} collapsable={false} onLayout={lifting ? () => setLayoutTick(n => n + 1) : undefined} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]}>
+      <Animated.View ref={rootRef} collapsable={false} onLayout={lifting ? () => setLayoutTick(n => n + 1) : undefined} style={[StyleSheet.absoluteFill, s.backdrop, { opacity: fade }]} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
         <Pressable style={StyleSheet.absoluteFill} onPress={requestClose}
           accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
       </Animated.View>
@@ -106,7 +107,8 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
         style={[s.sheet, { maxHeight: lift > 0 ? Math.min(winH * maxHeight, winH - lift - insets.top - 8) : winH * maxHeight,
           paddingBottom: lift > 0 ? 16 : Math.max(insets.bottom, 16),
           transform: [{ translateY: lifting ? shiftY : y }] }]}
-        accessibilityViewIsModal
+        accessibilityViewIsModal={!covered}
+        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
       >
         <View {...pan.panHandlers} style={s.handleZone}>
           <View style={s.grabber} />

@@ -1,4 +1,4 @@
-import { Component, Fragment, useEffect, useState, useRef, useCallback, useMemo } from 'react'
+import { Component, Fragment, useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { View, Text, Image, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity, Pressable, Platform, TextInput, ScrollView, Linking, Animated, Share, Alert, Modal, Dimensions, AppState } from 'react-native'
 import { addBackListener } from './utils/backHandler'
@@ -9,7 +9,7 @@ import * as Device from 'expo-device'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
 import { passiveFix, askedFix } from './utils/locationServices'
-import { requestWithPrimer, askPrimer } from './utils/permissionPrimer'
+import { requestWithPrimer, askPrimer, primerStore } from './utils/permissionPrimer'
 import PermissionPrimer from './components/PermissionPrimer'
 // Deep imports, never the barrels: '@expo-google-fonts/inter' (and the Playfair one) is a barrel
 // of top-level requires, so importing ANY name from it bundles every face it has. These six
@@ -944,6 +944,7 @@ export default function App() {
   // Ask Oli's sheet is a root overlay now, not a <Modal>: the root has to know it is
   // up (to hide the app content from the a11y tree) and how to close it (hardware back).
   const [oliSheetOpen, setOliSheetOpen] = useState(false)
+  const primerUp = useSyncExternalStore(primerStore.subscribe, primerStore.isUp, primerStore.isUp)
   const oliCloseRef = useRef(null)
   // Tab-shell back hooks (see the hardware-back chain): Home's directory/search, Profile's
   // Legal view + unsaved-changes guard. Set by the screens, null while they are unmounted.
@@ -4202,7 +4203,7 @@ export default function App() {
   return (
     <SafeAreaProvider onTouchStart={() => { touchedRef.current = true }}>
      <SplashUpContext.Provider value={splashUp ? splashBarStyle : false}>
-      <View style={styles.rootFill} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
+      <View style={styles.rootFill} importantForAccessibility={oliSheetOpen || primerUp ? 'no-hide-descendants' : 'auto'}>
         {content}
       </View>
       {/* ⚠ RENDERED HERE, in the final return, never inside `content`. The content selector
