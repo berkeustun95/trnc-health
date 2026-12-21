@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
+import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import SplashStatusBar from '../components/SplashStatusBar'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { Feather, Ionicons } from '@expo/vector-icons'
@@ -20,7 +21,7 @@ import { invalidateBlockedTerms } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
-import { MARKETPLACE } from '../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
@@ -32,6 +33,15 @@ import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '../utils/adminReports'
 import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
+import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
+import EventsPlaceTools from '../components/admin/EventsPlaceTools'
+import OrganiserReviewList from '../components/admin/OrganiserReviewList'
+import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
+import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
+import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
+import OrganiserNotice from '../components/admin/OrganiserNotice'
+import useOrganiserSheetBack from '../components/admin/useOrganiserSheetBack'
+import { eventRowActions, closeAnywayNotice } from '../utils/organiserReviewActions'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -2498,8 +2508,71 @@ function eventCategoryLabel(key) {
   return EVENT_CATEGORIES.find(c => c.key === key)?.label ?? 'Other'
 }
 
-function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory }) {
+// Events 2A: "Gizle" asks first and stores why. Defined outside EventsTab so typing in the list never remounts it.
+function HideEventModal({ event, onConfirm, onCancel }) {
+  const [kind, setKind] = useState('iptal')
+  const [busy, setBusy] = useState(false)
+  // The Modal draws under Android's navigation bar; without the inset Cancel and Gizle sit half behind it (seen on the S20, 20 Dec).
+  const { bottom } = useSafeAreaInsets()
+  useEffect(() => { if (event) { setKind('iptal'); setBusy(false) } }, [event])
+  async function confirm() { setBusy(true); await onConfirm(event, kind); setBusy(false) }
+  return (
+    <Modal visible={event != null} transparent animationType="fade" onRequestClose={onCancel}>
+      <TouchableOpacity style={s.rejectOverlay} activeOpacity={1} onPress={busy ? undefined : onCancel}>
+        <TouchableOpacity style={[s.rejectSheet, { paddingBottom: 36 + bottom }]} activeOpacity={1}>
+          <Text style={s.rejectTitle}>Hide "{event?.title}"?</Text>
+          <Text style={s.rejectSub}>It stops showing in the app. You can show it again from Gizlenen. Why?</Text>
+          {HIDE_KINDS.map(k => (
+            <TouchableOpacity key={k.key} onPress={() => setKind(k.key)} style={[s.cardRow, { paddingVertical: 10 }]}
+              accessibilityRole="radio" accessibilityState={{ checked: kind === k.key }}>
+              <Ionicons name={kind === k.key ? 'radio-button-on' : 'radio-button-off'} size={22} color={kind === k.key ? colors.primary : colors.textSecondary} />
+              <Text style={[s.cardTitle, { marginLeft: 10 }]}>{k.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <View style={s.rejectBtnRow}>
+            <TouchableOpacity style={s.rejectCancelBtn} onPress={onCancel} disabled={busy}>
+              <Text style={s.rejectCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.rejectConfirmBtn} onPress={confirm} disabled={busy}>
+              <Text style={s.rejectConfirmText}>{busy ? 'Hiding…' : 'Gizle'}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  )
+}
+
+function HiddenLine({ hide, names }) {
+  const who = hide.legacy ? 'database (migration)' : (names[hide.by] || 'admin')
+  const when = hide.legacy ? hide.text.replace(/^.*hidden /, '') : eventWhen(hide.at.toISOString())
+  return (
+    <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>
+      Hidden: {hide.label} · {when} · {who}
+    </Text>
+  )
+}
+
+const EVENT_FILTERS = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'hidden', label: 'Gizlenen' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'all', label: 'All' },
+]
+const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
+const UP_LIMIT = 300
+const PAST_LIMIT = 100
+const LIST_LIMIT = 300
+
+function eventWhen(iso) {
+  const d = new Date(iso)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDelete, onSetCategory, onRemove, onDeleteNow }) {
   if (!event) return null
+  const act = eventRowActions(event)
 
   const fmt = (iso, withTime) => iso
     ? new Date(iso).toLocaleString('en-GB', {
@@ -2604,19 +2677,22 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
           ) : null}
 
           <View style={[s.rowActions, { marginLeft: 0, marginTop: 4 }]}>
-            {event.status !== 'approved' && (
+            {act.approve && (
               <TouchableOpacity style={s.ghostBtn} onPress={() => onApprove(event.id)}>
                 <Text style={s.ghostBtnText}>Approve</Text>
               </TouchableOpacity>
             )}
-            {event.status !== 'rejected' && (
+            {act.reject && (
               <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onReject(event)}>
                 <Text style={s.dangerGhostText}>Reject</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
-              <Text style={s.dangerGhostText}>Delete</Text>
-            </TouchableOpacity>
+            {act.directDelete && (
+              <TouchableOpacity style={s.dangerGhostBtn} onPress={() => onDelete(event.id)}>
+                <Text style={s.dangerGhostText}>Delete</Text>
+              </TouchableOpacity>
+            )}
+            {act.organiser && <OrganiserAdminRowActions item={event} remove={act.remove} onRemove={onRemove} onDeleteNow={onDeleteNow} />}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -2624,33 +2700,127 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
   )
 }
 
-function EventsTab() {
+export function EventsTab({ openAt }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('pending')
+  const [query, setQuery] = useState('')
+  const [term, setTerm] = useState('')
+  const [shown, setShown] = useState(null)
+  const [hiderNames, setHiderNames] = useState({})
   const [rejectTarget, setRejectTarget] = useState(null)
   const [detailTarget, setDetailTarget] = useState(null)
+  const [hideTarget, setHideTarget] = useState(null)
+  const [removeT, setRemoveT] = useState(null)
+  const [deleteT, setDeleteT] = useState(null)
+  const [sheetBusy, setSheetBusy] = useState(false)
+  const [notices, setNotices] = useState([])
+  const noticeId = useRef(0)
+  const listRef = useRef(null)
+  const seenOpenAt = useRef(openAt)
+  const [reviewKey, setReviewKey] = useState(0)   // bumped when this tab's own sheet finished or was closed anyway: the organiser list above reads again
+  useOrganiserSheetBack(!!removeT || !!deleteT, sheetBusy, () => { setRemoveT(null); setDeleteT(null) })
+  const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
+  const openRemove = ev => { setDetailTarget(null); setRemoveT({ live: true, id: ev.id, title: ev.title }) }
+  const openDeleteNow = ev => { setDetailTarget(null); setDeleteT({ id: ev.id, title: ev.title }) }
+
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(query.trim()), 300)
+    return () => clearTimeout(id)
+  }, [query])
 
   const load = useCallback(async () => {
     setLoading(true)
-    let query = supabase
-      .from('events')
-      .select('id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at')
-      .order('created_at', { ascending: false })
-    if (filter !== 'all') query = query.eq('status', filter)
-    const { data } = await query
-    const rows = data ?? []
+    const or = searchOr(term)
+    const base = () => {
+      let q = supabase.from('events').select(EVENT_COLS, { count: 'exact' })
+      if (or) q = q.or(or)
+      return q
+    }
+    const nowIso = new Date().toISOString()
+    let rows = []
+    let total = 0
+    if (filter === 'approved') {
+      const [up, past] = await Promise.all([
+        base().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+        base().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+      ])
+      rows = [...(up.data ?? []), ...(past.data ?? [])]
+      total = (up.count ?? 0) + (past.count ?? 0)
+    } else {
+      let q = base().order('created_at', { ascending: false }).limit(LIST_LIMIT)
+      if (filter === 'hidden' || filter === 'rejected') q = q.eq('status', 'rejected')
+      else if (filter !== 'all') q = q.eq('status', filter)
+      const { data, count } = await q
+      rows = data ?? []
+      total = count ?? rows.length
+    }
+    const received = rows.length
+    if (filter === 'hidden') rows = sortHidden(rows.filter(isHiddenEvent))
+    if (filter === 'rejected') rows = rows.filter(e => !isHiddenEvent(e))
+    // The server wildcard is loose on Turkish letters; this keeps only real matches.
+    if (term) rows = rows.filter(e => searchMatch([e.title, e.organizer_name, e.location].filter(Boolean).join(' '), term))
     // organizer_id is private; admins get contact through the admin-only RPC
     let byEvent = {}
     if (rows.length) {
       const { data: orgs } = await supabase.rpc('admin_event_organizers', { p_ids: rows.map(e => e.id) })
       byEvent = Object.fromEntries((orgs ?? []).map(o => [o.event_id, { full_name: o.full_name, phone: o.phone }]))
     }
+    const hiders = [...new Set(rows.map(e => parseHide(e.rejection_reason)?.by).filter(Boolean))]
+    if (hiders.length) {
+      const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', hiders)
+      setHiderNames(Object.fromEntries((ps ?? []).map(p => [p.id, p.full_name])))
+    }
     setEvents(rows.map(e => ({ ...e, profiles: byEvent[e.id] ?? null })))
+    setShown(total > received ? { received, total } : null)
     setLoading(false)
-  }, [filter])
+  }, [filter, term])
 
   useEffect(() => { load() }, [load])
+
+  // The alert was tapped while this tab was already open: nothing remounts (a running decision must survive), so read the organiser list again and show it.
+  useEffect(() => {
+    if (openAt === seenOpenAt.current) return
+    seenOpenAt.current = openAt
+    setReviewKey(k => k + 1)
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [openAt])
+
+  // Every result line of this tab goes through here: a sticky one (a warning) stays until dismissed, whatever comes after it; a normal one never removes a warning.
+  const addNotice = useCallback(n => {
+    const id = ++noticeId.current
+    setNotices(list => [{ message: n.message, sticky: n.sticky === true, id }, ...list.filter(x => x.sticky)])
+  }, [])
+
+  // "Close anyway" on a stuck Remove / Delete: the sheet is shut, both lists read again, then a sticky line from a fresh read
+  function closedAnyway(target) {
+    load(); setReviewKey(k => k + 1)
+    closeAnywayNotice(supabase, target).then(r => addNotice({ message: r.message, sticky: true }))
+  }
+
+  async function hideEvent(ev, kind) {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { Alert.alert('Could not hide', 'No signed-in session.'); return }
+    const { error } = await supabase.from('events')
+      .update({ status: 'rejected', rejection_reason: buildHideReason(kind, new Date(), user.id) })
+      .eq('id', ev.id).eq('status', 'approved')
+    if (error) { Alert.alert('Could not hide', error.message); return }
+    setHideTarget(null)
+    setDetailTarget(null)
+    load()
+  }
+
+  function showEvent(ev) {
+    Alert.alert(`Show "${ev.title}" again?`, 'It shows in the app again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Göster', onPress: async () => {
+        const { error } = await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', ev.id).eq('status', 'rejected')
+        if (error) { Alert.alert('Could not show', error.message); return }
+        setDetailTarget(null)
+        load()
+      } },
+    ])
+  }
 
   async function approve(id) {
     await supabase.from('events').update({ status: 'approved', rejection_reason: null }).eq('id', id)
@@ -2677,26 +2847,64 @@ function EventsTab() {
     ])
   }
 
+  let listData = events
+  if (filter === 'approved') {
+    const { up, past } = splitByDate(events, Date.now())
+    listData = [
+      ...(up.length ? [{ _h: `Upcoming (${up.length})` }, ...up] : []),
+      ...(past.length ? [{ _h: `Past (${past.length})` }, ...past] : []),
+    ]
+  }
+
   return (
     <View style={{ flex: 1 }}>
-      <View style={[s.chipRow, { marginBottom: 12 }]}>
-        {['pending', 'approved', 'rejected', 'all'].map(f => (
-          <TouchableOpacity key={f} style={[s.chip, filter === f && s.chipActive]} onPress={() => setFilter(f)}>
-            <Text style={[s.chipText, filter === f && s.chipTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {loading
-        ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
-        : (
+          {notices.length > 0 && (
+            <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: 132 }} contentContainerStyle={{ paddingBottom: 8 }} persistentScrollbar keyboardShouldPersistTaps="handled">
+              {notices.filter(n => n.sticky).length > 1 && <Text style={[s.cardSub, { marginTop: 8 }]}>{`${notices.filter(n => n.sticky).length} warnings`}</Text>}
+              {notices.map(n => <OrganiserNotice key={n.id} notice={n} onDismiss={() => setNotices(list => list.filter(x => x.id !== n.id))} />)}
+            </ScrollView>
+          )}
           <FlatList
-            data={events}
-            keyExtractor={e => e.id}
-            contentContainerStyle={s.listContent}
+            ref={listRef}
+            data={loading ? [] : listData}
+            keyExtractor={e => e.id ?? e._h}
+            contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={<SectionEmpty text={`No ${filter} events.`} />}
-            renderItem={({ item }) => (
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                {EVENTS_ORGANISER && <EventsOrganiserSettings />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} parentBusy={!!removeT || !!deleteT} onNotice={addNotice} />}
+                {EVENTS_ORGANISER && <EventsPlaceTools />}
+                <View style={[s.chipRow, { marginBottom: 10 }]}>
+                  {EVENT_FILTERS.map(f => (
+                    <TouchableOpacity key={f.key} style={[s.chip, filter === f.key && s.chipActive]} onPress={() => setFilter(f.key)}>
+                      <Text style={[s.chipText, filter === f.key && s.chipTextActive]}>{f.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TextInput
+                  style={[s.input, { marginBottom: 12 }]}
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search: event, venue, town"
+                  placeholderTextColor={colors.textSecondary}
+                  returnKeyType="search"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  accessibilityLabel="Search events"
+                />
+                {shown && (
+                  <Text style={[s.cardSub, { marginBottom: 8 }]}>Showing {shown.received} of {shown.total}. Search to narrow.</Text>
+                )}
+              </>
+            }
+            ListEmptyComponent={loading
+              ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+              : <SectionEmpty text={term ? `No events match "${term}".` : filter === 'hidden' ? 'No hidden events.' : `No ${filter} events.`} />}
+            renderItem={({ item }) => item._h ? (
+              <Text style={[s.sectionTitle, { marginTop: 8 }]}>{item._h}</Text>
+            ) : (
               <View style={s.card}>
                 <TouchableOpacity
                   activeOpacity={0.7}
@@ -2708,10 +2916,11 @@ function EventsTab() {
                     <Text style={s.cardSub}>{item.organizer_name || item.profiles?.full_name || 'Unknown organiser'}</Text>
                     {item.start_date && (
                       <Text style={[s.cardSub, { marginTop: 2 }]}>
-                        {new Date(item.start_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {eventWhen(item.start_date)}
                         {' · '}{eventCategoryLabel(item.category)}
                       </Text>
                     )}
+                    {item.location ? <Text style={[s.cardSub, { marginTop: 2 }]} numberOfLines={1}>{item.location}</Text> : null}
                     <Text style={[s.cardSub, { color: colors.primary, marginTop: 4 }]}>Tap to review details ›</Text>
                   </View>
                   <View style={[s.pillGrey, { backgroundColor: eventStatusColor(item.status) + '20', marginLeft: 8 }]}>
@@ -2719,30 +2928,43 @@ function EventsTab() {
                   </View>
                 </TouchableOpacity>
 
-                {item.status === 'rejected' && item.rejection_reason ? (
+                {isHiddenEvent(item) ? (
+                  <HiddenLine hide={parseHide(item.rejection_reason)} names={hiderNames} />
+                ) : item.status === 'rejected' && item.rejection_reason ? (
                   <Text style={[s.cardSub, { color: colors.danger, marginTop: 6 }]}>Reason: {item.rejection_reason}</Text>
                 ) : null}
 
                 <View style={[s.rowActions, { marginTop: 10, marginLeft: 0 }]}>
-                  {item.status !== 'approved' && (
+                  {rowActions(item).hide && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => setHideTarget(item)} accessibilityLabel={`Hide ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Gizle</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).show && (
+                    <TouchableOpacity style={s.ghostBtn} onPress={() => showEvent(item)} accessibilityLabel={`Show ${item.title}`}>
+                      <Text style={s.ghostBtnText}>Göster</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).approve && (
                     <TouchableOpacity style={s.ghostBtn} onPress={() => approve(item.id)}>
                       <Text style={s.ghostBtnText}>Approve</Text>
                     </TouchableOpacity>
                   )}
-                  {item.status !== 'rejected' && (
+                  {rowActions(item).reject && (
                     <TouchableOpacity style={s.dangerGhostBtn} onPress={() => setRejectTarget(item)}>
                       <Text style={s.dangerGhostText}>Reject</Text>
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
-                    <Text style={s.dangerGhostText}>Delete</Text>
-                  </TouchableOpacity>
+                  {rowActions(item).directDelete && (
+                    <TouchableOpacity style={s.dangerGhostBtn} onPress={() => deleteEvent(item.id)}>
+                      <Text style={s.dangerGhostText}>Delete</Text>
+                    </TouchableOpacity>
+                  )}
+                  {rowActions(item).organiser && <OrganiserAdminRowActions item={item} remove={rowActions(item).remove} onRemove={openRemove} onDeleteNow={openDeleteNow} />}
                 </View>
               </View>
             )}
           />
-        )
-      }
 
       <EventDetailModal
         event={detailTarget}
@@ -2752,7 +2974,16 @@ function EventsTab() {
         onReject={ev => { setDetailTarget(null); setRejectTarget(ev) }}
         onDelete={deleteEvent}
         onSetCategory={setCategory}
+        onRemove={openRemove}
+        onDeleteNow={openDeleteNow}
       />
+
+      <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setRemoveT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+      <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setDeleteT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+
+      <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 
       <RejectModal
         visible={!!rejectTarget}
@@ -5485,6 +5716,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
+  const [eventsOpenAt, setEventsOpenAt] = useState(undefined)   // the organiser alert: read the list again, never remount
   const [pinBusy, setPinBusy] = useState(false)
   // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
   const reportsBackRef = useRef(null)
@@ -5518,6 +5750,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     setShell('more')
     setStatsOpen(false)
     if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+    if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
@@ -5695,7 +5928,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Duty'        && <DutyTab lang={adminLang} />}
           {tab === 'Users'       && <UsersTab />}
           {tab === 'Broadcast'   && <BroadcastTab lang={adminLang} />}
-          {tab === 'Events'      && <EventsTab />}
+          {tab === 'Events'      && <EventsTab openAt={eventsOpenAt} />}
           {tab === 'Properties'    && <PropertiesTab />}
           {tab === 'Agents'        && <AgentsTab />}
           {tab === 'HomeServices'  && <HomeServicesTab />}

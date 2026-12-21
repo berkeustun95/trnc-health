@@ -28,6 +28,6 @@ Deno.test('no function other than ktff-follow-push reads ktff_follow_settings or
 Deno.test('the four other senders still take their recipients from profiles.push_token (positive control)', async () => {
   for (const fn of ['send-duty-notification', 'send-weekend-digest', 'send-event-reminders', 'admin-push']) {
     const src = await Deno.readTextFile(`${FUNCS}/${fn}/index.ts`)
-    if (!/from\('profiles'\)\.select\('id, push_token, preferred_language'/.test(src)) throw new Error(`${fn}: no profiles push_token read found`)
+    if (!/from\('profiles'\)\.select\('id, push_token, preferred_language[,']/.test(src)) throw new Error(`${fn}: no profiles push_token read found`)
   }
 })

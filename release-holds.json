@@ -791,6 +791,121 @@
       "clear": "Only after the phone check on the final Preview (S20 + iPhone), the plain rundown, and Berke's go on the named commit. Fill in the 8 placeholders above in the same commit, then set cleared to true. Anchor = the flag commit. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-16",
       "clearedBy": "Berke, 2026-12-16: \"Production: go on d5992a1b. Merge #800, then publish to 1.4.4, Android and iPhone. This is also my word for this release under the 1.4.4 OTA block. It covers this release only.\" After the S20 check and his iPhone check on Preview 01a27bb3 and the go-live rundown."
+    },
+    {
+      "pr": 807,
+      "commit": "d3b2bab6e949e41a362befae1ce27ec3efb783f5",
+      "what": "Events 1A: search, Ücretsiz and the 05:00 date rule (switched off by flag)",
+      "since": "2026-12-17",
+      "cleared": true,
+      "clear": "Only after Berke has seen 1A on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #807's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 823,
+      "commit": "b2eb61c822521ad7b6765cf6f464a8f7bea8fcd7",
+      "what": "Events organiser slice 1: My events, My place, Link your place, admin organiser settings and place tools (switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-17",
+      "cleared": true,
+      "clear": "Only after Berke has seen slice 1 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #823's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along switched off (EVENTS_ORGANISER_LIVE false + the my_event_access() server switch). Clearing does not switch it on."
+    },
+    {
+      "pr": 810,
+      "commit": "2898df6e17f87401bfeebea8f3da0e6fa2ea4aba",
+      "what": "Events 1B: Popüler + Yeni eklenenler, the \"+N tarih\" date list, nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Only after Berke has seen 1B on Preview (done 2026-12-16) and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #810's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit."
+    },
+    {
+      "pr": 811,
+      "commit": "0e68c28ff11005af491ff4f3bcda2be097590470",
+      "what": "Events 1C: Şimdi on the Keşfet map, tap fix (event wins over a partner logo or bubble under it), nightlife by venue for 18+ (switched off by flag)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "GO-LIVE CONDITION (Berke, 2026-12-18): 1C does NOT go live until a real iPhone has done the Şimdi tap test (icon, red tag, partner logo next to a pin) AND the two-finger map turn on a live event, on Preview, and Berke reports it passed. The merge is allowed without it; go-live is not. Then Berke's go for a production release that carries it, on the named commit; then set cleared to true in a PR. Anchor = #811's head before its hold commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke, in chat 18 Dec 2026 (route A): \"all three, in one release\"; \"Build the go-live PR only after #823 and #827 are on main: three switches on and the three holds cleared in one commit.\" Seen on Preview 16-18 Dec. The production update still needs his explicit go on the named commit.",
+      "iphoneCondition": "MET (Berke, in chat 18 Dec 2026): tap test on combined Preview 5afb1489 (iOS 01a288e2-b776-7490, Android 01a288e2-b776-725b, from 1f222163) with the Preview-only sample event: icon, red Şimdi tag, partner logo beside it, whole-island pin, two-finger turn, all passed on iPhone and S25. Not tested (accepted by Berke for this release): a real live event on iPhone, small phones, large text."
+    },
+    {
+      "pr": 827,
+      "commit": "2e65ee38e73e432048e30efb58467ed72d9c8a65",
+      "what": "Preview-only sample Şimdi event for map tap tests (Hakkında switch \"Örnek Şimdi etkinliği (test)\", memory only, IS_PREVIEW_BUILD gate; never in the store app)",
+      "since": "2026-12-18",
+      "cleared": true,
+      "clear": "Does nothing in production (IS_PREVIEW_BUILD gate, proven by __tests__/sampleLiveEvent.test.js). Clears with Berke's go for the production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #827's code commit. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-18",
+      "clearedBy": "Berke's production go for the Events 1A/1B/1C release from main 0c13ab48 plus this hold-clear commit: rides along Preview-only (IS_PREVIEW_BUILD gate; the production preflight refuses any appVariant). Clearing does not switch it on."
+    },
+    {
+      "pr": 830,
+      "commit": "d8662c6b7e8c3481ff74195c52a1531c6e183cc7",
+      "what": "Events organiser slice 2: the add/edit form (poster crop, venue, price, photos, autosave, age sheets, genre and artists rows; switched off by EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-18",
+      "cleared": false,
+      "clear": "Only after Berke has seen slice 2 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #830's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 833,
+      "commit": "d5f6f58dac5fbe8bd8f9a98b6f91e959511f6da0",
+      "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed, text-field sheets lift above the Android keyboard (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
+      "since": "2026-12-19",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 835,
+      "commit": "90e83a2bbf006ab7c553e0ee5aa9885226692647",
+      "what": "Events organiser slice 3: send for review, Gonderildi and Duzeltme istendi screens, brake and no-spots sentences, edit a live event, cancel, Kopyala, row status lines, Preview-only state switches in Hakkinda (the screens are switched off by EVENTS_ORGANISER_LIVE; the state switches are gated on IS_PREVIEW_BUILD, not on EVENTS_ORGANISER_LIVE)",
+      "since": "2026-12-19",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 837,
+      "commit": "8d64a4b39c32eb1ea3a96deca1a175d87e32eac7",
+      "what": "Events 2A: admin Events search on every tab, Approved by date (upcoming then past), Gizlenen tab, Gizle/Göster switch (admin only, no schema change, no push)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 841,
+      "commit": "fb070fae293cdfa22977f912acea37a6655a35f9",
+      "what": "Events organiser slice 3 follow-up: the cancel confirm shows Etkinliği iptal et in full (stacked full-width buttons, dismiss \"Vazgeç\"), and the Hakkında sheet scrolls so every Preview-only test switch sits above the Android navigation bar (screens switched off by EVENTS_ORGANISER_LIVE; About sheet scroll applies to every build)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 846,
+      "commit": "cd12d11e4672a36495973cf2216888c7b7b4362a",
+      "what": "Events organiser slice 4: admin review screens (dark: organiser flag off)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 848,
+      "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
+      "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 852,
+      "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
+      "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
     }
   ]
 }

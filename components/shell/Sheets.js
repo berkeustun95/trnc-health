@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Linking, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Linking, StyleSheet, Switch, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'
@@ -8,6 +8,9 @@ import { t, LANGUAGES } from '../../constants/i18n'
 import { MODULE_FLAGS } from '../../constants/flags'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
+import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
+import { AGE_PREVIEW_ENABLED, requestAgeSheet } from '../../utils/orgAgePreview'
+import { ORG_STATE_PREVIEW_ENABLED, useOrgStatePreview, setOrgStatePreview } from '../../utils/orgStatePreview'
 
 // The shell's three popups, now BottomSheets (redesign Slice 2): emergency, municipal and
 // language — plus About, which was an English-only Alert.
@@ -153,13 +156,73 @@ export function AboutSheet({ visible, onClose, lang }) {
   const version = Constants.expoConfig?.version ?? '—'
   const update = !Updates.isEmbeddedLaunch && Updates.updateId ? Updates.updateId.slice(0, 8) : t('hrAboutEmbedded', lang)
   const diag = useUpdatesDiagnostics(visible)
+  const { height } = useWindowDimensions()
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('menuAbout', lang)} lang={lang}>
+      {/* Scrolls: with the Preview test rows the content is taller than the sheet, and the last row ran under Android's navigation bar. */}
+      <ScrollView style={{ maxHeight: height * 0.7 }} showsVerticalScrollIndicator={false}>
       <Text style={s.aboutBody}>{t('aboutDescription', lang)}</Text>
       <View style={s.kv}><Text style={s.k}>{t('hrAboutVersion', lang)}</Text><Text style={s.v} selectable>{version}</Text></View>
       <View style={s.kv}><Text style={s.k}>{t('hrAboutUpdate', lang)}</Text><Text style={s.v} selectable>{update}</Text></View>
       {diag ? <Text style={s.sub} selectable>{diag}</Text> : null}
+      {SAMPLE_ENABLED ? <SampleLiveSwitch /> : null}
+      {AGE_PREVIEW_ENABLED ? <AgeSheetButtons onClose={onClose} /> : null}
+      {ORG_STATE_PREVIEW_ENABLED ? <OrgStateButtons /> : null}
+      </ScrollView>
     </BottomSheet>
+  )
+}
+
+// ADA Preview only (utils/orgAgePreview.js): opens E1 / E2 without changing the account. Turkish only, never in the store app.
+function AgeSheetButtons({ onClose }) {
+  const open = kind => { onClose(); setTimeout(() => requestAgeSheet(kind), 350) }
+  return (
+    <View style={s.testRow}>
+      <View style={s.rowText}>
+        <Text style={s.k}>Organizatör yaş sayfaları (test)</Text>
+        <Text style={s.sub}>Hesabı değiştirmeden açar.</Text>
+      </View>
+      <TouchableOpacity onPress={() => open('adult')} style={s.testBtn} accessibilityRole="button" accessibilityLabel="E1 göster (test)">
+        <Text style={s.testBtnText}>E1</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => open('nodob')} style={s.testBtn} accessibilityRole="button" accessibilityLabel="E2 göster (test)">
+        <Text style={s.testBtnText}>E2</Text>
+      </TouchableOpacity>
+    </View>
+  )
+}
+
+// ADA Preview only (utils/orgStatePreview.js): shows organiser states that need an admin action, without any server call. Turkish only, never in the store app.
+const ORG_STATE_BUTTONS = [['zero', 'Sınırda'], ['brake', 'Fren'], ['fix', 'Düzeltme'], ['fixmulti', 'Çoklu düzeltme'], ['editlive', 'Düzenleme'], ['hidden', 'Görünmüyor'], ['removed', 'Kaldırıldı']]
+function OrgStateButtons() {
+  const on = useOrgStatePreview()
+  return (
+    <View style={[s.testRow, { flexWrap: 'wrap' }]}>
+      <View style={[s.rowText, { flexBasis: '100%' }]}>
+        <Text style={s.k}>Organizatör durumları (test)</Text>
+        <Text style={s.sub}>Etkinliklerim'de örnek gösterir, sunucuya bir şey göndermez.</Text>
+      </View>
+      {ORG_STATE_BUTTONS.map(([kind, label]) => (
+        <TouchableOpacity key={kind} onPress={() => setOrgStatePreview(kind)} style={[s.testBtn, { paddingHorizontal: 12 }, on === kind && s.testBtnOn]} accessibilityRole="button"
+          accessibilityState={{ selected: on === kind }} accessibilityLabel={`${label} (test)`}>
+          <Text style={s.testBtnText}>{label}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  )
+}
+
+// ADA Preview only (utils/sampleLiveEvent.js): a Preview test tool, Turkish only, never in the store app.
+function SampleLiveSwitch() {
+  const on = useSampleLive()
+  return (
+    <View style={s.kv}>
+      <View style={s.rowText}>
+        <Text style={s.k}>Örnek Şimdi etkinliği (test)</Text>
+        <Text style={s.sub}>{`Keşfet haritasında Lefkoşa'da "${SAMPLE_TITLE}". Uygulama kapanınca kapanır.`}</Text>
+      </View>
+      <Switch value={on} onValueChange={setSampleLive} accessibilityLabel="Örnek Şimdi etkinliği (test)" />
+    </View>
   )
 }
 
@@ -185,4 +248,9 @@ const s = StyleSheet.create({
                borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   k:         { ...type.body, color: colors.textSecondary },
   v:         { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  testRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  testBtn:   { minWidth: TAP, minHeight: TAP, borderRadius: radii.md, borderWidth: 1, borderColor: colors.primary,
+               backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  testBtnOn:   { backgroundColor: colors.primaryLight },
+  testBtnText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
 })

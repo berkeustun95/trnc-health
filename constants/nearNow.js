@@ -17,7 +17,7 @@ export function km(a, b) {
 }
 
 // → [{ key, kind: 'eatery'|'event'|'place'|'duty', km, open, pin?, event? }], nearest first.
-export function nearNow({ pins = [], events = [], pos, now = new Date(), dutyWindows = null }) {
+export function nearNow({ pins = [], events = [], pos, now = new Date(), dutyWindows = null, find = false }) {
   if (!pos) return []
   const out = []
   for (const p of pins) {
@@ -31,7 +31,7 @@ export function nearNow({ pins = [], events = [], pos, now = new Date(), dutyWin
     if (p.kind === 'eatery') { if (open === true) out.push({ key: p.id, kind: 'eatery', km: d, open: true, pin: p }); continue }
     if (p.kind === 'place' && open !== false) out.push({ key: p.id, kind: 'place', km: d, open, pin: p })
   }
-  for (const e of eventsInRange(events, 'today', now)) {
+  for (const e of eventsInRange(events, 'today', now, find)) {
     const d = km(pos, e)
     if (d <= NEAR_NOW_KM) out.push({ key: `event:${e.id}`, kind: 'event', km: d, open: null, event: e })
   }
