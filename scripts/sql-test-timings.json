@@ -50,6 +50,7 @@
  "test-eatery-orders-sql.mjs": 30,
  "test-eatery-partners-banner-sql.mjs": 30,
  "test-event-jobs-sql.mjs": 48,
+ "test-event-push-tokens-sql.mjs": 37,
  "test-events-gise-hide-bottega-sql.mjs": 75,
  "test-events-gise-hide-celik-sql.mjs": 72,
  "test-events-gise-hide-sql.mjs": 30,

@@ -1562,6 +1562,9 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('event_alert_state', 'last_headsup_on', false, NULL, 'date'),
     ('data_jobs_alert_recipients', 'user_id', true, NULL, 'uuid'),
     ('data_jobs_alert_recipients', 'added_at', true, 'now()', 'timestamp with time zone'),
+    ('event_push_tokens', 'user_id', true, NULL, 'uuid'),
+    ('event_push_tokens', 'push_token', true, NULL, 'text'),
+    ('event_push_tokens', 'lang', true, NULL, 'text'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
 expected_constraint (cname, litsig, colsig) AS (VALUES
@@ -1923,6 +1926,11 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('event_photo_moves_direction_check', 'to_private|to_public', 'direction'),
     ('event_photo_moves_pkey', '', 'id'),
     ('event_photo_moves_reason_check', 'cancelled|hidden|restored', 'reason'),
+    ('event_push_tokens_lang_check', 'Arabic|English|French|German|Greek|Persian|Russian|Spanish|Turkish', 'lang'),
+    ('event_push_tokens_pkey', '', 'user_id'),
+    ('event_push_tokens_push_token_check', '10|64|^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,64}\]$', 'push_token'),
+    ('event_push_tokens_push_token_key', '', 'push_token'),
+    ('event_push_tokens_user_id_fkey', '', 'user_id'),
     ('event_reminder_runs_counts_check', '0', 'claimed|off_sale_events|push_attempted|push_errors|push_ok'),
     ('event_reminder_runs_error_kinds_check', 'object', 'error_kinds'),
     ('event_reminder_runs_finished_check', '', 'finished_at|started_at'),
