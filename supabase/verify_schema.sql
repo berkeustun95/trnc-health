@@ -7642,14 +7642,13 @@ WITH report AS (
       OR COALESCE((SELECT p.order_status_enabled IS NOT DISTINCT FROM true
                      FROM public.eatery_partners p WHERE p.slug = 'crunchy-express'), false)
     -- 1224 Crunchy menu 2026-11-22 (data). Owns the menu counts: 51 dishes in 10 sections, 49 tagged (29 mains; the Trüf Mayonezli and
-    --     Barbekü Soslu hot dogs stay untagged until the owner names the sausage), the 3 new prices, menu_verified_on >= 2026-11-22.
-    --     A later menu migration retires this count half (one count, one owner).
-    UNION ALL SELECT '20261224_crunchy_express_menu_1122','crunchy-express has 51 dishes in 10 sections (49 tagged, 29 mains), soğan halkası 200/280, Nutella Smash 250, menu_verified_on >= 2026-11-22, once 1224 is applied',
+    --     Barbekü Soslu hot dogs stay untagged until the owner names the sausage), menu_verified_on >= 2026-11-22. Prices and texts live
+    --     in the 1296 row (one count, one owner). A later menu migration retires this count half.
+    UNION ALL SELECT '20261224_crunchy_express_menu_1122','crunchy-express has 51 dishes in 10 sections (49 tagged, 29 mains), menu_verified_on >= 2026-11-22, once 1224 is applied',
       NOT EXISTS(SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261224_crunchy_express_menu_1122.sql')
       OR COALESCE((SELECT count(*) = 51 AND count(DISTINCT i.section) = 10
                           AND count(*) FILTER (WHERE to_jsonb(i)->>'role' IS NOT NULL AND to_jsonb(i)->>'protein' IS NOT NULL AND to_jsonb(i)->>'spicy' IS NOT NULL) = 49
                           AND count(*) FILTER (WHERE to_jsonb(i)->>'role' = 'main') = 29
-                          AND count(*) FILTER (WHERE (i.name, i.price) IN (('Acılı Soğan Halkası (8 Adet)', 200::numeric), ('Acılı Soğan Halkası (12 Adet)', 280::numeric), ('Nutella Smash', 250::numeric))) = 3
                           AND count(*) FILTER (WHERE i.section = 'Hot Dogs') = 3
                           AND bool_and(p.menu_verified_on >= DATE '2026-11-22')
                      FROM public.eatery_menu_items i JOIN public.eatery_partners p ON p.id = i.partner_id

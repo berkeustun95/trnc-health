@@ -696,6 +696,26 @@ t('no id or name changed; no option changed in any column', [i1.map(x => [x.id, 
 t('date, ledger, tokens 1226 + 1296', [await vdate(d96), await led96(d96), await tok25(d96), await tok96(d96)], ['2026-12-21', 1, [true], [true]])
 const s96 = await state(d96)
 t('1296 applies a SECOND time, writes nothing', [await applyFile(d96, F96), (await state(d96)).opts_md5, (await state(d96)).menu_md5], [{ ok: true, msg: null }, s96.opts_md5, s96.menu_md5])
+// Every OTHER crunchy row of verify_schema keeps its verdict: a data change must not turn an older file's row red (1224 pinned Nutella 250).
+const OTHER96 = VS37.split(/^    UNION ALL SELECT (?='2026)/m).slice(1).map(x => x.split(/^    -- /m)[0])
+  .filter(x => /^'\d{8}_crunchy_/.test(x) && !x.startsWith(`'${NAME96.replace('.sql', '')}'`))
+const verdicts96 = async (d) => Object.fromEntries(await Promise.all(OTHER96.map(async x => {
+  const name = x.slice(1, x.indexOf("'", 1))
+  return [name, (await q(d, `SELECT z.ok FROM (SELECT ${x}) z(migration, object, ok)`))[0].ok]
+})))
+{
+  const d = await before96()
+  // the 1224 row counts sections and tags the stand-in lacks: give the fixture dishes them, as 20261124 / 20261224 did on production
+  await d.exec(`ALTER TABLE public.eatery_menu_items ADD COLUMN IF NOT EXISTS role text, ADD COLUMN IF NOT EXISTS protein text, ADD COLUMN IF NOT EXISTS spicy boolean;
+    ALTER TABLE public.eatery_partners ADD COLUMN IF NOT EXISTS order_status_enabled boolean DEFAULT true;
+    INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('20261224_crunchy_express_menu_1122.sql', 'x') ON CONFLICT DO NOTHING;
+    UPDATE public.eatery_menu_items SET role = CASE WHEN n <= 29 THEN 'main' ELSE 'side' END, protein = 'chicken', spicy = false
+      FROM (SELECT id nid, row_number() OVER (ORDER BY name IN ('Trüf Mayonezli Hot Dog', 'Barbekü Soslu Hot Dog'), id) n FROM public.eatery_menu_items) k WHERE nid = id AND n <= 49`)
+  const v0 = await verdicts96(d), r = await applyFile(d, F96), v1 = await verdicts96(d)
+  console.log('  older crunchy rows:', JSON.stringify(v0))
+  t('the 1224 row is green before 1296 (positive control)', v0['20261224_crunchy_express_menu_1122'], true)
+  t(`none of the ${OTHER96.length} older crunchy rows changes its verdict`, [r.ok, v1], [true, v0])
+}
 await probes96()
 for (const [name, sql] of [
   ['Kids Box shown again', `UPDATE public.eatery_menu_items SET is_available = true WHERE name = '${KIDS}'`],
@@ -719,6 +739,7 @@ const refused96 = async (name, file, want, prep = '') => { if (!file) return
 await refused96('20261226 not in the ledger', F96, 'not all in the ledger', `DELETE FROM public.schema_migrations_applied WHERE filename = '${NAME25}'`)
 await refused96('partner not live', F96, 'missing or not live', `UPDATE public.eatery_partners SET is_active = false WHERE id = '${CID}'`)
 await refused96('a later menu read', F96, 'later than this file', `UPDATE public.eatery_partners SET menu_verified_on = DATE '2026-12-22' WHERE id = '${CID}'`)
+await refused96('Kids Box at another price', F96, 'Kids Box does not have the price', `UPDATE public.eatery_menu_items SET price = 460 WHERE name = '${KIDS}'`)
 await refused96('a hand-set price', F96, 'neither the old one nor the new one: Patates Kızartması (180.00)', `UPDATE public.eatery_menu_items SET price = 180 WHERE name = 'Patates Kızartması'`)
 await refused96('a dish the site does not list', F96, 'not in this file: Sufle', `INSERT INTO public.eatery_menu_items (partner_id, section, name, price) VALUES ('${CID}', 'Tatlılar', 'Sufle', 200)`)
 await refused96('a dish already hidden', F96, 'hidden or not in this file: Crunchy Box', `UPDATE public.eatery_menu_items SET is_available = false WHERE name = 'Crunchy Box'`)
