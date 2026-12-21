@@ -2,11 +2,11 @@
 import { formatFamagusta } from './dataJobs'
 
 // What the headline says. Inputs are the needs-you reads: a number, or null = could not be read. mkPhotos is undefined when
-// Bandabuliya is off (not counted, not failed). jobsAttention is the number of data jobs that need attention (null = unreadable).
+// Bandabuliya is off (not counted, not failed); events (organiser events waiting for review) works the same way. jobsAttention is the number of data jobs that need attention (null = unreadable).
 // A failed read is never "clear". count = number of things (one per non-empty queue, one per job), not the sum of items.
-export function homeHeadline({ reports, cars, mkPhotos, jobsAttention, partnersFailed }) {
-  if (partnersFailed === true || reports == null || cars == null || mkPhotos === null || jobsAttention == null) return { kind: 'error', count: 0 }
-  const count = (reports > 0 ? 1 : 0) + (cars > 0 ? 1 : 0) + ((mkPhotos ?? 0) > 0 ? 1 : 0) + jobsAttention
+export function homeHeadline({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed }) {
+  if (partnersFailed === true || reports == null || cars == null || mkPhotos === null || events === null || jobsAttention == null) return { kind: 'error', count: 0 }
+  const count = (reports > 0 ? 1 : 0) + (cars > 0 ? 1 : 0) + ((mkPhotos ?? 0) > 0 ? 1 : 0) + ((events ?? 0) > 0 ? 1 : 0) + jobsAttention
   return count > 0 ? { kind: 'needs', count } : { kind: 'clear', count: 0 }
 }
 
@@ -24,8 +24,8 @@ export function timeFamagusta(ms) {
 
 // The one line under the Home headline. Same inputs as homeHeadline, plus nowMs for the "checked" time.
 // error: nothing to count; needs: the non-zero queues (items, not things); clear: when it was checked.
-export function homeSummary({ reports, cars, mkPhotos, jobsAttention, partnersFailed, nowMs = Date.now() }) {
-  const h = homeHeadline({ reports, cars, mkPhotos, jobsAttention, partnersFailed })
+export function homeSummary({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed, nowMs = Date.now() }) {
+  const h = homeHeadline({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed })
   if (h.kind === 'error') return 'Pull down to try again'
   if (h.kind === 'clear') {
     const at = timeFamagusta(nowMs)
@@ -35,6 +35,7 @@ export function homeSummary({ reports, cars, mkPhotos, jobsAttention, partnersFa
   if (reports > 0) parts.push(plural(reports, 'report', 'reports'))
   if (cars > 0) parts.push(plural(cars, 'car listing', 'car listings'))
   if ((mkPhotos ?? 0) > 0) parts.push(plural(mkPhotos, 'Bandabuliya photo', 'Bandabuliya photos'))
+  if ((events ?? 0) > 0) parts.push(plural(events, 'organiser event', 'organiser events'))
   if (jobsAttention > 0) parts.push(plural(jobsAttention, 'data job', 'data jobs'))
   return parts.join(' \u00B7 ')
 }

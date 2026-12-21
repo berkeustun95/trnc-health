@@ -1,20 +1,25 @@
 // A1 + A5: the admin's list of organiser events (slice 4): "Waiting for review" (admin_event_review_queue) and "Hidden by reports" (admin_hidden_events).
 // Server order is kept. Gişe Kıbrıs and admin-added events are not in it (they stay in Events › All). English only, like the rest of AdminScreen.
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Switch, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Switch, StyleSheet, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, press, TAP } from '../../constants/theme'
 import { eventIcon } from '../../constants/mapEvents'
 import Button from '../ui/Button'
+import SplashStatusBar from '../SplashStatusBar'
 import OrganiserReviewDetail from './OrganiserReviewDetail'
 import OrganiserRemoveSheet from './OrganiserRemoveSheet'
-import OrganiserNotice, { StuckBar, ReviewTag, UrgentTag } from './OrganiserNotice'
+import { StuckBar, ReviewTag, UrgentTag } from './OrganiserNotice'
 import useOrganiserSheetBack from './useOrganiserSheetBack'
 import { restoreEvent, bringPhotosBack, closeAnywayNotice, STUCK_TEXT, PHOTOS_BACK_TEXT } from '../../utils/organiserReviewActions'
 import { sweepLeftovers, findHiddenLive } from '../../utils/organiserReviewPhotos'
 import { HIDDEN_LIVE_PREVIEW_ENABLED, sampleHiddenLive } from '../../utils/hiddenLivePreview'
 import { cardTags, cardLines, startsLabel, whenLine, sentAgainText, reportReason } from '../../utils/organiserReviewText'
+
+// Android copies the status bar style into a Modal's window once, when it opens. The Review screen is light and the admin header is teal (light icons), so the
+// dark icons are asked for first and the Modal opens just after. iOS shows it as a page sheet under the bar: no wait there.
+const BAR_LEAD_MS = Platform.OS === 'android' ? 80 : 0
 
 const TABS = [{ key: 'queue', label: 'Waiting for review' }, { key: 'hidden', label: 'Hidden by reports' }]
 
@@ -98,7 +103,8 @@ function HiddenLiveBar({ item, busy, message, onBring }) {
 }
 
 // reloadKey: the Events tab bumps it when its own sheet finished or was closed anyway, so this list (and bar C) reads again.
-export default function OrganiserReviewList({ reloadKey = 0 }) {
+// onNotice(notice): the result line after a decision. The parent shows it above its scrolling list, so it is seen wherever the admin has scrolled.
+export default function OrganiserReviewList({ reloadKey = 0, onNotice }) {
   const [tab, setTab] = useState('queue')
   const [queue, setQueue] = useState([])
   const [hidden, setHidden] = useState([])
@@ -106,7 +112,7 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
   const [loaded, setLoaded] = useState(false)
   const [loadTick, setLoadTick] = useState(0)
   const [error, setError] = useState(null)
-  const [notice, setNotice] = useState(null)
+  const setNotice = n => onNotice?.(n)
   const [detail, setDetail] = useState(null)
   const [removeTarget, setRemoveTarget] = useState(null)
   const [removeBusy, setRemoveBusy] = useState(false)
@@ -118,6 +124,7 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
   const [bringBusy, setBringBusy] = useState(null)
   const [bringMsg, setBringMsg] = useState({})
   const [sampleOn, setSampleOn] = useState(false)   // Preview only: bar C with a made-up event; never reaches the server
+  const [detailUp, setDetailUp] = useState(BAR_LEAD_MS === 0)
   const mounted = useRef(true)
   const sweeping = useRef(false)
   const idle = useRef(true)
@@ -158,6 +165,14 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
     if (loadTick === 0 || !idle.current) return
     sweep().then(() => { if (idle.current) detect() })
   }, [loadTick])
+
+  const detailOpen = !!detail
+  useEffect(() => {
+    if (!BAR_LEAD_MS) return
+    if (!detailOpen) { setDetailUp(false); return }
+    const id = setTimeout(() => setDetailUp(true), BAR_LEAD_MS)
+    return () => clearTimeout(id)
+  }, [detailOpen])
 
   useOrganiserSheetBack(!!removeTarget, removeBusy, () => setRemoveTarget(null))
 
@@ -222,7 +237,6 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
           )
         })}
       </View>
-      <OrganiserNotice notice={notice} onDismiss={() => setNotice(null)} />
       {!!pending && !(tab === 'hidden' && hidden.some(h => h.event_id === pending.id)) && (
         <View style={s.listBar}>
           <StuckBar error={pending.message} stuck busy={busyId === pending.id} onTryAgain={tryAgain} onPage />
@@ -264,7 +278,8 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
         </View>
       )}
 
-      <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={!!detail} onClose={() => { setDetail(null); sweep() }} onChanged={changed} onClosedAnyway={closedAnyway} />
+      {BAR_LEAD_MS > 0 && detailOpen && <SplashStatusBar style="dark" />}
+      <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={detailOpen && detailUp} onClose={() => { setDetail(null); sweep() }} onChanged={changed} onClosedAnyway={closedAnyway} />
       <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} onClosedAnyway={closedAnyway} />
     </View>
   )

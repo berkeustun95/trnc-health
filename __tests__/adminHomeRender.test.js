@@ -98,6 +98,7 @@ describe('quiet footer and calm row, at render level', () => {
   test.each([
     ['reports read fails', () => { mockTables.content_reports = { error: { message: 'boom' } } }],
     ['cars read fails', () => { mockTables.vehicles = { error: { message: 'boom' } } }],
+    ['organiser events read fails', () => { mockTables.event_submissions = { error: { message: 'boom' } } }],
     ['data jobs read fails', () => { mockRpc.admin_data_jobs = { data: null, error: { message: 'boom' } } }],
     ['partner read fails (42501)', () => { mockRpc.admin_partner_directory = { data: null, error: { code: '42501', message: 'NOT_ADMIN' } } }],
   ])('%s -> "Some checks could not be read": NO footer, NO calm row, a could-not-be-checked row', async (_n, breakIt) => {
@@ -108,6 +109,16 @@ describe('quiet footer and calm row, at render level', () => {
     expect(text()).not.toContain(CALM)
     expect(text()).toMatch(/could not be (checked|read)/)
     expect(text()).toContain('Pull down to try again')
+  })
+  test('an organiser event waiting: the Home row says so, with the wait, and opens the Events tab', async () => {
+    mockTables.event_submissions = { count: 2, data: [{ submitted_at: new Date(Date.now() - 3 * 3600e3 - 60e3).toISOString() }] }
+    await mount()
+    expect(headline()).toBe('1 thing needs you')
+    expect(text()).not.toContain(CALM)
+    expect(text()).toContain('Organiser events to review')
+    expect(text()).toContain('Oldest waiting 3 h')
+    await fireEvent.press(screen.getByLabelText('Organiser events to review, 2'))
+    await waitFor(() => expect(selectedTab()).toEqual(['Waiting for review', 'More']))
   })
   test('partners hidden (off > 0): no footer, headline still clear, calm row present', async () => {
     mockRpc.admin_partner_directory = { data: [{ off: true }, { off: false }], error: null }

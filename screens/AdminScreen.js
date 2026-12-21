@@ -2702,7 +2702,7 @@ function EventDetailModal({ event, visible, onClose, onApprove, onReject, onDele
   )
 }
 
-export function EventsTab() {
+export function EventsTab({ openAt }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('pending')
@@ -2716,7 +2716,10 @@ export function EventsTab() {
   const [removeT, setRemoveT] = useState(null)
   const [deleteT, setDeleteT] = useState(null)
   const [sheetBusy, setSheetBusy] = useState(false)
-  const [actionNotice, setActionNotice] = useState(null)
+  const [notices, setNotices] = useState([])
+  const noticeId = useRef(0)
+  const listRef = useRef(null)
+  const seenOpenAt = useRef(openAt)
   const [reviewKey, setReviewKey] = useState(0)   // bumped when this tab's own sheet finished or was closed anyway: the organiser list above reads again
   useOrganiserSheetBack(!!removeT || !!deleteT, sheetBusy, () => { setRemoveT(null); setDeleteT(null) })
   const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
@@ -2798,10 +2801,24 @@ export function EventsTab() {
 
   useEffect(() => { load() }, [load])
 
+  // The alert was tapped while this tab was already open: nothing remounts (a running decision must survive), so read the organiser list again and show it.
+  useEffect(() => {
+    if (openAt === seenOpenAt.current) return
+    seenOpenAt.current = openAt
+    setReviewKey(k => k + 1)
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [openAt])
+
+  // Every result line of this tab goes through here: a sticky one (a warning) stays until dismissed, whatever comes after it; a normal one replaces only a normal one.
+  const addNotice = useCallback(n => {
+    const id = ++noticeId.current
+    setNotices(list => [{ message: n.message, sticky: n.sticky === true, id }, ...list.filter(x => x.sticky)])
+  }, [])
+
   // "Close anyway" on a stuck Remove / Delete: the sheet is shut, both lists read again, then a sticky line from a fresh read
   function closedAnyway(target) {
     load(); setReviewKey(k => k + 1)
-    closeAnywayNotice(supabase, target).then(r => setActionNotice({ message: r.message, sticky: true }))
+    closeAnywayNotice(supabase, target).then(r => addNotice({ message: r.message, sticky: true }))
   }
 
   function gisePlainError(error, verb) {
@@ -2885,8 +2902,13 @@ export function EventsTab() {
 
   return (
     <View style={{ flex: 1 }}>
-          {!!actionNotice && <View style={{ paddingHorizontal: 16, flexShrink: 0 }}><OrganiserNotice notice={actionNotice} onDismiss={() => setActionNotice(null)} /></View>}
+          {notices.length > 0 && (
+            <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: 132 }} contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
+              {notices.map(n => <OrganiserNotice key={n.id} notice={n} onDismiss={() => setNotices(list => list.filter(x => x.id !== n.id))} />)}
+            </ScrollView>
+          )}
           <FlatList
+            ref={listRef}
             data={loading ? [] : listData}
             keyExtractor={e => e.id ?? e._h}
             contentContainerStyle={[s.listContent, EVENTS_ORGANISER && { paddingBottom: 120 }]}
@@ -2895,7 +2917,7 @@ export function EventsTab() {
             ListHeaderComponent={
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
-                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} onNotice={addNotice} />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
                 <View style={[s.chipRow, { marginBottom: 10 }]}>
                   {EVENT_FILTERS.map(f => (
@@ -3005,9 +3027,9 @@ export function EventsTab() {
       />
 
       <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onBusy={setSheetBusy}
-        onDone={(message, o) => { setRemoveT(null); setActionNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+        onDone={(message, o) => { setRemoveT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
       <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onBusy={setSheetBusy}
-        onDone={(message, o) => { setDeleteT(null); setActionNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
+        onDone={(message, o) => { setDeleteT(null); addNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
 
       <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 
@@ -5742,6 +5764,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
   // The photo-review push (App.js openAdminPush). The nonce keys MarketplaceTab, so every tap remounts it on the requested
   // view and reloads the queue, even when that tab is already open on Hidden / Recent. Kept locally: App clears its copy at once.
   const [mkOpen, setMkOpen] = useState(null)
+  const [eventsOpenAt, setEventsOpenAt] = useState(undefined)   // the organiser alert: read the list again, never remount
   const [pinBusy, setPinBusy] = useState(false)
   // The Reports tab's Open view closes on Back before the shell goes Home (pattern: App.js dovecBackRef).
   const reportsBackRef = useRef(null)
@@ -5775,6 +5798,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
     setShell('more')
     setStatsOpen(false)
     if (openRequest.tab === 'Bandabuliya') setMkOpen({ at: openRequest.at, view: openRequest.view })
+    if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)
     onOpenRequestHandled?.()
   }, [openRequest?.at, pinBusy])
 
@@ -5952,7 +5976,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'Duty'        && <DutyTab lang={adminLang} />}
           {tab === 'Users'       && <UsersTab />}
           {tab === 'Broadcast'   && <BroadcastTab lang={adminLang} />}
-          {tab === 'Events'      && <EventsTab />}
+          {tab === 'Events'      && <EventsTab openAt={eventsOpenAt} />}
           {tab === 'Properties'    && <PropertiesTab />}
           {tab === 'Agents'        && <AgentsTab />}
           {tab === 'HomeServices'  && <HomeServicesTab />}
