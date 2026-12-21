@@ -11,11 +11,11 @@ export const MAX_SAVED_CHARS = 700_000
 
 const memory = new Map()
 
-export function decodeSaved(raw, { scope = null, maxAgeMs = Infinity, now = Date.now() } = {}) {
+export function decodeSaved(raw, { scope = null, maxAgeMs = Infinity, now = Date.now(), valid = Array.isArray } = {}) {
   if (!raw) return null
   try {
     const v = JSON.parse(raw)
-    if (v?.v !== VERSION || (v.scope ?? null) !== scope || !Number.isFinite(v.at) || v.data == null) return null
+    if (v?.v !== VERSION || (v.scope ?? null) !== scope || !Number.isFinite(v.at) || !valid(v.data)) return null
     const age = now - v.at
     if (age < 0 || age > maxAgeMs) return null
     return { at: v.at, data: v.data }

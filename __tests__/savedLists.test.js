@@ -174,12 +174,34 @@ describe('Duyurular', () => {
     expect(JSON.parse(mockStore.get('@ada_list_duyurular')).data).toHaveLength(1)
   })
 
+  test('a link and a failed refresh: a saved card opens, a missing one keeps the link and is not called gone', async () => {
+    saved('duyurular', [ann(2, 'Eski')])
+    mockAnswer = () => ({ data: null, error: { message: 'x' } })
+    await open(el({ openId: '2' }))
+    expect(text(tree)).toContain('DETAIL Eski')
+    act(() => tree.unmount())
+    const onOpenIdConsumed = jest.fn()
+    await open(el({ openId: '1', onOpenIdConsumed }))
+    expect(onOpenIdConsumed).not.toHaveBeenCalled()
+    expect(text(tree)).not.toContain(require('../constants/i18n').t('duyGone', 'Turkish'))
+  })
+
   test('nothing saved and a failed read: the error screen, as before', async () => {
     mockAnswer = () => ({ data: null, error: { message: 'x' } })
     await open(el())
     expect(text(tree)).toContain('Tekrar dene')
     expect(text(tree)).not.toContain('Güncellenemedi')
   })
+})
+
+test('a saved copy of the wrong shape is ignored, not a crash', async () => {
+  saved('duty', {}, { scope: '2026-12-21' })
+  saved('duyurular', {})
+  mockAnswer = () => NEVER
+  await open(<Duty lang="Turkish" onBack={() => {}} userLocation={null} locationDenied={false} />)
+  act(() => tree.unmount())
+  await open(<Duyurular lang="Turkish" onBack={() => {}} />)
+  expect(text(tree)).toContain('Güncelleniyor…')
 })
 
 describe('listCache', () => {

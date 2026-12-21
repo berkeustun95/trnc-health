@@ -266,7 +266,7 @@ function RegionSheet({ visible, selected, onPick, onClose, lang }) {
 // The saved list is valid for its own calendar day only: yesterday's pharmacies shown as today's would send someone to a
 // closed door, so another day's copy is never read (utils/listCache.js scope).
 const SAVED_KEY = 'duty'
-const savedOpts = day => ({ scope: day, maxAgeMs: 26 * 3600e3 })
+const savedOpts = day => ({ scope: day, maxAgeMs: 26 * 3600e3, valid: d => Array.isArray(d?.rows) && d.rows.length > 0 })
 const LOAD_TIMEOUT_MS = 20000
 const DAY_CHECK_MS = 20000
 

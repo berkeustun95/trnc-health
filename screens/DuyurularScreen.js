@@ -196,11 +196,13 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
   }, [load])
 
   // An ada://duyuru/<id> link: open that card (a hidden older stage opens its newest stage), or say it is gone.
-  // Waits for a good load, never the saved copy (a new announcement is not in it); a failed load keeps the link for the retry.
+  // Waits for the load: a new announcement is not in the saved copy. After a failed one a saved card still opens; a missing
+  // one is not called gone, and the link is kept for the retry.
   useEffect(() => {
-    if (openId == null || loading || error || refresh !== 'updated') return
+    if (openId == null || loading || error || refresh === 'updating') return
     const id = String(openId)
     const card = items.find(it => String(it.id) === id || (it.earlier || []).some(e => String(e.id) === id))
+    if (!card && refresh === 'failed') return
     setGone(!card)
     if (card) setOpened(card)
     onOpenIdConsumed?.()
