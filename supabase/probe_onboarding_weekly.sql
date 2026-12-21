@@ -1,8 +1,8 @@
 -- Onboarding weekly report (read-only; Berke 2026-12-21). Percentages, ratios and sample bands only: no counts, ids or
 -- e-mails (the repo and its Actions logs are public). One row per metric: (metric, value, sample).
 -- REUSABLE: "week" is the last complete Monday-Sunday Asia/Famagusta week before today, so this file is run again every
--- week without a new PR. Row 0 prints the window it used; read it first. Needs the 23 Nov rows: the 90-day purge
--- (20261203) starts eating the pre-cut week on 2027-02-21.
+-- week without a new PR. Row 0 prints the window it used; read it first. The 90-day purge (20261203) starts eating the
+-- since-launch rows on 2027-02-14 and the pre-cut week on 2027-02-21.
 -- Definitions as probe_onboarding_s2b_week2.sql (#785) and probe_onboarding_drop_dec.sql (#788).
 --   pre-cut   2026-11-23 .. 2026-11-29 (the old design's last full week)
 --   cut       2026-12-01 (Variant B, production OTA 0b165c8c, 00:05)
@@ -16,6 +16,11 @@
 --   screen2_os_allowed_*        offer_granted ÷ resolved
 --     _new_week, _new_all, _old_week, _old_all; _old_precut = all rows of the pre-cut week
 --   screen2_new_share_*         '+s2b' offer_shown ÷ all offer_shown
+--   screen2_yes_*|<platform>, screen2_os_allowed_*|<platform>, screen2_left_*|<platform>
+--                               the same per platform (android / ios), for the scopes above plus _since_launch = every row
+--                               since onboarding v2, 2026-11-16 .. the end of the week, both designs and the cut day in.
+--                               left = offer_shown with no answer ÷ offer_shown (floored at 0). Android includes Android 12
+--                               and older, where no system prompt exists: the table has no OS version.
 --   push_token_control          signed-up accounts created 2026-10-16 .. 2026-11-15 that hold a push token, re-read now
 --   push_token_before_cutover   the same, created 2026-11-16 .. 2026-11-30
 --   push_token_since_cutover    the same, created since 2026-12-01 (cut day included; mixed bundles, younger accounts)
@@ -39,7 +44,7 @@ with d as (
          coalesce(o.runtime_version like '%+s2b', false) as tagged,
          (o.created_at at time zone 'Asia/Famagusta')::date as day
     from public.onboarding_events o, d
-   where o.created_at >= (d.p0::timestamp at time zone 'Asia/Famagusta')
+   where o.created_at >= (d.l0::timestamp at time zone 'Asia/Famagusta')
      and o.created_at <  (d.w1::timestamp at time zone 'Asia/Famagusta')
 ), au as (
   select u.is_anonymous as anon, (u.created_at at time zone 'Asia/Famagusta')::date as day, pr.push_token is not null as tok,
@@ -69,6 +74,17 @@ with d as (
          count(*) filter (where event in ('offer_granted', 'offer_denied', 'offer_later'))  as res
     from scope left join oe on oe.day >= scope.lo and oe.day < scope.hi and (scope.tag is null or oe.tagged = scope.tag)
    group by scope.s, scope.tag
+), pl as (
+  select sc.s, f.platform,
+         count(*) filter (where event = 'offer_shown')                                      as shown,
+         count(*) filter (where event = 'offer_granted')                                    as gr,
+         count(*) filter (where event in ('offer_granted', 'offer_denied'))                 as yes,
+         count(*) filter (where event in ('offer_granted', 'offer_denied', 'offer_later'))  as res
+    from (select s, lo, hi, tag from scope where s like 'new%' or s like 'old%'
+          union all select 'since_launch', l0, w1, null from d) sc
+    cross join (values ('android'), ('ios')) f(platform)
+    left join oe on oe.platform = f.platform and oe.day >= sc.lo and oe.day < sc.hi and (sc.tag is null or oe.tagged = sc.tag)
+   group by sc.s, f.platform
 ), pt(ord, metric, num, den) as (
   select x.ord, x.metric, count(au.day) filter (where au.tok), count(au.day)
     from d cross join lateral (values (40, 'push_token_control', d.b0, d.l0), (41, 'push_token_before_cutover', d.l0, d.cut),
@@ -82,6 +98,9 @@ with d as (
   select 12, 'choice_guest_'  || s, gu, su + si + gu from c where s in ('week', 'all') union all
   select 20, 'screen2_yes_' || s, yes, res from c where s like 'new%' or s like 'old%' union all
   select 21, 'screen2_os_allowed_' || s, gr, res from c where s like 'new%' or s like 'old%' union all
+  select 31, 'screen2_yes_' || s || '|' || platform, yes, res from pl union all
+  select 32, 'screen2_os_allowed_' || s || '|' || platform, gr, res from pl union all
+  select 33, 'screen2_left_' || s || '|' || platform, greatest(shown - res, 0), shown from pl union all
   select 30, 'screen2_new_share_' || s, shown_new, shown from c where s in ('week', 'all') union all
   select ord, metric, num, den from pt
 ), sig(src, day) as (
@@ -108,7 +127,7 @@ with d as (
   select dl.event,
          coalesce(sum(n) filter (where day >= d.w0), 0)                    as wk,
          coalesce(sum(n) filter (where day >= d.w0 - 7 and day < d.w0), 0) as prev,
-         coalesce(sum(n) filter (where day < d.p1), 0)                     as pre,
+         coalesce(sum(n) filter (where day >= d.p0 and day < d.p1), 0)     as pre,
          coalesce(max(n) filter (where day >= d.w0), 0)                    as peak
     from daily dl, d group by dl.event
 )
