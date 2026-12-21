@@ -10,7 +10,7 @@
 // Pure apart from the supabase client it is handed, and no remote imports, so event_address_test.ts runs offline.
 import type { Recipient } from './organiser.ts'
 
-export const EVENT_ADDRESS_CHUNK = 100
+export const EVENT_ADDRESS_CHUNK = 100   // the .limit(100) literals below must match (check-unpaged-reads wants a literal)
 // Only these roles may hold an event-only address; a leftover row on a partner/provider account is ignored.
 export const EVENT_ADDRESS_ROLES: readonly string[] = ['customer', 'admin']
 // PostgREST "table not in schema cache" and Postgres "undefined_table": the migration is not applied yet.
@@ -33,7 +33,7 @@ export async function overlayEventAddresses(
     let rows: EventRow[]
     try {
       const { data, error, count } = await supabase.from('event_push_tokens').select('user_id, push_token, lang', { count: 'exact' })
-        .in('user_id', chunk).limit(EVENT_ADDRESS_CHUNK)
+        .in('user_id', chunk).limit(100)
       if (error) {
         if (MISSING_TABLE_CODES.includes(error.code)) continue
         errors.push(ERR_READ); console.error('event_push_tokens read failed', error.code ?? 'unknown'); continue
@@ -46,7 +46,7 @@ export async function overlayEventAddresses(
 
     const allowed = new Set<string>()
     try {
-      const { data, error } = await supabase.from('profiles').select('id, role').in('id', rows.map(r => r.user_id)).limit(EVENT_ADDRESS_CHUNK)
+      const { data, error } = await supabase.from('profiles').select('id, role').in('id', rows.map(r => r.user_id)).limit(100)
       if (error) { errors.push(ERR_ROLE); console.error('event address role read failed', error.code ?? 'unknown'); continue }
       for (const p of (data ?? []) as { id: string; role: string | null }[]) if (p.role != null && EVENT_ADDRESS_ROLES.includes(p.role)) allowed.add(p.id)
     } catch { errors.push(ERR_ROLE); console.error('event address role read threw'); continue }
