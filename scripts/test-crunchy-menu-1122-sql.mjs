@@ -95,7 +95,9 @@ t('other partner date untouched', (await one(d, `SELECT menu_verified_on::text A
 t('verify_schema row OK after apply', await vrow(d), true)
 t('re-run applies, same menu', [await applyFile(d, F), await menu(d)], [{ ok: true, msg: null }, m1])
 await d.exec(`UPDATE public.eatery_menu_items SET price = 199 WHERE name = 'Nutella Smash' AND partner_id = '${C}'`)
-t('verify_schema row goes red on a later price drift', await vrow(d), false)
+t('verify_schema row ignores a later price change (prices live in the 1296 row)', await vrow(d), true)
+await d.exec(`UPDATE public.eatery_menu_items SET section = 'Tatlılar' WHERE name = 'Barbekü Soslu Hot Dog' AND partner_id = '${C}'`)
+t('verify_schema row goes red when a hot dog leaves its section', await vrow(d), false)
 
 for (const [name, sql, msg] of [
   ['inactive', `UPDATE public.eatery_partners SET is_active = false WHERE id = '${C}';`, 'not live'],

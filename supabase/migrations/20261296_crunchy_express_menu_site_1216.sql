@@ -17,7 +17,7 @@
 --   UNCHANGED               dish names, all 102 options (removals and extras) and their prices, hours, photos.
 --
 -- Pre-state (abort otherwise): 20261147, 20261224, 20261226 in the ledger; crunchy-express live; exactly 51 dishes = the 50 below + Kids
--- Box; each price and description is the old or the new one; the 50 are shown; 102 options, all shown, none on Kids Box.
+-- Box (at its known price and text); each price and description is the old or the new one; the 50 are shown; 102 options, all shown, none on Kids Box.
 -- Post-state: the expected menu and partner rows are computed BEFORE the writes (this file's changes applied on paper) and compared by
 -- md5 with what the tables hold after them, over every partner; the options must not change at all. anon reads the result.
 -- Re-run: writes nothing new.
@@ -217,6 +217,9 @@ BEGIN
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'dish missing, hidden or not in this file: %. Nothing applied.', v_bad; END IF;
   SELECT count(*), count(*) FILTER (WHERE name = c_hidden) INTO v_n, v_anon_hidden FROM public.eatery_menu_items WHERE partner_id = c_id;
   IF (v_n, v_anon_hidden) IS DISTINCT FROM (51, 1) THEN RAISE EXCEPTION 'crunchy-express has % dishes and % Kids Box, expected 51 and 1. Nothing applied.', v_n, v_anon_hidden; END IF;
+  SELECT count(*) INTO v_n FROM public.eatery_menu_items WHERE partner_id = c_id AND name = c_hidden AND price = 450
+     AND description = '2 parça tavuk kanadı, 1 porsiyon patates kızartması, tercih edilen küçük çıtır sos.';
+  IF v_n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'Kids Box does not have the price and text this file knows. Nothing applied.'; END IF;
   SELECT string_agg(format('%s (%s)', i.name, i.price), ', ') INTO v_bad FROM public.eatery_menu_items i JOIN jsonb_array_elements(v_menu) d ON d->>0 = i.name
    WHERE i.partner_id = c_id AND (i.price IN ((d->>1)::numeric, (d->>2)::numeric)) IS DISTINCT FROM true;
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'price is neither the old one nor the new one: %. Nothing applied.', v_bad; END IF;
@@ -280,7 +283,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261296_crunchy_express_menu_site_1216.sql', '3fb533215bac3f3443ba46bdb08181adb8afa73a01bf609589a103af873a3468')
+VALUES ('20261296_crunchy_express_menu_site_1216.sql', '1973870f24038c4bda908c359baebfac6f16b5dc77409fa1ed975023a2e87a49')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
