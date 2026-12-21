@@ -23,7 +23,7 @@ export default function OrganiserNotice({ notice, onDismiss }) {
     <Animated.View style={[s.wrap, { opacity: fade }]}>
       <Text style={[s.text, sticky && s.sticky]} accessibilityRole="alert">{notice.message}</Text>
       {sticky && (
-        <TouchableOpacity style={s.dismiss} onPress={() => onDismiss?.()} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel="Dismiss">
+        <TouchableOpacity style={s.dismiss} onPress={() => onDismiss?.()} activeOpacity={press.small} accessibilityRole="button" accessibilityLabel={`Dismiss: ${notice.message}`}>
           <Text style={s.dismissText}>Dismiss</Text>
         </TouchableOpacity>
       )}
@@ -69,10 +69,10 @@ export function StuckBar({ error, stuck, busy, onTryAgain, onCloseAnyway, onPage
 }
 
 const s = StyleSheet.create({
-  wrap:        { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  wrap:        { marginTop: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   text:        { flex: 1, ...type.small, fontFamily: font.semibold, color: colors.successInk },
   sticky:      { color: colors.dangerInkOnPage },
-  dismiss:     { minHeight: TAP, justifyContent: 'center', flexShrink: 0 },
+  dismiss:     { minHeight: TAP, flexShrink: 0 },
   dismissText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
   bar:         { gap: 8, marginBottom: 8 },
   error:       { ...type.small, color: colors.dangerInk },
