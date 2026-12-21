@@ -1,15 +1,18 @@
 -- Onboarding weekly report (read-only; Berke 2026-12-21). Percentages, ratios and sample bands only: no counts, ids or
--- e-mails (the repo and its Actions logs are public). One row per metric: (metric, value, sample).
+-- e-mails (the repo and its Actions logs are public); the only words are the verdict of the Android direct test. One row per
+-- metric: (metric, value, sample).
 -- REUSABLE: "week" is the last complete Monday-Sunday Asia/Famagusta week before today, so this file is run again every
 -- week without a new PR. Row 0 prints the window it used; read it first. The 90-day purge (20261203) starts eating the
--- since-launch rows on 2027-02-14 and the pre-cut week on 2027-02-21.
+-- since-launch rows on 2027-02-14 and the pre-cut week on 2027-02-21. 20261315 keeps the four direct_* names for 180 days
+-- (the Android test needs time to reach its answers); every other event, reoffer_direct_* and event_ask_* included, still
+-- goes after 90 days, so the ask_yes rows of the other asks cover at most the last 90 days.
 -- Definitions as probe_onboarding_s2b_week2.sql (#785) and probe_onboarding_drop_dec.sql (#788).
 --   pre-cut   2026-11-23 .. 2026-11-29 (the old design's last full week)
 --   cut       2026-12-01 (Variant B, production OTA 0b165c8c, 00:05)
 --   combined  2026-12-02 .. the end of the week (cut day left out)
 -- New = runtime_version LIKE '%+s2b'; old = the rest, NULL included.
 --   sample  size of the denominator as a band, never the number: 'none' (0), 'small' (<20), 'medium' (20-99), 'large' (100+)
--- Rows:
+-- Rows (the rows below the spike rows, ord 81 and 82, are the push asks of 20261314):
 --   window                      the week and the combined window
 --   choice_*_week / _all        share of the three Start choices
 --   screen2_yes_*               (offer_granted + offer_denied) ÷ resolved; resolved = granted + denied + later
@@ -19,8 +22,11 @@
 --   screen2_yes_*|<platform>, screen2_os_allowed_*|<platform>, screen2_left_*|<platform>
 --                               the same per platform (android / ios), for the scopes above plus _since_launch = every row
 --                               since onboarding v2, 2026-11-16 .. the end of the week, both designs and the cut day in.
---                               left = offer_shown with no answer ÷ offer_shown (floored at 0). Android includes Android 12
---                               and older, where no system prompt exists: the table has no OS version.
+--                               left = offer_shown with no answer ÷ offer_shown (floored at 0). The table has no OS version.
+--                               Android rows hold Android 12 and older (no system prompt: ADA's own two buttons) and, until
+--                               the app version that sends direct_* is out, also Android 13+. From that version on, Android
+--                               13+ logs direct_* and not offer_*, so these Android rows are no longer a like-for-like
+--                               series with the weeks before it: read them with the runtime mix rows.
 --   push_token_control          signed-up accounts created 2026-10-16 .. 2026-11-15 that hold a push token, re-read now
 --   push_token_before_cutover   the same, created 2026-11-16 .. 2026-11-30
 --   push_token_since_cutover    the same, created since 2026-12-01 (cut day included; mixed bundles, younger accounts)
@@ -34,6 +40,25 @@
 --   mix:<runtime>|<platform>    share of the week's onboarding rows; last day seen since 2 Dec; sample = rows since 2 Dec
 --   spike:<event>               week ÷ previous week, ÷ pre-cut week, busiest day ÷ the week's daily average; 'SPIKE' when a
 --                               ratio is 3x / the peak 4x or more and the week has 20+ rows
+--   ask_yes:<ask>:<scope>|<platform>
+--                               yes-rate of each notification ask = the phone's permission was GRANTED ÷ answered, as a percent
+--                               like the rows above; sample = band of the answered. scope: week, all (2 Dec .. end of the week),
+--                               since_launch (16 Nov .. end of the week). Platforms android and ios; direct and reoffer_direct
+--                               exist for android only. A shown row without an answer is in no denominator. Per ask:
+--                                 offer             offer_granted ÷ (offer_granted + offer_denied + offer_later)
+--                                 direct            direct_granted ÷ (direct_granted + direct_denied + direct_dismissed), android only
+--                                 reoffer           reoffer_granted ÷ (reoffer_granted + reoffer_declined)
+--                                 reoffer_existing  reoffer_existing_granted ÷ (reoffer_existing_granted + reoffer_existing_declined)
+--                                 reoffer_direct    reoffer_direct_granted ÷ (reoffer_direct_granted + reoffer_direct_declined), android only
+--                                 event_ask         event_ask_granted ÷ (event_ask_granted + event_ask_denied + event_ask_later)
+--                               A direct question interrupted by killing the app is counted when Screen 2 next opens, by what the
+--                               phone says then (normally dismissed), so it joins the denominator of that later day, not the day it was asked.
+--   Android direct test         one verdict word from ALL Android direct answers (granted + denied + dismissed) since launch, up
+--                               to the end of the last complete week (today's week and every ios row are never in it):
+--                               under 50 answers -> 'collecting'; granted ÷ answers >= 50% -> 'KEEP'; <= 40% -> 'STOP';
+--                               otherwise 'in between, keep collecting'. Compared unrounded with integer arithmetic
+--                               (granted * 100 against 50 / 40 * answers), so 49.6% is not KEEP. sample = band of the answers.
+--                               Always printed, also with zero rows.
 with d as (
   select date '2026-10-16' as b0, date '2026-11-16' as l0, date '2026-11-23' as p0, date '2026-11-30' as p1,
          date '2026-12-01' as cut, date '2026-12-02' as a0,
@@ -130,6 +155,26 @@ with d as (
          coalesce(sum(n) filter (where day >= d.p0 and day < d.p1), 0)     as pre,
          coalesce(max(n) filter (where day >= d.w0), 0)                    as peak
     from daily dl, d group by dl.event
+), ak(ask, yes_ev, den_ev, android_only) as (
+  values ('offer',            'offer_granted',            array['offer_granted', 'offer_denied', 'offer_later'], false),
+         ('direct',           'direct_granted',           array['direct_granted', 'direct_denied', 'direct_dismissed'], true),
+         ('reoffer',          'reoffer_granted',          array['reoffer_granted', 'reoffer_declined'], false),
+         ('reoffer_existing', 'reoffer_existing_granted', array['reoffer_existing_granted', 'reoffer_existing_declined'], false),
+         ('reoffer_direct',   'reoffer_direct_granted',   array['reoffer_direct_granted', 'reoffer_direct_declined'], true),
+         ('event_ask',        'event_ask_granted',        array['event_ask_granted', 'event_ask_denied', 'event_ask_later'], false)
+), ks(s, lo, hi) as (
+  select 'week', w0, w1 from d union all select 'all', a0, w1 from d union all select 'since_launch', l0, w1 from d
+), ay as (
+  select ak.ask || ':' || ks.s || '|' || f.platform as metric,
+         count(*) filter (where oe.event = ak.yes_ev) as num, count(oe.event) as den
+    from ak cross join ks cross join (values ('android'), ('ios')) f(platform)
+    left join oe on oe.platform = f.platform and oe.day >= ks.lo and oe.day < ks.hi and oe.event = any (ak.den_ev)
+   where not ak.android_only or f.platform = 'android'
+   group by ak.ask, ak.yes_ev, ks.s, f.platform
+), dv as (
+  select count(*) filter (where event in ('direct_granted', 'direct_denied', 'direct_dismissed')) as ans,
+         count(*) filter (where event = 'direct_granted') as gr
+    from oe where platform = 'android'
 )
 select metric, value, sample from (
   select 0 as ord, 'window' as metric,
@@ -164,5 +209,17 @@ select metric, value, sample from (
                                     or peak / (wk / 7.0) >= 4) then ' SPIKE' else ' ok' end,
          (select label from band where lo <= wk order by lo desc limit 1)
     from spike
+  union all
+  select 81, 'ask_yes:' || metric, coalesce(round(100.0 * num / nullif(den, 0))::int::text || '%', 'n/a'),
+         (select label from band where lo <= den order by lo desc limit 1)
+    from ay
+  union all
+  select 82, 'Android direct test',
+         case when ans < 50 then 'collecting'
+              when gr * 100 >= 50 * ans then 'KEEP'
+              when gr * 100 <= 40 * ans then 'STOP'
+              else 'in between, keep collecting' end,
+         (select label from band where lo <= ans order by lo desc limit 1)
+    from dv
 ) x
  order by ord, metric;
