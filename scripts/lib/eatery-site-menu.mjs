@@ -36,7 +36,13 @@ export function parseSiteMenu(text) {
   if (to < 0) throw new Error('menuRows has no end')
   // the list must be the one the page shows, not a copy in a comment or a list nothing uses
   if (text.slice(0, from).includes('/*')) throw new Error('a comment block before menuRows')
-  if (!/^\s*export const products ?= ?menuRows\.map\(/.test(text.slice(to + 3))) throw new Error('products is not built from menuRows')
+  // Other declarations may stand between the list and products (photos, since 2026-12-21), so the link is proven by name: one products,
+  // built from menuRows, and menuRows used nowhere else (nothing edits the list after it is written).
+  const rest = text.slice(to + 3)
+  if (/\/\*|`/.test(rest)) throw new Error('a comment block or template text after menuRows')
+  const made = [...rest.matchAll(/^export const products\b.*$/gm)]
+  if (made.length !== 1 || !/^export const products ?= ?menuRows\.map\(/.test(made[0][0]) || (text.match(/\bproducts ?=/g) || []).length !== 1) throw new Error('products is not built from menuRows')
+  if ((text.slice(0, open[0].index) + rest).match(/\bmenuRows\b/g).length !== 1) throw new Error('menuRows is used in more than one place')
   let rows
   try { rows = JSON.parse(text.slice(from, to + 2)) } catch { throw new Error('menuRows is not plain JSON any more') }
   if (rows.length < MIN_DISHES) throw new Error(`only ${rows.length} dishes`)

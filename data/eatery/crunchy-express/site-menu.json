@@ -1,71 +1,83 @@
 {
   "page": "https://crunchyexpress.com/menu",
-  "matchedOn": "2026-12-16",
+  "matchedOn": "2026-12-21",
   "dishes": {
     "crunchy-burger": {
       "ada": "Crunchy Burger",
       "name": "Crunchy Burger",
-      "description": "3 parça çıtır tavuk, burger peyniri, lahana turşusu, marul ve Crunchy sos. Patatesle servis edilir.",
+      "description": "3 parça çıtır tenders, burger peyniri, Coleslaw, iceberg, turşu ve Signature sos. Yanında Patates.",
       "pork": false
     },
     "bbq-burger": {
       "ada": "Crunchy BBQ Chicken Burger",
       "name": "Crunchy BBQ Burger",
-      "description": "3 parça tavuk, burger peyniri, çıtır soğan, füme et, turşu ve BBQ sos. Yanında patates.",
+      "description": "3 parça çıtır tenders, burger peyniri, çıtır soğan, turşu, ranch sos ve BBQ sos. Yanında patates.",
       "pork": false
     },
     "pineapple": {
       "ada": "Pineapple Chicken Burger",
       "name": "Pineapple Chicken Burger",
-      "description": "3 parça tavuk, burger peyniri, ananaslı hardal sosu ve turşu. Yanında patates.",
+      "description": "3 parça çıtır tenders, burger peyniri, ananaslı hardal sosu, iceberg ve turşu. Yanında patates.",
       "pork": false
     },
     "nashville": {
       "ada": "Nashville Tavuk Burger",
       "name": "Nashville Chicken Burger",
-      "description": "3 parça çıtır tavuk, Nashville sosu, özel sos, peynir ve turşu. Yanında patates.",
+      "description": "3 parça Nashville sosa bulanmış çıtır tenders, signature sos, burger peyniri ve turşu. Yanında patates.",
       "pork": false
     },
     "truffle": {
       "ada": "Truffle Chicken Burger",
       "name": "Chicken Burger with Truffle Mayonnaise Sauce",
-      "description": "3 parça tavuk, trüflü mayonez, turşu, iceberg, parmesan ve frenk soğanı. Yanında patates.",
+      "description": "3 parça çıtır tenders, trüflü mayonez, turşu, iceberg ve parmesan. Yanında patates.",
       "pork": false
     },
     "buffalo": {
       "ada": "Buffalo Chicken Burger",
       "name": "Buffalo Chicken Burger",
-      "description": "3 parça tavuk, acı sos, burger peyniri, ranch, turşu ve iceberg. Yanında patates.",
+      "description": "3 parça buffalo sosa bulanmış çıtır tenders, burger peyniri, ranch, turşu ve iceberg. Yanında patates.",
       "pork": false
     },
     "chipotle": {
       "ada": "Chipotle Chicken Burger",
       "name": "Chipotle Chicken Burger",
-      "description": "Chipotle sosu, marul, turşu ve burger peyniri. Patatesle servis edilir.",
+      "description": "3 parça çıtır tenders, burger peyniri, Chipotle sosu, marul ve turşu. Yanında patates.",
       "pork": false
     },
     "hot-honey-burger": {
       "ada": "Hot Honey Glazed Chicken Burger",
       "name": "Hot Honey Glazed Chicken Burger",
-      "description": "3 tavuk tenders, peynir, turşu, mayonez, acı bal sosu ve patates.",
+      "description": "3 parça hot honey soslu çıtır tenders, burger peyniri, turşu ve ev yapımı mayonez. Yanında patates.",
       "pork": false
     },
     "cheeseme": {
       "ada": "Cheeseme Chicken Burger",
       "name": "Cheeseme Chicken Burger",
-      "description": "3 parça tavuk, eritilmiş cheddar sosu, turşu, marul ve ev yapımı mayonez. Yanında patates.",
+      "description": "3 parça erimiş peynire bulanmış tenders, ev yapımı mayonez, turşu ve iceberg. Yanında patates.",
       "pork": false
     },
     "tnt": {
       "ada": "TNT Chicken Burger",
       "name": "TNT Chicken Burger",
-      "description": "Acı soslu 3 tavuk tenders, iceberg, turşu, peynir ve ranch. Yanında patates.",
+      "description": "3 parça acı sosa bulanmış tenders, smoke cheese, ranch sos, iceberg ve turşu. Yanında patates.",
       "pork": false
     },
     "express-smash": {
       "ada": "Express Smash Burger",
       "name": "Express Smash Burger",
       "description": "Smash köfte, soğan, turşu, ketçap, mayonez ve cheddar. Patates ve sosla.",
+      "pork": false
+    },
+    "bbq-smash": {
+      "ada": "BBQ Smash Burger",
+      "name": "BBQ Smash Burger",
+      "description": "Smash burger köftesi, çıtır soğan, barbekü sos, mayonez, dana bacon, cheddar peyniri, salatalık turşusu. Patates kızartması ile",
+      "pork": false
+    },
+    "truf-smash": {
+      "ada": "Trüf Smash Burger",
+      "name": "Trüf Smash Burger",
+      "description": "Smash burger köftesi, dana bacon, trüf mayonez, salatalık turşusu, burger ekmeği. Patates kızartması, seçeceğiniz sos ile",
       "pork": false
     },
     "big-pork": {
@@ -102,12 +114,6 @@
       "ada": "Crunchy Box XXL",
       "name": "Crunchy Box XXL",
       "description": "9 tavuk tenders, 2 porsiyon patates ve 2 büyük Crunchy sos.",
-      "pork": false
-    },
-    "kids-box": {
-      "ada": "Crunchy Kids Box",
-      "name": "Crunchy Kids Box",
-      "description": "2 parça tavuk kanadı, 1 porsiyon patates ve küçük sos.",
       "pork": false
     },
     "veggy": {

@@ -113,7 +113,9 @@ const ids = Object.keys(BASE.dishes)
 const price = i => 100 + i
 const siteRows = ids.map((id, i) => { const b = BASE.dishes[id]; return [id, 'c', b.name, price(i), b.description, i, false, b.pork] })
 const adaRows = ids.map((id, i) => ({ name: BASE.dishes[id].ada, price: price(i), is_available: true }))
-const file = rows => `const imagePaths=[\n  "x"\n];\nexport const menuUpdatedAt='2026-11-25';\nconst menuRows=${JSON.stringify(rows, null, 2)};\nexport const products=menuRows.map(x=>x);\n`
+// the site's file as of 2026-12-21: a photo map and a list of popular ids stand between the dishes and products
+const BETWEEN = `const suppliedPhotos={\n  'a-smash':'https://img.example/a.jpg?height=560&width=560',\n  'b':'/assets/menu-photos/b.webp'\n};\nexport const popularProductIds=["a-smash","b"];\n`
+const file = (rows, between = BETWEEN) => `const imagePaths=[\n  "x"\n];\nexport const menuUpdatedAt='2026-11-25';\nconst menuRows=${JSON.stringify(rows, null, 2)};\n${between}export const products=menuRows.map(([id,category,name,price])=>({\n  id,category,name,price\n}));\n`
 const edit = (rows, id, col, v) => rows.map(r => { if (r[0] !== id) return r; const c = [...r]; c[col] = v; return c })
 const verdictOf = dir => readdirSync(dir).map(f => readFileSync(resolve(dir, f), 'utf8')).join('\n')
 const siteCase = async (label, { body = file(siteRows), replies, items = adaRows, age = 40, slugRow = {}, codes, ...rest }, want, out, not) => {
@@ -167,6 +169,12 @@ globalThis.PWNED = false
 refuses('parser: code inside the list is refused, not run', file(siteRows).replace('const menuRows=[', 'const menuRows=[(globalThis.PWNED=true),'))
 eq('parser: that code did not run', globalThis.PWNED, false)
 refuses('parser: the old list left in a comment', `/*\n${file(siteRows)}*/\nconst menuRows = Object.freeze([]);\n`)
+eq('parser: the older file, products right after the list, still reads', parseSiteMenu(file(siteRows, '')).dishes.length, ids.length)
+refuses('parser: the list edited after it is written', file(siteRows, `${BETWEEN}menuRows.push(["x","c","X",1,"d",1]);\n`))
+refuses('parser: a second list feeds products, the first one is a leftover', file(siteRows, `${BETWEEN}const rows2=menuRows.filter(Boolean);\n`).replace('products=menuRows.map', 'products=rows2.map'))
+refuses('parser: two products', file(siteRows) + 'export const products=menuRows.map(x=>x);\n')
+refuses('parser: the real products behind a comment block', file(siteRows, `${BETWEEN}/*\n`) + '*/\nexport const products=other;\n')
+refuses('parser: products inside template text', file(siteRows, `${BETWEEN}const t=\`\n`) + '`;\n')
 refuses('parser: a list that products does not use', file(siteRows).replace('products=menuRows.map', 'products=other.map'))
 refuses('parser: more dishes than a menu has', file(Array.from({ length: 301 }, (_, i) => [`n-${i}`, 'c', 'N', 5, 'd', 1])))
 eq('menu.js link: the real line counts, a comment or another file does not', [MENU_JS, `// ${MENU_JS}`, "import {products} from './x.js'"].map(menuUsesDataFile), [true, false, false])
