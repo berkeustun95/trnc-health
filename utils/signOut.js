@@ -320,7 +320,7 @@ async function clearEventToken(session, onlyThisDevice) {
   if (!token && !yes) return   // nothing stored (the flag was never on): today's app sent no DELETE here either
   if (token) {
     forgetArmed = true
-    await forgetEventToken(token)
+    try { await forgetEventToken(token) } catch {}   // a slow or failed forget (marker kept) must not skip the delete below
     if (!(await AsyncStorage.getItem(EVENT_FORGET_KEY).catch(() => null))) forgetArmed = false
   }
   if (!onlyThisDevice) await supabase.from('event_push_tokens').delete().eq('user_id', session.user.id)

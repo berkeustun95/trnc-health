@@ -89,6 +89,7 @@ describe('guests, providers, other dialogs', () => {
     expect(fx).toContain("const ins = await supabase.from('event_going').insert(")
     expect(fx).toContain("return EVENT_REMINDER_ASK && (!ins?.error || ins.error.code === '23505') ? id : null")
     expect(fx).toContain(').then(id => { if (id) askEventAfterSignUp(id) })')
+    expect(app).toContain('gone: () => sessionRef.current?.user?.id !== uid || isGuest(sessionRef.current)')   // another account never gets this account's ask
     expect(fx).toContain('!duyuruReady')   // never during Screen 2 / gates: the effect only runs once the user is in the app
   })
 })

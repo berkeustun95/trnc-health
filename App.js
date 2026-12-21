@@ -1343,13 +1343,14 @@ export default function App() {
   }
   // The guest who signed up from "Gidiyorum": the going row is in, the ask follows once the event's start is known.
   async function askEventAfterSignUp(eventId) {
+    const uid = sessionRef.current?.user?.id
     try {
       const { data } = await supabase.from('events').select('start_date').eq('id', eventId).maybeSingle()
       if (!data) return
-      // A dialog up right now (policy notice, update sheet, ...) holds the ask back for up to a minute; a sign-out or another guest ends it.
+      // A dialog up right now (policy notice, update sheet, ...) holds the ask back for up to a minute; a sign-out or another account ends it.
       await whenClear({
         blocked: () => eventAskBlockedRef.current || AppState.currentState !== 'active',
-        gone: () => { const sess = sessionRef.current; return !sess || isGuest(sess) },
+        gone: () => sessionRef.current?.user?.id !== uid || isGuest(sessionRef.current),
         act: () => askEventReminders(eventAskDeps(), { startDate: data.start_date }),
       })
     } catch {}

@@ -392,6 +392,17 @@ describe('flag off, nothing stored: today\'s app', () => {
   })
 })
 
+describe('a hung forget does not stop a global sign-out from reaching the other phones', () => {
+  test('forget never answers: the account row is still deleted before the session ends, and the forget is kept for the retry', async () => {
+    const m = load(); store[KEYS.token] = owned(T)
+    require('../lib/supabase').supabase.rpc.mockImplementation(async name => { ops.push(`rpc:${name}`); return name === 'forget_event_push' ? new Promise(() => {}) : { error: null } })
+    await m.signOutEverywhere({ clearToken: true })
+    expect(ops).toContain('delete:event_push_tokens:user_id=u1')
+    expect(ops.indexOf('delete:event_push_tokens:user_id=u1')).toBeLessThan(ops.indexOf('auth.signOut'))
+    expect(store[KEYS.forget]).toBe(T)
+  }, 15000)
+})
+
 describe('a general phone removes the stale event row right after it registers (flag on), and not with the flag off', () => {
   test('flag on: savePushToken writes the profile, then deletes the account\'s own event row', async () => {
     const m = load(true)
