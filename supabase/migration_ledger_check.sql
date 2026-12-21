@@ -409,7 +409,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261313_undo_events_organiser_review.sql', '263cefb8e946b945575a493e87e8afe33a17121e2781d1d82a85ec7630fcecbc'),
   ('20261314_onboarding_events_push_asks.sql', '64607c70c146f2f11aec12cb8e45935cbd5359f7818ce62979358beed1e18a1e'),
   ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099'),
-  ('20261318_event_push_tokens.sql', 'dd2f5e179daf5ba2ebb6315f6e24b5eb316428ecbe60ae947184e33bdebd56e4'),
+  ('20261318_event_push_tokens.sql', 'cb3d0d782e81c50d3f0b508968f500dc799f7cfeb173d36e89ab04f944185c42'),
   ('20261319_undo_event_push_tokens.sql', '5c7ac0a86ea13b9dd6701d49f40f36e9ba575264d9d69063164763c7310baf21')
 )
 SELECT * FROM (

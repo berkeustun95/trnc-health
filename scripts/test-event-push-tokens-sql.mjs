@@ -3,7 +3,7 @@
 //   node scripts/test-event-push-tokens-sql.mjs        (not wired into package.json, like the other *-sql.mjs tests)
 //
 // Evidence of: the file applies on a Supabase-shaped fixture (profiles with RLS, a guard trigger, the real 20261201 set_guest_push, a delete_own_account
-// stub that ends at auth.users) and runs its own 85-row probe; from the OUTSIDE: who can read / write / delete, every denial beside a positive control
+// stub that ends at auth.users) and runs its own 92-row probe; from the OUTSIDE: who can read / write / delete, every denial beside a positive control
 // (guest, anon, partner roles, another account, admin, service_role write, a shared phone, two phones on one account, a re-save with a new language),
 // the profiles trigger (new token deletes; same value, NULL and another account do not; guest path via set_guest_push; service_role path; INSERT path;
 // a failing delete (an error, not a lock wait) does not fail the profile write), account deletion with a row, forget_event_push (exact match, silent), no double address, undo then
@@ -102,7 +102,7 @@ console.log('1. RED FIRST: before the file there is no address, no RPC and no tr
 
 console.log('2. apply')
 const { d, r: ap } = await built()
-t('20261318 applies (its own 85-row probe included)', ap.msg, null)
+t('20261318 applies (its own 92-row probe included)', ap.msg, null)
 if (!ap.ok) process.exit(1)
 t('it is recorded in the ledger', (await d.query(`SELECT count(*)::int n FROM public.schema_migrations_applied WHERE filename = '20261318_event_push_tokens.sql'`)).rows[0].n, 1)
 t('a second apply is refused', (await applyFile(d, F)).msg?.includes('already recorded'), true)

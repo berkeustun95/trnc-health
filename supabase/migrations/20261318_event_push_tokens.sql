@@ -40,8 +40,10 @@
 --   same token (a phone that changes hands: account A saved event-only, account B then registers the same phone for general push; A's reminders
 --   must not reach B's phone). No existing trigger on profiles is changed (asserted below).
 --   COST for a normal app launch: savePushToken writes the SAME value every launch, so WHEN is false and the function is not even called: no delete.
---   Only a genuinely new general token costs one primary-key delete (usually of nothing).
+--   Only a genuinely new general token costs one delete by primary key or unique token (usually of nothing).
 --   Known limit: Expo rotates a device token rarely; when it does, an account that also had an event row loses it (a general token is then what it holds).
+--   Known limit: the trigger fires only on a CHANGED token. An account whose profile already holds the token (its sign-out could not clear it) does not
+--   remove another account's event row by re-writing the same value; the app retries forget_event_push after a failed sign-out for that.
 --
 -- ─── ORDER AND RACES ────────────────────────────────────────────────────────
 --   save_event_push (with its own lock_timeout of 3 s, so a lock wait fails fast) takes pg_advisory_xact_lock (one key for the whole table, saves are rare) and then FOR NO KEY UPDATE on the caller's profiles
@@ -240,7 +242,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.event_push_general_token_wins() IS
-  'AFTER trigger function on profiles: a NEW non-null push_token deletes that account''s event_push_tokens row (a general yes wins, also for app versions that do not know the table), and so does any other account''s event row holding that same token. Errors in the delete become a WARNING; a lock wait is still possible. 20261318.';
+  'AFTER trigger function on profiles: a NEW non-null push_token deletes that account''s event_push_tokens row (a general yes wins, also for app versions that do not know the table), and any other account''s event row holding that same token (a phone that changed hands). Errors in the delete become a WARNING; a lock wait is still possible. 20261318.';
 
 CREATE TRIGGER event_push_general_token_wins_upd AFTER UPDATE OF push_token ON public.profiles
   FOR EACH ROW WHEN (NEW.push_token IS NOT NULL AND NEW.push_token IS DISTINCT FROM OLD.push_token)
@@ -568,7 +570,7 @@ BEGIN
     IF SQLERRM IS DISTINCT FROM 'ZZ_PROBE_ROLLBACK' THEN RAISE; END IF;
   END;
 
-  IF v_ran < 85 OR v_pos < 12 THEN
+  IF v_ran < 92 OR v_pos < 12 THEN
     RAISE EXCEPTION 'EVPT_PROBE: only % rows ran (% positive controls): the probe list is not what it should be', v_ran, v_pos;
   END IF;
   IF v_fail <> '' THEN
@@ -592,7 +594,7 @@ END $probe$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261318_event_push_tokens.sql', 'dd2f5e179daf5ba2ebb6315f6e24b5eb316428ecbe60ae947184e33bdebd56e4')
+VALUES ('20261318_event_push_tokens.sql', 'cb3d0d782e81c50d3f0b508968f500dc799f7cfeb173d36e89ab04f944185c42')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
