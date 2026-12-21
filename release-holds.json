@@ -930,6 +930,14 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 860,
+      "commit": "bcf14162",
+      "what": "Gidiyorum asks for event reminders only (dark flag EVENT_REMINDER_ASK_LIVE, off): ask screen + Settings message in 9 languages, event-only push address, sign-out forget and retry",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Counters need 20261314 (applied). The feature itself needs 20261318 applied and the event sender deployed first, and the event-reminder privacy line published; then Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #860's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }

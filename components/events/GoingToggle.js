@@ -10,7 +10,7 @@ import { colors, type } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { PENDING_GOING_KEY, pendingGoingValue, parkedGoingSettled } from '../../utils/eventGoing'
 
-// onRequireAccount: App's requireAccount (true = gated). onGoingAdded: App asks for push permission on a first going.
+// onRequireAccount: App's requireAccount (true = gated). onGoingAdded(startDate): App asks for push permission after a going was saved.
 export default function GoingToggle({ eventId, startDate, lang, session, onRequireAccount, onGoingAdded, style }) {
   const uid = session?.user?.id
   const signedIn = !!uid && !isGuest(session)
@@ -75,7 +75,7 @@ export default function GoingToggle({ eventId, startDate, lang, session, onRequi
     busy.current = false
     if (failed) { setGoing(!next); setError(t('evGoingFailed', lang)); return }
     loadCount()
-    if (next) onGoingAdded?.()
+    if (next) onGoingAdded?.(startDate)
   }
 
   return (
