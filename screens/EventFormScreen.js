@@ -8,6 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { supabase } from '../lib/supabase'
 import { PageCanvas, Button, IconButton, BottomSheet, ConfirmDialog, RemoteImage } from '../components/ui'
+import SplashStatusBar from '../components/SplashStatusBar'
 import { colors, type, radii, font, elevation, press, ellipsizeSlack, TAP } from '../constants/theme'
 import { t, tCount, localDigits, dateLocale, hasOwnTranslation } from '../constants/i18n'
 import { isAdultForOrder } from '../constants/eatery'
@@ -900,6 +901,8 @@ export default function EventFormScreen({ session, lang, profile, draft = null, 
 
   return (
     <PageCanvas>
+      {/* The form and its fix request / sent layers have no ScreenHeader, which sets the bar everywhere else. */}
+      <SplashStatusBar style="dark" />
       <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scrollRef} style={s.fill} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {/* Poster */}
