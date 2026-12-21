@@ -191,17 +191,28 @@ async function dropEventLocal() {
 // A session that ended or changed on its own (a global sign-out elsewhere, a dead refresh token, a recovery link): the stored yes and token belong to the
 // account that gave them, so when the signed-in account is not that one (or there is none) the token is forgotten (marker armed first) and the yes is
 // dropped. Account B is never saved without being asked. `uid` = the current user id, null = no session. Our own sign-outs handle themselves.
-export async function reconcileEventOwner(uid) {
+export async function reconcileEventOwner(uid, { signedOut = false } = {}) {
   if (signingOut) return
+  // No session is "unknown" unless a real SIGNED_OUT said so: auth-js reports null on an offline launch whose expired token cannot refresh, though the
+  // stored session is kept. A different signed-in user (a guest from "Hemen başla" included: it replaces the stored session) is always real.
+  if (!uid && !signedOut) return
   try {
     const { token, uid: owner } = await readEventToken()
     let yes = null
+    const markers = []
     try { yes = await AsyncStorage.getItem(KEY_EVENT_PUSH_ON) } catch {}
-    if (!token && !yes) return
-    if (uid && (owner ?? yes) === uid) return
+    for (const k of [KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING]) {
+      try { const raw = await AsyncStorage.getItem(k); if (raw != null) markers.push(parseMarkerOwner(raw)) } catch {}
+    }
+    const owners = [...(token ? [owner] : []), ...(yes != null ? [yes] : []), ...markers]
+    if (!token && !yes && !markers.length) return
+    if (uid && owners.every(o => o === uid)) return
     if (token) await boxed(() => eventSerial(() => forgetEventToken(token)))
     await dropEventLocal()
   } catch {}
+}
+function parseMarkerOwner(raw) {
+  try { const v = JSON.parse(raw); return typeof v?.uid === 'string' ? v.uid : null } catch { return null }
 }
 
 // Runs the forget a failed sign-out left behind (forget_event_push is open to anon, so no session is needed). Nothing stored = nothing happens.

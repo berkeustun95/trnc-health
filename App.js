@@ -149,7 +149,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { askEventReminders, resaveEventAddress, resumeEventSettings, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './utils/eventAsk'
+import { askEventReminders, resaveEventAddress, resumeEventSettings, eventOnlyHolds, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './utils/eventAsk'
 import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, reconcileEventOwner, dropEventRowFromGeneralPhone, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
@@ -1289,7 +1289,8 @@ export default function App() {
           await Notifications.setNotificationChannelAsync('default', { name: 'default', importance: Notifications.AndroidImportance.MAX }).catch(() => {})
         }
         const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })
-        return token ? await saveEventPushToken(token, sess.user.id, deviceLangRef.current) : false
+        if (!token || !(await eventOnlyHolds({ storage: AsyncStorage, offer: { get: () => dutyOfferRef.current } }))) return false
+        return await saveEventPushToken(token, sess.user.id, deviceLangRef.current)
       }, 10000)
     } catch { return false }
   }
@@ -1297,9 +1298,9 @@ export default function App() {
     const offer = { get: () => dutyOfferRef.current, set: rememberDutyOffer }
     const holdOffer = offerHold(AsyncStorage, offer)
     return {
-      storage: AsyncStorage, now: Date.now, log: logOnboardingEvent, offer, os: Platform.OS, uid: () => sessionRef.current?.user?.id ?? null,
+      storage: AsyncStorage, now: Date.now, log: logOnboardingEvent, offer, os: Platform.OS, osVersion: Platform.Version, uid: () => sessionRef.current?.user?.id ?? null,
       deniedOnce: wasDeniedOnce,
-      failed: () => Alert.alert('ADA', t('evGoingFailed', deviceLangRef.current)),
+      failed: () => Alert.alert('ADA', t('checkinOffline', deviceLangRef.current)),
       getPerm: () => Notifications.getPermissionsAsync(),
       getOffer: () => AsyncStorage.getItem(KEY_DUTY_OFFER),
       hasGeneralToken: async () => {
@@ -1540,6 +1541,7 @@ export default function App() {
         else setShowWelcome(true)
       }
       if (event === 'PASSWORD_RECOVERY') setShowPasswordReset(true)
+      if (event === 'SIGNED_OUT') reconcileEventOwner(null, { signedOut: true }).catch(() => {})
     })
     return () => subscription.unsubscribe()
   }, [])
@@ -2156,7 +2158,8 @@ export default function App() {
   useEffect(() => { retryEventForget().catch(() => {}) }, [])
   // A session that ended or changed on its own (global sign-out elsewhere, dead refresh token, recovery link): the stored event yes belongs to the account
   // that gave it, so it is forgotten and dropped when another account (or none) is signed in. Does nothing without a stored event token or yes.
-  useEffect(() => { if (session !== undefined) reconcileEventOwner(session?.user?.id ?? null).catch(() => {}) }, [session?.user?.id, session === undefined])
+  // No session alone is NOT enough (an offline launch reports null while the stored session is kept): only a real SIGNED_OUT (listener above) or another signed-in user.
+  useEffect(() => { if (session?.user?.id) reconcileEventOwner(session.user.id).catch(() => {}) }, [session?.user?.id])
   // EVENT_REMINDER_ASK: a phone that said yes to event reminders saves its address again at launch and on a language change (token rotation, an
   // earlier failed save); back from Settings with notifications allowed saves it too. Customer and admin accounts only.
   useEffect(() => {

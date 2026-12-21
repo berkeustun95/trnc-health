@@ -258,13 +258,13 @@ describe('two phones, one account: a general phone removes the stale event row',
 describe('a session that ends or changes on its own (item: account B is never saved without being asked)', () => {
   test('signed out by the server (no session): the token is forgotten with the marker armed first, the yes and token dropped', async () => {
     const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
-    await m.reconcileEventOwner(null)
+    await m.reconcileEventOwner(null, { signedOut: true })
     expect(ops).toEqual([`rpc:forget_event_push:${T}`])
     expect(store[KEYS.token]).toBeUndefined(); expect(store[KEYS.on]).toBeUndefined(); expect(store[KEYS.forget]).toBeUndefined()
   })
   test('offline at that moment: the marker is kept for the retry, the yes is still dropped', async () => {
     const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; state.forgetFails = true
-    await m.reconcileEventOwner(null)
+    await m.reconcileEventOwner(null, { signedOut: true })
     expect(store[KEYS.forget]).toBe(T); expect(store[KEYS.on]).toBeUndefined(); expect(store[KEYS.token]).toBeUndefined()
   })
   test('another account replaced the session: forgotten and dropped, so B is not saved silently', async () => {
@@ -278,11 +278,36 @@ describe('a session that ends or changes on its own (item: account B is never sa
     await m.reconcileEventOwner('u1')
     expect(ops).toEqual([]); expect(store[KEYS.on]).toBe('u1')
   })
+  test('no session WITHOUT a real SIGNED_OUT is "unknown" (offline launch, expired token): nothing is armed or wiped; the same user coming back keeps the yes', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
+    await m.reconcileEventOwner(null)
+    expect(ops).toEqual([]); expect(store[KEYS.forget]).toBeUndefined(); expect(store[KEYS.on]).toBe('u1'); expect(store[KEYS.token]).toBe(owned(T))
+    await m.reconcileEventOwner('u1')
+    expect(ops).toEqual([]); expect(store[KEYS.on]).toBe('u1')
+  })
+  test('a guest session that replaces the stored one (Hemen başla, online) is a different user: cleaned', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
+    await m.reconcileEventOwner('guest-9')
+    expect(rpcs('forget_event_push')).toEqual([`rpc:forget_event_push:${T}`]); expect(store[KEYS.on]).toBeUndefined()
+  })
+  test('pending markers are bound to their account: another account (or an unbound marker) never inherits them', async () => {
+    for (const k of ['@ada_event_settings_pending', '@ada_event_ask_pending']) {
+      let m = load(); store[k] = JSON.stringify({ before: null, uid: 'u1' })
+      await m.reconcileEventOwner('u2')
+      expect(store[k]).toBeUndefined()
+      m = load(); store[k] = JSON.stringify({ before: null, uid: 'u1' })
+      await m.reconcileEventOwner('u1')
+      expect(store[k]).toBeDefined()
+      m = load(); store[k] = JSON.stringify({ before: null })   // no owner recorded
+      await m.reconcileEventOwner('u1')
+      expect(store[k]).toBeUndefined()
+    }
+  })
   test('nothing stored: no call (flag off parity); during our own sign-out: no call', async () => {
-    let m = load(); await m.reconcileEventOwner(null); expect(ops).toEqual([])
+    let m = load(); await m.reconcileEventOwner(null, { signedOut: true }); await m.reconcileEventOwner('u1'); expect(ops).toEqual([])
     m = load(); store[KEYS.token] = owned(T)
     const out = m.signOutThisDevice()
-    await m.reconcileEventOwner(null)
+    await m.reconcileEventOwner(null, { signedOut: true })
     await out
     expect(rpcs('forget_event_push')).toHaveLength(1)   // only the sign-out's own
   })
@@ -293,8 +318,7 @@ describe('a session that ends or changes on its own (item: account B is never sa
   })
 })
 
-describe('global / under-13 sign-out arms the forget too', () => {
-  test('this phone\'s token is forgotten with the marker, and the account\'s own row is deleted', async () => {
+describe('global / under-13 sign-out arms the forget too', () => {  test('this phone\'s token is forgotten with the marker, and the account\'s own row is deleted', async () => {
     const m = load(); store[KEYS.token] = owned(T)
     await m.signOutEverywhere({ clearToken: true })
     expect(rpcs('forget_event_push')).toEqual([`rpc:forget_event_push:${T}`])

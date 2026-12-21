@@ -148,14 +148,22 @@ describe('no writer of profiles.push_token can run for an event-only phone', () 
   })
   test('the Settings path tells the person when nothing could be opened (no silent dead button), and the other deps are wired', () => {
     const deps = cut(app, '  function eventAskDeps() {', '  async function askEventRemindersAfterGoing')
-    expect(deps).toContain("failed: () => Alert.alert('ADA', t('evGoingFailed', deviceLangRef.current))")
+    expect(deps).toContain("failed: () => Alert.alert('ADA', t('checkinOffline', deviceLangRef.current))")   // neutral: the going WAS saved
+    expect(deps).toContain('osVersion: Platform.Version')
     expect(deps).toContain('deniedOnce: wasDeniedOnce')
     expect(deps).toContain('os: Platform.OS')
     expect(deps).toContain('getOffer: () => AsyncStorage.getItem(KEY_DUTY_OFFER)')
   })
   test('a session that ends on its own is reconciled with the stored yes (SIGNED_OUT elsewhere, dead token, recovery link)', () => {
-    expect(app).toContain('reconcileEventOwner(session?.user?.id ?? null)')
-    expect(app).toMatch(/if \(session !== undefined\) reconcileEventOwner/)
+    // no session alone is "unknown" (offline launch): only a real SIGNED_OUT event or another signed-in user cleans up
+    expect(app).toContain("if (event === 'SIGNED_OUT') reconcileEventOwner(null, { signedOut: true })")
+    expect(app).toMatch(/useEffect\(\(\) => \{ if \(session\?\.user\?\.id\) reconcileEventOwner\(session\.user\.id\)/)
+    expect(app).not.toContain('reconcileEventOwner(session?.user?.id ?? null)')
+  })
+  test('the offer is re-checked right before save_event_push, after the token was fetched', () => {
+    const fn = cut(app, 'async function registerEventAddress() {', '  function eventAskDeps()')
+    const iTok = fn.indexOf('getExpoPushTokenAsync'), iChk = fn.indexOf('eventOnlyHolds('), iSave = fn.indexOf('saveEventPushToken(')
+    expect(iTok).toBeGreaterThan(0); expect(iChk).toBeGreaterThan(iTok); expect(iSave).toBeGreaterThan(iChk)
   })
   test('the silent re-save refuses when the offer is no longer "later"', () => {
     expect(read('utils/eventAsk.js')).toContain('(await d.getOffer()) !== OFFER_LATER')

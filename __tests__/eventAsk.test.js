@@ -1,6 +1,6 @@
 // "Gidiyorum" asks for event reminders only: the decision table and the flow (utils/eventAsk.js), driven with fake native pieces.
 const {
-  decideEventAsk, startMs, capAllows, parseAskState, askEventReminders, resaveEventAddress, resumeEventSettings,
+  decideEventAsk, startMs, capAllows, parseAskState, askEventReminders, resaveEventAddress, resumeEventSettings, eventOnlyHolds,
   KEY_EVENT_ASK, KEY_EVENT_SETTINGS_SHOWN, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING, KEY_EVENT_PUSH_ON, EVENT_ASK_EVENTS,
 } = require('../utils/eventAsk')
 const { KEY_DUTY_OFFER } = require('../utils/onboardingState')
@@ -21,14 +21,14 @@ function memStorage(init = {}) {
 }
 
 // perm: what the phone says; the fakes record the ORDER of everything that happens.
-function rig({ store = {}, perm = { status: 'denied', canAskAgain: true }, offerNow = 'later', general = false, choice = 'continue', requestStatus = 'granted', clearOld = true, saveOk = true, os = 'ios', deniedOnce = false, uid = 'u1', onClearOld } = {}) {
+function rig({ store = {}, perm = { status: 'denied', canAskAgain: true }, offerNow = 'later', general = false, choice = 'continue', requestStatus = 'granted', clearOld = true, saveOk = true, os = 'ios', osVersion = 33, deniedOnce = false, uid = 'u1', onClearOld } = {}) {
   const storage = memStorage({ [KEY_DUTY_OFFER]: offerNow ?? undefined, ...store })
   if (offerNow == null) delete storage.m[KEY_DUTY_OFFER]
   const calls = []
   let live = offerNow
   const offer = { get: () => live, set: v => { live = v } }
   const d = {
-    storage, now: () => NOW, offer, uid: () => uid, os, deniedOnce: jest.fn(async () => deniedOnce), failed: jest.fn(() => { calls.push('failed') }),
+    storage, now: () => NOW, offer, uid: () => uid, os, osVersion, deniedOnce: jest.fn(async () => deniedOnce), failed: jest.fn(() => { calls.push('failed') }),
     log: jest.fn(n => calls.push('log:' + n)),
     getPerm: jest.fn(async () => perm),
     getOffer: jest.fn(async () => storage.m[KEY_DUTY_OFFER] ?? null),
@@ -231,7 +231,7 @@ describe('the blocked phone', () => {
     const { d, calls, storage } = rig({ ...blocked, offerNow: 'denied' })
     await ask(d)
     expect(calls).toEqual(['log:event_ask_settings_shown', 'show:eventSettings', 'hold', 'clearOld', 'log:event_ask_settings_opened', 'openSettings'])
-    expect(JSON.parse(storage.m[KEY_EVENT_SETTINGS_PENDING])).toEqual({ before: 'denied' })
+    expect(JSON.parse(storage.m[KEY_EVENT_SETTINGS_PENDING])).toEqual({ before: 'denied', uid: 'u1' })
     expect(storage.m[KEY_DUTY_OFFER]).toBe('later')
   })
   test('a blocked phone never gets the ask or its count', async () => {
@@ -242,7 +242,7 @@ describe('the blocked phone', () => {
 })
 
 describe('back from Settings', () => {
-  const pending = { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: 'denied' }) }
+  const pending = { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: 'denied', uid: 'u1' }) }
   test('allowed now: held, old address off, marker removed, yes stored (bound to the account), address saved', async () => {
     const { d, calls, storage } = rig({ perm: { status: 'granted' }, store: pending })
     expect(await resumeEventSettings(d)).toBe(true)
@@ -251,15 +251,15 @@ describe('back from Settings', () => {
     expect(storage.m[KEY_EVENT_PUSH_ON]).toBe('u1')
     expect(storage.m[KEY_DUTY_OFFER]).toBe('later')
   })
-  test('still not allowed, and the person had a real general yes before: it goes back and the marker is cleared', async () => {
-    const { d, storage, calls } = rig({ perm: { status: 'denied', canAskAgain: false }, store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: 'granted' }), [KEY_DUTY_OFFER]: 'later' } })
+  test('still not allowed, whatever the offer was before (even a real general yes): the hold and the marker STAY', async () => {
+    const { d, storage, calls } = rig({ perm: { status: 'denied', canAskAgain: false }, store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: 'granted', uid: 'u1' }), [KEY_DUTY_OFFER]: 'later' } })
     expect(await resumeEventSettings(d)).toBe(false)
-    expect(storage.m[KEY_DUTY_OFFER]).toBe('granted')
-    expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
+    expect(storage.m[KEY_DUTY_OFFER]).toBe('later')
+    expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
     expect(calls).not.toContain('save')
   })
   test('an offer that was never set goes back to none (the phone\'s question, not allowed)', async () => {
-    const { d, storage } = rig({ perm: { status: 'denied', canAskAgain: true }, store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: null }) } })
+    const { d, storage } = rig({ perm: { status: 'denied', canAskAgain: true }, store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) } })
     await resumeEventSettings(d)
     expect(storage.m[KEY_DUTY_OFFER]).toBeUndefined()
   })
@@ -327,7 +327,7 @@ describe('Settings path: the old general address comes off BEFORE Settings opens
     let markerAtHold = null
     d.hold.mockImplementationOnce(async () => { markerAtHold = storage.m[KEY_EVENT_SETTINGS_PENDING]; calls.push('hold'); return async () => {} })
     await ask(d)
-    expect(JSON.parse(markerAtHold)).toEqual({ before: 'denied' })   // written BEFORE the hold
+    expect(JSON.parse(markerAtHold)).toEqual({ before: 'denied', uid: 'u1' })   // written BEFORE the hold
     expect(calls.indexOf('clearOld')).toBeGreaterThan(calls.indexOf('hold'))
     expect(calls.indexOf('openSettings')).toBeGreaterThan(calls.indexOf('clearOld'))
   })
@@ -351,7 +351,7 @@ describe('Settings path: the old general address comes off BEFORE Settings opens
 })
 
 describe('a general yes ends every pending event-only step', () => {
-  const pending = { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null }) }
+  const pending = { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) }
   test('left-over marker + stored offer is now a general yes ("Bildirimleri aç", second offer): dropped, no hold, no save, no yes stored', async () => {
     const { d, storage, calls } = rig({ perm: { status: 'granted' }, offerNow: 'granted', store: pending })
     expect(await resumeEventSettings(d)).toBe(false)
@@ -401,15 +401,15 @@ describe('a kill mid-question', () => {
     d.hold.mockImplementationOnce(async () => { seen.hold = storage.m[KEY_EVENT_ASK_PENDING]; return async () => {} })
     d.request.mockImplementationOnce(async () => { seen.request = storage.m[KEY_EVENT_ASK_PENDING]; return { status: 'granted' } })
     await ask(d)
-    expect(JSON.parse(seen.hold)).toEqual({ before: 'denied' }); expect(seen.request).toBeDefined()
+    expect(JSON.parse(seen.hold)).toEqual({ before: 'denied', uid: 'u1' }); expect(seen.request).toBeDefined()
   })
   test('left over, no yes stored, phone not allowed: the old offer is restored', async () => {
-    const { d, storage } = rig({ perm: { status: 'denied', canAskAgain: true }, offerNow: 'later', store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: 'denied' }) } })
+    const { d, storage } = rig({ perm: { status: 'denied', canAskAgain: true }, offerNow: 'later', store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: 'denied', uid: 'u1' }) } })
     await resumeEventSettings(d)
     expect(storage.m[KEY_DUTY_OFFER]).toBe('denied'); expect(storage.m[KEY_EVENT_ASK_PENDING]).toBeUndefined()
   })
   test('left over and the phone was granted during the kill: the event-only yes it was (never a general one)', async () => {
-    const { d, storage, calls } = rig({ perm: { status: 'granted' }, offerNow: 'later', store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: 'denied' }) } })
+    const { d, storage, calls } = rig({ perm: { status: 'granted' }, offerNow: 'later', store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: 'denied', uid: 'u1' }) } })
     await resumeEventSettings(d)
     expect(calls).toEqual(['hold', 'clearOld', 'save'])
     expect(storage.m[KEY_EVENT_PUSH_ON]).toBe('u1'); expect(storage.m[KEY_DUTY_OFFER]).toBe('later'); expect(storage.m[KEY_EVENT_ASK_PENDING]).toBeUndefined()
@@ -426,23 +426,23 @@ describe('a kill mid-question', () => {
     release({ status: 'denied' }); await p
   })
   test('left over although the yes is already stored: only the marker goes', async () => {
-    const { d, storage, calls } = rig({ perm: { status: 'granted' }, store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: null }), [KEY_EVENT_PUSH_ON]: 'u1' } })
+    const { d, storage, calls } = rig({ perm: { status: 'granted' }, store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: null, uid: 'u1' }), [KEY_EVENT_PUSH_ON]: 'u1' } })
     await resumeEventSettings(d)
     expect(calls).toEqual([]); expect(storage.m[KEY_EVENT_ASK_PENDING]).toBeUndefined()
   })
 })
 
 describe('returning from Settings without enabling', () => {
-  const back = (before, perm = { status: 'denied', canAskAgain: false }) => rig({ perm, offerNow: 'later', store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before }) } })
+  const back = (before, perm = { status: 'denied', canAskAgain: false }) => rig({ perm, offerNow: 'later', store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before, uid: 'u1' }) } })
   test.each([null, 'denied', 'later'])('before = %p: the hold and the marker STAY', async before => {
     const { d, storage } = back(before)
     await resumeEventSettings(d)
     expect(storage.m[KEY_DUTY_OFFER]).toBe('later'); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
   })
-  test('before = a real general yes: restored, marker gone', async () => {
+  test('before = a real general yes: the hold STAYS too (the person had notifications off; the duty offer / inbox button still give the general yes)', async () => {
     const { d, storage } = back('granted')
     await resumeEventSettings(d)
-    expect(storage.m[KEY_DUTY_OFFER]).toBe('granted'); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
+    expect(storage.m[KEY_DUTY_OFFER]).toBe('later'); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
   })
   test('the held phone is allowed later (a second return, or a launch): event-only is saved then', async () => {
     const first = back(null)
@@ -491,9 +491,9 @@ describe('the stored yes belongs to its account', () => {
 describe('Android: one swipe-away is not "blocked"', () => {
   const base = { on: false, perm: { status: 'denied', canAskAgain: false }, offer: 'later', hasGeneralToken: false, ask: { n: 0, last: 0 }, settingsShown: false, start: IN_5H, now: NOW }
   test('android, canAskAgain false, never refused: the ask; refused before: the Settings message; iOS: the Settings message', () => {
-    expect(decideEventAsk({ ...base, os: 'android', deniedOnce: false })).toBe('ask')
-    expect(decideEventAsk({ ...base, os: 'android', deniedOnce: true })).toBe('settings')
-    expect(decideEventAsk({ ...base, os: 'ios', deniedOnce: false })).toBe('settings')
+    expect(decideEventAsk({ ...base, os: 'android', osVersion: 33, deniedOnce: false })).toBe('ask')
+    expect(decideEventAsk({ ...base, os: 'android', osVersion: 33, deniedOnce: true })).toBe('settings')
+    expect(decideEventAsk({ ...base, os: 'ios', osVersion: 17, deniedOnce: false })).toBe('settings')
   })
   test('the flow asks wasDeniedOnce only for a phone that says it cannot ask, and shows the ASK to a swiped-away Android phone', async () => {
     const swiped = rig({ perm: { status: 'denied', canAskAgain: false }, os: 'android', deniedOnce: false, choice: 'later' })
@@ -504,5 +504,49 @@ describe('Android: one swipe-away is not "blocked"', () => {
     const can = rig({ os: 'android', choice: 'later' })
     await ask(can.d)
     expect(can.d.deniedOnce).not.toHaveBeenCalled()
+  })
+})
+
+describe('the last look before save_event_push', () => {
+  test('a general yes stored or live: the save must not run; otherwise it may', async () => {
+    const st = memStorage()
+    expect(await eventOnlyHolds({ storage: st, offer: { get: () => 'later' } })).toBe(true)
+    st.m[KEY_DUTY_OFFER] = 'granted'
+    expect(await eventOnlyHolds({ storage: st, offer: { get: () => 'later' } })).toBe(false)
+    delete st.m[KEY_DUTY_OFFER]
+    expect(await eventOnlyHolds({ storage: st, offer: { get: () => 'granted' } })).toBe(false)
+  })
+})
+
+describe('Android 12 and older: no question exists', () => {
+  const base = { on: false, perm: { status: 'denied', canAskAgain: false }, offer: 'later', hasGeneralToken: false, ask: { n: 0, last: 0 }, settingsShown: false, start: IN_5H, now: NOW, deniedOnce: false, os: 'android' }
+  test('canAskAgain false is the Settings sheet below 33, the ask at 33 and above, whatever the version says on iOS', () => {
+    expect(decideEventAsk({ ...base, osVersion: 31 })).toBe('settings')
+    expect(decideEventAsk({ ...base, osVersion: 32 })).toBe('settings')
+    expect(decideEventAsk({ ...base, osVersion: 33 })).toBe('ask')
+    expect(decideEventAsk({ ...base, os: 'ios', osVersion: 33 })).toBe('settings')
+  })
+})
+
+describe('pending markers carry the account', () => {
+  test('a marker written by another account is dropped, not acted on', async () => {
+    const { d, storage, calls } = rig({ perm: { status: 'granted' }, uid: 'u2', store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) } })
+    expect(await resumeEventSettings(d)).toBe(false)
+    expect(calls).toEqual([]); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined(); expect(storage.m[KEY_EVENT_PUSH_ON]).toBeUndefined()
+  })
+  test('an unbound (old-style) marker is dropped too', async () => {
+    const { d, storage, calls } = rig({ perm: { status: 'granted' }, store: { [KEY_EVENT_ASK_PENDING]: JSON.stringify({ before: null }) } })
+    await resumeEventSettings(d)
+    expect(calls).toEqual([]); expect(storage.m[KEY_EVENT_ASK_PENDING]).toBeUndefined()
+  })
+  test('both markers are written with the account id', async () => {
+    const q = rig({}); let seen
+    q.d.hold.mockImplementationOnce(async () => { seen = q.storage.m[KEY_EVENT_ASK_PENDING]; return async () => {} })
+    await ask(q.d)
+    expect(JSON.parse(seen).uid).toBe('u1')
+    const sx = rig({ perm: { status: 'denied', canAskAgain: false }, deniedOnce: true, os: 'android' }); let seen2
+    sx.d.hold.mockImplementationOnce(async () => { seen2 = sx.storage.m[KEY_EVENT_SETTINGS_PENDING]; return async () => {} })
+    await ask(sx.d)
+    expect(JSON.parse(seen2).uid).toBe('u1')
   })
 })

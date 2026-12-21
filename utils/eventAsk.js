@@ -1,7 +1,7 @@
 // "Gidiyorum" asks for EVENT REMINDERS ONLY (EVENT_REMINDER_ASK, dark). A yes goes to the separate event address (save_event_push, 20261318),
 // never to profiles.push_token, so the daily pharmacy alert and the Friday note stay off. Pure steps, no React Native imports: App.js passes
 // the native pieces in (same shape as utils/matchPushPrompt.js). Nothing here logs an event id or name.
-import { KEY_DUTY_OFFER, OFFER_LATER, OFFER_GRANTED } from './onboardingState'
+import { KEY_DUTY_OFFER, OFFER_LATER, OFFER_GRANTED, asksDirectly } from './onboardingState'
 
 export const KEY_EVENT_ASK = '@ada_event_ask'                         // JSON { n, last }: asks shown on this phone, never reset
 export const KEY_EVENT_SETTINGS_SHOWN = '@ada_event_settings_shown'   // 'true': the "Bildirimler kapalı" message was shown on this phone
@@ -31,7 +31,7 @@ export function parseSettingsPending(raw) {
   try {
     const v = JSON.parse(raw)
     if (!v || typeof v !== 'object') return null
-    return { before: typeof v.before === 'string' ? v.before : null }
+    return { before: typeof v.before === 'string' ? v.before : null, uid: typeof v.uid === 'string' ? v.uid : null }
   } catch { return null }
 }
 
@@ -58,7 +58,7 @@ export function capAllows(state, now) {
 //   'settings' the phone cannot ask any more: the "Bildirimler kapalı" message, once per phone
 // perm = getPermissionsAsync(). hasGeneralToken: this account's general address is registered on this phone (true / false / null = unknown).
 // Allowed and not "Şimdi değil" (offer !== 'later'): the next launch registers it for every push, so there is nothing to ask.
-export function decideEventAsk({ on, perm, offer, hasGeneralToken, ask, settingsShown, start, now, os, deniedOnce }) {
+export function decideEventAsk({ on, perm, offer, hasGeneralToken, ask, settingsShown, start, now, os, osVersion, deniedOnce }) {
   if (!perm || typeof perm.status !== 'string') return null
   const granted = perm.status === 'granted'
   if (on === true) return granted ? 'resave' : null
@@ -67,8 +67,9 @@ export function decideEventAsk({ on, perm, offer, hasGeneralToken, ask, settings
     if (offer !== OFFER_LATER || hasGeneralToken !== false) return null
     return capAllows(ask, now) ? 'ask' : null
   }
-  // Android: canAskAgain false after ONE swipe-away is not blocked (the phone asks again when requested); only a refusal seen before is.
-  const blocked = perm.canAskAgain === false && !(os === 'android' && deniedOnce !== true)
+  // Android 13+: canAskAgain false after ONE swipe-away is not blocked (the phone asks again when requested); only a refusal seen before is.
+  // Android 12 and older never show a question (canAskAgain is false whenever notifications are off): that is always the Settings message.
+  const blocked = perm.canAskAgain === false && !(asksDirectly({ os, version: osVersion }) && deniedOnce !== true)
   if (blocked) return settingsShown === true ? null : 'settings'
   return capAllows(ask, now) ? 'ask' : null
 }
@@ -123,7 +124,7 @@ async function run(d, start) {
   const hasGeneralToken = !granted || mine ? null : await d.hasGeneralToken()
   const deniedOnce = perm?.canAskAgain === false && !granted ? await d.deniedOnce() : false
   const decision = decideEventAsk({
-    on: mine, perm, offer, hasGeneralToken, ask: parseAskState(askRaw), settingsShown: shown === 'true', start, now: t, os: d.os, deniedOnce,
+    on: mine, perm, offer, hasGeneralToken, ask: parseAskState(askRaw), settingsShown: shown === 'true', start, now: t, os: d.os, osVersion: d.osVersion, deniedOnce,
   })
   if (!decision) return null
   if (decision === 'resave') { await prepareAndSave(d, false); return decision }
@@ -135,7 +136,7 @@ async function run(d, start) {
     if (choice !== 'continue') return decision
     // Held BEFORE leaving, and this phone's old general address taken off BEFORE leaving: pharmacy alerts must not start while the person is in
     // Settings, and Android may restart the app when notifications are switched on (that launch must not register the phone for everything).
-    await storage.setItem(KEY_EVENT_SETTINGS_PENDING, JSON.stringify({ before: offer }))
+    await storage.setItem(KEY_EVENT_SETTINGS_PENDING, JSON.stringify({ before: offer, uid }))
     let undo
     try { undo = await d.hold() } catch { await storage.removeItem(KEY_EVENT_SETTINGS_PENDING); return decision }
     let ready = false
@@ -160,7 +161,7 @@ async function run(d, start) {
   if (choice === 'nohost') return decision
   log(EVENT_ASK_EVENTS.shown)
   if (choice !== 'continue') { log(EVENT_ASK_EVENTS.later); return decision }
-  await storage.setItem(KEY_EVENT_ASK_PENDING, JSON.stringify({ before: offer }))   // a kill on the phone's question is undone at the next launch
+  await storage.setItem(KEY_EVENT_ASK_PENDING, JSON.stringify({ before: offer, uid }))   // a kill on the phone's question is undone at the next launch
   let undo
   try { undo = await d.hold() } catch { await storage.removeItem(KEY_EVENT_ASK_PENDING); return decision }
   let ready = false
@@ -202,8 +203,8 @@ export async function resaveEventAddress(deps) {
 
 // Back from Settings, or a launch that finds a marker (Settings, or the phone's question the app was killed on).
 //   a general yes since the hold: the marker is dropped, nothing event-only happens.
-//   allowed now: event-only, unless the person had a real general yes before (then that is restored and the general registration covers it).
-//   Settings, not allowed yet: the hold STAYS until permission is granted or a general yes is given; only a real earlier general yes is restored.
+//   allowed now: event-only, for every offer the person had before (this ask and its Settings sheet only ever mean event reminders).
+//   Settings, not allowed yet: the hold STAYS, for every earlier offer, until permission is granted or a general yes is given.
 //   the phone's question, not allowed: the old offer goes back.
 export async function resumeEventSettings(d) {
   const [[, sRaw], [, aRaw]] = await d.storage.multiGet([KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING])
@@ -216,22 +217,19 @@ async function resumeOne(d, key, raw, settings) {
   const { storage } = d
   const uid = d.uid()
   const pending = parseSettingsPending(raw)
-  if (!pending) { await storage.removeItem(key); return false }
+  // A marker belongs to the account that wrote it: another account (or none) never inherits it.
+  if (!pending || !uid || pending.uid !== uid) { await storage.removeItem(key); return false }
   if (await generalYes(d)) { await storage.removeItem(key); return false }
-  if (uid && (await storage.getItem(KEY_EVENT_PUSH_ON)) === uid) { await storage.removeItem(key); return false }
+  if ((await storage.getItem(KEY_EVENT_PUSH_ON)) === uid) { await storage.removeItem(key); return false }
   const perm = await d.getPerm()
-  const canSave = !!uid && d.canSave()
+  const canSave = d.canSave()
   if (perm?.status !== 'granted' || !canSave) {
-    if (settings && canSave && pending.before !== OFFER_GRANTED) return false   // the hold and the marker stay
+    if (settings && canSave) return false   // Settings, not enabled yet: the hold and the marker STAY, whatever the offer was before
     try { await restoreUnlessGeneral(d, pending.before) } catch { return false }
     await storage.removeItem(key)
     return false
   }
-  if (pending.before === OFFER_GRANTED) {   // a real general yes before: nothing event-only to make
-    try { await restoreUnlessGeneral(d, pending.before) } catch { return false }
-    await storage.removeItem(key)
-    return false
-  }
+  // Allowed: a yes on this ask or its Settings sheet is event reminders only, whatever the offer was before.
   try { await d.hold() } catch { return false }
   let ready = false
   try { ready = (await d.clearOld()) === true } catch {}
@@ -240,4 +238,10 @@ async function resumeOne(d, key, raw, settings) {
   await storage.setItem(KEY_EVENT_PUSH_ON, uid)
   await storage.removeItem(key)
   try { return (await d.save()) === true } catch { return false }
+}
+
+// Right before save_event_push (after the token was fetched): false when a general yes is stored or live, so the save cannot take a profile address away.
+export async function eventOnlyHolds({ storage, offer }) {
+  try { if ((await storage.getItem(KEY_DUTY_OFFER)) === OFFER_GRANTED) return false } catch {}
+  return offer.get() !== OFFER_GRANTED
 }
