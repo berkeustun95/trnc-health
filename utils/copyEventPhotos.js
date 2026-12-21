@@ -6,15 +6,22 @@ import { photoPath, MAX_PHOTOS } from './eventDraft'
 
 const MIME_BY_EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 
-async function sourceUri(src) {
+const signedPrivate = async path => {
+  const { data, error } = await supabase.storage.from('event-submissions').createSignedUrl(path, 300)
+  return error ? null : data?.signedUrl ?? null
+}
+
+// A removed or cancelled event's photos are private again, but copy_event names their public path: organiser/<submission>/<file> → <author>/<submission>/<file>.
+// Storage lets only the author (or the place's current member) read it; anything else falls back to the public copy.
+async function sourceUri(src, uid) {
   const path = String(src?.path ?? '')
   if (!path) return null
-  if (src.bucket === 'event-images') return supabase.storage.from('event-images').getPublicUrl(path)?.data?.publicUrl ?? null
-  if (src.bucket === 'event-submissions') {
-    const { data, error } = await supabase.storage.from('event-submissions').createSignedUrl(path, 300)
-    return error ? null : data?.signedUrl ?? null
+  if (src.bucket === 'event-images') {
+    const own = path.match(/^organiser\/([0-9a-f-]{36}\/[^/]+)$/i)
+    const hidden = own ? await signedPrivate(`${uid}/${own[1]}`) : null
+    return hidden ?? supabase.storage.from('event-images').getPublicUrl(path)?.data?.publicUrl ?? null
   }
-  return null
+  return src.bucket === 'event-submissions' ? signedPrivate(path) : null
 }
 
 export async function copyPhotosToDraft({ uid, submissionId, sources }) {
@@ -24,7 +31,7 @@ export async function copyPhotosToDraft({ uid, submissionId, sources }) {
     try {
       const ext = String(src?.path ?? '').split('?')[0].split('.').pop().toLowerCase()
       const mime = MIME_BY_EXT[ext]
-      const uri = mime ? await sourceUri(src) : null
+      const uri = mime ? await sourceUri(src, uid) : null
       const to = mime ? photoPath(uid, submissionId, landed.length + 1, mime) : null
       if (!uri || !to) continue
       const res = await uploadEventPhoto({ path: to, uri, mime, fileSize: null }).promise
