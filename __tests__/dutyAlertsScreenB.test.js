@@ -77,3 +77,57 @@ test('the sample lock screen box is always teal and its background fills the pad
   const wrap = afterOpen.slice(0, afterOpen.indexOf('</View>'))
   expect(wrap).toContain('<Image source={LOCKSCREEN} resizeMode="stretch" style={s.lockBg} />')
 })
+
+// --- direct mode (Android 13+): the phone's own question, one "Devam" button ---
+
+test('dutyAlertsSettingsNoteOff: its own text in all 9 languages, the exact Turkish line', () => {
+  const { LANGUAGES, t, hasOwnTranslation } = require('../constants/i18n')
+  for (const { key } of LANGUAGES) {
+    expect([key, hasOwnTranslation('dutyAlertsSettingsNoteOff', key)]).toEqual([key, true])
+    expect(t('dutyAlertsSettingsNoteOff', key)).not.toBe(t('dutyAlertsSettingsNote', key))
+  }
+  expect(t('dutyAlertsSettingsNoteOff', 'Turkish')).toBe('Telefonunun ayarlarından istediğin zaman açabilirsin.')
+})
+
+describe('DutyAlertsScreen direct mode (source)', () => {
+  const direct = src.slice(src.indexOf('{direct ? ('), src.indexOf(') : (', src.indexOf('{direct ? (')))
+  const legacy = src.slice(src.indexOf(') : (', src.indexOf('{direct ? (')), src.indexOf('</SafeAreaView>'))
+
+  test('the legacy footer is untouched: two buttons, offer events, onEnableNotifications', () => {
+    expect(legacy).toContain("t('dutyAlertsEnable', lang)")
+    expect(legacy).toContain("t('dutyAlertsNotNow', lang)")
+    expect(src).toMatch(/if \(!direct\) logOnboardingEvent\(OFFER_EVENTS\.shown\)/)
+    expect(src).toContain('try { granted = (await onEnableNotifications()) === true } catch {}')
+  })
+  test('direct footer: one Devam, the note, no second button, no offer_* event', () => {
+    expect(direct).toContain("t('pgContinue', lang)")
+    expect(direct).not.toContain('dutyAlertsNotNow')
+    expect(direct).not.toContain('Pressable')
+    expect((direct.match(/<Button\b/g) || []).length).toBe(1)
+    const fd = src.slice(src.indexOf('async function finishDirect'), src.indexOf('const noteKey'))
+    expect(fd).not.toContain('logOnboardingEvent')
+    expect(fd).toContain('outcome: granted ? OFFER_GRANTED : OFFER_DENIED')
+    expect(fd).toContain("answer === 'granted' || answer === 'already'")
+  })
+  test('the note: granted/already -> the on note, any other answer -> the off note, none before; live region, capped, two lines reserved', () => {
+    expect(src).toContain("const noteKey = dAnswer === 'granted' || dAnswer === 'already' ? 'dutyAlertsSettingsNote' : dAnswer ? 'dutyAlertsSettingsNoteOff' : null")
+    expect(direct).toContain("{noteKey ? t(noteKey, lang) : ''}")
+    expect(direct).toContain('accessibilityLiveRegion="polite"')
+    expect(direct).toContain('maxFontSizeMultiplier={1.3}')
+    expect(direct).toContain('minHeight: 2 * 16 * Math.min(fontScale, 1.3)')
+  })
+  test('the location button is off while the question is pending, and a location tap is ignored then', () => {
+    expect(src).toContain('disabled={!!busy || dAsking}')
+    expect(src).toContain('if (locating || busy || askRef.current) return')
+  })
+  test('timing goes through the gate: backgrounded cancels, active pokes, the end of a location flow pokes, unmount stops', () => {
+    expect(src).toContain("isActive: () => AppState.currentState === 'active'")
+    expect(src).toContain('isLocating: () => locatingRef.current')
+    expect(src).toContain("if (next === 'active') { gate.poke(); rereadAnswer() } else gate.cancel()")
+    expect(src).toContain('useEffect(() => { if (!locating) gateRef.current?.poke() }, [locating])')
+    expect(src).toContain('return () => { aliveRef.current = false; gate.stop(); sub.remove() }')
+  })
+  test('no animation was added', () => {
+    expect(src).not.toMatch(/Animated|LayoutAnimation|withTiming|withSpring/)
+  })
+})

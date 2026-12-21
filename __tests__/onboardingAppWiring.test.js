@@ -48,7 +48,7 @@ test('Giriş yap: the permission is read once per session while signin is pendin
   expect(effect).toContain('Notifications.getPermissionsAsync()')
   expect(effect).not.toContain('requestPermissionsAsync')
   expect(effect).toContain("setSigninPerm({ status: 'unavailable', canAskAgain: false })")
-  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*\n\s*perm: signinPerm,\n\s*\}\)/)
+  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*\n\s*perm: signinPerm,\n(?:\s*directStarted: [^\n]*\n)?\s*\}\)/)
   const so = at(src, "if (event === 'SIGNED_OUT') {", 'signed-out handler')
   expect(src.slice(so, src.indexOf('\n      }\n', so))).toContain('setSigninPerm(null)')
 })
@@ -56,7 +56,7 @@ test('Giriş yap: the permission is read once per session while signin is pendin
 test('Giriş yap -> Screen 2: the city chip is pre-selected from the profile region (regions only)', () => {
   expect(src).toMatch(/<DutyAlertsScreen [^>]*initialCity=\{REGIONS\.includes\(profile\?\.region\) \? profile\.region : null\}/)
   const duty = fs.readFileSync(path.join(__dirname, '..', 'screens', 'DutyAlertsScreen.js'), 'utf8')
-  expect(duty).toMatch(/initialCity = null \}\) \{\s*const \[city, setCity\] = useState\(initialCity\)/)
+  expect(duty).toMatch(/initialCity = null, direct \}\) \{\s*const \[city, setCity\] = useState\(initialCity\)/)
 })
 
 test('a signin hand-off shows the spinner, not the Home skeleton, while the profile loads', () => {
@@ -206,7 +206,7 @@ test('Make Home yours hides while @trnc_tour_chip is armed; App passes the raw s
 
 test('second offer: copy fixed at decision (device city, else profile region, else short with no fix); short copy only with no home city and no fix', () => {
   const b = fnBody('maybeOfferDutyAgain')
-  expect(b).toMatch(/\[, homeCity\]\] = await AsyncStorage\.multiGet\(\[KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME\]\)/)
+  expect(b).toMatch(/\[, homeCity\], \[, directRaw\]\] = await AsyncStorage\.multiGet\(\[KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME, KEY_DIRECT\]\)/)
   expect(b).toContain('const reofferHomeRegion = homeCity ?? (REGIONS.includes(profile?.region) ? profile.region : null)')
   expect(at(b, 'setReofferNoCityCopy(reofferNoCity({ home: reofferHomeRegion, hasFix: !!userLocation }))', 'copy')).toBeLessThan(at(b, 'setDutyReoffer(variant)', 'show'))
   expect(src).toMatch(/<DutyReofferSheet [^>]*noCity=\{reofferNoCityCopy\}/)
@@ -290,4 +290,36 @@ test('45 s safety net: a held (loading || !profile) routes to ProfileLoadFailedS
   expect(rp).toContain('setLoading(true)')
   expect(rp).toContain('setRetryCount(c => c + 1)')
   expect(src.indexOf('const [loadStalledUid')).toBeLessThan(selectorStart)
+})
+
+// --- Android 13+: Screen 2 asks the phone's own question (utils/directPushAsk.js) ---
+
+test('enableDutyPush is the channel step, the permission, then the time-boxed registration; the direct asker reuses the pieces', () => {
+  const b = fnBody('enableDutyPush')
+  expect(at(b, 'await prepareDutyChannel()', 'channel')).toBeLessThan(at(b, 'requestNotifications()', 'ask'))
+  expect(at(b, 'requestNotifications()', 'ask')).toBeLessThan(at(b, 'await registerDutyPush()', 'register'))
+  expect(b).toContain("if (status !== 'granted') return false")
+  expect(fnBody('prepareDutyChannel')).toContain("setNotificationChannelAsync('default'")
+  const reg = fnBody('registerDutyPush')
+  expect(reg).toContain('getExpoPushTokenAsync')
+  expect(reg).toContain('Promise.race([register, new Promise(r => { timer = setTimeout(r, DUTY_PUSH_WAIT_MS) })])')
+  const d = fnBody('directAsker')
+  for (const dep of ['storage: AsyncStorage', 'prepare: prepareDutyChannel', 'request: requestNotifications', 'deniedOnce: wasDeniedOnce', 'markDenied: markDeniedOnce',
+    'register: registerDutyPush', 'onMarker: setDutyDirect', 'onOffer: rememberDutyOffer', 'log: logOnboardingEvent', 'now: Date.now'])
+    expect(d).toContain(dep)
+})
+
+test('KEY_DIRECT is read with the other keys at mount, held in state BEFORE pending, and feeds the routing; Screen 2 gets the asker only on Android 13+', () => {
+  const i = at(src, 'AsyncStorage.getItem(KEY_DIRECT),', 'mount read')
+  const then = src.slice(i, src.indexOf('setOnbPending(pendingVal ?? null)', i))
+  expect(then).toContain('setDutyDirect(parseDirect(directVal))')
+  expect(src).toMatch(/decideOnboardingStep\(\{[^}]*directStarted: dutyDirect != null,\n\s*\}\)/)
+  expect(at(src, 'const [dutyDirect, setDutyDirect]', 'state')).toBeLessThan(selectorStart)
+  expect(src).toMatch(/<DutyAlertsScreen [^>]*direct=\{asksDirectly\(\{ os: Platform\.OS, version: Platform\.Version \}\) \? directAsker\(\) : undefined\}/)
+})
+
+test('the second offer reads the direct marker and the clock', () => {
+  const b = fnBody('maybeOfferDutyAgain')
+  expect(b).toContain('direct: parseDirect(directRaw), now: Date.now(), deniedOnce: deniedOnceRaw === \'true\'')
+  expect(b).toContain('KEY_NOTIF_DENIED_ONCE')
 })

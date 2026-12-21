@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { View, Text, Image, StyleSheet, ScrollView, Linking, Pressable, ActivityIndicator, useWindowDimensions } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { View, Text, Image, StyleSheet, ScrollView, Linking, Pressable, ActivityIndicator, useWindowDimensions, AppState } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -12,6 +12,8 @@ import { askedFix } from '../utils/locationServices'
 import { resolveRegion } from '../utils/resolveRegion'
 import { logOnboardingEvent } from '../utils/onboardingEvents'
 import { dutyTickKey } from '../utils/dutyAlertsTick'
+import { createAskGate } from '../utils/directAskGate'
+import { refreshAnswer } from '../utils/directPushAsk'
 import { OFFER_EVENTS, OFFER_GRANTED, OFFER_DENIED, OFFER_LATER } from '../utils/onboardingState'
 
 const LOCKSCREEN = require('../assets/page-canvas/lockscreen.png')
@@ -58,9 +60,11 @@ function SampleLockScreen({ lang, compact }) {
 // wizard). It IS the explanation, so both permissions go straight to the OS, and only on a tap.
 // App owns the writes: onEnableNotifications asks + registers and resolves to true when granted;
 // onResolve({ outcome, city }) saves and goes Home; onLocation hands a fix back so Home needs no relaunch.
+// direct (Android 13+, the asker from utils/directPushAsk.js): the screen asks the phone's own question itself, with no
+// ADA buttons and no offer_* events; "Devam" then goes on by the answer. Without it, the two buttons below.
 // hasLocation: App already holds a fix (Home hoists nothing then); a fix got here sets it too.
 // initialCity (a region slug or null) pre-selects the chip: the profile's city after Giriş yap.
-export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolve, onLocation, hasLocation = false, initialCity = null }) {
+export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolve, onLocation, hasLocation = false, initialCity = null, direct }) {
   const [city, setCity] = useState(initialCity)
   const [outside, setOutside] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -69,11 +73,74 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
   const [locHint, setLocHint] = useState(null)
   const [locatedHere, setLocatedHere] = useState(false)
   const compact = useWindowDimensions().height < 700
+  const { fontScale } = useWindowDimensions()
+  // direct mode: the phone's answer ('granted' | 'already' | 'denied' | 'dismissed' | 'blocked'; null = not yet) and
+  // whether its question is pending or up. The refs are what the timers and listeners read.
+  const [dAnswer, setDAnswer] = useState(null)
+  const [dAsking, setDAsking] = useState(false)
+  const aliveRef = useRef(true)
+  const locatingRef = useRef(false)
+  const answerRef = useRef(null)
+  const openRef = useRef(null)
+  const askRef = useRef(null)
+  const gateRef = useRef(null)
+  locatingRef.current = locating
 
-  useEffect(() => { logOnboardingEvent(OFFER_EVENTS.shown) }, [])
+  useEffect(() => { if (!direct) logOnboardingEvent(OFFER_EVENTS.shown) }, [])
+
+  function giveAnswer(a) {
+    answerRef.current = a
+    if (aliveRef.current) setDAnswer(a)
+  }
+  function runAsk() {
+    if (answerRef.current) return Promise.resolve(answerRef.current)
+    if (askRef.current) return askRef.current
+    gateRef.current?.stop()
+    setDAsking(true)
+    askRef.current = direct.ask().catch(() => 'blocked').then(a => {
+      askRef.current = null
+      if (aliveRef.current) setDAsking(false)
+      giveAnswer(a)
+      return a
+    })
+    return askRef.current
+  }
+  // Back from Settings: the note (and Devam) follow what the phone says now. Nothing is counted here.
+  function rereadAnswer() {
+    if (!answerRef.current) return
+    direct.read().then(perm => {
+      const next = refreshAnswer(answerRef.current, perm)
+      if (next !== answerRef.current) giveAnswer(next)
+    }).catch(() => {})
+  }
+
+  useEffect(() => {
+    aliveRef.current = true
+    if (!direct) return () => { aliveRef.current = false }
+    const open = direct.open().catch(() => 'blocked')
+    openRef.current = open
+    open.then(r => {
+      if (!aliveRef.current) return
+      if (r === 'running') runAsk()
+      else if (r !== 'ask') { gateRef.current?.stop(); giveAnswer(r) }
+    })
+    const gate = createAskGate({
+      isActive: () => AppState.currentState === 'active',
+      isLocating: () => locatingRef.current,
+      fire: () => { open.then(r => { if (aliveRef.current && r === 'ask') runAsk() }) },
+    })
+    gateRef.current = gate
+    gate.poke()
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') { gate.poke(); rereadAnswer() } else gate.cancel()
+    })
+    return () => { aliveRef.current = false; gate.stop(); sub.remove() }
+  }, [])
+  // The location flow ended: the question may come now.
+  useEffect(() => { if (!locating) gateRef.current?.poke() }, [locating])
 
   async function useLocation() {
-    if (locating || busy) return
+    if (locating || busy || askRef.current) return
     if (locHint === 'settings') {
       setLocHint(null)
       Linking.openSettings().catch(() => {})
@@ -118,6 +185,21 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
     await onResolve({ outcome, city })
   }
 
+  // Devam in direct mode: the answer (asking now if the question has not come yet), then on.
+  async function finishDirect() {
+    if (busy) return
+    setBusy('enable')
+    let answer = answerRef.current
+    if (!answer) {
+      const r = await openRef.current
+      answer = answerRef.current || (r === 'ask' || r === 'running' ? await runAsk() : r)
+    }
+    const granted = answer === 'granted' || answer === 'already'
+    await onResolve({ outcome: granted ? OFFER_GRANTED : OFFER_DENIED, city })
+  }
+
+  const noteKey = dAnswer === 'granted' || dAnswer === 'already' ? 'dutyAlertsSettingsNote' : dAnswer ? 'dutyAlertsSettingsNoteOff' : null
+
   return (
     <PageCanvas>
       <SplashStatusBar style="dark" />
@@ -135,7 +217,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
           <Text style={s.label}>{t('dutyAlertsPickCity', lang)}</Text>
           <CityPicker value={city} lang={lang} onSelect={r => { setCity(r); setOutside(false); setLocHint(null) }} />
           <Button variant="text" icon="locate-outline" title={t('dutyAlertsUseLocation', lang)} wrap
-            onPress={useLocation} loading={locating} disabled={!!busy} style={s.locate} />
+            onPress={useLocation} loading={locating} disabled={!!busy || dAsking} style={s.locate} />
           {outside && <Text style={s.hint}>{t('dutyAlertsOutsideTrnc', lang)}</Text>}
           {!outside && !!locHint && (
             <Text style={s.hint} accessibilityLiveRegion="polite">
@@ -144,6 +226,15 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
           )}
         </ScrollView>
 
+        {direct ? (
+          <View style={s.footer}>
+            <Button size="lg" title={t('pgContinue', lang)} wrap onPress={finishDirect} loading={busy === 'enable'} fullWidth />
+            {/* two lines stay reserved (scaled like the capped text) so Devam never jumps when the note appears */}
+            <Text style={[s.note, { minHeight: 2 * 16 * Math.min(fontScale, 1.3) }]} maxFontSizeMultiplier={1.3} accessibilityLiveRegion="polite">
+              {noteKey ? t(noteKey, lang) : ''}
+            </Text>
+          </View>
+        ) : (
         <View style={s.footer}>
           <Button size="lg" title={t('dutyAlertsEnable', lang)} wrap onPress={() => finish('enable')}
             loading={busy === 'enable'} disabled={!!busy && busy !== 'enable'} fullWidth />
@@ -156,6 +247,7 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
               : <Text style={s.laterText} maxFontSizeMultiplier={1.3}>{t('dutyAlertsNotNow', lang)}</Text>}
           </Pressable>
         </View>
+        )}
       </SafeAreaView>
     </PageCanvas>
   )
