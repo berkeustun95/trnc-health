@@ -418,6 +418,10 @@ go in chat, for that PR** — Code's own PRs, probe PRs and sync PRs into `relea
 Mac (`ada-claude-code[bot]`) runs `gh pr merge`, which asks Berke's approval every time (`ask` rule in his
 `~/.claude/settings.json` since 2026-12-08; no allow rule, `allow-probe-merge.sh` disabled; no ruleset bypass). **Never while any check is still running**: `gh pr checks <n>` all `pass`, none pending. `ada-hermes-bot` PRs
 are merged by Berke only. A live migration still needs Berke's `production-db` approval.
+**Before merging any migration** (Berke, 2026-12-21): check whether another merged migration still waits to be applied
+(`gh workflow run supabase-migration-status`, read its report; held undo files don't count). If one does, tell Berke about
+the clash BEFORE asking for the merge go: which file waits, why, and which apply run would end red. (Why: #849/#850 were
+merged while 20261312 waited; every apply checks the whole schema, so whichever went first had to end red.)
 **"Report before …" means STOP** (Berke, 2026-12-07): build nothing past that point; hand back to Berke and wait. Brief
 every subagent the same way ("merge nothing; open the PR and hand back"), and split gated work into separate agent
 runs. (Why: #710 was built and merged before Berke saw the probe results it was gated on; reverted by #711.)

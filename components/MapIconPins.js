@@ -27,7 +27,7 @@ export function PlaceIconMarker({ pin, onPress }) {
   const ink = GROUP_META[pin.group]?.colorToken?.text || placeColors.landmark.text
   return (
     <Marker coordinate={{ latitude: pin.lat, longitude: pin.lng }} tracksViewChanges={tracks} anchor={{ x: 0.5, y: 0.5 }} {...markerFlowProps()}
-      onPress={e => { e.stopPropagation(); onPress() }}>
+      onPress={e => { e.stopPropagation(); onPress(e) }}>
       <View collapsable={false} style={[m.disc, { backgroundColor: ink }]}>
         <Ionicons name={pin.icon} size={14} color="#fff" />
       </View>
@@ -45,7 +45,7 @@ export function PartnerMarker({ pin, onPress }) {
       // ⚠ Android: zIndex does not reach the native marker on this build (legacy react-native-maps 1.20.1
       // marker under the new-architecture interop; prop, style and re-mount all measured on the Preview
       // phone). A pin or cluster just SOUTH of a partner can draw over it. Native fix, next store build.
-      zIndex={1000} {...markerFlowProps()} onPress={e => { e.stopPropagation(); onPress() }}>
+      zIndex={1000} {...markerFlowProps()} onPress={e => { e.stopPropagation(); onPress(e) }}>
       <View collapsable={false} style={m.partnerWrap}>
         <View collapsable={false} style={m.partner}>
           {uri

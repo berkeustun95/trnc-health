@@ -784,3 +784,23 @@ export const DUYURU_SHARE_LIVE = true
 // (false = they fall through exactly as before the feature). true 2026-12-08 for the Events go-live (Berke); production ships
 // only with his OTA go naming the commit (release hold until then).
 export const EVENTS_SOCIAL_LIVE = true
+
+// Events round 2, slice 1A (search, Ücretsiz, the 05:00 date rule): Etkinlikler and the Keşfet events layer. true 2026-12-18 for the
+// 1A/1B/1C go-live (Berke, route A); production ships only with his OTA go naming the commit. false = production
+// renders exactly what it did before. NOT a MODULE_FLAGS key (the EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview
+// show it through EVENTS_FIND in constants/redesign.js.
+export const EVENTS_FIND_LIVE = true
+
+// Events organiser, slice 1: Profil "Etkinliklerim" row + screen, and the admin Organiser settings card. false = production
+// renders exactly what it did before (the server switch my_event_access() is a second gate). NOT a MODULE_FLAGS key (the
+// EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview show it through EVENTS_ORGANISER in constants/redesign.js.
+export const EVENTS_ORGANISER_LIVE = false
+// Events slice 1B (the Popüler and Yeni eklenenler views above the filters in Etkinlikler). false = production renders exactly what
+// 1A does: no extra columns, no rpc call, no row. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it through
+// EVENTS_VIEWS in constants/redesign.js, and only where EVENTS_FIND is on too.
+export const EVENTS_VIEWS_LIVE = true
+
+// Events slice 1C (Şimdi on the Keşfet map: live pins, the Şimdi chip, a venue's "now / next" card). false = production renders
+// exactly what it does today: no extra columns, pins, chip or labels. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it
+// through MAP_NOW in constants/redesign.js, and only where EVENTS_FIND and EVENTS_SOCIAL are on too.
+export const MAP_NOW_LIVE = true

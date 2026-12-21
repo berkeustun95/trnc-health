@@ -1,5 +1,5 @@
 // Android back chain (App.js) — 87 cases in all (the OK line prints the live total): 45 (+2 for Yeme-İçme) from the "back keeps your place" slices
-// (2026-09-27), +1 on 2026-10-01 for an event opened from the redesign Home banner, +2 on 2026-10-02 for the check-in feed, +1 on 2026-10-07 for its add-place form. +1 on 2026-10-09 for Oteller as its own screen. +2 on 2026-10-10 for Duyurular (detail, then module). +1 on 2026-10-13 for Ehliyet (closes the module). +1 on 2026-10-18 for an Eatery partner opened from the Explore map pin. +2 on 2026-10-20 for the Eatery basket page (rides eateryPartnerBackRef). +3 on 2026-10-21 for the Eatery "Ne yesem?" quiz page (rides eateryListBackRef). +2 for Sepetim opened from the quiz results bar. +2 on 2026-11-23 for the Döveç projects overlay over Konaklama (layer step, list closes the overlay). +2 on 2026-10-28 for a North Houses apartment over Konaklama (Günlük Kiralık). +4 on 2026-11-07 for Araçlar (list, car, dealer over car, car over dealer). +1 on 2026-11-14 for Home's Tüm hizmetler layer (consumed by homeBackRef) and +6 for the HomeScreen backRef body itself (run against its own state: search, Tüm hizmetler, directory, gate directory, nothing open). +4 on 2026-11-14 for Onboarding v2 (Start exits, Start exits even with stale module state behind it, Auth returns to Start, Screen 2 exits without deciding; the proxy's session is overridden with sessionRef in the case state). +2 on 2026-11-14 pinning that the force-update block wins over the Onboarding v2 roots (duty list from a push, with and without a session). +1 on 2026-11-15 for the Onboarding v2 second notification offer (a sheet over Home: back declines it and closes nothing beneath). Extracts the handler body registered through addBackListener and runs it
+// (2026-09-27), +1 on 2026-10-01 for an event opened from the redesign Home banner, +2 on 2026-10-02 for the check-in feed, +1 on 2026-10-07 for its add-place form. +1 on 2026-10-09 for Oteller as its own screen. +2 on 2026-10-10 for Duyurular (detail, then module). +1 on 2026-10-13 for Ehliyet (closes the module). +1 on 2026-10-18 for an Eatery partner opened from the Explore map pin. +2 on 2026-10-20 for the Eatery basket page (rides eateryPartnerBackRef). +3 on 2026-10-21 for the Eatery "Ne yesem?" quiz page (rides eateryListBackRef). +2 for Sepetim opened from the quiz results bar. +2 on 2026-11-23 for the Döveç projects overlay over Konaklama (layer step, list closes the overlay). +2 on 2026-10-28 for a North Houses apartment over Konaklama (Günlük Kiralık). +4 on 2026-11-07 for Araçlar (list, car, dealer over car, car over dealer). +1 on 2026-11-14 for Home's Tüm hizmetler layer (consumed by homeBackRef) and +6 for the HomeScreen backRef body itself (run against its own state: search, Tüm hizmetler, directory, gate directory, nothing open). +4 on 2026-11-14 for Onboarding v2 (Start exits, Start exits even with stale module state behind it, Auth returns to Start, Screen 2 exits without deciding; the proxy's session is overridden with sessionRef in the case state). +2 on 2026-11-14 pinning that the force-update block wins over the Onboarding v2 roots (duty list from a push, with and without a session). +1 on 2026-11-15 for the Onboarding v2 second notification offer (a sheet over Home: back declines it and closes nothing beneath). +5 on 2026-12-18 for the Events organiser add form (above Events, Etkinliklerim and the hub). Extracts the handler body registered through addBackListener and runs it
 // against a Proxy scope, asserting which close each state reaches. The same body is what
 // the iOS edge swipe dispatches, so this covers both platforms' back.
 //   npm run backchain:check            (reads App.js)
@@ -112,6 +112,19 @@ const cases4=[
  // Force tier above the Onboarding v2 roots: the duty list (the escape screen) closes back to the modal, never an exit.
  ['Force tier + duty list -> closeDutyList, no exit (even with Screen 2 pending)', {...base, updateTier:'force', showDutyList:true, onbStepRef:{current:'duty'}}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
  ['Force tier + no session + duty list -> closeDutyList, not Start, no exit', {...base, updateTier:'force', showDutyList:true, sessionRef:{current:null}, showWelcome:false}, {}, r=>r.r===true && r.calls==='closeDutyList()'],
+ // Etkinliklerim (Profil row, EVENTS_ORGANISER): its sheets are Modals that close themselves on back, so the chain only ever sees the screen.
+ ['Etkinliklerim open over Profile -> closes the screen, stays on the Profile tab', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && r.calls==='setShowMyEvents(false)'],
+ ['Etkinliklerim open, Profile guard would have fired -> the screen wins', {...base, activeTab:'profile', showMyEvents:true}, {}, r=>r.r===true && !r.calls.includes('setActiveTab')],
+ // İşletmem hub and İşletmeni bağla (EVENTS_ORGANISER): each closes to the Profile tab; the Keşfet place page the hub can open sits above the hub.
+ ['İşletmem hub open over Profile -> closes the hub, stays on the Profile tab', {...base, activeTab:'profile', orgHub:{place_id:'p'}}, {}, r=>r.r===true && r.calls==='setOrgHub(null)'],
+ ['İşletmeni bağla open over Profile -> closes the screen, stays on the Profile tab', {...base, activeTab:'profile', orgLink:{code:''}}, {}, r=>r.r===true && r.calls==='setOrgLink(null)'],
+ ['İşletmem hub + Keşfet place page over it -> closes the place page, NOT the hub', {...base, activeTab:'profile', orgHub:{place_id:'p'}, selectedExplorePlace:{id:1}}, {placeBackRef:()=>false}, r=>r.r===true && r.calls==='setSelectedExplorePlace(null)'],
+ ['İşletmem hub, Profile guard would have fired -> the hub wins', {...base, activeTab:'profile', orgHub:{place_id:'p'}}, {}, r=>r.r===true && !r.calls.includes('setActiveTab')], // The add form (events organiser slice 2): above the Events tab, Etkinliklerim and the hub. It is asked first (an open sheet closes inside it), then it closes alone.
+ ['Add form with a sheet open -> the form closes the sheet itself, nothing else closes', {...base, eventForm:{draft:null,ownerPlace:null}, showMyEvents:true}, {eventFormBackRef:()=>true, }, r=>r.r===true && r.calls===''],
+ ['Add form over Etkinliklerim -> closes the form, NOT the list', {...base, activeTab:'profile', eventForm:{draft:null,ownerPlace:null}, showMyEvents:true}, {eventFormBackRef:()=>false}, r=>r.r===true && r.calls==='setEventForm(null)'],
+ ['Add form over the Events tab -> closes the form, NOT the Events screen', {...base, eventForm:{draft:null,ownerPlace:null}, showEvents:true}, {eventFormBackRef:()=>false}, r=>r.r===true && r.calls==='setEventForm(null)'],
+ ['Add form over an İşletmem hub -> closes the form, NOT the hub', {...base, activeTab:'profile', eventForm:{draft:null,ownerPlace:{place_id:'p'}}, orgHub:{place_id:'p'}}, {eventFormBackRef:()=>false}, r=>r.r===true && r.calls==='setEventForm(null)'],
+ ['Add form, Profile guard would have fired -> the form wins', {...base, activeTab:'profile', eventForm:{draft:null,ownerPlace:null}}, {eventFormBackRef:()=>false}, r=>r.r===true && !r.calls.includes('setActiveTab')],
 ]
 const cases=[
  ['Pets vet overlay open -> closes facility only', {...base, showPets:true, petsSubScreen:'vetdirectory', selectedFacility:{id:1}}, null,null, r=>r.calls==='setSelectedFacility(null)'],
@@ -156,6 +169,37 @@ function runHome(state){
     return undefined }})
   return {r:hfn(ctx), calls:calls.join(' ')}
 }
+// EventFormScreen's own backRef body (what eventFormBackRef.current runs): the layers inside the add form close in this order, innermost first,
+// and only then does the form itself close (requestClose). cancelAsk must close BEFORE the sent / fix layer it was opened from.
+const FORM=path.join(__dirname,'..','screens','EventFormScreen.js')
+const fsrc=fs.readFileSync(FORM,'utf8')
+const FANCHOR='backRef.current = () => {'
+const fs0=fsrc.indexOf(FANCHOR)
+if(fs0===-1){ console.error('back chain: EventFormScreen backRef anchor not found: '+FANCHOR); process.exit(1) }
+let fi=fs0+FANCHOR.length-1, fd=0, fj=fi
+for(;fj<fsrc.length;fj++){ if(fsrc[fj]==='{')fd++; else if(fsrc[fj]==='}'){fd--; if(!fd)break} }
+const fbody=fsrc.slice(fi+1,fj)
+if(!/requestClose\(\)\s*return true\s*$/.test(fbody)){ console.error('back chain: extracted form body is not the backRef\n'+fbody.slice(0,200)); process.exit(1) }
+const ffn=new Function('ctx',`with(ctx){ ${fbody} }`)
+function runForm(state){
+  const calls=[]
+  const ctx=new Proxy({}, {has:()=>true, get:(_,k)=>{
+    if(k===Symbol.unscopables) return undefined
+    if(k in state) return state[k]
+    if(k==='requestClose') return ()=>calls.push('requestClose')
+    if(typeof k==='string' && /^set/.test(k)) return (...a)=>calls.push(k+'('+a.map(x=>JSON.stringify(x)).join(',')+')')
+    return undefined }})
+  return {r:ffn(ctx), calls:calls.join(' ')}
+}
+const formCases=[
+ ['Form: block sheet open over the sent layer -> closes the sheet only', {block:{kind:'brake'}, layer:'sent', cancelAsk:false}, r=>r.r===true && r.calls==='setBlock(null)'],
+ ['Form: cancel confirm open over the sent layer -> closes the confirm, NOT the layer', {block:null, cancelAsk:true, layer:'sent'}, r=>r.r===true && r.calls==='setCancelAsk(false)'],
+ ['Form: cancel confirm open over the fix layer -> closes the confirm, NOT the layer', {block:null, cancelAsk:true, layer:'fix'}, r=>r.r===true && r.calls==='setCancelAsk(false)'],
+ ['Form: sent / fix layer, nothing above it -> the form closes', {block:null, cancelAsk:false, layer:'sent'}, r=>r.r===true && r.calls==='requestClose'],
+ ['Form: a sheet open, no layer -> closes the sheet', {block:null, cancelAsk:false, layer:null, sheet:'photos'}, r=>r.r===true && r.calls==='setSheet(null)'],
+ ['Form: nothing open -> the form closes', {block:null, cancelAsk:false, layer:null, sheet:null}, r=>r.r===true && r.calls==='requestClose'],
+]
+for (const [n,st,ok] of formCases){ let r; try{ r=runForm(st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
 const homeCases=[
  ['HomeScreen backRef: Tüm hizmetler open -> closeAllServices, true', {allServicesOpen:true}, r=>r.r===true && r.calls==='closeAllServices'],
  ['HomeScreen backRef: search open -> closeSearch only', {searchOpen:true}, r=>r.r===true && r.calls==='closeSearch'],
@@ -165,5 +209,38 @@ const homeCases=[
  ['HomeScreen backRef: nothing open -> false (exit chain continues)', {}, r=>r.r===false && r.calls===''],
 ]
 for (const [n,st,ok] of homeCases){ let r; try{ r=runHome(st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
-console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length}/${cases4.length+cases.length+homeCases.length})`)
+// Organiser review (slice 4): the listener bodies of A2 (menu -> sheet -> A2, nothing while a decision runs) and of a sheet that sits straight on a screen
+// (A1's Remove sheet, the Events tab's Remove / Delete sheets). Android back reaches the Modal's own onRequestClose; the iOS edge swipe goes only through
+// these listeners, so they must close ONE layer per press and none while locked.
+function orgBody(file, anchor){
+  const src=fs.readFileSync(path.join(__dirname,'..',file),'utf8')
+  const st=src.indexOf(anchor)
+  if(st===-1){ console.error('back chain: '+file+' anchor not found: '+anchor); process.exit(1) }
+  let i=st+anchor.length-1, d=0, j=i
+  for(;j<src.length;j++){ if(src[j]==='{')d++; else if(src[j]==='}'){d--; if(!d)break} }
+  const body=src.slice(i+1,j)
+  if(!/return true\s*$/.test(body)){ console.error('back chain: extracted '+file+' body is not the listener\n'+body.slice(0,200)); process.exit(1) }
+  return new Function('ctx',`with(ctx){ ${body} }`)
+}
+function runOrg(fn, state){
+  const calls=[]
+  const ctx=new Proxy({}, {has:()=>true, get:(_,k)=>{
+    if(k===Symbol.unscopables) return undefined
+    if(k==='live') return {current:{...state, close:()=>calls.push('close')}}
+    if(typeof k==='string' && (/^set/.test(k) || k==='onClose')) return (...a)=>calls.push(k+'('+a.map(x=>JSON.stringify(x)).join(',')+')')
+    return undefined }})
+  return {r:fn(ctx), calls:calls.join(' ')}
+}
+const detailFn=orgBody('components/admin/OrganiserReviewDetail.js','const sub = addBackListener(() => {')
+const sheetFn=orgBody('components/admin/useOrganiserSheetBack.js','const sub = addBackListener(() => {')
+const orgCases=[
+ ['Review A2: menu open (sheet too) -> closes the menu only', detailFn, {menu:true, sheet:'delete', locked:false}, r=>r.r===true && r.calls==='setMenu(false)'],
+ ['Review A2: a sheet open -> closes the sheet, A2 stays', detailFn, {menu:false, sheet:'fix', locked:false}, r=>r.r===true && r.calls==='setSheet(null)'],
+ ['Review A2: nothing open -> A2 closes', detailFn, {menu:false, sheet:null, locked:false}, r=>r.r===true && r.calls==='onClose()'],
+ ['Review A2: a decision runs -> back does nothing but is consumed', detailFn, {menu:true, sheet:'fix', locked:true}, r=>r.r===true && r.calls===''],
+ ['Review sheet on a screen: back closes the sheet only', sheetFn, {locked:false}, r=>r.r===true && r.calls==='close'],
+ ['Review sheet on a screen: a decision runs -> nothing, consumed (the screen underneath stays)', sheetFn, {locked:true}, r=>r.r===true && r.calls===''],
+]
+for (const [n,fn,st,ok] of orgCases){ let r; try{ r=runOrg(fn,st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
+console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length}/${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length})`)
 if(bad) process.exit(1)

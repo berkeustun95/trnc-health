@@ -31,6 +31,7 @@ import { PENDING_GOING_KEY, parsePendingGoing, holdGoingReads } from './utils/ev
 import { parseDuyuruDeepLink } from './constants/duyuruShare'
 import { bumpAnnouncementStat } from './utils/duyuruStats'
 import { parseEventDeepLink, isEventsListDeepLink } from './constants/eventShare'
+import { parseLinkPlaceDeepLink } from './utils/placeLink'
 import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
@@ -42,11 +43,12 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
+import { viewerIsAdult } from './utils/eventViews'
 import { FloatingTabBar, PageCanvas } from './components/ui'
-import { font } from './constants/theme'
+import { font, type as typeTokens } from './constants/theme'
 import BootSplash, { SPLASH_AVAILABLE, SPLASH_ON, SPLASH_LAUNCH_BAR, claimSplash, applySplashPreviewLink } from './components/BootSplash'
 import { REGION_TO_DUTY } from './constants/regions'
 import { EXPLORE_REVIEW } from './utils/exploreReview'
@@ -95,6 +97,13 @@ import CarsScreen from './screens/CarsScreen'
 import CarDetailScreen from './screens/CarDetailScreen'
 import CarPostScreen from './screens/CarPostScreen'
 import MyCarsScreen from './screens/MyCarsScreen'
+import MyEventsScreen from './screens/MyEventsScreen'
+import EventFormScreen from './screens/EventFormScreen'
+import { clearLocalEventDrafts } from './utils/eventDraft'
+import OrganiserAgeSheet from './components/events/OrganiserAgeSheet'
+import { onAgeSheetRequest } from './utils/orgAgePreview'
+import OrganiserHubScreen from './screens/OrganiserHubScreen'
+import LinkPlaceScreen from './screens/LinkPlaceScreen'
 import DealerScreen from './screens/DealerScreen'
 import RentalFirmScreen from './screens/RentalFirmScreen'
 import MarketplaceScreen from './screens/MarketplaceScreen'
@@ -166,7 +175,7 @@ import OliChatSheet, { OliErrorBoundary } from './components/OliChatSheet'
 import { EmergencySheet, MunicipalSheet, LanguageSheet, AboutSheet } from './components/shell/Sheets'
 import { SettingsGroups, GuestProfile } from './components/shell/Settings'
 import { openWorkWithAda } from './utils/workWithAda'
-import { ConfirmDialog, ErrorState } from './components/ui'
+import { ConfirmDialog, ErrorState, BottomSheet, Button } from './components/ui'
 import ComingSoonScreen from './components/ComingSoonScreen'
 import * as Updates from 'expo-updates'
 import BackButton from './components/BackButton'
@@ -825,6 +834,20 @@ export default function App() {
   }
   // Bandabuliya: null | 'browse' | 'mine' (Profil's İlanlarım row opens straight into the seller's list).
   const [showMarketplace, setShowMarketplace] = useState(null)
+  // Profil → Etkinliklerim (events organiser, slice 1). Only reachable while EVENTS_ORGANISER is on.
+  const [showMyEvents, setShowMyEvents] = useState(false)
+  // Profil → İşletmem (the hub of a linked place: { place_id, name }) and İşletmeni bağla ({ code } prefilled from a link, '' otherwise).
+  const [orgHub, setOrgHub] = useState(null)
+  const [orgLink, setOrgLink] = useState(null)
+  // The add form (events organiser, slice 2): { draft, ownerPlace } | null. It takes the whole screen, above the Events tab, Etkinliklerim and the hub.
+  const [eventForm, setEventForm] = useState(null)
+  const [orgFormSheet, setOrgFormSheet] = useState(null)   // why the form did not open: 'closed' | 'nodob' | 'adult' | 'banned' | 'net'
+  const [orgAccess, setOrgAccess] = useState(false)        // my_event_access() = 'open' for this signed-in account (Events tab button)
+  const eventFormBackRef = useRef(null)                    // the form's own back step (an open sheet closes first)
+  const lastOrgSheetRef = useRef('closed')
+  const orgIntentRef = useRef(null)            // { ownerPlace, draft } of the "Etkinlik ekle" the gate last stopped (taken over by dobIntentRef on "Doğum tarihini ekle")
+  const dobIntentRef = useRef(null)            // { at, ownerPlace, draft }: waiting for the date of birth to be saved in Profil (30 min); then the form opens through openEventForm
+  const [dobFocusAt, setDobFocusAt] = useState(null)   // a timestamp: asks ProfileScreen to open Kişisel bilgiler on the date-of-birth row
   const [showEatery, setShowEatery] = useState(false)
   const [eateryPartner, setEateryPartner] = useState(null)   // the partner row open inside Yeme-İçme
   // Explore map pin -> partner page. The pin hands a slug (its row has no menu / contacts); EateryScreen
@@ -983,6 +1006,11 @@ export default function App() {
   const openDuyuruRef = useRef(null)           // set beside oliNavigate
   const pendingEventLinkRef = useRef(null)     // an ada://etkinlik/<uuid> (the id) or ada://etkinlikler (true) link parked the same way
   const openEventLinkRef = useRef(null)        // set beside oliNavigate
+  const pendingOrgLinkRef = useRef(null)       // an ada://isletme-bagla/<code> link ({ code, at }): kept in memory only, through the guest sign-in gate, and dropped after 30 min
+  const orgLinkGatedRef = useRef(false)        // the guest gate was shown for the parked link
+  const pendingEventFormRef = useRef(null)     // { at }: a guest tapped "Etkinlik ekle" and met the sign-up gate; the form opens after sign-up (30 min)
+  const runEventFormRef = useRef(null)         // set beside runOrgLinkRef
+  const runOrgLinkRef = useRef(null)           // set beside oliNavigate
   const pendingPushRef = useRef(null)          // a tap that arrived before the session restored; drained by the cold-start effect
   const handledPushIdsRef = useRef(new Set())  // notification ids already routed this runtime
   const prevUidRef = useRef(undefined)
@@ -1254,6 +1282,32 @@ export default function App() {
     return true
   }
 
+  // "Etkinlik ekle" from every entry point (Events tab, Etkinliklerim, a hub, a draft row). The gate, in this order: guest -> sign-up gate (the
+  // intent is kept and resumes after sign-up); the server switch closed for this account; no date of birth; known under 18; banned. Only then the form opens.
+  async function openEventForm({ ownerPlace = null, draft = null } = {}) {
+    if (!EVENTS_ORGANISER) return
+    orgIntentRef.current = { ownerPlace, draft }
+    if (isGuest(session)) {
+      pendingEventFormRef.current = { at: Date.now() }
+      requireAccount('evOrgAddGuest')
+      return
+    }
+    try {
+      const [acc, ban] = await Promise.all([
+        supabase.rpc('my_event_access'),
+        supabase.from('profiles').select('ugc_banned_until').eq('id', session.user.id).maybeSingle(),
+      ])
+      if (acc.error) throw acc.error
+      if (acc.data !== 'open') { setOrgFormSheet('closed'); return }
+      const dob = profile?.date_of_birth
+      if (!dob) { setOrgFormSheet('nodob'); return }
+      if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
+      const until = ban.error ? null : ban.data?.ugc_banned_until
+      if (until && Date.parse(until) > Date.now()) { setOrgFormSheet('banned'); return }
+      setEventForm({ draft, ownerPlace, uid: session.user.id, at: Date.now() })
+    } catch { setOrgFormSheet('net') }
+  }
+
   // The profile-gate twin of requireAccount above, with the SAME SIGNATURE so it can be
   // dropped straight into FacilityProfileScreen's onRequireAccount prop. That screen
   // already routes ask-a-question, write-a-review and report-content through that one
@@ -1441,6 +1495,13 @@ export default function App() {
         else pendingEventLinkRef.current = target
         return
       }
+      // ada://isletme-bagla/<code>: the link screen with the code filled in. The code is never logged.
+      const orgLinkTarget = EVENTS_ORGANISER ? parseLinkPlaceDeepLink(url) : null
+      if (orgLinkTarget) {
+        pendingOrgLinkRef.current = { code: orgLinkTarget.code, at: Date.now() }
+        if (duyuruReadyRef.current && runOrgLinkRef.current) runOrgLinkRef.current()
+        return
+      }
       try {
         const parsed     = new URL(url.replace('ada://', 'https://x/'))
         const qp         = parsed.searchParams
@@ -1499,6 +1560,8 @@ export default function App() {
       // launch, as the wizard does.
       if (!sessionRef.current) { if (!showWelcome) { setShowWelcome(true); return true } return false }
       if (onbStepRef.current === 'duty') return false
+      // The add form (events organiser) sits above everything the content selector shows after the provider screens: its own sheet first, then it saves and closes.
+      if (eventForm) { if (eventFormBackRef.current?.()) return true; setEventForm(null); return true }
       // Duty first: a notification opens the duty list ON TOP of Notifications (slice 10).
       if (showDutyList) { console.log('[push-route] reset backchain'); closeDutyList(); return true }
       if (showNotifs) { closeNotifs(); return true }
@@ -1538,6 +1601,7 @@ export default function App() {
         return true
       }
       if (showCars) { setShowCars(false); return true }
+      if (showMyEvents) { setShowMyEvents(false); return true }
       if (showMarketplace) { if (marketplaceBackRef.current?.()) return true; setShowMarketplace(null); return true }
       // Partner page before the list: back steps partner -> list -> Home.
       if (eateryPartner) { if (eateryPartnerBackRef.current?.()) return true; if (eateryFromMap) setShowEatery(false); setEateryPartner(null); return true }
@@ -1553,6 +1617,9 @@ export default function App() {
       // Explore module's layers — submit, my submissions (+ its edit form), saved, group —
       // exactly as their buttons do, before the module itself closes.
       if (selectedExplorePlace) { if (placeBackRef.current?.()) return true; setSelectedExplorePlace(null); return true }
+      // İşletmem / İşletmeni bağla sit under the Keşfet place page they can open ("Keşfet sayfanı gör").
+      if (orgLink) { setOrgLink(null); return true }
+      if (orgHub) { setOrgHub(null); return true }
       if ((showExploreBeach || showExplore) && exploreBackRef.current?.()) return true
       if (showExploreBeach)     { closeExploreBeach(); return true }
       if (showExplore)          { setShowExplore(false); return true }
@@ -1577,7 +1644,7 @@ export default function App() {
       return false
     })
     return () => sub.remove()
-  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
+  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMyEvents, eventForm, orgHub, orgLink, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
 
   useEffect(() => {
     Promise.all([
@@ -1840,13 +1907,17 @@ export default function App() {
     // and the refresh that follows foregrounding closed Notifications under the user.
     const uid = session?.user?.id ?? null
     if (uid !== prevUidRef.current) {
+      // The add form, its sheets and the draft row they hold belong to the account that opened them; this phone's copies of its drafts go at sign-out / deletion.
+      // pendingEventFormRef stays: it holds only a guest's timestamp and has to outlive the guest's sign-out on the way to the sign-up form.
+      if (prevUidRef.current) clearLocalEventDrafts(prevUidRef.current)
+      setEventForm(null); setOrgFormSheet(null); dobIntentRef.current = null; orgIntentRef.current = null
       prevUidRef.current = uid
       menuAnim.setValue(260)
       setShowMenu(false)
       setShowNotifs(false)
     }
     if (!session) {
-      setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
+      dobIntentRef.current = null; orgIntentRef.current = null; setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
     }
     setProfileLoadFailedUid(null)
     profileRecoveryRef.current.load(session)
@@ -2493,6 +2564,38 @@ export default function App() {
       } catch {}
     })())
   }, [duyuruReady, session?.user?.id])
+  // A parked ada://isletme-bagla link opens the link screen once the user is in the app as a real account; a guest meets the
+  // sign-in gate first and the link resumes after sign-up (App never unmounts, so the ref survives). Closing the gate drops it.
+  useEffect(() => { if (duyuruReady && pendingOrgLinkRef.current != null) runOrgLinkRef.current?.() }, [duyuruReady, session?.user?.id])
+  // A parked "Etkinlik ekle" from the guest gate runs once the account is real and its profile has loaded.
+  useEffect(() => { if (duyuruReady && pendingEventFormRef.current != null) runEventFormRef.current?.() }, [duyuruReady, session?.user?.id, profileUid])
+  // "Doğum tarihini ekle" (E2) took the person to Profil: once the date of birth is saved and `profile` has it, 18+ goes on to the form (every gate runs
+  // again through openEventForm), under 18 gets E1. Leaving Profil without saving drops nothing: the intent just expires (30 min) or is cleared on sign-out.
+  useEffect(() => {
+    const it = dobIntentRef.current
+    const dob = profile?.date_of_birth
+    if (!it || !dob || !EVENTS_ORGANISER || profileUid !== session?.user?.id) return
+    dobIntentRef.current = null
+    setDobFocusAt(null)
+    if (Date.now() - it.at > 30 * 60 * 1000) return
+    if (!isAdultForOrder(dob)) { setOrgFormSheet('adult'); return }
+    openEventForm({ ownerPlace: it.ownerPlace ?? null, draft: it.draft ?? null })
+  }, [profile?.date_of_birth, profileUid])
+  // ADA Preview only: Hakkında's E1 / E2 test buttons open the age sheet without touching the account (utils/orgAgePreview.js).
+  useEffect(() => onAgeSheetRequest(kind => setOrgFormSheet(kind)), [])
+  // The Events tab shows "Etkinlik ekle" to a signed-in account only while the server switch is open for it; asked again each time Events opens.
+  useEffect(() => {
+    const uid = session?.user?.id
+    if (!EVENTS_ORGANISER || !uid || isGuest(session)) { setOrgAccess(false); return }
+    let gone = false
+    ;(async () => {
+      try {
+        const { data, error } = await supabase.rpc('my_event_access')
+        if (!gone) setOrgAccess(!error && data === 'open')
+      } catch { if (!gone) setOrgAccess(false) }
+    })()
+    return () => { gone = true }
+  }, [session?.user?.id, showEvents])
   useEffect(() => {
     if (!duyuruReady || pendingEventLinkRef.current == null || !openEventLinkRef.current) return
     const target = pendingEventLinkRef.current
@@ -2909,6 +3012,9 @@ export default function App() {
     content = <InsuranceDashboardScreen session={session} lang={lang} />
   // Duty list ABOVE Notifications: a notification opens it on top, and back returns to the
   // notifications at the same scroll (slice 10).
+  } else if (eventForm && EVENTS_ORGANISER && session?.user?.id === eventForm.uid) {
+    content = <EventFormScreen key={`${eventForm.draft?.id ?? 'new'}:${eventForm.at ?? 0}`} session={session} lang={lang} profile={profile} draft={eventForm.draft} ownerPlace={eventForm.ownerPlace} userLocation={userLocation}
+      backRef={eventFormBackRef} onBack={() => setEventForm(null)} onAddAnother={() => openEventForm({ ownerPlace: eventForm.ownerPlace })} />
   } else if (showDutyList) {
     content = <DutyListScreen onBack={closeDutyList} lang={lang} userLocation={userLocation} locationDenied={locationDenied} locationCanAsk={locationCanAsk} onEnableLocation={enableLocation} initialRegion={dutyInitialRegion} />
   } else if (showNotifs) {
@@ -2936,7 +3042,9 @@ export default function App() {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
           session={session} onRequireAccount={requireAccount} onGoingAdded={askPushAfterGoing}
-          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))} />
+          selectedEvent={openedEvent} onOpenEvent={setOpenedEvent} onCloseEvent={() => (eventFromHome ? closeEvents() : setOpenedEvent(null))}
+          adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder)}
+          onAddEvent={EVENTS_ORGANISER && (isGuest(session) || (orgAccess && !(profile?.date_of_birth && !isAdultForOrder(profile.date_of_birth)))) ? () => openEventForm({}) : null} />
       : <ComingSoonScreen lang={lang} moduleKey="events" titleKey="menuEvents" session={session} onBack={closeEvents} />
   // PARKED, NOT DEAD. `showAgentOnboarding` is never set to true any more: the only
   // caller was the "become an agent" CTA on AccommodationScreen, removed in Slice 3c
@@ -3372,6 +3480,22 @@ export default function App() {
         ))}
       </View>
     )
+  } else if (showMyEvents && EVENTS_ORGANISER) {
+    content = <MyEventsScreen session={session} lang={lang} onBack={() => setShowMyEvents(false)} onAddEvent={() => openEventForm({})} onOpenDraft={raw => openEventForm({ draft: raw })} />
+  } else if (orgLink && EVENTS_ORGANISER) {
+    content = <LinkPlaceScreen session={session} lang={lang} initialCode={orgLink.code} onBack={() => setOrgLink(null)}
+      onLinked={p => { setOrgLink(null); setOrgHub({ place_id: p.place_id, name: p.name }) }} />
+  } else if (orgHub && EVENTS_ORGANISER) {
+    content = <OrganiserHubScreen session={session} lang={lang} place={orgHub} onBack={() => setOrgHub(null)} onUnlinked={() => setOrgHub(null)}
+      onAddEvent={p => openEventForm({ ownerPlace: p })} onOpenDraft={(raw, p) => openEventForm({ draft: raw, ownerPlace: p })}
+      onOpenPlacePage={async id => {
+        try {
+          const { data, error } = await supabase.from('places').select(PLACE_COLS).eq('id', id).eq('status', 'active').maybeSingle()
+          if (error || !data) return false
+          setSelectedExplorePlace(data)
+          return true
+        } catch { return false }
+      }} />
   } else if (showMarketplace && MARKETPLACE) {
     // Bandabuliya. Dark module: no ComingSoon fallback (NO_WAITLIST). MARKETPLACE is true only when live or on dev / ADA Preview.
     content = <MarketplaceScreen lang={lang} session={session} profile={profile} backRef={marketplaceBackRef}
@@ -3603,6 +3727,8 @@ export default function App() {
                 initialRoutesMode={mapRoutesMode}
                 initialEventsMode={mapEventsMode}
                 initialEventRange={mapEventRange}
+                // `=== true` keeps this a different string from EventsScreen's mount: scripts/test-event-views.mjs counts that one.
+                adult={viewerIsAdult(session, profileUid, profile?.date_of_birth, isAdultForOrder) === true}
               />
               </BLErrorBoundary>
             ) : (
@@ -3644,7 +3770,13 @@ export default function App() {
             onLangChange={newLang => setProfile(prev => ({ ...prev, preferred_language: newLang }))}
             onAvatarChange={url => setProfile(prev => ({ ...prev, avatar_url: url }))}
             onOpenMyListings={MARKETPLACE ? () => setShowMarketplace('mine') : null}
+            onOpenMyEvents={EVENTS_ORGANISER ? () => setShowMyEvents(true) : null}
+            onOpenOrgHub={EVENTS_ORGANISER ? p => setOrgHub({ place_id: p.place_id, name: p.name }) : null}
+            onOpenOrgLink={EVENTS_ORGANISER ? () => setOrgLink({ code: '' }) : null}
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
+            dobFocusAt={EVENTS_ORGANISER ? dobFocusAt : null}
+            onDobFocusDone={() => setDobFocusAt(null)}
+            onDobSaved={EVENTS_ORGANISER ? reloadProfile : null}
           />
         )}
 
@@ -3766,7 +3898,8 @@ export default function App() {
     console.log(`[push-route] reset oliNavigate ${target}`)
     setShowDutyList(false); setShowEvents(false); setShowAccommodation(false); setShowHotels(false)
     setShowPets(false); setPetsSubScreen(null); setShowHomeServices(false)
-    setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null)
+    setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null); setShowMyEvents(false); setOrgHub(null); setOrgLink(null); setEventForm(null)
+    dobIntentRef.current = null
     setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setConnectivityOperator(null); setShowTowing(false)
     setShowNewcomerEssentials(false); setShowStudentHub(false); setShowExchangeRates(false); setShowLiveScores(false)
     setSelectedExplorePlace(null); setShowNotifs(false)
@@ -3801,6 +3934,28 @@ export default function App() {
   }
   oliNavigateRef.current = oliNavigate
   openDuyuruRef.current = id => { oliNavigate('duyurular'); setDuyuruOpenId(id) }
+  runOrgLinkRef.current = () => {
+    const link = pendingOrgLinkRef.current
+    if (!link || !EVENTS_ORGANISER) return
+    if (Date.now() - link.at > 30 * 60 * 1000) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
+    if (isAdmin) { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false; return }
+    if (isGuest(session)) {
+      if (!orgLinkGatedRef.current) { orgLinkGatedRef.current = true; requireAccount('evOrgLinkGuest') }
+      return
+    }
+    pendingOrgLinkRef.current = null
+    orgLinkGatedRef.current = false
+    oliNavigate(null); setShowMyEvents(false); setOrgHub(null); setOrgLink({ code: link.code })
+  }
+  runEventFormRef.current = () => {
+    const pending = pendingEventFormRef.current
+    if (!pending || !EVENTS_ORGANISER) return
+    if (Date.now() - pending.at > 30 * 60 * 1000 || isAdmin) { pendingEventFormRef.current = null; return }
+    // Still a guest, or the new account's profile has not loaded yet: keep it parked.
+    if (isGuest(session) || profileUid !== session.user.id) return
+    pendingEventFormRef.current = null
+    openEventForm({})
+  }
   openEventLinkRef.current = target => { if (target === true) { oliNavigate('events'); setOpenedEvent(null); setEventFromHome(false) } else { oliNavigate(null); openEventFromHome(target) } }
 
   // City-welcome routing: same reset-then-open shape as oliNavigate, but it also
@@ -4141,8 +4296,34 @@ export default function App() {
         ctaKey={gateKey === 'dovecGateAccount' ? 'dovecGateSignup' : gateKey === 'lsFollowGuestGate' ? 'lsFollowGuestCta' : undefined}
         lang={lang}
         onSignUp={gateSignUp}
-        onClose={() => { gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null) }}
+        onClose={() => {
+          if (gateKey === 'evOrgLinkGuest') { pendingOrgLinkRef.current = null; orgLinkGatedRef.current = false }
+          if (gateKey === 'evOrgAddGuest') pendingEventFormRef.current = null
+          gateMapEventsRef.current = null; gateLiveScoresRef.current = null; setGateKey(null)
+        }}
       />
+
+      {/* Why "Etkinlik ekle" did not open (events organiser). E1 / E2 are the shared age sheet (also Profil's row); closed / banned / net stay plain. In the final return, never in the selector. */}
+      <OrganiserAgeSheet kind={orgFormSheet === 'adult' || orgFormSheet === 'nodob' ? orgFormSheet : null} lang={lang}
+        onClose={() => setOrgFormSheet(null)}
+        onAddDob={() => {
+          // The intent (place / draft) waits up to 30 min for the date of birth; saving it in Profil resumes through openEventForm (the effect below).
+          dobIntentRef.current = { at: Date.now(), ...(orgIntentRef.current ?? {}) }
+          setOrgFormSheet(null); closeEvents(); setActiveTab('profile'); setDobFocusAt(Date.now())
+        }} />
+      <BottomSheet visible={orgFormSheet === 'closed' || orgFormSheet === 'banned' || orgFormSheet === 'net'} onClose={() => setOrgFormSheet(null)} title={t('evOrgRow', lang)} lang={lang}>
+        {(() => {
+          if (orgFormSheet === 'closed' || orgFormSheet === 'banned' || orgFormSheet === 'net') lastOrgSheetRef.current = orgFormSheet
+          const kind = lastOrgSheetRef.current
+          const text = kind === 'closed' ? 'evOrgErrClosed' : kind === 'banned' ? 'contentBannedUser' : 'evOrgConnErr'
+          return (
+            <>
+              <Text style={{ ...typeTokens.body, color: colors.textPrimary, marginTop: 4 }}>{t(text, lang)}</Text>
+              <Button title={t('done', lang)} onPress={() => setOrgFormSheet(null)} fullWidth style={{ marginTop: 16 }} />
+            </>
+          )
+        })()}
+      </BottomSheet>
 
       {/* In the FINAL return, next to PolicyUpdateNotice — never in the content selector.
           `visible` repeats the splash/carousel conditions of selector branches 1 and 2 on

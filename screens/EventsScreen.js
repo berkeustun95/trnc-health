@@ -2,7 +2,7 @@ import EventsListTopSlot from '../components/ads/EventsListTopSlot'
 import EventsListInlineSlot from '../components/ads/EventsListInlineSlot'
 import EventsListBottomSlot from '../components/ads/EventsListBottomSlot'
 import EventsDetailBottomSlot from '../components/ads/EventsDetailBottomSlot'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ScrollView,
   Image, Dimensions, ActivityIndicator, RefreshControl, Linking,
@@ -15,21 +15,28 @@ import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
 import ScreenHeader from '../components/ScreenHeader'
 import MascotIntroCard from '../components/MascotIntroCard'
-import { colors, shadow, ellipsizeSlack } from '../constants/theme'
-import { t, tCity, dateLocale } from '../constants/i18n'
+import { colors, shadow, ellipsizeSlack, space } from '../constants/theme'
+import { t, tCount, tCity, dateLocale } from '../constants/i18n'
 import { eventRegion } from '../utils/regionFromText'
 import FilterDropdown from '../components/FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { openTicketUrl } from '../utils/events'
 import BackButton from '../components/BackButton'
-import { REDESIGN, EVENTS_SOCIAL } from '../constants/redesign'
+import { REDESIGN, EVENTS_SOCIAL, EVENTS_FIND, EVENTS_VIEWS } from '../constants/redesign'
+import EventViewRow from '../components/events/EventViewRow'
+import EventDatesSheet from '../components/events/EventDatesSheet'
+import { useRowMore, RowMoreArrow } from '../components/events/RowMore'
+import { baseSet, loadGoingCounts, popularAvailable, newShows, composeView, openDateIds, availableViews, effectiveView } from '../utils/eventViews'
+import EventFindBar, { FreeFilterPill } from '../components/events/EventFindBar'
+import { indexEvents, searchIndex, hasSearch, isFreeEvent } from '../utils/eventSearch'
+import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import ShareSheet from '../components/duyurular/ShareSheet'
 import GoingToggle from '../components/events/GoingToggle'
 import { eventShareUrl } from '../constants/eventShare'
 import { bumpEventStat } from '../utils/eventStats'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { formatPetDate } from '../constants/petsContent'
-import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, startOfDay } from '../utils/eventVisibility'
+import { maybeListedFilter, isEventOver, eventOverlaps, isRunningFromEarlierDay, ongoingEndLabel, dateRange, dateWindows, eventInWindows, wayOutDateFilter, startOfDay } from '../utils/eventVisibility'
 import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
@@ -107,7 +114,10 @@ const DATE_FILTERS_SOCIAL = [
 ]
 
 
-function matchesDate(event, key, pickedDate) {
+function matchesDate(event, key, pickedDate, windows, now) {
+  // EVENTS_FIND: every choice runs to 05:00 Cyprus time (utils/eventVisibility.js); `windows` is computed once per pass, and
+  // the counts below use this same function.
+  if (EVENTS_FIND) return !windows || eventInWindows(event, windows, now)
   const range = dateRange(key, pickedDate)
   if (!range) return true
   // Listed at some point inside the range, not only STARTING in it: a festival running today
@@ -130,8 +140,11 @@ function formatEventTime(start, end) {
   return `${startStr} – ${e.toLocaleTimeString('en-GB', opts)}`
 }
 
+const EVENT_COLUMNS = 'id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text'
+
 function priceLabel(event, lang) {
   if (event.price_text) return event.price_text
+  if (EVENTS_FIND && isFreeEvent(event)) return t('evFree', lang)   // a recorded 0 reads "Ücretsiz", not "from ₺0"
   if (event.price_from != null) return `${t('eventPriceFrom', lang)} ₺${event.price_from}`
   return null
 }
@@ -165,14 +178,18 @@ function formatCardDate(start, lang) {
     { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function EventCard({ event, lang, onPress }) {
+function EventCard({ event, lang, onPress, more = 0, onDates }) {
   const img = event.images?.[0]
   const venue = venueCityLabel(event.location)
 
   return (
-    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.88}>
+    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.88}
+      // A screen reader sees the card as one element, so the date list is also an action on it.
+      {...(more > 0 && { accessibilityActions: [{ name: 'dates', label: tCount('evMoreDates', more, lang) }], onAccessibilityAction: e => { if (e.nativeEvent.actionName === 'dates') onDates() } })}>
       {img
-        ? <RemoteImage source={{ uri: img }} style={s.thumb} resizeMode="cover" />
+        // Keyed by card height: Android's expo-image goes blank when a mounted image is resized,
+        // which is what switching views does to a card that gains the "+N dates" line.
+        ? <RemoteImage key={more > 0 ? 'tall' : 'base'} source={{ uri: img }} style={s.thumb} resizeMode="cover" />
         : <View style={[s.thumb, s.thumbFallback]}>
             <Ionicons name="calendar-outline" size={32} color={colors.border} />
           </View>
@@ -196,6 +213,13 @@ function EventCard({ event, lang, onPress }) {
           <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>{formatCardDate(event.start_date, lang)}</Text>
         </View>
+        {more > 0 && (
+          <TouchableOpacity style={find.moreTag} onPress={onDates} activeOpacity={0.7} hitSlop={find.moreTagSlop}
+            accessibilityRole="button" accessibilityLabel={tCount('evMoreDates', more, lang)}>
+            <Text style={find.moreTagText} numberOfLines={1}>{tCount('evMoreDates', more, lang)}</Text>
+            <Ionicons name="chevron-down" size={12} color={C.primaryDark} />
+          </TouchableOpacity>
+        )}
         <View style={s.infoRow}>
           <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={s.infoText} numberOfLines={1}>
@@ -590,7 +614,7 @@ function ListFrame({ children }) {
 // selectedEvent / onOpenEvent / onCloseEvent are App.js state (openedEvent), like Accommodation's
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
-export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent }) {
+export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false, onAddEvent = null }) {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -599,8 +623,15 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
   const [pickedDate, setPickedDate] = useState(null)
   const [showDatePicker, setShowDatePicker] = useState(false)
   const [district, setDistrict] = useState(initialDistrict)
+  const [query, setQuery] = useState('')          // EVENTS_FIND: search box
+  const [freeOnly, setFreeOnly] = useState(false) // EVENTS_FIND: Ücretsiz
+  const [viewKey, setViewKey] = useState('all')   // EVENTS_VIEWS: the open view (Tümü / Popüler / Yeni eklenenler); survives opening an event
+  const [goingCounts, setGoingCounts] = useState(null)   // EVENTS_VIEWS: Map(event id -> 3 or more going), null = unknown or the read failed
+  const [countsEpoch, setCountsEpoch] = useState(0)
+  const listRef = useRef(null)
   const [loadError, setLoadError] = useState(false)   // fetch failed → ErrorState, never "no upcoming events"
   const insets = useSafeAreaInsets()
+  const now = useEventsNow(EVENTS_FIND)   // EVENTS_FIND: one clock for the whole screen, moved at 00:00 / 05:00 Cyprus time and on return to the app
 
   const load = useCallback(async () => {
     // Listed until end_date, or 06:00 Cyprus the morning after for events with no end — the
@@ -608,32 +639,65 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     const now = new Date()
     const { data, error } = await supabase
       .from('events')
-      .select('id, title, description, images, start_date, end_date, location, location_url, organizer_name, category, ticket_url, latitude, longitude, price_from, price_text')
+      // EVENTS_FIND: the search reads the translated description. EVENTS_VIEWS: the feed views read created_at, source and last_seen_at.
+      .select(EVENTS_FIND ? `${EVENT_COLUMNS}, description_i18n${EVENTS_VIEWS ? ', created_at, source, last_seen_at, is_nightlife' : ''}` : EVENT_COLUMNS)
       .eq('status', 'approved')
       .or(maybeListedFilter(now))
       .order('start_date', { ascending: true })
     setLoadError(!!error)
     setEvents(error ? [] : (data ?? []).filter(e => !isEventOver(e, now)).map(withReadableTitle))
     setLoading(false)
+    if (EVENTS_VIEWS) setCountsEpoch(n => n + 1)   // a refresh asks for the going counts again
   }, [])
   const retry = () => { setLoading(true); load() }
 
-  const filtered = events
-    .filter(e => matchesCategory(e, category))
-    .filter(e => matchesDate(e, dateFilter, pickedDate))
-    .filter(e => !district || eventRegion(e) === district)
+  // EVENTS_FIND: ended events drop out as the clock moves; the folded search texts are built once per (events, language); the
+  // date windows once per pass. Off: everything below is computed per render exactly as before.
+  // A minute tick must not rebuild the folded texts or redraw the list: `live`, `filtered` and the counts keep their previous
+  // reference while they hold the same things (useStable).
+  const live = useStable(useMemo(() => (EVENTS_FIND ? events.filter(e => !isEventOver(e, now)) : events), [events, now]))
+  const index = useMemo(() => (EVENTS_FIND ? indexEvents(live, eventRegion, lang) : null), [live, lang])
+  const searched = useMemo(() => (EVENTS_FIND ? searchIndex(index, query) : events), [index, query, events])
+  const dateWins = useMemo(() => (EVENTS_FIND ? dateWindows(dateFilter, pickedDate, now) : null), [dateFilter, pickedDate, now])
+  // EVENTS_VIEWS: the base set (utils/eventViews.js) and which views exist. Availability comes from the base set alone, so a search
+  // or a filter can never make a view disappear. The counts are read once per set of ids (and on refresh); a failed first read hides Popüler.
+  const base = useStable(useMemo(() => (EVENTS_VIEWS ? baseSet(events, { now, adult }) : []), [events, now, adult]))
+  const fetchCounts = EVENTS_VIEWS ? ids => loadGoingCounts(ids, chunk => supabase.rpc('event_going_counts', { p_ids: chunk })) : null
+  const baseIdsKey = useMemo(() => base.map(e => e.id).join(','), [base])
+  useEffect(() => {
+    if (!EVENTS_VIEWS) return undefined
+    if (!baseIdsKey) { setGoingCounts(null); return undefined }
+    let active = true
+    fetchCounts(baseIdsKey.split(',')).then(c => { if (active && c) setGoingCounts(c) })   // a failed re-read keeps the last good counts
+    return () => { active = false }
+  }, [baseIdsKey, countsEpoch])
+  const newIdx = useMemo(() => (EVENTS_VIEWS ? newShows(base, now) : null), [base, now])
+  const views = EVENTS_VIEWS ? availableViews({ popular: popularAvailable(base, goingCounts), fresh: newIdx.keys.size > 0 }) : ['all']
+  const activeView = effectiveView(viewKey, views)
+  useEffect(() => { if (EVENTS_VIEWS && viewKey !== activeView) setViewKey(activeView) }, [viewKey, activeView])
+  const compute = () => {
+    const v = composeView({
+      searched, view: activeView, base, counts: goingCounts, idx: newIdx, district, regionOf: eventRegion,
+      categoryOk: e => matchesCategory(e, category), dateOk: e => matchesDate(e, dateFilter, pickedDate, dateWins, now),
+      freeOnly: EVENTS_FIND && freeOnly, isFree: isFreeEvent,
+    })
+    // İlçe lists only districts that have events; a selected district stays listed even at 0. eventRegion: coordinates first, else
+    // the town at the end of the location text. The Ücretsiz chip shows only when something in view is free (it stays while it is on).
+    return { ...v, freeAvailable: EVENTS_FIND && v.freeAvailable }
+  }
+  const memoView = useMemo(() => (EVENTS_FIND ? compute() : null), [searched, activeView, base, goingCounts, newIdx, category, dateWins, now, district, freeOnly, dateFilter, pickedDate])
+  const view = EVENTS_FIND ? memoView : compute()
+  const filtered = useStable(view.filtered)
+  const districtCounts = useStable(view.districtCounts, sameJson)
+  const datesById = useStable(view.datesById ?? null, sameJson)
+  const [datesOf, setDatesOf] = useState(null)   // EVENTS_VIEWS: the dates (ids) the open "+N tarih" list was opened with
+  const openDates = EVENTS_VIEWS ? openDateIds(datesById, datesOf).map(id => events.find(e => e.id === id)).filter(Boolean) : []
+  const datesGone = !!datesOf && openDates.length === 0
+  useEffect(() => { if (datesGone) setDatesOf(null) }, [datesGone])   // or the list would open by itself when the dates come back
+  const freeAvailable = view.freeAvailable
 
   useEffect(() => { load() }, [load])
 
-  // İlçe lists only districts that have events, counted under the OTHER active filters, so
-  // no choice leads to an empty list. A selected district stays listed even at 0.
-  // eventRegion: coordinates first, else the town at the end of the location text.
-  const districtCounts = {}
-  for (const e of events) {
-    if (!matchesCategory(e, category) || !matchesDate(e, dateFilter, pickedDate)) continue
-    const r = eventRegion(e)
-    if (r) districtCounts[r] = (districtCounts[r] ?? 0) + 1
-  }
   const districtOptions = REGIONS
     .filter(r => districtCounts[r] || r === district)
     .map(r => ({ value: r, label: t(REGION_LABEL_KEY[r], lang), count: districtCounts[r] ?? 0 }))
@@ -656,36 +720,106 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     })
   }
 
+  // EVENTS_FIND: when a filter value changes, the chosen pill is scrolled into view once if the row cuts it off. Positions are the
+  // pills' own latest layout inside the scroll content (refreshed on every layout), the row's width and offset come from the scroll view.
+  const pillPos = useRef({})
+  // True while at least 12pt of the dropdown row is hidden behind its right edge: shows the arrow (components/events/RowMore.js).
+  const rowMoreState = useRowMore()
+  const { ref: rowScroll, view: rowView, more: rowMore } = rowMoreState
+  // The row is gone while loading or failed and comes back at its start.
+  useEffect(() => { if (loading || loadError) rowView.current.x = 0 }, [loading, loadError])
+  const lastFilters = useRef({ category, date: dateFilter + String(pickedDate), district })
+  useEffect(() => {
+    if (!EVENTS_FIND) return undefined
+    const cur = { category, date: dateFilter + String(pickedDate), district }
+    const changed = ['category', 'date', 'district'].find(k => cur[k] !== lastFilters.current[k])
+    lastFilters.current = cur
+    if (!changed) return undefined
+    // After the new text has laid out.
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pos = pillPos.current[changed]
+      const { x, w } = rowView.current
+      if (pos && w > 0 && (pos.x < x || pos.x + pos.width > x + w)) rowScroll.current?.scrollTo({ x: Math.max(0, pos.x - 16), animated: true })
+    }))
+    return () => cancelAnimationFrame(id)
+  }, [category, dateFilter, pickedDate, district])
+
   // The three filters, shared by both layouts (legacy: equal-width row; redesign: FilterBar).
-  const renderDropdowns = itemStyle => (<>
+  const renderDropdowns = baseItemStyle => {
+    // EVENTS_FIND: the pills keep their natural width inside a scrolling row (see findRow); a chosen value stays readable.
+    const itemStyle = EVENTS_FIND ? [baseItemStyle, find.item] : baseItemStyle
+    const slop = EVENTS_FIND ? find.slop : undefined
+    return (<>
+                <PillSlot k="category" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddCategory', lang)}
                   lang={lang}
                   options={CATEGORIES.filter(c => c.key !== 'all').map(c => ({ value: c.key, label: t(c.labelKey, lang) }))}
                   value={category === 'all' ? null : category}
                   onChange={v => setCategory(v ?? 'all')}
                 />
+                </PillSlot>
+                <PillSlot k="date" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddDate', lang)}
                   lang={lang}
-                  options={(EVENTS_SOCIAL ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
+                  options={(EVENTS_SOCIAL || EVENTS_FIND ? DATE_FILTERS_SOCIAL : DATE_FILTERS).filter(d => d.key !== 'all').map(d => ({ value: d.key, label: t(d.labelKey, lang) }))}
                   value={dateFilter === 'all' || dateFilter === 'picked' ? null : dateFilter}
                   selectedLabel={dateFilter === 'picked' && pickedDate
                     ? formatPetDate(pickedDate, lang) : null}
                   onChange={v => { setDateFilter(v ?? 'all'); if (v == null) setPickedDate(null) }}
                   extraAction={{ label: t('datePickDate', lang), icon: 'calendar', onPress: openDatePicker }}
                 />
+                </PillSlot>
+                <PillSlot k="district" pos={EVENTS_FIND ? pillPos : null}>
                 <FilterDropdown
                   style={itemStyle}
+                  hitSlop={slop}
                   label={t('ddDistrict', lang)}
                   lang={lang}
                   options={districtOptions}
                   value={district}
                   onChange={setDistrict}
                 />
-  </>)
+                </PillSlot>
+    </>)
+  }
+
+  // EVENTS_FIND: the three dropdowns scroll sideways at their natural width; Ücretsiz stays fixed beside them, same row.
+  const findRow = EVENTS_FIND ? (
+    <View style={[find.row, !REDESIGN && find.rowLegacy]}>
+      <View style={find.scroll}>
+        <ScrollView ref={rowScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={find.scrollContent} {...rowMoreState.props}>
+          {renderDropdowns()}
+        </ScrollView>
+        {rowMore && <RowMoreArrow onPress={() => rowScroll.current?.scrollToEnd({ animated: true })} lang={lang} />}
+      </View>
+      {(freeAvailable || freeOnly) && <FreeFilterPill on={freeOnly} onPress={() => setFreeOnly(f => !f)} lang={lang} style={find.free} />}
+    </View>
+  ) : null
+
+  // EVENTS_VIEWS: Tümü · Popüler · Yeni eklenenler, directly above the dropdown row; no row when there is nothing to switch to.
+  const openView = k => { setViewKey(k); listRef.current?.scrollToOffset({ offset: 0, animated: false }) }
+  const viewLabel = k => t(k === 'all' ? 'filterAll' : k === 'popular' ? 'evViewPopular' : 'evViewNew', lang)
+  const viewRow = EVENTS_VIEWS && views.length > 1
+    ? <EventViewRow views={views.map(k => ({ key: k, label: viewLabel(k) }))} active={activeView} onChange={openView} lang={lang} />
+    : null
+
+  const findBar = EVENTS_FIND
+    ? <EventFindBar query={query} onQuery={setQuery} lang={lang} style={REDESIGN ? undefined : { paddingHorizontal: 0, marginBottom: 12 }} />
+    : null
+  // Any active search or filter that finds nothing gets the way out; with no upcoming events at all it stays the plain empty state.
+  const filtersActive = EVENTS_FIND && (hasSearch(query) || freeOnly || category !== 'all' || !!district || dateFilter !== 'all' || activeView !== 'all')
+  const searchEmpty = EVENTS_FIND && !loadError && filtered.length === 0 && filtersActive && live.length > 0
+  const wayOut = () => {
+    setQuery(''); setFreeOnly(false); setCategory('all'); setDistrict(null); setPickedDate(null); setViewKey('all')
+    setDateFilter(wayOutDateFilter(live, now))   // this week, or everything upcoming when this week is empty
+  }
 
   // list_top / list_bottom / list_inline: ONE mount each (the guard counts exactly one per
   // wrapper in this file), shared by both layouts.
@@ -714,13 +848,22 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     <ListFrame>
     <SafeAreaView style={s.safe} edges={['top']}>
       {REDESIGN ? (
-        <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+        <View>
+          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+          {/* Events organiser (EVENTS_ORGANISER): a quiet text button, never a floating one. App passes null when this account must not see it. */}
+          {!!onAddEvent && (
+            <TouchableOpacity style={find.addEvent} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
+              <Text style={find.addEventText} numberOfLines={1}>{t('evOrgAddEvent', lang)}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       ) : (<>
       <PageBackground topic="events" />
       <ScreenHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
       </>)}
       {/* Fixed above the list (FilterBar is flexShrink 0); same three filters, same meaning. */}
-      {REDESIGN && !loading && !loadError && <FilterBar>{renderDropdowns()}</FilterBar>}
+      {REDESIGN && !loading && !loadError && (EVENTS_FIND ? <>{viewRow}{findRow}</> : <FilterBar>{renderDropdowns()}</FilterBar>)}
+      {REDESIGN && !loading && !loadError && findBar}
 
       {loading ? (
         REDESIGN
@@ -728,9 +871,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           : <View style={s.center}><ActivityIndicator color={colors.primary} size="large" /></View>
       ) : (
         <FlatList
+          ref={listRef}
           data={filtered}
           keyExtractor={e => e.id}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps={EVENTS_FIND ? 'handled' : undefined}
+          keyboardDismissMode={EVENTS_FIND ? 'on-drag' : undefined}
           contentContainerStyle={[s.listContent, { paddingBottom: insets.bottom + 96 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
           ListHeaderComponent={REDESIGN ? (
@@ -748,9 +894,12 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
               {/* Three dropdowns side by side (replacing the chip rows and the City Welcome
                   district pill — that entry now simply pre-selects İlçe). Selections are screen
                   state, so they survive opening an event and coming back (overlay). */}
-              <View style={s.ddRow}>
-                {renderDropdowns(s.ddItem)}
-              </View>
+              {EVENTS_FIND ? <>{viewRow}{findRow}</> : (
+                <View style={s.ddRow}>
+                  {renderDropdowns(s.ddItem)}
+                </View>
+              )}
+              {findBar}
               {/* list_top, INSIDE the existing header so it scrolls with the chips. */}
               {topSlot}
             </View>
@@ -758,6 +907,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           ListFooterComponent={bottomSlot}
           ListEmptyComponent={
             loadError ? <ErrorState lang={lang} onRetry={retry} />
+            : searchEmpty ? (
+              <EmptyState icon="search-outline" category="explore" title={t('evSearchEmpty', lang)}
+                action={{ label: t('evSearchEmptyTap', lang), onPress: wayOut, wrap: true }} />
+            )
             : REDESIGN ? <EmptyState icon="calendar-outline" category="explore" title={t('noUpcomingEvents', lang)} />
             : <View style={s.emptyWrap}>
               <View style={s.emptyCard}>
@@ -769,7 +922,8 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           renderItem={({ item, index }) => (
             // list_inline — ONCE, after the 8th card. A point, not a modulus.
             <>
-              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} />
+              <EventCard event={item} lang={lang} onPress={() => onOpenEvent?.(item)} more={EVENTS_VIEWS ? (datesById?.[item.id]?.length ?? 1) - 1 : 0}
+                onDates={() => setDatesOf(datesById?.[item.id] ?? null)} />
               {index === 7 && inlineSlot}
             </>
           )}
@@ -813,6 +967,10 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
         the detail over the list instead of in place of it is the whole fix for the
         lost scroll position — the FlatList is never unmounted, so its native scroll
         offset survives the round trip. */}
+    {EVENTS_VIEWS && (
+      <EventDatesSheet dates={openDates} lang={lang} timeLabel={e => formatEventTime(e.start_date, e.end_date)}
+        onClose={() => setDatesOf(null)} onPick={e => { setDatesOf(null); onOpenEvent?.(e) }} />
+    )}
     {selectedEvent && (
       <View style={s.detailOverlay}>
         {REDESIGN && <SplashStatusBar style="dark" />}
@@ -823,6 +981,33 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     </View>
   )
 }
+
+// EVENTS_FIND: each pill reports where it sits in the scrolling row, so a chosen value can be brought into view. Module-level: a
+// component defined inside the screen would remount its dropdown (and close its sheet) on every render.
+function PillSlot({ k, pos, children }) {
+  // The vertical room (padding, cancelled by the negative margin) is on the wrapper: on Android a child's hitSlop is cut off at its
+  // parent's edge, so the 44 dp target needs the parent to be that tall. The row looks the same.
+  return pos ? <View style={{ paddingVertical: 5, marginVertical: -5 }} onLayout={ev => { pos.current[k] = ev.nativeEvent.layout }}>{children}</View> : children
+}
+
+// EVENTS_FIND: the dropdown row. The pills scroll (natural width, never squeezed); Ücretsiz is fixed at the right.
+const find = StyleSheet.create({
+  row:        { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: space[8] },
+  rowLegacy:  { marginBottom: 4 },
+  scroll:     { flex: 1 },
+  scrollContent: { flexDirection: 'row', alignItems: 'center', gap: space[8], paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
+  item:       { flexShrink: 0 },
+  slop:       { top: 5, bottom: 5, left: 0, right: 0 },
+  free:       { marginRight: 16 },
+  // The header's frosted pill (IconButton 'frosted'): readable over a module photo scrim as well as on the canvas.
+  addEvent:   { position: 'absolute', right: 12, top: 6, bottom: 6, maxWidth: '45%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  addEventText: { ...type.rowTitle, color: C.primaryDark },
+  // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
+  moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
+                paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },
+  moreTagText: { flexShrink: 1, fontSize: 12, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
+  moreTagSlop: { top: 8, bottom: 8, left: 10, right: 16 },
+})
 
 const legacy = StyleSheet.create({
   root:               { flex: 1, backgroundColor: colors.bg },
