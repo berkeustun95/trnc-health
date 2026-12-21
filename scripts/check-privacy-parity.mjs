@@ -166,6 +166,10 @@ const MARKERS = [
     why: 'what is counted, what is saved, and the 90 / 180 days of the nightly purge' },
   { key: 'update counts', re: /when ADA shows a pop-up about a new version of the app, we count that it was shown\. We save only whether the update was optional or required, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to check that the pop-ups work\. They are deleted automatically after 90 days\./,
     why: 'app_update_events: tier, platform, version, time; 90-day purge (20261051)' },
+  { key: 'onboarding legal basis', re: /Count the steps and answers on the welcome and notification screens/,
+    why: 'the legal-basis row beside the paragraph' },
+  { key: 'update legal basis', re: /Count how often the app update pop-up is shown/,
+    why: 'the legal-basis row beside the paragraph' },
 ]
 
 // ── The field list is DERIVED from App.js PROFILE_COLUMNS, not typed here. A column
@@ -437,7 +441,9 @@ const TR_SENTENCES = [
   { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
   { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, restorana gönderdiğiniz WhatsApp mesajına harita bağlantısı olarak eklenir ve o adresle birlikte telefonunuzda saklanır. Bize gönderilmez.' },
   { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
-  { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
+  { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
+  { key: 'TR onboarding legal basis', text: "• Karşılama ve bildirim ekranlarındaki adımları ve yanıtları saymak — Bu ekranları iyileştirmek için. Hukuki dayanak: Hizmeti iyileştirmeye ilişkin meşru menfaatimiz" },
+  { key: 'TR update legal basis', text: "• Uygulama güncelleme penceresinin kaç kez gösterildiğini saymak — Doğru çalıştığını kontrol etmek için. Hukuki dayanak: Uygulamayı güncel tutmaya ilişkin meşru menfaatimiz" },
 ]
 const squash = t => t.replace(/\s+/g, ' ')
 function loadTr() {
@@ -615,6 +621,8 @@ function self() {
       ([cs]) => cs.some(c => /60 days; the counts/.test(c.text))],
     ['onboarding counts: 180 days changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('ise 180 gün sonra', 'ise 90 gün sonra') }],
       ([,,w]) => w.trText.includes('ise 90 gün sonra')],
+    ['update pop-up counts: 90 days changed in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace(/the pop-ups work\. They are deleted automatically after 90 days/, 'the pop-ups work. They are deleted automatically after 60 days')} : c), columns],
+      ([cs]) => /the pop-ups work\. They are deleted automatically after 60 days/.test(cs[0].text)],
     ['Turkish address-book sentence reworded', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('en fazla 10 teslimat adresini', 'en fazla 20 teslimat adresini') }],
       ([,,w]) => w.trText.includes('en fazla 20 teslimat adresini')],
   ]
