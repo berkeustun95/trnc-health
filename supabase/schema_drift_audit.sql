@@ -2203,7 +2203,7 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('oli_messages_role_check', 'oli|user', 'role'),
     ('oli_messages_shape_check', '1|500|oli|user', 'body|payload|role'),
     ('oli_messages_user_id_fkey', '', 'id|user_id'),
-    ('onboarding_events_event_check', 'offer_denied|offer_granted|offer_later|offer_shown|reoffer_declined|reoffer_existing_declined|reoffer_existing_granted|reoffer_existing_shown|reoffer_granted|reoffer_shown|start_choice_guest|start_choice_signin|start_choice_signup|start_shown', 'event'),
+    ('onboarding_events_event_check', 'direct_denied|direct_dismissed|direct_granted|direct_shown|event_ask_denied|event_ask_granted|event_ask_later|event_ask_settings_opened|event_ask_settings_shown|event_ask_shown|offer_denied|offer_granted|offer_later|offer_shown|reoffer_declined|reoffer_direct_declined|reoffer_direct_granted|reoffer_direct_shown|reoffer_existing_declined|reoffer_existing_granted|reoffer_existing_shown|reoffer_granted|reoffer_shown|start_choice_guest|start_choice_signin|start_choice_signup|start_shown', 'event'),
     ('onboarding_events_pkey', '', 'id'),
     ('onboarding_events_platform_check', 'android|ios', 'platform'),
     ('onboarding_events_runtime_len_check', '64', 'runtime_version'),
