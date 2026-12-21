@@ -2230,7 +2230,7 @@ WITH report AS (
     ('1113_connectivity_links','connectivity_links_url_check'),
     -- 1129. Its key format is an H token.
     ('1129_connectivity_logo_key','connectivity_operators_logo_key_check'),
-    -- 20261202. The event list and the policy that repeats it are the 1202 H token (the three start_choice_* values: 1204).
+    -- 20261202. The event list and the policy that repeats it are the 1202 H token (the three start_choice_* values: 1204; the thirteen push-ask values: 1314).
     ('20261202_onboarding_events','onboarding_events_pkey'),
     ('20261202_onboarding_events','onboarding_events_event_check'),
     ('20261202_onboarding_events','onboarding_events_platform_check'),
@@ -3785,7 +3785,7 @@ WITH report AS (
     -- 1231-END
     -- 1202-BEGIN
     -- 20261202 onboarding_events: red until applied, never an error (to_regclass / catalogs / COALESCE).
-    UNION ALL SELECT '20261202_onboarding_events','onboarding_events: RLS on; exactly oe_insert_public (INSERT, repeats the event list (11 in 20261202, 14 since 20261204) / 2 platforms / 64-char runtime) + oe_no_update + oe_no_delete; no client SELECT / UPDATE / DELETE / TRUNCATE; INSERT only on event, platform, runtime_version; no PUBLIC',
+    UNION ALL SELECT '20261202_onboarding_events','onboarding_events: RLS on; exactly oe_insert_public (INSERT, repeats the event list (11 in 20261202, 14 since 20261204, 27 since 20261314) / 2 platforms / 64-char runtime) + oe_no_update + oe_no_delete; no client SELECT / UPDATE / DELETE / TRUNCATE; INSERT only on event, platform, runtime_version; no PUBLIC',
       COALESCE((SELECT c.relrowsecurity
                        AND NOT has_table_privilege('anon', c.oid, 'SELECT,UPDATE,DELETE,TRUNCATE')
                        AND NOT has_table_privilege('authenticated', c.oid, 'SELECT,UPDATE,DELETE,TRUNCATE')
@@ -3832,6 +3832,23 @@ WITH report AS (
       AND COALESCE((SELECT with_check LIKE '%''start_choice_signup''%' AND with_check LIKE '%''start_choice_signin''%' AND with_check LIKE '%''start_choice_guest''%'
                       FROM pg_policies WHERE schemaname = 'public' AND tablename = 'onboarding_events' AND policyname = 'oe_insert_public'), false)
     -- 1204-END
+    -- 1314-BEGIN
+    -- 20261314: the thirteen push-ask events, in BOTH places that hold the event list (same names as 20261202, so no E / Q3
+    -- row; the 1202 token keeps the rest). Red until applied, never an error.
+    UNION ALL SELECT '20261314_onboarding_events_push_asks','onboarding_events: direct_* (4), reoffer_direct_* (3), event_ask_* (6) allowed by onboarding_events_event_check AND repeated in oe_insert_public',
+      COALESCE((SELECT bool_and(strpos(pg_get_constraintdef(c.oid), '''' || x || '''') > 0)
+                  FROM pg_constraint c, unnest(ARRAY['direct_shown','direct_granted','direct_denied','direct_dismissed',
+                  'reoffer_direct_shown','reoffer_direct_granted','reoffer_direct_declined',
+                  'event_ask_shown','event_ask_granted','event_ask_denied','event_ask_later',
+                  'event_ask_settings_shown','event_ask_settings_opened']) x
+                 WHERE c.conrelid = to_regclass('public.onboarding_events') AND c.conname = 'onboarding_events_event_check'), false)
+      AND COALESCE((SELECT bool_and(strpos(p.with_check, '''' || x || '''') > 0)
+                      FROM pg_policies p, unnest(ARRAY['direct_shown','direct_granted','direct_denied','direct_dismissed',
+                  'reoffer_direct_shown','reoffer_direct_granted','reoffer_direct_declined',
+                  'event_ask_shown','event_ask_granted','event_ask_denied','event_ask_later',
+                  'event_ask_settings_shown','event_ask_settings_opened']) x
+                     WHERE p.schemaname = 'public' AND p.tablename = 'onboarding_events' AND p.policyname = 'oe_insert_public'), false)
+    -- 1314-END
     -- 1205-BEGIN
     -- 20261205 data jobs. Red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE). Own facts only:
     -- (a) both tables: RLS on, ZERO policies, no anon/authenticated privilege (table or any column), service_role keeps it;
