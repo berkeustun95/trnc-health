@@ -323,6 +323,9 @@ const EXPECTED_SCALARS = {
   // Events 1C (Şimdi on the Keşfet map: live pins, chip, venue now/next card). Merged dark: a flip adds pins and a chip to a LIVE module.
   // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
   MAP_NOW_LIVE:          true,
+  // Events 2C (Gişe hide: admin RPC switch, Gizlenen, Planlarım v2 note, off-feed rule). Merged dark: false = exactly as before. NO Preview/dev
+  // override: Preview hits production, where the 20261310 tables do not exist yet. Flips together with the server switch, on Berke's go.
+  EVENTS_GISE_HIDE_LIVE: false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,

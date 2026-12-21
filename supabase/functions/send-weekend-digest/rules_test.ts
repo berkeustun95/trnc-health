@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertNotEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
-import { inWindow, digestMessage, weekendWindow, type DigestEvent } from './digest.ts'
+import { inWindow, digestMessage, weekendEventsQuery, weekendWindow, type DigestEvent } from './digest.ts'
+import { fakeClient } from '../send-event-reminders/fake_client.ts'
 import { onePerToken } from '../send-duty-notification/push.ts'
 import { digestEvents, nightlifeFreeIds, planDigest, pushPlan, type Candidate, type RuleEvent } from './rules.ts'
 
@@ -127,4 +128,12 @@ Deno.test('pushPlan: gate off (free empty) is byte-identical to today onePerToke
     const old = onePerToken(ps, si).map(p => ({ to: p.push_token, ...own(p.id) }))
     assertEquals(pushPlan(ps, new Set(), si, own, calmOf), old)
   }
+})
+
+Deno.test('digest: a hidden row never appears, through the real query and the code filter (positive control: visible row listed)', async () => {
+  const mk = (id: string, hidden_at: string | null) => ({ title: id, start_date: '2026-12-05T18:00:00Z', end_date: null, status: 'approved', is_test: false, hidden_at, is_nightlife: false })
+  const db = fakeClient({ events: [mk('Visible', null), mk('Hidden', '2026-12-01T00:00:00Z')] })
+  const { data } = await weekendEventsQuery(db, W)
+  assertEquals((data as RuleEvent[]).map(x => x.title), ['Visible'])
+  assertEquals(digestEvents([mk('Visible', null), mk('Hidden', '2026-12-01T00:00:00Z')] as RuleEvent[], W).map(x => x.title), ['Visible'])
 })

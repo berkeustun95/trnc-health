@@ -28,13 +28,17 @@ export const MAX_AGE_H = 48
 // check read "504 h ago" and sent a false Telegram alert.
 //   gisekibris-feed: a manual dispatch may be DRY (input `dry`), so only scheduled runs count, and only green ones
 //     (plus the Hermes timer's own run of the slot, title "<workflow> (timer slot)": it syncs for real).
+//     Events 2C: only the MORNING run (04:15 UTC cron, or the timer's run of that slot) counts. The 16:15 run is
+//     absence-only (no import), so its green must never read as "the feed synced". Told apart as the workflow
+//     itself does (gisekibris-feed.yml "Which run is this?"): created_at at UTC 12 or later = evening.
+//     Limit: a morning cron GitHub delivers after 12:00 UTC reads as evening here (the timer exists to prevent that).
 //   duyurular-fetch: the chain re-dispatches itself (workflow_dispatch), so any event; green only.
 //     duyurular:health question 1 (a successful fetch < 2 h, from the DB) is the real guard.
 //   novest-images: a manual dispatch is DRY by default, so only scheduled green runs count.
 //   daily-health: "stale" = it has not RUN. Any finished run counts, red or green (a red run is already
 //     reported by daily-health itself); a cancelled or skipped run did not run its checks.
 export const FEEDS = [
-  { name: 'Gişe Kıbrıs events', workflow: 'gisekibris-feed.yml', status: 'success',   events: ['schedule'] },
+  { name: 'Gişe Kıbrıs events', workflow: 'gisekibris-feed.yml', status: 'success',   events: ['schedule'], morningOnly: true },
   { name: 'Duyurular',          workflow: 'duyurular-fetch.yml', status: 'success',   events: null },
   { name: 'Novest photos',      workflow: 'novest-images.yml',   status: 'success',   events: ['schedule'] },
   { name: 'daily-health ran',   workflow: 'daily-health.yml',    status: 'completed', events: null },
@@ -42,9 +46,11 @@ export const FEEDS = [
 const NOT_RUN = ['cancelled', 'skipped']
 // A feed that counts `schedule` runs also counts the Hermes timer's run of the same slot (event workflow_dispatch,
 // title exactly "<workflow> (timer slot)", main): see scripts/lib/slot-timer.mjs.
-export function qualifies(run, { workflow, status, events }) {
+export const isMorningRun = run => new Date(run.created_at).getUTCHours() < 12
+export function qualifies(run, { workflow, status, events, morningOnly }) {
   if (run?.head_branch !== 'main' || run.status !== 'completed') return false
   if (events && !events.includes(run.event) && !(events.includes('schedule') && isTimerSlotRun(run, workflow.replace(/\.yml$/, '')))) return false
+  if (morningOnly && !isMorningRun(run)) return false
   return status === 'success' ? run.conclusion === 'success' : !NOT_RUN.includes(run.conclusion)
 }
 // Newest qualifying run by created_at (the list is newest-first, but never trust order).
@@ -135,6 +141,14 @@ if (process.argv.includes('--self')) {
   t('Gişe: the title only containing the words mid-string does not count', pickLast([timer('gisekibris-feed', { display_title: 'x gisekibris-feed (timer slot) y' })], feed('gisekibris-feed.yml')), null)
   t('Gişe: another workflow\'s timer title does not count', pickLast([timer('novest-images')], feed('gisekibris-feed.yml')), null)
   t('Gişe: a timer-titled SCHEDULE-less push event does not count', pickLast([timer('gisekibris-feed', { event: 'push' })], feed('gisekibris-feed.yml')), null)
+  // Events 2C: the 16:15 run is absence-only; its green is not the feed syncing.
+  const eve = (id, extra) => run(id, { created_at: '2026-11-14T16:20:00Z', ...extra })
+  t('Gişe: an evening-only green history reads NO run', pickLast([eve(1), eve(2, { created_at: '2026-11-13T16:20:00Z' })], feed('gisekibris-feed.yml')), null)
+  t('Gişe: evening-only history reads stale', assess([{ name: 'x', status: 'success', lastAt: pickLast([eve(1), eve(2, { created_at: '2026-11-13T16:20:00Z' })], feed('gisekibris-feed.yml'))?.updated_at ?? null }], now)[0].stale, true)
+  t('Gişe: morning red + evening green → the older morning green counts', pickLast([eve(1), run(2, { conclusion: 'failure', created_at: '2026-11-14T04:20:00Z' }), run(3, { created_at: '2026-11-11T04:20:00Z' })], feed('gisekibris-feed.yml'))?.id, 3)
+  t('Gişe: a morning timer-slot run counts', pickLast([timer('gisekibris-feed', { created_at: '2026-11-14T04:16:00Z' })], feed('gisekibris-feed.yml'))?.id, 1)
+  t('Gişe: an evening timer-slot run does not count', pickLast([timer('gisekibris-feed', { created_at: '2026-11-14T16:16:00Z' })], feed('gisekibris-feed.yml')), null)
+  t('Novest: not morning-only (an evening-hour green counts)', pickLast([eve(1)], feed('novest-images.yml'))?.id, 1)
   t('Duyurular: unchanged (any event already counts)', pickLast([timer('duyurular-fetch')], feed('duyurular-fetch.yml'))?.id, 1)
   t('every feed is read from main only', FEEDS.every(f => pickLast([run(1, { head_branch: 'feat/x' })], f) === null), true)
   t('newest by created_at, not list order', pickLast([run(1), run(2, { created_at: '2026-11-14T06:00:00Z' })], feed('duyurular-fetch.yml'))?.id, 2)

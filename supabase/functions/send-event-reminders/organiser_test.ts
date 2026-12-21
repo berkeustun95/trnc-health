@@ -238,3 +238,120 @@ Deno.test('readRules: settings + testers; missing row = off; failed or short rea
   assert((await readRules(fake({ data: null, error: null }, { data: null, error: { message: 'y' }, count: null }), TODAY)).error)
   assert((await readRules(fake({ data: null, error: null }, { data: [{ user_id: 'a' }], error: null, count: 5 }), TODAY)).error)
 })
+
+// ── Events 2C on top of #842: a hidden Gişe event (server switch live) ─────────────────────────────────────────
+const LIVE_SINCE = '2026-12-15T00:00:00Z'
+const hideReason = (kind: string) => `ADA-GIZLE|${kind}|2026-12-18T09:00:00.000Z|auto`
+const giseHidden = (id: string, kind: string, o: Partial<OrganiserEventRow> = {}) => ev(id, {
+  source: 'gisekibris', hidden_at: '2026-12-18T09:00:00.000Z', hidden_reason: hideReason(kind), start_date: '2026-12-21T18:00:00Z', ...o,
+})
+const liveRules = (testers: string[] = []): Rules => ({ ...rules('off', testers), giseLive: true, giseLiveSince: LIVE_SINCE })
+const LIVE_NOW = new Date('2026-12-20T10:00:00Z')
+const planLive = (events: OrganiserEventRow[], going: string[]) => plan({
+  now: LIVE_NOW, events, going: going.flatMap(id => ['u'].map(u => ({ user_id: u, event_id: id, created_at: '2026-12-01T00:00:00Z' }))),
+  newestGisekibrisSeen: null, upcomingGisekibris: 10, gise: { live: true, liveSince: LIVE_SINCE },
+}).sends
+
+Deno.test('2C: plan_check still goes out for a hidden Gişe event (live), not with the switch off', () => {
+  const h = giseHidden('g', 'ertelendi')
+  const sends = planLive([h], ['g'])
+  assertEquals(sends, [send('u', 'g', 'plan_check')])
+  assertEquals(run(sends, [h], [person('u', null)], liveRules()).sends, sends)
+  assertEquals(run(sends, [h], [person('u', null)], rules('off')).sends, [])
+})
+
+Deno.test('2C: the cancelled push still goes out for a Gişe event hidden as iptal / gise_iptal (live)', () => {
+  for (const kind of ['iptal', 'gise_iptal']) {
+    const h = giseHidden('g', kind)
+    const sends = planLive([h], ['g'])
+    assertEquals(sends, [send('u', 'g', 'off_sale')])
+    assertEquals(run(sends, [h], [person('u', null)], liveRules()).sends, sends)
+    assertEquals(run(sends, [h], [person('u', null)], rules('off')).sends, [])
+  }
+})
+
+Deno.test("2C: a Gişe event hidden as 'ertelendi' / 'diger' / legacy gets no off_sale, even if one is handed in", () => {
+  for (const reason of [hideReason('ertelendi'), hideReason('diger'), hideReason('sayfa_yok'), 'Left Gişe feed, hidden 15 Dec', null]) {
+    const h = giseHidden('g', 'x', { hidden_reason: reason })
+    assertEquals(run([send('u', 'g', 'off_sale')], [h], [person('u', null)], liveRules()).sends, [])
+  }
+})
+
+Deno.test('2C: day_before and three_hours for ANY hidden event are still skipped, switch live (positive control: visible event kept)', () => {
+  const sends = [send('u', 'g', 'day_before'), send('u', 'g', 'three_hours'), send('u', 'o', 'day_before'), send('u', 'o', 'three_hours'), send('u', 'v')]
+  const events = [giseHidden('g', 'iptal'), ev('o', { hidden_at: '2026-12-01T00:00:00Z' }), ev('v')]
+  const r = run(sends, events, [person('u', null)], liveRules())
+  assertEquals(r.sends, [send('u', 'v')])
+  assertEquals(r.counts.skipped_hidden, 4)
+})
+
+Deno.test('2C: a hidden Gişe plan_check from a test or nightlife row is still filtered by the other rules', () => {
+  const h = giseHidden('g', 'ertelendi', { is_test: true })
+  assertEquals(run([send('u', 'g', 'plan_check')], [h], [person('u', null)], liveRules()).sends, [])
+})
+
+Deno.test('2C texts: organiser cancel keeps #842 text + plans screen; Gişe cancelled (live) gets "İptal edildi" + event screen; plan_check its own text', () => {
+  const org = ev('o', { status: 'cancelled', hidden_at: '2026-12-01T00:00:00Z' })
+  const gise = giseHidden('g', 'iptal')
+  const chk = giseHidden('c', 'ertelendi')
+  const people = new Map([['u', person('u', null, { preferred_language: 'Turkish' })], ['e', person('e', null)]])
+  const byId = new Map([[org.id, org], [gise.id, gise], [chk.id, chk]])
+  const build = (claimed: Planned[], live = true) =>
+    buildReminderMessages(claimed, people, byId, new Map(), live) as { title: string; body: string; data: Record<string, unknown> }[]
+  const [o] = build([send('u', 'o', 'off_sale')])
+  assertEquals([o.title, o.body, o.data], ['Etkinlik iptal edildi', 'Murda Konseri iptal edildi. Gitmeyi planladığın için haber vermek istedik.', { screen: 'plans' }])
+  const [g] = build([send('u', 'g', 'off_sale')])
+  assertEquals([g.title, g.body, g.data], ['İptal edildi', 'Murda Konseri iptal edildi.', { screen: 'plans' }])
+  const [ge] = build([send('e', 'g', 'off_sale')])
+  assertEquals([ge.title, ge.body], ['Cancelled', 'Murda Konseri has been cancelled.'])
+  const [oe] = build([send('e', 'o', 'off_sale')])
+  assertEquals([oe.title, oe.body], ['Event cancelled', 'Murda Konseri has been cancelled. You were planning to go, so we wanted to let you know.'])
+  const [c] = build([send('u', 'c', 'plan_check')])
+  assertEquals([c.title, c.body, c.data], ['Planındaki etkinliği kontrol et', "Murda Konseri artık Gişe Kıbrıs'ta görünmüyor. Gitmeden önce kontrol et.", { screen: 'plans' }])
+  // a visible Gişe event keeps the event screen (day_before, and off_sale with the switch off)
+  const vis = ev('v', { source: 'gisekibris', title: 'Murda Konseri' })
+  const byVis = new Map([[vis.id, vis]])
+  const [vd] = buildReminderMessages([send('u', 'v', 'day_before')], people, byVis, new Map(), true) as { data: Record<string, unknown> }[]
+  assertEquals(vd.data, { screen: 'event', event_id: 'v' })
+  assertEquals(build([send('u', 'g', 'off_sale')], false)[0].data, { screen: 'event', event_id: 'g' })
+  // switch off: the Gişe off_sale keeps the old "off sale" text (positive control that live is what switches it)
+  assertEquals(build([send('u', 'g', 'off_sale')], false)[0].title, 'Bilet satışı durdu')
+  // an organiser event is organiser text with the switch on or off: never the Gişe text, never both
+  assertEquals(build([send('u', 'o', 'off_sale')], false)[0].title, 'Etkinlik iptal edildi')
+})
+
+Deno.test('2C: a hidden Gişe nightlife event: a known minor gets no plan_check / cancelled push, an adult does', () => {
+  for (const [kind, sk] of [['ertelendi', 'plan_check'], ['iptal', 'off_sale']] as const) {
+    const h = giseHidden('g', kind, { is_nightlife: true })
+    const sends = [send('minor', 'g', sk), send('adult', 'g', sk)]
+    const r = run(sends, [h], [person('minor', '2012-05-05'), person('adult', '1990-01-01')], { ...liveRules(), gate: 'on' })
+    assertEquals(ids(r.sends), ['adult'])
+    assertEquals(r.counts.skipped_nightlife, 1)
+  }
+})
+
+Deno.test('2C: a hidden Gişe is_test event: a non-tester gets nothing, a tester does', () => {
+  const h = giseHidden('g', 'iptal', { is_test: true })
+  const r = run([send('tester', 'g', 'off_sale'), send('plain', 'g', 'off_sale')], [h], [person('tester', null), person('plain', null)], liveRules(['tester']))
+  assertEquals(ids(r.sends), ['tester'])
+  assertEquals(r.counts.skipped_test, 1)
+})
+
+Deno.test('2C: a hidden Gişe row with missing flags fails closed (counts as test and nightlife)', () => {
+  const h = giseHidden('g', 'ertelendi', { is_test: null, is_nightlife: null })
+  const sends = [send('minor', 'g', 'plan_check'), send('adult', 'g', 'plan_check'), send('tester', 'g', 'plan_check')]
+  const people = [person('minor', '2012-05-05'), person('adult', '1990-01-01'), person('tester', '1990-01-01')]
+  assertEquals(ids(run(sends, [h], people, { ...liveRules(['tester']), gate: 'on' }).sends), ['tester'])
+  assertEquals(ids(run(sends, [{ ...h, is_test: false }], people, { ...liveRules(), gate: 'on' }).sends), ['adult', 'tester'])
+})
+
+Deno.test('2C: a Gişe hide from before live_since sends no plan_check / cancelled push; at or after it does', () => {
+  for (const [kind, sk] of [['ertelendi', 'plan_check'], ['iptal', 'off_sale']] as const) {
+    const before = giseHidden('g', kind, { hidden_at: '2026-12-14T23:59:59.000Z' })
+    const after = giseHidden('g', kind, { hidden_at: '2026-12-15T00:00:00.000Z' })
+    const s = [send('u', 'g', sk)]
+    assertEquals(run(s, [before], [person('u', null)], liveRules()).sends, [])
+    assertEquals(run(s, [after], [person('u', null)], liveRules()).sends, s)
+    assertEquals(run(s, [after], [person('u', null)], { ...liveRules(), giseLiveSince: null }).sends, [])
+  }
+})

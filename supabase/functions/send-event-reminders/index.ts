@@ -13,23 +13,28 @@
 // A plan made after the reminder moment (after 18:00 for day_before, inside the last 3 h for three_hours) does not get it.
 // Each push is CLAIMED first: INSERT ... ON CONFLICT DO NOTHING into event_reminder_sends, and only the rows that came back are sent
 // (a retry, an overlapping run or a second account on the same phone can never send it twice). A failed send is not retried.
+// Events 2C (Gişe hide, 20261310): when the server switch gise_hide_settings.live is true, off_sale means only "counts as cancelled" and says
+// the CANCELLED text, a hidden Gişe event sends plan_check once per person, and admins get English feed notices. Switch missing or off = as before.
 // Who and when: window.ts. What it says (9 languages): messages.ts. Run log: event_reminder_runs, counts only.
 // CALLER: only the cron's service key (Vault novest_sync_key). 'role' is sound only while verify_jwt stays true (deploy-config.json).
 // The gate comes before the body is read and before the event_reminder_runs insert: a refused call must leave no run row.
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { serviceCaller } from '../_shared/caller-auth.mjs'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { lastSignIns, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
+import { lastSignIns, onePerToken, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { famagustaToday } from '../_shared/nightlife-rules.ts'
 import { buildNoticeMessages, claimNotices, readNotices, reachableNotices, type Notice } from './cancel_queue.ts'
 import { buildReminderMessages, filterSends, readRules, type OrganiserEventRow, type Recipient } from './organiser.ts'
+import { hiddenToEvents, markNoticesSent, readGiseState, type GiseState } from './gise.ts'
+import { buildReads, readFeedStats } from './reads.ts'
+import { inNoticeWindow, noticeMessage } from './notices.ts'
 import {
   dayBeforeSlot, OFF_SALE_STALE_HOURS, plan, threeHoursStartRange,
   type EventRow, type GoingRow, type Planned,
 } from './window.ts'
 
 const MAX_ERROR_KINDS = 20
-const EVENT_COLS = 'id, title, start_date, end_date, location, status, source, last_seen_at, latitude, longitude, hidden_at, is_test, is_nightlife'
+const EVENT_COLS = 'id, title, start_date, end_date, location, status, source, last_seen_at, latitude, longitude, hidden_at, hidden_reason, is_test, is_nightlife'
 
 type Profile = Recipient
 
@@ -47,12 +52,24 @@ const chunks = <T,>(a: T[], n: number): T[][] => {
   return out
 }
 
-// One event query, compared against its exact count (verification principle 12): a short read is recorded, not hidden.
-async function readEvents(q: PromiseLike<{ data: EventRow[] | null; error: { message: string } | null; count: number | null }>) {
-  const { data, error, count } = await q
-  if (error) return { rows: [] as EventRow[], error: error.message, short: false }
-  const rows = data ?? []
-  return { rows, error: null, short: count != null && count > rows.length }
+// Admin notices (Events 2C): English, to every admin account with a push token, daytime only, sent_at stamped after a send.
+// Returns nothing that is logged: no titles, no counts.
+async function sendAdminNotices(supabase: any, notices: GiseState['notices'], now: Date, runStartMs: number, note: (k: string, n?: number) => void) {
+  if (!inNoticeWindow(now) || !notices.length) return
+  const { data: admins, error } = await supabase.from('profiles').select('id, push_token, preferred_language').eq('role', 'admin').not('push_token', 'is', null).limit(100)
+  if (error) { note('admins_read_failed'); return }
+  const people = (admins ?? []) as Profile[]
+  if (!people.length) return
+  const signIns = await lastSignIns(sharedTokenIds(people), async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
+  const phones = onePerToken(people, signIns)
+  const messages: unknown[] = []
+  for (const row of notices) {
+    const m = noticeMessage(row)
+    for (const p of phones) messages.push({ to: p.push_token, ...m, data: { type: 'gise_admin_notice', kind: row.kind }, sound: 'default', channelId: 'default' })
+  }
+  const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'events' } })
+  for (const [kind, c] of Object.entries(sent.kinds)) note(kind, c)
+  if (sent.groupsAccepted > 0 && !(await markNoticesSent(supabase, notices.map(r => r.id)))) note('notices_mark_failed')
 }
 
 // event_going rows of one event, keyset-paged on user_id (PostgREST max-rows would cut a popular event at 1000).
@@ -97,31 +114,24 @@ serve(async (req) => {
   const range = threeHoursStartRange(now)
 
   // ── what the feed says about itself ───────────────────────────────────────────────────────────────────────
-  const { data: newestRow, error: newestErr } = await supabase.from('events').select('last_seen_at')
-    .eq('source', 'gisekibris').not('last_seen_at', 'is', null).order('last_seen_at', { ascending: false }).limit(1).maybeSingle()
-  const { count: upcomingGk, error: gkErr } = await supabase.from('events').select('id', { count: 'exact', head: true })
-    .eq('source', 'gisekibris').eq('status', 'approved').gt('start_date', now.toISOString())
-  if (newestErr || gkErr) {
+  const feed = await readFeedStats(supabase, now)
+  if (feed.error) {
     await finishRun(supabase, runId, { outcome: 'events_query_failed' })
     return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
   }
-  const newestSeen: string | null = newestRow?.last_seen_at ?? null
+  const newestSeen = feed.newestSeen
+  const upcomingGk = feed.upcoming
+
+  // Events 2C: everything new is behind the server switch; a missing switch (20261310 not applied) or live=false = today's behaviour.
+  const swRead = await readGiseState(supabase)
+  if (swRead.failed) {
+    await finishRun(supabase, runId, { outcome: 'events_query_failed' })
+    return new Response(JSON.stringify({ ok: false, caller, error: 'events read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+  }
+  const sw = swRead.sw
 
   // ── the events that could be due now ──────────────────────────────────────────────────────────────────────
-  const reads = [
-    readEvents(supabase.from('events').select(EVENT_COLS, { count: 'exact' }).eq('status', 'approved')
-      .gt('start_date', range.after.toISOString()).lte('start_date', range.upTo.toISOString()).order('start_date').limit(1000)),
-    newestSeen
-      ? readEvents(supabase.from('events').select(EVENT_COLS, { count: 'exact' }).in('status', ['approved', 'cancelled']).gt('start_date', now.toISOString())
-          .or(`status.eq.cancelled,and(source.eq.gisekibris,last_seen_at.lt.${new Date(Date.parse(newestSeen) - OFF_SALE_STALE_HOURS * 3600_000).toISOString()})`)
-          .order('start_date').limit(1000))
-      : readEvents(supabase.from('events').select(EVENT_COLS, { count: 'exact' }).eq('status', 'cancelled').gt('start_date', now.toISOString())
-          .order('start_date').limit(1000)),
-  ]
-  if (slot) {
-    reads.push(readEvents(supabase.from('events').select(EVENT_COLS, { count: 'exact' }).eq('status', 'approved')
-      .gte('start_date', slot.startFrom.toISOString()).lt('start_date', slot.startTo.toISOString()).order('start_date').limit(1000)))
-  }
+  const reads = buildReads(supabase, { cols: EVENT_COLS, now, range, slot, live: sw.live, newestSeen })
   const results = await Promise.all(reads)
   if (results.some(r => r.error)) {
     await finishRun(supabase, runId, { outcome: 'events_query_failed' })
@@ -130,6 +140,7 @@ serve(async (req) => {
   if (results.some(r => r.short)) note('events_truncated')
   const eventsById = new Map<string, OrganiserEventRow>()
   for (const r of results) for (const e of r.rows) eventsById.set(e.id, e as OrganiserEventRow)
+  for (const e of hiddenToEvents(swRead.hidden)) if (!eventsById.has(e.id)) eventsById.set(e.id, e)
   const events = [...eventsById.values()]
 
   const { rules, error: rulesErr } = await readRules(supabase, famagustaToday(now))
@@ -149,8 +160,9 @@ serve(async (req) => {
     going.push(...g.rows)
   }
 
-  const planned = plan({ now, events, going, newestGisekibrisSeen: newestSeen, upcomingGisekibris: upcomingGk ?? 0 })
+  const planned = plan({ now, events, going, newestGisekibrisSeen: newestSeen, upcomingGisekibris: upcomingGk ?? 0, gise: sw })
   if (planned.offSaleCapped) note('off_sale_capped')
+  if (sw.live) { try { await sendAdminNotices(supabase, swRead.notices, now, runStartMs, note) } catch { note('notices_threw') } }
 
   // ── the cancel-notice queue (a failed read is noted; the reminders carry on) ───────────────────────────────
   let notices: Notice[] = []
@@ -174,6 +186,8 @@ serve(async (req) => {
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
   }
+  rules.giseLive = sw.live
+  rules.giseLiveSince = sw.liveSince
   const filtered = filterSends(planned.sends, eventsById, profiles, rules)
   const reachable: Planned[] = filtered.sends.filter(s => profiles.get(s.userId)?.push_token)
   const reachableNotes = reachableNotices(notices, profiles)
@@ -203,7 +217,7 @@ serve(async (req) => {
   const claimedProfiles = [...new Set([...claimed.map(c => c.userId), ...claimedNotices.map(n => n.recipient)])].map(id => profiles.get(id)!)
   const signIns = await lastSignIns(sharedTokenIds(claimedProfiles),
     async (id) => (await supabase.auth.admin.getUserById(id)).data?.user?.last_sign_in_at)
-  const messages = [...buildReminderMessages(claimed, profiles, eventsById, signIns), ...buildNoticeMessages(claimedNotices, profiles, signIns)]
+  const messages = [...buildReminderMessages(claimed, profiles, eventsById, signIns, sw.live), ...buildNoticeMessages(claimedNotices, profiles, signIns)]
 
   const sent = await sendGroups(messages, { fetchFn: fetch, runStartMs, diag: { runStartMs, job: 'events' } })
   let pushErrors = 0

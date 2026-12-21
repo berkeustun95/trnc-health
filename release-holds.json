@@ -890,6 +890,14 @@
       "since": "2026-12-20",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 840,
+      "commit": "8642abfa0006e1af3b3ce9d0665221e0be4b15cb",
+      "what": "Events 2C: Gişe hide (events.hidden_at), admin hide RPCs, Planlarım v2 note, off-feed rule, plan_check + cancelled push, Preview-only sample switch. Merged dark (EVENTS_GISE_HIDE_LIVE false, gise_hide_settings.live false)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen 2C on Preview and gives his go for the go-live release (server switch + app update) on the named commit. Then set cleared to true in a PR."
     }
   ]
 }

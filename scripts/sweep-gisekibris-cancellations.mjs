@@ -22,6 +22,23 @@
 //
 // Runs LAST in the daily pipeline, after fetch → prepare → check-urls → import.
 //
+// ─── EVENTS 2C: THE FEED RECORD (20 Dec 2026) ───────────────────────────────
+//
+// The same page reads also feed public.gise_feed_record(p_seen, p_pages, p_dry), which counts a
+// miss per run and hides an event only on "page gone on two checks in a row" (or isCancelled
+// true). This script only REPORTS verdicts to it; it decides nothing about hiding.
+//   verdict: gone = 404-class on TWO reads (the dead page is read once more, reads=2) ·
+//            cancelled = the JSON field isCancelled reads literally true ·
+//            live = isCancelled reads false · unknown = everything else, incl. an up page with
+//            NO flag (the template words "iptal edildi" / "Tükendi" are on every page and are
+//            never read), two contradictory flags, a 5xx, a timeout.
+// Modes: default (morning) = today's sweep, then the record, reusing its page reads;
+//        --absence-only (evening run) = no cancel, no link nulling, only reads + the record;
+//        --simulate <external_id> = forces --dry, treats that id as absent from the feed, one
+//        page read, RPC with p_dry=true, prints the summary, writes nothing.
+// If the RPC is not installed (PGRST202 / 42883: 20261310 not applied) one line is logged and
+// today's behaviour is unchanged.
+//
 // ─── WHAT IT IS FOR ─────────────────────────────────────────────────────────
 //
 // The partner's feed is a ROLLING FULL CATALOGUE (confirmed 2026-09-20: "Bunlar şu
@@ -103,8 +120,12 @@ const MAX_CANCEL = 5
 const MAX_SHARE = 0.25
 
 const args = process.argv.slice(2)
-const dry = args.includes('--dry')
 const selftest = args.includes('--selftest')
+const absenceOnly = args.includes('--absence-only')
+const simIdx = args.indexOf('--simulate')
+const simulateId = simIdx === -1 ? null : (args[simIdx + 1] ?? '')
+if (simIdx !== -1 && !/^[A-Za-z0-9][\w.-]*$/.test(simulateId)) { console.error('--simulate needs an external_id'); process.exit(2) }
+const dry = args.includes('--dry') || simulateId !== null
 const nullDead = args.includes('--null-dead-links')
 prodWriteGuard({ wouldWrite: !dry && !selftest, workflow: 'gisekibris-feed',
   dryHint: 'node scripts/sweep-gisekibris-cancellations.mjs --dry' })
@@ -117,8 +138,16 @@ prodWriteGuard({ wouldWrite: !dry && !selftest, workflow: 'gisekibris-feed',
 //   probe = { ok:boolean, status:number|null, flag:true|false|null, error?:string }
 // flag === null means absent OR contradictory — both unknown, deliberately merged
 // because neither is evidence.
+// Events 2C: a hand or auto hide keeps status 'approved' and sets hidden_at (20261310). The service key
+// reads such a row, so every count and write below decides what hidden means: it is never cancelled,
+// never part of the cap's base and never "in app". It still goes to gise_feed_record (seen / absent).
+export const isHidden = r => r?.hidden_at != null
+export const capBase = rows => rows.filter(r => !isHidden(r)).length
+export const inApp = (d, over) => !!d && d.status === 'approved' && !isHidden(d) && !over
+
 export function decide(row, probe) {
   if (row.status !== 'approved')      return { verdict: 'skip',    why: `status is ${row.status}, not approved` }
+  if (isHidden(row))                  return { verdict: 'skip',    why: 'hidden (hidden_at set): not in the app, never cancelled here' }
   if (row.source !== SOURCE)          return { verdict: 'skip',    why: `source is ${row.source}` }
   if (!(new Date(row.start_date) >= new Date(row.now ?? Date.now())))
                                       return { verdict: 'skip',    why: 'past-dated' }
@@ -156,6 +185,37 @@ export function heldIds(meta) {
     .flatMap(r => [r?.external_id, r?.also_external_id]).filter(Boolean))
 }
 
+// ─── Events 2C: the page verdict reported to gise_feed_record ────────────────
+// Reads ONLY the JSON field isCancelled and whether the page is gone. flag === null already
+// merges "absent" and "both values", so words on the page can never produce 'cancelled'.
+export function pageVerdict(probe) {
+  if (!probe) return 'unknown'
+  if (linkHealth(probe).verdict === 'dead') return 'gone'
+  if (probe.ok !== true) return 'unknown'
+  if (probe.flag === true) return 'cancelled'
+  if (probe.flag === false) return 'live'
+  return 'unknown'
+}
+
+// One gone read is one moment (pages flipped 200 -> 404 within minutes on 2026-11-25): 'gone'
+// is reported only when the re-read is dead too, with reads=2. A flap is 'unknown', never 'gone'.
+// `up` (gise_feed_record's page_up, only for the admin note): true = the LAST read answered 200 with a real
+// page, false = it was dead, omitted = that read failed or was not a verdict (5xx, timeout). Never changes a verdict.
+export function pageUp(probe) {
+  if (!probe) return undefined
+  if (linkHealth(probe).verdict === 'dead') return false
+  return probe.ok === true ? true : undefined
+}
+export async function settlePage(first, reread) {
+  const v = pageVerdict(first)
+  const withUp = (o, probe) => { const up = pageUp(probe); return up === undefined ? o : { ...o, up } }
+  if (v !== 'gone') return withUp({ verdict: v, reads: 1 }, first)
+  const second = await reread()
+  return withUp({ verdict: pageVerdict(second) === 'gone' ? 'gone' : 'unknown', reads: 2 }, second)
+}
+
+export const FEED_RECORD_MISSING = ['PGRST202', '42883']
+
 // ─── Self-test ──────────────────────────────────────────────────────────────
 if (selftest) {
   const base = { status:'approved', source:SOURCE, start_date:'2099-01-01T00:00:00Z', inFeed:false, ticket_url:'u' }
@@ -175,6 +235,19 @@ if (selftest) {
   T('flag TRUE but a draft row',     {...base, status:'draft'},                    {ok:true,status:200,flag:true}, 'skip')
   T('flag TRUE but not our source',  {...base, source:'manual'},                   {ok:true,status:200,flag:true}, 'skip')
   T('flag TRUE but HELD (skipped / feed-cancelled)', {...base, held:true}, {ok:true,status:200,flag:true}, 'skip')
+  T('flag TRUE but HIDDEN (hidden_at set, still approved)', {...base, hidden_at:'2026-12-20T00:00:00Z'}, {ok:true,status:200,flag:true}, 'skip')
+  T('flag TRUE, hidden_at null is not hidden', {...base, hidden_at:null}, {ok:true,status:200,flag:true}, 'cancel')
+  {
+    const rs = [...Array(8)].map(() => ({ hidden_at: null })).concat([...Array(4)].map(() => ({ hidden_at: '2026-12-20T00:00:00Z' })))
+    const base8 = capBase(rs), share = 2 / base8
+    const ok = base8 === 8 && share <= MAX_SHARE && 3 / base8 > MAX_SHARE && 3 / rs.length <= MAX_SHARE
+    if (!ok) FAILS++
+    console.log(`    ${ok ? '✓' : '✗'} ${'cap base excludes hidden rows (8 visible + 4 hidden)'.padEnd(52)} base ${base8}`)
+    const a = inApp({ status:'approved', hidden_at:null }, false), b = inApp({ status:'approved', hidden_at:'x' }, false)
+    const ok2 = a === true && b === false
+    if (!ok2) FAILS++
+    console.log(`    ${ok2 ? '✓' : '✗'} ${'in_app is false for a hidden row'.padEnd(52)} visible ${a} hidden ${b}`)
+  }
   {
     const h = heldIds({ skipped: [{ external_id: 'gk-A', also_external_id: 'gk-C' }, { external_id: null }], feed_cancelled: [{ external_id: 'gk-B' }] })
     const ok = [...h].sort().join(',') === 'gk-A,gk-B,gk-C'
@@ -254,6 +327,56 @@ if (selftest) {
     console.log(`    ${refused === 'unknown' ? '✓' : '✗'} ${'connection refused'.padEnd(52)} ${refused}`)
   }
 
+  console.log('\n  Events 2C: who owns the cancel step')
+  for (const [label, summary, want] of [
+    ['RPC live:true -> old cancel skipped', { live: true }, true],
+    ['RPC live:false -> old cancel runs', { live: false }, false],
+    ['RPC missing (null) -> old cancel runs', null, false],
+    ['RPC returned no live field -> old cancel runs', {}, false],
+  ]) {
+    const got = cancelOwnedByRpc(summary), ok = got === want
+    if (!ok) FAILS++
+    console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(52)} owned=${got}`)
+  }
+
+  console.log('\n  Events 2C: the verdict gise_feed_record is given (localhost)')
+  {
+    const { createServer } = await import('node:http')
+    const dict = '"notFound404":"404 - Sayfa Bulunamadı"'
+    const hits = {}
+    const srv = createServer((req, res) => {
+      hits[req.url] = (hits[req.url] ?? 0) + 1
+      const html = b => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<html>${dict}${b}</html>`) }
+      if (req.url === '/gone') { res.writeHead(404); res.end(`<html>${dict}<span>404 - Sayfa Bulunamadı</span></html>`); return }
+      if (req.url === '/flap') {
+        if (hits[req.url] === 1) { res.writeHead(404); res.end('<html><span>404 - Sayfa Bulunamadı</span></html>'); return }
+        return html('{"isCancelled":false}')
+      }
+      if (req.url === '/words') return html('<p>iptal edildi</p><p>Tükendi</p><p>Satışlar durdurulmuştur</p>')
+      if (req.url === '/both') return html('{"isCancelled":true}{"isCancelled":false}')
+      if (req.url === '/true') return html('{"isCancelled": true}')
+      if (req.url === '/false') return html('{"isCancelled":false}')
+      if (req.url === '/five') { res.writeHead(503); res.end('x'); return }
+      res.writeHead(404); res.end('nope')
+    })
+    await new Promise(r => srv.listen(0, '127.0.0.1', r))
+    const origin = `http://127.0.0.1:${srv.address().port}`
+    const V = async (label, path, want, wantReads, wantHits, wantUp) => {
+      const r = await settlePage(await readFlag(origin + path), () => readFlag(origin + path))
+      const ok = r.verdict === want && r.reads === wantReads && hits[path] === wantHits && r.up === wantUp
+      if (!ok) FAILS++
+      console.log(`    ${ok ? '✓' : '✗'} ${label.padEnd(52)} ${r.verdict} reads=${r.reads} up=${r.up} requests=${hits[path]}${ok ? '' : `  wanted ${want} reads=${wantReads} requests=${wantHits}`}`)
+    }
+    await V('"iptal edildi" + "Tükendi", NO isCancelled field', '/words', 'unknown', 1, 1, true)
+    await V('both isCancelled values on one page',            '/both',  'unknown', 1, 1, true)
+    await V('isCancelled true (the only cancelled)',          '/true',  'cancelled', 1, 1, true)
+    await V('isCancelled false',                              '/false', 'live', 1, 1, true)
+    await V('HTTP 503 is not a verdict',                      '/five',  'unknown', 1, 1, undefined)
+    await V('gone needs a SECOND read, and it is dead too',   '/gone',  'gone', 2, 2, false)
+    await V('404 then 200 (flap): never gone',                '/flap',  'unknown', 2, 2, true)
+    srv.close()
+  }
+
   console.log(FAILS ? `\n  ${FAILS} self-test failure(s).\n` : '\n  Self-test clean.\n')
   process.exit(FAILS ? 1 : 0)
 }
@@ -311,9 +434,77 @@ async function readFlag(url) {
 
 const nowIso = new Date().toISOString()
 const { data: rows, error } = await readAllResult((a, b) => sb.from('events')
-  .select('external_id,title,start_date,status,source,ticket_url', { count: 'exact' })
+  .select('external_id,title,start_date,status,source,ticket_url,hidden_at', { count: 'exact' })
   .eq('source', SOURCE).eq('status','approved').gte('start_date', nowIso).order('start_date').order('id').range(a, b))
 if (error) fail(`read failed: ${error.message}`)
+
+// When the server switch is live the RPC hides an isCancelled:true page itself (gise_iptal); the old
+// status='cancelled' UPDATE would then find 0 hidden-filtered rows (exit 1) or split one cause over two
+// storages. Missing RPC (null) or live:false = the old step runs exactly as before.
+function cancelOwnedByRpc(summary) { return summary?.live === true }
+
+// ─── Events 2C: report page verdicts to gise_feed_record ────────────────────
+const RECHECK_MS = 3000
+let feedRecordFailed = false
+process.on('exit', () => { if (feedRecordFailed && !process.exitCode) process.exitCode = 1 })
+
+// Rows with no ticket_url have no page to read: unknown (reads is 1 only to satisfy the contract's 1|2), no `up`.
+// The Gişe page URL is NOT rebuilt from external_id: the importer stores ticket_url as sent (slug--id or slug-only,
+// prepare-gisekibris-feed.mjs "stored AS SENT"), the site routes on the slug, and external_id alone carries no slug,
+// so any rebuilt URL would be a guess and a new kind of request to Gişe. A nulled link stays 'unknown' (never 'gone').
+// `first` = page reads already made by this run (the morning sweep), reused so a page is read once.
+async function pagesFor(list, first) {
+  const out = new Array(list.length)
+  let c = 0
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, async () => {
+    while (c < list.length) {
+      const i = c++, r = list[i]
+      if (!r.ticket_url) { out[i] = { external_id: r.external_id, verdict: 'unknown', reads: 1 }; continue }
+      const firstRead = first ? first[i] : await readFlag(r.ticket_url)
+      const st = await settlePage(firstRead, async () => { await new Promise(res => setTimeout(res, RECHECK_MS)); return readFlag(r.ticket_url) })
+      out[i] = { external_id: r.external_id, ...st }
+    }
+  }))
+  return out
+}
+
+// p_seen = every id the feed carried, rows held back by this run's prepare included (they ARE in the
+// feed). Counts, titles, dates and actions only: nothing else the RPC returns is printed.
+async function recordFeed(pages) {
+  const seen = [...new Set([...feedIds, ...held])].filter(id => id !== simulateId)
+  console.log(`\n  ── Gişe feed absence record${dry ? ' (DRY: p_dry=true, nothing written)' : ''} ──`)
+  console.log(`    feed ids ${seen.length} · pages reported ${pages.length}`)
+  for (const p of pages) console.log(`      read  ${p.external_id}  ${p.verdict}  reads=${p.reads}  up=${p.up ?? 'n/a'}`)
+  const { data, error: rpcErr } = await sb.rpc('gise_feed_record', { p_seen: seen, p_pages: pages, p_dry: dry })
+  if (rpcErr) {
+    if (FEED_RECORD_MISSING.includes(rpcErr.code)) {
+      console.log('    gise_feed_record is not installed (20261310 not applied): absence record skipped; the rest of this run is unchanged.')
+      return null
+    }
+    feedRecordFailed = true
+    console.error(`    ✗ gise_feed_record failed (${rpcErr.code ?? 'no code'}): ${rpcErr.message}`)
+    return null
+  }
+  const arr = k => Array.isArray(data?.[k]) ? data[k] : []
+  console.log(`    switch live=${data?.live === true} · run ${data?.run_key ?? '?'} · absent ${arr('absent').length} · hidden ${arr('hidden').length} · unhidden ${arr('unhidden').length} · capped ${data?.capped === true}`)
+  const line = r => `${String(r.title ?? '').slice(0, 44)}  ${String(r.start_date ?? '').slice(0, 10)}`
+  for (const r of arr('absent')) console.log(`      ABSENT   ${r.external_id}  ${line(r)}  misses=${r.misses ?? '?'} verdict=${r.verdict ?? '?'} -> ${r.action ?? '?'}`)
+  for (const r of arr('hidden')) console.log(`      HIDDEN   ${r.external_id ?? ''}  ${line(r)}  ${r.action ?? r.kind ?? ''}`)
+  for (const r of arr('unhidden')) console.log(`      UNHIDDEN ${r.external_id ?? ''}  ${line(r)}`)
+  return data ?? null
+}
+
+// Evening run (--absence-only) and --simulate: page reads + the record, nothing else.
+if (absenceOnly || simulateId !== null) {
+  const targets = simulateId !== null ? rows.filter(r => r.external_id === simulateId)
+    : rows.filter(r => !feedIds.has(r.external_id) && !held.has(r.external_id))
+  if (simulateId !== null && targets.length !== 1) fail(`simulate: ${simulateId} is not an upcoming approved Gişe event`)
+  console.log(`\nGişe Kıbrıs feed absence check${simulateId !== null ? `  (SIMULATE ${simulateId} as absent; dry)` : dry ? '  (DRY RUN)' : ''}`)
+  console.log(`  feed: ${feedIds.size} events · approved & future-dated in DB: ${rows.length} · to read: ${targets.length}`)
+  await recordFeed(await pagesFor(targets))
+  console.log('')
+  process.exit(0)
+}
 
 // Held rows: which are LIVE in the app right now (approved and not over by the app's own
 // rule), so the issue can say so. Read separately: a live event may have started already.
@@ -323,11 +514,11 @@ if (held.size) {
   const { isEventOver } = await import('../utils/eventVisibility.js')
   // unpaged-ok: .in() over this run's held ids, at most the feed's own size (tens of rows)
   const { data: heldRows, error: hErr } = await sb.from('events')
-    .select('external_id,title,start_date,end_date,status').eq('source', SOURCE).in('external_id', [...held])
+    .select('external_id,title,start_date,end_date,status,hidden_at').eq('source', SOURCE).in('external_id', [...held])
   if (hErr) fail(`read of held rows failed: ${hErr.message}`)
   const byId = new Map((heldRows ?? []).map(r => [r.external_id, r]))
   const tag = r => { const d = byId.get(r.external_id)
-    return { ...r, in_app: !!d && d.status === 'approved' && !isEventOver(d), db_status: d?.status ?? null } }
+    return { ...r, in_app: inApp(d, d && isEventOver(d)), db_status: d?.status ?? null } }
   report = { skipped: (seedJson.meta?.skipped ?? []).map(r => r.external_id ? tag(r) : { ...r, in_app: false, db_status: null }),
                    feed_cancelled: (seedJson.meta?.feed_cancelled ?? []).map(tag) }
   console.log(`\n  held (never swept): ${held.size}`)
@@ -346,9 +537,9 @@ const absent = rows.filter(r => !feedIds.has(r.external_id))
 const eligible = absent.filter(r => !held.has(r.external_id))
 console.log('')
 console.log(`Gişe Kıbrıs cancellation sweep${dry ? '  (DRY RUN — nothing written)' : ''}`)
-console.log(`  feed: ${feedIds.size} events · approved & future-dated in DB: ${rows.length}`)
+console.log(`  feed: ${feedIds.size} events · approved & future-dated in DB: ${rows.length} (${capBase(rows)} visible, ${rows.length - capBase(rows)} hidden)`)
 console.log(`  candidates (absent from the feed, not held): ${eligible.length} · link-checked (held included): ${absent.length}`)
-if (!absent.length) { console.log('\n  Nothing to consider.\n'); process.exit(0) }
+if (!absent.length) { await recordFeed([]); console.log('\n  Nothing to consider.\n'); process.exit(0) }
 
 // probe with a small pool
 const probes = new Array(absent.length)
@@ -360,6 +551,9 @@ await Promise.all(Array.from({length: Math.min(CONCURRENCY, absent.length)}, asy
   }
 }))
 
+// Events 2C: the same reads feed the record (held rows are in the feed, so they are not reported absent).
+const reportable = absent.filter(r => !held.has(r.external_id))
+const pending = [reportable, reportable.map(r => probes[absent.indexOf(r)])]
 const decided = absent.map((r, i) => ({ row: r, probe: probes[i],
   ...decide({...r, inFeed:false, held: held.has(r.external_id), now: nowIso}, probes[i]) }))
 const toCancel = decided.filter(d => d.verdict === 'cancel')
@@ -382,8 +576,11 @@ if (unknown.length) {
   for (const d of unknown) console.log(`      ${d.row.external_id}  ${d.row.title.slice(0,44)}  (${d.why})`)
 }
 
+const feedSummary = await recordFeed(await pagesFor(...pending))
+const rpcOwnsCancel = cancelOwnedByRpc(feedSummary)
+
 // ─── Dead links ─────────────────────────────────────────────────────────────
-const dead = decided.map(d => ({ d, h: linkHealth(d.probe) })).filter(x => x.h.verdict === 'dead')
+const dead = decided.filter(d => !isHidden(d.row)).map(d => ({ d, h: linkHealth(d.probe) })).filter(x => x.h.verdict === 'dead')
 console.log(`\n  ── Buy Ticket links (absent from the feed) ──`)
 console.log(`    dead ${dead.length}  (404 / not-found page; a 5xx or timeout is not dead)`)
 const mayNull = mayNullDead({ nullDead, dry, deadCount: dead.length })
@@ -400,7 +597,7 @@ for (const { d, h } of dead) {
     // ticket_url only. Matching the probed URL means a link changed since the read is left alone.
     const { data, error: nErr } = await sb.from('events')
       .update({ ticket_url: null, updated_at: new Date().toISOString() })
-      .eq('external_id', d.row.external_id).eq('source', SOURCE).eq('status', 'approved')
+      .eq('external_id', d.row.external_id).eq('source', SOURCE).eq('status', 'approved').is('hidden_at', null)
       .eq('ticket_url', d.row.ticket_url).select('external_id')
     if (nErr) fail(`nulling ticket_url failed for ${d.row.external_id}: ${nErr.message}`)
     entry.nulled = data.length === 1
@@ -418,17 +615,23 @@ if (nullDead && dead.length > MAX_NULL)
 else if (dead.length && !nullDead)
   console.log('\n    Reported only. Hide them with --null-dead-links (workflow input null_dead_links).')
 
+if (rpcOwnsCancel) {
+  console.log(`\n  Server switch is live: gise_feed_record owns cancelled pages (${toCancel.length} read as cancelled, hidden there as gise_iptal${dry ? ', dry' : ''}).`)
+  console.log('  The old status=\'cancelled\' step does nothing; rows over the RPC cap wait for the next run.\n')
+  process.exit(0)
+}
 if (!toCancel.length) { console.log('\n  Nothing to cancel.\n'); process.exit(0) }
 
 // ─── The cap ────────────────────────────────────────────────────────────────
-const share = toCancel.length / Math.max(rows.length, 1)
+const visibleCount = capBase(rows)
+const share = toCancel.length / Math.max(visibleCount, 1)
 if (toCancel.length > MAX_CANCEL || share > MAX_SHARE) {
   console.error('')
   const nulled = report.dead_links.filter(e => e.nulled).length
   console.error(`  ⛔ STOPPING — the cap refused this run. NO ROW WAS CANCELLED` +
                 (nulled ? ` (the ${nulled} dead-link null(s) above were written).` : '.'))
   console.error(`     would cancel ${toCancel.length} row(s); cap is ${MAX_CANCEL} absolute and ${Math.round(MAX_SHARE*100)}% of the`)
-  console.error(`     ${rows.length} approved future-dated rows (this run: ${Math.round(share*100)}%).`)
+  console.error(`     ${visibleCount} visible approved future-dated rows (this run: ${Math.round(share*100)}%).`)
   console.error('')
   console.error('     A batch this large is more likely a truncated feed than a real wave of')
   console.error('     cancellations — and a truncated feed that passes the fetch guard is exactly')
@@ -448,7 +651,7 @@ if (dry) {
 const ids = toCancel.map(d => d.row.external_id)
 const { data: moved, error: wErr } = await sb.from('events')
   .update({ status:'cancelled', updated_at:new Date().toISOString() })
-  .in('external_id', ids).eq('source', SOURCE).eq('status','approved')
+  .in('external_id', ids).eq('source', SOURCE).eq('status','approved').is('hidden_at', null)
   .select('external_id,title,start_date,status')
 if (wErr) fail(`write failed: ${wErr.message}`)
 

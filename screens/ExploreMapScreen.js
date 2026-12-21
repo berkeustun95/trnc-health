@@ -49,7 +49,7 @@ import { markerSlots, markerFlowProps } from '../utils/mapChildOrder'
 import { colors, shadow, ellipsizeSlack, type, radii, elevation, placeColors } from '../constants/theme'
 import { Button, IconButton, CategoryIcon, RemoteImage, useTabBarFootprint } from '../components/ui'
 import { t } from '../constants/i18n'
-import { EXPLORE_ROUTES_LIVE, ROUTE_MEDALS_LIVE } from '../constants/flags'
+import { EXPLORE_ROUTES_LIVE, ROUTE_MEDALS_LIVE, EVENTS_GISE_HIDE_LIVE } from '../constants/flags'
 import { useRouteMedal } from '../utils/routeMedals'
 import { EXPLORE_REVIEW, reviewStatuses } from '../utils/exploreReview'
 import { routesLayerVisible, resolveRoutes, ROUTE_COLOR, walkStep, walkAdvance, legKey } from '../constants/walkingRoutes'
@@ -759,7 +759,7 @@ export default function ExploreMapScreen({
   // (never a search or range result: the off-feed rule needs them all) and keeps its previous result while nothing in it changed.
   const freeTest = EVENTS_FIND ? isFreeEvent : undefined   // MAP_NOW needs EVENTS_FIND, so Ücretsiz is always the 1A test here
   const mapNow = useStable(useMemo(
-    () => (MAP_NOW ? composeMapNow({ rows: eventRows, now: eventsNow, adult, range: eventRange, rangeEvents: inRangeEvents, free: eventFree, isFree: freeTest, layer: eventsLayer, fallback: DEFAULT_EVENT_RANGE }) : null),
+    () => (MAP_NOW ? composeMapNow({ rows: eventRows, now: eventsNow, adult, gisehide: EVENTS_GISE_HIDE_LIVE, range: eventRange, rangeEvents: inRangeEvents, free: eventFree, isFree: freeTest, layer: eventsLayer, fallback: DEFAULT_EVENT_RANGE }) : null),
     [eventRows, eventsNow, adult, eventRange, inRangeEvents, eventFree, eventsLayer]), sameCompose)
   const effRange = MAP_NOW ? mapNow.range : eventRange
   const rangedEvents = useMemo(() => (MAP_NOW ? mapNow.ranged : EVENTS_FIND && eventFree ? inRangeEvents.filter(isFreeEvent) : inRangeEvents), [inRangeEvents, eventFree, mapNow])
@@ -784,7 +784,7 @@ export default function ExploreMapScreen({
   }, [eventRange, eventsLoading, mapNow])
   // A selected venue's cards lead with what is on now there, else its next event (MAP_NOW).
   const venueStrip = useStable(useMemo(
-    () => (MAP_NOW && eventVenue ? venueCards({ rows: eventRows, venueKey: eventVenue, now: eventsNow, adult, ranged: mapNow.ranged, free: eventFree, isFree: freeTest }) : null),
+    () => (MAP_NOW && eventVenue ? venueCards({ rows: eventRows, venueKey: eventVenue, now: eventsNow, adult, gisehide: EVENTS_GISE_HIDE_LIVE, ranged: mapNow.ranged, free: eventFree, isFree: freeTest }) : null),
     [eventVenue, eventRows, eventsNow, adult, mapNow, eventFree]), sameCards)
   const stripEvents  = useStable(useMemo(
     () => (venueStrip ? venueStrip.map(c => c.event) : eventVenue ? eventVenues.find(v => v.key === eventVenue)?.events ?? [] : rangedEvents),

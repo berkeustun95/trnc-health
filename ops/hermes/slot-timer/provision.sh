@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the slot timers on Hermes from the Mac:
 #   bash ops/hermes/slot-timer/provision.sh [--dry-run] [<ssh-alias>]      (alias defaults to ada-hermes)
-# It uploads the wrapper, the unit and the five timers, and runs setup.sh with sudo. It sets no secret: the dispatch token
+# It uploads the wrapper, the unit and the six timers, and runs setup.sh with sudo. It sets no secret: the dispatch token
 # is the one already in /etc/ada/github.env (root-only); setup.sh only checks that the key is there and never prints it.
 # The host is never printed. Every ssh call runs with -o LogLevel=ERROR and ssh's stderr is discarded on captured calls.
 # Exit 3 from setup.sh = refused before changing anything. bash 3.2 compatible. --dry-run runs nothing.
@@ -20,13 +20,13 @@ for a in "$@"; do
   esac
 done
 [[ $ALIAS =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "REFUSED: odd ssh alias" >&2; exit 1; }
-FILES="ada-slot-dispatch ada-slot@.service ada-slot-araclar-photo-cleanup.timer ada-slot-gisekibris-feed.timer ada-slot-daily-health.timer ada-slot-novest-images-am.timer ada-slot-novest-images-pm.timer setup.sh"
+FILES="ada-slot-dispatch ada-slot@.service ada-slot-araclar-photo-cleanup.timer ada-slot-gisekibris-feed.timer ada-slot-gisekibris-feed-pm.timer ada-slot-daily-health.timer ada-slot-novest-images-am.timer ada-slot-novest-images-pm.timer setup.sh"
 if (( DRY )); then
   A='<ssh-alias>'
   echo "DRY RUN: nothing below is executed (no network, no ssh)"
   cat <<EOT
 + COPYFILE_DISABLE=1 tar --no-xattrs -c $FILES | ssh -o LogLevel=ERROR $A 'umask 077; d=\$(mktemp -d /tmp/ada-slot.XXXXXX) && tar -x -C "\$d" && printf %s "\$d"' 2>/dev/null   # -> <staging-dir>
-+ ssh -o LogLevel=ERROR -t $A 'sudo bash <staging-dir>/setup.sh --staging <staging-dir>'   # checks /etc/ada/github.env (key present, root 600), installs wrapper 0755 root + units, daemon-reload, enable --now the 5 timers, prints systemctl list-timers 'ada-slot-*'
++ ssh -o LogLevel=ERROR -t $A 'sudo bash <staging-dir>/setup.sh --staging <staging-dir>'   # checks /etc/ada/github.env (key present, root 600), installs wrapper 0755 root + units, daemon-reload, enable --now the 6 timers, prints systemctl list-timers 'ada-slot-*'
 note: no secret is set or read; no sudoers change; adateam gets no way to start the units
 EOT
   exit 0
