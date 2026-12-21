@@ -25,9 +25,10 @@ export async function recordNotification(userId, title, body) {
 // Push + inbox row to one user, in THEIR preferred_language (not the admin's). titleKey/bodyKey are i18n keys, or plain text
 // (t() returns an unknown key as it is). Never throws: a notification failure must not undo a committed decision.
 // `params` ({ event, n } ...) replaces {event} / {n} in the recipient-language text; without it nothing changes.
+// One pass, so an event name that itself contains {n} is never filled again.
 export function fillParams(text, params) {
   if (!params) return text
-  return Object.keys(params).reduce((out, k) => out.split(`{${k}}`).join(String(params[k] ?? '')), text)
+  return String(text).replace(/\{(\w+)\}/g, (all, k) => (Object.prototype.hasOwnProperty.call(params, k) ? String(params[k] ?? '') : all))
 }
 
 export async function notifyUser(userId, titleKey, bodyKey, params) {

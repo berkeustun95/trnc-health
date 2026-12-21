@@ -18,6 +18,12 @@ test('fillParams replaces every placeholder and leaves text alone without params
   expect(fillParams('{event}: {n} things, {event}', { event: 'Jazz', n: 3 })).toBe('Jazz: 3 things, Jazz')
   expect(fillParams('Hello {event}', undefined)).toBe('Hello {event}')
 })
+test('an event name that looks like a placeholder or a replace pattern arrives unchanged', () => {
+  for (const event of ['Jazz {n} Live', '{event}', 'A $& B $1']) {
+    expect(fillParams('{event}: {n} things', { event, n: 3 })).toBe(`${event}: 3 things`)
+    expect(fillParams('{event} is live', { event, n: undefined })).toBe(`${event} is live`)
+  }
+})
 test('notifyUser fills {event} and {n} in the push and the inbox row', async () => {
   await notifyUser('u1', 'evOrgPushFixTitle', 'evOrgPushFixBodyMany', { event: 'Jazz Night', n: 3 })
   expect(mockPush.mock.calls[0][0]).toMatchObject({ title: 'Fix needed', body: 'Jazz Night: there are 3 things to fix.' })
