@@ -92,7 +92,7 @@ Ask Oli chat: Ask Oli answers only from ADA's own information — listings, duty
 
 Usage data: we do not use analytics SDKs or third-party trackers. Section 5 describes the limited exception that applies if and when advertising is enabled in the app. When content such as an announcement or an event is shared and the shared page is opened, we keep only daily totals, without knowing who you are.
 
-Welcome screen and notification counts: we count which steps of the welcome screens are shown and which buttons are tapped, and how people answer when ADA asks to send notifications. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier. We use these counts to improve these screens. They are deleted automatically after 90 days; the answers to one notification question we are testing on Android are deleted after 180 days.
+Welcome screen and notification counts: we count which steps of the welcome screens and which notification questions are shown, which buttons are tapped on them, and how people answer when ADA asks to send notifications. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier. We use these counts to improve these screens. They are deleted automatically after 90 days; the counts for one notification question we are testing on Android (when it is shown and how it is answered) are deleted after 180 days.
 
 2. WHY WE PROCESS YOUR DATA, AND ON WHAT LEGAL BASIS
 
