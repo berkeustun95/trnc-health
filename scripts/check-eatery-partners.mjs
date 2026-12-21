@@ -29,7 +29,7 @@ import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
 import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, partnerLabel, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
-import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
+import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, menuShowsPlainPrice, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -369,6 +369,7 @@ async function siteVsAda(base, key, row) {
   const page = await fetchSiteFile(`${from}menu.js`)
   if (page.error) return { unreadable: page.error }
   if (!menuUsesDataFile(page.text)) return { unreadable: 'the menu page no longer reads data.js' }
+  if (!menuShowsPlainPrice(page.text)) return { unreadable: 'the menu page changes the prices it shows' }
   const got = await fetchSiteFile(`${from}data.js`)
   if (got.error) return { unreadable: got.error }
   let site

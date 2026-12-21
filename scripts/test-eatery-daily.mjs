@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { parseSiteMenu, compareSiteMenu, menuUsesDataFile, SITE_MENUS, MAX_SITE_BYTES } from './lib/eatery-site-menu.mjs'
+import { parseSiteMenu, compareSiteMenu, menuUsesDataFile, menuShowsPlainPrice, SITE_MENUS, MAX_SITE_BYTES } from './lib/eatery-site-menu.mjs'
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'check-eatery-partners.mjs')
 const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
@@ -20,7 +20,8 @@ const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 let reply = { status: 200, rows: [], range: null }
 const seen = []
 // the partner's website: unreadable unless a case sets it, so every age case below tests the 30-day limit on its own
-const MENU_JS = "import {products,categories,menuUpdatedAt} from './data.js';\n"
+const PRICE_JS = "  const price=element('strong','menu-card-price',money(product.price))"
+const MENU_JS = `import {products,categories,menuUpdatedAt} from './data.js';\n${PRICE_JS};\n`
 const SITE_DOWN = { replies: [{ status: 404 }], items: [] }
 let site = SITE_DOWN
 const srv = createServer((req, res) => {
@@ -115,7 +116,8 @@ const siteRows = ids.map((id, i) => { const b = BASE.dishes[id]; return [id, 'c'
 const adaRows = ids.map((id, i) => ({ name: BASE.dishes[id].ada, price: price(i), is_available: true }))
 // the site's file as of 2026-12-21: a photo map and a list of popular ids stand between the dishes and products
 const BETWEEN = `const suppliedPhotos={\n  'a-smash':'https://img.example/a.jpg?height=560&width=560',\n  'b':'/assets/menu-photos/b.webp'\n};\nexport const popularProductIds=["a-smash","b"];\n`
-const file = (rows, between = BETWEEN) => `const imagePaths=[\n  "x"\n];\nexport const menuUpdatedAt='2026-11-25';\nconst menuRows=${JSON.stringify(rows, null, 2)};\n${between}export const products=menuRows.map(([id,category,name,price])=>({\n  id,category,name,price\n}));\n`
+const PRODUCTS = `export const products=menuRows.map(([id,category,name,price,description,imageIndex,popular=false,containsPork=false])=>({\n  id,category,name,price,description,image:suppliedPhotos[id]||productImage(imageIndex),popular:popularProductIds.includes(id),containsPork\n}));\n`
+const file = (rows, between = BETWEEN, products = PRODUCTS) => `const imagePaths=[\n  "x"\n];\nexport const menuUpdatedAt='2026-11-25';\nconst menuRows=${JSON.stringify(rows, null, 2)};\n${between}${products}`
 const edit = (rows, id, col, v) => rows.map(r => { if (r[0] !== id) return r; const c = [...r]; c[col] = v; return c })
 const verdictOf = dir => readdirSync(dir).map(f => readFileSync(resolve(dir, f), 'utf8')).join('\n')
 const siteCase = async (label, { body = file(siteRows), replies, items = adaRows, age = 40, slugRow = {}, codes, ...rest }, want, out, not) => {
@@ -169,7 +171,19 @@ globalThis.PWNED = false
 refuses('parser: code inside the list is refused, not run', file(siteRows).replace('const menuRows=[', 'const menuRows=[(globalThis.PWNED=true),'))
 eq('parser: that code did not run', globalThis.PWNED, false)
 refuses('parser: the old list left in a comment', `/*\n${file(siteRows)}*/\nconst menuRows = Object.freeze([]);\n`)
-eq('parser: the older file, products right after the list, still reads', parseSiteMenu(file(siteRows, '')).dishes.length, ids.length)
+// edits that change what the page shows while the list stays the same (security review 2026-12-21): each must be unreadable, never "same"
+refuses('parser: a price map used by products', file(siteRows, `const newPrices={'a':900};\n${BETWEEN}`, PRODUCTS.replace('name,price,description,image:', 'name,price:newPrices[id]||price,description,image:')))
+refuses('parser: a discount inside products', file(siteRows, BETWEEN, PRODUCTS.replace('name,price,description,image:', 'name,price:Math.round(price*0.9),description,image:')))
+refuses('parser: a sale price as a 9th column', file([[...siteRows[0], 499], ...siteRows.slice(1)]))
+refuses('parser: a sold-out filter on products', file(siteRows, `const soldOut=['a'];\n${BETWEEN}`, PRODUCTS.replace('}));', '})).filter(p=>!soldOut.includes(p.id));')))
+refuses('parser: one price edited after products', file(siteRows) + 'products.find(p=>p.id==="a").price=999;\n')
+refuses('parser: a dish pushed after products', file(siteRows) + 'products.push({id:"z",price:1});\n')
+eq('menu.js price: shown as written; a discount, a second read or none is not', [PRICE_JS, 'money(product.price*0.9)', `${PRICE_JS};\nx=product.price`, 'money(sale)'].map(menuShowsPlainPrice), [true, false, false, false])
+await siteCase('the menu page discounts the prices it shows -> warning, never "same"', { menuJs: MENU_JS.replace('money(product.price)', 'money(product.price*0.9)'), age: 3 }, 'green', /changes the prices it shows/, SAME)
+{
+  const t0 = Date.now(), got = menuUsesDataFile('import{products\n'.repeat(20000).slice(0, MAX_SITE_BYTES))
+  eq('menu.js link: a hostile 300 KB file is read in under a second', [got, Date.now() - t0 < 1000], [false, true])
+}
 refuses('parser: the list edited after it is written', file(siteRows, `${BETWEEN}menuRows.push(["x","c","X",1,"d",1]);\n`))
 refuses('parser: a second list feeds products, the first one is a leftover', file(siteRows, `${BETWEEN}const rows2=menuRows.filter(Boolean);\n`).replace('products=menuRows.map', 'products=rows2.map'))
 refuses('parser: two products', file(siteRows) + 'export const products=menuRows.map(x=>x);\n')

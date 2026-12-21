@@ -293,6 +293,7 @@ jobs:
       # difference = red, listing it; website unreadable = a warning and the 30-day limit. Read-only (scripts/lib/eatery-site-menu.mjs).
       - name: eatery:menu-staleness
         if: success() || failure()
+        timeout-minutes: 3   # a stuck third-party file must not eat the job's time
         env:
           SUPABASE_SERVICE_ROLE_KEY: ''   # this step reads a third party's website: anon key only
         run: |
