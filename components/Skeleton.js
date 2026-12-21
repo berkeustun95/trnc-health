@@ -1,17 +1,22 @@
 import { useEffect, useRef } from 'react'
 import { View, Animated, StyleSheet } from 'react-native'
 import { colors, shadow } from '../constants/theme'
+import useReduceMotion from '../utils/useReduceMotion'
 
 export function Skeleton({ width, height, borderRadius = 8, style }) {
   const opacity = useRef(new Animated.Value(0.4)).current
+  const reduce = useReduceMotion()
   useEffect(() => {
-    Animated.loop(
+    if (reduce) { opacity.setValue(0.6); return undefined }
+    const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 0.85, duration: 800, useNativeDriver: true }),
         Animated.timing(opacity, { toValue: 0.4, duration: 800, useNativeDriver: true }),
       ])
-    ).start()
-  }, [])
+    )
+    pulse.start()
+    return () => pulse.stop()
+  }, [reduce])
   return <Animated.View style={[{ width, height, borderRadius, backgroundColor: colors.border }, style, { opacity }]} />
 }
 

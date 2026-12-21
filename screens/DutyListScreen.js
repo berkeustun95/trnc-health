@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Linking, SectionList, FlatList, ScrollView } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
@@ -11,9 +11,11 @@ import { t, dateLocale } from '../constants/i18n'
 import { intlTrusted, monthNames } from '../constants/months'
 import { REGION_TO_DUTY } from '../constants/regions'
 import { dutyStatus, localDateKey, DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
+import { peekList, readList, saveList } from '../utils/listCache'
+import { withTimeout } from '../utils/withTimeout'
 import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/dutyFacilityMatch'
 import { REDESIGN } from '../constants/redesign'
-import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, CardSkeleton, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
+import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { colors as C, category, type, radii, elevation } from '../constants/theme'
 
@@ -261,18 +263,33 @@ function RegionSheet({ visible, selected, onPick, onClose, lang }) {
   )
 }
 
+// The saved list is valid for its own calendar day only: yesterday's pharmacies shown as today's would send someone to a
+// closed door, so another day's copy is never read (utils/listCache.js scope).
+const SAVED_KEY = 'duty'
+const savedOpts = day => ({ scope: day, maxAgeMs: 26 * 3600e3, valid: d => Array.isArray(d?.rows) && d.rows.length > 0 })
+const LOAD_TIMEOUT_MS = 20000
+const DAY_CHECK_MS = 20000
+
 // `initialRegion` is a canonical region slug (a city-welcome link, or the home city when
 // App.js has no GPS fix). We hoist that
 // region's sections to the top rather than scrolling to them: the list is short,
 // and SectionList.scrollToLocation throws when the index is out of range — which
 // it would be on any day that region has no duty pharmacy.
 export default function DutyListScreen({ onBack, lang, userLocation, locationDenied, locationCanAsk = true, onEnableLocation, initialRegion = null }) {
-  const [rows, setRows] = useState([])
-  const [facIndex, setFacIndex] = useState(() => new Map())
-  const [coordsIndex, setCoordsIndex] = useState(() => new Map())
-  const [loading, setLoading] = useState(true)
+  // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
+  // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
+  // hunting for a duty pharmacy.
+  const [day, setDay] = useState(() => localDateKey())
+  const [first] = useState(() => peekList(SAVED_KEY, savedOpts(day)))
+  const [rows, setRows] = useState(first?.data.rows ?? [])   // each row carries `pos`, its matched coordinates or null
+  const [loading, setLoading] = useState(!first)             // nothing to show yet: placeholders
+  const [refresh, setRefresh] = useState('updating')         // 'updating' | 'updated' | 'failed', with rows on screen
+  const [updatedAt, setUpdatedAt] = useState(first?.at ?? null)
+  const [scrolled, setScrolled] = useState(false)
+  const shownRef = useRef(!!first)                           // today's rows are on screen: a failed or empty read keeps them
+  const loadSeq = useRef(0)
   // 'fresh' | 'stale' | 'absent' — see utils/dutyStatus.js. Only 'fresh' is a good state.
-  const [status, setStatus] = useState(DUTY_FRESH)
+  const [status, setStatus] = useState(first?.data.status ?? DUTY_FRESH)
   // A failed READ, as opposed to a roster that is genuinely stale/absent. Both land on the
   // KTEB card; only this one is worth a retry.
   const [fetchError, setFetchError] = useState(false)
@@ -292,17 +309,19 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   // lands, and the city on top must not drop back under the user's thumb. undefined = not yet
   // frozen (null is a real value: nothing hoisted).
   const [lockedHoist, setLockedHoist] = useState(undefined)
+  // A saved list can paint before the GPS fix, so it does not freeze anything by itself: the refresh finishing or the
+  // first scroll does, whichever comes first.
+  const settled = !loading && (refresh !== 'updating' || scrolled)
   useEffect(() => {
-    if (!loading && lockedSort === null) { setLockedSort(liveSortByDistance); setLockedHoist(initialRegion) }
-  }, [loading])
+    if (settled && lockedSort === null) { setLockedSort(liveSortByDistance); setLockedHoist(initialRegion) }
+  }, [settled])
   const sortByDistance = lockedSort ?? liveSortByDistance
   const hoistRegion = lockedHoist === undefined ? initialRegion : lockedHoist
 
-  async function load() {
-      // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
-      // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
-      // hunting for a duty pharmacy.
-      const today = localDateKey()
+  async function load(today) {
+    const seq = ++loadSeq.current
+    setRefresh('updating')
+    try {
       // The newest duty_date is what separates "we never had this" from "it ran out",
       // and the two need different words even though they share a card.
       // Pharmacies WITH coordinates only. A match to a coordinate-less facility yields no
@@ -311,26 +330,32 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
       // crosses PostgREST's max-rows cap, which a plain .limit() cannot.
       // pharmacy_coords FIRST (roster-keyed, Berke's on-the-ground pins; 20261079), facilities
       // as the per-row fallback — see dutyRowCoords. Pinned rows only, same count guard.
-      const [{ data, error: dutyErr }, { data: newest, error: newestErr }, { data: facs, count: facCount }, { data: pins, count: pinCount }] = await Promise.all([
+      const [{ data, error: dutyErr }, { data: newest, error: newestErr }, { data: facs, count: facCount }, { data: pins, count: pinCount }] = await withTimeout(signal => Promise.all([
         supabase.from('duty_list')
           .select('id, name, address, phone, open_from, open_until, region')
-          .eq('duty_date', today),
-        supabase.from('duty_list').select('duty_date').order('duty_date', { ascending: false }).limit(1),
+          .eq('duty_date', today).abortSignal(signal),
+        supabase.from('duty_list').select('duty_date').order('duty_date', { ascending: false }).limit(1).abortSignal(signal),
         supabase.from('facilities')
           .select('name, latitude, longitude', { count: 'exact' })
           .eq('type', 'pharmacy')
-          .not('latitude', 'is', null),
+          // Public rows only: an owner or admin also reads hidden ones, and the matched pin is saved on the phone.
+          .is('hidden_at', null).in('status', ['active', 'trial'])
+          .not('latitude', 'is', null).abortSignal(signal),
         supabase.from('pharmacy_coords')
           .select('name, region, lat, lng', { count: 'exact' })
-          .not('lat', 'is', null),
-      ])
+          .not('lat', 'is', null).abortSignal(signal),
+      ]), LOAD_TIMEOUT_MS)
+      if (seq !== loadSeq.current) return
+      // Zero rows is never the truth (utils/dutyStatus.js), so it never replaces rows already shown for today.
+      if (!data?.length && shownRef.current) { setRefresh('failed'); return }
       setFetchError(!!(dutyErr || newestErr))
       // District coverage, not row count — see the threshold note in utils/dutyStatus.js.
-      setStatus(dutyStatus({
+      const nextStatus = dutyStatus({
         todayCount: data?.length ?? 0,
         todayDistricts: new Set((data ?? []).map(r => r.region)).size,
         maxDate: newest?.[0]?.duty_date ?? null,
-      }))
+      })
+      setStatus(nextStatus)
 
       // A truncated read would silently drop distances for the pharmacies past the cap and
       // look completely normal — a short valid array, no error. Comparing the exact count
@@ -341,28 +366,67 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
       if (pins && pinCount != null && pins.length < pinCount) {
         console.warn(`duty: pharmacy_coords truncated (${pins.length} of ${pinCount}) — those rows fall back to facilities`)
       }
-      setCoordsIndex(buildCoordsIndex(pins))
-      setFacIndex(buildFacilityIndex(facs))
-      setRows(data ?? [])
-      setLoading(false)
+      const coordsIndex = buildCoordsIndex(pins)
+      const facIndex = buildFacilityIndex(facs)
+      const next = (data ?? []).map(row => ({ ...row, pos: dutyRowCoords(row, coordsIndex, facIndex) }))
+      const at = Date.now()
+      setRows(next); setUpdatedAt(at); setRefresh('updated'); setLoading(false)
+      if (next.length) {
+        shownRef.current = true
+        // A failed coordinates read has no distances: shown, but not worth keeping for the rest of the day.
+        if (facs && pins) saveList(SAVED_KEY, { rows: next, status: nextStatus }, { scope: today, at })
+      }
+    } catch {
+      if (seq !== loadSeq.current) return
+      if (!shownRef.current) setFetchError(true)
+      setRefresh('failed'); setLoading(false)
+    }
   }
-  useEffect(() => { load() }, [])
+
+  useEffect(() => {
+    let gone = false
+    load(day)
+    if (!shownRef.current) {
+      const seq = loadSeq.current
+      readList(SAVED_KEY, savedOpts(day)).then(m => {
+        if (!m || gone || shownRef.current || seq !== loadSeq.current) return
+        shownRef.current = true
+        setRows(m.data.rows); setStatus(m.data.status); setUpdatedAt(m.at); setFetchError(false); setLoading(false)
+        setRefresh(r => (r === 'updating' ? r : 'failed'))   // the read already ended without rows
+      })
+    }
+    return () => { gone = true }
+  }, [day])
+
+  // The screen can stay open, or come back from the background, past midnight: the rows are then another day's.
+  useEffect(() => {
+    const check = () => {
+      const today = localDateKey()
+      if (today === day) return
+      shownRef.current = false
+      loadSeq.current++
+      setRows([]); setStatus(DUTY_FRESH); setUpdatedAt(null); setLoading(true); setDay(today)
+    }
+    const timer = setInterval(check, DAY_CHECK_MS)
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') check() })
+    return () => { clearInterval(timer); sub.remove() }
+  }, [day])
 
   function retry() {
-    setLoading(true)
-    load()
+    if (!shownRef.current) setLoading(true)
+    load(day)
   }
 
   // Distances are DERIVED, not stored: userLocation resolves asynchronously in App.js and
   // can land after this screen mounts, so computing them in the fetch would leave a list
   // that never gains distances on a slow fix.
   const decorated = useMemo(() => rows.map(row => {
-    const pos = sortByDistance ? dutyRowCoords(row, coordsIndex, facIndex) : null
+    const pos = sortByDistance ? row.pos : null
     const dist = pos
       ? haversineKm(userLocation.latitude, userLocation.longitude, pos.latitude, pos.longitude)
       : null
     return { ...row, _dist: dist }
-  }), [rows, coordsIndex, facIndex, sortByDistance, userLocation?.latitude, userLocation?.longitude])
+  }), [rows, sortByDistance, userLocation?.latitude, userLocation?.longitude])
 
   // Filtered BEFORE both list shapes are built, so nearest-first and the district list both
   // honour the chip. Distance stays measured from the user, not from the region.
@@ -413,7 +477,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     [decorated],
   )
 
-  const d = new Date()
+  const d = new Date(`${day}T12:00:00`)   // the rows' own day, never the clock's
   // The app language, not the phone's ([] printed "Sunday, 18 October 2026" on a Turkish UI).
   // -u-ca-gregory and the intlTrusted fallback: same reasons as formatPetDate (constants/petsContent.js).
   let dateLabel = `${d.getDate()} ${monthNames(lang)[d.getMonth()]} ${d.getFullYear()}`
@@ -446,6 +510,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
         <RegionSheet visible={sheetOpen} selected={region} lang={lang}
           onPick={name => { setRegion(name); setSheetOpen(false) }} onClose={() => setSheetOpen(false)} />
         <View style={r.container}>
+          {loading || !empty ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
           {/* PARTIAL keeps its rows and its KTEB escape; flexShrink 0 for the same reason as
               the legacy notice (cropped once the list scrolls). */}
           {!loading && status === DUTY_PARTIAL ? (
@@ -460,8 +525,8 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
           ) : null}
 
           {loading ? (
-            <View style={{ paddingTop: 8 }}>
-              {[0, 1, 2].map(i => <CardSkeleton key={i} height={150} style={r.card} />)}
+            <View style={{ paddingTop: 4 }} accessibilityState={{ busy: true }}>
+              {[0, 1, 2].map(i => <DutyCardSkeleton key={i} style={r.card} />)}
             </View>
           ) : empty ? (
             /* An ERROR state, never an empty state: there is always a duty pharmacy in the
@@ -491,6 +556,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
             <FlatList
               data={nearest}
               keyExtractor={item => item.id}
+              onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={r.listContent}
               renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang} />}
@@ -500,6 +566,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
             <SectionList
               sections={sections}
               keyExtractor={item => item.id}
+              onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={r.listContent}
               stickySectionHeadersEnabled={false}
@@ -727,6 +794,7 @@ const r = StyleSheet.create({
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
   pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
   note:         { marginBottom: 10 },
+  updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
   regionHeader: { marginTop: 16, marginBottom: 8 },
   errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: 20, alignItems: 'center', ...elevation.card },

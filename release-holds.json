@@ -938,6 +938,14 @@
       "since": "2026-12-20",
       "cleared": false,
       "clear": "Only after Berke has seen 2C on Preview and gives his go for the go-live release (server switch + app update) on the named commit. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 858,
+      "commit": "54107fe85e590b27b8e59b2857274a0d58f25722",
+      "what": "Feel pass A1: Duyurular and duty pharmacies open on the last saved list, update line in 9 languages, new placeholders, reduce motion",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
