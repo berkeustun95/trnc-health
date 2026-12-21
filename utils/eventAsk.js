@@ -2,6 +2,8 @@
 // never to profiles.push_token, so the daily pharmacy alert and the Friday note stay off. Pure steps, no React Native imports: App.js passes
 // the native pieces in (same shape as utils/matchPushPrompt.js). Nothing here logs an event id or name.
 import { KEY_DUTY_OFFER, OFFER_LATER, OFFER_GRANTED, asksDirectly } from './onboardingState'
+import { canGetMatchPush } from './ktffFollow'
+import { clearOldAddress } from './matchPushPrompt'
 
 export const KEY_EVENT_ASK = '@ada_event_ask'                         // JSON { n, last }: asks shown on this phone, never reset
 export const KEY_EVENT_SETTINGS_SHOWN = '@ada_event_settings_shown'   // 'true': the "Bildirimler kapalı" message was shown on this phone
@@ -131,8 +133,9 @@ async function run(d, start) {
 
   if (decision === 'settings') {
     await storage.setItem(KEY_EVENT_SETTINGS_SHOWN, 'true')
-    log(EVENT_ASK_EVENTS.settingsShown)
     const choice = await d.show('eventSettings')
+    if (choice === 'nohost') { await storage.removeItem(KEY_EVENT_SETTINGS_SHOWN); return decision }   // never drawn: not shown, not counted
+    log(EVENT_ASK_EVENTS.settingsShown)
     if (choice !== 'continue') return decision
     // Held BEFORE leaving, and this phone's old general address taken off BEFORE leaving: pharmacy alerts must not start while the person is in
     // Settings, and Android may restart the app when notifications are switched on (that launch must not register the phone for everything).
@@ -158,7 +161,11 @@ async function run(d, start) {
   const state = parseAskState(askRaw)
   await storage.setItem(KEY_EVENT_ASK, JSON.stringify({ n: state.n + 1, last: t }))
   const choice = await d.show('eventAsk')
-  if (choice === 'nohost') return decision
+  if (choice === 'nohost') {   // a screen that could not be drawn does not use up an ask
+    if (askRaw == null) await storage.removeItem(KEY_EVENT_ASK)
+    else await storage.setItem(KEY_EVENT_ASK, askRaw)
+    return decision
+  }
   log(EVENT_ASK_EVENTS.shown)
   if (choice !== 'continue') { log(EVENT_ASK_EVENTS.later); return decision }
   await storage.setItem(KEY_EVENT_ASK_PENDING, JSON.stringify({ before: offer, uid }))   // a kill on the phone's question is undone at the next launch
@@ -251,4 +258,32 @@ async function resumeOne(d, key, raw, settings) {
 export async function eventOnlyHolds({ storage, offer }) {
   try { if ((await storage.getItem(KEY_DUTY_OFFER)) === OFFER_GRANTED) return false } catch {}
   return offer.get() !== OFFER_GRANTED
+}
+
+// Whether the ask may open right now. One flat object so a test can flip each condition: a signed-in customer or admin (never a guest or a partner role)
+// whose profile has loaded, past every gate, with the onboarding done and no launch sheet or dialog up.
+export function eventAskBlocked(c) {
+  const ok = c.signedIn && !c.guest && c.profileMatches && canGetMatchPush(c.role) && !c.forceUpdate && !c.gateActive && !c.ageIneligible &&
+    !c.ageDeletedNotice && c.onbPending === null && !c.splashUp && !c.sheetUp && !c.dialogUp && !c.gateUp
+  return !ok
+}
+
+// The "take this phone's old general address off the profile" step the phone's question and the Settings sheet wait for.
+export function makeClearOld({ userId, isDevice, readProfile, remembered, real, clear }) {
+  return async () => {
+    const id = userId()
+    if (!id) return false
+    if (!isDevice) return true   // a simulator never has an address
+    return clearOldAddress({ readProfile: () => readProfile(id), remembered, real, clear: token => clear(token, id) })
+  }
+}
+
+// A guest who signed up from "Gidiyorum" is asked once the dialogs in the way are gone, within `tries` looks `waitMs` apart, in the same session.
+export async function whenClear({ blocked, gone, act, tries = 40, waitMs = 1500, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+  for (let i = 0; i < tries; i++) {
+    if (gone()) return false
+    if (!blocked()) { await act(); return true }
+    await sleep(waitMs)
+  }
+  return false
 }

@@ -6,6 +6,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
 import { canGetMatchPush } from './ktffFollow'
+import { withTimeout, TimeoutError } from './withTimeout'
+import { EVENT_REMINDER_ASK } from '../constants/redesign'
 import { KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './eventAsk'
 
 const TOKEN_KEY = 'ada_registered_push_token'
@@ -18,6 +20,7 @@ const EVENT_TOKEN_KEY = 'ada_registered_event_push_token'
 const EVENT_FORGET_KEY = 'ada_event_push_forget'   // a sign-out whose forget_event_push did not go through: retried until it does
 const LANG_KEY = '@trnc_lang'
 const CLEAR_TIMEOUT_MS = 3000
+const EVENT_FORGET_TIMEOUT_MS = 1500   // inside the serial step: a request that never settles must not hold up every later event save
 
 let rememberedToken = null
 let rememberedFollowToken = null
@@ -45,6 +48,7 @@ export async function savePushToken(token, userId) {
   try { await AsyncStorage.setItem(TOKEN_KEY, token) } catch {}
   if (signingOut) return
   await supabase.from('profiles').update({ push_token: token }).eq('id', userId)
+  if (EVENT_REMINDER_ASK) await dropEventRowFromGeneralPhone(userId)
 }
 
 // Customer and admin accounts only: the role is read fresh, so no caller can save one on a partner account. Unreadable = refused.
@@ -133,7 +137,7 @@ function eventSerial(fn) {
 export function saveEventPushToken(token, userId, lang) {
   eventSaves++
   return eventSerial(async () => {
-    if (signingOut) return false
+    if (signingOut || lateForgets.has(token)) return false
     const { data: { session } } = await supabase.auth.getSession()
     if (!session || isGuest(session) || session.user?.id !== userId) return false
     if (signingOut) return false
@@ -177,10 +181,19 @@ async function readEventToken() {
 }
 
 // Forget a token: the marker first, the call, the marker removed when it went through (so a timeout or a failure leaves it for retryEventForget).
+// A forget that times out may still reach the server later and delete a row saved after it for the same token. So that token is not saved again
+// until that request settles (lateForgets) or the app restarts: the save returns false, the yes is kept, and the silent re-save at the next launch,
+// language change or "Gidiyorum" saves it.
+const lateForgets = new Set()
 async function forgetEventToken(token) {
   try { await AsyncStorage.setItem(EVENT_FORGET_KEY, token) } catch {}
-  const { error } = await supabase.rpc('forget_event_push', { p_token: token })
-  if (!error) { try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
+  const call = Promise.resolve(supabase.rpc('forget_event_push', { p_token: token }))
+  let res
+  try { res = await withTimeout(() => call, EVENT_FORGET_TIMEOUT_MS) } catch (e) {
+    if (e instanceof TimeoutError) { lateForgets.add(token); call.then(() => lateForgets.delete(token), () => lateForgets.delete(token)) }
+    throw e
+  }
+  if (!res.error) { try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
 }
 
 async function dropEventLocal() {
@@ -221,11 +234,7 @@ export function retryEventForget() {
     let token
     try { token = await AsyncStorage.getItem(EVENT_FORGET_KEY) } catch { return }
     if (!token) return
-    try {
-      const { error } = await supabase.rpc('forget_event_push', { p_token: token })
-      if (error) return
-      if ((await AsyncStorage.getItem(EVENT_FORGET_KEY)) === token) await AsyncStorage.removeItem(EVENT_FORGET_KEY)
-    } catch {}
+    try { await forgetEventToken(token) } catch {}
   })
 }
 
@@ -306,6 +315,9 @@ async function clearFollowToken(session, onlyThisDevice) {
 async function clearEventToken(session, onlyThisDevice) {
   if (isGuest(session)) return
   const { token } = await readEventToken()
+  let yes = null
+  try { yes = await AsyncStorage.getItem(KEY_EVENT_PUSH_ON) } catch {}
+  if (!token && !yes) return   // nothing stored (the flag was never on): today's app sent no DELETE here either
   if (token) {
     forgetArmed = true
     await forgetEventToken(token)

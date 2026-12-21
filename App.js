@@ -149,8 +149,8 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { askEventReminders, resaveEventAddress, resumeEventSettings, eventOnlyHolds, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './utils/eventAsk'
-import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, reconcileEventOwner, dropEventRowFromGeneralPhone, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
+import { askEventReminders, resaveEventAddress, resumeEventSettings, eventOnlyHolds, eventAskBlocked, makeClearOld, whenClear, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './utils/eventAsk'
+import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, reconcileEventOwner, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -1319,21 +1319,17 @@ export default function App() {
         matchOnlyAtRetry.current = pushRetryRef.current
         return async () => { matchOnlyAtRetry.current = before; await undoOffer() }
       },
-      clearOld: async () => {
-        const userId = sessionRef.current?.user?.id
-        if (!userId) return false
-        if (!Device.isDevice) return true
-        return clearOldAddress({
-          readProfile: async () => {
-            const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
-            if (error) throw error
-            return data?.push_token
-          },
-          remembered: registeredPushToken,
-          real: async () => (await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })).data,
-          clear: token => keepMatchPushOnly(token, userId),
-        })
-      },
+      clearOld: makeClearOld({
+        userId: () => sessionRef.current?.user?.id, isDevice: Device.isDevice,
+        readProfile: async userId => {
+          const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
+          if (error) throw error
+          return data?.push_token
+        },
+        remembered: registeredPushToken,
+        real: async () => (await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })).data,
+        clear: (token, userId) => keepMatchPushOnly(token, userId),
+      }),
       request: () => requestNotifications(),
       save: registerEventAddress,
       openSettings: () => Linking.openSettings(),
@@ -1349,7 +1345,13 @@ export default function App() {
   async function askEventAfterSignUp(eventId) {
     try {
       const { data } = await supabase.from('events').select('start_date').eq('id', eventId).maybeSingle()
-      if (data) await askEventRemindersAfterGoing(data.start_date)
+      if (!data) return
+      // A dialog up right now (policy notice, update sheet, ...) holds the ask back for up to a minute; a sign-out or another guest ends it.
+      await whenClear({
+        blocked: () => eventAskBlockedRef.current || AppState.currentState !== 'active',
+        gone: () => { const sess = sessionRef.current; return !sess || isGuest(sess) },
+        act: () => askEventReminders(eventAskDeps(), { startDate: data.start_date }),
+      })
     } catch {}
   }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
@@ -2214,7 +2216,6 @@ export default function App() {
           await saveGuestPushToken(token, session.user.id, deviceLangRef.current)
         } else if (token) {
           await savePushToken(token, session.user.id)
-          if (EVENT_REMINDER_ASK) await dropEventRowFromGeneralPhone(session.user.id)
         }
       } catch (e) {
         if (__DEV__) console.log('Push registration skipped:', e.message)
@@ -4165,12 +4166,12 @@ export default function App() {
     !showLangModal && !showAboutSheet && !signOutAsk && !notifClearAsk && !gateKey && !profileGateKey
   )
   // The event-reminder ask: a customer or admin past every gate, with no launch sheet or other dialog up (never stacked on the onboarding).
-  eventAskBlockedRef.current = !(
-    !!session && !isGuest(session) && profileUid === session.user.id && canGetMatchPush(profile?.role) &&
-    updateTier !== 'force' && !gateActive && !ageIneligible && !ageDeletedNotice && onbPending === null &&
-    !splashUp && !sheetUpRef.current && !showEmergencyModal && !showMunicipalModal && !showMenu && !showPasswordReset &&
-    !showLangModal && !showAboutSheet && !signOutAsk && !notifClearAsk && !gateKey && !profileGateKey
-  )
+  eventAskBlockedRef.current = eventAskBlocked({
+    signedIn: !!session, guest: !!session && isGuest(session), profileMatches: !!session && profileUid === session.user.id, role: profile?.role,
+    forceUpdate: updateTier === 'force', gateActive, ageIneligible, ageDeletedNotice, onbPending, splashUp, sheetUp: sheetUpRef.current,
+    dialogUp: !!(showEmergencyModal || showMunicipalModal || showMenu || showPasswordReset || showLangModal || showAboutSheet || signOutAsk || notifClearAsk),
+    gateUp: !!(gateKey || profileGateKey),
+  })
   // Seen, NOT accepted: nothing is written to profiles.
   // The notice closes on the STATE change, before and regardless of the storage write — a
   // failed write can never keep it on screen. The write is retried so it also stays closed

@@ -4,8 +4,11 @@ const T = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaaaa]'
 const T2 = 'ExponentPushToken[bbbbbbbbbbbbbbbbbbbbbb]'
 
 let store, ops, state
-function load() {
+let flagOn = false
+function load(flag = false) {
   jest.resetModules()
+  flagOn = flag
+  jest.doMock('../constants/redesign', () => ({ EVENT_REMINDER_ASK: flagOn }))
   store = {}
   ops = []
   state = { session: { user: { id: 'u1', is_anonymous: false } }, role: 'customer', forgetFails: false, forgetThrows: false, saveFails: false, signOutError: null, deleteThrows: false }
@@ -328,5 +331,81 @@ describe('global / under-13 sign-out arms the forget too', () => {  test('this p
     const m = load(); store[KEYS.token] = owned(T); state.forgetFails = true
     await m.signOutEverywhere({ clearToken: true })
     expect(store[KEYS.forget]).toBe(T)
+  })
+})
+
+describe('QA 860: a forget that never settles', () => {
+  const hang = m => {
+    const sb = require('../lib/supabase').supabase
+    sb.rpc.mockImplementation(async (name, args) => {
+      ops.push(`rpc:${name}:${args?.p_token ?? ''}`)
+      if (name === 'forget_event_push') return new Promise(() => {})
+      return { error: null }
+    })
+    return sb
+  }
+  test('the launch retry hangs: a save of ANOTHER token still goes out, the retry marker stays', async () => {
+    const m = load(); store[KEYS.forget] = T2; hang(m)
+    m.retryEventForget()
+    const winner = await Promise.race([m.saveEventPushToken(T, 'u1', 'Turkish').then(() => 'saved'), new Promise(r => setTimeout(() => r('STALLED'), 2500))])
+    expect(winner).toBe('saved')
+    expect(rpcs('save_event_push')).toEqual([`rpc:save_event_push:${T}`])
+    expect(store[KEYS.forget]).toBe(T2)
+  }, 8000)
+  test('a late forget for a token must not delete a row saved after it: that token is not saved until the forget settles', async () => {
+    const m = load(); store[KEYS.forget] = T; let finish
+    const sb = require('../lib/supabase').supabase
+    sb.rpc.mockImplementation(async (name, args) => {
+      ops.push(`rpc:${name}:${args?.p_token ?? ''}`)
+      if (name === 'forget_event_push') return new Promise(r => { finish = () => r({ error: null }) })
+      return { error: null }
+    })
+    await m.retryEventForget()                                  // times out inside the serial step
+    expect(store[KEYS.forget]).toBe(T)
+    expect(await m.saveEventPushToken(T, 'u1', 'Turkish')).toBe(false)   // same token: skipped (the yes is kept by the caller, saved again at the next launch)
+    expect(rpcs('save_event_push')).toEqual([])
+    expect(store[KEYS.forget]).toBe(T)                          // the marker is not dropped by a save that did not happen
+    finish(); await new Promise(r => setTimeout(r, 0))
+    expect(await m.saveEventPushToken(T, 'u1', 'Turkish')).toBe(true)    // settled: safe again
+  }, 8000)
+  test('a sign-out forget that hangs does not block later saves either', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); hang(m)
+    await m.signOutThisDevice()
+    expect(store[KEYS.forget]).toBe(T)
+    state.session = { user: { id: 'u2', is_anonymous: false } }
+    const winner = await Promise.race([m.saveEventPushToken(T2, 'u2', 'Turkish').then(() => 'saved'), new Promise(r => setTimeout(() => r('STALLED'), 2500))])
+    expect(winner).toBe('saved')
+  }, 12000)
+})
+
+describe('flag off, nothing stored: today\'s app', () => {
+  test('a global sign-out sends no DELETE to event_push_tokens', async () => {
+    const m = load()
+    await m.signOutEverywhere({ clearToken: true })
+    expect(ops.filter(o => o.includes('event_push_tokens'))).toEqual([])
+    expect(rpcs('forget_event_push')).toEqual([])
+  })
+  test('a stored yes with no token still deletes the account\'s own row (a global sign-out must reach every phone)', async () => {
+    const m = load(); store[KEYS.on] = 'u1'
+    await m.signOutEverywhere({ clearToken: true })
+    expect(ops).toContain('delete:event_push_tokens:user_id=u1')
+  })
+})
+
+describe('a general phone removes the stale event row right after it registers (flag on), and not with the flag off', () => {
+  test('flag on: savePushToken writes the profile, then deletes the account\'s own event row', async () => {
+    const m = load(true)
+    await m.savePushToken(T, 'u1')
+    expect(ops).toEqual(['update:profiles:id=u1', 'delete:event_push_tokens:user_id=u1'])
+  })
+  test('flag off: exactly today\'s single write', async () => {
+    const m = load(false)
+    await m.savePushToken(T, 'u1')
+    expect(ops).toEqual(['update:profiles:id=u1'])
+  })
+  test('flag on, but this phone is event-only: no delete', async () => {
+    const m = load(true); store[KEYS.on] = 'u1'
+    await m.savePushToken(T, 'u1')
+    expect(ops).toEqual(['update:profiles:id=u1'])
   })
 })

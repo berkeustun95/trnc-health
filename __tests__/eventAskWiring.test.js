@@ -32,7 +32,7 @@ function ungated(src, needles) {
   })
   return bad
 }
-const NEEDLES = ['askEventAfterSignUp(', 'resaveEventAddress(', 'resumeEventSettings(', 'dropEventRowFromGeneralPhone(', 'KEY_EVENT_PUSH_ON)']
+const NEEDLES = ['askEventAfterSignUp(', 'resaveEventAddress(', 'resumeEventSettings(', 'KEY_EVENT_PUSH_ON)']
 
 describe('flag off: the going toggle asks exactly what it did before', () => {
   test('askPushAfterGoing: the flag branch is the FIRST statement, the old body follows untouched', () => {
@@ -71,9 +71,9 @@ describe('flag off: the going toggle asks exactly what it did before', () => {
 })
 
 describe('guests, providers, other dialogs', () => {
-  test('the ask needs a signed-in customer or admin past every gate, with the onboarding done and no other dialog up', () => {
-    const blk = cut(app, 'eventAskBlockedRef.current = !(', '  // Seen, NOT accepted')
-    for (const need of ['!isGuest(session)', 'profileUid === session.user.id', 'canGetMatchPush(profile?.role)', 'onbPending === null', '!gateActive', '!sheetUpRef.current', '!gateKey', '!signOutAsk', '!splashUp']) expect(blk).toContain(need)
+  test('App hands the real screen state to eventAskBlocked (behaviour is tested in eventAskDecisions.test.js)', () => {
+    const blk = cut(app, 'eventAskBlockedRef.current = eventAskBlocked({', '  // Seen, NOT accepted')
+    for (const need of ['guest: !!session && isGuest(session)', 'profileMatches: !!session && profileUid === session.user.id', 'role: profile?.role', 'onbPending', 'gateActive', 'sheetUp: sheetUpRef.current', 'splashUp', 'signOutAsk', 'gateKey || profileGateKey']) expect(blk).toContain(need)
   })
   test('the entry point refuses a guest, a blocked screen and a backgrounded app before anything runs', () => {
     const fn = cut(app, 'async function askEventRemindersAfterGoing(startDate) {', '  // The guest who signed up')
@@ -169,8 +169,8 @@ describe('no writer of profiles.push_token can run for an event-only phone', () 
     expect(read('utils/eventAsk.js')).toContain('(await d.getOffer()) !== OFFER_LATER')
   })
   test('the old address comes off through the same helpers as Canlı Skor, before the question', () => {
-    const clear = cut(region, '      clearOld: async () => {', '      request:')
-    expect(clear).toMatch(/clearOldAddress\(\{[\s\S]*remembered: registeredPushToken[\s\S]*keepMatchPushOnly\(token, userId\)/)
+    const clear = cut(region, '      clearOld: makeClearOld({', '      request:')
+    expect(clear).toMatch(/remembered: registeredPushToken[\s\S]*keepMatchPushOnly\(token, userId\)/)
   })
   test('Canlı Skor is untouched: its own question and registration still work in either order', () => {
     const follow = cut(app, 'async function askPushAfterFollow()', '  // Canlı Skor, notifications allowed but no push token')

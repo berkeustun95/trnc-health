@@ -222,7 +222,7 @@ describe('the blocked phone', () => {
   test('the message shows once, is counted; "Şimdi değil" leaves nothing behind', async () => {
     const { d, calls, storage } = rig({ ...blocked, choice: 'later' })
     expect(await ask(d)).toBe('settings')
-    expect(calls).toEqual(['log:event_ask_settings_shown', 'show:eventSettings'])
+    expect(calls).toEqual(['show:eventSettings', 'log:event_ask_settings_shown'])
     expect(storage.m[KEY_EVENT_SETTINGS_SHOWN]).toBe('true')
     expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
     expect(await ask(d)).toBeNull()
@@ -230,7 +230,7 @@ describe('the blocked phone', () => {
   test('"Ayarları aç": held BEFORE leaving, the old offer in the marker, counted, then Settings opens', async () => {
     const { d, calls, storage } = rig({ ...blocked, offerNow: 'denied' })
     await ask(d)
-    expect(calls).toEqual(['log:event_ask_settings_shown', 'show:eventSettings', 'hold', 'clearOld', 'log:event_ask_settings_opened', 'openSettings'])
+    expect(calls).toEqual(['show:eventSettings', 'log:event_ask_settings_shown', 'hold', 'clearOld', 'log:event_ask_settings_opened', 'openSettings'])
     expect(JSON.parse(storage.m[KEY_EVENT_SETTINGS_PENDING])).toEqual({ before: 'denied', uid: 'u1' })
     expect(storage.m[KEY_DUTY_OFFER]).toBe('later')
   })
@@ -587,5 +587,34 @@ describe('a refused question ends a left-over Settings marker', () => {
     const { d, storage } = rig({ clearOld: false, store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) } })
     await ask(d)
     expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
+  })
+})
+
+describe('a screen that could not be drawn (nohost) uses nothing up', () => {
+  test('the ask: the count goes back (none stored: none; one stored: that one), nothing logged as shown', async () => {
+    const a = rig({ choice: 'nohost' })
+    await ask(a.d)
+    expect(a.storage.m[KEY_EVENT_ASK]).toBeUndefined()
+    expect(a.d.log).not.toHaveBeenCalled()
+    const prior = JSON.stringify({ n: 1, last: NOW - 9 * D })
+    const b = rig({ choice: 'nohost', store: { [KEY_EVENT_ASK]: prior } })
+    await ask(b.d)
+    expect(b.storage.m[KEY_EVENT_ASK]).toBe(prior)
+    expect(b.d.log).not.toHaveBeenCalled()
+  })
+  test('the Settings message: the once-only flag goes back and settings_shown is not logged', async () => {
+    const { d, storage, calls } = rig({ perm: { status: 'denied', canAskAgain: false }, choice: 'nohost' })
+    expect(await ask(d)).toBe('settings')
+    expect(storage.m[KEY_EVENT_SETTINGS_SHOWN]).toBeUndefined()
+    expect(d.log).not.toHaveBeenCalled()
+    expect(calls).toEqual(['show:eventSettings'])
+  })
+  test('both are still written BEFORE the screen shows (a kill on it)', async () => {
+    const q = rig({}); let seen
+    q.d.show.mockImplementation(async () => { seen = q.storage.m[KEY_EVENT_ASK]; return 'later' })
+    await ask(q.d); expect(seen).toBeDefined()
+    const s = rig({ perm: { status: 'denied', canAskAgain: false }, choice: 'later' }); let seen2
+    s.d.show.mockImplementation(async () => { seen2 = s.storage.m[KEY_EVENT_SETTINGS_SHOWN]; return 'later' })
+    await ask(s.d); expect(seen2).toBe('true')
   })
 })
