@@ -8,49 +8,48 @@ import { colors, type, radii, font, press, TAP } from '../../constants/theme'
 import BottomSheet from '../ui/BottomSheet'
 import Button from '../ui/Button'
 import { ReviewField } from './OrganiserFixSheet'
+import { StuckBar } from './OrganiserNotice'
+import useOrganiserDecision from './useOrganiserDecision'
 import { removeEvent, goingCount } from '../../utils/organiserReviewActions'
-import { REMOVE_REASONS, removeFormReady } from '../../utils/organiserReviewText'
+import { REMOVE_REASONS, removeFormReady, clipTitle } from '../../utils/organiserReviewText'
 
 const BLANK = { reason: null, note: '', note_tr: '', note_en: '' }
 
-// target = { live: true, id: event id, title } | { live: false, id: submission id, version, title }. onDone(message) after a removal.
-export default function OrganiserRemoveSheet({ visible, target, onClose, onDone }) {
+// "n people are going" for a live event: undefined = still loading (the line's room is kept), null = it could not be read.
+export function GoingLine({ going, tail, style, nStyle }) {
+  const text = going === undefined ? ' ' : going === null ? 'Couldn’t read how many people are going.'
+    : going === 0 ? 'Nobody is going yet.' : null
+  if (text != null) return <Text style={[style, s.goingRoom]}>{going === 0 ? `${text}${tail.replace(/^ and will be told it’s cancelled\./, '')}` : text}</Text>
+  return <Text style={[style, s.goingRoom]}><Text style={nStyle}>{`${going} ${going === 1 ? 'person is' : 'people are'} going`}</Text>{tail}</Text>
+}
+
+// target = { live: true, id: event id, title } | { live: false, id: submission id, version, title }. onDone(message, { sticky }) after a removal; onBusy(true|false) while it runs.
+export default function OrganiserRemoveSheet({ visible, target, onClose, onDone, onBusy }) {
   const [form, setForm] = useState(BLANK)
-  const [going, setGoing] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const [retry, setRetry] = useState(null)
+  const [going, setGoing] = useState(undefined)
+  const dec = useOrganiserDecision(r => { setForm(BLANK); onDone?.(r.message, { sticky: r.sticky === true }) })
+  useEffect(() => { onBusy?.(dec.busy) }, [dec.busy])
 
   useEffect(() => {
-    if (visible !== true || !target?.live) { setGoing(null); return }
+    setGoing(undefined)
+    if (visible !== true || !target?.live) return
     let alive = true
     goingCount(supabase, target.id).then(n => { if (alive) setGoing(n) })
     return () => { alive = false }
   }, [visible, target?.id, target?.live])
 
-  function close() { setForm(BLANK); setError(null); setRetry(null); onClose?.() }
+  function close() { dec.clear(); setForm(BLANK); onClose?.() }
 
-  async function submit() {
-    if (!removeFormReady(form) || busy || !target) return
-    setBusy(true); setError(null); setRetry(null)
-    const r = await removeEvent(supabase, target, form)
-    setBusy(false)
-    if (r.status === 'done') { setForm(BLANK); onDone?.(r.message); return }
-    setError(r.message)
-    if (r.status === 'stuck') setRetry(() => r.retry)
-  }
-
-  async function retryMove() {
-    setBusy(true)
-    const ok = await retry?.()
-    setBusy(false)
-    if (ok) { setError(null); setRetry(null) }
+  function submit() {
+    if (!removeFormReady(form) || dec.busy || dec.stuck || !target) return
+    dec.run(() => removeEvent(supabase, target, form))
   }
 
   const other = form.reason === 'other'
   return (
-    <BottomSheet visible={visible === true} onClose={close} title={`Remove “${target?.title ?? ''}”`} lang="English" liftForKeyboard>
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <BottomSheet visible={visible === true} onClose={close} title={`Remove “${clipTitle(target?.title)}”`} titleLabel={`Remove “${target?.title ?? ''}”`}
+      lang="English" liftForKeyboard locked={dec.busy}>
+      <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={s.h}>Why are you removing it?</Text>
         {REMOVE_REASONS.map(r => {
           const on = form.reason === r.key
@@ -71,19 +70,15 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone 
         )}
         <Text style={s.hint}>The organiser sees “This event was removed by the ADA team.”, the reason in their language, and your note.</Text>
         {form.reason && !other && <Text style={s.hint}>If the organiser doesn’t read Turkish, write the note in English.</Text>}
-        {target?.live && going != null && (
-          <Text style={s.going}><Text style={s.goingN}>{`${going} ${going === 1 ? 'person is' : 'people are'} going`}</Text>{' and will be told it’s cancelled. The organiser gets one push.'}</Text>
-        )}
-        {!!error && (
-          <TouchableOpacity disabled={!retry} onPress={retryMove} accessibilityRole={retry ? 'button' : 'alert'}>
-            <Text style={s.error}>{error}</Text>
-          </TouchableOpacity>
-        )}
-        <View style={s.buttons}>
-          <Button title="Keep it" variant="secondary" onPress={close} style={s.half} />
-          <Button title="Remove" variant="danger" onPress={submit} loading={busy} disabled={!removeFormReady(form)} style={s.half} />
-        </View>
+        {target?.live && <GoingLine going={going} tail=" and will be told it’s cancelled. The organiser gets one push." style={s.going} nStyle={s.goingN} />}
       </ScrollView>
+      <View style={s.pinned}>
+        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
+        <View style={s.buttons}>
+          <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy} style={s.half} />
+          <Button title="Remove" variant="danger" onPress={submit} loading={dec.busy} disabled={!removeFormReady(form) || dec.stuck} style={s.half} />
+        </View>
+      </View>
     </BottomSheet>
   )
 }
@@ -95,8 +90,10 @@ const s = StyleSheet.create({
   reasonText:{ flex: 1, ...type.small, color: colors.textPrimary },
   hint:      { ...type.meta, color: colors.textSecondary, marginTop: 6 },
   going:     { ...type.small, color: colors.textPrimary, marginTop: 12 },
+  goingRoom: { minHeight: 40 },
   goingN:    { fontFamily: font.bold },
-  error:     { ...type.small, color: colors.dangerInk, marginTop: 12 },
-  buttons:   { flexDirection: 'row', gap: 10, marginTop: 16, marginBottom: 8 },
+  scroll:    { flexShrink: 1 },
+  pinned:    { flexShrink: 0, paddingTop: 8 },
+  buttons:   { flexDirection: 'row', gap: 10, marginBottom: 8 },
   half:      { flex: 1 },
 })

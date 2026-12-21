@@ -12,6 +12,7 @@ export const STUCK_TEXT = 'Photos may still be public. Tap to retry.'
 export const UNSURE_TEXT = 'We couldn’t confirm the result. Try again to check.'
 export const LIVE_HIDDEN_TEXT = 'The event is still live but some photos are hidden. Try again.'
 export const LIVE_PARTIAL_TEXT = 'The event is live, but some photos are not back yet. Try again.'
+export const NOT_PENDING_TEXT = 'This one is no longer waiting for review.'
 export const TOLD_TEXT = 'The organiser may not have been told.'
 const GENERIC = 'Something went wrong. Try again.'
 const NO_CONNECTION = 'No connection. Try again.'
@@ -21,7 +22,7 @@ const ERROR_LINES = {
   CHANGED_SINCE_REVIEW: 'It changed while you looked. Look again.',
   PHOTO_CHANGED: 'A photo changed after it was sent. Look again.',
   PUBLISH_PHOTOS_FIRST: 'The photos are not in place yet. Look again.',
-  NOT_PENDING: 'This one is no longer waiting for review.',
+  NOT_PENDING: NOT_PENDING_TEXT,
   NOT_EDITABLE: 'This one can no longer be changed.',
   NOT_FOUND: 'This event was not found. It may be gone already.',
   BAD_ITEMS: 'Some answers are missing or too long. Check them and try again.',

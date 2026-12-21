@@ -1,26 +1,28 @@
 // A1 + A5: the admin's list of organiser events (slice 4): "Waiting for review" (admin_event_review_queue) and "Hidden by reports" (admin_hidden_events).
 // Server order is kept. Gişe Kıbrıs and admin-added events are not in it (they stay in Events › All). English only, like the rest of AdminScreen.
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, Linking, StyleSheet } from 'react-native'
-import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
 import Button from '../ui/Button'
 import OrganiserReviewDetail from './OrganiserReviewDetail'
 import OrganiserRemoveSheet from './OrganiserRemoveSheet'
-import { restoreEvent } from '../../utils/organiserReviewActions'
-import { cardTags, cardLines, startsInHours, whenLine, sentAgainText, reportReason } from '../../utils/organiserReviewText'
+import OrganiserNotice, { StuckBar } from './OrganiserNotice'
+import useOrganiserSheetBack from './useOrganiserSheetBack'
+import { restoreEvent, STUCK_TEXT } from '../../utils/organiserReviewActions'
+import { sweepLeftovers } from '../../utils/organiserReviewPhotos'
+import { cardTags, cardLines, startsLabel, whenLine, sentAgainText, reportReason } from '../../utils/organiserReviewText'
 
 const TABS = [{ key: 'queue', label: 'Waiting for review' }, { key: 'hidden', label: 'Hidden by reports' }]
 
 function QueueCard({ item, onPress }) {
   const lines = cardLines(item)
-  const h = item.starts_within_24h === true ? startsInHours(item.start_date) : null
+  const urgent = item.starts_within_24h === true ? startsLabel(item.start_date) : null
   return (
     <TouchableOpacity style={s.item} onPress={onPress} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={`${cardTags(item).join(', ')}. ${lines.join('. ')}`}>
       <View style={s.tagRow}>
         {cardTags(item).map(x => <View key={x} style={s.tag}><Text style={s.tagText}>{x}</Text></View>)}
-        {h != null && <Text style={s.urgent}>{`Starts in ${h} h`}</Text>}
+        {urgent != null && <Text style={s.urgent}>{urgent}</Text>}
       </View>
       <Text style={s.itemTitle} numberOfLines={2}>{lines[0]}</Text>
       <Text style={s.line} numberOfLines={1}>{lines[1]}</Text>
@@ -29,7 +31,7 @@ function QueueCard({ item, onPress }) {
   )
 }
 
-function HiddenCard({ item, busy, error, onRestore, onRemove }) {
+function HiddenCard({ item, busy, error, stuck, onRestore, onTryAgain, onRemove }) {
   const reasons = Object.entries(item.reasons ?? {}).sort((a, b) => b[1] - a[1])
   const who = item.owner_place_name || item.organizer_name || ''
   const hide = Number(item.hide_count) || 0
@@ -50,11 +52,11 @@ function HiddenCard({ item, busy, error, onRestore, onRemove }) {
       <Text style={s.meta}>{`Hidden ${hide} ${hide === 1 ? 'time' : 'times'} · restored ${rest} ${rest === 1 ? 'time' : 'times'}`}</Text>
       <Text style={s.meta}>Organiser was not told yet</Text>
       <View style={s.buttons}>
-        <Button title="Restore" onPress={onRestore} loading={busy} style={s.half} />
-        <Button title="Remove" variant="secondary" onPress={onRemove} disabled={busy} style={s.half} />
+        <Button title="Restore" onPress={onRestore} loading={busy} disabled={stuck} style={s.half} />
+        <Button title="Remove" variant="secondary" onPress={onRemove} disabled={busy || stuck} style={s.half} />
       </View>
-      {!!error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
-      <Text style={s.meta}>Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”. Remove: the Remove sheet.</Text>
+      <StuckBar error={error} stuck={stuck} busy={busy} onTryAgain={onTryAgain} />
+      <Text style={s.meta}>Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”.</Text>
       <TouchableOpacity style={s.openBtn} onPress={() => Linking.openURL(`ada://etkinlik/${item.event_id}`).catch(() => {})} accessibilityRole="link">
         <Text style={s.openText}>Open the event as people see it</Text>
       </TouchableOpacity>
@@ -67,12 +69,20 @@ export default function OrganiserReviewList() {
   const [queue, setQueue] = useState([])
   const [hidden, setHidden] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [loadTick, setLoadTick] = useState(0)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [detail, setDetail] = useState(null)
   const [removeTarget, setRemoveTarget] = useState(null)
+  const [removeBusy, setRemoveBusy] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [rowError, setRowError] = useState({})
+  const [pending, setPending] = useState(null)   // a restore that is stuck or unsure: { id, title, message, resume }, kept here because the card may leave the list
+  const [sweepStuck, setSweepStuck] = useState(false)
+  const sweeping = useRef(false)
+  const idle = useRef(true)
+  idle.current = !busyId && !detail && !removeTarget && !pending
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -81,25 +91,49 @@ export default function OrganiserReviewList() {
       if (q.error || h.error) throw new Error('load')
       setQueue(Array.isArray(q.data) ? q.data : [])
       setHidden(Array.isArray(h.data) ? h.data : [])
-    } catch { setError('Couldn’t load the list. Try again.') }
+      setLoaded(true)
+      setLoadTick(n => n + 1)
+    } catch { setError('Couldn’t load the list. Try again.'); setLoaded(false) }
     setLoading(false)
   }, [])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => {
-    if (!notice) return
-    const id = setTimeout(() => setNotice(null), 4000)
-    return () => clearTimeout(id)
-  }, [notice])
 
-  function changed(message) { setDetail(null); setRemoveTarget(null); if (message) setNotice(message); load() }
+  // Once per successful load, in the background: public photos of an item that is no longer waiting (a move that was cut short, then a withdraw) go private.
+  const sweep = useCallback(async () => {
+    if (sweeping.current) return
+    sweeping.current = true
+    let r
+    try { r = await sweepLeftovers(supabase) } catch { r = { status: 'stuck' } }
+    sweeping.current = false
+    setSweepStuck(r.status === 'stuck')
+  }, [])
+  useEffect(() => { if (loadTick > 0 && idle.current) sweep() }, [loadTick])
 
-  async function restore(item) {
-    setBusyId(item.event_id); setRowError(e => ({ ...e, [item.event_id]: null }))
-    const r = await restoreEvent(supabase, item.event_id)
+  useOrganiserSheetBack(!!removeTarget, removeBusy, () => setRemoveTarget(null))
+
+  function changed(message, opts) { setDetail(null); setRemoveTarget(null); if (message) setNotice({ message, sticky: opts?.sticky === true }); load() }
+
+  function restoreResult(r, item) {
     setBusyId(null)
-    if (r.status === 'done') { setNotice(r.message); load(); return }
-    setRowError(e => ({ ...e, [item.event_id]: r.message }))
+    const id = item.event_id
+    if (r.status === 'done') {
+      setPending(null); setRowError(e => ({ ...e, [id]: null }))
+      setNotice({ message: r.message, sticky: r.sticky === true }); load(); return
+    }
+    setRowError(e => ({ ...e, [id]: r.message }))
+    if ((r.status === 'stuck' || r.status === 'unsure') && r.resume) { setPending({ id, title: item.title, message: r.message, resume: r.resume }); load() } else setPending(null)
+  }
+  async function restore(item) {
+    if (busyId) return
+    setBusyId(item.event_id); setRowError(e => ({ ...e, [item.event_id]: null }))
+    restoreResult(await restoreEvent(supabase, item.event_id, { title: item.title }), item)
+  }
+  async function tryAgain() {
+    if (busyId || !pending) return
+    const p = pending
+    setBusyId(p.id)
+    restoreResult(await p.resume(), { event_id: p.id, title: p.title })
   }
 
   const list = tab === 'queue' ? queue : hidden
@@ -109,16 +143,26 @@ export default function OrganiserReviewList() {
       <View style={s.tabs} accessibilityRole="tablist">
         {TABS.map(t => {
           const on = tab === t.key
-          const n = t.key === 'queue' ? queue.length : hidden.length
+          const label = loaded ? `${t.label} · ${t.key === 'queue' ? queue.length : hidden.length}` : t.label
           return (
             <TouchableOpacity key={t.key} style={[s.tab, on && s.tabOn]} onPress={() => setTab(t.key)} activeOpacity={press.small}
-              accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={`${t.label} · ${n}`}>
-              <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={1}>{`${t.label} · ${n}`}</Text>
+              accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}>
+              <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={2}>{label}</Text>
             </TouchableOpacity>
           )
         })}
       </View>
-      {!!notice && <Text style={s.notice} accessibilityRole="alert">{notice}</Text>}
+      <OrganiserNotice notice={notice} onDismiss={() => setNotice(null)} />
+      {!!pending && !(tab === 'hidden' && hidden.some(h => h.event_id === pending.id)) && (
+        <View style={s.listBar}>
+          <StuckBar error={pending.message} stuck busy={busyId === pending.id} onTryAgain={tryAgain} />
+        </View>
+      )}
+      {sweepStuck && (
+        <View style={s.listBar}>
+          <StuckBar error={STUCK_TEXT} stuck onTryAgain={sweep} />
+        </View>
+      )}
       {tab === 'queue' && <Text style={s.meta}>Oldest first. Events that start within 24 hours go to the top.</Text>}
 
       {loading && !list.length ? <View style={s.pad}><ActivityIndicator color={colors.primary} /></View>
@@ -131,13 +175,13 @@ export default function OrganiserReviewList() {
         : tab === 'queue'
           ? queue.map(item => <QueueCard key={item.id} item={item} onPress={() => setDetail(item)} />)
           : hidden.map(item => (
-            <HiddenCard key={item.event_id} item={item} busy={busyId === item.event_id} error={rowError[item.event_id]}
-              onRestore={() => restore(item)} onRemove={() => setRemoveTarget({ live: true, id: item.event_id, title: item.title })} />
+            <HiddenCard key={item.event_id} item={item} busy={busyId === item.event_id} error={rowError[item.event_id]} stuck={pending?.id === item.event_id}
+              onRestore={() => restore(item)} onTryAgain={tryAgain} onRemove={() => setRemoveTarget({ live: true, id: item.event_id, title: item.title })} />
           ))}
       <Text style={s.foot}>Gişe Kıbrıs and events you add yourself are not in this list. They stay in Events › All.</Text>
 
       <OrganiserReviewDetail item={detail} visible={!!detail} onClose={() => setDetail(null)} onChanged={changed} />
-      <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onDone={changed} />
+      <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} />
     </View>
   )
 }
@@ -146,11 +190,11 @@ const s = StyleSheet.create({
   card:      { backgroundColor: colors.card, borderRadius: radii.card, marginBottom: 12, padding: 16, ...elevation.card },
   title:     { ...type.rowTitle, color: colors.textPrimary, marginBottom: 10 },
   tabs:      { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3 },
-  tab:       { flex: 1, minHeight: 40, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  tab:       { flex: 1, minHeight: TAP, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   tabOn:     { backgroundColor: colors.card, ...elevation.card },
-  tabText:   { ...type.meta, fontFamily: font.medium, color: colors.textSecondary },
+  tabText:   { ...type.meta, fontFamily: font.medium, color: colors.textSecondary, textAlign: 'center' },
   tabTextOn: { fontFamily: font.semibold, color: colors.primaryDark },
-  notice:    { ...type.small, fontFamily: font.semibold, color: colors.successInk, marginTop: 10 },
+  listBar:   { marginTop: 10 },
   meta:      { ...type.meta, color: colors.textSecondary, marginTop: 8 },
   pad:       { paddingVertical: 16, alignItems: 'center' },
   empty:     { textAlign: 'center', paddingVertical: 16 },

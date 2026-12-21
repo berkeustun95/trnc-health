@@ -92,6 +92,17 @@ export function startsInHours(iso, now = Date.now()) {
   const ms = Date.parse(iso)
   return Number.isFinite(ms) ? Math.max(0, Math.ceil((ms - now) / 3600000)) : null
 }
+// "Starts in 3 h", or "Already started" when the start has passed (the queue still holds it until a decision).
+export function startsLabel(iso, now = Date.now()) {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  return ms <= now ? 'Already started' : `Starts in ${startsInHours(iso, now)} h`
+}
+// A long event name inside a sheet title: cut, with the closing quote kept by the caller.
+export const clipTitle = (title, max = 40) => {
+  const t = String(title ?? '')
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t
+}
 export function sentAgainText(iso, now = Date.now()) {
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return ''

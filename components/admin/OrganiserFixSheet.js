@@ -1,12 +1,14 @@
 // A3: "Ask for a fix" (slice 4). The admin picks the fields that need fixing, a preset reason for each (Other: Turkish + English), and sends one request_event_fix.
 // English only, like the rest of the admin screens. The organiser reads the reasons in their own language (evOrgReason_*).
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, press, TAP } from '../../constants/theme'
 import BottomSheet from '../ui/BottomSheet'
 import Button from '../ui/Button'
+import { StuckBar } from './OrganiserNotice'
+import useOrganiserDecision from './useOrganiserDecision'
 import { requestFix } from '../../utils/organiserReviewActions'
 import {
   FIX_FIELDS, MAX_FIX_ITEMS, emptyFixSelection, toggleFixField, setFixReason, fixSelectionReady, buildFixItems, fixField, reasonLabel, FIX_BLOCKED_LINE,
@@ -41,31 +43,27 @@ function ReasonChoice({ text, on, onPress }) {
   )
 }
 
-// item = the queue item being reviewed (id, version, title). onDone(message) after a sent request.
-export default function OrganiserFixSheet({ visible, item, onClose, onDone }) {
+// item = the queue item being reviewed (id, version, title). onDone(message, { sticky }) after a sent request; onBusy(true|false) while it runs.
+export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBusy }) {
   const [sel, setSel] = useState(emptyFixSelection())
   const [more, setMore] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  const dec = useOrganiserDecision(r => { setSel(emptyFixSelection()); setMore(false); onDone?.(r.message, { sticky: r.sticky === true }) })
+  useEffect(() => { onBusy?.(dec.busy) }, [dec.busy])
   const ready = fixSelectionReady(sel)
   const full = sel.fields.length >= MAX_FIX_ITEMS
 
-  function close() { setSel(emptyFixSelection()); setMore(false); setError(null); onClose?.() }
+  function close() { dec.clear(); setSel(emptyFixSelection()); setMore(false); onClose?.() }
 
-  async function send() {
-    if (!ready || busy || !item) return
-    setBusy(true); setError(null)
-    const r = await requestFix(supabase, item, buildFixItems(sel))
-    setBusy(false)
-    if (r.status === 'done') { setSel(emptyFixSelection()); setMore(false); onDone?.(r.message); return }
-    setError(r.message)
+  function send() {
+    if (!ready || dec.busy || dec.stuck || !item) return
+    dec.run(() => requestFix(supabase, item, buildFixItems(sel)))
   }
 
   const shownFields = FIX_FIELDS.filter(f => (more || !f.more || sel.fields.includes(f.key)))
   const n = sel.fields.length
   return (
-    <BottomSheet visible={visible === true} onClose={close} title="Ask for a fix" lang="English" liftForKeyboard>
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <BottomSheet visible={visible === true} onClose={close} title="Ask for a fix" lang="English" liftForKeyboard locked={dec.busy}>
+      <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={s.h}>What needs fixing?</Text>
         <View style={s.chips}>
           {shownFields.map(f => {
@@ -95,11 +93,12 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone }) {
             </View>
           )
         })}
-
-        {!!error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
-        {n > 0 && !ready && <Text style={s.error}>{FIX_BLOCKED_LINE}</Text>}
-        <Button title={n > 0 ? `Send to organiser · ${n} ${n === 1 ? 'item' : 'items'}` : 'Send to organiser'} onPress={send} loading={busy} disabled={!ready} style={s.send} />
       </ScrollView>
+      <View style={s.pinned}>
+        {n > 0 && !ready && <Text style={s.error}>{FIX_BLOCKED_LINE}</Text>}
+        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
+        <Button title={n > 0 ? `Send to organiser · ${n} ${n === 1 ? 'item' : 'items'}` : 'Send to organiser'} onPress={send} loading={dec.busy} disabled={!ready || dec.stuck} style={s.send} />
+      </View>
     </BottomSheet>
   )
 }
@@ -107,7 +106,7 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone }) {
 const s = StyleSheet.create({
   h:         { ...type.rowTitle, color: colors.textPrimary, marginBottom: 10 },
   chips:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:      { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, borderRadius: radii.pill, borderWidth: 1.5, borderColor: colors.border, backgroundColor: 'transparent' },
+  chip:      { minHeight: TAP, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, borderRadius: radii.pill, borderWidth: 1.5, borderColor: colors.border, backgroundColor: 'transparent' },
   chipOn:    { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipOff:   { opacity: 0.4 },
   chipText:  { ...type.small, fontFamily: font.medium, color: colors.textPrimary },
@@ -122,6 +121,8 @@ const s = StyleSheet.create({
   fieldLabel:{ ...type.meta, fontFamily: font.semibold, color: colors.textSecondary, marginBottom: 6 },
   input:     { minHeight: 44, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, paddingHorizontal: 12, paddingVertical: 10, ...type.body, color: colors.textPrimary, backgroundColor: colors.card },
   inputMulti:{ minHeight: 64, textAlignVertical: 'top' },
-  error:     { ...type.small, color: colors.dangerInk, marginTop: 12 },
-  send:      { marginTop: 14, marginBottom: 8 },
+  error:     { ...type.small, color: colors.dangerInk, marginBottom: 8 },
+  send:      { marginTop: 6, marginBottom: 8 },
+  scroll:    { flexShrink: 1 },
+  pinned:    { flexShrink: 0, paddingTop: 8 },
 })

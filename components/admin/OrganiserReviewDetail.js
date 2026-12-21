@@ -1,7 +1,7 @@
 // A2: one event to review (slice 4). Shows exactly the version that Approve sends: the photos are loaded here (signed URL -> bytes + eTag, checked against
 // the recorded tag), and Approve sends the version shown. No account name, phone, email or id anywhere. English only.
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Modal, View, Text, ScrollView, Image, TouchableOpacity, StyleSheet, ActivityIndicator, useWindowDimensions } from 'react-native'
+import { Modal, View, Text, ScrollView, Image, TouchableOpacity, StyleSheet, ActivityIndicator, useWindowDimensions, Linking } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
@@ -11,9 +11,11 @@ import Button from '../ui/Button'
 import OrganiserFixSheet from './OrganiserFixSheet'
 import OrganiserRemoveSheet from './OrganiserRemoveSheet'
 import OrganiserDeleteSheet from './OrganiserDeleteSheet'
-import { loadReviewPhotos, COULDNT_CHECK } from '../../utils/organiserReviewPhotos'
-import { approveSubmission } from '../../utils/organiserReviewActions'
-import { cardTags, prevFixLine, prevFixChanged, whenLine, timeText, shortDate, sentAgainText } from '../../utils/organiserReviewText'
+import { StuckBar } from './OrganiserNotice'
+import useOrganiserDecision from './useOrganiserDecision'
+import { loadReviewPhotos, recoverSubmission, readRow, COULDNT_CHECK } from '../../utils/organiserReviewPhotos'
+import { approveSubmission, STUCK_TEXT, NOT_PENDING_TEXT } from '../../utils/organiserReviewActions'
+import { cardTags, prevFixLine, prevFixChanged, whenLine, timeText, shortDate, sentAgainText, changedFields } from '../../utils/organiserReviewText'
 
 const categoryText = c => String(c ?? '').replace(/_/g, ' ').replace(/^./, x => x.toUpperCase())
 
@@ -21,27 +23,38 @@ function Tag({ text, tone }) {
   return <View style={[s.tag, tone === 'warn' && s.tagWarn]}><Text style={[s.tagText, tone === 'warn' && s.tagTextWarn]}>{text}</Text></View>
 }
 
-function Row({ label, value }) {
+// Changed against the live version (an edit): a word, never colour alone.
+function ChangedMark() {
+  return <Text style={s.changed} accessibilityLabel="Changed">Changed</Text>
+}
+
+function Row({ label, value, changed, onPress }) {
   if (!value) return null
+  const Wrap = onPress ? TouchableOpacity : View
   return (
-    <View style={s.row}>
+    <Wrap style={s.row} {...(onPress ? { onPress, activeOpacity: press.small, accessibilityRole: 'link', accessibilityLabel: `${label}: ${value}` } : {})}>
       <Text style={s.rowLabel}>{label}</Text>
-      <Text style={s.rowValue}>{value}</Text>
-    </View>
+      <View style={s.rowBody}>
+        <Text style={[s.rowValue, !!onPress && s.rowLink]}>{value}</Text>
+        {changed && <ChangedMark />}
+      </View>
+    </Wrap>
   )
 }
 
-function Photos({ photos, loading, width, onLookAgain }) {
+function Photos({ photos, loading, width, onLookAgain, changed }) {
   const [i, setI] = useState(0)
   if (loading) return <View style={[s.photoBox, { width }]}><ActivityIndicator color={colors.primary} /></View>
   if (!photos.length) return null
+  const bad = photos.filter(p => p.status === 'unchecked').length
   return (
     <View style={s.photoWrap}>
+      {bad > 0 && <Text style={s.photoBadLine} accessibilityRole="alert">{`${bad} of ${photos.length} photos couldn’t be checked. Look again.`}</Text>}
       <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ width }}
         onMomentumScrollEnd={e => setI(Math.round(e.nativeEvent.contentOffset.x / width))}>
         {photos.map((p, k) => (
           <View key={k} style={[s.photoBox, { width }]}>
-            {p.uri && p.status !== 'unchecked' ? <Image source={{ uri: p.uri }} style={s.photo} resizeMode="cover" accessibilityLabel={`Photo ${k + 1}`} />
+            {p.uri && p.status !== 'unchecked' ? <Image source={{ uri: p.uri }} style={s.photo} resizeMode="contain" accessibilityLabel={`Photo ${k + 1}`} />
               : (
                 <View style={s.photoBad}>
                   <Ionicons name="alert-circle-outline" size={22} color={colors.dangerInk} />
@@ -52,21 +65,33 @@ function Photos({ photos, loading, width, onLookAgain }) {
           </View>
         ))}
       </ScrollView>
-      <Text style={s.photoCount}>{`${Math.min(i + 1, photos.length)} / ${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`}</Text>
+      <View style={s.photoMeta}>
+        <Text style={s.photoCount}>{`${Math.min(i + 1, photos.length)} / ${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`}</Text>
+        {changed && <ChangedMark />}
+      </View>
     </View>
   )
 }
 
-// item = a queue item from admin_event_review_queue. onClose(); onChanged(message) after any decision (the list reloads and closes this).
+// What opening an item does before anything is shown: files an interrupted approve left in public go back to private, and an item that is no longer
+// waiting says so. A stuck recovery comes back as a result with `resume`, like every decision.
+async function checkOpen(item) {
+  const rec = await recoverSubmission(supabase, item.id)
+  if (rec.status === 'stuck') return { status: 'stuck', message: STUCK_TEXT, resume: () => checkOpen(item) }
+  if (rec.status === 'notPending') return { status: 'error', message: NOT_PENDING_TEXT }
+  const row = await readRow(supabase, 'event_submissions', item.id, 'state')
+  if (row === null || (row && row.state !== 'pending')) return { status: 'error', message: NOT_PENDING_TEXT }
+  return { status: 'done' }
+}
+
+// item = a queue item from admin_event_review_queue. onClose(); onChanged(message, { sticky }) after any decision (the list reloads and closes this).
 export default function OrganiserReviewDetail({ item, visible, onClose, onChanged }) {
   const { width } = useWindowDimensions()
   const [photos, setPhotos] = useState([])
   const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const [retry, setRetry] = useState(null)
   const [menu, setMenu] = useState(false)
   const [sheet, setSheet] = useState(null)   // 'fix' | 'remove' | 'delete'
+  const [sheetBusy, setSheetBusy] = useState(false)
   const seq = useRef(0)
 
   const load = useCallback(async () => {
@@ -77,39 +102,41 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
     if (mine === seq.current) { setPhotos(r); setLoading(false) }
   }, [item])
 
+  const opening = useOrganiserDecision(() => load())
+  const approving = useOrganiserDecision(r => onChanged?.(r.message, { sticky: r.sticky === true }))
+  const busy = opening.busy || approving.busy || sheetBusy
+  const stuck = opening.stuck || approving.stuck
+  const error = approving.error ?? opening.error
+  const gone = !!error && !stuck && error === NOT_PENDING_TEXT
+  const locked = approving.busy || sheetBusy   // a running decision cannot be walked away from; the open check can (reopening recovers)
+
   useEffect(() => {
     if (visible !== true || !item) return
-    setError(null); setRetry(null); setMenu(false); setSheet(null)
-    load()
-  }, [visible, item, load])
+    approving.clear(); opening.clear(); setMenu(false); setSheet(null); setPhotos([])
+    opening.run(() => checkOpen(item))
+  }, [visible, item])
 
+  const live = useRef({})
+  live.current = { menu, sheet, locked }
   useEffect(() => {
     if (visible !== true) return
     const sub = addBackListener(() => {
-      if (menu) { setMenu(false); return true }
-      if (sheet) { setSheet(null); return true }
+      const st = live.current
+      if (st.locked) return true
+      if (st.menu) { setMenu(false); return true }
+      if (st.sheet) { setSheet(null); return true }
       onClose?.()
       return true
     })
     return () => sub.remove()
-  }, [visible, menu, sheet, onClose])
+  }, [visible, onClose])
 
-  async function approve() {
-    if (busy || !item) return
-    setBusy(true); setError(null); setRetry(null)
-    const r = await approveSubmission(supabase, { id: item.id, version: item.version, kind: item.kind, title: item.title, photos })
-    setBusy(false)
-    if (r.status === 'done') { onChanged?.(r.message); return }
-    setError(r.message)
-    if (r.status === 'stuck') setRetry(() => r.retry)
+  function approve() {
+    if (!item || busy || stuck || gone) return
+    approving.run(() => approveSubmission(supabase, { id: item.id, version: item.version, kind: item.kind, title: item.title, photos }))
   }
-
-  async function retryMove() {
-    setBusy(true)
-    const ok = await retry?.()
-    setBusy(false)
-    if (ok) { setError(null); setRetry(null) }
-  }
+  function tryAgain() { return approving.stuck ? approving.tryAgain() : opening.tryAgain() }
+  function closeAnyway() { approving.clear(); opening.clear(); onClose?.() }
 
   if (!item) return null
   const tags = cardTags(item)
@@ -119,15 +146,20 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
   const resent = item.resent === true && Array.isArray(item.prev_fix_items) && item.prev_fix_items.length > 0
   const canDeleteNow = item.kind === 'edit' && !!item.event_id
   const liveTarget = { id: item.event_id, title: item.title }
+  const changed = item.kind === 'edit' ? changedFields(item) : []
+  const has = k => changed.includes(k)
+  const ticket = /^https:\/\//i.test(String(item.ticket_url ?? '')) ? item.ticket_url : null
+  const needsList = !!error && !stuck && /look again|changed|no longer/i.test(error)
+  const off = busy || stuck || gone
 
   return (
-    <Modal visible={visible === true} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (menu) setMenu(false); else onClose?.() }}>
+    <Modal visible={visible === true} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (locked) return; if (menu) setMenu(false); else onClose?.() }}>
       <SafeAreaView style={s.screen}>
         <View style={s.header}>
-          <TouchableOpacity onPress={onClose} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="chevron-down" size={24} color={colors.textSecondary} /></TouchableOpacity>
+          <TouchableOpacity onPress={() => { if (!locked) onClose?.() }} disabled={locked} style={[s.iconBtn, locked && s.dim]} accessibilityRole="button" accessibilityLabel="Close" accessibilityState={{ disabled: locked }}><Ionicons name="chevron-down" size={24} color={colors.textSecondary} /></TouchableOpacity>
           <Text style={s.headerTitle}>Review</Text>
           {canDeleteNow
-            ? <TouchableOpacity onPress={() => setMenu(m => !m)} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="More"><Ionicons name="ellipsis-horizontal" size={22} color={colors.textSecondary} /></TouchableOpacity>
+            ? <TouchableOpacity onPress={() => setMenu(m => !m)} disabled={locked} style={[s.iconBtn, locked && s.dim]} accessibilityRole="button" accessibilityLabel="More"><Ionicons name="ellipsis-horizontal" size={22} color={colors.textSecondary} /></TouchableOpacity>
             : <View style={s.iconBtn} />}
         </View>
         {menu && (
@@ -162,42 +194,49 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
             </View>
           )}
 
-          <Photos photos={photos} loading={loading} width={Math.max(width - 32, 200)} onLookAgain={load} />
+          <Photos photos={photos} loading={loading} width={Math.max(width - 32, 200)} onLookAgain={load} changed={has('photos')} />
 
-          <Text style={s.title}>{item.title}</Text>
-          <Text style={s.meta}>{[categoryText(item.category), whenLine(item.start_date, '') + end].filter(Boolean).join(' · ')}</Text>
-          <Row label="Venue" value={[item.venue_name, item.place_id ? 'listed on Explore' : null].filter(Boolean).join(' · ')} />
-          <Row label="How to find it" value={item.venue_hint} />
-          <Row label="Price" value={price} />
-          <Row label="Ticket link" value={item.ticket_url} />
+          <View style={s.titleRow}>
+            <Text style={[s.title, s.titleText]}>{item.title}</Text>
+            {has('title') && <ChangedMark />}
+          </View>
+          <View style={s.metaRow}>
+            <Text style={[s.meta, s.titleText]}>{[categoryText(item.category), whenLine(item.start_date, '') + end].filter(Boolean).join(' · ')}</Text>
+            {(has('category') || has('time')) && <ChangedMark />}
+          </View>
+          <Row label="Venue" value={[item.venue_name, item.place_id ? 'listed on Explore' : null].filter(Boolean).join(' · ')} changed={has('venue')} />
+          <Row label="How to find it" value={item.venue_hint} changed={has('how to find it')} />
+          <Row label="Price" value={price} changed={has('price')} />
+          <Row label="Ticket link" value={item.ticket_url} changed={has('ticket link')} onPress={ticket ? () => Linking.openURL(ticket).catch(() => {}) : undefined} />
           <Row label="Organiser" value={item.organizer_name} />
-          <Row label="Music genre" value={item.music_genre} />
-          <Row label="Performers" value={Array.isArray(item.performers) ? item.performers.join(', ') : ''} />
-          {!!item.description && <Text style={s.desc}>{item.description}</Text>}
+          <Row label="Music genre" value={item.music_genre} changed={has('genre')} />
+          <Row label="Performers" value={Array.isArray(item.performers) ? item.performers.join(', ') : ''} changed={has('performers')} />
+          {!!item.description && (
+            <View style={s.descRow}>
+              <Text style={[s.desc, s.titleText]}>{item.description}</Text>
+              {has('description') && <ChangedMark />}
+            </View>
+          )}
           <Text style={s.exact}>This is the exact version you approve. If it changes while you look, Approve asks you to look again.</Text>
-          {!!error && (
-            <TouchableOpacity disabled={!retry} onPress={retryMove} accessibilityRole={retry ? 'button' : 'alert'}>
-              <Text style={s.error}>{error}</Text>
-            </TouchableOpacity>
-          )}
-          {!!error && !retry && /look again|changed|no longer/i.test(error) && (
-            <TouchableOpacity onPress={() => onChanged?.(null)} style={s.linkBtn} accessibilityRole="button"><Text style={s.linkText}>Back to the list</Text></TouchableOpacity>
-          )}
         </ScrollView>
 
         <View style={s.bar}>
-          <Button title="Approve" onPress={approve} loading={busy} disabled={loading} />
+          <StuckBar error={error} stuck={stuck} busy={busy} onTryAgain={tryAgain} onCloseAnyway={closeAnyway} />
+          {needsList && (
+            <TouchableOpacity onPress={() => onChanged?.(null)} style={s.linkBtn} accessibilityRole="button"><Text style={s.linkText}>Back to the list</Text></TouchableOpacity>
+          )}
+          <Button title="Approve" onPress={approve} loading={approving.busy} disabled={loading || off} />
           <View style={s.barRow}>
-            <Button title="Ask for a fix" variant="secondary" onPress={() => setSheet('fix')} style={s.half} />
-            <Button title="Remove" variant="secondary" onPress={() => setSheet('remove')} style={s.half} />
+            <Button title="Ask for a fix" variant="secondary" onPress={() => setSheet('fix')} disabled={off} style={s.half} />
+            <Button title="Remove" variant="secondary" onPress={() => setSheet('remove')} disabled={off} style={s.half} />
           </View>
         </View>
 
-        <OrganiserFixSheet visible={sheet === 'fix'} item={item} onClose={() => setSheet(null)} onDone={m => { setSheet(null); onChanged?.(m) }} />
+        <OrganiserFixSheet visible={sheet === 'fix'} item={item} onClose={() => setSheet(null)} onBusy={setSheetBusy} onDone={(m, o) => { setSheet(null); onChanged?.(m, o) }} />
         <OrganiserRemoveSheet visible={sheet === 'remove'} target={{ live: false, id: item.id, version: item.version, title: item.title }}
-          onClose={() => setSheet(null)} onDone={m => { setSheet(null); onChanged?.(m) }} />
+          onClose={() => setSheet(null)} onBusy={setSheetBusy} onDone={(m, o) => { setSheet(null); onChanged?.(m, o) }} />
         {canDeleteNow && (
-          <OrganiserDeleteSheet visible={sheet === 'delete'} target={liveTarget} onClose={() => setSheet(null)} onDone={m => { setSheet(null); onChanged?.(m) }} />
+          <OrganiserDeleteSheet visible={sheet === 'delete'} target={liveTarget} onClose={() => setSheet(null)} onBusy={setSheetBusy} onDone={(m, o) => { setSheet(null); onChanged?.(m, o) }} />
         )}
       </SafeAreaView>
     </Modal>
@@ -231,17 +270,26 @@ const s = StyleSheet.create({
   photo:     { width: '100%', height: '100%' },
   photoBad:  { alignItems: 'center', gap: 6, paddingHorizontal: 20 },
   photoBadText:{ ...type.small, color: colors.dangerInk, textAlign: 'center' },
-  photoCount:{ ...type.meta, color: colors.textSecondary, marginTop: 6 },
+  photoCount:{ ...type.meta, color: colors.textSecondary },
+  photoMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  photoBadLine:{ ...type.small, color: colors.dangerInk, marginBottom: 8 },
   linkBtn:   { minHeight: TAP, justifyContent: 'center', alignSelf: 'flex-start' },
   linkText:  { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
-  title:     { ...type.sectionHeading, color: colors.textPrimary, marginTop: 14 },
-  meta:      { ...type.small, color: colors.textSecondary, marginTop: 4, marginBottom: 8 },
+  title:     { ...type.sectionHeading, color: colors.textPrimary },
+  meta:      { ...type.small, color: colors.textSecondary, marginTop: 4 },
   row:       { flexDirection: 'row', gap: 12, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   rowLabel:  { width: 96, ...type.meta, fontFamily: font.semibold, color: colors.textSecondary },
-  rowValue:  { flex: 1, ...type.body, color: colors.textPrimary },
-  desc:      { ...type.body, color: colors.textPrimary, marginTop: 10, lineHeight: 21 },
+  rowBody:   { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  rowValue:  { flexShrink: 1, ...type.body, color: colors.textPrimary },
+  rowLink:   { color: colors.primaryDark, textDecorationLine: 'underline' },
+  changed:   { ...type.caption, fontFamily: font.bold, color: colors.primaryDark, backgroundColor: colors.primaryLight, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radii.pill, overflow: 'hidden' },
+  titleRow:  { marginTop: 14, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  metaRow:   { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
+  descRow:   { marginTop: 10, gap: 6, alignItems: 'flex-start' },
+  titleText: { flexShrink: 1 },
+  dim:       { opacity: 0.4 },
+  desc:      { ...type.body, color: colors.textPrimary, lineHeight: 21 },
   exact:     { ...type.meta, color: colors.textSecondary, marginTop: 16 },
-  error:     { ...type.small, color: colors.dangerInk, marginTop: 12 },
   bar:       { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, gap: 8, backgroundColor: colors.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, flexShrink: 0 },
   barRow:    { flexDirection: 'row', gap: 8 },
   half:      { flex: 1 },

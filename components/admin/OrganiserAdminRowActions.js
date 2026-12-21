@@ -29,10 +29,10 @@ export default function OrganiserAdminRowActions({ item, remove, onRemove, onDel
 }
 
 const s = StyleSheet.create({
-  wrap:     { gap: 6, alignItems: 'flex-start' },
-  row:      { flexDirection: 'row', gap: 6 },
-  danger:   { minHeight: TAP - 8, paddingHorizontal: 14, justifyContent: 'center', borderRadius: radii.sm, backgroundColor: colors.dangerLight },
+  wrap:     { gap: 8, alignItems: 'flex-start' },
+  row:      { flexDirection: 'row', gap: 8 },
+  danger:   { minHeight: TAP, paddingHorizontal: 14, justifyContent: 'center', borderRadius: radii.sm, backgroundColor: colors.dangerLight },
   dangerText:{ ...type.small, fontFamily: font.bold, color: colors.dangerInk },
-  more:     { minHeight: TAP - 8, minWidth: TAP, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center', borderRadius: radii.sm, backgroundColor: colors.soft },
+  more:     { minHeight: TAP, minWidth: TAP, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center', borderRadius: radii.sm, backgroundColor: colors.soft },
   moreText: { ...type.small, fontFamily: font.bold, color: colors.textSecondary },
 })
