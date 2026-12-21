@@ -68,6 +68,7 @@ export function createDirectPushAsk({ storage, getPerm, prepare, request, regist
     stuck = null
     if (!hasStatus(perm)) return 'blocked'   // marker stays 'asking': the next open() resolves it
     const answer = directAnswer(perm, before)
+    console.log('[direct-check]', JSON.stringify({ status: perm.status, canAskAgain: perm.canAskAgain, before, answer }))
     await settle(answer, at, before)
     if (answer === DIRECT_GRANTED) Promise.resolve().then(register).catch(() => {})
     return answer
