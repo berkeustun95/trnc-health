@@ -3,6 +3,10 @@
 //   Options for "the move happened but the answer was lost" (`move` hook returns { lost: true, error }).
 // - Tables are arrays of rows. A select is projected to the columns it names; a select or filter on an `events` column outside the columns the
 //   authenticated role may read is REJECTED like the real API does. That list is parsed from the GRANT SELECT statements of the migrations, not typed.
+// - Storage moves obey what the policies of 20261290 allow an ADMIN: out of event-submissions into event-images only under organiser/ (event_submissions_admin_move),
+//   out of event-images/organiser/ into event-submissions at ANY path (event_images_admin_unpublish); USING and WITH CHECK are OR'd over the two policies, so a
+//   private -> private move is fine too. Anything else is refused like the real API.
+// - Any hook (rpc, move, listError, remove) may be async: a test hands in `deferred()` and resolves it later, so a request can hang and answer late.
 // - Every storage and rpc call is recorded in `calls`.
 const fs = require('fs')
 const path = require('path')
@@ -52,6 +56,7 @@ function makeFake(o = {}) {
       in: (c, vs) => { q.filters.push(r => vs.includes(r[c])); q.fcols = [...(q.fcols ?? []), c]; return api },
       order: (c, opts) => { q.order = { c, asc: opts?.ascending !== false }; return api },
       limit: n => { q.lim = n; return api },
+      or: () => api,
       maybeSingle: async () => { const r = run(); if (r.error) return r; if (r.data.length > 1) return err('multiple rows'); return { data: r.data[0] ?? null, error: null } },
       then: (res, rej) => Promise.resolve(run()).then(res, rej),
     }
@@ -76,8 +81,11 @@ function makeFake(o = {}) {
     move: async (from, to, opts) => {
       const dest = opts?.destinationBucket ?? name
       calls.push(['move', name, from, to, dest])
-      const hook = o.move?.(name, from, to, st) ?? {}
+      const hook = (await o.move?.(name, from, to, st)) ?? {}
       if (hook.error && !hook.lost) return { data: null, error: hook.error }
+      const usingOk = name === PRIVATE || (name === PUBLIC && from.startsWith('organiser/'))
+      const checkOk = dest === PRIVATE || (dest === PUBLIC && to.startsWith('organiser/'))
+      if (!usingOk || !checkOk) return { data: null, error: { message: 'new row violates row-level security policy' } }
       if (!st.buckets[name].has(from)) return { data: null, error: { message: 'Object not found' } }
       if (st.buckets[dest].has(to)) return { data: null, error: { message: 'The resource already exists' } }
       st.buckets[name].delete(from)
@@ -86,14 +94,14 @@ function makeFake(o = {}) {
     },
     remove: async paths => {
       calls.push(['remove', name, paths])
-      const hook = o.remove?.(name, paths, st)
+      const hook = await o.remove?.(name, paths, st)
       if (hook) return { data: null, error: hook }
       for (const p of paths) st.buckets[name].delete(p)
       return { data: [], error: null }
     },
     list: async (dir, opts) => {
       calls.push(['list', name, dir])
-      const hook = o.listError?.(name, dir, st)
+      const hook = await o.listError?.(name, dir, st)
       if (hook) return { data: null, error: hook }
       const seen = new Map()
       for (const p of st.buckets[name]) {
@@ -117,15 +125,17 @@ function makeFake(o = {}) {
       calls.push(['rpc', name, args])
       const h = o.rpc?.[name] ?? rpcDefault[name]
       if (!h) return { data: null, error: null }
-      return h(args, st)
+      return await h(args, st)
     },
     storage: { from: bucket },
   }
   return client
 }
 
+// a request that never answers until the test says so
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 const moves = c => c.calls.filter(x => x[0] === 'move')
 const rpcs = (c, name) => c.calls.filter(x => x[0] === 'rpc' && x[1] === name)
 const where = (c, bucket, p) => c.st.buckets[bucket].has(p)
 
-module.exports = { makeFake, moves, rpcs, where, PRIVATE, PUBLIC, GRANTED }
+module.exports = { makeFake, deferred, moves, rpcs, where, PRIVATE, PUBLIC, GRANTED }
