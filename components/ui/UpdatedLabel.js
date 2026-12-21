@@ -20,9 +20,11 @@ export default function UpdatedLabel({ state, at, lang, onRetry, style }) {
     )
   }
   if (state !== 'updating' && at == null) return null
+  // `at` is null only while placeholders show; rows on screen always carry their time.
+  const key = state === 'updated' ? 'listUpdated' : at == null ? 'listUpdating' : 'listUpdatingSaved'
   return (
-    <OnPhotoLabel style={[s.pill, style]}>
-      {state === 'updating' ? t('listUpdating', lang) : t('listUpdated', lang).replace('{time}', updatedTime(at, lang))}
+    <OnPhotoLabel style={[s.pill, style]} numberOfLines={2}>
+      {at == null ? t(key, lang) : t(key, lang).replace('{time}', updatedTime(at, lang))}
     </OnPhotoLabel>
   )
 }

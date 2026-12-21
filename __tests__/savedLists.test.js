@@ -82,7 +82,7 @@ describe('Nöbetçi Eczaneler', () => {
     mockAnswer = () => NEVER
     await open(el())
     expect(text(tree)).toContain('SAKLI')
-    expect(text(tree)).toContain('Güncelleniyor…')
+    expect(text(tree)).toContain('Son güncelleme: 13.05 · Güncelleniyor…')
   })
 
   test("yesterday's saved list never shows", async () => {
@@ -149,6 +149,17 @@ describe('Duyurular', () => {
     await open(el())
     expect(text(tree)).toContain('Geçerli')
     expect(text(tree)).not.toContain('Bitmiş')
+    expect(text(tree)).toContain('Son güncelleme: 13.05 · Güncelleniyor…')
+  })
+
+  test('trying again after a failed refresh keeps the time on screen', async () => {
+    saved('duyurular', [ann(1, 'Geçerli')])
+    mockAnswer = () => ({ data: null, error: { message: 'x' } })
+    await open(el())
+    mockAnswer = () => NEVER
+    await act(async () => { tree.root.findAll(n => n.props.title === 'Tekrar dene' && n.props.onPress)[0].props.onPress() })
+    await flush()
+    expect(text(tree)).toContain('Son güncelleme: 13.05 · Güncelleniyor…')
   })
 
   test('a link to an announcement newer than the saved list waits for the refresh, then opens it', async () => {
@@ -202,6 +213,7 @@ test('a saved copy of the wrong shape is ignored, not a crash', async () => {
   act(() => tree.unmount())
   await open(<Duyurular lang="Turkish" onBack={() => {}} />)
   expect(text(tree)).toContain('Güncelleniyor…')
+  expect(text(tree)).not.toContain('Son güncelleme')
 })
 
 describe('listCache', () => {
@@ -218,10 +230,10 @@ describe('listCache', () => {
   })
 })
 
-test('the three new lines exist in all 9 languages', () => {
+test('the four new lines exist in all 9 languages', () => {
   const { LANGUAGES, t } = require('../constants/i18n')
   expect(LANGUAGES).toHaveLength(9)
-  for (const { key } of LANGUAGES) for (const k of ['listUpdated', 'listUpdating', 'listUpdateFailed']) {
+  for (const { key } of LANGUAGES) for (const k of ['listUpdated', 'listUpdating', 'listUpdatingSaved', 'listUpdateFailed']) {
     const v = t(k, key)
     if (key !== 'English') expect([key, k, v]).not.toEqual([key, k, t(k, 'English')])
     expect([key, k, v.includes('{time}')]).toEqual([key, k, k !== 'listUpdating'])
