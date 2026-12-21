@@ -63,7 +63,7 @@ export default function PermissionPrimer({ lang }) {
     return (
       <View style={[s.root, s.dim]} accessibilityViewIsModal>
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          <View style={s.sheetIcon}><Ionicons name="notifications-off-outline" size={28} color={colors.primaryDark} /></View>
+          <View style={s.sheetIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Ionicons name="notifications-off-outline" size={28} color={colors.primaryDark} /></View>
           <Text style={s.sheetTitle} accessibilityRole="header">{t(copy.title, lang)}</Text>
           <Text style={s.sheetBody}>{t(copy.body, lang)}</Text>
           <Button size="lg" fullWidth style={s.go} title={t(copy.go, lang)} onPress={() => answerPrimer('continue')} />
@@ -96,8 +96,8 @@ const s = StyleSheet.create({
   go:      { marginTop: 24 },
   later:   { marginTop: 8 },
   dim:     { backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet:   { backgroundColor: colors.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 24, alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_W, alignSelf: 'center' },
-  sheetIcon: { width: 56, height: 56, borderRadius: radii.pill, backgroundColor: '#E6F4F3', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  sheet:   { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, paddingHorizontal: 24, paddingTop: 24, alignItems: 'center', width: '100%', maxWidth: CONTENT_MAX_W, alignSelf: 'center' },
+  sheetIcon: { width: 56, height: 56, borderRadius: radii.pill, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   sheetTitle: { fontSize: 20, lineHeight: 26, fontFamily: 'Inter_700Bold', color: colors.textPrimary, textAlign: 'center', marginBottom: 6 },
   sheetBody:  { fontSize: 15, lineHeight: 22, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
 })
