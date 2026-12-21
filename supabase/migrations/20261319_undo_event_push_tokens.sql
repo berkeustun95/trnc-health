@@ -40,7 +40,7 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES ('save_event_push', 'public.save_event_push(text,text)', 'beee7802e802753ed2ff7a6951701ed0'),
                                  ('forget_event_push', 'public.forget_event_push(text)', '6e1249ce5eb8726828c0edef0722e91f'),
-                                 ('event_push_general_token_wins', 'public.event_push_general_token_wins()', 'c9e24920d7910fb057e1942b5aebfb10')) AS x(nm, sig, md) LOOP
+                                 ('event_push_general_token_wins', 'public.event_push_general_token_wins()', '0c48b8cac35b20f67dc5c8f1650790a5')) AS x(nm, sig, md) LOOP
     IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = r.nm) IS DISTINCT FROM 1
        OR to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'REFUSING: public.% is missing or has more than one overload. Nothing applied.', r.nm;
@@ -132,7 +132,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261319_undo_event_push_tokens.sql', '07e63c1b92178c57afdc01c20d2b58433d51b85c98775602e687214219c86c03')
+VALUES ('20261319_undo_event_push_tokens.sql', '5c7ac0a86ea13b9dd6701d49f40f36e9ba575264d9d69063164763c7310baf21')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

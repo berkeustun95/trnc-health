@@ -33,15 +33,18 @@
 -- ─── THE TRIGGER (cost and limits) ──────────────────────────────────────────
 --   AFTER UPDATE OF push_token ON profiles, with WHEN (NEW.push_token IS NOT NULL AND NEW.push_token IS DISTINCT FROM OLD.push_token), plus
 --   AFTER INSERT ... WHEN (NEW.push_token IS NOT NULL) (a profiles row can in principle be inserted with a token). SECURITY DEFINER (service_role
---   has no DELETE on the table), empty search_path, EXECUTE for nobody. It never blocks or fails a profile write: its one DELETE sits in a block
---   that turns any error into a WARNING (SQLSTATE only). It does not fire for save_event_push's own NULL write. It works for writes by authenticated,
---   by set_guest_push and by service_role (it does not look at who writes). No existing trigger on profiles is changed (asserted below).
+--   has no DELETE on the table), empty search_path, EXECUTE for nobody. What is guaranteed: its one DELETE sits in a block that turns any ERROR into a
+--   WARNING (SQLSTATE only, never the token), so an error there does not fail the profile write. NOT guaranteed: it can wait for a lock on the table
+--   (a concurrent save_event_push holds it briefly), and that wait is not an error. It does not fire for save_event_push's own NULL write. It works for writes by authenticated,
+--   by set_guest_push and by service_role (it does not look at who writes). It deletes the event row of THAT account AND any event row holding the
+--   same token (a phone that changes hands: account A saved event-only, account B then registers the same phone for general push; A's reminders
+--   must not reach B's phone). No existing trigger on profiles is changed (asserted below).
 --   COST for a normal app launch: savePushToken writes the SAME value every launch, so WHEN is false and the function is not even called: no delete.
 --   Only a genuinely new general token costs one primary-key delete (usually of nothing).
 --   Known limit: Expo rotates a device token rarely; when it does, an account that also had an event row loses it (a general token is then what it holds).
 --
 -- ─── ORDER AND RACES ────────────────────────────────────────────────────────
---   save_event_push takes pg_advisory_xact_lock (one key for the whole table, saves are rare) and then FOR NO KEY UPDATE on the caller's profiles
+--   save_event_push (with its own lock_timeout of 3 s, so a lock wait fails fast) takes pg_advisory_xact_lock (one key for the whole table, saves are rare) and then FOR NO KEY UPDATE on the caller's profiles
 --   row. The first makes two phones, or two accounts on one phone, save one after the other (no unique-violation, no crossed-delete deadlock); the
 --   second makes an old app's concurrent profiles.push_token write wait, so its trigger sees the committed event row. The function writes NULL
 --   to profiles.push_token only (never a non-null value), so it cannot fire its own trigger.
@@ -160,6 +163,7 @@ RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
+SET lock_timeout = '3s'
 AS $function$
 DECLARE
   v_uid  uuid := auth.uid();
@@ -227,7 +231,7 @@ SET search_path = ''
 AS $function$
 BEGIN
   BEGIN
-    DELETE FROM public.event_push_tokens WHERE user_id = NEW.id;
+    DELETE FROM public.event_push_tokens WHERE user_id = NEW.id OR push_token = NEW.push_token;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'event_push_tokens: clearing on a new general token failed (SQLSTATE %)', SQLSTATE;
   END;
@@ -236,7 +240,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.event_push_general_token_wins() IS
-  'AFTER trigger function on profiles: a NEW non-null push_token deletes that account''s event_push_tokens row (a general yes wins, also for app versions that do not know the table). Never fails the profile write. 20261318.';
+  'AFTER trigger function on profiles: a NEW non-null push_token deletes that account''s event_push_tokens row (a general yes wins, also for app versions that do not know the table), and so does any other account''s event row holding that same token. Errors in the delete become a WARNING; a lock wait is still possible. 20261318.';
 
 CREATE TRIGGER event_push_general_token_wins_upd AFTER UPDATE OF push_token ON public.profiles
   FOR EACH ROW WHEN (NEW.push_token IS NOT NULL AND NEW.push_token IS DISTINCT FROM OLD.push_token)
@@ -304,8 +308,8 @@ BEGIN
     RAISE EXCEPTION 'EVPT_CHECK: the policy set is %', coalesce(v_s, '(none)');
   END IF;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_push_tokens'
-         AND qual LIKE '%auth.uid()%' AND qual LIKE '%is_anonymous_session()%' AND qual LIKE '%user_id%' AND with_check IS NULL) IS DISTINCT FROM 2 THEN
-    RAISE EXCEPTION 'EVPT_CHECK: both policies must test user_id = auth.uid() AND NOT is_anonymous_session()';
+         AND qual LIKE '%(user_id = ( SELECT auth.uid() AS uid))%' AND qual LIKE '%(NOT ( SELECT %is_anonymous_session() AS is_anonymous_session))%' AND with_check IS NULL) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'EVPT_CHECK: both policies must test user_id = (select auth.uid()) AND NOT (select is_anonymous_session()), in the wrapped form';
   END IF;
 
   -- Table privileges, derived from the ACL: exactly authenticated SELECT + DELETE and service_role SELECT; no PUBLIC; no column-level grant.
@@ -337,10 +341,10 @@ BEGIN
     IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = r.nm) IS DISTINCT FROM 1 THEN
       RAISE EXCEPTION 'EVPT_CHECK: % must have exactly one overload', r.nm;
     END IF;
-    IF NOT COALESCE((SELECT p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prorettype = r.rt::regtype
+    IF NOT COALESCE((SELECT p.prosecdef AND p.proconfig = CASE r.nm WHEN 'save_event_push' THEN ARRAY['search_path=""', 'lock_timeout=3s'] ELSE ARRAY['search_path=""'] END AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prorettype = r.rt::regtype
                             AND p.prolang = (SELECT l.oid FROM pg_language l WHERE l.lanname = 'plpgsql') AND p.provolatile = 'v'
                        FROM pg_proc p WHERE p.oid = r.o), false) THEN
-      RAISE EXCEPTION 'EVPT_CHECK: % is not a postgres-owned plpgsql SECURITY DEFINER with an empty search_path returning %', r.nm, r.rt;
+      RAISE EXCEPTION 'EVPT_CHECK: % is not a postgres-owned plpgsql SECURITY DEFINER with an empty search_path (save_event_push also lock_timeout 3s) returning %', r.nm, r.rt;
     END IF;
     IF (SELECT p.proacl FROM pg_proc p WHERE p.oid = r.o) IS NULL THEN
       RAISE EXCEPTION 'EVPT_CHECK: % has a NULL acl (PUBLIC may EXECUTE)', r.nm;
@@ -367,8 +371,10 @@ BEGIN
      OR v_s ~* 'update\s+public\.profiles\s+set\s+push_token\s*=\s*(p_token|excluded)' THEN
     RAISE EXCEPTION 'EVPT_CHECK: save_event_push does not have the designed shape';
   END IF;
-  IF pg_get_functiondef(v_trgf) NOT LIKE '%EXCEPTION WHEN OTHERS THEN%RAISE WARNING%' THEN
-    RAISE EXCEPTION 'EVPT_CHECK: the trigger function must turn any error into a warning';
+  IF pg_get_functiondef(v_trgf) NOT LIKE '%EXCEPTION WHEN OTHERS THEN%RAISE WARNING%'
+     OR pg_get_functiondef(v_trgf) NOT LIKE '%WHERE user_id = NEW.id OR push_token = NEW.push_token;%'
+     OR substring((SELECT prosrc FROM pg_proc WHERE oid = v_trgf) from 'RAISE WARNING[^;]*;') ~* '\mpush_token\M|\mnew\.' THEN
+    RAISE EXCEPTION 'EVPT_CHECK: the trigger function must delete by account AND token, and turn any error into a warning that names no token';
   END IF;
 
   -- Triggers: ours are exactly two, enabled, AFTER, FOR EACH ROW, with their WHEN; every earlier trigger of profiles is byte for byte unchanged.
@@ -526,6 +532,13 @@ BEGIN
         UNION ALL SELECT 86, 'the language tr is refused by the table itself', 'pg', format('INSERT INTO public.event_push_tokens (user_id, push_token, lang) VALUES (%L, %L, ''tr'')', uC, t9), 'refuse', 'event_push_tokens_lang_check'
         UNION ALL SELECT 87, 'a token of the wrong shape is refused by the table itself', 'pg', format('INSERT INTO public.event_push_tokens (user_id, push_token, lang) VALUES (%L, ''x'', ''Turkish'')', uC), 'refuse', 'event_push_tokens_push_token_check'
         UNION ALL SELECT 88, 'POSITIVE the table accepts a valid row', 'pg', format('INSERT INTO public.event_push_tokens (user_id, push_token, lang) VALUES (%L, %L, ''Persian'')', uC, t9), 'allow', ''
+        UNION ALL SELECT 89, 'POSITIVE save_event_push accepts Persian (the last name of the nine)', 'c', format('SELECT public.save_event_push(%L, ''Persian'')', t10), 'allow', ''
+        UNION ALL SELECT 90, 'the failing delete is removed again', 'pg', 'DROP TRIGGER zz_evpt_block ON public.event_push_tokens', 'allow', ''
+        UNION ALL SELECT 91, 'POSITIVE a phone that changes hands: two accounts hold event rows, with different tokens', 'pg',
+          format('SELECT EXISTS (SELECT 1 FROM public.event_push_tokens WHERE user_id = %L AND push_token = %L) AND EXISTS (SELECT 1 FROM public.event_push_tokens WHERE user_id = %L AND push_token = %L AND lang = ''Persian'')', uA, t1, uC, t10), 'true', ''
+        UNION ALL SELECT 92, 'another account registers the phone the first account saved, for general push', 'b', format('UPDATE public.profiles SET push_token = %L WHERE id = %L', t1, uB), 'allow', ''
+        UNION ALL SELECT 93, 'the first account''s event row is gone, the third account''s (another token) is untouched', 'pg',
+          format('SELECT NOT EXISTS (SELECT 1 FROM public.event_push_tokens WHERE user_id = %L) AND EXISTS (SELECT 1 FROM public.event_push_tokens WHERE user_id = %L AND push_token = %L)', uA, uC, t10), 'true', ''
       ) c ORDER BY c.ord
     LOOP
       v_uid := CASE r.who WHEN 'a' THEN uA WHEN 'b' THEN uB WHEN 'c' THEN uC WHEN 'd' THEN uD WHEN 'adm' THEN uAdm WHEN 'prt' THEN uPrt WHEN 'g' THEN uG ELSE NULL END;
@@ -579,7 +592,7 @@ END $probe$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261318_event_push_tokens.sql', '5a0afa919a8e6cc3a8732cc679880f3cb24d004a2f0dd8179cde31683cea4d97')
+VALUES ('20261318_event_push_tokens.sql', 'dd2f5e179daf5ba2ebb6315f6e24b5eb316428ecbe60ae947184e33bdebd56e4')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

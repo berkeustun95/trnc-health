@@ -6,7 +6,7 @@
 // stub that ends at auth.users) and runs its own 85-row probe; from the OUTSIDE: who can read / write / delete, every denial beside a positive control
 // (guest, anon, partner roles, another account, admin, service_role write, a shared phone, two phones on one account, a re-save with a new language),
 // the profiles trigger (new token deletes; same value, NULL and another account do not; guest path via set_guest_push; service_role path; INSERT path;
-// a failing delete never blocks the profile write), account deletion with a row, forget_event_push (exact match, silent), no double address, undo then
+// a failing delete (an error, not a lock wait) does not fail the profile write), account deletion with a row, forget_event_push (exact match, silent), no double address, undo then
 // re-apply, the verify_schema tokens, and mutants that each guard refuses.
 // NOT evidence of: real concurrency (one connection: two phones racing are run one after the other, in both orders; the advisory lock is asserted by shape),
 // prod's catalogs, the real profiles triggers (one stand-in guard), the real delete_own_account body, PostgREST, or an older Postgres major.
@@ -79,6 +79,7 @@ const save = (d, u, token, lang = 'Turkish', guest = false) => as(d, { u, guest 
 const rowsOf = async d => (await d.query('SELECT user_id, push_token, lang FROM public.event_push_tokens ORDER BY user_id')).rows.map(r => [r.user_id.slice(-2), r.push_token.slice(-5, -1), r.lang])
 const ptok = async (d, u) => (await d.query('SELECT push_token FROM public.profiles WHERE id = $1', [u])).rows[0]?.push_token
 const nrow = async (d, u) => (await d.query('SELECT count(*)::int n FROM public.event_push_tokens WHERE user_id = $1', [u])).rows[0].n
+const warnLeaks = async dd => { const src = (await dd.query(`SELECT prosrc FROM pg_proc WHERE proname = 'event_push_general_token_wins'`)).rows[0].prosrc; const w = /RAISE WARNING[^;]*;/.exec(src)?.[0] ?? 'NO WARNING'; return /\bpush_token\b|NEW\./i.test(w) || w === 'NO WARNING' }
 const cut = (from, to) => { const a = VS.indexOf(from), b = VS.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error('verify_schema anchor missing: ' + from); return VS.slice(a, b) }
 const TOK = cut('  -- 20261318-BEGIN', '  -- 20261318-END'), TOK_U = cut('  -- 20261319-BEGIN', '  -- 20261319-END'), FILTER = cut('-- undo-filter:begin', '-- undo-filter:end')
 const tokRows = async (d, tok) => { const r = await as(d, 'pg', `SELECT status FROM (SELECT ''::text AS migration, ''::text AS object, false AS status WHERE false ${tok}\n) z`); return r.ok ? r.rows.map(x => x.status) : [`ERROR ${r.msg}`] }
@@ -129,6 +130,11 @@ console.log('3. catalogs, read back (printed): policies, privileges, EXECUTE, tr
   console.log('    profiles triggers: ' + JSON.stringify(trg))
   t('profiles carries its stand-in guard plus exactly our two', trg, ['event_push_general_token_wins_ins', 'event_push_general_token_wins_upd', 'guard_profile_ban'])
   t('the table has exactly three columns', (await d.query(`SELECT string_agg(attname, ',' ORDER BY attnum) s FROM pg_attribute WHERE attrelid = 'public.event_push_tokens'::regclass AND attnum > 0 AND NOT attisdropped`)).rows[0].s, 'user_id,push_token,lang')
+  t('save_event_push carries search_path "" and a 3 s lock_timeout; the other two only the search_path',
+    (await d.query(`SELECT proname, array_to_string(proconfig, ',') c FROM pg_proc WHERE proname IN ('save_event_push','forget_event_push','event_push_general_token_wins') ORDER BY 1`)).rows.map(r => `${r.proname}=${r.c}`),
+    ['event_push_general_token_wins=search_path=""', 'forget_event_push=search_path=""', 'save_event_push=search_path="",lock_timeout=3s'])
+  console.log('    select policy as printed: ' + (await d.query(`SELECT qual FROM pg_policies WHERE policyname = 'event_push_tokens_select_own'`)).rows[0].qual)
+  t('the trigger\'s WARNING names no token (and no NEW.* value): only the SQLSTATE', await warnLeaks(d), false)
   yes('no column is called push_lang', !(await d.query(`SELECT 1 FROM pg_attribute WHERE attrelid = 'public.event_push_tokens'::regclass AND attname = 'push_lang'`)).rows.length)
   const md = (await d.query(`SELECT proname, md5(prosrc) m FROM pg_proc WHERE proname IN ('save_event_push','forget_event_push','event_push_general_token_wins') ORDER BY 1`)).rows
   console.log('    md5(prosrc): ' + JSON.stringify(md))
@@ -283,6 +289,15 @@ console.log('7. the trigger')
   t('  set_guest_push(NULL): row survives', await nrow(d, G), 1)
   t('a service_role write of a new token deletes the row (service_role has no DELETE on the table: the trigger is DEFINER)', [(await setTok('svc', A, tk(17))).ok, await nrow(d, A), await nrow(d, ADM)], [true, 0, 1])
   t('  POSITIVE: service_role really cannot delete directly', (await as(d, 'svc', 'DELETE FROM public.event_push_tokens')).code, '42501')
+  // a phone that changes hands: A saved event-only; B then registers the SAME phone for general push
+  await as(d, 'pg', 'DELETE FROM public.event_push_tokens'); await as(d, 'pg', 'UPDATE public.profiles SET push_token = NULL')
+  await save(d, A, tk(60)); await save(d, C, tk(61))
+  t('setup: A holds token 60, C holds token 61', await rowsOf(d), [['01', '0060', 'Turkish'], ['03', '0061', 'Turkish']])
+  t('B registers token 60 as a general token: allowed', (await setTok({ u: B }, B, tk(60))).ok, true)
+  t('A\'s event row (same token) is gone; C\'s row (another token) is untouched (positive control); B has none', [await nrow(d, A), await nrow(d, C), await nrow(d, B)], [0, 1, 0])
+  t('  ...and B\'s profile really holds token 60 (the write went through)', await ptok(d, B), tk(60))
+  await setTok({ u: B }, B, tk(60))
+  t('  ...writing the same value again deletes nothing more', await nrow(d, C), 1)
   // INSERT path: a profiles row inserted WITH a token
   await as(d, 'pg', 'DELETE FROM public.event_push_tokens')
   await user(d, E)
@@ -294,7 +309,7 @@ console.log('7. the trigger')
   await as(d, 'pg', 'DELETE FROM public.profiles WHERE id = $1', [E])
   await as(d, 'pg', `INSERT INTO public.profiles (id, role, push_token) VALUES ($1, 'customer', $2)`, [E, tk(21)])
   t('inserting the profile WITH a token deletes it', await nrow(d, E), 0)
-  // a failing delete never blocks a profile write
+  // an ERROR in the trigger's delete does not fail the profile write (a lock wait is not tested: one connection)
   await save(d, A, tk(22))
   await d.exec(`CREATE FUNCTION public.zz_block() RETURNS trigger LANGUAGE plpgsql AS $z$ BEGIN RAISE EXCEPTION 'zz_block'; END $z$; CREATE TRIGGER zz_block BEFORE DELETE ON public.event_push_tokens FOR EACH ROW EXECUTE FUNCTION public.zz_block()`)
   t('POSITIVE: the failing delete does fail on its own', (await as(d, 'pg', 'DELETE FROM public.event_push_tokens WHERE user_id = $1', [A])).msg, 'zz_block')
@@ -429,8 +444,8 @@ console.log('12. mutants of the migration file: every guard refuses')
   await mutant('a bad token reaches the table CHECK instead of the function', "IF p_token IS NULL OR p_token !~ '^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{10,64}\\]$' THEN\n    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'bad_token';", "IF p_token IS NULL THEN\n    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'bad_token';", { msg: '#6 a bad token is refused' })
   await mutant('the trigger also fires on the same value', ' AND NEW.push_token IS DISTINCT FROM OLD.push_token)\n  EXECUTE', ')\n  EXECUTE', { msg: '#33 it did NOT delete the row' })
   await mutant('the trigger also fires on NULL', 'FOR EACH ROW WHEN (NEW.push_token IS NOT NULL AND NEW.push_token IS DISTINCT FROM OLD.push_token)', 'FOR EACH ROW WHEN (NEW.push_token IS DISTINCT FROM OLD.push_token)', { msg: '#35 NULL did NOT delete the row' })
-  await mutant('the trigger deletes every account\'s row', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id;', 'DELETE FROM public.event_push_tokens WHERE true;', { msg: '#23 it deleted that account' })
-  await mutant('the trigger never deletes', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id;', 'NULL;', { msg: '#23 it deleted that account' })
+  await mutant('the trigger deletes every account\'s row', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id OR push_token = NEW.push_token;', 'DELETE FROM public.event_push_tokens WHERE true;', { msg: '#23 it deleted that account' })
+  await mutant('the trigger never deletes', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id OR push_token = NEW.push_token;', 'NULL;', { msg: '#23 it deleted that account' })
   await mutant('the trigger can fail the profile write', "EXCEPTION WHEN OTHERS THEN\n    RAISE WARNING 'event_push_tokens: clearing on a new general token failed (SQLSTATE %)', SQLSTATE;", "EXCEPTION WHEN no_data_found THEN\n    RAISE WARNING 'event_push_tokens: clearing on a new general token failed (SQLSTATE %)', SQLSTATE;", { msg: '#84 a new general token is written anyway' })
   await mutant('the select policy lets a guest read', "FOR SELECT TO authenticated\n  USING (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()));", "FOR SELECT TO authenticated\n  USING (user_id = (select auth.uid()));", { msg: '#57 a guest session reads nothing' })
   await mutant('the select policy lets everyone read everyone', "FOR SELECT TO authenticated\n  USING (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()));", "FOR SELECT TO authenticated\n  USING (true);", { msg: '#45 an admin reads nobody else' })
@@ -451,20 +466,32 @@ console.log('12. mutants of the migration file: every guard refuses')
   await mutant('the account delete does not cascade', 'REFERENCES auth.users (id) ON DELETE CASCADE', 'REFERENCES auth.users (id)', { msg: '#78 the account deletes itself' })
   await mutant('the token format CHECK is gone', "  CONSTRAINT event_push_tokens_push_token_check CHECK (push_token ~ '^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{10,64}\\]$'),\n", '', { msg: '#87 a token of the wrong shape' })
   await mutant('the language CHECK is gone', "  CONSTRAINT event_push_tokens_lang_check CHECK (lang = ANY (ARRAY['English','Turkish','Arabic','Russian','Greek','French','Spanish','German','Persian']))\n", "  CONSTRAINT event_push_tokens_lang_check CHECK (true)\n", { msg: '#86 the language tr' })
+  await mutant('the trigger deletes only by account (not by token)', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id OR push_token = NEW.push_token;', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id;', { msg: '#93 the first account' })
+  await mutant('the trigger deletes only by token (not by account)', 'DELETE FROM public.event_push_tokens WHERE user_id = NEW.id OR push_token = NEW.push_token;', 'DELETE FROM public.event_push_tokens WHERE push_token = NEW.push_token;', { msg: '#23 it deleted that account' })
+  await mutant('save_event_push drops Persian from its language list', "'Spanish','German','Persian']) THEN", "'Spanish','German']) THEN", { msg: '#89 POSITIVE save_event_push accepts Persian' })
   // structural mutants (checks ON): the catalog reading refuses
   await mutant('the unique token key is gone', '  CONSTRAINT event_push_tokens_push_token_key UNIQUE (push_token),\n', '', { neutral: false, msg: 'EVPT_CHECK: the constraints are' })
   await mutant('the advisory lock is gone', 'PERFORM pg_advisory_xact_lock(hashtextextended(\'public.event_push_tokens\', 0));', 'NULL;', { neutral: false, msg: 'save_event_push does not have the designed shape' })
   await mutant('the profile row is no longer locked', 'WHERE p.id = v_uid FOR NO KEY UPDATE;', 'WHERE p.id = v_uid;', { neutral: false, msg: 'save_event_push does not have the designed shape' })
   await mutant('the guest test accepts NULL', GUESTCHK, 'IF public.is_anonymous_session() IS TRUE THEN', { neutral: false, msg: 'save_event_push does not have the designed shape' })
-  await mutant('save_event_push is SECURITY INVOKER', "RETURNS void\nLANGUAGE plpgsql\nSECURITY DEFINER\nSET search_path = ''\nAS $function$\nDECLARE\n  v_uid", "RETURNS void\nLANGUAGE plpgsql\nSET search_path = ''\nAS $function$\nDECLARE\n  v_uid", { neutral: false, msg: 'save_event_push is not a postgres-owned plpgsql SECURITY DEFINER' })
-  await mutant('save_event_push has a search_path', "SET search_path = ''\nAS $function$\nDECLARE\n  v_uid", "SET search_path = public\nAS $function$\nDECLARE\n  v_uid", { neutral: false, msg: 'save_event_push is not a postgres-owned plpgsql SECURITY DEFINER' })
+  await mutant('save_event_push is SECURITY INVOKER', "RETURNS void\nLANGUAGE plpgsql\nSECURITY DEFINER\nSET search_path = ''\nSET lock_timeout = '3s'\nAS $function$\nDECLARE\n  v_uid", "RETURNS void\nLANGUAGE plpgsql\nSET search_path = ''\nSET lock_timeout = '3s'\nAS $function$\nDECLARE\n  v_uid", { neutral: false, msg: 'save_event_push is not a postgres-owned plpgsql SECURITY DEFINER' })
+  await mutant('save_event_push has a search_path', "SET search_path = ''\nSET lock_timeout = '3s'\nAS $function$\nDECLARE\n  v_uid", "SET search_path = public\nSET lock_timeout = '3s'\nAS $function$\nDECLARE\n  v_uid", { neutral: false, msg: 'save_event_push is not a postgres-owned plpgsql SECURITY DEFINER' })
   await mutant('the trigger function is executable by authenticated', 'GRANT EXECUTE ON FUNCTION public.save_event_push(text, text) TO authenticated;', 'GRANT EXECUTE ON FUNCTION public.save_event_push(text, text) TO authenticated;\nGRANT EXECUTE ON FUNCTION public.event_push_general_token_wins() TO authenticated;', { neutral: false, msg: 'EXECUTE on event_push_general_token_wins is held by authenticated' })
   await mutant('a third policy (INSERT for authenticated)', 'REVOKE ALL ON public.event_push_tokens FROM PUBLIC', "CREATE POLICY zz_ins ON public.event_push_tokens FOR INSERT TO authenticated WITH CHECK (true);\nREVOKE ALL ON public.event_push_tokens FROM PUBLIC", { neutral: false, msg: 'EVPT_CHECK: the policy set is' })
   await mutant('the migration drops another profiles trigger', 'COMMENT ON TABLE public.event_push_tokens IS', 'DROP TRIGGER guard_profile_ban ON public.profiles;\nCOMMENT ON TABLE public.event_push_tokens IS', { neutral: false, msg: 'a pre-existing trigger of profiles changed' })
   await mutant('the update trigger drops its WHEN', 'FOR EACH ROW WHEN (NEW.push_token IS NOT NULL AND NEW.push_token IS DISTINCT FROM OLD.push_token)', 'FOR EACH ROW', { neutral: false, msg: 'the two triggers are not as designed' })
-  await mutant('the trigger function has no safety net (shape)', "EXCEPTION WHEN OTHERS THEN\n    RAISE WARNING", "EXCEPTION WHEN no_data_found THEN\n    RAISE WARNING", { neutral: false, msg: 'must turn any error into a warning', count: 1 })
+  await mutant('the trigger function has no safety net (shape)', "EXCEPTION WHEN OTHERS THEN\n    RAISE WARNING", "EXCEPTION WHEN no_data_found THEN\n    RAISE WARNING", { neutral: false, msg: 'turn any error into a warning', count: 1 })
   await mutant('the table has a stray default (lang)', "lang       text NOT NULL,", "lang       text NOT NULL DEFAULT 'Turkish',", { neutral: false, msg: 'EVPT_CHECK: the columns are' })
   await mutant('the table has an extra column', "lang       text NOT NULL,", "lang       text NOT NULL,\n  push_lang  text,", { neutral: false, msg: 'EVPT_CHECK: the columns are' })
+  await mutant('save_event_push loses its lock_timeout', "SET lock_timeout = '3s'\n", '', { neutral: false, msg: 'is not a postgres-owned plpgsql SECURITY DEFINER' })
+  await mutant('the select policy is not in the wrapped (select auth.uid()) form', "FOR SELECT TO authenticated\n  USING (user_id = (select auth.uid()) AND NOT (select public.is_anonymous_session()));", "FOR SELECT TO authenticated\n  USING (user_id = auth.uid() AND NOT (select public.is_anonymous_session()));", { neutral: false, msg: 'both policies must test' })
+  await mutant('the trigger WARNING prints the token', "RAISE WARNING 'event_push_tokens: clearing on a new general token failed (SQLSTATE %)', SQLSTATE;", "RAISE WARNING 'clearing failed for % (SQLSTATE %)', NEW.push_token, SQLSTATE;", { neutral: false, msg: 'names no token' })
+  {
+    const base = SQL.replace("RAISE WARNING 'event_push_tokens: clearing on a new general token failed (SQLSTATE %)', SQLSTATE;", () => "RAISE WARNING 'clearing failed for % (SQLSTATE %)', NEW.push_token, SQLSTATE;")
+    const p = join(dir, 'warn-leak.sql'); writeFileSync(p, neutralise(base))
+    const { d: dm } = await built(p)
+    t('RED: the test\'s own WARNING check notices a leaking trigger (structural check neutralised)', await warnLeaks(dm), true)
+  }
   // pre-flight refusals
   const pre = async (name, fix, msg) => { const d9 = await freshDb(fix); await applyFile(d9, F_GUEST); const r = await applyFile(d9, F); t(`pre-flight: ${name}`, [r.ok, (r.msg || '').includes(msg)], [false, true]) }
   await pre('profiles without a cascading FK to auth.users', FIX.replace('REFERENCES auth.users(id) ON DELETE CASCADE', 'REFERENCES auth.users(id)'), 'cascading foreign key')
