@@ -20,7 +20,7 @@ const reviewed = (photos, extra = {}) => ({ id: SUB, version: 4, kind: 'new', ti
 const net = { message: 'Network request failed' }
 const noRejected = c => expect(c.st.rejected).toEqual([])
 
-beforeEach(() => mockNotify.mockClear())
+beforeEach(() => { mockNotify.mockClear(); A.resetPendingDeletes() })
 
 describe('S1: remove a live event, the answer is lost', () => {
   const removed = (st, by = ME) => { st.tables.events[0].status = 'cancelled'; st.tables.events[0].removed_by_admin = true; log(st, { event_id: EV, action: 'remove', actor: by }) }
