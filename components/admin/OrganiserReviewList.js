@@ -104,7 +104,8 @@ function HiddenLiveBar({ item, busy, message, onBring }) {
 
 // reloadKey: the Events tab bumps it when its own sheet finished or was closed anyway, so this list (and bar C) reads again.
 // onNotice(notice): the result line after a decision. The parent shows it above its scrolling list, so it is seen wherever the admin has scrolled.
-export default function OrganiserReviewList({ reloadKey = 0, onNotice }) {
+// parentBusy: the Events tab's own Remove / Delete sheet is open, so no background photo clean-up starts next to it.
+export default function OrganiserReviewList({ reloadKey = 0, parentBusy = false, onNotice }) {
   const [tab, setTab] = useState('queue')
   const [queue, setQueue] = useState([])
   const [hidden, setHidden] = useState([])
@@ -128,18 +129,24 @@ export default function OrganiserReviewList({ reloadKey = 0, onNotice }) {
   const mounted = useRef(true)
   const sweeping = useRef(false)
   const idle = useRef(true)
-  idle.current = !busyId && !detail && !removeTarget && !pending && !bringBusy
+  const loadSeq = useRef(0)
+  idle.current = !parentBusy && !busyId && !detail && !removeTarget && !pending && !bringBusy
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current   // reads can overlap (the alert, a finished decision): only the newest one counts
     setLoading(true); setError(null)
     try {
       const [q, h] = await Promise.all([supabase.rpc('admin_event_review_queue'), supabase.rpc('admin_hidden_events')])
+      if (seq !== loadSeq.current) return
       if (q.error || h.error) throw new Error('load')
       setQueue(Array.isArray(q.data) ? q.data : [])
       setHidden(Array.isArray(h.data) ? h.data : [])
       setLoaded(true)
       setLoadTick(n => n + 1)
-    } catch { setError('Couldn’t load the list. Try again.'); setLoaded(false) }
+    } catch {
+      if (seq !== loadSeq.current) return
+      setError('Couldn’t load the list. Try again.'); setLoaded(false)
+    }
     setLoading(false)
   }, [])
 
@@ -237,7 +244,7 @@ export default function OrganiserReviewList({ reloadKey = 0, onNotice }) {
           )
         })}
       </View>
-      {!!pending && !(tab === 'hidden' && hidden.some(h => h.event_id === pending.id)) && (
+      {!!pending && !(!error && tab === 'hidden' && hidden.some(h => h.event_id === pending.id)) && (
         <View style={s.listBar}>
           <StuckBar error={pending.message} stuck busy={busyId === pending.id} onTryAgain={tryAgain} onPage />
         </View>

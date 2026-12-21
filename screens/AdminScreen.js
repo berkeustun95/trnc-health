@@ -2809,7 +2809,7 @@ export function EventsTab({ openAt }) {
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [openAt])
 
-  // Every result line of this tab goes through here: a sticky one (a warning) stays until dismissed, whatever comes after it; a normal one replaces only a normal one.
+  // Every result line of this tab goes through here: a sticky one (a warning) stays until dismissed, whatever comes after it; a normal one never removes a warning.
   const addNotice = useCallback(n => {
     const id = ++noticeId.current
     setNotices(list => [{ message: n.message, sticky: n.sticky === true, id }, ...list.filter(x => x.sticky)])
@@ -2903,7 +2903,8 @@ export function EventsTab({ openAt }) {
   return (
     <View style={{ flex: 1 }}>
           {notices.length > 0 && (
-            <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: 132 }} contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ flexGrow: 0, flexShrink: 0, maxHeight: 132 }} contentContainerStyle={{ paddingBottom: 8 }} persistentScrollbar keyboardShouldPersistTaps="handled">
+              {notices.filter(n => n.sticky).length > 1 && <Text style={[s.cardSub, { marginTop: 8 }]}>{`${notices.filter(n => n.sticky).length} warnings`}</Text>}
               {notices.map(n => <OrganiserNotice key={n.id} notice={n} onDismiss={() => setNotices(list => list.filter(x => x.id !== n.id))} />)}
             </ScrollView>
           )}
@@ -2917,7 +2918,7 @@ export function EventsTab({ openAt }) {
             ListHeaderComponent={
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
-                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} onNotice={addNotice} />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} parentBusy={!!removeT || !!deleteT} onNotice={addNotice} />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
                 <View style={[s.chipRow, { marginBottom: 10 }]}>
                   {EVENT_FILTERS.map(f => (

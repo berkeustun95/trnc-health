@@ -68,8 +68,11 @@ describe('EventsTab: result lines and the alert', () => {
     expect(lines(r)).toEqual(['done two', 'warning one'])
     await say('warning two', true)
     expect(lines(r)).toEqual(['warning two', 'warning one'])
-    const dismiss = r.root.findAll(n => n.props.accessibilityLabel === 'Dismiss' && n.props.onPress)
-    await act(async () => { dismiss[dismiss.length - 1].props.onPress() })
+    const count = () => r.root.findAll(n => n.type === 'Text' && n.props.children === '2 warnings').length
+    expect(count()).toBe(1)
+    const dismiss = r.root.findAll(n => n.props.accessibilityLabel === 'Dismiss: warning one' && n.props.onPress)
+    await act(async () => { dismiss[0].props.onPress() })
+    expect(count()).toBe(0)
     expect(lines(r)).toEqual(['warning two'])
     await act(async () => { r.unmount() })
   })
@@ -94,6 +97,61 @@ describe('EventsTab: result lines and the alert', () => {
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'screens', 'AdminScreen.js'), 'utf8')
     expect(src).toContain("if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)")
     expect(src).toContain('<EventsTab openAt={eventsOpenAt} />')
+  })
+})
+
+describe('Review list: overlapping reads, a stuck restore, the tab busy', () => {
+  const item1 = { ...item, title: 'Old list' }, item2 = { ...item, id: '22222222-2222-4222-8222-222222222222', title: 'New list' }
+  const mountList = async (rpc, props = {}) => {
+    const React = require('react')
+    const TestRenderer = require('react-test-renderer')
+    const { act } = TestRenderer
+    mockClient = makeFake({ rpc })
+    const Review = require('../components/admin/OrganiserReviewList').default
+    let r
+    await act(async () => { r = TestRenderer.create(React.createElement(Review, props)) })
+    const update = async p => { await act(async () => { r.update(React.createElement(Review, p)) }); await settle(act) }
+    const has = s => r.root.findAll(n => n.type === 'Text' && [].concat(n.props.children).join('').includes(s)).length > 0
+    return { r, act, update, has }
+  }
+  test('an older, slower read never puts the old list back', async () => {
+    const waits = []
+    const x = await mountList({ admin_event_review_queue: () => new Promise(res => waits.push(res)), admin_hidden_events: async () => ({ data: [], error: null }) })
+    await x.update({ reloadKey: 1 })
+    expect(waits.length).toBe(2)
+    await x.act(async () => { waits[1]({ data: [item2], error: null }) }); await settle(x.act)
+    await x.act(async () => { waits[0]({ data: [item1], error: null }) }); await settle(x.act)
+    expect([x.has('New list'), x.has('Old list')]).toEqual([true, false])
+    await x.act(async () => { x.r.unmount() })
+  })
+  test('the background clean-up does not start while the Events tab has its own sheet open', async () => {
+    const photos = require('../utils/organiserReviewPhotos')
+    const sweep = jest.spyOn(photos, 'sweepLeftovers').mockResolvedValue({ status: 'done' })
+    jest.spyOn(photos, 'findHiddenLive').mockResolvedValue([])
+    const rpc = { admin_event_review_queue: async () => ({ data: [], error: null }), admin_hidden_events: async () => ({ data: [], error: null }) }
+    const busy = await mountList(rpc, { parentBusy: true }); await settle(busy.act)
+    expect(sweep).toHaveBeenCalledTimes(0)
+    await busy.act(async () => { busy.r.unmount() })
+    const free = await mountList(rpc, {}); await settle(free.act)
+    expect(sweep).toHaveBeenCalledTimes(1)
+    await free.act(async () => { free.r.unmount() })
+    jest.restoreAllMocks()
+  })
+  test('a stuck restore keeps its "Try again" when the next read fails', async () => {
+    const actions = require('../utils/organiserReviewActions')
+    jest.spyOn(actions, 'restoreEvent').mockResolvedValue({ status: 'stuck', message: 'Still stuck.', resume: async () => ({ status: 'stuck', message: 'Still stuck.' }) })
+    let fail = false
+    const row = { event_id: '33333333-3333-4333-8333-333333333333', title: 'Hidden one', start_date: item.start_date, hidden_at: item.submitted_at, report_count: 1, reasons: {} }
+    const x = await mountList({ admin_event_review_queue: async () => ({ data: [], error: null }), admin_hidden_events: async () => (fail ? { data: null, error: { message: 'x' } } : { data: [row], error: null }) })
+    await settle(x.act)
+    await x.act(async () => { x.r.root.findAll(n => n.props.accessibilityRole === 'tab' && n.props.onPress && /Hidden/.test(n.props.accessibilityLabel))[0].props.onPress() })
+    await x.act(async () => { x.r.root.findAll(n => n.props.title === 'Restore' && n.props.onPress)[0].props.onPress() }); await settle(x.act)
+    expect(x.has('Still stuck.')).toBe(true)
+    fail = true
+    await x.update({ reloadKey: 1 })
+    expect([x.has('Couldn’t load the list'), x.has('Still stuck.')]).toEqual([true, true])
+    await x.act(async () => { x.r.unmount() })
+    jest.restoreAllMocks()
   })
 })
 

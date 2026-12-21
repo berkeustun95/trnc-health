@@ -197,7 +197,7 @@ describe('H3: the notice', () => {
     await act(async () => { r = TestRenderer.create(<OrganiserNotice notice={{ message: 'Deleted. The organiser may not have been told.', sticky: true }} onDismiss={kept} />) })
     await act(async () => { jest.advanceTimersByTime(20000) })
     expect(kept).not.toHaveBeenCalled()
-    const dismiss = r.root.find(n => n.props.accessibilityLabel === 'Dismiss' && n.props.onPress)
+    const dismiss = r.root.find(n => String(n.props.accessibilityLabel).startsWith('Dismiss: ') && n.props.onPress)
     expect([].concat(dismiss.props.style).flat().find(x => x?.minHeight)?.minHeight).toBe(44)
     await act(async () => { dismiss.props.onPress() })
     expect(kept).toHaveBeenCalledTimes(1)
