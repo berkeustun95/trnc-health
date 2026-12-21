@@ -337,6 +337,59 @@ describe('D: the time limit', () => {
     expect(r3.message).not.toMatch(/already erased/)
     d.resolve()
   })
+  // a resume that itself sends the RPC and then hits the limit settles from the server; it never sends the RPC a second time
+  describe('D9 the resume of a stuck attempt never resends', () => {
+    const ITEMS = [{ field: 'title', note: 'Fix it.' }]
+    const form = { reason: 'spam', note: 'No.' }
+    const run = async ({ start, rpcName, commitRpc, world }) => {
+      const d = deferred()
+      let bad = true
+      const c = world({ rpc: { [rpcName]: async (_a, st) => { commitRpc(st); await d.promise; return { data: { author_id: 'u' }, error: null } } },
+        move: () => (bad ? { error: { message: 'x' } } : {}) })
+      const r = await start(c)
+      expect(r).toMatchObject({ status: 'stuck' })
+      expect(rpcs(c, rpcName)).toHaveLength(0)
+      bad = false
+      const r2 = await r.resume()
+      expect(r2.status).toBe('unsure')
+      const r3 = await r2.resume()
+      expect(r3).toMatchObject({ status: 'done' })
+      expect(rpcs(c, rpcName)).toHaveLength(1)
+      expect(mockNotify).toHaveBeenCalledTimes(1)
+      d.resolve()
+      await tick()
+      expect(rpcs(c, rpcName)).toHaveLength(1)
+      expect(mockNotify).toHaveBeenCalledTimes(1)
+      return r3
+    }
+    test('D9a fix', async () => {
+      const r3 = await run({
+        rpcName: 'request_event_fix',
+        world: x => makeFake({ public: [pub(SUB, '1.jpg')], tables: { event_submissions: [subRow()] }, ...x }),
+        start: c => A.requestFix(c, reviewed(shown('u/s/1.jpg')), ITEMS, LIMIT),
+        commitRpc: st => { st.tables.event_submissions[0].state = 'needs_fix'; log(st, { submission_id: SUB, action: 'fix' }) },
+      })
+      expect(r3.message).toBe('Sent to the organiser.')
+    })
+    test('D9b remove a live event', async () => {
+      const r3 = await run({
+        rpcName: 'remove_event',
+        world: x => makeFake({ public: [pub(SUB, '1.jpg')], tables: { events: [evRow()], event_submissions: [subRow({ state: 'approved', event_id: EV })] }, ...x }),
+        start: c => A.removeEvent(c, { live: true, id: EV, title: 'Techno' }, form, LIMIT),
+        commitRpc: st => { st.tables.events[0].status = 'cancelled'; st.tables.events[0].removed_by_admin = true; log(st, { event_id: EV, action: 'remove' }) },
+      })
+      expect(r3.message).toBe('Removed.')
+    })
+    test('D9c remove a pending submission', async () => {
+      const r3 = await run({
+        rpcName: 'remove_event',
+        world: x => makeFake({ public: [pub(SUB, '1.jpg')], tables: { event_submissions: [subRow()] }, ...x }),
+        start: c => A.removeEvent(c, { live: false, id: SUB, version: 4, title: 'Techno' }, form, LIMIT),
+        commitRpc: st => { st.tables.event_submissions[0].state = 'removed'; log(st, { submission_id: SUB, action: 'remove' }) },
+      })
+      expect(r3.message).toBe('Removed.')
+    })
+  })
 })
 
 describe('E: delete collects everything private', () => {

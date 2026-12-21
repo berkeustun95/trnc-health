@@ -58,7 +58,8 @@ const doneResult = (message, warn) => (warn ? { status: 'done', message: `${mess
 // organiserReviewPhotos): at the limit its token dies, the caller gets 'unsure', and the resume starts a NEW attempt at the settle step (re-read the state, finish
 // or put back; never the RPC again). `pushed` = a push was started; `told` = its outcome (undefined = unknown, e.g. the limit hit while it ran).
 const newCtx = (client, opts) => ({ client, opts, pushed: false, told: undefined })
-const again = (ctx, run) => () => attempt(ctx, run, run)
+// `settle` = what a resume does if IT hits the limit; default = the run itself, which is only right for a run that never sends the RPC.
+const again = (ctx, run, settle = run) => () => attempt(ctx, run, settle)
 function attempt(ctx, body, settle) {
   return runLimited(ctx.opts.limitMs ?? LIMITS.decision, ctx.client, body, () => unsure(again(ctx, settle)))
 }
@@ -231,7 +232,7 @@ export function requestFix(client, reviewed, items, opts = {}) {
 async function fixBody(client, ctx, reviewed, items) {
   // files left public by an interrupted approve go private first: after the fix request the item leaves the queue and nobody would open it again
   const rec = await recoverSubmission(client, reviewed.id)
-  if (rec.status === 'stuck') return stuck(STUCK_TEXT, again(ctx, c => fixBody(c, ctx, reviewed, items)))
+  if (rec.status === 'stuck') return stuck(STUCK_TEXT, again(ctx, c => fixBody(c, ctx, reviewed, items), c => settleFix(c, ctx, reviewed, items, TIMEOUT_ERROR)))
   let res
   try { res = await client.rpc('request_event_fix', { p_id: reviewed.id, p_items: items, p_version: reviewed.version }) } catch (e) { res = { error: e } }
   if (!res.error) {
@@ -282,7 +283,7 @@ async function removeLive(client, ctx, target, form) {
   ctx.subs = col.subs
   let all = true
   for (const sub of col.subs) if (!(await hideSubmission(client, sub)).ok) all = false
-  if (!all) return stuck(STUCK_TEXT, again(ctx, c => removeLive(c, ctx, target, form)))
+  if (!all) return stuck(STUCK_TEXT, again(ctx, c => removeLive(c, ctx, target, form), c => settleRemoveLive(c, ctx, target, TIMEOUT_ERROR)))
   let res
   try { res = await client.rpc('remove_event', removeArgs(target, form)) } catch (e) { res = { error: e } }
   if (!res.error) {
@@ -332,7 +333,7 @@ async function settleRemoveLive(client, ctx, target, error) {
 
 async function removePending(client, ctx, target, form) {
   const rec = await recoverSubmission(client, target.id)
-  if (rec.status === 'stuck') return stuck(STUCK_TEXT, again(ctx, c => removePending(c, ctx, target, form)))
+  if (rec.status === 'stuck') return stuck(STUCK_TEXT, again(ctx, c => removePending(c, ctx, target, form), c => settleRemovePending(c, ctx, target, TIMEOUT_ERROR)))
   if (rec.status === 'notPending') return err(ERROR_LINES.NOT_PENDING)
   let res
   try { res = await client.rpc('remove_event', removeArgs(target, form)) } catch (e) { res = { error: e } }
