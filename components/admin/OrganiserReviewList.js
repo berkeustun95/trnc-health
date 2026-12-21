@@ -130,7 +130,9 @@ export default function OrganiserReviewList({ reloadKey = 0, parentBusy = false,
   const sweeping = useRef(false)
   const idle = useRef(true)
   const loadSeq = useRef(0)
-  idle.current = !parentBusy && !busyId && !detail && !removeTarget && !pending && !bringBusy
+  const missed = useRef(false)
+  const isIdle = !parentBusy && !busyId && !detail && !removeTarget && !pending && !bringBusy
+  idle.current = isIdle
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current   // reads can overlap (the alert, a finished decision): only the newest one counts
@@ -169,9 +171,17 @@ export default function OrganiserReviewList({ reloadKey = 0, parentBusy = false,
     if (mounted.current && idle.current) setHiddenLive(Array.isArray(r) ? r : [])
   }, [])
   useEffect(() => {
-    if (loadTick === 0 || !idle.current) return
+    if (loadTick === 0) return
+    if (!idle.current) { missed.current = true; return }
+    missed.current = false
     sweep().then(() => { if (idle.current) detect() })
   }, [loadTick])
+  // a load that finished while a sheet or a decision was open skipped the two above: they run once it is closed, also on a plain Cancel
+  useEffect(() => {
+    if (!isIdle || !missed.current) return
+    missed.current = false
+    sweep().then(() => { if (idle.current) detect() })
+  }, [isIdle])
 
   const detailOpen = !!detail
   useEffect(() => {
