@@ -287,3 +287,14 @@ export async function whenClear({ blocked, gone, act, tries = 40, waitMs = 1500,
   }
   return false
 }
+
+// The inbox's row above the list. null = no row.
+//   'eventOnly' event reminders are on and nothing else is; 'off' ADA can still turn notifications on; 'settings' only the phone's settings can.
+export function pushRowKind({ perm, offerLater, eventOnly }) {
+  if (!perm) return null
+  if (perm.status === 'granted') return offerLater ? (eventOnly === true ? 'eventOnly' : 'off') : null
+  return perm.canAskAgain === false ? 'settings' : 'off'
+}
+export async function isEventOnly(storage, uid) {
+  try { return !!uid && (await storage.getItem(KEY_EVENT_PUSH_ON)) === uid } catch { return false }
+}

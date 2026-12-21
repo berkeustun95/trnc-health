@@ -3184,6 +3184,7 @@ export default function App() {
       }}
       onEnablePush={() => setPushRetry(n => n + 1)}
       offerLater={dutyOffer === OFFER_LATER}
+      uid={session?.user?.id}
     />
   } else if (showEvents) {
     content = (MODULE_FLAGS.events || isAdmin)

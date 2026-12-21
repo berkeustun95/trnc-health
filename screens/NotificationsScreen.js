@@ -2,16 +2,18 @@ import { useScrollMemory } from '../utils/scrollMemory'
 import { useEffect, useState } from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking } from 'react-native'
 import * as Notifications from 'expo-notifications'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, shadow } from '../constants/theme'
 import { t } from '../constants/i18n'
 import BackButton from '../components/BackButton'
-import { REDESIGN } from '../constants/redesign'
+import { REDESIGN, EVENT_REMINDER_ASK } from '../constants/redesign'
 import { ScreenHeader, Button, EmptyState, RowSkeleton, ModuleScreen } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { colors as C, type, radii, elevation, press } from '../constants/theme'
 import { notificationRoute } from '../utils/notificationRoute'
+import { pushRowKind, isEventOnly } from '../utils/eventAsk'
 
 function timeAgo(isoString) {
   const diff = Date.now() - new Date(isoString).getTime()
@@ -41,37 +43,42 @@ function timeAgoLocal(isoString, lang) {
 // aç" (the explanation, then the OS pop-up); it will not → "Ayarları aç". Re-read on return.
 // offerLater: Screen 2 said "Şimdi değil" while the OS reports granted (Android <= 12 by default), so
 // nothing registers at launch: the row stays, and its tap registers (no OS ask needed).
-function PushOffRow({ lang, onEnablePush, offerLater }) {
-  const [perm, setPerm] = useState(null)
+// This account said yes to event reminders only ("Gidiyorum"): the row says so, and "Hepsini aç" turns on the rest.
+function PushOffRow({ lang, onEnablePush, offerLater, uid }) {
+  const [state, setState] = useState(null)
   useEffect(() => {
     let gone = false
-    const check = () => Notifications.getPermissionsAsync().then(p => { if (!gone) setPerm(p) }).catch(() => {})
+    const check = async () => {
+      try {
+        const [perm, eventOnly] = await Promise.all([Notifications.getPermissionsAsync(), EVENT_REMINDER_ASK ? isEventOnly(AsyncStorage, uid) : false])
+        if (!gone) setState({ perm, eventOnly })
+      } catch {}
+    }
     check()
     const sub = AppState.addEventListener('change', st => { if (st === 'active') check() })
     return () => { gone = true; sub.remove() }
-  }, [])
-  if (!perm) return null
-  const granted = perm.status === 'granted'
-  if (granted && !offerLater) return null
-  const settings = !granted && perm.canAskAgain === false
+  }, [uid])
+  const kind = pushRowKind({ perm: state?.perm, offerLater, eventOnly: state?.eventOnly })
+  if (!kind) return null
+  const events = kind === 'eventOnly', settings = kind === 'settings'
   return (
     <View style={r.pushOff}>
-      <Ionicons name="notifications-off-outline" size={18} color={C.textSecondary} />
-      <Text style={r.pushOffText}>{t('permNotifOff', lang)}</Text>
-      <Button variant="text" title={t(settings ? 'openSettings' : 'permNotifTurnOn', lang)}
+      <Ionicons name={events ? 'notifications-outline' : 'notifications-off-outline'} size={18} color={C.textSecondary} />
+      <Text style={r.pushOffText}>{t(events ? 'notifEventOnly' : 'permNotifOff', lang)}</Text>
+      <Button variant="text" title={t(events ? 'notifTurnOnAll' : settings ? 'openSettings' : 'permNotifTurnOn', lang)}
         onPress={() => (settings ? Linking.openSettings().catch(() => {}) : onEnablePush?.())} />
     </View>
   )
 }
 
-function NotificationsRedesign({ notifications, loading, lang, onBack, onMarkAllRead, onClearAll, onNotifPress, onMarkRead, onEnablePush, offerLater }) {
+function NotificationsRedesign({ notifications, loading, lang, onBack, onMarkAllRead, onClearAll, onNotifPress, onMarkRead, onEnablePush, offerLater, uid }) {
   const listMem = useScrollMemory('notifs')
   const unread = notifications.filter(n => !n.read).length
   return (
     <ModuleScreen topic="notifications">
     <SafeAreaView style={r.safe} edges={['top']}>
       <ScreenHeader title={t('notifications', lang)} onBack={onBack} lang={lang} />
-      <PushOffRow lang={lang} onEnablePush={onEnablePush} offerLater={offerLater} />
+      <PushOffRow lang={lang} onEnablePush={onEnablePush} offerLater={offerLater} uid={uid} />
       {notifications.length > 0 && (
         <View style={r.actions}>
           {unread > 0
@@ -230,7 +237,7 @@ const r = StyleSheet.create({
   safe:        { flex: 1 },
   actions:     { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, marginBottom: 8 },
   pushOff:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 8,
-                 paddingLeft: 14, paddingRight: 4, minHeight: 48, borderRadius: radii.card, backgroundColor: CARD_BG, ...elevation.card },
+                 paddingLeft: 14, paddingRight: 4, paddingVertical: 4, minHeight: 48, borderRadius: radii.card, backgroundColor: CARD_BG, ...elevation.card },
   pushOffText: { ...type.small, color: C.textSecondary, flex: 1 },
   list:        { paddingHorizontal: 16, paddingBottom: 32 },
   card:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 14, marginBottom: 8,

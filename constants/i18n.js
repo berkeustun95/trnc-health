@@ -3143,6 +3143,8 @@ const translations = {
     permUseLocation: "Use my location",
     permNotifOff: "Notifications are off.",
     permNotifTurnOn: "Turn on notifications",
+    notifEventOnly: "Only event reminders are on right now.",
+    notifTurnOnAll: "Turn on all",
     dutyDirections: "Directions",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Tonight",
     stripTomorrow: "Tomorrow",
@@ -6459,6 +6461,8 @@ const translations = {
     permUseLocation: "Konumumu kullan",
     permNotifOff: "Bildirimler kapalı.",
     permNotifTurnOn: "Bildirimleri aç",
+    notifEventOnly: "Şu an yalnızca etkinlik hatırlatmaları açık.",
+    notifTurnOnAll: "Hepsini aç",
     dutyDirections: "Yol Tarifi",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Bu akşam",
     stripTomorrow: "Yarın",
@@ -9566,6 +9570,8 @@ const translations = {
     permUseLocation: "استخدم موقعي",
     permNotifOff: "الإشعارات متوقفة.",
     permNotifTurnOn: "تفعيل الإشعارات",
+    notifEventOnly: "تذكيرات الفعاليات فقط مفعّلة حاليًا.",
+    notifTurnOnAll: "تفعيل الكل",
     dutyDirections: "الاتجاهات",   // short: two 44pt buttons share a 320dp card
     stripTonight: "الليلة",
     stripTomorrow: "غدًا",
@@ -12691,6 +12697,8 @@ const translations = {
     permUseLocation: "Использовать моё местоположение",
     permNotifOff: "Уведомления выключены.",
     permNotifTurnOn: "Включить уведомления",
+    notifEventOnly: "Сейчас включены только напоминания о событиях.",
+    notifTurnOnAll: "Включить все",
     dutyDirections: "Маршрут",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Сегодня вечером",
     stripTomorrow: "Завтра",
@@ -15791,6 +15799,8 @@ const translations = {
     permUseLocation: "Χρήση της τοποθεσίας μου",
     permNotifOff: "Οι ειδοποιήσεις είναι απενεργοποιημένες.",
     permNotifTurnOn: "Ενεργοποίηση ειδοποιήσεων",
+    notifEventOnly: "Αυτή τη στιγμή είναι ενεργές μόνο οι υπενθυμίσεις εκδηλώσεων.",
+    notifTurnOnAll: "Ενεργοποίηση όλων",
     dutyDirections: "Οδηγίες",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Απόψε",
     stripTomorrow: "Αύριο",
@@ -18893,6 +18903,8 @@ const translations = {
     permUseLocation: "Utiliser ma position",
     permNotifOff: "Les notifications sont désactivées.",
     permNotifTurnOn: "Activer les notifications",
+    notifEventOnly: "Seuls les rappels d'événements sont activés pour le moment.",
+    notifTurnOnAll: "Tout activer",
     dutyDirections: "Itinéraire",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Ce soir",
     stripTomorrow: "Demain",
@@ -21993,6 +22005,8 @@ const translations = {
     permUseLocation: "Usar mi ubicación",
     permNotifOff: "Las notificaciones están desactivadas.",
     permNotifTurnOn: "Activar notificaciones",
+    notifEventOnly: "Ahora mismo solo están activados los recordatorios de eventos.",
+    notifTurnOnAll: "Activar todas",
     dutyDirections: "Cómo llegar",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Esta noche",
     stripTomorrow: "Mañana",
@@ -25093,6 +25107,8 @@ const translations = {
     permUseLocation: "Meinen Standort verwenden",
     permNotifOff: "Benachrichtigungen sind aus.",
     permNotifTurnOn: "Benachrichtigungen einschalten",
+    notifEventOnly: "Zurzeit sind nur Erinnerungen an Veranstaltungen eingeschaltet.",
+    notifTurnOnAll: "Alle einschalten",
     dutyDirections: "Route",   // short: two 44pt buttons share a 320dp card
     stripTonight: "Heute Abend",
     stripTomorrow: "Morgen",
@@ -28187,6 +28203,8 @@ const translations = {
     permUseLocation: "استفاده از موقعیت من",
     permNotifOff: "اعلان‌ها خاموش است.",
     permNotifTurnOn: "روشن کردن اعلان‌ها",
+    notifEventOnly: "در حال حاضر فقط یادآوری رویدادها روشن است.",
+    notifTurnOnAll: "روشن کردن همه",
     dutyDirections: "مسیریابی",   // short: two 44pt buttons share a 320dp card
     stripTonight: "امشب",
     stripTomorrow: "فردا",
