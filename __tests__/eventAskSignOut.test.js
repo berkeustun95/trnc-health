@@ -53,6 +53,7 @@ function load() {
   return require('../utils/signOut')
 }
 const KEYS = { token: 'ada_registered_event_push_token', forget: 'ada_event_push_forget', on: '@ada_event_push_on' }
+const owned = (t, u = 'u1') => JSON.stringify({ t, u })
 const rpcs = name => ops.filter(o => o.startsWith('rpc:' + name))
 
 describe('saveEventPushToken', () => {
@@ -60,7 +61,7 @@ describe('saveEventPushToken', () => {
     const m = load()
     expect(await m.saveEventPushToken(T, 'u1', 'Turkish')).toBe(true)
     expect(ops).toEqual([`rpc:save_event_push:${T}`])
-    expect(store[KEYS.token]).toBe(T)
+    expect(store[KEYS.token]).toBe(owned(T))   // bound to the account that saved it
   })
   test('a guest, another user, no session: refused, nothing written or remembered', async () => {
     let m = load(); state.session = { user: { id: 'u1', is_anonymous: true } }
@@ -72,7 +73,7 @@ describe('saveEventPushToken', () => {
   test('a failing server (offline, migration not applied) = false, the token stays remembered for the sign-out forget', async () => {
     const m = load(); state.saveFails = true
     expect(await m.saveEventPushToken(T, 'u1', 'Turkish')).toBe(false)
-    expect(store[KEYS.token]).toBe(T)
+    expect(store[KEYS.token]).toBe(owned(T))
   })
   test('a new save of the token a failed sign-out still had to forget drops that retry', async () => {
     const m = load(); store[KEYS.forget] = T
@@ -121,7 +122,7 @@ describe('sign-out', () => {
     const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); state.forgetFails = true; state.signOutError = { message: 'offline' }
     await m.signOutThisDevice()
     expect(store[KEYS.forget]).toBeUndefined()
-    expect(store[KEYS.token]).toBe(T)   // still theirs
+    expect(store[KEYS.token]).toBe(owned(T))   // still theirs
   })
   test('global sign-out removes the account\'s own event row; account deletion (clearToken false) sends nothing, local keys go', async () => {
     let m = load(); store[KEYS.token] = T; store[KEYS.on] = 'true'
@@ -214,7 +215,7 @@ describe('two phones, one account: a general phone removes the stale event row',
     expect(ops.filter(o => o.startsWith('delete:event_push_tokens'))).toHaveLength(1)
   })
   test('never from an event-only phone', async () => {
-    const m = load(); store[KEYS.on] = 'true'
+    const m = load(); store[KEYS.on] = 'u1'
     await m.dropEventRowFromGeneralPhone('u1')
     expect(ops).toEqual([])
   })
@@ -224,6 +225,11 @@ describe('two phones, one account: a general phone removes the stale event row',
     await m.dropEventRowFromGeneralPhone('u1')
     await saving
     expect(ops.filter(o => o.startsWith('delete:event_push_tokens'))).toEqual([])
+  })
+  test('a stored yes that belongs to ANOTHER account does not make this account event-only', async () => {
+    const m = load(); store[KEYS.on] = 'u9'
+    await m.dropEventRowFromGeneralPhone('u1')
+    expect(ops).toContain('delete:event_push_tokens:user_id=u1')
   })
   test('guest, another user, provider role: no', async () => {
     let m = load(); state.session = { user: { id: 'g', is_anonymous: true } }
@@ -241,10 +247,62 @@ describe('two phones, one account: a general phone removes the stale event row',
     await general.dropEventRowFromGeneralPhone('u1')
     expect(ops).toContain('delete:event_push_tokens:user_id=u1')
     ops.length = 0
-    const eventOnly = load(); store[KEYS.on] = 'true'
+    const eventOnly = load(); store[KEYS.on] = 'u1'
     await eventOnly.dropEventRowFromGeneralPhone('u1')
     expect(ops).toEqual([])
     await eventOnly.saveEventPushToken(T2, 'u1', 'Turkish')
     expect(ops).toEqual([`rpc:save_event_push:${T2}`])
+  })
+})
+
+describe('a session that ends or changes on its own (item: account B is never saved without being asked)', () => {
+  test('signed out by the server (no session): the token is forgotten with the marker armed first, the yes and token dropped', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
+    await m.reconcileEventOwner(null)
+    expect(ops).toEqual([`rpc:forget_event_push:${T}`])
+    expect(store[KEYS.token]).toBeUndefined(); expect(store[KEYS.on]).toBeUndefined(); expect(store[KEYS.forget]).toBeUndefined()
+  })
+  test('offline at that moment: the marker is kept for the retry, the yes is still dropped', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; state.forgetFails = true
+    await m.reconcileEventOwner(null)
+    expect(store[KEYS.forget]).toBe(T); expect(store[KEYS.on]).toBeUndefined(); expect(store[KEYS.token]).toBeUndefined()
+  })
+  test('another account replaced the session: forgotten and dropped, so B is not saved silently', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
+    await m.reconcileEventOwner('u2')
+    expect(rpcs('forget_event_push')).toEqual([`rpc:forget_event_push:${T}`])
+    expect(store[KEYS.on]).toBeUndefined()
+  })
+  test('the same account: nothing', async () => {
+    const m = load(); await m.saveEventPushToken(T, 'u1', 'Turkish'); store[KEYS.on] = 'u1'; ops.length = 0
+    await m.reconcileEventOwner('u1')
+    expect(ops).toEqual([]); expect(store[KEYS.on]).toBe('u1')
+  })
+  test('nothing stored: no call (flag off parity); during our own sign-out: no call', async () => {
+    let m = load(); await m.reconcileEventOwner(null); expect(ops).toEqual([])
+    m = load(); store[KEYS.token] = owned(T)
+    const out = m.signOutThisDevice()
+    await m.reconcileEventOwner(null)
+    await out
+    expect(rpcs('forget_event_push')).toHaveLength(1)   // only the sign-out's own
+  })
+  test('a token of unknown owner is not trusted', async () => {
+    const m = load(); store[KEYS.token] = T
+    await m.reconcileEventOwner('u1')
+    expect(rpcs('forget_event_push')).toEqual([`rpc:forget_event_push:${T}`])
+  })
+})
+
+describe('global / under-13 sign-out arms the forget too', () => {
+  test('this phone\'s token is forgotten with the marker, and the account\'s own row is deleted', async () => {
+    const m = load(); store[KEYS.token] = owned(T)
+    await m.signOutEverywhere({ clearToken: true })
+    expect(rpcs('forget_event_push')).toEqual([`rpc:forget_event_push:${T}`])
+    expect(ops).toContain('delete:event_push_tokens:user_id=u1')
+  })
+  test('a failed forget there leaves the retry marker', async () => {
+    const m = load(); store[KEYS.token] = owned(T); state.forgetFails = true
+    await m.signOutEverywhere({ clearToken: true })
+    expect(store[KEYS.forget]).toBe(T)
   })
 })

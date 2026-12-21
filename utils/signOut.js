@@ -6,7 +6,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
 import { canGetMatchPush } from './ktffFollow'
-import { KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING } from './eventAsk'
+import { KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './eventAsk'
 
 const TOKEN_KEY = 'ada_registered_push_token'
 // The Canlı Skor follow-only token (ktff_follow_settings) is kept apart from TOKEN_KEY on purpose: TOKEN_KEY is the token the
@@ -137,8 +137,8 @@ export function saveEventPushToken(token, userId, lang) {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session || isGuest(session) || session.user?.id !== userId) return false
     if (signingOut) return false
-    rememberedEventToken = token
-    try { await AsyncStorage.setItem(EVENT_TOKEN_KEY, token) } catch {}
+    rememberedEventToken = { token, uid: userId }
+    try { await AsyncStorage.setItem(EVENT_TOKEN_KEY, JSON.stringify({ t: token, u: userId })) } catch {}
     try { if ((await AsyncStorage.getItem(EVENT_FORGET_KEY)) === token) await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {}
     if (signingOut) return false
     const { error } = await supabase.rpc('save_event_push', { p_token: token, p_lang: lang })
@@ -154,12 +154,53 @@ let eventRowDropped = false
 export async function dropEventRowFromGeneralPhone(userId) {
   if (eventRowDropped || signingOut || eventSaves > 0) return
   try {
-    if ((await AsyncStorage.getItem(KEY_EVENT_PUSH_ON)) === 'true') return
     const { data: { session } } = await supabase.auth.getSession()
     if (!session || isGuest(session) || session.user?.id !== userId) return
+    if ((await AsyncStorage.getItem(KEY_EVENT_PUSH_ON)) === userId) return
     if (!(await accountGetsMatchPush(userId)) || signingOut || eventSaves > 0) return
     eventRowDropped = true
     await supabase.from('event_push_tokens').delete().eq('user_id', userId)
+  } catch {}
+}
+
+// The event token this phone saved and the account that saved it (null token = none). A plain string is an unknown owner.
+async function readEventToken() {
+  if (rememberedEventToken) return rememberedEventToken
+  let raw = null
+  try { raw = await AsyncStorage.getItem(EVENT_TOKEN_KEY) } catch {}
+  if (!raw) return { token: null, uid: null }
+  try {
+    const v = JSON.parse(raw)
+    if (v && typeof v.t === 'string') return { token: v.t, uid: typeof v.u === 'string' ? v.u : null }
+  } catch {}
+  return { token: raw, uid: null }
+}
+
+// Forget a token: the marker first, the call, the marker removed when it went through (so a timeout or a failure leaves it for retryEventForget).
+async function forgetEventToken(token) {
+  try { await AsyncStorage.setItem(EVENT_FORGET_KEY, token) } catch {}
+  const { error } = await supabase.rpc('forget_event_push', { p_token: token })
+  if (!error) { try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
+}
+
+async function dropEventLocal() {
+  rememberedEventToken = null
+  for (const k of [EVENT_TOKEN_KEY, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING]) { try { await AsyncStorage.removeItem(k) } catch {} }
+}
+
+// A session that ended or changed on its own (a global sign-out elsewhere, a dead refresh token, a recovery link): the stored yes and token belong to the
+// account that gave them, so when the signed-in account is not that one (or there is none) the token is forgotten (marker armed first) and the yes is
+// dropped. Account B is never saved without being asked. `uid` = the current user id, null = no session. Our own sign-outs handle themselves.
+export async function reconcileEventOwner(uid) {
+  if (signingOut) return
+  try {
+    const { token, uid: owner } = await readEventToken()
+    let yes = null
+    try { yes = await AsyncStorage.getItem(KEY_EVENT_PUSH_ON) } catch {}
+    if (!token && !yes) return
+    if (uid && (owner ?? yes) === uid) return
+    if (token) await boxed(() => eventSerial(() => forgetEventToken(token)))
+    await dropEventLocal()
   } catch {}
 }
 
@@ -220,8 +261,7 @@ export async function saveGuestPushLang(userId, lang) {
 async function forgetPushToken() {
   rememberedToken = null
   rememberedFollowToken = null
-  rememberedEventToken = null
-  for (const k of [EVENT_TOKEN_KEY, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING]) { try { await AsyncStorage.removeItem(k) } catch {} }
+  await dropEventLocal()
   try { await AsyncStorage.removeItem(TOKEN_KEY) } catch {}
   try { await AsyncStorage.removeItem(FOLLOW_TOKEN_KEY) } catch {}
 }
@@ -249,21 +289,18 @@ async function clearFollowToken(session, onlyThisDevice) {
   await query
 }
 
-// The event address. This phone's token only on a local sign-out; every phone on a global one (the account's own row, which RLS lets it delete).
+// The event address. This phone's token is forgotten with the marker armed first; a global sign-out also deletes the account's own row (RLS lets it), so every phone goes.
 // The forget marker is written BEFORE the call and removed after it went through, so a timeout or a failure leaves it for retryEventForget.
 // Nothing stored = nothing happens.
 async function clearEventToken(session, onlyThisDevice) {
   if (isGuest(session)) return
-  if (!onlyThisDevice) {
-    await supabase.from('event_push_tokens').delete().eq('user_id', session.user.id)
-    return
+  const { token } = await readEventToken()
+  if (token) {
+    forgetArmed = true
+    await forgetEventToken(token)
+    if (!(await AsyncStorage.getItem(EVENT_FORGET_KEY).catch(() => null))) forgetArmed = false
   }
-  const token = rememberedEventToken ?? await AsyncStorage.getItem(EVENT_TOKEN_KEY).catch(() => null)
-  if (!token) return
-  forgetArmed = true
-  try { await AsyncStorage.setItem(EVENT_FORGET_KEY, token) } catch {}
-  const { error } = await supabase.rpc('forget_event_push', { p_token: token })
-  if (!error) { forgetArmed = false; try { await AsyncStorage.removeItem(EVENT_FORGET_KEY) } catch {} }
+  if (!onlyThisDevice) await supabase.from('event_push_tokens').delete().eq('user_id', session.user.id)
 }
 
 async function clearPushToken({ onlyThisDevice }) {

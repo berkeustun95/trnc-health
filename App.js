@@ -149,8 +149,8 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { askEventReminders, resaveEventAddress, resumeEventSettings, KEY_EVENT_PUSH_ON } from './utils/eventAsk'
-import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, dropEventRowFromGeneralPhone, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
+import { askEventReminders, resaveEventAddress, resumeEventSettings, KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING } from './utils/eventAsk'
+import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, reconcileEventOwner, dropEventRowFromGeneralPhone, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -701,8 +701,11 @@ export default function App() {
   const [dutyOffer, setDutyOffer] = useState(null)
   function rememberDutyOffer(value) {
     if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null   // duty alerts turned on: the match-only hold is over
-    // a general yes wins over event-only: no silent re-save may take the profile address away
-    if (value === OFFER_GRANTED && EVENT_REMINDER_ASK) AsyncStorage.removeItem(KEY_EVENT_PUSH_ON).catch(() => {})
+    // a general yes wins over event-only: the stored yes and every pending step go, or a later return from Settings / a launch would turn the general
+    // yes into event-only and a silent re-save would take the profile address away
+    if (value === OFFER_GRANTED && EVENT_REMINDER_ASK) {
+      for (const k of [KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING]) AsyncStorage.removeItem(k).catch(() => {})
+    }
     dutyOfferRef.current = value; setDutyOffer(value)
   }
   // Whose row `profile` is: on a session switch without a sign-out the previous row is still held until the
@@ -1294,7 +1297,9 @@ export default function App() {
     const offer = { get: () => dutyOfferRef.current, set: rememberDutyOffer }
     const holdOffer = offerHold(AsyncStorage, offer)
     return {
-      storage: AsyncStorage, now: Date.now, log: logOnboardingEvent, offer,
+      storage: AsyncStorage, now: Date.now, log: logOnboardingEvent, offer, os: Platform.OS, uid: () => sessionRef.current?.user?.id ?? null,
+      deniedOnce: wasDeniedOnce,
+      failed: () => Alert.alert('ADA', t('evGoingFailed', deviceLangRef.current)),
       getPerm: () => Notifications.getPermissionsAsync(),
       getOffer: () => AsyncStorage.getItem(KEY_DUTY_OFFER),
       hasGeneralToken: async () => {
@@ -2149,6 +2154,9 @@ export default function App() {
   // A sign-out that could not reach forget_event_push left its token to forget: retried at every launch, signed in or not, before anything
   // can use that token. Nothing stored = nothing happens.
   useEffect(() => { retryEventForget().catch(() => {}) }, [])
+  // A session that ended or changed on its own (global sign-out elsewhere, dead refresh token, recovery link): the stored event yes belongs to the account
+  // that gave it, so it is forgotten and dropped when another account (or none) is signed in. Does nothing without a stored event token or yes.
+  useEffect(() => { if (session !== undefined) reconcileEventOwner(session?.user?.id ?? null).catch(() => {}) }, [session?.user?.id, session === undefined])
   // EVENT_REMINDER_ASK: a phone that said yes to event reminders saves its address again at launch and on a language change (token rotation, an
   // earlier failed save); back from Settings with notifications allowed saves it too. Customer and admin accounts only.
   useEffect(() => {

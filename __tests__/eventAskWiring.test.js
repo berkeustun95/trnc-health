@@ -99,7 +99,8 @@ describe('no writer of profiles.push_token can run for an event-only phone', () 
   test('the event ask never calls a general writer, a retry bump or a general yes', () => {
     expect(region).not.toMatch(/savePushToken\(|saveGuestPushToken\(|registerDutyPush|enableDutyPush|setPushRetry|rememberDutyOffer\(OFFER_GRANTED|OFFER_GRANTED|set_guest_push|from\('profiles'\)\.update/)
     const logic = read('utils/eventAsk.js').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
-    expect(logic).not.toMatch(/savePushToken|saveGuestPushToken|set_guest_push|profiles|OFFER_GRANTED/)
+    expect(logic).not.toMatch(/savePushToken|saveGuestPushToken|set_guest_push|profiles/)
+    expect(logic).not.toMatch(/setItem\(KEY_DUTY_OFFER, OFFER_GRANTED|offer\.set\(OFFER_GRANTED/)   // it only READS a general yes, never writes one
   })
   test('the event address is written ONLY through save_event_push (never a table write)', () => {
     const s = read('utils/signOut.js')
@@ -132,7 +133,29 @@ describe('no writer of profiles.push_token can run for an event-only phone', () 
   test('a general yes (any path through rememberDutyOffer) ends event-only: the stored yes is removed', () => {
     const fn = cut(app, '  function rememberDutyOffer(value)', '\n  }')
     expect(fn).toContain('if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null')
-    expect(fn).toContain('if (value === OFFER_GRANTED && EVENT_REMINDER_ASK) AsyncStorage.removeItem(KEY_EVENT_PUSH_ON)')
+    expect(fn).toContain('if (value === OFFER_GRANTED && EVENT_REMINDER_ASK) {')
+    expect(fn).toContain('for (const k of [KEY_EVENT_PUSH_ON, KEY_EVENT_SETTINGS_PENDING, KEY_EVENT_ASK_PENDING]) AsyncStorage.removeItem(k)')
+  })
+  test('every general yes goes through rememberDutyOffer: the inbox/second-offer taps, Screen 2, the direct question, the registration effect', () => {
+    // each place that STORES a granted offer remembers it first
+    for (const m of app.matchAll(/AsyncStorage\.setItem\(KEY_DUTY_OFFER, OFFER_GRANTED\)/g)) {
+      expect(app.slice(Math.max(0, m.index - 120), m.index)).toContain('rememberDutyOffer(OFFER_GRANTED)')
+    }
+    expect(cut(app, '  async function acceptDutyReoffer()', '  // "Şimdi değil", backdrop')).toContain('rememberDutyOffer(OFFER_GRANTED)')
+    expect(cut(app, '  async function resolveDutyOffer(', '  async function reloadFacilities')).toContain('rememberDutyOffer(outcome)')
+    expect(app).toContain('onOffer: rememberDutyOffer,')
+    expect(cut(app, '    // Guests hold a token too', '  }, [session, pushRetry, onbPending])')).toContain('rememberDutyOffer(OFFER_GRANTED)')
+  })
+  test('the Settings path tells the person when nothing could be opened (no silent dead button), and the other deps are wired', () => {
+    const deps = cut(app, '  function eventAskDeps() {', '  async function askEventRemindersAfterGoing')
+    expect(deps).toContain("failed: () => Alert.alert('ADA', t('evGoingFailed', deviceLangRef.current))")
+    expect(deps).toContain('deniedOnce: wasDeniedOnce')
+    expect(deps).toContain('os: Platform.OS')
+    expect(deps).toContain('getOffer: () => AsyncStorage.getItem(KEY_DUTY_OFFER)')
+  })
+  test('a session that ends on its own is reconciled with the stored yes (SIGNED_OUT elsewhere, dead token, recovery link)', () => {
+    expect(app).toContain('reconcileEventOwner(session?.user?.id ?? null)')
+    expect(app).toMatch(/if \(session !== undefined\) reconcileEventOwner/)
   })
   test('the silent re-save refuses when the offer is no longer "later"', () => {
     expect(read('utils/eventAsk.js')).toContain('(await d.getOffer()) !== OFFER_LATER')
