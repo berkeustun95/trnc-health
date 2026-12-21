@@ -408,6 +408,29 @@ describe('Follow-up 3: stuck stays open', () => {
   })
 })
 
+describe('Follow-up 3b: Close anyway on a stuck Remove of a live event brings the photos back', () => {
+  test('the sheet closes and the photo that had gone private is public again', async () => {
+    let bad = true
+    const url = f => `https://p.test/storage/v1/object/public/event-images/organiser/${SUB}/${f}`
+    mockClient = makeFake({
+      tables: { events: [{ id: EV, status: 'approved', images: [url('1.jpg'), url('2.jpg')], organizer_id: 'o', hidden_at: null, removed_by_admin: false }],
+        event_submissions: [subRow({ state: 'approved', event_id: EV, photos: ['u/s/1.jpg', 'u/s/2.jpg'] })] },
+      private: ['u/s/1.jpg'], public: [`organiser/${SUB}/2.jpg`], move: name => (bad && name === PUBLIC ? { error: { message: 'x' } } : {}),
+    })
+    const onClose = jest.fn()
+    const r = await render(<OrganiserRemoveSheet visible target={{ live: true, id: EV, title: 'X' }} onClose={onClose} onDone={() => {}} onBusy={() => {}} />)
+    await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
+    await act(async () => { r.root.findAll(n => n.type === 'TextInput')[0].props.onChangeText('Again.') })
+    await press(buttons(r).filter(b => b.props.title === 'Remove').pop())
+    expect(button(r, 'Try again')).toBeTruthy()
+    expect(where(mockClient, PUBLIC, `organiser/${SUB}/1.jpg`)).toBe(false)
+    bad = false
+    await press(around(r, 'Close anyway'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(where(mockClient, PUBLIC, `organiser/${SUB}/1.jpg`)).toBe(true)
+  })
+})
+
 describe('Follow-up 4: closing A2 without a decision runs the sweep once', () => {
   test('a leftover that appeared while A2 was open shows the sticky "Photos may still be public" after it closes', async () => {
     const SUB2 = '33333333-3333-4333-8333-333333333333'
