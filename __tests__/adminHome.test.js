@@ -19,6 +19,10 @@ describe('homeHeadline', () => {
   test('mkPhotos undefined (Bandabuliya off) is neither counted nor failed', () => {
     expect(homeHeadline({ ...ok, mkPhotos: undefined })).toEqual({ kind: 'clear', count: 0 })
     expect(homeHeadline({ ...ok, mkPhotos: 4 })).toEqual({ kind: 'needs', count: 1 })
+    // organiser events: undefined = the feature is off, null = could not be read, a number = waiting for review
+    expect(homeHeadline({ ...ok, events: undefined })).toEqual({ kind: 'clear', count: 0 })
+    expect(homeHeadline({ ...ok, events: null }).kind).toBe('error')
+    expect(homeHeadline({ ...ok, events: 3 })).toEqual({ kind: 'needs', count: 1 })
   })
 })
 
@@ -96,6 +100,10 @@ describe('homeSummary', () => {
       .toBe('3 reports \u00B7 1 car listing \u00B7 2 Bandabuliya photos \u00B7 1 data job')
     expect(homeSummary({ ...ok, reports: 1, jobsAttention: 2, nowMs: NOW })).toBe('1 report \u00B7 2 data jobs')
     expect(homeSummary({ ...ok, cars: 4, mkPhotos: undefined, nowMs: NOW })).toBe('4 car listings')
+  })
+  test('organiser events are named in the summary', () => {
+    expect(homeSummary({ ...ok, events: 1, nowMs: NOW })).toBe('1 event')
+    expect(homeSummary({ ...ok, reports: 1, events: 2, nowMs: NOW })).toBe('1 report \u00B7 2 events')
   })
   test('clear: nothing waiting with the Famagusta time', () => {
     expect(homeSummary({ ...ok, nowMs: NOW })).toBe('Nothing waiting \u00B7 checked 13:59')

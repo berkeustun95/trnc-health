@@ -2851,7 +2851,7 @@ export function EventsTab() {
             ListHeaderComponent={
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
-                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} onNotice={setActionNotice} />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
                 <View style={[s.chipRow, { marginBottom: 10 }]}>
                   {EVENT_FILTERS.map(f => (

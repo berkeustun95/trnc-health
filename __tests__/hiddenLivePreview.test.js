@@ -72,7 +72,12 @@ const load = (appVariant) => {
   fresh(appVariant)
   const React = require('react')
   const TestRenderer = require('react-test-renderer')
-  const List = require('../components/admin/OrganiserReviewList').default
+  const Review = require('../components/admin/OrganiserReviewList').default
+  const Notice = require('../components/admin/OrganiserNotice').default
+  const List = () => {   // the parent (EventsTab) shows the result line
+    const [notice, setNotice] = React.useState(null)
+    return React.createElement(React.Fragment, null, React.createElement(Notice, { notice, onDismiss: () => setNotice(null) }), React.createElement(Review, { onNotice: setNotice }))
+  }
   return { React, TestRenderer, List }
 }
 const text = r => r.root.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).join('')).join('|')

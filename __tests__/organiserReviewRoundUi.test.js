@@ -15,6 +15,7 @@ import React from 'react'
 import { Keyboard, StyleSheet } from 'react-native'
 import TestRenderer, { act } from 'react-test-renderer'
 import OrganiserReviewList from '../components/admin/OrganiserReviewList'
+import OrganiserNotice from '../components/admin/OrganiserNotice'
 import OrganiserReviewDetail from '../components/admin/OrganiserReviewDetail'
 import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
 import OrganiserFixSheet from '../components/admin/OrganiserFixSheet'
@@ -22,6 +23,12 @@ import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
 import { colors, category, radii } from '../constants/theme'
 import { LIMITS } from '../utils/organiserReviewPhotos'
 import { makeFake, deferred, where, PRIVATE, PUBLIC } from './helpers/organiserFake'
+
+// the list's parent (EventsTab) shows the result line above the scrolling list
+function ReviewListHost(props) {
+  const [notice, setNotice] = React.useState(null)
+  return <><OrganiserNotice notice={notice} onDismiss={() => setNotice(null)} /><OrganiserReviewList {...props} onNotice={setNotice} /></>
+}
 
 const SUB = '11111111-1111-4111-8111-111111111111'
 const EV = '22222222-2222-4222-8222-222222222222'
@@ -85,7 +92,7 @@ describe('stuck screens', () => {
   test('2 Close anyway on a stuck A2 closes at once, reloads the list, and leaves a sticky notice from a fresh read', async () => {
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { events: [], event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, rpc: listRpc(),
       move: () => ({ error: { message: 'x' } }) })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await press(r.root.find(n => n.props.accessibilityRole === 'button' && /Jazz Night/.test(String(n.props.accessibilityLabel))))
     expect(button(r, 'Try again')).toBeTruthy()
     const before = rpcCount(mockClient, 'admin_event_review_queue')
@@ -97,7 +104,7 @@ describe('stuck screens', () => {
   test('2 a stuck Remove of a hidden event, Close anyway from A1: the sheet shuts, the lists reload, the notice says it could not be confirmed (the event is still hidden)', async () => {
     mockClient = makeFake({ tables: { events: [hiddenEvent], event_submissions: [subRow({ state: 'approved', event_id: EV, photos: ['u/s/1.jpg'] })] }, private: ['u/s/1.jpg'], public: [`organiser/${SUB}/1.jpg`],
       rpc: listRpc(), move: () => ({ error: { message: 'x' } }) })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await press(tab(r, 'Hidden by reports'))
     await press(buttons(r).filter(b => b.props.title === 'Remove')[0])
     await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
@@ -110,9 +117,9 @@ describe('stuck screens', () => {
   })
   test('2 the Events tab bumps reloadKey: the organiser list reads again (so bar C can appear)', async () => {
     mockClient = makeFake({ tables: { events: [], event_submissions: [] }, rpc: listRpc() })
-    const r = await render(<OrganiserReviewList reloadKey={0} />)
+    const r = await render(<ReviewListHost reloadKey={0} />)
     const n = rpcCount(mockClient, 'admin_event_review_queue')
-    await act(async () => { r.update(<OrganiserReviewList reloadKey={1} />) })
+    await act(async () => { r.update(<ReviewListHost reloadKey={1} />) })
     await flush()
     expect(rpcCount(mockClient, 'admin_event_review_queue')).toBe(n + 1)
   })
@@ -153,7 +160,7 @@ describe('bar C and the sweep at list level', () => {
   })
   test('C one bar for a live event whose photos are hidden; the button brings them back, never by itself', async () => {
     mockClient = liveWorld()
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     expect(text(r)).toContain('“Techno” is live, but its photos are hidden.')
     expect(where(mockClient, PUBLIC, `organiser/${SUB}/1.jpg`)).toBe(false)
     await press(button(r, 'Bring photos back'))
@@ -163,18 +170,18 @@ describe('bar C and the sweep at list level', () => {
   })
   test('C no bar for a report-hidden or removed event, nor while this device runs a decision on it', async () => {
     mockClient = liveWorld({ tables: { events: [hiddenEvent], event_submissions: [subRow({ state: 'approved', event_id: EV, photos: ['u/s/1.jpg'] })] } })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     expect(text(r)).not.toContain('is live, but its photos are hidden.')
     mounted.pop(); act(() => { r.unmount() })
     mockClient = liveWorld({ rpc: listRpc([item({ kind: 'edit', event_id: EV })]) })
-    const r2 = await render(<OrganiserReviewList />)
+    const r2 = await render(<ReviewListHost />)
     expect(text(r2)).toContain('is live, but its photos are hidden.')
     await press(r2.root.find(n => n.props.accessibilityRole === 'button' && /Jazz Night/.test(String(n.props.accessibilityLabel))))
     expect(text(r2)).not.toContain('is live, but its photos are hidden.')
   })
   test('C a status that changed before the tap: the notice says nothing was changed, no photo moves', async () => {
     mockClient = liveWorld()
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     mockClient.st.tables.events[0].status = 'cancelled'
     await press(button(r, 'Bring photos back'))
     expect(text(r)).toContain('This event is no longer live. Nothing was changed.')
@@ -185,7 +192,7 @@ describe('bar C and the sweep at list level', () => {
     const d = deferred()
     let first = true
     mockClient = liveWorld({ listError: async (b, dir) => { if (first && dir === 'organiser') { first = false; await d.promise } return null } })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await act(async () => { await new Promise(res => setTimeout(res, 80)) })
     expect(text(r)).toContain('Photos may still be public. Try again.')
     await press(button(r, 'Try again'))
@@ -200,7 +207,7 @@ describe('canvas', () => {
   const world = (queue, hidden = [hiddenRow]) => makeFake({ rpc: { ...settings, admin_event_review_queue: async () => ({ data: queue, error: null }), admin_hidden_events: async () => ({ data: hidden, error: null }) } })
   test('6 cards: a 64 x 80 icon tile, never a photo; white, borderless, radius 24; no outer card', async () => {
     mockClient = world([item({ category: 'music' }), item({ id: 's2', category: undefined, title: 'Market' })])
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     expect(icons(r)).toEqual(expect.arrayContaining(['musical-notes', 'calendar']))
     expect(r.root.findAll(n => n.type === 'Image')).toHaveLength(0)
     const tiles = r.root.findAll(n => n.type === 'View' && flat(n)?.width === 64)
@@ -215,7 +222,7 @@ describe('canvas', () => {
   })
   test('7 tabs: white container, 44 high, the active one primaryLight with primaryDark text', async () => {
     mockClient = world([item()])
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     const on = tab(r, 'Waiting for review')
     expect(flat(on)).toMatchObject({ minHeight: 44, backgroundColor: colors.primaryLight })
     expect(flat(tab(r, 'Hidden by reports')).backgroundColor).toBe('transparent')
@@ -225,7 +232,7 @@ describe('canvas', () => {
   })
   test('8 the red pill comes first in the tag row; 9 the tags take their colours from the tokens', async () => {
     mockClient = world([item({ starts_within_24h: true, start_date: new Date(Date.now() + 20 * 3600e3).toISOString() }), item({ id: 's2', kind: 'edit', title: 'E' }), item({ id: 's3', resent: true, title: 'R' })])
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     const bg = label => flat(pillOf(r, x => x === label)).backgroundColor
     const row = r.root.findAll(n => n.type === 'View' && flat(n)?.flexWrap === 'wrap')[0]
     expect(row.findAll(n => n.type === 'Text').map(n => n.props.children)).toEqual([expect.stringMatching(/^Starts in \d+ h$/), 'New'])
@@ -253,7 +260,7 @@ describe('canvas', () => {
   })
   test('11 A5: "Hidden since …" is a grey pill with an eye-off icon', async () => {
     mockClient = world([item()])
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await press(tab(r, 'Hidden by reports'))
     expect(icons(r)).toContain('eye-off-outline')
     expect(icons(r)).toContain('calendar')
