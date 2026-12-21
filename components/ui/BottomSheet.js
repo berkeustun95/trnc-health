@@ -16,9 +16,9 @@ import IconButton from './IconButton'
 //
 // The Modal stays mounted through the exit animation, then onClose fires.
 // `overlay`: a node rendered as the Modal's last child (a root overlay draws under a Modal), e.g. a
-// `covered`: the overlay is up, so screen readers skip the sheet under it.
 // permission primer hosted by the sheet. `onBackFirst`: called on Android back before the sheet closes;
 // returning true means it handled the press and the sheet stays.
+// `covered`: the overlay is up, so screen readers skip the sheet under it.
 // `liftForKeyboard`: Android only. The Modal is statusBarTranslucent, so the keyboard does not resize it and a
 // sheet with a text field stays behind the keyboard (organiser form, 19 Dec). Opt-in, so other sheets keep their look.
 // `titleLabel`: opt-in spoken label when the visible title is shortened.
