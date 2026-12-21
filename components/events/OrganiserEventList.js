@@ -7,7 +7,7 @@ import { supabase } from '../../lib/supabase'
 import { EmptyState, RemoteImage } from '../ui'
 import { colors, category, type, radii, font, elevation, press } from '../../constants/theme'
 import { t, tCount, localDigits, hasOwnTranslation } from '../../constants/i18n'
-import { sortFixItems, fixReasonText } from '../../utils/orgSend'
+import { sortFixItems, fixReasonText, removeReasonText } from '../../utils/orgSend'
 import {
   buildLists, groupByMonth, repeatCandidate, missingCount, draftDeleteInfo, fixItems, fixSource, metaLine,
   firstPhoto, dayNumber, weekdayShort, monthTitle, rowTap, rowActions,
@@ -89,12 +89,13 @@ function EventRow({ row, lang, posterUri, onOpen }) {
   const meta = metaLine(row)
   const del = row.kind === 'draft' ? draftDeleteInfo(raw.last_touched_at, lang) : null
   const note = String(raw.admin_note ?? '').trim()
+  const removeReason = row.kind === 'removed' ? removeReasonText(raw, k => hasOwnTranslation(k, lang), k => t(k, lang), lang) : ''
   const Wrap = onOpen ? TouchableOpacity : View
   const hasFix = row.kind === 'needs_fix' || (row.kind === 'live' && !!fixSource(row))
   const a11y = [title, meta, status?.text, hasFix ? fixBoxText(row, lang) : null,
     row.kind === 'live' && !hasFix && row.edit?.state === 'pending' ? t('evOrgEditInReview', lang) : null,
     row.kind === 'hidden' ? `${t('evOrgHiddenNote', lang)} ${t('evOrgHiddenNote2', lang)}` : null,
-    row.kind === 'removed' ? [t('evOrgRemovedNote', lang), note ? t('evOrgAdminNote', lang).replace('{note}', note) : null].filter(Boolean).join(' ') : null,
+    row.kind === 'removed' ? [t('evOrgRemovedNote', lang), removeReason || null, note ? t('evOrgAdminNote', lang).replace('{note}', note) : null].filter(Boolean).join(' ') : null,
   ].filter(Boolean).join(', ')
   return (
     <Wrap style={s.row} accessible={!onOpen ? true : undefined} accessibilityLabel={a11y} {...(onOpen ? { onPress: onOpen, activeOpacity: press.card, accessibilityRole: 'button' } : {})}>
@@ -125,7 +126,7 @@ function EventRow({ row, lang, posterUri, onOpen }) {
       {(row.kind === 'needs_fix' || (row.kind === 'live' && fixSource(row))) && <FixBox row={row} lang={lang} />}
       {row.kind === 'live' && !fixSource(row) && row.edit?.state === 'pending' && <GreyBox text={t('evOrgEditInReview', lang)} />}
       {row.kind === 'hidden' && <GreyBox text={`${t('evOrgHiddenNote', lang)}\n${t('evOrgHiddenNote2', lang)}`} />}
-      {row.kind === 'removed' && <GreyBox text={t('evOrgRemovedNote', lang)} />}
+      {row.kind === 'removed' && <GreyBox text={removeReason ? `${t('evOrgRemovedNote', lang)}\n${removeReason}` : t('evOrgRemovedNote', lang)} />}
       {row.kind === 'removed' && !!note && <View style={s.noteBox}><Text style={s.noteText}>{t('evOrgAdminNote', lang).replace('{note}', note)}</Text></View>}
     </Wrap>
   )

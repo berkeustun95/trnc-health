@@ -70,6 +70,18 @@ export function fixReasonText(item, has, tr, lang) {
   return own || pick('note_en') || pick('note_tr') || pick('note')
 }
 
+// The reason on a removed row: the preset's text in the reader's language (admin_reason = a key of evOrgRemoveReason_*), or for 'other' the admin's own
+// text (Turkish for a Turkish reader, else English, then the other one). '' when there is none (an older removal: the row shows only the note).
+export function removeReasonText(raw, has, tr, lang) {
+  const reason = String(raw?.admin_reason ?? '')
+  if (!reason) return ''
+  const key = `evOrgRemoveReason_${reason}`
+  if (reason !== 'other' && has(key)) return tr(key)
+  if (reason !== 'other') return ''
+  const pick = k => String(raw?.[k] ?? '').trim()
+  return lang === 'Turkish' ? pick('admin_note_tr') || pick('admin_note_en') : pick('admin_note_en') || pick('admin_note_tr')
+}
+
 // A comparable text of a form field as the server hashes it (private.event_field_hash): the same pieces, so "changed" means what the server means.
 // f = the form's fields, photos = the saved photo paths. Used for dimming an item once the organiser changed its field; the server decides at send.
 export function fixFieldValue(field, f, photos) {

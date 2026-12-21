@@ -54,6 +54,7 @@
  "test-events-gise-hide-celik-sql.mjs": 72,
  "test-events-gise-hide-sql.mjs": 30,
  "test-events-organiser-agegap-sql.mjs": 35,
+ "test-events-organiser-review-sql.mjs": 10,
  "test-events-organiser-sql.mjs": 381,
  "test-events-organiser-undo-sql.mjs": 105,
  "test-events-photos-security-sql.mjs": 134,
