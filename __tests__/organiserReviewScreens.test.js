@@ -115,3 +115,18 @@ describe('the organiser sees why a removed event was removed', () => {
     expect(removeReasonText({ admin_reason: 'unknown_key' }, has('English'), tr('English'), 'English')).toBe('')
   })
 })
+
+describe('Low: wording helpers', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  test('a start that has passed says "Already started", not "Starts in 0 h"', () => {
+    expect(T.startsLabel('2026-12-20T08:00:00Z', now)).toBe('Already started')
+    expect(T.startsLabel('2026-12-20T12:00:00Z', now)).toBe('Already started')
+    expect(T.startsLabel('2026-12-21T08:00:00Z', now)).toBe('Starts in 20 h')
+    expect(T.startsLabel('not a date', now)).toBeNull()
+  })
+  test('a long name is cut inside a title and a short one is kept', () => {
+    expect(T.clipTitle('Short')).toBe('Short')
+    expect(T.clipTitle('x'.repeat(80)).length).toBe(40)
+    expect(T.clipTitle('x'.repeat(80)).endsWith('…')).toBe(true)
+  })
+})

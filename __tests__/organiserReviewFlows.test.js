@@ -246,6 +246,8 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
     })
     const r = await render(<OrganiserReviewList />)
     await press(tab(r, 'Hidden by reports'))
+    expect(text(r)).toContain('Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”.')
+    expect(text(r)).not.toContain('the Remove sheet')
     await press(button(r, 'Restore'))
     expect(text(r)).not.toContain('Techno')
     expect(text(r)).toContain('The event is live, but some photos are not back yet. Try again.')
