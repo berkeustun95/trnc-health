@@ -10,7 +10,7 @@ import Button from '../ui/Button'
 import { ReviewField } from './OrganiserFixSheet'
 import { StuckBar } from './OrganiserNotice'
 import useOrganiserDecision from './useOrganiserDecision'
-import { removeEvent, goingCount } from '../../utils/organiserReviewActions'
+import { removeEvent, goingCount, leaveLiveVisible } from '../../utils/organiserReviewActions'
 import { REMOVE_REASONS, removeFormReady, clipTitle } from '../../utils/organiserReviewText'
 
 const BLANK = { reason: null, note: '', note_tr: '', note_en: '' }
@@ -28,7 +28,8 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
   const [form, setForm] = useState(BLANK)
   const [going, setGoing] = useState(undefined)
   const dec = useOrganiserDecision(r => { setForm(BLANK); onDone?.(r.message, { sticky: r.sticky === true }) })
-  useEffect(() => { onBusy?.(dec.busy) }, [dec.busy])
+  useEffect(() => { onBusy?.(dec.busy || dec.stuck) }, [dec.busy, dec.stuck])
+  useEffect(() => { dec.clear(); setForm(BLANK) }, [visible === true, target?.id])
 
   useEffect(() => {
     setGoing(undefined)
@@ -38,7 +39,10 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
     return () => { alive = false }
   }, [visible, target?.id, target?.live])
 
-  function close() { dec.clear(); setForm(BLANK); onClose?.() }
+  function close() {
+    if (dec.stuck && target?.live) leaveLiveVisible(supabase, target.id)
+    dec.clear(); setForm(BLANK); onClose?.()
+  }
 
   function submit() {
     if (!removeFormReady(form) || dec.busy || dec.stuck || !target) return
@@ -48,7 +52,7 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
   const other = form.reason === 'other'
   return (
     <BottomSheet visible={visible === true} onClose={close} title={`Remove “${clipTitle(target?.title)}”`} titleLabel={`Remove “${target?.title ?? ''}”`}
-      lang="English" liftForKeyboard locked={dec.busy}>
+      lang="English" liftForKeyboard locked={dec.busy || dec.stuck}>
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={s.h}>Why are you removing it?</Text>
         {REMOVE_REASONS.map(r => {
@@ -75,7 +79,7 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
       <View style={s.pinned}>
         <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
         <View style={s.buttons}>
-          <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy} style={s.half} />
+          <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy || dec.stuck} style={s.half} />
           <Button title="Remove" variant="danger" onPress={submit} loading={dec.busy} disabled={!removeFormReady(form) || dec.stuck} style={s.half} />
         </View>
       </View>

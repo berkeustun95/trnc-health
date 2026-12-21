@@ -302,6 +302,12 @@ async function settleRemovePending(client, target, opts, ctx, error) {
   return doneResult('Removed.', p.warn)
 }
 
+// "Close anyway" on a stuck or unsure Remove of a LIVE event: some photos may be private while the event stays live. Best effort, in the background:
+// publishLive itself refuses unless the event is approved, not hidden and not removed. Never throws.
+export async function leaveLiveVisible(client, eventId) {
+  try { return await publishLive(client, eventId) } catch { return { ok: false, unknown: true } }
+}
+
 // ─── restore (A5) ────────────────────────────────────────────────────────────────────────────────────────
 // The server first, the photos after: a restore that did not commit moves nothing.
 export async function restoreEvent(client, eventId, opts = {}, ctx = { pushed: false }) {
@@ -380,10 +386,12 @@ async function settleDelete(client, target, gone, opts, ctx, error) {
   if (ev === undefined) return unsure(resume)
   if (ev) return fail(error, { message: `${adminErrorText(error)} The public photos were already erased.` })
   // the event is gone: the delete went through and only the answer was lost. A delete logs no event or submission, so it is matched on action, reason and owner.
+  // Only a row that is provably ours (mine, same reason, same owner) sends the push; every other case is unproven: no push and the warning. A delete log
+  // names no event, so another admin's or another reason's row proves nothing. No owner on either side = nobody to tell, no warning.
   let proof = await prove(client, { actions: ['delete'] })
-  if (proof.who === 'mine' && !(proof.row?.detail?.reason === gone.text && gone.ownerId != null && proof.row?.detail?.owner_id === gone.ownerId)) {
-    proof = gone.ownerId === undefined ? { who: 'unknown' } : { who: 'other' }
-  }
+  const logOwner = proof.row?.detail?.owner_id ?? null
+  if (gone.ownerId === null && proof.row && logOwner === null) proof = { who: 'mine' }
+  else if (!(proof.who === 'mine' && proof.row?.detail?.reason === gone.text && gone.ownerId != null && logOwner === gone.ownerId)) proof = { who: 'unknown' }
   const p = await pushIfProven(proof, opts, ctx, 'deleted', {}, async () => gone.ownerId)
   return deleteTail(client, gone, p.warn)
 }

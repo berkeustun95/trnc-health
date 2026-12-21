@@ -48,7 +48,8 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBu
   const [sel, setSel] = useState(emptyFixSelection())
   const [more, setMore] = useState(false)
   const dec = useOrganiserDecision(r => { setSel(emptyFixSelection()); setMore(false); onDone?.(r.message, { sticky: r.sticky === true }) })
-  useEffect(() => { onBusy?.(dec.busy) }, [dec.busy])
+  useEffect(() => { onBusy?.(dec.busy || dec.stuck) }, [dec.busy, dec.stuck])
+  useEffect(() => { dec.clear(); setSel(emptyFixSelection()); setMore(false) }, [visible === true, item?.id])
   const ready = fixSelectionReady(sel)
   const full = sel.fields.length >= MAX_FIX_ITEMS
 
@@ -62,7 +63,7 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBu
   const shownFields = FIX_FIELDS.filter(f => (more || !f.more || sel.fields.includes(f.key)))
   const n = sel.fields.length
   return (
-    <BottomSheet visible={visible === true} onClose={close} title="Ask for a fix" lang="English" liftForKeyboard locked={dec.busy}>
+    <BottomSheet visible={visible === true} onClose={close} title="Ask for a fix" lang="English" liftForKeyboard locked={dec.busy || dec.stuck}>
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={s.h}>What needs fixing?</Text>
         <View style={s.chips}>

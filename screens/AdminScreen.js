@@ -2834,7 +2834,7 @@ export function EventsTab() {
 
   return (
     <View style={{ flex: 1 }}>
-          {EVENTS_ORGANISER && !!actionNotice && <View style={{ paddingHorizontal: 16, flexShrink: 0 }}><OrganiserNotice notice={actionNotice} onDismiss={() => setActionNotice(null)} /></View>}
+          {!!actionNotice && <View style={{ paddingHorizontal: 16, flexShrink: 0 }}><OrganiserNotice notice={actionNotice} onDismiss={() => setActionNotice(null)} /></View>}
           <FlatList
             data={loading ? [] : listData}
             keyExtractor={e => e.id ?? e._h}

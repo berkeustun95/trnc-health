@@ -93,6 +93,8 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
   const [sheet, setSheet] = useState(null)   // 'fix' | 'remove' | 'delete'
   const [sheetBusy, setSheetBusy] = useState(false)
   const seq = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
   const load = useCallback(async () => {
     if (!item) return
@@ -102,13 +104,13 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
     if (mine === seq.current) { setPhotos(r); setLoading(false) }
   }, [item])
 
-  const opening = useOrganiserDecision(() => load())
+  const opening = useOrganiserDecision(() => { if (mounted.current) load() })
   const approving = useOrganiserDecision(r => onChanged?.(r.message, { sticky: r.sticky === true }))
   const busy = opening.busy || approving.busy || sheetBusy
   const stuck = opening.stuck || approving.stuck
   const error = approving.error ?? opening.error
   const gone = !!error && !stuck && error === NOT_PENDING_TEXT
-  const locked = approving.busy || sheetBusy   // a running decision cannot be walked away from; the open check can (reopening recovers)
+  const locked = approving.busy || sheetBusy || stuck   // a running or stuck decision cannot be walked away from (only Try again / Close anyway); the open check can (reopening recovers)
 
   useEffect(() => {
     if (visible !== true || !item) return
@@ -194,7 +196,7 @@ export default function OrganiserReviewDetail({ item, visible, onClose, onChange
             </View>
           )}
 
-          <Photos photos={photos} loading={loading} width={Math.max(width - 32, 200)} onLookAgain={load} changed={has('photos')} />
+          <Photos photos={photos} loading={loading || opening.busy} width={Math.max(width - 32, 200)} onLookAgain={load} changed={has('photos')} />
 
           <View style={s.titleRow}>
             <Text style={[s.title, s.titleText]}>{item.title}</Text>

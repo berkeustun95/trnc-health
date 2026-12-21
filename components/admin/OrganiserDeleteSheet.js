@@ -17,7 +17,8 @@ export default function OrganiserDeleteSheet({ visible, target, onClose, onDone,
   const [reason, setReason] = useState('')
   const [going, setGoing] = useState(undefined)
   const dec = useOrganiserDecision(r => { setReason(''); onDone?.(r.message, { sticky: r.sticky === true }) })
-  useEffect(() => { onBusy?.(dec.busy) }, [dec.busy])
+  useEffect(() => { onBusy?.(dec.busy || dec.stuck) }, [dec.busy, dec.stuck])
+  useEffect(() => { dec.clear(); setReason('') }, [visible === true, target?.id])
   const text = reason.trim()
   const ready = text.length >= 3 && text.length <= 300
 
@@ -38,7 +39,7 @@ export default function OrganiserDeleteSheet({ visible, target, onClose, onDone,
 
   return (
     <BottomSheet visible={visible === true} onClose={close} title={`Delete “${clipTitle(target?.title)}” now?`} titleLabel={`Delete “${target?.title ?? ''}” now?`}
-      lang="English" liftForKeyboard locked={dec.busy}>
+      lang="English" liftForKeyboard locked={dec.busy || dec.stuck}>
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={s.body}>This erases the event and all its photos, public and private, at once. It can’t be undone.</Text>
         <GoingLine going={going} tail=" and will be told it’s cancelled. The organiser gets “Your event was deleted”, with no event details kept." style={s.body} nStyle={s.n} />
@@ -47,7 +48,7 @@ export default function OrganiserDeleteSheet({ visible, target, onClose, onDone,
       <View style={s.pinned}>
         <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
         <View style={s.buttons}>
-          <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy} style={s.half} />
+          <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy || dec.stuck} style={s.half} />
           <Button title="Delete now" variant="danger" onPress={submit} loading={dec.busy} disabled={!ready || dec.stuck} style={s.half} />
         </View>
       </View>

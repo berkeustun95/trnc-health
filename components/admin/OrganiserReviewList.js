@@ -180,7 +180,7 @@ export default function OrganiserReviewList() {
           ))}
       <Text style={s.foot}>Gişe Kıbrıs and events you add yourself are not in this list. They stay in Events › All.</Text>
 
-      <OrganiserReviewDetail item={detail} visible={!!detail} onClose={() => setDetail(null)} onChanged={changed} />
+      <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={!!detail} onClose={() => { setDetail(null); sweep() }} onChanged={changed} />
       <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} />
     </View>
   )
