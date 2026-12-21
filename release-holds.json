@@ -892,14 +892,6 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
-      "pr": 840,
-      "commit": "8642abfa0006e1af3b3ce9d0665221e0be4b15cb",
-      "what": "Events 2C: Gişe hide (events.hidden_at), admin hide RPCs, Planlarım v2 note, off-feed rule, plan_check + cancelled push, Preview-only sample switch. Merged dark (EVENTS_GISE_HIDE_LIVE false, gise_hide_settings.live false)",
-      "since": "2026-12-20",
-      "cleared": false,
-      "clear": "Only after Berke has seen 2C on Preview and gives his go for the go-live release (server switch + app update) on the named commit. Then set cleared to true in a PR."
-    },
-    {
       "pr": 848,
       "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
       "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
@@ -916,14 +908,6 @@
       "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
     },
     {
-      "pr": 857,
-      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
-      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
-      "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
-    },
-    {
       "pr": 854,
       "commit": "feb1bcb7325816f7088e95ea0e24c91617614e53",
       "what": "Android 13+: onboarding Screen 2 asks the phone's own notification question (direct_* counters), the note after a no in 9 languages, one second offer 24 h or more after a direct no, one shared notification request helper",
@@ -938,6 +922,22 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Counters need 20261314 (applied). The feature itself needs 20261318 applied and the event sender deployed first, and the event-reminder privacy line published; then Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #860's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 857,
+      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
+      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 840,
+      "commit": "8642abfa0006e1af3b3ce9d0665221e0be4b15cb",
+      "what": "Events 2C: Gişe hide (events.hidden_at), admin hide RPCs, Planlarım v2 note, off-feed rule, plan_check + cancelled push, Preview-only sample switch. Merged dark (EVENTS_GISE_HIDE_LIVE false, gise_hide_settings.live false)",
+      "since": "2026-12-20",
+      "cleared": false,
+      "clear": "Only after Berke has seen 2C on Preview and gives his go for the go-live release (server switch + app update) on the named commit. Then set cleared to true in a PR."
     }
   ]
 }

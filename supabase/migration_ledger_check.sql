@@ -392,6 +392,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261293_undo_events_gise_hide_yusuf_19dec.sql', 'abd12c652c9e85c356ac8df74c288586bb62d9945d70a8a66a5f8378ef438fcb'),
   ('20261294_undo_events_gise_hide_oguzhan_19dec.sql', 'e8bf94de138e7dcffc77bd32951e36bd275200142a735d22af67fe4507b848a6'),
   ('20261295_undo_events_gise_hide_maskeliler_23dec.sql', '9de180912d85d59afe658315032aff24559edd40d2d42da9a8b4c2937a94e1d1'),
+  ('20261296_crunchy_express_menu_site_1216.sql', '1973870f24038c4bda908c359baebfac6f16b5dc77409fa1ed975023a2e87a49'),
   ('20261297_data_jobs_alert_delivery.sql', '1641adbf46498831cb1a430191493d3a1ea78242ca5dc08bf645ffa5a291e2ce'),
   ('20261298_delete_signup_audit_guest.sql', '5c6ff8d1b7a6edb9092f95a55ae9147e82b518227201a6c36dac820dad8a5e22'),
   ('20261299_events_gise_hide_celik.sql', '7ca444d75a4f27077b6419a97f429b210b2d9d6d8b06d84a4fee8b4131d99575'),
@@ -410,7 +411,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261312_events_organiser_review.sql', '6d36d995b4f9b5053455bad479363ae0320613936afbb2323fa71247619cb14f'),
   ('20261313_undo_events_organiser_review.sql', '263cefb8e946b945575a493e87e8afe33a17121e2781d1d82a85ec7630fcecbc'),
   ('20261314_onboarding_events_push_asks.sql', '64607c70c146f2f11aec12cb8e45935cbd5359f7818ce62979358beed1e18a1e'),
-  ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099')
+  ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099'),
+  ('20261320_crunchy_express_options_site_1221.sql', '0fb4c2eed5ae3268869f9325cdabbb0cb473da5ab7608f144139a3048d4b5c2b')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
