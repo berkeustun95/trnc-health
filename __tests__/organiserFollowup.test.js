@@ -38,6 +38,65 @@ describe('EventsTab: the result line is pinned above the list', () => {
   })
 })
 
+describe('EventsTab: result lines and the alert', () => {
+  const mount = async props => {
+    const React = require('react')
+    const TestRenderer = require('react-test-renderer')
+    const { act } = TestRenderer
+    const calls = []
+    const list = { data: [], count: 0, error: null }
+    const chain = () => new Proxy({}, { get: (_, k) => (k === 'then' ? res => res(list) : () => chain()) })
+    mockClient = { from: () => chain(), rpc: async name => { calls.push(name); return { data: /queue|hidden_events/.test(name) ? [] : null, error: null } } }
+    const { EventsTab } = require('../screens/AdminScreen')
+    const Review = require('../components/admin/OrganiserReviewList').default
+    let r
+    await act(async () => { r = TestRenderer.create(React.createElement(EventsTab, props)) })
+    await settle(act)
+    return { r, act, review: () => r.root.findByType(Review), reads: () => calls.filter(c => c === 'admin_event_review_queue').length,
+      update: async p => { await act(async () => { r.update(React.createElement(EventsTab, p)) }); await settle(act) } }
+  }
+  const alerts = root => root.findAll(n => n.type === 'Text' && n.props.accessibilityRole === 'alert')
+  const lines = r => alerts(r.root).filter(n => !alerts(r.root.findByType(require('react-native').FlatList)).includes(n)).map(n => [].concat(n.props.children).join(''))
+
+  test('a warning survives later lines until dismissed; a normal line replaces only a normal one', async () => {
+    const { r, act, review } = await mount({})
+    const say = async (message, sticky) => { await act(async () => { review().props.onNotice({ message, sticky }) }) }
+    await say('warning one', true)
+    await say('done one', false)
+    expect(lines(r)).toEqual(['done one', 'warning one'])
+    await say('done two', false)
+    expect(lines(r)).toEqual(['done two', 'warning one'])
+    await say('warning two', true)
+    expect(lines(r)).toEqual(['warning two', 'warning one'])
+    const dismiss = r.root.findAll(n => n.props.accessibilityLabel === 'Dismiss' && n.props.onPress)
+    await act(async () => { dismiss[dismiss.length - 1].props.onPress() })
+    expect(lines(r)).toEqual(['warning two'])
+    await act(async () => { r.unmount() })
+  })
+  test('the alert tapped with the tab already open reads the list again without remounting it', async () => {
+    const { r, act, reads, update } = await mount({})
+    expect(reads()).toBe(1)
+    const tabs = () => r.root.findAll(n => n.props.accessibilityRole === 'tab' && n.props.onPress && /Hidden by reports/.test(n.props.accessibilityLabel))[0]
+    await act(async () => { tabs().props.onPress() })
+    await update({ openAt: 5 })
+    expect(reads()).toBe(2)
+    await update({ openAt: 5 })
+    expect(reads()).toBe(2)
+    expect(tabs().props.accessibilityState).toEqual({ selected: true })   // its own state is kept
+    await act(async () => { r.unmount() })
+  })
+  test('the alert that opens the tab reads the list once', async () => {
+    const { r, act, reads } = await mount({ openAt: 5 })
+    expect(reads()).toBe(1)
+    await act(async () => { r.unmount() })
+  })
+  test('AdminScreen hands the alert time to the Events tab', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'screens', 'AdminScreen.js'), 'utf8')
+    expect(src).toContain("if (openRequest.tab === 'Events') setEventsOpenAt(openRequest.at)")
+    expect(src).toContain('<EventsTab openAt={eventsOpenAt} />')
+  })
+})
+
 describe('Review screen: status bar icons', () => {
   const open = async os => {
     jest.resetModules()

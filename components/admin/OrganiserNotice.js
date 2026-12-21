@@ -69,10 +69,10 @@ export function StuckBar({ error, stuck, busy, onTryAgain, onCloseAnyway, onPage
 }
 
 const s = StyleSheet.create({
-  wrap:        { marginTop: 10 },
-  text:        { ...type.small, fontFamily: font.semibold, color: colors.successInk },
+  wrap:        { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  text:        { flex: 1, ...type.small, fontFamily: font.semibold, color: colors.successInk },
   sticky:      { color: colors.dangerInkOnPage },
-  dismiss:     { minHeight: TAP, justifyContent: 'center', alignSelf: 'flex-start' },
+  dismiss:     { minHeight: TAP, justifyContent: 'center', flexShrink: 0 },
   dismissText: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
   bar:         { gap: 8, marginBottom: 8 },
   error:       { ...type.small, color: colors.dangerInk },

@@ -103,7 +103,7 @@ function HiddenLiveBar({ item, busy, message, onBring }) {
 }
 
 // reloadKey: the Events tab bumps it when its own sheet finished or was closed anyway, so this list (and bar C) reads again.
-// onNotice(notice | null): the result line after a decision. The parent shows it above its scrolling list, so it is seen wherever the admin has scrolled.
+// onNotice(notice): the result line after a decision. The parent shows it above its scrolling list, so it is seen wherever the admin has scrolled.
 export default function OrganiserReviewList({ reloadKey = 0, onNotice }) {
   const [tab, setTab] = useState('queue')
   const [queue, setQueue] = useState([])

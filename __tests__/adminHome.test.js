@@ -102,8 +102,8 @@ describe('homeSummary', () => {
     expect(homeSummary({ ...ok, cars: 4, mkPhotos: undefined, nowMs: NOW })).toBe('4 car listings')
   })
   test('organiser events are named in the summary', () => {
-    expect(homeSummary({ ...ok, events: 1, nowMs: NOW })).toBe('1 event')
-    expect(homeSummary({ ...ok, reports: 1, events: 2, nowMs: NOW })).toBe('1 report \u00B7 2 events')
+    expect(homeSummary({ ...ok, events: 1, nowMs: NOW })).toBe('1 organiser event')
+    expect(homeSummary({ ...ok, reports: 1, events: 2, nowMs: NOW })).toBe('1 report \u00B7 2 organiser events')
   })
   test('clear: nothing waiting with the Famagusta time', () => {
     expect(homeSummary({ ...ok, nowMs: NOW })).toBe('Nothing waiting \u00B7 checked 13:59')

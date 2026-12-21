@@ -35,7 +35,7 @@ export function homeSummary({ reports, cars, mkPhotos, events, jobsAttention, pa
   if (reports > 0) parts.push(plural(reports, 'report', 'reports'))
   if (cars > 0) parts.push(plural(cars, 'car listing', 'car listings'))
   if ((mkPhotos ?? 0) > 0) parts.push(plural(mkPhotos, 'Bandabuliya photo', 'Bandabuliya photos'))
-  if ((events ?? 0) > 0) parts.push(plural(events, 'event', 'events'))
+  if ((events ?? 0) > 0) parts.push(plural(events, 'organiser event', 'organiser events'))
   if (jobsAttention > 0) parts.push(plural(jobsAttention, 'data job', 'data jobs'))
   return parts.join(' \u00B7 ')
 }
