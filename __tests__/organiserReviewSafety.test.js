@@ -429,15 +429,26 @@ describe('S6: delete now, the answer is lost', () => {
     expect(mockNotify).toHaveBeenCalledTimes(1)
     expect(mockNotify.mock.calls[0][0]).toBe('owner1')
   })
-  test('gone, but the newest delete in the log is not ours (other reason or other admin): no push, no wrong claim', async () => {
+  test('gone, but the newest delete in the log is not proven ours (other reason, other admin, other owner): no push, and the warning says so', async () => {
     for (const [detail, by] of [[{ reason: 'Other reason entirely', owner_id: 'owner1' }, ME], [{ reason: REASON, owner_id: 'owner1' }, 'other'], [{ reason: REASON, owner_id: 'someone-else' }, ME]]) {
       mockNotify.mockClear()
       const c = world(async (_a, st) => { deleted(st, detail, by); return { data: null, error: net } })
       const r = await A.deleteEventNow(c, target, REASON)
-      expect(r.status).toBe('done')
-      expect(r.sticky).toBeUndefined()
+      expect(r).toMatchObject({ status: 'done', sticky: true, pushed: false })
+      expect(r.message).toBe(`Deleted. ${A.TOLD_TEXT}`)
       expect(mockNotify).not.toHaveBeenCalled()
     }
+  })
+  test('no owner to tell on either side: done, no push and no warning', async () => {
+    const c = makeFake({
+      tables: { events: [evRow()], event_submissions: [subRow({ state: 'approved', event_id: EV, author_id: null })] },
+      public: [pub(SUB, '1.jpg')], private: ['u/s/1.jpg'],
+      rpc: { admin_delete_event: async (_a, st) => { deleted(st, { reason: REASON, owner_id: null }); return { data: null, error: net } } },
+    })
+    const r = await A.deleteEventNow(c, target, REASON)
+    expect(r).toMatchObject({ status: 'done', message: 'Deleted.' })
+    expect(r.sticky).toBeUndefined()
+    expect(mockNotify).not.toHaveBeenCalled()
   })
   test('still there: the error line, the private files are untouched', async () => {
     const c = world(async () => ({ data: null, error: { message: 'REASON_REQUIRED' } }))
@@ -466,5 +477,21 @@ describe('S6: delete now, the answer is lost', () => {
     const c2 = world(async () => ({ data: { author_id: 'owner1', title: 'T' }, error: null }), { remove: b => (b === PRIVATE ? { message: 'x' } : null) })
     const r2 = await A.deleteEventNow(c2, target, REASON)
     expect(r2).toMatchObject({ status: 'done', sticky: true, leftovers: true, message: 'Deleted. Some private photos could not be erased.' })
+  })
+})
+
+describe('S1b: "Close anyway" on a stuck Remove of a live event puts the photos back', () => {
+  const live = () => makeFake({ tables: { events: [evRow()], event_submissions: [subRow({ state: 'approved', event_id: EV })] }, private: ['u/s/1.jpg'] })
+  test('an approved, visible event: its photos are public again', async () => {
+    const c = live()
+    await A.leaveLiveVisible(c, EV)
+    expect(where(c, PUBLIC, pub(SUB, '1.jpg'))).toBe(true)
+  })
+  test('a removed event: nothing is moved', async () => {
+    const c = live()
+    c.st.tables.events[0].status = 'cancelled'
+    await A.leaveLiveVisible(c, EV)
+    expect(where(c, PUBLIC, pub(SUB, '1.jpg'))).toBe(false)
+    expect(moves(c)).toHaveLength(0)
   })
 })

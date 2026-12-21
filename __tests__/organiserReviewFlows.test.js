@@ -13,12 +13,14 @@ jest.mock('../components/ui/BottomSheet', () => ({
 jest.mock('../components/ui/Button', () => ({ __esModule: true, default: props => require('react').createElement('Button', props) }))
 
 import React from 'react'
-import { Linking, ScrollView } from 'react-native'
+import { Linking, ScrollView, Modal, ActivityIndicator } from 'react-native'
 import TestRenderer, { act } from 'react-test-renderer'
 import OrganiserReviewList from '../components/admin/OrganiserReviewList'
 import OrganiserReviewDetail from '../components/admin/OrganiserReviewDetail'
 import OrganiserNotice from '../components/admin/OrganiserNotice'
 import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
+import OrganiserFixSheet from '../components/admin/OrganiserFixSheet'
+import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
 import { dispatchBack } from '../utils/backHandler'
 import { makeFake, rpcs, where, PRIVATE, PUBLIC } from './helpers/organiserFake'
 
@@ -270,5 +272,167 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
     bad = false
     await press(button(r, 'Try again'))
     expect(text(r)).not.toContain('Photos may still be public.')
+  })
+})
+
+describe('Follow-up 1: one A2 instance per item', () => {
+  const SUB2 = '33333333-3333-4333-8333-333333333333'
+  const listRpc = { ...settings, admin_event_review_queue: async () => ({ data: [item(), item({ id: SUB2, title: 'Other Night' })], error: null }), admin_hidden_events: async () => ({ data: [], error: null }) }
+  // the public listing of the first item's folder waits for the gate
+  const hold = (client, gate) => {
+    const real = client.storage.from
+    client.storage.from = name => { const b = real(name); return { ...b, list: async (dir, o) => { if (dir === `organiser/${SUB}`) await gate; return b.list(dir, o) } } }
+  }
+  test('open X, close, open Y before X answers: X\'s answer changes nothing on Y, and Y does its own check', async () => {
+    let release
+    const gate = new Promise(res => { release = res })
+    mockClient = makeFake({ tables: { events: [], event_submissions: [subRow({ state: 'removed' }), subRow({ id: SUB2, photos: [] })] }, rpc: listRpc })
+    hold(mockClient, gate)
+    const r = await render(<OrganiserReviewList />)
+    const card = title => r.root.find(n => n.props.accessibilityRole === 'button' && n.props.onPress && String(n.props.accessibilityLabel).includes(title))
+    await press(card('Jazz Night'))
+    await press(r.root.find(n => n.props.accessibilityLabel === 'Close' && n.props.onPress))
+    await press(card('Other Night'))
+    await act(async () => { release() })
+    await flush()
+    expect(text(r)).not.toContain('This one is no longer waiting for review.')
+    expect(button(r, 'Approve').props.disabled).toBe(false)
+    expect(where(mockClient, PUBLIC, `organiser/${SUB2}/1.jpg`)).toBe(false)
+  })
+  test('an unmounted A2 whose check answers late starts no photo load', async () => {
+    let release
+    const gate = new Promise(res => { release = res })
+    mockClient = makeFake({ tables: { event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, rpc: settings })
+    hold(mockClient, gate)
+    let signed = 0
+    const held = mockClient.storage.from
+    mockClient.storage.from = name => { const b = held(name); return { ...b, createSignedUrl: (...a) => { signed++; return b.createSignedUrl(...a) } } }
+    const r = await render(<OrganiserReviewDetail item={item({ photos: ['u/s/1.jpg'], private_object_etags: ['"abc"'] })} visible onClose={() => {}} onChanged={() => {}} />)
+    await act(async () => { r.unmount() })
+    mounted.splice(mounted.indexOf(r), 1)
+    await act(async () => { release() })
+    await flush()
+    expect(signed).toBe(0)
+  })
+})
+
+describe('Follow-up 2: a sheet cleared from outside forgets its target', () => {
+  const OTHER = '44444444-4444-4444-8444-444444444444'
+  const SUB2 = '33333333-3333-4333-8333-333333333333'
+  const stuckWorld = () => makeFake({
+    tables: { events: [{ id: EV, status: 'approved', images: [`https://p.test/storage/v1/object/public/event-images/organiser/${SUB}/1.jpg`], organizer_id: 'o', hidden_at: null, removed_by_admin: false }],
+      event_submissions: [subRow({ state: 'approved', event_id: EV, photos: ['u/s/1.jpg'] })] },
+    public: [`organiser/${SUB}/1.jpg`], move: () => ({ error: { message: 'x' } }),
+  })
+  const pickRemoveForm = async r => {
+    await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
+    await act(async () => { r.root.findAll(n => n.type === 'TextInput')[0].props.onChangeText('Typed for X.') })
+  }
+  test('Remove: stuck on X, the target cleared from outside, reopened for Y: empty form, no error, no Try again', async () => {
+    mockClient = stuckWorld()
+    const el = (visible, target) => <OrganiserRemoveSheet visible={visible} target={target} onClose={() => {}} onDone={() => {}} onBusy={() => {}} />
+    const r = await render(el(true, { live: true, id: EV, title: 'X' }))
+    await pickRemoveForm(r)
+    await press(buttons(r).filter(b => b.props.title === 'Remove').pop())
+    expect(button(r, 'Try again')).toBeTruthy()
+    await act(async () => { r.update(el(false, null)) })
+    await act(async () => { r.update(el(true, { live: true, id: OTHER, title: 'Y' })) })
+    await flush()
+    expect(button(r, 'Try again')).toBeUndefined()
+    expect(text(r)).not.toContain('Photos may still be public.')
+    expect(r.root.findAll(n => n.type === 'TextInput')).toHaveLength(0)
+    expect(r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.accessibilityState?.selected)).toHaveLength(0)
+  })
+  test('Fix: stuck on X, reopened for Y: nothing picked, no Try again', async () => {
+    mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, move: () => ({ error: { message: 'x' } }) })
+    const el = (visible, it) => <OrganiserFixSheet visible={visible} item={it} onClose={() => {}} onDone={() => {}} onBusy={() => {}} />
+    const r = await render(el(true, item()))
+    const chip = () => r.root.findAll(n => n.props.accessibilityRole === 'button' && n.props.onPress && n.props.accessibilityLabel === 'Venue')[0]
+    await press(chip())
+    await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
+    await press(buttons(r).find(b => String(b.props.title).startsWith('Send to organiser')))
+    expect(button(r, 'Try again')).toBeTruthy()
+    await act(async () => { r.update(el(false, null)) })
+    await act(async () => { r.update(el(true, item({ id: SUB2 }))) })
+    await flush()
+    expect(button(r, 'Try again')).toBeUndefined()
+    expect(buttons(r).find(b => String(b.props.title).startsWith('Send to organiser')).props.title).toBe('Send to organiser')
+    expect(r.root.findAll(n => n.props.accessibilityRole === 'button' && n.props.accessibilityState?.selected)).toHaveLength(0)
+  })
+  test('Delete: the typed reason and the error of X are gone for Y', async () => {
+    mockClient = makeFake({ tables: { events: [{ id: EV, status: 'approved', images: [] }], event_submissions: [subRow({ state: 'approved', event_id: EV })] }, public: [`organiser/${SUB}/1.jpg`], remove: b => (b === PUBLIC ? { message: 'x' } : null) })
+    const el = (visible, target) => <OrganiserDeleteSheet visible={visible} target={target} onClose={() => {}} onDone={() => {}} onBusy={() => {}} />
+    const r = await render(el(true, { id: EV, title: 'X' }))
+    await act(async () => { r.root.findAll(n => n.type === 'TextInput')[0].props.onChangeText('Typed for X.') })
+    await press(buttons(r).filter(b => b.props.title === 'Delete now').pop())
+    expect(text(r)).toContain('The public photos could not be erased. Nothing was deleted.')
+    await act(async () => { r.update(el(false, null)) })
+    await act(async () => { r.update(el(true, { id: OTHER, title: 'Y' })) })
+    await flush()
+    expect(text(r)).not.toContain('The public photos could not be erased.')
+    expect(r.root.findAll(n => n.type === 'TextInput')[0].props.value).toBe('')
+  })
+})
+
+describe('Follow-up 3: stuck stays open', () => {
+  test('Remove sheet stuck: locked, Keep it disabled, onBusy says busy; Try again and Close anyway still work', async () => {
+    mockClient = makeFake({
+      tables: { events: [{ id: EV, status: 'approved', images: [`https://p.test/storage/v1/object/public/event-images/organiser/${SUB}/1.jpg`], organizer_id: 'o', hidden_at: null, removed_by_admin: false }],
+        event_submissions: [subRow({ state: 'approved', event_id: EV, photos: ['u/s/1.jpg'] })] },
+      public: [`organiser/${SUB}/1.jpg`], move: () => ({ error: { message: 'x' } }),
+    })
+    const onClose = jest.fn(); const onBusy = jest.fn()
+    const r = await render(<OrganiserRemoveSheet visible target={{ live: true, id: EV, title: 'X' }} onClose={onClose} onDone={() => {}} onBusy={onBusy} />)
+    await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
+    await act(async () => { r.root.findAll(n => n.type === 'TextInput')[0].props.onChangeText('Again.') })
+    expect(r.root.find(n => n.type === 'Sheet').props.locked).toBe(false)
+    await press(buttons(r).filter(b => b.props.title === 'Remove').pop())
+    expect(r.root.find(n => n.type === 'Sheet').props.locked).toBe(true)
+    expect(button(r, 'Keep it').props.disabled).toBe(true)
+    expect(onBusy).toHaveBeenLastCalledWith(true)
+    expect(button(r, 'Try again')).toBeTruthy()
+    await press(around(r, 'Close anyway'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+  test('A2 stuck: back, the Modal\'s back and the chevron do nothing; Close anyway still leaves', async () => {
+    mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, move: () => ({ error: { message: 'x' } }) })
+    const onClose = jest.fn()
+    const r = await render(<OrganiserReviewDetail item={item()} visible onClose={onClose} onChanged={() => {}} />)
+    expect(button(r, 'Try again')).toBeTruthy()
+    expect(dispatchBack()).toBe(true)
+    await act(async () => { r.root.findByType(Modal).props.onRequestClose() })
+    expect(r.root.find(n => n.props.accessibilityLabel === 'Close' && n.props.onPress).props.disabled).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
+    await press(around(r, 'Close anyway'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Follow-up 4: closing A2 without a decision runs the sweep once', () => {
+  test('a leftover that appeared while A2 was open shows the sticky "Photos may still be public" after it closes', async () => {
+    const SUB2 = '33333333-3333-4333-8333-333333333333'
+    mockClient = makeFake({ tables: { events: [], event_submissions: [subRow(), subRow({ id: SUB2, state: 'removed', photos: ['u/s/2.jpg'] })] }, move: () => ({ error: { message: 'x' } }),
+      rpc: { ...settings, admin_event_review_queue: async () => ({ data: [item()], error: null }), admin_hidden_events: async () => ({ data: [], error: null }) } })
+    const r = await render(<OrganiserReviewList />)
+    await press(r.root.find(n => n.props.accessibilityRole === 'button' && n.props.onPress && String(n.props.accessibilityLabel).includes('Jazz Night')))
+    mockClient.st.buckets[PUBLIC].add(`organiser/${SUB2}/2.jpg`)
+    expect(text(r)).not.toContain('Photos may still be public.')
+    await press(r.root.find(n => n.props.accessibilityLabel === 'Close' && n.props.onPress))
+    expect(text(r)).toContain('Photos may still be public. Tap to retry.')
+  })
+})
+
+describe('Follow-up 5: A2 shows the spinner while the open check runs', () => {
+  test('a spinner sits where the photos go until the check answers', async () => {
+    let release
+    const gate = new Promise(res => { release = res })
+    mockClient = makeFake({ tables: { event_submissions: [subRow()] }, rpc: settings })
+    const real = mockClient.storage.from
+    mockClient.storage.from = name => { const b = real(name); return { ...b, list: async (d, o) => { await gate; return b.list(d, o) } } }
+    const r = await render(<OrganiserReviewDetail item={item()} visible onClose={() => {}} onChanged={() => {}} />)
+    expect(r.root.findAllByType(ActivityIndicator).length).toBeGreaterThan(0)
+    await act(async () => { release() })
+    await flush()
+    expect(r.root.findAllByType(ActivityIndicator)).toHaveLength(0)
   })
 })
