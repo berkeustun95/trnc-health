@@ -263,11 +263,11 @@ export default function DuyurularScreen({ lang, onBack, backRef = null, openId =
             value={sort} onChange={v => { setGone(false); setSort(v || 'new') }} allowAll={false} lang={lang}
           />
         </FilterBar>
-        {!loading && !error && items.length > 0 && (
+        {!error && (loading || items.length > 0) && (
           <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={load} style={s.updated} />
         )}
         {loading ? (
-          <View style={s.list}>
+          <View style={s.list} accessibilityState={{ busy: true }}>
             {[0, 1, 2, 3].map(i => <ListCardSkeleton key={i} />)}
           </View>
         ) : error ? (

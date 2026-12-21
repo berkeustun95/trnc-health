@@ -338,6 +338,8 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
         supabase.from('facilities')
           .select('name, latitude, longitude', { count: 'exact' })
           .eq('type', 'pharmacy')
+          // Public rows only: an owner or admin also reads hidden ones, and the matched pin is saved on the phone.
+          .is('hidden_at', null).in('status', ['active', 'trial'])
           .not('latitude', 'is', null).abortSignal(signal),
         supabase.from('pharmacy_coords')
           .select('name, region, lat, lng', { count: 'exact' })
@@ -403,7 +405,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
       if (today === day) return
       shownRef.current = false
       loadSeq.current++
-      setRows([]); setUpdatedAt(null); setLoading(true); setDay(today)
+      setRows([]); setStatus(DUTY_FRESH); setUpdatedAt(null); setLoading(true); setDay(today)
     }
     const timer = setInterval(check, DAY_CHECK_MS)
     const sub = AppState.addEventListener('change', st => { if (st === 'active') check() })
@@ -508,7 +510,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
         <RegionSheet visible={sheetOpen} selected={region} lang={lang}
           onPick={name => { setRegion(name); setSheetOpen(false) }} onClose={() => setSheetOpen(false)} />
         <View style={r.container}>
-          {!loading && !empty ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
+          {loading || !empty ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
           {/* PARTIAL keeps its rows and its KTEB escape; flexShrink 0 for the same reason as
               the legacy notice (cropped once the list scrolls). */}
           {!loading && status === DUTY_PARTIAL ? (
@@ -523,7 +525,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
           ) : null}
 
           {loading ? (
-            <View style={{ paddingTop: 8 }}>
+            <View style={{ paddingTop: 4 }} accessibilityState={{ busy: true }}>
               {[0, 1, 2].map(i => <DutyCardSkeleton key={i} style={r.card} />)}
             </View>
           ) : empty ? (
