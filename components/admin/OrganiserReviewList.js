@@ -1,7 +1,7 @@
 // A1 + A5: the admin's list of organiser events (slice 4): "Waiting for review" (admin_event_review_queue) and "Hidden by reports" (admin_hidden_events).
 // Server order is kept. Gişe Kıbrıs and admin-added events are not in it (they stay in Events › All). English only, like the rest of AdminScreen.
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { View, Text, TouchableOpacity, ActivityIndicator, Linking, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Switch, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, press, TAP } from '../../constants/theme'
@@ -11,8 +11,9 @@ import OrganiserReviewDetail from './OrganiserReviewDetail'
 import OrganiserRemoveSheet from './OrganiserRemoveSheet'
 import OrganiserNotice, { StuckBar, ReviewTag, UrgentTag } from './OrganiserNotice'
 import useOrganiserSheetBack from './useOrganiserSheetBack'
-import { restoreEvent, bringPhotosBack, closeAnywayNotice, STUCK_TEXT } from '../../utils/organiserReviewActions'
+import { restoreEvent, bringPhotosBack, closeAnywayNotice, STUCK_TEXT, PHOTOS_BACK_TEXT } from '../../utils/organiserReviewActions'
 import { sweepLeftovers, findHiddenLive } from '../../utils/organiserReviewPhotos'
+import { HIDDEN_LIVE_PREVIEW_ENABLED, sampleHiddenLive } from '../../utils/hiddenLivePreview'
 import { cardTags, cardLines, startsLabel, whenLine, sentAgainText, reportReason } from '../../utils/organiserReviewText'
 
 const TABS = [{ key: 'queue', label: 'Waiting for review' }, { key: 'hidden', label: 'Hidden by reports' }]
@@ -116,10 +117,11 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
   const [hiddenLive, setHiddenLive] = useState([])
   const [bringBusy, setBringBusy] = useState(null)
   const [bringMsg, setBringMsg] = useState({})
+  const [sampleOn, setSampleOn] = useState(false)   // Preview only: bar C with a made-up event; never reaches the server
   const mounted = useRef(true)
   const sweeping = useRef(false)
   const idle = useRef(true)
-  idle.current = !busyId && !detail && !removeTarget && !pending
+  idle.current = !busyId && !detail && !removeTarget && !pending && !bringBusy
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -200,6 +202,8 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
     restoreResult(await p.resume(), { event_id: p.id, title: p.title })
   }
 
+  const sample = sampleOn ? sampleHiddenLive() : null
+  const sampleBack = () => { setNotice({ message: PHOTOS_BACK_TEXT, sticky: false }); setSampleOn(false) }
   const list = tab === 'queue' ? queue : hidden
   const running = new Set([busyId, pending?.id, removeTarget?.id, detail?.event_id].filter(Boolean))
   const liveBars = hiddenLive.filter(h => !running.has(h.id))
@@ -229,6 +233,7 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
           <StuckBar error={STUCK_TEXT} stuck onTryAgain={sweep} onPage />
         </View>
       )}
+      {!!sample && <HiddenLiveBar item={sample} busy={false} message={null} onBring={sampleBack} />}
       {liveBars.map(h => <HiddenLiveBar key={h.id} item={h} busy={bringBusy === h.id} message={bringMsg[h.id]} onBring={() => bring(h)} />)}
       {tab === 'queue' && <Text style={s.meta}>Oldest first. Events that start within 24 hours go to the top.</Text>}
 
@@ -249,6 +254,15 @@ export default function OrganiserReviewList({ reloadKey = 0 }) {
         <Ionicons name="information-circle-outline" size={18} color={colors.textSecondary} />
         <Text style={s.footText}>Gişe Kıbrıs and events you add yourself are not in this list. They stay in Events › All.</Text>
       </View>
+      {HIDDEN_LIVE_PREVIEW_ENABLED && (
+        <View style={s.testRow}>
+          <View style={s.testText}>
+            <Text style={s.testTitle}>Sample: hidden photos bar (test)</Text>
+            <Text style={s.testSub}>Shows the bar with a made-up event. Sends nothing.</Text>
+          </View>
+          <Switch value={sampleOn} onValueChange={setSampleOn} accessibilityLabel="Sample: hidden photos bar (test)" />
+        </View>
+      )}
 
       <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={!!detail} onClose={() => { setDetail(null); sweep() }} onChanged={changed} onClosedAnyway={closedAnyway} />
       <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} onClosedAnyway={closedAnyway} />
@@ -294,5 +308,9 @@ const s = StyleSheet.create({
   liveText:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary },
   liveMsg:   { ...type.small, color: colors.dangerInk },
   foot:      { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 14, padding: 12, borderRadius: radii.tile, backgroundColor: colors.card },
+  testRow:   { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  testText:  { flex: 1 },
+  testTitle: { ...type.body, color: colors.textSecondary },
+  testSub:   { ...type.small, color: colors.textSecondary },
   footText:  { flex: 1, ...type.meta, color: colors.textSecondary },
 })
