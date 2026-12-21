@@ -10,6 +10,7 @@ import { supabase, isGuest } from '../lib/supabase'
 import { registeredPushToken } from '../utils/signOut'
 import { REDESIGN } from '../constants/redesign'
 import { requestWithPrimer } from '../utils/permissionPrimer'
+import { requestNotifications } from '../utils/notifPermission'
 import { orderStatusShown, orderTimeline, formatOrderCode, shouldPollOrders, orderPushCovered, orderNotifyView, ORDER_POLL_MS } from '../constants/eatery'
 
 // ─── Yeme-İçme: "Siparişin" — where the customer's recent orders stand (20261193/94) ──────────────────────
@@ -70,7 +71,7 @@ async function subscribeOrder(code, lang) {
   try {
     if (!Device.isDevice) return notifyFail(step, 'not a device')
     step = 'permission'
-    const perm = REDESIGN ? await requestWithPrimer('notifications', { auto: false }) : await Notifications.requestPermissionsAsync()
+    const perm = REDESIGN ? await requestWithPrimer('notifications', { auto: false }) : await requestNotifications()
     if (perm.status !== 'granted') return perm.canAskAgain === false ? 'off' : 'later'
     if (Platform.OS === 'android') {
       step = 'channel'

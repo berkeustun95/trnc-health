@@ -289,8 +289,13 @@ jobs:
       # Eatery (Yeme-İçme) menu freshness (2026-10-18): every ACTIVE partner must have menu_verified_on
       # within 30 days. Anon key only, so RLS shows exactly the active rows; zero active partners = OK.
       # Fails closed on any HTTP/network error. The ota chain only warns (a hotfix OTA is never blocked).
+      # Crunchy Express (2026-12-16): also compared with crunchyexpress.com/menu on every run. The same menu = no 30-day limit; a
+      # difference = red, listing it; website unreadable = a warning and the 30-day limit. Read-only (scripts/lib/eatery-site-menu.mjs).
       - name: eatery:menu-staleness
         if: success() || failure()
+        timeout-minutes: 3   # a stuck third-party file must not eat the job's time
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ''   # this step reads a third party's website: anon key only
         run: |
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-eatery-daily.mjs
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs --daily
