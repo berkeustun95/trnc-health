@@ -14,8 +14,8 @@
 // sha256 of the source at generation: 48b24ec812a75ae301b657e5571e0d724d9834b67e96d02b4a970e22b2b3d646
 export default `ADA – Kuzey Kıbrıs Asistanı (Android paket adı com.berkeustun95.ada), Google Play'de P&D Digital tarafından yayımlanır ve Astarte Digital Trading Ltd. (KKTC, şirket no. MŞ29454) tarafından işletilir.
 
-Sürüm: 2026-12-15
-Son güncelleme: 15 Aralık 2026
+Sürüm: 2026-12-21
+Son güncelleme: 21 Aralık 2026
 
 KİM OLDUĞUMUZ
 
@@ -92,6 +92,10 @@ Oli'ye sor sohbeti: Oli'ye sor, sözlerinizi konularla eşleştirerek yalnızca 
 
 Kullanım verileri: analitik SDK'ları veya üçüncü taraf takip araçları kullanmıyoruz. Uygulamada reklam etkinleştirildiğinde geçerli olacak sınırlı istisna 5. bölümde açıklanmıştır. Bir duyuru ya da etkinlik gibi bir içerik paylaşıldığında ve paylaşılan sayfa açıldığında, kim olduğunuzu bilmeden yalnızca günlük toplam sayıları tutarız.
 
+Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir.
+
+Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler.
+
 2. VERİLERİNİZİ NEDEN VE HANGİ HUKUKİ DAYANAKLA İŞLİYORUZ
 
 • Hesabınızı oluşturmak ve işletmek — Talep ettiğiniz hizmeti sunmak için. Hukuki dayanak: Sözleşmenin ifası
@@ -106,6 +110,8 @@ Kullanım verileri: analitik SDK'ları veya üçüncü taraf takip araçları ku
 • Yakınınızdakileri göstermek için konumunuzu kullanmak: uzaklık sırası, harita, arama sırası ve yerel hava durumu — İstediğiniz hizmeti sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
 • İşletmelerin iletişim düğmelerine yapılan dokunuşları bölgeyle birlikte saymak — İşletmelere ADA üzerinden kaç kişinin kendileriyle iletişime geçtiğini gösterebilmek için. Hukuki dayanak: Hizmeti yürütme ve finanse etmeye ilişkin meşru menfaatimiz
 • İş ortaklarına gönderilen rezervasyon taleplerini saymak (daire, tarihler, misafir sayısı) — İş ortaklarına ADA üzerinden kaç talep aldıklarını gösterebilmek için. Hukuki dayanak: Hizmeti yürütme ve finanse etmeye ilişkin meşru menfaatimiz
+• Karşılama ve bildirim ekranlarındaki adımları ve yanıtları saymak — Bu ekranları iyileştirmek için. Hukuki dayanak: Hizmeti iyileştirmeye ilişkin meşru menfaatimiz
+• Uygulama güncelleme penceresinin kaç kez gösterildiğini saymak — Doğru çalıştığını kontrol etmek için. Hukuki dayanak: Uygulamayı güncel tutmaya ilişkin meşru menfaatimiz
 • Oli'ye sor sohbet geçmişinizi tekrar görebilmeniz için saklamak — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
 • Tamamladığınız yürüyüş rotalarını kaydetmek ve rota rozetlerinizi göstermek — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası
 • “Gidiyorum” dediğiniz etkinlikleri kaydetmek, Planlarım'da göstermek, en fazla üç hatırlatma göndermek ve diğer kişilere 3'ten itibaren toplam sayıyı göstermek — Kullandığınız özelliği sunabilmek için. Hukuki dayanak: Sizinle yapılan sözleşmenin ifası

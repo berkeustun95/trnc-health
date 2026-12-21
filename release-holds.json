@@ -906,6 +906,22 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 852,
+      "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
+      "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
+    },
+    {
+      "pr": 857,
+      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
+      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
