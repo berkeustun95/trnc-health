@@ -898,6 +898,14 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
+    },
+    {
+      "pr": 854,
+      "commit": "feb1bcb7325816f7088e95ea0e24c91617614e53",
+      "what": "Android 13+: onboarding Screen 2 asks the phone's own notification question (direct_* counters), the note after a no in 9 languages, one second offer 24 h or more after a direct no, one shared notification request helper",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
