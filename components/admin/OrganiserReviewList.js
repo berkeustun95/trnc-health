@@ -87,12 +87,12 @@ function HiddenCard({ item, busy, error, stuck, onRestore, onTryAgain, onRemove 
 function HiddenLiveBar({ item, busy, message, onBring }) {
   return (
     <View style={s.liveBar}>
-      <Ionicons name="warning-outline" size={20} color={colors.dangerInk} />
-      <View style={s.liveBody}>
+      <View style={s.liveHead}>
+        <Ionicons name="eye-off-outline" size={20} color={colors.dangerInk} />
         <Text style={s.liveText}>{`“${item.title}” is live, but its photos are hidden.`}</Text>
-        {!!message && <Text style={s.liveMsg} accessibilityRole="alert">{message}</Text>}
-        <Button title="Bring photos back" variant="secondary" onPress={onBring} loading={busy} />
       </View>
+      {!!message && <Text style={s.liveMsg} accessibilityRole="alert">{message}</Text>}
+      <Button title="Bring photos back" onPress={onBring} loading={busy} />
     </View>
   )
 }
@@ -303,9 +303,9 @@ const s = StyleSheet.create({
   half:      { flex: 1 },
   openBtn:   { minHeight: TAP, justifyContent: 'center' },
   openText:  { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
-  liveBar:   { flexDirection: 'row', gap: 10, marginTop: 12, padding: 14, borderRadius: radii.widget, backgroundColor: colors.card },
-  liveBody:  { flex: 1, gap: 8 },
-  liveText:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary },
+  liveBar:   { gap: 12, marginTop: 12, padding: 14, borderRadius: radii.tile, backgroundColor: colors.dangerLight },
+  liveHead:  { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  liveText:  { flex: 1, ...type.small, fontFamily: font.semibold, color: colors.dangerInk },
   liveMsg:   { ...type.small, color: colors.dangerInk },
   foot:      { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 14, padding: 12, borderRadius: radii.tile, backgroundColor: colors.card },
   testRow:   { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
