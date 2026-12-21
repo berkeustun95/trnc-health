@@ -3783,7 +3783,7 @@ WITH report AS (
     --     NOT in section G on purpose: G asserts authenticated CAN execute; this purge must be executable by nobody but
     --     its owner (the cron job). Derived from proacl, so a grant to ANY role (PUBLIC, anon, authenticated,
     --     service_role or another) turns it red. The JOB is QUERY 2's (this query stays free of cron).
-    UNION ALL SELECT '20261203_onboarding_events_retention','purge_onboarding_events(interval): one overload, INVOKER, search_path public, owner postgres; EXECUTE held by no role but the owner (no PUBLIC / anon / authenticated / service_role); default 90 days; deletes created_at < cutoff',
+    UNION ALL SELECT '20261203_onboarding_events_retention','purge_onboarding_events(interval): one overload, INVOKER, search_path public, owner postgres; EXECUTE held by no role but the owner (no PUBLIC / anon / authenticated / service_role); default 90 days (what it deletes: the 1315 token)',
       COALESCE((SELECT NOT p.prosecdef AND p.proconfig = ARRAY['search_path=public'] AND p.proacl IS NOT NULL AND pg_get_userbyid(p.proowner) = 'postgres'
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.purge_onboarding_events(interval)')), false)
       AND NOT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
@@ -3791,8 +3791,7 @@ WITH report AS (
                          AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
       AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'purge_onboarding_events') = 1
       AND COALESCE(pg_get_functiondef(to_regprocedure('public.purge_onboarding_events(interval)')) LIKE '%p_older_than interval DEFAULT ''90 days''::interval%'
-           AND pg_get_functiondef(to_regprocedure('public.purge_onboarding_events(interval)')) LIKE '%v_cut timestamptz := now() - p_older_than;%'
-           AND pg_get_functiondef(to_regprocedure('public.purge_onboarding_events(interval)')) LIKE '%DELETE FROM public.onboarding_events WHERE created_at < v_cut;%', false)
+           AND pg_get_functiondef(to_regprocedure('public.purge_onboarding_events(interval)')) LIKE '%v_cut timestamptz := now() - p_older_than;%', false)
     -- 1203-END
     -- 1204-BEGIN
     -- 20261204: the three Start-screen choice events, in BOTH places that hold the event list. The constraint and the
@@ -3821,6 +3820,12 @@ WITH report AS (
                   'event_ask_settings_shown','event_ask_settings_opened']) x
                      WHERE p.schemaname = 'public' AND p.tablename = 'onboarding_events' AND p.policyname = 'oe_insert_public'), false)
     -- 1314-END
+    -- 1315-BEGIN
+    -- 20261315: the purge's body, exactly (md5 of prosrc, so nothing is decoded): direct_* rows 180 days, every other name 90.
+    -- Grants, overload count and the 90-day default stay with the 1203 token, the job with QUERY 2. Red until applied, never an error.
+    UNION ALL SELECT '20261315_onboarding_events_direct_retention','purge_onboarding_events body: the four direct_* names after 180 days, every other name after p_older_than (90 days)',
+      COALESCE((SELECT md5(p.prosrc) = 'db37f13cd29921d5ab1705e2693ba128' FROM pg_proc p WHERE p.oid = to_regprocedure('public.purge_onboarding_events(interval)')), false)
+    -- 1315-END
     -- 1205-BEGIN
     -- 20261205 data jobs. Red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE). Own facts only:
     -- (a) both tables: RLS on, ZERO policies, no anon/authenticated privilege (table or any column), service_role keeps it;
