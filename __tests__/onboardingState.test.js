@@ -275,18 +275,14 @@ describe('decideReoffer: the second offer after a direct no', () => {
     expect(re({ direct: { state: 'denied', at: AT }, perm: { status: 'denied', canAskAgain: false }, deniedOnce: false })).toBe(null)
   })
   test("a marker 'asking' / 'granted' or none behaves exactly as the function did before the direct marker (full matrix)", () => {
-    // the pre-change function, verbatim
-    function old({ offer, reoffer, onboarded, fromPush, canRender, perm, direct, now }) {
-      if (reoffer === 'shown' || fromPush || !canRender) return null
+    // origin/main's decideReoffer, verbatim (git show origin/main:utils/onboardingState.js)
+    const REOFFER_SHOWN = 'shown', OFFER_LATER = 'later'
+    function old({ offer, reoffer, onboarded, fromPush, canRender, perm }) {
+      if (reoffer === REOFFER_SHOWN || fromPush || !canRender) return null
       if (!perm || typeof perm.status !== 'string') return null
       const granted = perm.status === 'granted'
-      if (offer === 'later') return granted || perm.canAskAgain !== false ? 'later' : null
-      if (offer === 'denied') {
-        if (granted || !direct) return null
-        if (direct.state !== 'denied' && direct.state !== 'dismissed') return null
-        if (direct.state === 'denied' && perm.canAskAgain === false) return null
-        return now - direct.at >= S.REOFFER_DIRECT_WAIT_MS ? 'direct' : null
-      }
+
+      if (offer === OFFER_LATER) return granted || perm.canAskAgain !== false ? 'later' : null
       if (offer == null && onboarded === 'true' && !granted && perm.canAskAgain !== false) return 'existing'
       return null
     }
@@ -371,6 +367,14 @@ describe('decideOnboardingStep: directStarted', () => {
     expect(step({ ...d, gateActive: true })).toEqual(r('app'))
     expect(step({ ...d, role: 'provider' })).toEqual(r('app', true, true))
     expect(step({ ...d, hasSession: false })).toEqual(r('start'))
+  })
+  test('directStarted: dutyDirect != null is safe: pending is armed only on a device that is not onboarded', () => {
+    expect(S.shouldArmPending({ onboarded: 'true' })).toBe(false)
+    expect(S.shouldArmPending({ onboarded: null })).toBe(true)
+    // later sign-ins on an onboarded device never arm pending, so a leftover marker cannot reopen Screen 2
+    expect(step({ pending: null, directStarted: true, onboarded: 'true' })).toEqual(r('app'))
+    expect(step({ pending: null, directStarted: true, onboarded: 'true', perm: { status: 'denied', canAskAgain: true } })).toEqual(r('app'))
+    expect(step({ pending: null, directStarted: true })).toEqual(r('app', true))   // not onboarded yet: the normal write, never Screen 2
   })
   test('directStarted changes nothing without pending signin', () => {
     expect(step({ pending: 'duty', isGuest: true, directStarted: true })).toEqual(r('duty'))

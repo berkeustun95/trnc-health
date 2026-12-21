@@ -114,7 +114,8 @@ describe('DutyAlertsScreen direct mode (source)', () => {
     expect(direct).toContain("{noteKey ? t(noteKey, lang) : ''}")
     expect(direct).toContain('accessibilityLiveRegion="polite"')
     expect(direct).toContain('maxFontSizeMultiplier={1.3}')
-    expect(direct).toContain('minHeight: 2 * 16 * Math.min(fontScale, 1.3)')
+    expect(direct).toContain('minHeight: (fontScale > 1.15 ? 3 : 2) * s.note.lineHeight * Math.min(fontScale, 1.3)')
+    expect(src).toMatch(/note:\s+\{[^}]*lineHeight: 16,/)
   })
   test('the location button is off while the question is pending, and a location tap is ignored then', () => {
     expect(src).toContain('disabled={!!busy || dAsking}')
@@ -125,7 +126,16 @@ describe('DutyAlertsScreen direct mode (source)', () => {
     expect(src).toContain('isLocating: () => locatingRef.current')
     expect(src).toContain("if (next === 'active') { gate.poke(); rereadAnswer() } else gate.cancel()")
     expect(src).toContain('useEffect(() => { if (!locating) gateRef.current?.poke() }, [locating])')
-    expect(src).toContain('return () => { aliveRef.current = false; gate.stop(); sub.remove() }')
+    expect(src).toContain('return () => { aliveRef.current = false; gate.stop(); stuck.stop(); sub.remove() }')
+  })
+  test('the question waits for the boot splash (covered), starts its 500 ms when it ends; a lost answer is recovered after 3 s in front', () => {
+    expect(src).toContain('isCovered: () => coveredRef.current')
+    expect(src).toContain('if (!coveredRef.current) gate.poke()')
+    expect(src).toContain('useEffect(() => { if (covered) gateRef.current?.cancel(); else gateRef.current?.poke() }, [covered])')
+    expect(src).toContain('createStuckWatch({ onStuck: () => { direct.recover().catch(() => {}) } })')
+    expect(src).toContain('stuckRef.current?.start()')
+    expect(src).toContain('stuck.setActive(next === \'active\')')
+    expect(src).toContain('gate.stop(); stuck.stop(); sub.remove()')
   })
   test('no animation was added', () => {
     expect(src).not.toMatch(/Animated|LayoutAnimation|withTiming|withSpring/)

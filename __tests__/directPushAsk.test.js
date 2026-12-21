@@ -167,6 +167,80 @@ describe('ask(): the answer cannot be stored', () => {
   })
 })
 
+describe('ask(): the answer is stored with one retry', () => {
+  test('the first multiSet fails, the second lands: stored and counted once', async () => {
+    const st = fakeStorage()
+    const real = st.multiSet
+    let n = 0
+    st.multiSet = async pairs => { n++; if (n === 1) throw new Error('write'); return real(pairs) }
+    const r = rig({ storage: st })
+    expect(await r.asker.ask()).toBe('granted')
+    expect(n).toBe(2)
+    expect(marker(st).state).toBe('granted')
+    expect(st.data[S.KEY_DUTY_OFFER]).toBe('granted')
+    expect(r.logs).toEqual(['direct_shown', 'direct_granted'])
+  })
+  test('both fail: tried twice, not counted', async () => {
+    const st = fakeStorage()
+    let n = 0
+    st.multiSet = async () => { n++; throw new Error('write') }
+    const r = rig({ storage: st })
+    await r.asker.ask()
+    expect(n).toBe(2)
+    expect(r.logs).toEqual(['direct_shown'])
+  })
+})
+
+describe('recover(): the permission callback was lost', () => {
+  function stuckRig(over) {
+    const r = rig(over)
+    let late
+    r.deps.request.mockImplementation(() => new Promise(res => { late = res }))
+    return { ...r, late: p => late(p) }
+  }
+  test.each([[GRANTED, 'granted'], [REFUSED, 'denied'], [CLOSED, 'dismissed']])('reads the phone once and settles from it: %j -> %s', async (perm, answer) => {
+    const r = stuckRig()
+    const p = r.asker.ask()
+    await new Promise(res => setImmediate(res))
+    r.setPerm(perm)
+    await r.asker.recover()
+    expect(await p).toBe(answer)
+    expect(marker(r.st).state).toBe(answer)
+    expect(r.logs).toEqual(['direct_shown', `direct_${answer}`])
+    expect(r.offers).toEqual([answer === 'granted' ? 'granted' : 'denied'])
+    expect(r.deps.register).toHaveBeenCalledTimes(answer === 'granted' ? 1 : 0)
+    expect(r.denied).toHaveLength(answer === 'denied' ? 1 : 0)
+  })
+  test('a late real result is ignored: nothing counted or written twice', async () => {
+    const r = stuckRig()
+    const p = r.asker.ask()
+    await new Promise(res => setImmediate(res))
+    r.setPerm(REFUSED)
+    await r.asker.recover()
+    expect(await p).toBe('denied')
+    r.late(GRANTED)
+    await new Promise(res => setImmediate(res))
+    expect(marker(r.st).state).toBe('denied')
+    expect(r.logs).toEqual(['direct_shown', 'direct_denied'])
+    expect(r.deps.register).not.toHaveBeenCalled()
+    expect(await r.asker.ask()).toBe('denied')
+  })
+  test('nothing running, an unreadable permission, or an answer already in: recover() does nothing', async () => {
+    const idle = rig()
+    await idle.asker.recover()
+    expect(idle.logs).toEqual([])
+    const bad = stuckRig({ getPermError: true })
+    const p = bad.asker.ask()
+    await new Promise(res => setImmediate(res))
+    await bad.asker.recover()
+    expect(bad.logs).toEqual(['direct_shown'])
+    bad.late(GRANTED)
+    expect(await p).toBe('granted')
+    await bad.asker.recover()
+    expect(bad.logs).toEqual(['direct_shown', 'direct_granted'])
+  })
+})
+
 describe('ask(): the request throws', () => {
   test.each([[GRANTED, 'granted'], [REFUSED, 'denied'], [CLOSED, 'dismissed']])('re-reads the permission: %j -> %s', async (perm, answer) => {
     const r = rig({ requestError: true, perm })
@@ -229,6 +303,17 @@ describe('open(): no marker, or a final one', () => {
     expect(r.logs).toEqual([])
     expect(r.deps.request).not.toHaveBeenCalled()
     expect(Object.keys(st.data)).toEqual([S.KEY_DIRECT])
+  })
+  test('a stored answer follows what the phone says now, nothing counted or written', async () => {
+    const st = fakeStorage({ [S.KEY_DIRECT]: JSON.stringify({ state: 'denied', at: 1 }) })
+    const r = rig({ storage: st, perm: GRANTED })
+    expect(await r.asker.open()).toBe('granted')
+    const st2 = fakeStorage({ [S.KEY_DIRECT]: JSON.stringify({ state: 'granted', at: 1 }) })
+    expect(await rig({ storage: st2, perm: CLOSED }).asker.open()).toBe('denied')
+    expect(r.logs).toEqual([])
+    expect(JSON.parse(st.data[S.KEY_DIRECT]).state).toBe('denied')
+    expect(Object.keys(st.data)).toEqual([S.KEY_DIRECT])
+    expect(r.offers).toEqual([])
   })
   test('already granted (Android 12 style default) -> already, nothing counted or written', async () => {
     const r = rig({ perm: GRANTED })

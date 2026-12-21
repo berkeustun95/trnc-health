@@ -12,7 +12,7 @@ import { askedFix } from '../utils/locationServices'
 import { resolveRegion } from '../utils/resolveRegion'
 import { logOnboardingEvent } from '../utils/onboardingEvents'
 import { dutyTickKey } from '../utils/dutyAlertsTick'
-import { createAskGate } from '../utils/directAskGate'
+import { createAskGate, createStuckWatch } from '../utils/directAskGate'
 import { refreshAnswer } from '../utils/directPushAsk'
 import { OFFER_EVENTS, OFFER_GRANTED, OFFER_DENIED, OFFER_LATER } from '../utils/onboardingState'
 
@@ -64,7 +64,7 @@ function SampleLockScreen({ lang, compact }) {
 // ADA buttons and no offer_* events; "Devam" then goes on by the answer. Without it, the two buttons below.
 // hasLocation: App already holds a fix (Home hoists nothing then); a fix got here sets it too.
 // initialCity (a region slug or null) pre-selects the chip: the profile's city after Giriş yap.
-export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolve, onLocation, hasLocation = false, initialCity = null, direct }) {
+export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolve, onLocation, hasLocation = false, initialCity = null, direct, covered = false }) {
   const [city, setCity] = useState(initialCity)
   const [outside, setOutside] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -84,7 +84,10 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
   const openRef = useRef(null)
   const askRef = useRef(null)
   const gateRef = useRef(null)
+  const stuckRef = useRef(null)
+  const coveredRef = useRef(covered)
   locatingRef.current = locating
+  coveredRef.current = covered
 
   useEffect(() => { if (!direct) logOnboardingEvent(OFFER_EVENTS.shown) }, [])
 
@@ -97,8 +100,10 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
     if (askRef.current) return askRef.current
     gateRef.current?.stop()
     setDAsking(true)
+    stuckRef.current?.start()
     askRef.current = direct.ask().catch(() => 'blocked').then(a => {
       askRef.current = null
+      stuckRef.current?.stop()
       if (aliveRef.current) setDAsking(false)
       giveAnswer(a)
       return a
@@ -127,15 +132,22 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
     const gate = createAskGate({
       isActive: () => AppState.currentState === 'active',
       isLocating: () => locatingRef.current,
+      isCovered: () => coveredRef.current,
       fire: () => { open.then(r => { if (aliveRef.current && r === 'ask') runAsk() }) },
     })
     gateRef.current = gate
-    gate.poke()
+    // The app has been in front 3 s with the question still open: its answer was lost, so read the phone once.
+    const stuck = createStuckWatch({ onStuck: () => { direct.recover().catch(() => {}) } })
+    stuckRef.current = stuck
+    if (!coveredRef.current) gate.poke()
     const sub = AppState.addEventListener('change', next => {
+      stuck.setActive(next === 'active')
       if (next === 'active') { gate.poke(); rereadAnswer() } else gate.cancel()
     })
-    return () => { aliveRef.current = false; gate.stop(); sub.remove() }
+    return () => { aliveRef.current = false; gate.stop(); stuck.stop(); sub.remove() }
   }, [])
+  // The boot splash ended: the 500 ms starts now. Covered again (never in practice) drops the wait.
+  useEffect(() => { if (covered) gateRef.current?.cancel(); else gateRef.current?.poke() }, [covered])
   // The location flow ended: the question may come now.
   useEffect(() => { if (!locating) gateRef.current?.poke() }, [locating])
 
@@ -229,8 +241,9 @@ export default function DutyAlertsScreen({ lang, onEnableNotifications, onResolv
         {direct ? (
           <View style={s.footer}>
             <Button size="lg" title={t('pgContinue', lang)} wrap onPress={finishDirect} loading={busy === 'enable'} fullWidth />
-            {/* two lines stay reserved (scaled like the capped text) so Devam never jumps when the note appears */}
-            <Text style={[s.note, { minHeight: 2 * 16 * Math.min(fontScale, 1.3) }]} maxFontSizeMultiplier={1.3} accessibilityLiveRegion="polite">
+            {/* two lines (three when the text is scaled up) stay reserved (scaled like the capped text)
+                so Devam never jumps when the note appears */}
+            <Text style={[s.note, { minHeight: (fontScale > 1.15 ? 3 : 2) * s.note.lineHeight * Math.min(fontScale, 1.3) }]} maxFontSizeMultiplier={1.3} accessibilityLiveRegion="polite">
               {noteKey ? t(noteKey, lang) : ''}
             </Text>
           </View>

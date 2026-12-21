@@ -25,14 +25,17 @@ export function createDirectPushAsk({ storage, getPerm, prepare, request, regist
   let inflight = null
   let opening = null
   let answered = null
+  let stuck = null   // resolves the running request with the phone's own reading (recover())
 
   // Stores the answer (marker + the duty offer) in ONE write, then counts it; counted only when stored, so a failed
   // write is resolved and counted by the next open() instead of twice.
   async function settle(answer, at, before) {
     const offer = answer === DIRECT_GRANTED ? OFFER_GRANTED : OFFER_DENIED   // a dismissal is stored as a no
     const marker = { state: answer, at, before }
-    let stored = true
-    try { await storage.multiSet([[KEY_DIRECT, JSON.stringify(marker)], [KEY_DUTY_OFFER, offer]]) } catch { stored = false }
+    let stored = false
+    for (let i = 0; i < 2 && !stored; i++) {   // one retry, then the next open() resolves it
+      try { await storage.multiSet([[KEY_DIRECT, JSON.stringify(marker)], [KEY_DUTY_OFFER, offer]]); stored = true } catch {}
+    }
     answered = answer
     try { onMarker?.(marker); onOffer?.(offer) } catch {}
     if (stored) log(DIRECT_EVENTS[answer])
@@ -54,11 +57,15 @@ export function createDirectPushAsk({ storage, getPerm, prepare, request, regist
     log(DIRECT_EVENTS.shown)
     let perm
     try {
-      perm = await request()
+      let recovered = false
+      const lost = new Promise(res => { stuck = p => { recovered = true; res(p) } })   // the callback can be lost with a recreated activity
+      perm = await Promise.race([request(), lost])
+      if (recovered) await noteRefusal(perm)   // the request may never have written the refusal key
     } catch {
       try { perm = await getPerm() } catch {}   // as if the app was closed on the dialog
       await noteRefusal(perm)   // the request threw before it could write the key
     }
+    stuck = null
     if (!hasStatus(perm)) return 'blocked'   // marker stays 'asking': the next open() resolves it
     const answer = directAnswer(perm, before)
     await settle(answer, at, before)
@@ -81,7 +88,7 @@ export function createDirectPushAsk({ storage, getPerm, prepare, request, regist
     } catch { return 'blocked' }
     if (inflight) return 'running'
     const marker = parseDirect(raw)
-    if (marker && marker.state !== DIRECT_ASKING) return marker.state
+    if (marker && marker.state !== DIRECT_ASKING) return hasStatus(perm) ? refreshAnswer(marker.state, perm) : marker.state   // nothing counted or written
     if (!hasStatus(perm)) return 'blocked'
     if (marker) {
       // Closed on the dialog (or the request threw): the phone's own reading is the answer. `shown` was counted then.
@@ -102,5 +109,14 @@ export function createDirectPushAsk({ storage, getPerm, prepare, request, regist
     return opening
   }
 
-  return { open, ask, read: () => getPerm() }
+  // The app has been in front for a while with the question still open: the request's callback is lost. Reads the permission
+  // once and settles from it through the normal path; a late real result from request() is ignored.
+  async function recover() {
+    if (!inflight || !stuck) return
+    let perm
+    try { perm = await getPerm() } catch { return }
+    if (hasStatus(perm) && stuck) { const done = stuck; stuck = null; done(perm) }
+  }
+
+  return { open, ask, recover, read: () => getPerm() }
 }

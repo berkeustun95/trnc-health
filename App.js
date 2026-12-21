@@ -2861,6 +2861,7 @@ export default function App() {
     // pins that block's end to the admin branch.
     content = <DutyAlertsScreen lang={lang} onEnableNotifications={enableDutyPush} onResolve={resolveDutyOffer} onLocation={dutyLocation} hasLocation={!!userLocation}
       direct={asksDirectly({ os: Platform.OS, version: Platform.Version }) ? directAsker() : undefined}
+      covered={splashUp}
       initialCity={REGIONS.includes(profile?.region) ? profile.region : null} />
   } else if (gateActive) {
     // ONE READABLE ALLOW-LIST of what a gated user may reach. This block renders the

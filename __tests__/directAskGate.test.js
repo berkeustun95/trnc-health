@@ -1,12 +1,13 @@
 // utils/directAskGate.js: when Screen 2 may open the phone's question (500 ms, app in front, no location request).
-const { createAskGate } = require('../utils/directAskGate')
+const { createAskGate, createStuckWatch } = require('../utils/directAskGate')
 
 function rig(over = {}) {
   const timers = []
-  const state = { active: true, locating: false, fired: 0 }
+  const state = { active: true, locating: false, covered: false, fired: 0 }
   const gate = createAskGate({
     isActive: () => state.active,
     isLocating: () => state.locating,
+    isCovered: () => state.covered,
     fire: () => { state.fired++ },
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t },
     clearTimer: t => { t.live = false },
@@ -72,4 +73,84 @@ test('stop (unmount, or the question already asked) never fires', () => {
   gate.poke(); gate.stop(); run()
   gate.poke(); run()
   expect(state.fired).toBe(0)
+})
+
+test('covered by the boot splash: no question; when it ends a poke starts a fresh 500 ms', () => {
+  const { gate, state, timers, run } = rig()
+  state.covered = true
+  gate.poke(); run()
+  expect(state.fired).toBe(0)
+  state.covered = false
+  gate.poke()
+  expect(timers[0].ms).toBe(500)
+  run()
+  expect(state.fired).toBe(1)
+})
+
+describe('createStuckWatch (lost permission callback)', () => {
+  function watch() {
+    const timers = []
+    const w = { stuck: 0 }
+    w.watch = createStuckWatch({
+      onStuck: () => { w.stuck++ },
+      setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t },
+      clearTimer: t => { t.live = false },
+    })
+    w.run = () => { for (const t of timers.splice(0)) if (t.live) { t.live = false; t.fn() } }
+    w.timers = timers
+    return w
+  }
+  test('start alone arms nothing, even with the app in front', () => {
+    const w = watch()
+    w.watch.start()
+    expect(w.timers.length).toBe(0)
+    w.run()
+    expect(w.stuck).toBe(0)
+  })
+  test("'active' without a prior non-active since start() never fires", () => {
+    const w = watch()
+    w.watch.start()
+    w.watch.setActive(true)
+    expect(w.timers.length).toBe(0)
+    w.run()
+    expect(w.stuck).toBe(0)
+  })
+  test('non-active, then active for 3 s: onStuck once', () => {
+    const w = watch()
+    w.watch.start()
+    w.watch.setActive(false)
+    w.watch.setActive(true)
+    expect(w.timers[0].ms).toBe(3000)
+    w.run()
+    expect(w.stuck).toBe(1)
+    w.run()
+    expect(w.stuck).toBe(1)
+  })
+  test('going away again cancels the running timer; coming back restarts a fresh 3 s', () => {
+    const w = watch()
+    w.watch.start()
+    w.watch.setActive(false)
+    w.watch.setActive(true)
+    w.watch.setActive(false)
+    w.run()
+    expect(w.stuck).toBe(0)
+    w.watch.setActive(true)
+    w.run()
+    expect(w.stuck).toBe(1)
+  })
+  test('a new start() forgets an earlier away', () => {
+    const w = watch()
+    w.watch.start(); w.watch.setActive(false)
+    w.watch.start(); w.watch.setActive(true)
+    w.run()
+    expect(w.stuck).toBe(0)
+  })
+  test('not started, or stopped (answered, unmounted): never fires', () => {
+    const w = watch()
+    w.watch.setActive(false); w.watch.setActive(true); w.run()
+    expect(w.stuck).toBe(0)
+    w.watch.start(); w.watch.setActive(false); w.watch.setActive(true); w.watch.stop(); w.run()
+    w.watch.setActive(false); w.watch.setActive(true); w.run()
+    expect(w.stuck).toBe(0)
+  })
 })
