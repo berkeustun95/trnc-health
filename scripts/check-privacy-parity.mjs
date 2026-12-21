@@ -161,6 +161,9 @@ const MARKERS = [
     why: 'F5: the staff cookie and the per-device status audit' },
   { key: 'status change window',           re: /The restaurant can change an order's status for 12 hours after it was created\./i,
     why: 'F6: the 12-hour status window in the retention list' },
+  // The whole paragraph, word for word: both periods and "never your name" are the promise (onboarding_events, 20261315).
+  { key: 'onboarding counts',               re: /we count which steps of the welcome screens and which notification questions are shown, which buttons are tapped on them, and how people answer when ADA asks to send notifications\. We save only the step or answer, whether the phone is Android or iPhone, the app version and the time, never your name, account or a device identifier\. We use these counts to improve these screens\. They are deleted automatically after 90 days; the counts for one notification question we are testing on Android \(when it is shown and how it is answered\) are deleted after 180 days\./,
+    why: 'what is counted, what is saved, and the 90 / 180 days of the nightly purge' },
 ]
 
 // ── The field list is DERIVED from App.js PROFILE_COLUMNS, not typed here. A column
@@ -431,6 +434,7 @@ const TR_SENTENCES = [
   { key: 'TR change/delete in basket',    text: 'Her birini sepette istediğiniz zaman değiştirebilir veya silebilirsiniz.' },
   { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
   { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, restorana gönderdiğiniz WhatsApp mesajına harita bağlantısı olarak eklenir ve o adresle birlikte telefonunuzda saklanır. Bize gönderilmez.' },
+  { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
 ]
 const squash = t => t.replace(/\s+/g, ' ')
 function loadTr() {
@@ -604,6 +608,10 @@ function self() {
       ([,,w]) => w.voiceOn === true && !/ADA hiçbir zaman ses kaydetmez veya saklamaz/.test(w.texts['constants/legal/privacy.tr.js'])],
     ['Turkish phone phrase dropped', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('teslimatta aranacak kişi için eklediğiniz telefon numarası, ', '') }],
       ([,,w]) => !w.trText.includes('teslimatta aranacak kişi için')],
+    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
+      ([cs]) => cs.some(c => /60 days; the counts/.test(c.text))],
+    ['onboarding counts: 180 days changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('ise 180 gün sonra', 'ise 90 gün sonra') }],
+      ([,,w]) => w.trText.includes('ise 90 gün sonra')],
     ['Turkish address-book sentence reworded', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('en fazla 10 teslimat adresini', 'en fazla 20 teslimat adresini') }],
       ([,,w]) => w.trText.includes('en fazla 20 teslimat adresini')],
   ]
