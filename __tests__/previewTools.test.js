@@ -40,10 +40,11 @@ describe('reset keys', () => {
   test('every onboarding key except the language, plus the home city', () => {
     const { RESET_ONBOARDING_KEYS } = load({ channel: 'preview', appVariant: 'preview' })
     expect([...RESET_ONBOARDING_KEYS].sort()).toEqual([
-      '@trnc_city_asked', '@trnc_city_home', '@trnc_duty_offer', '@trnc_duty_reoffer',
+      '@trnc_city_asked', '@trnc_city_home', '@trnc_duty_direct', '@trnc_duty_offer', '@trnc_duty_reoffer',
       '@trnc_onb2_pending', '@trnc_onboarded', '@trnc_policy_seen', '@trnc_tour_chip',
     ])
     expect(RESET_ONBOARDING_KEYS).not.toContain('@trnc_lang')
+    expect(RESET_ONBOARDING_KEYS).not.toContain('@ada_notif_denied_once')   // the phone's permission survives the reset
   })
 })
 
