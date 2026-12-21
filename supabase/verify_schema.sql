@@ -40,6 +40,8 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Event-only push address (20261318): registered ahead of the apply; red until it runs. Undone by the held 20261319 (the report filter drops it then).
+    ('20261318_event_push_tokens','event_push_tokens'),
     -- Ask Oli chat history (20261163): registered ahead of the apply; red until it runs.
     ('20261163_oli_messages','oli_messages'),
     -- Data jobs (20261205): registry + run log; registered ahead of the apply; red until it runs.
@@ -1107,6 +1109,10 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Event-only push address (20261318): save_event_push / forget_event_push (G + H tokens carry grants and bodies) and the profiles trigger function; red until it runs.
+    ('20261318_event_push_tokens','save_event_push'),
+    ('20261318_event_push_tokens','forget_event_push'),
+    ('20261318_event_push_tokens','event_push_general_token_wins'),
     -- Araç Kiralama (20261255): the admin firm / car functions (G + H tokens carry their grants), the service_role partner lookup and the three CHECK helpers; red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -1508,6 +1514,9 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_trigger tg WHERE NOT tg.tgisinternal AND tg.tgname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Event-only push address (20261318): AFTER UPDATE OF push_token / AFTER INSERT on profiles (a new general token deletes the account's event row); red until it runs.
+    ('20261318_event_push_tokens','event_push_general_token_wins_upd'),
+    ('20261318_event_push_tokens','event_push_general_token_wins_ins'),
     -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
@@ -1628,6 +1637,12 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Event-only push address (20261318): the table's five constraints; red until it runs.
+    ('20261318_event_push_tokens','event_push_tokens_pkey'),
+    ('20261318_event_push_tokens','event_push_tokens_user_id_fkey'),
+    ('20261318_event_push_tokens','event_push_tokens_push_token_key'),
+    ('20261318_event_push_tokens','event_push_tokens_push_token_check'),
+    ('20261318_event_push_tokens','event_push_tokens_lang_check'),
     -- Araç Kiralama (20261255): firm / car CHECKs, the vehicle_id CHECK, and private.rental_firm_ops's constraints (action CHECK keeps its 0910 name: the 20261255 H token owns the 16-action set); red until it runs.
     ('20261255_rental_firms','dealers_profile_i18n_check'),
     ('20261255_rental_firms','dealers_airport_fee_check'),
@@ -2410,6 +2425,9 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Event-only push address (20261318): the primary key and the unique token index; red until it runs.
+    ('20261318_event_push_tokens','event_push_tokens_pkey'),
+    ('20261318_event_push_tokens','event_push_tokens_push_token_key'),
     -- KTFF fixtures (20261228): the week picker and the due-gate's match window.
     ('20261228_live_scores_ktff','ktff_fixtures_league_week_idx'),
     ('20261228_live_scores_ktff','ktff_fixtures_kickoff_idx'),
@@ -2624,6 +2642,9 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Event-only push address (20261318): EXECUTE for authenticated (forget_event_push also for anon: the H token asserts the exact lists); red until it runs.
+    ('20261318_event_push_tokens','save_event_push'),
+    ('20261318_event_push_tokens','forget_event_push'),
     -- Araç Kiralama (20261255): the six admin functions are EXECUTE for authenticated only (the gate inside refuses non-admins; the H token asserts anon / PUBLIC / service_role have none); red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -4688,6 +4709,54 @@ WITH report AS (
                                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
                                              AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false) END
   -- 20261313-END
+  -- 20261318-BEGIN
+  -- 20261318 (event_push_tokens: the phone address used ONLY for event reminders): the table has exactly user_id uuid / push_token text / lang text, all NOT NULL, no default; exactly the five constraints (pkey, cascade FK to auth.users, unique token, the token-format CHECK,
+  -- the nine-language CHECK); RLS on and not forced; exactly two policies (own-row SELECT, own-row DELETE, both TO authenticated, user_id = auth.uid() AND NOT is_anonymous_session()); privileges of PUBLIC / anon / authenticated / service_role exactly authenticated SELECT + DELETE and
+  -- service_role SELECT, no column grant. The three functions are DEFINER, empty search_path, owner postgres, one overload each, bodies = 20261318's (md5 of prosrc, derived by scripts/test-event-push-tokens-sql.mjs), EXECUTE exactly authenticated /
+  -- anon + authenticated / nobody. The two triggers on profiles are enabled AFTER ROW triggers running the trigger function. Red until 20261318 is applied, never an error. Filtered by report_f once 20261319 (its undo) is recorded and 20261318 is not.
+  -- No new notifications writer. The profiles writer scans of 20261278 / 20261284 / 20261286 do not match save_event_push (it writes profiles.push_token only).
+  UNION ALL SELECT '20261318_event_push_tokens','event_push_tokens: table / constraints / RLS / two own-row policies / privileges; save_event_push, forget_event_push and the profiles trigger function = 20261318 bodies, DEFINER, empty search_path, EXECUTE as designed; two AFTER triggers on profiles',
+    COALESCE((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull::text || ':' || a.atthasdef::text, ',' ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_push_tokens') AND a.attnum > 0 AND NOT a.attisdropped) = 'user_id:uuid:true:false,push_token:text:true:false,lang:text:true:false', false)
+    AND COALESCE((SELECT string_agg(c.conname || ':' || c.contype::text, ',' ORDER BY c.conname COLLATE "C") FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_push_tokens') AND c.contype IN ('c', 'p', 'u', 'f'))
+                  = 'event_push_tokens_lang_check:c,event_push_tokens_pkey:p,event_push_tokens_push_token_check:c,event_push_tokens_push_token_key:u,event_push_tokens_user_id_fkey:f', false)
+    AND COALESCE((SELECT c.confrelid = to_regclass('auth.users') AND c.confdeltype = 'c' FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_push_tokens') AND c.conname = 'event_push_tokens_user_id_fkey'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(c.oid) LIKE '%PushToken%' AND pg_get_constraintdef(c.oid) LIKE '%10,64%' FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_push_tokens') AND c.conname = 'event_push_tokens_push_token_check'), false)
+    AND COALESCE((SELECT (SELECT count(*) FROM unnest(ARRAY['English','Turkish','Arabic','Russian','Greek','French','Spanish','German','Persian']) n WHERE pg_get_constraintdef(c.oid) LIKE '%''' || n || '''%') = 9
+                         AND pg_get_constraintdef(c.oid) NOT LIKE '%''tr''%' AND pg_get_constraintdef(c.oid) NOT LIKE '%''en''%'
+                    FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_push_tokens') AND c.conname = 'event_push_tokens_lang_check'), false)
+    AND COALESCE((SELECT c.relrowsecurity AND NOT c.relforcerowsecurity AND pg_get_userbyid(c.relowner) = 'postgres' FROM pg_class c WHERE c.oid = to_regclass('public.event_push_tokens')), false)
+    AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || permissive || ':' || roles::text, ' | ' ORDER BY policyname COLLATE "C") FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_push_tokens')
+                  = 'event_push_tokens_delete_own:DELETE:PERMISSIVE:{authenticated} | event_push_tokens_select_own:SELECT:PERMISSIVE:{authenticated}', false)
+    AND COALESCE((SELECT count(*) = 2 AND bool_and(qual LIKE '%auth.uid()%' AND qual LIKE '%is_anonymous_session()%' AND qual LIKE '%user_id%' AND with_check IS NULL) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'event_push_tokens'), false)
+    AND COALESCE((SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type, ', ' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, a.privilege_type)
+                    FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                   WHERE c.oid = to_regclass('public.event_push_tokens') AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role')))
+                  = 'authenticated:DELETE, authenticated:SELECT, service_role:SELECT', false)
+    AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.event_push_tokens') AND a.attacl IS NOT NULL)
+    AND COALESCE((SELECT count(*) = 3 AND bool_and(p.prosecdef AND p.proconfig = ARRAY['search_path=""'] AND pg_get_userbyid(p.proowner) = 'postgres' AND p.prolang = (SELECT l.oid FROM pg_language l WHERE l.lanname = 'plpgsql') AND p.proacl IS NOT NULL
+                    AND md5(p.prosrc) = CASE p.proname WHEN 'save_event_push' THEN 'beee7802e802753ed2ff7a6951701ed0' WHEN 'forget_event_push' THEN '6e1249ce5eb8726828c0edef0722e91f' ELSE 'c9e24920d7910fb057e1942b5aebfb10' END)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.save_event_push(text,text)'), to_regprocedure('public.forget_event_push(text)'), to_regprocedure('public.event_push_general_token_wins()'))), false)
+    AND COALESCE((SELECT count(*) = 3 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('save_event_push', 'forget_event_push', 'event_push_general_token_wins')), false)
+    AND COALESCE((SELECT string_agg(p.proname || '=' || coalesce((SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, '+' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END)
+                                                             FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated', 'service_role'))), 'none'), ',' ORDER BY p.proname)
+                    FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.save_event_push(text,text)'), to_regprocedure('public.forget_event_push(text)'), to_regprocedure('public.event_push_general_token_wins()')))
+                  = 'event_push_general_token_wins=none,forget_event_push=anon+authenticated,save_event_push=authenticated', false)
+    AND COALESCE((SELECT count(*) = 2 AND bool_and(t.tgenabled = 'O' AND (t.tgtype & 1) = 1 AND (t.tgtype & 2) = 0
+                    AND pg_get_triggerdef(t.oid) LIKE CASE t.tgname WHEN 'event_push_general_token_wins_upd' THEN '%AFTER UPDATE OF push_token ON public.profiles FOR EACH ROW WHEN (%new.push_token IS NOT NULL%new.push_token IS DISTINCT FROM old.push_token%)%'
+                                                                    ELSE '%AFTER INSERT ON public.profiles FOR EACH ROW WHEN (%new.push_token IS NOT NULL%)%' END
+                    AND t.tgname IN ('event_push_general_token_wins_upd', 'event_push_general_token_wins_ins'))
+                    FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('public.event_push_general_token_wins()')), false)
+  -- 20261318-END
+  -- 20261319-BEGIN
+  -- 20261319 (the undo of 20261318, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261318 is NOT recorded, the END STATE is asserted: the table, the three functions and the two triggers are gone.
+  UNION ALL SELECT '20261319_undo_event_push_tokens','undone state: pending until 20261319 is applied; then (20261318 not recorded) event_push_tokens, save_event_push, forget_event_push, the trigger function and both profiles triggers are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261319_undo_event_push_tokens.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261318_event_push_tokens.sql') THEN true
+    ELSE to_regclass('public.event_push_tokens') IS NULL AND to_regprocedure('public.save_event_push(text,text)') IS NULL AND to_regprocedure('public.forget_event_push(text)') IS NULL
+         AND to_regprocedure('public.event_push_general_token_wins()') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.profiles') AND t.tgname LIKE 'event\_push\_general\_token\_wins%') END
+  -- 20261319-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -10351,6 +10420,7 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261312_events_organiser_review' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261313_undo_events_organiser_review.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261312_events_organiser_review.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261318_event_push_tokens' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261319_undo_event_push_tokens.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261318_event_push_tokens.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
