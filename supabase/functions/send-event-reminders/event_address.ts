@@ -2,9 +2,10 @@
 // A person who said yes to EVENT REMINDERS ONLY has no profiles.push_token; their address and language sit in event_push_tokens. This file
 // overlays those rows on the profiles map the function already built, so reminders and cancel notices reach them. An event row WINS over the
 // general token (address and language); no row = the profile exactly as it was.
-// CONSENT BOUNDARY: only send-event-reminders may reference that table (event_token_scope_test.ts). It is used here for messages ABOUT EVENTS the
+// CONSENT BOUNDARY: only send-event-reminders may reference that table (scripts/check-event-token-scope.mjs, wired in package.json, pre-push and the oli-tests CI job). It is used here for messages ABOUT EVENTS the
 // person said they are going to (reminders and cancel notices). Never for organiser/admin messages or any other push.
 // The service role can only SELECT the table: nothing here deletes a row (a dead token is only counted, as with general tokens).
+// A null count is a failed read too: with count:'exact' PostgREST always sends one.
 // Failure rules: table missing (migration not applied) = no rows, silent. Any other failed or short read = a named error kind, no row used for that
 // chunk, so those people keep their general token. Kinds carry no token and no user id; only the Postgres/PostgREST code is logged.
 // Pure apart from the supabase client it is handed, and no remote imports, so event_address_test.ts runs offline.
@@ -39,7 +40,7 @@ export async function overlayEventAddresses(
         errors.push(ERR_READ); console.error('event_push_tokens read failed', error.code ?? 'unknown'); continue
       }
       rows = (data ?? []) as EventRow[]
-      if (count != null && count > rows.length) { errors.push(ERR_SHORT); console.error('event_push_tokens read short'); continue }
+      if (count == null || count > rows.length) { errors.push(ERR_SHORT); console.error('event_push_tokens read short'); continue }
     } catch { errors.push(ERR_READ); console.error('event_push_tokens read threw'); continue }
     rows = rows.filter(r => typeof r.push_token === 'string' && r.push_token !== '' && profiles.has(r.user_id))
     if (!rows.length) continue

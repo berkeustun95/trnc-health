@@ -165,6 +165,12 @@ node scripts/check-push-fn-auth.mjs || {
   exit 1
 }
 
+# event_push_tokens is a consent boundary: only send-event-reminders (event_address.ts) may name it, the overlay runs before filtering and claiming.
+node scripts/check-event-token-scope.mjs || {
+  echo "pre-push: event-only push address scope check failed — see above." >&2
+  exit 1
+}
+
 # admin-push: the admin gate (signed-in non-guest with profiles.role admin) first in the handler, verify_jwt true, no id/token in logs or responses.
 node scripts/check-admin-push-auth.mjs || {
   echo "pre-push: admin-push caller check failed — see above." >&2

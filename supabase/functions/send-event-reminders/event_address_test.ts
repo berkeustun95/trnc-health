@@ -5,7 +5,7 @@ import { ERR_READ, ERR_ROLE, ERR_SHORT, overlayEventAddresses } from './event_ad
 import { buildReminderMessages, type OrganiserEventRow, type Recipient } from './organiser.ts'
 
 type Ev = { user_id: string; push_token: string; lang: string | null }
-interface Opts { events?: Ev[]; roles?: Record<string, string | null>; eventErr?: { code?: string; message: string }; throwEvents?: boolean; roleErr?: boolean; count?: number }
+interface Opts { events?: Ev[]; roles?: Record<string, string | null>; eventErr?: { code?: string; message: string }; throwEvents?: boolean; roleErr?: boolean; count?: number | null }
 
 // Just the calls event_address.ts makes: select(cols, opts).in(col, ids).limit(n) on event_push_tokens and profiles.
 function fake(o: Opts = {}) {
@@ -21,7 +21,7 @@ function fake(o: Opts = {}) {
               if (o.throwEvents) throw new Error('network')
               if (o.eventErr) return { data: null, error: o.eventErr, count: null }
               const rows = (o.events ?? []).filter(r => ids.includes(r.user_id)).slice(0, limit)
-              return { data: rows, error: null, count: o.count ?? rows.length }
+              return { data: rows, error: null, count: 'count' in o ? o.count : rows.length }
             }
             assertEquals(table, 'profiles')
             if (o.roleErr) return { data: null, error: { code: 'XX000', message: 'boom' }, count: null }
@@ -101,6 +101,7 @@ Deno.test('a failed role read ignores that chunk\'s rows and names the error; a 
   const events = [{ user_id: 'a', push_token: 'T-event', lang: 'English' }]
   assertEquals(await overlayEventAddresses(fake({ events, roles: { a: 'customer' }, roleErr: true }), ['a'], profiles), { overlaid: 0, errors: [ERR_ROLE] })
   assertEquals(await overlayEventAddresses(fake({ events, roles: { a: 'customer' }, count: 5 }), ['a'], profiles), { overlaid: 0, errors: [ERR_SHORT] })
+  assertEquals(await overlayEventAddresses(fake({ events, roles: { a: 'customer' }, count: null }), ['a'], profiles), { overlaid: 0, errors: [ERR_SHORT] })
   assertEquals(profiles.get('a')!.push_token, 'T-general')
 })
 
