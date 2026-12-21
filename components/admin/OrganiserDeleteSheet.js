@@ -1,6 +1,6 @@
 // A6: "Delete now" (slice 4). Erases a live organiser event and its photos at once; it can't be undone. Only behind "•••". English only.
 import { useState, useEffect } from 'react'
-import { View, Text, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, Keyboard } from 'react-native'
 import { supabase } from '../../lib/supabase'
 import { colors, type, font } from '../../constants/theme'
 import BottomSheet from '../ui/BottomSheet'
@@ -13,7 +13,7 @@ import { deleteEventNow, goingCount } from '../../utils/organiserReviewActions'
 import { clipTitle } from '../../utils/organiserReviewText'
 
 // target = { id: event id, title }. onDone(message, { sticky }) after the deletion; onBusy(true|false) while it runs.
-export default function OrganiserDeleteSheet({ visible, target, onClose, onDone, onBusy }) {
+export default function OrganiserDeleteSheet({ visible, target, onClose, onDone, onBusy, onClosedAnyway }) {
   const [reason, setReason] = useState('')
   const [going, setGoing] = useState(undefined)
   const dec = useOrganiserDecision(r => { setReason(''); onDone?.(r.message, { sticky: r.sticky === true }) })
@@ -31,9 +31,12 @@ export default function OrganiserDeleteSheet({ visible, target, onClose, onDone,
   }, [visible, target?.id])
 
   function close() { dec.clear(); setReason(''); onClose?.() }
+  // a Delete never says "nothing was removed": its public photos may be gone already
+  function closeAnyway() { const t = target; close(); onClosedAnyway?.({ live: true, id: t?.id, noPublish: true }) }
 
   function submit() {
     if (!ready || dec.busy || dec.stuck || !target) return
+    Keyboard.dismiss()
     dec.run(() => deleteEventNow(supabase, target, text))
   }
 
@@ -46,7 +49,7 @@ export default function OrganiserDeleteSheet({ visible, target, onClose, onDone,
         <ReviewField label="Reason (admin only)" value={reason} onChangeText={setReason} />
       </ScrollView>
       <View style={s.pinned}>
-        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
+        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={closeAnyway} />
         <View style={s.buttons}>
           <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy || dec.stuck} style={s.half} />
           <Button title="Delete now" variant="danger" onPress={submit} loading={dec.busy} disabled={!ready || dec.stuck} style={s.half} />

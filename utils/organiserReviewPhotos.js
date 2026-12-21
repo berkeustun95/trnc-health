@@ -366,7 +366,6 @@ export function openCheck(client, item, opts = {}) {
     if (rec.status === 'stuck') return { status: 'stuck', message: STUCK_TEXT, resume: again }
     if (rec.status === 'notPending') return { status: 'error', message: NOT_PENDING_TEXT }
     const row = await readRow(c, 'event_submissions', item.id, 'state')
-    if (row === undefined) return { status: 'stuck', message: STUCK_TEXT, resume: again }
     if (row === null || (row && row.state !== 'pending')) return { status: 'error', message: NOT_PENDING_TEXT }
     return { status: 'done' }
   }, () => ({ status: 'stuck', message: STUCK_TEXT, resume: again }))
@@ -437,11 +436,11 @@ async function findBody(client, now) {
   return out.filter(Boolean)
 }
 
-// The state of one event as bringPhotosBack needs it: true = live (approved, not hidden, not removed, not over), false = not, undefined = unreadable.
-export async function isLiveNow(client, eventId, now = new Date()) {
+// The state of one event: true = approved, not hidden, not removed (and, with `notOver`, not over); false = not; undefined = unreadable.
+export async function isLiveNow(client, eventId, { notOver = false, now = new Date() } = {}) {
   const ev = await readRow(client, 'events', eventId, LIVE_COLS)
   if (ev === undefined) return undefined
-  if (!ev || ev.status !== 'approved' || isEventOver(ev, now)) return false
+  if (!ev || ev.status !== 'approved' || (notOver && isEventOver(ev, now))) return false
   const flags = await readFlags(client, eventId)
   if (flags === undefined) return undefined
   return !!flags && !flags.hidden_at && !flags.removed_by_admin

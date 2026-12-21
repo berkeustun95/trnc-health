@@ -1,7 +1,7 @@
 // A3: "Ask for a fix" (slice 4). The admin picks the fields that need fixing, a preset reason for each (Other: Turkish + English), and sends one request_event_fix.
 // English only, like the rest of the admin screens. The organiser reads the reasons in their own language (evOrgReason_*).
 import { useState, useEffect } from 'react'
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboard } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, press, TAP } from '../../constants/theme'
@@ -44,7 +44,7 @@ function ReasonChoice({ text, on, onPress }) {
 }
 
 // item = the queue item being reviewed (id, version, title). onDone(message, { sticky }) after a sent request; onBusy(true|false) while it runs.
-export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBusy }) {
+export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBusy, onClosedAnyway }) {
   const [sel, setSel] = useState(emptyFixSelection())
   const [more, setMore] = useState(false)
   const dec = useOrganiserDecision(r => { setSel(emptyFixSelection()); setMore(false); onDone?.(r.message, { sticky: r.sticky === true }) })
@@ -54,13 +54,17 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBu
   const full = sel.fields.length >= MAX_FIX_ITEMS
 
   function close() { dec.clear(); setSel(emptyFixSelection()); setMore(false); onClose?.() }
+  function closeAnyway() { close(); onClosedAnyway?.({ live: false }) }
 
   function send() {
     if (!ready || dec.busy || dec.stuck || !item) return
+    Keyboard.dismiss()
     dec.run(() => requestFix(supabase, item, buildFixItems(sel)))
   }
 
-  const shownFields = FIX_FIELDS.filter(f => (more || !f.more || sel.fields.includes(f.key)))
+  // "More fields…" sits before "Other"; Other stays last, also once the rest is expanded
+  const shownFields = FIX_FIELDS.filter(f => f.key !== 'other' && (more || !f.more || sel.fields.includes(f.key)))
+  const otherOn = sel.fields.includes('other')
   const n = sel.fields.length
   return (
     <BottomSheet visible={visible === true} onClose={close} title="Ask for a fix" lang="English" liftForKeyboard locked={dec.busy || dec.stuck}>
@@ -72,6 +76,7 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBu
             return <Chip key={f.key} label={f.label} on={on} disabled={!on && full} onPress={() => setSel(x => toggleFixField(x, f.key))} />
           })}
           {!more && <Chip label="More fields…" on={false} onPress={() => setMore(true)} />}
+          <Chip label="Other" on={otherOn} disabled={!otherOn && full} onPress={() => setSel(x => toggleFixField(x, 'other'))} />
         </View>
         {full && <Text style={s.hint}>{`You can pick up to ${MAX_FIX_ITEMS} things.`}</Text>}
 
@@ -97,7 +102,7 @@ export default function OrganiserFixSheet({ visible, item, onClose, onDone, onBu
       </ScrollView>
       <View style={s.pinned}>
         {n > 0 && !ready && <Text style={s.error}>{FIX_BLOCKED_LINE}</Text>}
-        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
+        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={closeAnyway} />
         <Button title={n > 0 ? `Send to organiser · ${n} ${n === 1 ? 'item' : 'items'}` : 'Send to organiser'} onPress={send} loading={dec.busy} disabled={!ready || dec.stuck} style={s.send} />
       </View>
     </BottomSheet>

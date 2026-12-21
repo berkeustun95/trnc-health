@@ -98,7 +98,7 @@ describe('S2d: a running decision cannot be walked away from; a stuck one can be
     expect(text(r)).toContain('We couldn’t confirm the result. Try again to check.')
     expect(button(r, 'Try again')).toBeTruthy()
     expect(around(r, 'Close anyway')).toBeTruthy()
-    for (const t of ['Approve', 'Ask for a fix', 'Remove']) expect(button(r, t).props.disabled).toBe(true)
+    for (const t of ['Approve', 'Ask for a fix', 'Remove']) expect(button(r, t)).toBeUndefined()   // stuck: only Try again + Close anyway stay
     down = false
     await press(button(r, 'Try again'))
     expect(onChanged).toHaveBeenCalledTimes(1)
@@ -127,7 +127,7 @@ describe('S2c: A2 recovers public files when it opens', () => {
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, move: () => (bad ? { error: { message: 'x' } } : {}) })
     const r = await render(<OrganiserReviewDetail item={item()} visible onClose={() => {}} onChanged={() => {}} />)
     expect(text(r)).toContain('Photos may still be public. Try again.')
-    expect(button(r, 'Approve').props.disabled).toBe(true)
+    expect(button(r, 'Approve')).toBeUndefined()   // stuck: the decisions are hidden
     bad = false
     await press(button(r, 'Try again'))
     expect(text(r)).not.toContain('Photos may still be public.')
@@ -418,7 +418,8 @@ describe('Follow-up 3b: Close anyway on a stuck Remove of a live event brings th
       private: ['u/s/1.jpg'], public: [`organiser/${SUB}/2.jpg`], move: name => (bad && name === PUBLIC ? { error: { message: 'x' } } : {}),
     })
     const onClose = jest.fn()
-    const r = await render(<OrganiserRemoveSheet visible target={{ live: true, id: EV, title: 'X' }} onClose={onClose} onDone={() => {}} onBusy={() => {}} />)
+    const onClosedAnyway = jest.fn()
+    const r = await render(<OrganiserRemoveSheet visible target={{ live: true, id: EV, title: 'X' }} onClose={onClose} onDone={() => {}} onBusy={() => {}} onClosedAnyway={onClosedAnyway} />)
     await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio' && n.props.onPress)[0].props.onPress() })
     await act(async () => { r.root.findAll(n => n.type === 'TextInput')[0].props.onChangeText('Again.') })
     await press(buttons(r).filter(b => b.props.title === 'Remove').pop())
@@ -427,7 +428,11 @@ describe('Follow-up 3b: Close anyway on a stuck Remove of a live event brings th
     bad = false
     await press(around(r, 'Close anyway'))
     expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onClosedAnyway).toHaveBeenCalledWith({ live: true, id: EV })
+    // the parent now puts the photos back and words the notice from a fresh read (closeAnywayNotice)
+    const n = await require('../utils/organiserReviewActions').closeAnywayNotice(mockClient, { live: true, id: EV })
     expect(where(mockClient, PUBLIC, `organiser/${SUB}/1.jpg`)).toBe(true)
+    expect(n).toEqual({ message: 'Nothing was removed. The event is live.' })
   })
 })
 

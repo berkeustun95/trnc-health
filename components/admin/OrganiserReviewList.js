@@ -2,31 +2,41 @@
 // Server order is kept. Gişe Kıbrıs and admin-added events are not in it (they stay in Events › All). English only, like the rest of AdminScreen.
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, Linking, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
-import { colors, type, radii, font, elevation, press, TAP } from '../../constants/theme'
+import { colors, type, radii, font, press, TAP } from '../../constants/theme'
+import { eventIcon } from '../../constants/mapEvents'
 import Button from '../ui/Button'
 import OrganiserReviewDetail from './OrganiserReviewDetail'
 import OrganiserRemoveSheet from './OrganiserRemoveSheet'
-import OrganiserNotice, { StuckBar } from './OrganiserNotice'
+import OrganiserNotice, { StuckBar, ReviewTag, UrgentTag } from './OrganiserNotice'
 import useOrganiserSheetBack from './useOrganiserSheetBack'
-import { restoreEvent, STUCK_TEXT } from '../../utils/organiserReviewActions'
-import { sweepLeftovers } from '../../utils/organiserReviewPhotos'
+import { restoreEvent, bringPhotosBack, closeAnywayNotice, STUCK_TEXT } from '../../utils/organiserReviewActions'
+import { sweepLeftovers, findHiddenLive } from '../../utils/organiserReviewPhotos'
 import { cardTags, cardLines, startsLabel, whenLine, sentAgainText, reportReason } from '../../utils/organiserReviewText'
 
 const TABS = [{ key: 'queue', label: 'Waiting for review' }, { key: 'hidden', label: 'Hidden by reports' }]
+
+// the 64 x 80 icon box of a card: an icon, never a photo
+function IconTile({ category }) {
+  return <View style={s.tile}><Ionicons name={eventIcon(category)} size={24} color={colors.primaryDark} /></View>
+}
 
 function QueueCard({ item, onPress }) {
   const lines = cardLines(item)
   const urgent = item.starts_within_24h === true ? startsLabel(item.start_date) : null
   return (
     <TouchableOpacity style={s.item} onPress={onPress} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={`${cardTags(item).join(', ')}. ${lines.join('. ')}`}>
-      <View style={s.tagRow}>
-        {cardTags(item).map(x => <View key={x} style={s.tag}><Text style={s.tagText}>{x}</Text></View>)}
-        {urgent != null && <Text style={s.urgent}>{urgent}</Text>}
+      <IconTile category={item.category} />
+      <View style={s.itemBody}>
+        <View style={s.tagRow}>
+          {urgent != null && <UrgentTag text={urgent} />}
+          {cardTags(item).map(x => <ReviewTag key={x} text={x} />)}
+        </View>
+        <Text style={s.itemTitle} numberOfLines={2}>{lines[0]}</Text>
+        <Text style={s.line} numberOfLines={1}>{lines[1]}</Text>
+        <Text style={s.line} numberOfLines={2}>{lines[2]}</Text>
       </View>
-      <Text style={s.itemTitle} numberOfLines={2}>{lines[0]}</Text>
-      <Text style={s.line} numberOfLines={1}>{lines[1]}</Text>
-      <Text style={s.line} numberOfLines={2}>{lines[2]}</Text>
     </TouchableOpacity>
   )
 }
@@ -37,11 +47,19 @@ function HiddenCard({ item, busy, error, stuck, onRestore, onTryAgain, onRemove 
   const hide = Number(item.hide_count) || 0
   const rest = Number(item.restore_count) || 0
   return (
-    <View style={s.item}>
-      <Text style={s.hiddenSince}>{`Hidden since ${sentAgainText(item.hidden_at)}`}</Text>
-      <Text style={s.itemTitle} numberOfLines={2}>{item.title}</Text>
-      <Text style={s.line} numberOfLines={1}>{whenLine(item.start_date, item.location)}</Text>
-      <Text style={s.line} numberOfLines={1}>{[who, item.owner_place_name ? 'linked place' : 'not linked', `${Number(item.going) || 0} going`].filter(Boolean).join(' · ')}</Text>
+    <View style={s.itemCol}>
+      <View style={s.itemRow}>
+        <IconTile category={item.category} />
+        <View style={s.itemBody}>
+          <View style={s.hiddenPill}>
+            <Ionicons name="eye-off-outline" size={14} color={colors.textSecondary} />
+            <Text style={s.hiddenSince}>{`Hidden since ${sentAgainText(item.hidden_at)}`}</Text>
+          </View>
+          <Text style={s.itemTitle} numberOfLines={2}>{item.title}</Text>
+          <Text style={s.line} numberOfLines={1}>{whenLine(item.start_date, item.location)}</Text>
+          <Text style={s.line} numberOfLines={1}>{[who, item.owner_place_name ? 'linked place' : 'not linked', `${Number(item.going) || 0} going`].filter(Boolean).join(' · ')}</Text>
+        </View>
+      </View>
       <View style={s.reports}>
         <Text style={s.reportsHead}>{`REPORTS · ${Number(item.report_count) || 0} ${Number(item.report_count) === 1 ? 'account' : 'accounts'}`}</Text>
         {reasons.map(([k, n]) => (
@@ -49,14 +67,14 @@ function HiddenCard({ item, busy, error, stuck, onRestore, onTryAgain, onRemove 
         ))}
         <Text style={s.meta}>Who reported is never shown.</Text>
       </View>
-      <Text style={s.meta}>{`Hidden ${hide} ${hide === 1 ? 'time' : 'times'} · restored ${rest} ${rest === 1 ? 'time' : 'times'}`}</Text>
-      <Text style={s.meta}>Organiser was not told yet</Text>
+      <Text style={s.metaCard}>{`Hidden ${hide} ${hide === 1 ? 'time' : 'times'} · restored ${rest} ${rest === 1 ? 'time' : 'times'}`}</Text>
+      <Text style={s.metaCard}>Organiser was not told yet</Text>
       <View style={s.buttons}>
         <Button title="Restore" onPress={onRestore} loading={busy} disabled={stuck} style={s.half} />
         <Button title="Remove" variant="secondary" onPress={onRemove} disabled={busy || stuck} style={s.half} />
       </View>
       <StuckBar error={error} stuck={stuck} busy={busy} onTryAgain={onTryAgain} />
-      <Text style={s.meta}>Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”.</Text>
+      <Text style={s.metaCard}>Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”.</Text>
       <TouchableOpacity style={s.openBtn} onPress={() => Linking.openURL(`ada://etkinlik/${item.event_id}`).catch(() => {})} accessibilityRole="link">
         <Text style={s.openText}>Open the event as people see it</Text>
       </TouchableOpacity>
@@ -64,7 +82,22 @@ function HiddenCard({ item, busy, error, stuck, onRestore, onTryAgain, onRemove 
   )
 }
 
-export default function OrganiserReviewList() {
+// bar C: a live event whose photos are hidden. Never fixed by itself: the admin taps it.
+function HiddenLiveBar({ item, busy, message, onBring }) {
+  return (
+    <View style={s.liveBar}>
+      <Ionicons name="warning-outline" size={20} color={colors.dangerInk} />
+      <View style={s.liveBody}>
+        <Text style={s.liveText}>{`“${item.title}” is live, but its photos are hidden.`}</Text>
+        {!!message && <Text style={s.liveMsg} accessibilityRole="alert">{message}</Text>}
+        <Button title="Bring photos back" variant="secondary" onPress={onBring} loading={busy} />
+      </View>
+    </View>
+  )
+}
+
+// reloadKey: the Events tab bumps it when its own sheet finished or was closed anyway, so this list (and bar C) reads again.
+export default function OrganiserReviewList({ reloadKey = 0 }) {
   const [tab, setTab] = useState('queue')
   const [queue, setQueue] = useState([])
   const [hidden, setHidden] = useState([])
@@ -80,6 +113,10 @@ export default function OrganiserReviewList() {
   const [rowError, setRowError] = useState({})
   const [pending, setPending] = useState(null)   // a restore that is stuck or unsure: { id, title, message, resume }, kept here because the card may leave the list
   const [sweepStuck, setSweepStuck] = useState(false)
+  const [hiddenLive, setHiddenLive] = useState([])
+  const [bringBusy, setBringBusy] = useState(null)
+  const [bringMsg, setBringMsg] = useState({})
+  const mounted = useRef(true)
   const sweeping = useRef(false)
   const idle = useRef(true)
   idle.current = !busyId && !detail && !removeTarget && !pending
@@ -97,7 +134,8 @@ export default function OrganiserReviewList() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { mounted.current = true; load(); return () => { mounted.current = false } }, [load])
+  useEffect(() => { if (reloadKey > 0) load() }, [reloadKey])
 
   // Once per successful load, in the background: public photos of an item that is no longer waiting (a move that was cut short, then a withdraw) go private.
   const sweep = useCallback(async () => {
@@ -106,13 +144,39 @@ export default function OrganiserReviewList() {
     let r
     try { r = await sweepLeftovers(supabase) } catch { r = { status: 'stuck' } }
     sweeping.current = false
-    setSweepStuck(r.status === 'stuck')
+    if (mounted.current) setSweepStuck(r.status === 'stuck')
   }, [])
-  useEffect(() => { if (loadTick > 0 && idle.current) sweep() }, [loadTick])
+  // bar C: after every successful load, after the sweep, only when nothing is running on this device
+  const detect = useCallback(async () => {
+    let r
+    try { r = await findHiddenLive(supabase, new Date()) } catch { r = [] }
+    if (mounted.current && idle.current) setHiddenLive(Array.isArray(r) ? r : [])
+  }, [])
+  useEffect(() => {
+    if (loadTick === 0 || !idle.current) return
+    sweep().then(() => { if (idle.current) detect() })
+  }, [loadTick])
 
   useOrganiserSheetBack(!!removeTarget, removeBusy, () => setRemoveTarget(null))
 
   function changed(message, opts) { setDetail(null); setRemoveTarget(null); if (message) setNotice({ message, sticky: opts?.sticky === true }); load() }
+
+  // "Close anyway": the sheet is already shut; reload at once, then a sticky line from a fresh read
+  function closedAnyway(target) {
+    load()
+    closeAnywayNotice(supabase, target).then(r => { if (mounted.current) setNotice({ message: r.message, sticky: true }) })
+  }
+
+  async function bring(item) {
+    if (bringBusy) return
+    setBringBusy(item.id); setBringMsg(m => ({ ...m, [item.id]: null }))
+    let r
+    try { r = await bringPhotosBack(supabase, item.id) } catch { r = { status: 'error', message: 'Some photos are still hidden. Try again.' } }
+    if (!mounted.current) return
+    setBringBusy(null)
+    if (r.status === 'done' || r.status === 'notLive') { setNotice({ message: r.message, sticky: false }); load(); return }
+    setBringMsg(m => ({ ...m, [item.id]: r.message }))
+  }
 
   function restoreResult(r, item) {
     setBusyId(null)
@@ -137,8 +201,10 @@ export default function OrganiserReviewList() {
   }
 
   const list = tab === 'queue' ? queue : hidden
+  const running = new Set([busyId, pending?.id, removeTarget?.id, detail?.event_id].filter(Boolean))
+  const liveBars = hiddenLive.filter(h => !running.has(h.id))
   return (
-    <View style={s.card}>
+    <View style={s.wrap}>
       <Text style={s.title}>Organiser events</Text>
       <View style={s.tabs} accessibilityRole="tablist">
         {TABS.map(t => {
@@ -155,14 +221,15 @@ export default function OrganiserReviewList() {
       <OrganiserNotice notice={notice} onDismiss={() => setNotice(null)} />
       {!!pending && !(tab === 'hidden' && hidden.some(h => h.event_id === pending.id)) && (
         <View style={s.listBar}>
-          <StuckBar error={pending.message} stuck busy={busyId === pending.id} onTryAgain={tryAgain} />
+          <StuckBar error={pending.message} stuck busy={busyId === pending.id} onTryAgain={tryAgain} onPage />
         </View>
       )}
       {sweepStuck && (
         <View style={s.listBar}>
-          <StuckBar error={STUCK_TEXT} stuck onTryAgain={sweep} />
+          <StuckBar error={STUCK_TEXT} stuck onTryAgain={sweep} onPage />
         </View>
       )}
+      {liveBars.map(h => <HiddenLiveBar key={h.id} item={h} busy={bringBusy === h.id} message={bringMsg[h.id]} onBring={() => bring(h)} />)}
       {tab === 'queue' && <Text style={s.meta}>Oldest first. Events that start within 24 hours go to the top.</Text>}
 
       {loading && !list.length ? <View style={s.pad}><ActivityIndicator color={colors.primary} /></View>
@@ -178,35 +245,41 @@ export default function OrganiserReviewList() {
             <HiddenCard key={item.event_id} item={item} busy={busyId === item.event_id} error={rowError[item.event_id]} stuck={pending?.id === item.event_id}
               onRestore={() => restore(item)} onTryAgain={tryAgain} onRemove={() => setRemoveTarget({ live: true, id: item.event_id, title: item.title })} />
           ))}
-      <Text style={s.foot}>Gişe Kıbrıs and events you add yourself are not in this list. They stay in Events › All.</Text>
+      <View style={s.foot}>
+        <Ionicons name="information-circle-outline" size={18} color={colors.textSecondary} />
+        <Text style={s.footText}>Gişe Kıbrıs and events you add yourself are not in this list. They stay in Events › All.</Text>
+      </View>
 
-      <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={!!detail} onClose={() => { setDetail(null); sweep() }} onChanged={changed} />
-      <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} />
+      <OrganiserReviewDetail key={detail?.id ?? 'none'} item={detail} visible={!!detail} onClose={() => { setDetail(null); sweep() }} onChanged={changed} onClosedAnyway={closedAnyway} />
+      <OrganiserRemoveSheet visible={!!removeTarget} target={removeTarget} onClose={() => setRemoveTarget(null)} onBusy={setRemoveBusy} onDone={changed} onClosedAnyway={closedAnyway} />
     </View>
   )
 }
 
 const s = StyleSheet.create({
-  card:      { backgroundColor: colors.card, borderRadius: radii.card, marginBottom: 12, padding: 16, ...elevation.card },
+  wrap:      { marginBottom: 12 },
   title:     { ...type.rowTitle, color: colors.textPrimary, marginBottom: 10 },
-  tabs:      { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3 },
-  tab:       { flex: 1, minHeight: TAP, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  tabOn:     { backgroundColor: colors.card, ...elevation.card },
-  tabText:   { ...type.meta, fontFamily: font.medium, color: colors.textSecondary, textAlign: 'center' },
-  tabTextOn: { fontFamily: font.semibold, color: colors.primaryDark },
+  tabs:      { flexDirection: 'row', gap: 4, backgroundColor: colors.card, borderRadius: radii.tile, padding: 4 },
+  tab:       { flex: 1, minHeight: TAP, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, backgroundColor: 'transparent' },
+  tabOn:     { backgroundColor: colors.primaryLight },
+  tabText:   { ...type.meta, fontFamily: font.semibold, color: colors.textSecondary, textAlign: 'center' },
+  tabTextOn: { fontFamily: font.bold, color: colors.primaryDark },
   listBar:   { marginTop: 10 },
-  meta:      { ...type.meta, color: colors.textSecondary, marginTop: 8 },
+  meta:      { ...type.meta, color: colors.textSecondaryOnPage, marginTop: 8 },
+  metaCard:  { ...type.meta, color: colors.textSecondary, marginTop: 8 },
   pad:       { paddingVertical: 16, alignItems: 'center' },
   empty:     { textAlign: 'center', paddingVertical: 16 },
-  error:     { ...type.small, color: colors.dangerInk, marginTop: 8 },
-  item:      { marginTop: 12, padding: 12, borderRadius: radii.tile, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent', minHeight: TAP },
+  error:     { ...type.small, color: colors.dangerInkOnPage, marginTop: 8 },
+  item:      { flexDirection: 'row', gap: 12, marginTop: 12, padding: 14, borderRadius: radii.widget, backgroundColor: colors.card, minHeight: TAP },
+  itemCol:   { marginTop: 12, padding: 14, borderRadius: radii.widget, backgroundColor: colors.card },
+  itemRow:   { flexDirection: 'row', gap: 12 },
+  itemBody:  { flex: 1, minWidth: 0 },
+  tile:      { width: 64, height: 80, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   tagRow:    { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 6 },
-  tag:       { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radii.pill, backgroundColor: colors.primaryLight },
-  tagText:   { ...type.meta, fontFamily: font.semibold, color: colors.primaryDark },
-  urgent:    { ...type.meta, fontFamily: font.bold, color: colors.dangerInk },
   itemTitle: { ...type.rowTitle, color: colors.textPrimary },
   line:      { ...type.small, color: colors.textSecondary, marginTop: 2 },
-  hiddenSince:{ ...type.meta, fontFamily: font.semibold, color: colors.dangerInk, marginBottom: 4 },
+  hiddenPill:{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, minHeight: 24, borderRadius: radii.md, backgroundColor: colors.soft, marginBottom: 6 },
+  hiddenSince:{ ...type.meta, fontFamily: font.semibold, color: colors.textSecondary },
   reports:   { marginTop: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.soft },
   reportsHead:{ ...type.caption, fontFamily: font.bold, color: colors.textSecondary, letterSpacing: 0.5, marginBottom: 4 },
   reportRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
@@ -216,5 +289,10 @@ const s = StyleSheet.create({
   half:      { flex: 1 },
   openBtn:   { minHeight: TAP, justifyContent: 'center' },
   openText:  { ...type.small, fontFamily: font.semibold, color: colors.primaryDark },
-  foot:      { ...type.meta, color: colors.textSecondary, marginTop: 14 },
+  liveBar:   { flexDirection: 'row', gap: 10, marginTop: 12, padding: 14, borderRadius: radii.widget, backgroundColor: colors.card },
+  liveBody:  { flex: 1, gap: 8 },
+  liveText:  { ...type.small, fontFamily: font.semibold, color: colors.textPrimary },
+  liveMsg:   { ...type.small, color: colors.dangerInk },
+  foot:      { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 14, padding: 12, borderRadius: radii.tile, backgroundColor: colors.card },
+  footText:  { flex: 1, ...type.meta, color: colors.textSecondary },
 })

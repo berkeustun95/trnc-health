@@ -383,7 +383,7 @@ export function bringPhotosBack(client, eventId, opts = {}) {
   return attempt(ctx, run, run)
 }
 async function bringBody(client, ctx, eventId) {
-  const live = await isLiveNow(client, eventId)
+  const live = await isLiveNow(client, eventId, { notOver: true })
   if (live === undefined) return err(STILL_HIDDEN_TEXT)
   if (!live) return { status: 'notLive', message: NOT_LIVE_TEXT }
   const p = await publishLive(client, eventId)

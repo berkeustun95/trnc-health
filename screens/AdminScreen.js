@@ -41,7 +41,7 @@ import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
 import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
 import OrganiserNotice from '../components/admin/OrganiserNotice'
 import useOrganiserSheetBack from '../components/admin/useOrganiserSheetBack'
-import { eventRowActions } from '../utils/organiserReviewActions'
+import { eventRowActions, closeAnywayNotice } from '../utils/organiserReviewActions'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
 import { errorMessage as userErrorMessage, isRoleLocked, LOCK_TEXT } from '../utils/adminUsers'
@@ -2715,6 +2715,7 @@ export function EventsTab() {
   const [deleteT, setDeleteT] = useState(null)
   const [sheetBusy, setSheetBusy] = useState(false)
   const [actionNotice, setActionNotice] = useState(null)
+  const [reviewKey, setReviewKey] = useState(0)   // bumped when this tab's own sheet finished or was closed anyway: the organiser list above reads again
   useOrganiserSheetBack(!!removeT || !!deleteT, sheetBusy, () => { setRemoveT(null); setDeleteT(null) })
   const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
   const openRemove = ev => { setDetailTarget(null); setRemoveT({ live: true, id: ev.id, title: ev.title }) }
@@ -2773,6 +2774,12 @@ export function EventsTab() {
   }, [filter, term])
 
   useEffect(() => { load() }, [load])
+
+  // "Close anyway" on a stuck Remove / Delete: the sheet is shut, both lists read again, then a sticky line from a fresh read
+  function closedAnyway(target) {
+    load(); setReviewKey(k => k + 1)
+    closeAnywayNotice(supabase, target).then(r => setActionNotice({ message: r.message, sticky: true }))
+  }
 
   async function hideEvent(ev, kind) {
     const { data: { user } } = await supabase.auth.getUser()
@@ -2844,7 +2851,7 @@ export function EventsTab() {
             ListHeaderComponent={
               <>
                 {EVENTS_ORGANISER && <EventsOrganiserSettings />}
-                {EVENTS_ORGANISER && <OrganiserReviewList />}
+                {EVENTS_ORGANISER && <OrganiserReviewList reloadKey={reviewKey} />}
                 {EVENTS_ORGANISER && <EventsPlaceTools />}
                 <View style={[s.chipRow, { marginBottom: 10 }]}>
                   {EVENT_FILTERS.map(f => (
@@ -2949,9 +2956,9 @@ export function EventsTab() {
       />
 
       <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onBusy={setSheetBusy}
-        onDone={(message, o) => { setRemoveT(null); setActionNotice({ message, sticky: o?.sticky === true }); load() }} />
+        onDone={(message, o) => { setRemoveT(null); setActionNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
       <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onBusy={setSheetBusy}
-        onDone={(message, o) => { setDeleteT(null); setActionNotice({ message, sticky: o?.sticky === true }); load() }} />
+        onDone={(message, o) => { setDeleteT(null); setActionNotice({ message, sticky: o?.sticky === true }); load(); setReviewKey(k => k + 1) }} onClosedAnyway={closedAnyway} />
 
       <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 

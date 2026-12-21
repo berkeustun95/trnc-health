@@ -145,6 +145,12 @@ export function prevFixLine(it) {
 }
 export const prevFixChanged = it => (it?.field === 'other' ? 'Marked fixed' : it?.changed === true ? 'Changed' : 'Not changed')
 
+// A2 "New poster": an edit whose first photo is not the live one, or a resend whose previous 'poster' fix item has changed.
+export function posterChanged(item) {
+  if (item?.kind === 'edit' && item.live && (item.photos?.[0] ?? null) !== (item.live.images?.[0] ?? null)) return true
+  return item?.resent === true && Array.isArray(item.prev_fix_items) && item.prev_fix_items.some(it => it?.field === 'poster' && it.changed === true)
+}
+
 export const CARD_TAGS = { new: 'New', edit: 'Change to a live event', resent: 'Sent again after a fix' }
 export function cardTags(item) {
   const tags = []

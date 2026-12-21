@@ -1,7 +1,7 @@
 // A4: "Remove" (slice 4). A live / hidden event or a pending submission. The reason key and note go to remove_event; the organiser reads the reason in their
 // own language and the admin's note (Other: the Turkish and English texts). English only.
 import { useState, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Keyboard } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, type, radii, font, press, TAP } from '../../constants/theme'
@@ -10,7 +10,7 @@ import Button from '../ui/Button'
 import { ReviewField } from './OrganiserFixSheet'
 import { StuckBar } from './OrganiserNotice'
 import useOrganiserDecision from './useOrganiserDecision'
-import { removeEvent, goingCount, leaveLiveVisible } from '../../utils/organiserReviewActions'
+import { removeEvent, goingCount } from '../../utils/organiserReviewActions'
 import { REMOVE_REASONS, removeFormReady, clipTitle } from '../../utils/organiserReviewText'
 
 const BLANK = { reason: null, note: '', note_tr: '', note_en: '' }
@@ -24,7 +24,7 @@ export function GoingLine({ going, tail, style, nStyle }) {
 }
 
 // target = { live: true, id: event id, title } | { live: false, id: submission id, version, title }. onDone(message, { sticky }) after a removal; onBusy(true|false) while it runs.
-export default function OrganiserRemoveSheet({ visible, target, onClose, onDone, onBusy }) {
+export default function OrganiserRemoveSheet({ visible, target, onClose, onDone, onBusy, onClosedAnyway }) {
   const [form, setForm] = useState(BLANK)
   const [going, setGoing] = useState(undefined)
   const dec = useOrganiserDecision(r => { setForm(BLANK); onDone?.(r.message, { sticky: r.sticky === true }) })
@@ -39,13 +39,13 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
     return () => { alive = false }
   }, [visible, target?.id, target?.live])
 
-  function close() {
-    if (dec.stuck && target?.live) leaveLiveVisible(supabase, target.id)
-    dec.clear(); setForm(BLANK); onClose?.()
-  }
+  function close() { dec.clear(); setForm(BLANK); onClose?.() }
+  // a stuck Remove of a live event: the parent reloads, tries to put the photos back and leaves a notice from a fresh read
+  function closeAnyway() { const t = target; close(); onClosedAnyway?.({ live: !!t?.live, id: t?.id }) }
 
   function submit() {
     if (!removeFormReady(form) || dec.busy || dec.stuck || !target) return
+    Keyboard.dismiss()
     dec.run(() => removeEvent(supabase, target, form))
   }
 
@@ -77,7 +77,7 @@ export default function OrganiserRemoveSheet({ visible, target, onClose, onDone,
         {target?.live && <GoingLine going={going} tail=" and will be told it’s cancelled. The organiser gets one push." style={s.going} nStyle={s.goingN} />}
       </ScrollView>
       <View style={s.pinned}>
-        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={close} />
+        <StuckBar error={dec.error} stuck={dec.stuck} busy={dec.busy} onTryAgain={dec.tryAgain} onCloseAnyway={closeAnyway} />
         <View style={s.buttons}>
           <Button title="Keep it" variant="secondary" onPress={close} disabled={dec.busy || dec.stuck} style={s.half} />
           <Button title="Remove" variant="danger" onPress={submit} loading={dec.busy} disabled={!removeFormReady(form) || dec.stuck} style={s.half} />
