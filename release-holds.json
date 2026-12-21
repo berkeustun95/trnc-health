@@ -892,6 +892,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
+      "pr": 848,
+      "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
+      "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
       "pr": 852,
       "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
       "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
@@ -914,6 +922,14 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Counters need 20261314 (applied). The feature itself needs 20261318 applied and the event sender deployed first, and the event-reminder privacy line published; then Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #860's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 857,
+      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
+      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }

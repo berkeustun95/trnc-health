@@ -3,7 +3,7 @@ import { View, Text, Image, ScrollView, TouchableOpacity, ActivityIndicator, Ref
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, elevation, radii, press } from '../../constants/theme'
-import { MARKETPLACE } from '../../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER } from '../../constants/redesign'
 import { adminPendingPhotoSummary, photoWait } from '../../utils/marketplaceApi'
 import { loadDataJobs } from '../AdminDataJobs'
 import { ageParts } from '../../utils/dataJobs'
@@ -133,10 +133,12 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
 
   const load = useCallback(async () => {
     const seq = nextReadSeq()
-    const [pendingRes, carsRes, mk, jobs, partnersRes] = await Promise.all([
+    const [pendingRes, carsRes, mk, eventsRes, jobs, partnersRes] = await Promise.all([
       loadPendingItems(),
       safe(() => supabase.from('vehicles').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
       MARKETPLACE ? safe(() => adminPendingPhotoSummary()) : Promise.resolve(undefined),
+      EVENTS_ORGANISER ? safe(() => supabase.from('event_submissions').select('submitted_at', { count: 'exact' }).eq('state', 'pending')
+        .order('submitted_at', { ascending: true }).limit(1)) : Promise.resolve(undefined),
       safe(() => loadDataJobs()),
       safe(() => supabase.rpc('admin_partner_directory')),
     ])
@@ -152,6 +154,8 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
       oldestAt: pendingRes?.oldestAt ?? null,
       mkPhotos: mk === undefined ? undefined : mk ? mk.count : null,
       mkOldestAt: mk?.oldestAt ?? null,
+      events: eventsRes === undefined ? undefined : !eventsRes || eventsRes.error ? null : eventsRes.count ?? null,
+      eventsOldestAt: eventsRes?.data?.[0]?.submitted_at ?? null,
       jobs,
       partners,
       at: Date.now(),
@@ -184,7 +188,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
   const partners = partnersOff === null ? { failed: true } : typeof partnersOff === 'number' ? { off: partnersOff } : data.partners
   const jobsAttention = data.jobs ? data.jobs.filter(j => j.attention === true) : null
   const inputs = {
-    reports, cars: data.cars, mkPhotos: data.mkPhotos,
+    reports, cars: data.cars, mkPhotos: data.mkPhotos, events: data.events,
     jobsAttention: jobsAttention ? jobsAttention.length : null, partnersFailed: !!partners.failed,
   }
   const headline = homeHeadline(inputs)
@@ -192,6 +196,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
     : headline.kind === 'needs' ? `${headline.count} ${headline.count === 1 ? 'thing needs' : 'things need'} you`
     : 'All clear'
   const wait = reports > 0 ? waitingText(data.oldestAt) : null
+  const eventsWait = data.events > 0 ? waitingText(data.eventsOldestAt) : null
   const shownJobs = jobsAttention ? jobsAttention.slice(0, MAX_JOB_ROWS) : []
   const moreJobs = jobsAttention ? jobsAttention.length - shownJobs.length : 0
   const tiles = jumpTiles({ reports, partners, jobs: data.jobs })
@@ -227,6 +232,11 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
         {data.mkPhotos > 0 && (
           <NeedRow title="Bandabuliya photos to review" count={data.mkPhotos} danger onPress={() => onOpenMore('Bandabuliya')}
             sub={data.mkOldestAt ? `Oldest waiting ${photoWait(data.mkOldestAt)}` : null} />
+        )}
+        {data.events === null && <NeedRow title="Organiser events queue could not be checked" danger onPress={() => onOpenMore('Events')} />}
+        {data.events > 0 && (
+          <NeedRow title="Organiser events to review" count={data.events} danger onPress={() => onOpenMore('Events')}
+            sub={eventsWait ? `Oldest waiting ${eventsWait}` : null} />
         )}
         {data.jobs === null && <NeedRow title="Data jobs could not be read" danger onPress={() => onOpenMore('DataJobs')} />}
         {shownJobs.map(j => <JobRow key={j.key} job={j} onPress={() => onOpenMore('DataJobs')} />)}

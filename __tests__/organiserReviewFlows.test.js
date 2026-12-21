@@ -24,6 +24,12 @@ import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
 import { dispatchBack } from '../utils/backHandler'
 import { makeFake, rpcs, where, PRIVATE, PUBLIC } from './helpers/organiserFake'
 
+// the list's parent (EventsTab) shows the result line above the scrolling list
+function ReviewListHost(props) {
+  const [notice, setNotice] = React.useState(null)
+  return <><OrganiserNotice notice={notice} onDismiss={() => setNotice(null)} /><OrganiserReviewList {...props} onNotice={setNotice} /></>
+}
+
 const SUB = '11111111-1111-4111-8111-111111111111'
 const EV = '22222222-2222-4222-8222-222222222222'
 const item = (extra = {}) => ({ id: SUB, kind: 'new', version: 2, title: 'Jazz Night', start_date: '2099-12-26T19:00:00Z', venue_name: 'Sahne Bar', organizer_name: 'Sahne', submitted_at: '2026-12-20T10:00:00Z',
@@ -191,7 +197,7 @@ describe('H3: the notice', () => {
     await act(async () => { r = TestRenderer.create(<OrganiserNotice notice={{ message: 'Deleted. The organiser may not have been told.', sticky: true }} onDismiss={kept} />) })
     await act(async () => { jest.advanceTimersByTime(20000) })
     expect(kept).not.toHaveBeenCalled()
-    const dismiss = r.root.find(n => n.props.accessibilityLabel === 'Dismiss' && n.props.onPress)
+    const dismiss = r.root.find(n => String(n.props.accessibilityLabel).startsWith('Dismiss: ') && n.props.onPress)
     expect([].concat(dismiss.props.style).flat().find(x => x?.minHeight)?.minHeight).toBe(44)
     await act(async () => { dismiss.props.onPress() })
     expect(kept).toHaveBeenCalledTimes(1)
@@ -231,7 +237,7 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
   test('M1: no counts before a load worked and none after a failed load; the labels may wrap to two lines', async () => {
     let fail = true
     mockClient = makeFake({ rpc: listRpc(() => fail) })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     expect(text(r)).toContain('Waiting for review|Hidden by reports')
     expect(text(r)).not.toMatch(/Waiting for review · \d/)
     expect(r.root.findAll(n => n.type === 'Text' && n.props.numberOfLines === 2 && n.props.children === 'Waiting for review')).toHaveLength(1)
@@ -246,7 +252,7 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
       move: () => (ok ? {} : { error: { message: 'x' } }),
       rpc: { ...listRpc(), restore_hidden_event: async (_a, st) => { st.tables.events[0].hidden_at = null; return { data: { author_id: 'org1', title: 'Techno' }, error: null } } },
     })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await press(tab(r, 'Hidden by reports'))
     expect(text(r)).toContain('Restore: back live at once, the report count starts again, the organiser gets “Your event is live again”.')
     expect(text(r)).not.toContain('the Remove sheet')
@@ -262,12 +268,12 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
   })
   test('S2c: after a load the sweep makes a withdrawn item\'s public photo private; a sweep that cannot finish shows a sticky notice with Try again', async () => {
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { events: [], event_submissions: [subRow({ state: 'removed', photos: ['u/s/1.jpg'] })] }, rpc: listRpc() })
-    await render(<OrganiserReviewList />)
+    await render(<ReviewListHost />)
     expect(where(mockClient, PUBLIC, `organiser/${SUB}/1.jpg`)).toBe(false)
     expect(where(mockClient, PRIVATE, 'u/s/1.jpg')).toBe(true)
     let bad = true
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { events: [], event_submissions: [subRow({ state: 'removed', photos: ['u/s/1.jpg'] })] }, rpc: listRpc(), move: () => (bad ? { error: { message: 'x' } } : {}) })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     expect(text(r)).toContain('Photos may still be public. Try again.')
     bad = false
     await press(button(r, 'Try again'))
@@ -288,7 +294,7 @@ describe('Follow-up 1: one A2 instance per item', () => {
     const gate = new Promise(res => { release = res })
     mockClient = makeFake({ tables: { events: [], event_submissions: [subRow({ state: 'removed' }), subRow({ id: SUB2, photos: [] })] }, rpc: listRpc })
     hold(mockClient, gate)
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     const card = title => r.root.find(n => n.props.accessibilityRole === 'button' && n.props.onPress && String(n.props.accessibilityLabel).includes(title))
     await press(card('Jazz Night'))
     await press(r.root.find(n => n.props.accessibilityLabel === 'Close' && n.props.onPress))
@@ -441,7 +447,7 @@ describe('Follow-up 4: closing A2 without a decision runs the sweep once', () =>
     const SUB2 = '33333333-3333-4333-8333-333333333333'
     mockClient = makeFake({ tables: { events: [], event_submissions: [subRow(), subRow({ id: SUB2, state: 'removed', photos: ['u/s/2.jpg'] })] }, move: () => ({ error: { message: 'x' } }),
       rpc: { ...settings, admin_event_review_queue: async () => ({ data: [item()], error: null }), admin_hidden_events: async () => ({ data: [], error: null }) } })
-    const r = await render(<OrganiserReviewList />)
+    const r = await render(<ReviewListHost />)
     await press(r.root.find(n => n.props.accessibilityRole === 'button' && n.props.onPress && String(n.props.accessibilityLabel).includes('Jazz Night')))
     mockClient.st.buckets[PUBLIC].add(`organiser/${SUB2}/2.jpg`)
     expect(text(r)).not.toContain('Photos may still be public.')
