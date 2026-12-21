@@ -4,7 +4,7 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
 jest.mock('../lib/supabase', () => ({
   supabase: {
     rpc: (...a) => mockRpc(...a),
-    storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: { message: 'x' } }) }) },
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: { message: 'x' } }), list: async () => ({ data: [], error: null }) }) },
   },
 }))
 jest.mock('../utils/adminNotify', () => ({ notifyUser: jest.fn() }))

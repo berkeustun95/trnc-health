@@ -39,6 +39,8 @@ import OrganiserReviewList from '../components/admin/OrganiserReviewList'
 import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
 import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
 import OrganiserDeleteSheet from '../components/admin/OrganiserDeleteSheet'
+import OrganiserNotice from '../components/admin/OrganiserNotice'
+import useOrganiserSheetBack from '../components/admin/useOrganiserSheetBack'
 import { eventRowActions } from '../utils/organiserReviewActions'
 import UsersPanel from '../components/admin/UsersPanel'
 import GlobalSearch from '../components/admin/GlobalSearch'
@@ -2711,6 +2713,9 @@ export function EventsTab() {
   const [hideTarget, setHideTarget] = useState(null)
   const [removeT, setRemoveT] = useState(null)
   const [deleteT, setDeleteT] = useState(null)
+  const [sheetBusy, setSheetBusy] = useState(false)
+  const [actionNotice, setActionNotice] = useState(null)
+  useOrganiserSheetBack(!!removeT || !!deleteT, sheetBusy, () => { setRemoveT(null); setDeleteT(null) })
   const rowActions = item => eventRowActions(item, { hideable: canHide(item), showable: canShow(item), hidden: isHiddenEvent(item) })
   const openRemove = ev => { setDetailTarget(null); setRemoveT({ live: true, id: ev.id, title: ev.title }) }
   const openDeleteNow = ev => { setDetailTarget(null); setDeleteT({ id: ev.id, title: ev.title }) }
@@ -2829,6 +2834,7 @@ export function EventsTab() {
 
   return (
     <View style={{ flex: 1 }}>
+          {EVENTS_ORGANISER && !!actionNotice && <View style={{ paddingHorizontal: 16, flexShrink: 0 }}><OrganiserNotice notice={actionNotice} onDismiss={() => setActionNotice(null)} /></View>}
           <FlatList
             data={loading ? [] : listData}
             keyExtractor={e => e.id ?? e._h}
@@ -2942,8 +2948,10 @@ export function EventsTab() {
         onDeleteNow={openDeleteNow}
       />
 
-      <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onDone={() => { setRemoveT(null); load() }} />
-      <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onDone={() => { setDeleteT(null); load() }} />
+      <OrganiserRemoveSheet visible={!!removeT} target={removeT} onClose={() => setRemoveT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setRemoveT(null); setActionNotice({ message, sticky: o?.sticky === true }); load() }} />
+      <OrganiserDeleteSheet visible={!!deleteT} target={deleteT} onClose={() => setDeleteT(null)} onBusy={setSheetBusy}
+        onDone={(message, o) => { setDeleteT(null); setActionNotice({ message, sticky: o?.sticky === true }); load() }} />
 
       <HideEventModal event={hideTarget} onConfirm={hideEvent} onCancel={() => setHideTarget(null)} />
 

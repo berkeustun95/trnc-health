@@ -209,5 +209,38 @@ const homeCases=[
  ['HomeScreen backRef: nothing open -> false (exit chain continues)', {}, r=>r.r===false && r.calls===''],
 ]
 for (const [n,st,ok] of homeCases){ let r; try{ r=runHome(st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
-console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length+formCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length+formCases.length}/${cases4.length+cases.length+homeCases.length+formCases.length})`)
+// Organiser review (slice 4): the listener bodies of A2 (menu -> sheet -> A2, nothing while a decision runs) and of a sheet that sits straight on a screen
+// (A1's Remove sheet, the Events tab's Remove / Delete sheets). Android back reaches the Modal's own onRequestClose; the iOS edge swipe goes only through
+// these listeners, so they must close ONE layer per press and none while locked.
+function orgBody(file, anchor){
+  const src=fs.readFileSync(path.join(__dirname,'..',file),'utf8')
+  const st=src.indexOf(anchor)
+  if(st===-1){ console.error('back chain: '+file+' anchor not found: '+anchor); process.exit(1) }
+  let i=st+anchor.length-1, d=0, j=i
+  for(;j<src.length;j++){ if(src[j]==='{')d++; else if(src[j]==='}'){d--; if(!d)break} }
+  const body=src.slice(i+1,j)
+  if(!/return true\s*$/.test(body)){ console.error('back chain: extracted '+file+' body is not the listener\n'+body.slice(0,200)); process.exit(1) }
+  return new Function('ctx',`with(ctx){ ${body} }`)
+}
+function runOrg(fn, state){
+  const calls=[]
+  const ctx=new Proxy({}, {has:()=>true, get:(_,k)=>{
+    if(k===Symbol.unscopables) return undefined
+    if(k==='live') return {current:{...state, close:()=>calls.push('close')}}
+    if(typeof k==='string' && (/^set/.test(k) || k==='onClose')) return (...a)=>calls.push(k+'('+a.map(x=>JSON.stringify(x)).join(',')+')')
+    return undefined }})
+  return {r:fn(ctx), calls:calls.join(' ')}
+}
+const detailFn=orgBody('components/admin/OrganiserReviewDetail.js','const sub = addBackListener(() => {')
+const sheetFn=orgBody('components/admin/useOrganiserSheetBack.js','const sub = addBackListener(() => {')
+const orgCases=[
+ ['Review A2: menu open (sheet too) -> closes the menu only', detailFn, {menu:true, sheet:'delete', locked:false}, r=>r.r===true && r.calls==='setMenu(false)'],
+ ['Review A2: a sheet open -> closes the sheet, A2 stays', detailFn, {menu:false, sheet:'fix', locked:false}, r=>r.r===true && r.calls==='setSheet(null)'],
+ ['Review A2: nothing open -> A2 closes', detailFn, {menu:false, sheet:null, locked:false}, r=>r.r===true && r.calls==='onClose()'],
+ ['Review A2: a decision runs -> back does nothing but is consumed', detailFn, {menu:true, sheet:'fix', locked:true}, r=>r.r===true && r.calls===''],
+ ['Review sheet on a screen: back closes the sheet only', sheetFn, {locked:false}, r=>r.r===true && r.calls==='close'],
+ ['Review sheet on a screen: a decision runs -> nothing, consumed (the screen underneath stays)', sheetFn, {locked:true}, r=>r.r===true && r.calls===''],
+]
+for (const [n,fn,st,ok] of orgCases){ let r; try{ r=runOrg(fn,st) }catch(e){ r={r:'THREW '+e.message,calls:''} } const pass=ok(r); if(!pass)bad++; console.log((pass?'PASS ':'FAIL ')+n+'  -> '+r.r+' | '+r.calls) }
+console.log(bad?`back chain: ${bad} of ${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length} FAILED`:`back chain: OK (${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length}/${cases4.length+cases.length+homeCases.length+formCases.length+orgCases.length})`)
 if(bad) process.exit(1)
