@@ -906,6 +906,14 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
+    },
+    {
+      "pr": 858,
+      "commit": "2618e3ca124513d7a9e640414ca2ddbc6058ff92",
+      "what": "Feel pass A1: Duyurular and duty pharmacies open on the last saved list, update line in 9 languages, new placeholders, reduce motion",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
