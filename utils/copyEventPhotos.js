@@ -12,7 +12,7 @@ const signedPrivate = async path => {
 }
 
 // A removed or cancelled event's photos are private again, but copy_event names their public path: organiser/<submission>/<file> → <author>/<submission>/<file>.
-// Storage lets only the author (or the place's current member) read it; anything else falls back to the public copy.
+// Works for the caller's own uploads only: a place's new member copying a previous member's hidden event gets no photos (needs copy_event to name the path).
 async function sourceUri(src, uid) {
   const path = String(src?.path ?? '')
   if (!path) return null
