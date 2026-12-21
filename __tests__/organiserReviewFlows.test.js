@@ -126,7 +126,7 @@ describe('S2c: A2 recovers public files when it opens', () => {
     let bad = true
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { event_submissions: [subRow({ photos: ['u/s/1.jpg'] })] }, move: () => (bad ? { error: { message: 'x' } } : {}) })
     const r = await render(<OrganiserReviewDetail item={item()} visible onClose={() => {}} onChanged={() => {}} />)
-    expect(text(r)).toContain('Photos may still be public. Tap to retry.')
+    expect(text(r)).toContain('Photos may still be public. Try again.')
     expect(button(r, 'Approve').props.disabled).toBe(true)
     bad = false
     await press(button(r, 'Try again'))
@@ -268,7 +268,7 @@ describe('A1: M1 tab counts, M5 restore retry, the sweep', () => {
     let bad = true
     mockClient = makeFake({ public: [`organiser/${SUB}/1.jpg`], tables: { events: [], event_submissions: [subRow({ state: 'removed', photos: ['u/s/1.jpg'] })] }, rpc: listRpc(), move: () => (bad ? { error: { message: 'x' } } : {}) })
     const r = await render(<OrganiserReviewList />)
-    expect(text(r)).toContain('Photos may still be public. Tap to retry.')
+    expect(text(r)).toContain('Photos may still be public. Try again.')
     bad = false
     await press(button(r, 'Try again'))
     expect(text(r)).not.toContain('Photos may still be public.')
@@ -441,7 +441,7 @@ describe('Follow-up 4: closing A2 without a decision runs the sweep once', () =>
     mockClient.st.buckets[PUBLIC].add(`organiser/${SUB2}/2.jpg`)
     expect(text(r)).not.toContain('Photos may still be public.')
     await press(r.root.find(n => n.props.accessibilityLabel === 'Close' && n.props.onPress))
-    expect(text(r)).toContain('Photos may still be public. Tap to retry.')
+    expect(text(r)).toContain('Photos may still be public. Try again.')
   })
 })
 

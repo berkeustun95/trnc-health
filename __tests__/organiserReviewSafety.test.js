@@ -38,10 +38,10 @@ describe('S1: remove a live event, the answer is lost', () => {
     expect(mockNotify.mock.calls[0][0]).toBe('org1')
     noRejected(c)
   })
-  test('the organiser cancelled it (no removal in the log): an error line, the photos stay private, no push', async () => {
+  test('the organiser cancelled it (no removal in the log): a done notice, the photos stay private, no push', async () => {
     const c = world(async (_a, st) => { st.tables.events[0].status = 'cancelled'; return { data: null, error: { message: 'NOT_EDITABLE' } } })
     const r = await A.removeEvent(c, target, form)
-    expect(r).toEqual({ status: 'error', message: 'This event is already off ADA. Its photos are private.' })
+    expect(r).toEqual({ status: 'done', message: 'This event is already off ADA. Its photos are private.', pushed: true })
     expect(where(c, PUBLIC, pub(SUB, '1.jpg'))).toBe(false)
     expect(mockNotify).not.toHaveBeenCalled()
   })

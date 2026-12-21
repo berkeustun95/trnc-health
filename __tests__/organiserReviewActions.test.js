@@ -153,7 +153,7 @@ describe('C2(c): photos never stay public after a refusal', () => {
       move: bucket => (bucket === 'event-images' && !backOk ? { error: { message: 'x' } } : {}),
     })
     const r = await A.approveSubmission(c, reviewed(shown('u/s/1.jpg')))
-    expect(r).toMatchObject({ status: 'stuck', message: 'Photos may still be public. Tap to retry.' })
+    expect(r).toMatchObject({ status: 'stuck', message: 'Photos may still be public. Try again.' })
     expect(await r.retry()).toBe(false)
     backOk = true
     expect(await r.retry()).toBe(true)
