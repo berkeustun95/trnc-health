@@ -14,7 +14,9 @@ const DENIED_ASKABLE = { status: 'denied', canAskAgain: true }
 const DENIED_FINAL = { status: 'denied', canAskAgain: false }
 const GRANTED = { status: 'granted', canAskAgain: true }
 
-beforeEach(async () => { await AsyncStorage.clear(); Notifications.requestPermissionsAsync.mockReset(); Platform.OS = 'android' })
+const realSet = AsyncStorage.setItem.getMockImplementation()
+const realGet = AsyncStorage.getItem.getMockImplementation()
+beforeEach(async () => { AsyncStorage.setItem.mockImplementation(realSet); AsyncStorage.getItem.mockImplementation(realGet); await AsyncStorage.clear(); Notifications.requestPermissionsAsync.mockReset(); Platform.OS = 'android' })
 afterAll(() => { Platform.OS = 'ios' })
 
 test('the key is @ada_notif_denied_once', () => {
