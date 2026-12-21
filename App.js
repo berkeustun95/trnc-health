@@ -9,7 +9,7 @@ import * as Device from 'expo-device'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
 import { passiveFix, askedFix } from './utils/locationServices'
-import { requestWithPrimer } from './utils/permissionPrimer'
+import { requestWithPrimer, askPrimer } from './utils/permissionPrimer'
 import PermissionPrimer from './components/PermissionPrimer'
 // Deep imports, never the barrels: '@expo-google-fonts/inter' (and the Playfair one) is a barrel
 // of top-level requires, so importing ANY name from it bundles every face it has. These six
@@ -39,11 +39,11 @@ import { colors, typeColors, shadow } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
-import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } from './utils/ktffFollow'
+import { registerFollowPushToken, syncFollowTokenForAccount, canGetMatchPush, LEGACY_GUEST_KEY } from './utils/ktffFollow'
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENT_REMINDER_ASK, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { viewerIsAdult } from './utils/eventViews'
@@ -149,7 +149,8 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
+import { askEventReminders, resaveEventAddress, resumeEventSettings, KEY_EVENT_PUSH_ON } from './utils/eventAsk'
+import { signOutThisDevice, signOutEverywhere, saveEventPushToken, retryEventForget, dropEventRowFromGeneralPhone, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
@@ -674,6 +675,7 @@ export default function App() {
   const reofferBlockedRef = useRef(true)
   const reofferCheckingRef = useRef(false)
   const reofferBusyRef = useRef(false)
+  const eventAskBlockedRef = useRef(true)
   const reofferResolvedRef = useRef(false)
   // Closers that bypass closeDutyList (Oli, city links) must not leave a push mark for the next visit.
   useEffect(() => { if (!showDutyList) dutyFromPushRef.current = false }, [showDutyList])
@@ -699,6 +701,8 @@ export default function App() {
   const [dutyOffer, setDutyOffer] = useState(null)
   function rememberDutyOffer(value) {
     if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null   // duty alerts turned on: the match-only hold is over
+    // a general yes wins over event-only: no silent re-save may take the profile address away
+    if (value === OFFER_GRANTED && EVENT_REMINDER_ASK) AsyncStorage.removeItem(KEY_EVENT_PUSH_ON).catch(() => {})
     dutyOfferRef.current = value; setDutyOffer(value)
   }
   // Whose row `profile` is: on a session switch without a sign-out the previous row is still held until the
@@ -1263,10 +1267,83 @@ export default function App() {
   }
   // First "Gidiyorum": reminders are pushes, so ask once if notifications are not on yet. A tap on pushRetry re-runs the
   // existing registration effect (primer, permission, token); a denial leaves the going row saved.
-  async function askPushAfterGoing() {
+  async function askPushAfterGoing(startDate) {
+    if (EVENT_REMINDER_ASK) return askEventRemindersAfterGoing(startDate)
     try {
       const { status } = await Notifications.getPermissionsAsync()
       if (status !== 'granted') { pushPrimerVariant.current = 'eventGoing'; setPushRetry(n => n + 1) }
+    } catch {}
+  }
+  // "Gidiyorum" with EVENT_REMINDER_ASK: ask for event reminders only (utils/eventAsk.js). A yes never reaches profiles.push_token: before the phone's
+  // question the offer is stored as "later" with the match-only marker and this phone's old profile address comes off (as Canlı Skor's question does),
+  // so no launch or registration effect registers the phone for every push. The address goes to save_event_push only.
+  async function registerEventAddress() {
+    const sess = sessionRef.current
+    if (!sess || isGuest(sess) || !Device.isDevice) return false
+    try {
+      return await withTimeout(async () => {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('default', { name: 'default', importance: Notifications.AndroidImportance.MAX }).catch(() => {})
+        }
+        const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })
+        return token ? await saveEventPushToken(token, sess.user.id, deviceLangRef.current) : false
+      }, 10000)
+    } catch { return false }
+  }
+  function eventAskDeps() {
+    const offer = { get: () => dutyOfferRef.current, set: rememberDutyOffer }
+    const holdOffer = offerHold(AsyncStorage, offer)
+    return {
+      storage: AsyncStorage, now: Date.now, log: logOnboardingEvent, offer,
+      getPerm: () => Notifications.getPermissionsAsync(),
+      getOffer: () => AsyncStorage.getItem(KEY_DUTY_OFFER),
+      hasGeneralToken: async () => {
+        const userId = sessionRef.current?.user?.id
+        if (!userId) return null
+        try {
+          const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
+          if (error) return null
+          return !!data?.push_token && data.push_token === await registeredPushToken()
+        } catch { return null }
+      },
+      show: variant => askPrimer('notifications', variant),
+      hold: async () => {
+        const before = matchOnlyAtRetry.current
+        const undoOffer = await holdOffer()
+        matchOnlyAtRetry.current = pushRetryRef.current
+        return async () => { matchOnlyAtRetry.current = before; await undoOffer() }
+      },
+      clearOld: async () => {
+        const userId = sessionRef.current?.user?.id
+        if (!userId) return false
+        if (!Device.isDevice) return true
+        return clearOldAddress({
+          readProfile: async () => {
+            const { data, error } = await supabase.from('profiles').select('push_token').eq('id', userId).maybeSingle()
+            if (error) throw error
+            return data?.push_token
+          },
+          remembered: registeredPushToken,
+          real: async () => (await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT_ID })).data,
+          clear: token => keepMatchPushOnly(token, userId),
+        })
+      },
+      request: () => requestNotifications(),
+      save: registerEventAddress,
+      openSettings: () => Linking.openSettings(),
+      canSave: () => true,
+    }
+  }
+  async function askEventRemindersAfterGoing(startDate) {
+    const sess = sessionRef.current
+    if (!sess || isGuest(sess) || eventAskBlockedRef.current || AppState.currentState !== 'active') return
+    await askEventReminders(eventAskDeps(), { startDate })
+  }
+  // The guest who signed up from "Gidiyorum": the going row is in, the ask follows once the event's start is known.
+  async function askEventAfterSignUp(eventId) {
+    try {
+      const { data } = await supabase.from('events').select('start_date').eq('id', eventId).maybeSingle()
+      if (data) await askEventRemindersAfterGoing(data.start_date)
     } catch {}
   }
   // The Friday digest (push tap or its Bildirimler row): Keşfet, events mode, Bu hafta sonu. Every
@@ -2069,6 +2146,24 @@ export default function App() {
       { Notifications, Platform, projectId: PUSH_PROJECT_ID, save: saveFollowPushToken, clear: clearPartnerFollowToken }).catch(() => {})
   }, [session?.user?.id])
 
+  // A sign-out that could not reach forget_event_push left its token to forget: retried at every launch, signed in or not, before anything
+  // can use that token. Nothing stored = nothing happens.
+  useEffect(() => { retryEventForget().catch(() => {}) }, [])
+  // EVENT_REMINDER_ASK: a phone that said yes to event reminders saves its address again at launch and on a language change (token rotation, an
+  // earlier failed save); back from Settings with notifications allowed saves it too. Customer and admin accounts only.
+  useEffect(() => {
+    if (!EVENT_REMINDER_ASK || !session || isGuest(session) || profileUid !== session.user.id || !canGetMatchPush(profile?.role)) return
+    let gone = false
+    const run = async (resave) => {
+      const deps = eventAskDeps()
+      try { await resumeEventSettings(deps) } catch {}
+      if (resave && !gone) { try { await resaveEventAddress(deps) } catch {} }
+    }
+    run(true)
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') run(false) })
+    return () => { gone = true; sub.remove() }
+  }, [session?.user?.id, profileUid, profile?.role, pendingLang])
+
   useEffect(() => {
     // Guests hold a token too since Onboarding v2 (set_guest_push, utils/signOut.js). A launch (pushRetry 0)
     // never prompts: it only picks up a permission already granted, and waits while an onboarding hand-off is
@@ -2108,6 +2203,7 @@ export default function App() {
           await saveGuestPushToken(token, session.user.id, deviceLangRef.current)
         } else if (token) {
           await savePushToken(token, session.user.id)
+          if (EVENT_REMINDER_ASK) await dropEventRowFromGeneralPhone(session.user.id)
         }
       } catch (e) {
         if (__DEV__) console.log('Push registration skipped:', e.message)
@@ -2593,10 +2689,12 @@ export default function App() {
         await AsyncStorage.removeItem(PENDING_GOING_KEY)
         const id = parsePendingGoing(raw)
         if (!id) return
-        await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
+        const ins = await supabase.from('event_going').insert({ user_id: session.user.id, event_id: id })
         if (openedEventRef.current?.id !== id) openEventFromHome(id)
+        // Only a going that was really saved asks (23505 = it already was).
+        return EVENT_REMINDER_ASK && (!ins?.error || ins.error.code === '23505') ? id : null
       } catch {}
-    })())
+    })()).then(id => { if (id) askEventAfterSignUp(id) })
   }, [duyuruReady, session?.user?.id])
   // A parked ada://isletme-bagla link opens the link screen once the user is in the app as a real account; a guest meets the
   // sign-in gate first and the link resumes after sign-up (App never unmounts, so the ref survives). Closing the gate drops it.
@@ -4053,6 +4151,13 @@ export default function App() {
     updateTier !== 'force' && !gateActive && !ageIneligible && !ageDeletedNotice && onbPending === null &&
     !splashUp && !showDutyList && !sheetUpRef.current &&
     !showEmergencyModal && !showMunicipalModal && !showMenu && !showPasswordReset && !showCitySettings &&
+    !showLangModal && !showAboutSheet && !signOutAsk && !notifClearAsk && !gateKey && !profileGateKey
+  )
+  // The event-reminder ask: a customer or admin past every gate, with no launch sheet or other dialog up (never stacked on the onboarding).
+  eventAskBlockedRef.current = !(
+    !!session && !isGuest(session) && profileUid === session.user.id && canGetMatchPush(profile?.role) &&
+    updateTier !== 'force' && !gateActive && !ageIneligible && !ageDeletedNotice && onbPending === null &&
+    !splashUp && !sheetUpRef.current && !showEmergencyModal && !showMunicipalModal && !showMenu && !showPasswordReset &&
     !showLangModal && !showAboutSheet && !signOutAsk && !notifClearAsk && !gateKey && !profileGateKey
   )
   // Seen, NOT accepted: nothing is written to profiles.

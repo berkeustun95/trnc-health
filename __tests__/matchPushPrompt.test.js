@@ -235,7 +235,8 @@ describe('App.js wiring', () => {
     expect(fn).toContain('if (value === OFFER_GRANTED) matchOnlyAtRetry.current = null')
   })
   test('the Gidiyorum question is unchanged', () => {
-    const fn = cut('async function askPushAfterGoing()', '  // The Friday digest')
+    const fn = cut('async function askPushAfterGoing(startDate)', '  // "Gidiyorum" with EVENT_REMINDER_ASK')
+    expect(fn).toContain('if (EVENT_REMINDER_ASK) return askEventRemindersAfterGoing(startDate)')   // flag off falls through to the code below, as before
     expect(fn).toContain("if (status !== 'granted') { pushPrimerVariant.current = 'eventGoing'; setPushRetry(n => n + 1) }")
   })
 })
