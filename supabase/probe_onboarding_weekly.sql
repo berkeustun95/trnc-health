@@ -51,8 +51,8 @@
 --                                 reoffer_existing  reoffer_existing_granted ÷ (reoffer_existing_granted + reoffer_existing_declined)
 --                                 reoffer_direct    reoffer_direct_granted ÷ (reoffer_direct_granted + reoffer_direct_declined), android only
 --                                 event_ask         event_ask_granted ÷ (event_ask_granted + event_ask_denied + event_ask_later)
---                               A direct question that is closed by killing the app is counted as direct_dismissed at the
---                               app's NEXT start, so it joins the denominator of that later day, not the day it was asked.
+--                               A direct question interrupted by killing the app is counted when Screen 2 next opens, by what the
+--                               phone says then (normally dismissed), so it joins the denominator of that later day, not the day it was asked.
 --   Android direct test         one verdict word from ALL Android direct answers (granted + denied + dismissed) since launch, up
 --                               to the end of the last complete week (today's week and every ios row are never in it):
 --                               under 50 answers -> 'collecting'; granted ÷ answers >= 50% -> 'KEEP'; <= 40% -> 'STOP';
