@@ -430,7 +430,7 @@ describe('S6: delete now, the answer is lost', () => {
     expect(mockNotify.mock.calls[0][0]).toBe('owner1')
   })
   test('gone, but the newest delete in the log is not ours (other reason or other admin): no push, no wrong claim', async () => {
-    for (const [detail, by] of [[{ reason: 'Other reason entirely', owner_id: 'owner1' }, ME], [{ reason: REASON, owner_id: 'owner1' }, 'other']]) {
+    for (const [detail, by] of [[{ reason: 'Other reason entirely', owner_id: 'owner1' }, ME], [{ reason: REASON, owner_id: 'owner1' }, 'other'], [{ reason: REASON, owner_id: 'someone-else' }, ME]]) {
       mockNotify.mockClear()
       const c = world(async (_a, st) => { deleted(st, detail, by); return { data: null, error: net } })
       const r = await A.deleteEventNow(c, target, REASON)
