@@ -171,7 +171,7 @@ async function run(d, start) {
   if (!yes) {
     await safeUndo(d, undo)
     await storage.removeItem(KEY_EVENT_ASK_PENDING)
-    if (ready) log(EVENT_ASK_EVENTS.denied)
+    if (ready) { await storage.removeItem(KEY_EVENT_SETTINGS_PENDING); log(EVENT_ASK_EVENTS.denied) }   // a refusal ends a left-over Settings hold too
     return decision
   }
   log(EVENT_ASK_EVENTS.granted)
@@ -224,7 +224,14 @@ async function resumeOne(d, key, raw, settings) {
   const perm = await d.getPerm()
   const canSave = d.canSave()
   if (perm?.status !== 'granted' || !canSave) {
-    if (settings && canSave) return false   // Settings, not enabled yet: the hold and the marker STAY, whatever the offer was before
+    if (settings && canSave) {
+      // Settings, not enabled yet: the hold and the marker STAY, whatever the offer was before. A kill between the marker, the hold and clearOld may have left
+      // the hold missing (the stored offer is still the old one) or the old general address on the profile, so both are made good again.
+      // A stored 'granted' with the marker present is read as a general yes (generalYes above already dropped it): never override a real one.
+      if ((await d.getOffer()) !== OFFER_LATER) { try { await d.hold() } catch { return false } }
+      try { await d.clearOld() } catch {}
+      return false
+    }
     try { await restoreUnlessGeneral(d, pending.before) } catch { return false }
     await storage.removeItem(key)
     return false

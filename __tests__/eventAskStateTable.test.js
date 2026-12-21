@@ -2,6 +2,9 @@
 // stored offer before (none / denied / later / granted) x path (the phone's question / the Settings sheet) x what happens.
 // For every row: the stored offer, the event yes, any pending marker, whether the event address was saved, and whether the NEXT LAUNCH would register the
 // phone for every push (it must never: no row of this table may end with a general registration, and none may end with a general yes).
+// Every step also asserts that the registration effect, which can run BEFORE resume does, would not register the phone either (registersNow).
+// The ONE known exception, outside this table: a phone that REFUSED the question gets its old offer back, and if the person then enables notifications
+// by hand in the phone's Settings, the existing general rule applies (the next launch registers, unless the offer is 'later').
 const { launchMayRegisterPush } = require('../utils/onboardingState')
 const K = require('../utils/eventAsk')
 
@@ -47,8 +50,10 @@ function phone(before, perm) {
     ...o.deps,
   })
   const fresh = () => { let mod; jest.isolateModules(() => { mod = require('../utils/eventAsk') }); return mod }
-  return { m, calls, setPerm: p => { permNow = p }, deps: o => mkDeps(null, o), fresh, offer: () => ('@trnc_duty_offer' in m ? m['@trnc_duty_offer'] : null), permNow: () => permNow }
+  return { m, calls, sync: () => { live = ('@trnc_duty_offer' in m ? m['@trnc_duty_offer'] : null) }, setPerm: p => { permNow = p }, deps: o => mkDeps(null, o), fresh, offer: () => ('@trnc_duty_offer' in m ? m['@trnc_duty_offer'] : null), permNow: () => permNow }
 }
+
+const registersNow = p => p.permNow().status === 'granted' && launchMayRegisterPush(p.offer())   // what the registration effect would do if it ran first
 
 async function launch(p) {   // the next launch: resume a marker, silent re-save, then what the registration effect would do
   const mod = p.fresh()
@@ -99,6 +104,7 @@ describe.each(BEFORES)('state table, offer before = %p', before => {
       void p.fresh().askEventReminders(p.deps({ request: () => new Promise(() => {}) }), { startDate: START })
       await new Promise(r => setTimeout(r, 20))
       p.setPerm(GRANTED)
+      expect(registersNow(p)).toBe(false)   // before resume runs: the hold was written before the question
       const l = await launch(p)
       expect(summary(p)).toEqual(ONLY)
       expect(l.registersGenerally).toBe(false)
@@ -119,6 +125,7 @@ describe.each(BEFORES)('state table, offer before = %p', before => {
     test('enabled on the return: event-only (also for a real general yes before), next launch does not register generally', async () => {
       const p = await open()
       p.setPerm(GRANTED)
+      expect(registersNow(p)).toBe(false)   // before resume runs
       await p.fresh().resumeEventSettings(p.deps({}))
       expect(summary(p)).toEqual({ ...ONLY, saved: true })
       expect((await launch(p)).registersGenerally).toBe(false)
@@ -146,6 +153,7 @@ describe.each(BEFORES)('state table, offer before = %p', before => {
     test('killed while in Settings and allowed at the next launch: event-only', async () => {
       const p = await open()
       p.setPerm(GRANTED)
+      expect(registersNow(p)).toBe(false)   // before resume runs
       const l = await launch(p)
       expect(summary(p)).toEqual({ ...ONLY, saved: true })
       expect(l.registersGenerally).toBe(false)
@@ -155,6 +163,66 @@ describe.each(BEFORES)('state table, offer before = %p', before => {
       expect(p.calls).toEqual(['clearOld', 'failed'])
       expect(summary(p)).toEqual(REST)
     })
+  })
+})
+
+describe.each(BEFORES)('more rows, offer before = %p', before => {
+  const MARK = { before, uid: UID }
+  test('killed between the marker and the hold: nothing registers in between; the next launch holds again (a stored general yes is never overridden)', async () => {
+    const p = phone(before, BLOCKED)
+    p.m[K.KEY_EVENT_SETTINGS_PENDING] = JSON.stringify(MARK)   // hold() never ran
+    expect(registersNow(p)).toBe(false)
+    const l = await launch(p)
+    if (before === 'granted') expect(summary(p)).toEqual({ offer: 'granted', yes: null, marker: false, saved: false })   // read as a real general yes
+    else expect(summary(p)).toEqual({ offer: 'later', yes: null, marker: true, saved: false })
+    expect(l.registersGenerally).toBe(false)
+  })
+  test('killed during clearOld (held, old address maybe still there): the next launch takes it off again, the hold stays', async () => {
+    const p = phone(before, BLOCKED)
+    p.m['@trnc_duty_offer'] = 'later'; p.sync()   // a fresh launch reads the stored offer
+    p.m[K.KEY_EVENT_SETTINGS_PENDING] = JSON.stringify(MARK)
+    expect(registersNow(p)).toBe(false)
+    await p.fresh().resumeEventSettings(p.deps({}))
+    expect(p.calls).toEqual(['clearOld'])
+    expect(summary(p)).toEqual({ offer: 'later', yes: null, marker: true, saved: false })
+  })
+  test('a general yes given while held: nothing event-only is made afterwards, the general yes stands', async () => {
+    const p = await (async () => { const q = phone(before, BLOCKED); await q.fresh().askEventReminders(q.deps({ deps: { deniedOnce: async () => true } }), { startDate: START }); return q })()
+    p.m['@trnc_duty_offer'] = 'granted'; p.sync(); delete p.m[K.KEY_EVENT_PUSH_ON]
+    for (const k of [K.KEY_EVENT_SETTINGS_PENDING, K.KEY_EVENT_ASK_PENDING]) delete p.m[k]   // what rememberDutyOffer(GRANTED) removes
+    p.setPerm(GRANTED)
+    await p.fresh().resumeEventSettings(p.deps({}))
+    await p.fresh().resaveEventAddress(p.deps({}))
+    expect(summary(p)).toEqual({ offer: 'granted', yes: null, marker: false, saved: false })
+  })
+  test('sign-out while held: the markers go with the account, the next account is never saved', async () => {
+    const p = phone(before, BLOCKED)
+    await p.fresh().askEventReminders(p.deps({ deps: { deniedOnce: async () => true } }), { startDate: START })
+    for (const k of [K.KEY_EVENT_PUSH_ON, K.KEY_EVENT_SETTINGS_PENDING, K.KEY_EVENT_ASK_PENDING]) delete p.m[k]   // forgetPushToken after the sign-out
+    p.setPerm(GRANTED)
+    expect(registersNow(p)).toBe(false)   // the hold outlives the sign-out
+    p.calls.length = 0
+    await p.fresh().resumeEventSettings({ ...p.deps({}), uid: () => 'u2' })
+    expect(p.calls).toEqual([]); expect(summary(p).yes).toBeNull()
+  })
+  test('a marker left by another account is dropped, never acted on', async () => {
+    const p = phone(before, BLOCKED); p.m['@trnc_duty_offer'] = 'later'; p.sync()
+    p.m[K.KEY_EVENT_SETTINGS_PENDING] = JSON.stringify(MARK); p.setPerm(GRANTED)
+    await p.fresh().resumeEventSettings({ ...p.deps({}), uid: () => 'u2' })
+    expect(p.calls).toEqual([]); expect(summary(p)).toEqual({ offer: 'later', yes: null, marker: false, saved: false })
+  })
+  test('allowed, the save fails: the yes is kept; the next launch saves again and nothing registers generally', async () => {
+    const p = phone(before, DENIED_ASKABLE)
+    let n = 0
+    const deps = () => p.deps({ request: async () => { p.setPerm(GRANTED); return GRANTED }, deps: { save: async () => { p.calls.push('save'); return ++n > 1 } } })
+    await p.fresh().askEventReminders(deps(), { startDate: START })
+    expect(summary(p)).toEqual({ offer: 'later', yes: UID, marker: false, saved: true })   // saved = the call was made; it failed
+    expect(n).toBe(1)
+    expect(registersNow(p)).toBe(false)
+    await p.fresh().resaveEventAddress(deps())
+    expect(n).toBe(2)
+    expect(p.m[K.KEY_EVENT_PUSH_ON]).toBe(UID)
+    expect(registersNow(p)).toBe(false)
   })
 })
 

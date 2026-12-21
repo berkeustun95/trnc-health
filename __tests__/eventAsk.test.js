@@ -550,3 +550,42 @@ describe('pending markers carry the account', () => {
     expect(JSON.parse(seen2).uid).toBe('u1')
   })
 })
+
+describe('Settings marker left over after a kill between marker, hold and clearOld', () => {
+  const mk = before => ({ [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before, uid: 'u1' }) })
+  const blocked = { status: 'denied', canAskAgain: false }
+  test.each([null, 'denied'])('hold never ran (stored offer is still %p): held again and the old address taken off again; marker stays', async before => {
+    const { d, storage, calls } = rig({ perm: blocked, offerNow: before, store: mk(before) })
+    await resumeEventSettings(d)
+    expect(calls).toEqual(['hold', 'clearOld'])
+    expect(storage.m[KEY_DUTY_OFFER]).toBe('later'); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
+  })
+  test('held but clearOld may not have finished (offer already later): clearOld again, no second hold', async () => {
+    const { d, calls } = rig({ perm: blocked, offerNow: 'later', store: mk(null) })
+    await resumeEventSettings(d)
+    expect(calls).toEqual(['clearOld'])
+  })
+  test('before = granted and still stored as granted with the marker present is read as a general yes: dropped, never overridden', async () => {
+    const { d, storage, calls } = rig({ perm: blocked, offerNow: 'granted', store: mk('granted') })
+    await resumeEventSettings(d)
+    expect(calls).toEqual([]); expect(storage.m[KEY_DUTY_OFFER]).toBe('granted'); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
+  })
+  test('a general yes given since (marker removal failed): same, dropped', async () => {
+    const { d, storage, calls } = rig({ perm: blocked, offerNow: 'granted', store: mk(null) })
+    await resumeEventSettings(d)
+    expect(calls).toEqual([]); expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
+  })
+})
+
+describe('a refused question ends a left-over Settings marker', () => {
+  test('refused: the Settings marker goes with it; a yes or an unasked question leaves nothing to drop', async () => {
+    const { d, storage } = rig({ requestStatus: 'denied', store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) } })
+    await ask(d)
+    expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeUndefined()
+  })
+  test('the phone was never asked (old address could not come off): the marker stays', async () => {
+    const { d, storage } = rig({ clearOld: false, store: { [KEY_EVENT_SETTINGS_PENDING]: JSON.stringify({ before: null, uid: 'u1' }) } })
+    await ask(d)
+    expect(storage.m[KEY_EVENT_SETTINGS_PENDING]).toBeDefined()
+  })
+})
