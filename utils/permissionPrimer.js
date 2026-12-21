@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Location from 'expo-location'
 import * as Notifications from 'expo-notifications'
+import { requestNotifications } from './notifPermission'
 
 // Permission explanation screens (redesign): before the OS pop-up, a short ADA screen says WHY
 // (components/PermissionPrimer.js draws it). Its own buttons are "Devam" / "Şimdi değil", never
@@ -16,7 +17,7 @@ const KEY = 'ada.permPrimer.v1'
 
 const API = {
   location:      { get: () => Location.getForegroundPermissionsAsync(), request: () => Location.requestForegroundPermissionsAsync() },
-  notifications: { get: () => Notifications.getPermissionsAsync(),      request: () => Notifications.requestPermissionsAsync() },
+  notifications: { get: () => Notifications.getPermissionsAsync(),      request: () => requestNotifications() },
 }
 
 // ── the visible request + the mounted hosts (App's root, and one inside any RN Modal that can

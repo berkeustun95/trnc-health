@@ -5,7 +5,9 @@ import { withTimeout } from './withTimeout'
 
 // Once the phone allows notifications, the next launch registers it for every ADA push unless the stored duty answer is "later"
 // (launchMayRegisterPush). So "later" is stored first and the old answer is put back on a no. "later" also keeps the ways in: the
-// inbox's "Bildirimleri aç" row and the one-time duty offer. `offer` is App's live copy; resolves to the undo.
+// inbox's "Bildirimleri aç" row and the one-time duty offer, except on a phone whose own question on Screen 2 was refused or
+// closed (decideReoffer checks that first, so the offer then follows that marker instead). `offer` is App's live copy;
+// resolves to the undo.
 export function offerHold(storage, offer) {
   return async () => {
     const before = offer.get()

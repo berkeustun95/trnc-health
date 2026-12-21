@@ -67,6 +67,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Find duty pharmacies in Lefke with one tap",
     dutyAlertsTickCity_karpaz: "Find duty pharmacies in Karpaz with one tap",
     dutyAlertsSettingsNote: "You can turn this off anytime in your phone's settings.",
+    dutyAlertsSettingsNoteOff: "You can turn this on anytime in your phone's settings.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Fixtures & Results",
     lsTabStandings: "Standings",
@@ -3409,6 +3410,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Lefke'deki nöbetçi eczaneleri tek dokunuşla bul",
     dutyAlertsTickCity_karpaz: "Karpaz'daki nöbetçi eczaneleri tek dokunuşla bul",
     dutyAlertsSettingsNote: "Telefonunun ayarlarından istediğin zaman kapatabilirsin.",
+    dutyAlertsSettingsNoteOff: "Telefonunun ayarlarından istediğin zaman açabilirsin.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Fikstür & Sonuçlar",
     lsTabStandings: "Puan Durumu",
@@ -6721,6 +6723,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "اعثر على الصيدليات المناوبة في ليفكي بلمسة واحدة",
     dutyAlertsTickCity_karpaz: "اعثر على الصيدليات المناوبة في كارباز بلمسة واحدة",
     dutyAlertsSettingsNote: "يمكنك إيقافه في أي وقت من إعدادات هاتفك.",
+    dutyAlertsSettingsNoteOff: "يمكنك تفعيله في أي وقت من إعدادات هاتفك.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "المباريات والنتائج",
     lsTabStandings: "الترتيب",
@@ -9828,6 +9831,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Найдите дежурные аптеки в Лефке одним касанием",
     dutyAlertsTickCity_karpaz: "Найдите дежурные аптеки в Карпазе одним касанием",
     dutyAlertsSettingsNote: "Отключить можно в любой момент в настройках телефона.",
+    dutyAlertsSettingsNoteOff: "Включить можно в любой момент в настройках телефона.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Матчи и результаты",
     lsTabStandings: "Турнирная таблица",
@@ -12947,6 +12951,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Βρείτε τα εφημερεύοντα φαρμακεία στα Λεύκα με ένα πάτημα",
     dutyAlertsTickCity_karpaz: "Βρείτε τα εφημερεύοντα φαρμακεία στα Καρπάσια με ένα πάτημα",
     dutyAlertsSettingsNote: "Μπορείτε να τις απενεργοποιήσετε οποτεδήποτε από τις ρυθμίσεις του κινητού σας.",
+    dutyAlertsSettingsNoteOff: "Μπορείτε να τις ενεργοποιήσετε οποτεδήποτε από τις ρυθμίσεις του κινητού σας.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Αγώνες & Αποτελέσματα",
     lsTabStandings: "Βαθμολογία",
@@ -16041,6 +16046,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Trouvez les pharmacies de garde à Lefke en un geste",
     dutyAlertsTickCity_karpaz: "Trouvez les pharmacies de garde dans le Karpaz en un geste",
     dutyAlertsSettingsNote: "Vous pouvez la désactiver à tout moment dans les réglages de votre téléphone.",
+    dutyAlertsSettingsNoteOff: "Vous pouvez l'activer à tout moment dans les réglages de votre téléphone.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Matchs et résultats",
     lsTabStandings: "Classement",
@@ -19140,6 +19146,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Encuentra las farmacias de guardia en Lefke con un toque",
     dutyAlertsTickCity_karpaz: "Encuentra las farmacias de guardia en Karpaz con un toque",
     dutyAlertsSettingsNote: "Puedes desactivarlas cuando quieras en los ajustes del teléfono.",
+    dutyAlertsSettingsNoteOff: "Puedes activarlas cuando quieras en los ajustes del teléfono.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Partidos y resultados",
     lsTabStandings: "Clasificación",
@@ -22236,6 +22243,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "Finde die Notdienstapotheken in Lefke mit einem Tipp",
     dutyAlertsTickCity_karpaz: "Finde die Notdienstapotheken in Karpaz mit einem Tipp",
     dutyAlertsSettingsNote: "Du kannst das jederzeit in den Einstellungen deines Handys ausschalten.",
+    dutyAlertsSettingsNoteOff: "Du kannst das jederzeit in den Einstellungen deines Handys einschalten.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "Spielplan & Ergebnisse",
     lsTabStandings: "Tabelle",
@@ -25331,6 +25339,7 @@ const translations = {
     dutyAlertsTickCity_lefke: "داروخانه‌های نوبتی در لفکه را با یک لمس پیدا کنید",
     dutyAlertsTickCity_karpaz: "داروخانه‌های نوبتی در کارپاز را با یک لمس پیدا کنید",
     dutyAlertsSettingsNote: "هر زمان بخواهید می‌توانید از تنظیمات گوشی آن را خاموش کنید.",
+    dutyAlertsSettingsNoteOff: "هر زمان بخواهید می‌توانید از تنظیمات گوشی آن را روشن کنید.",
     // ─── Live Scores (screens/LiveScoresScreen.js) ───
     lsTabFixtures: "برنامه و نتایج",
     lsTabStandings: "جدول رده‌بندی",
