@@ -146,4 +146,23 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     await openSheet()
     expect(has(t('accomFilterSort', L))).toBe(false)     // one sort only on All: no choice shown
   })
+
+  test('the Fiyat pill shows a short range; screen readers hear currency, minimum and maximum', async () => {
+    await open()
+    const P = t('accomFilterPrice', L)
+    await press(P)
+    await press('£ GBP')
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMin', L)), '500') })
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', L)), '1500') })
+    expect(has('£500–1500')).toBe(true)
+    expect(screen.getByLabelText(`${P}: at least 500, at most 1500, GBP`)).toBeTruthy()
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', L)), '') })
+    expect(has('£500+')).toBe(true)
+    expect(screen.getByLabelText(`${P}: at least 500, GBP`)).toBeTruthy()
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMin', L)), '') })
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', L)), '1500') })
+    expect(has('≤ £1500')).toBe(true)
+    expect(screen.getByLabelText(`${P}: at most 1500, GBP`)).toBeTruthy()
+    expect(has('GBP >500 <1500')).toBe(false)
+  })
 })
