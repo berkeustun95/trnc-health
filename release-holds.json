@@ -978,6 +978,14 @@
       "since": "2026-12-22",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 868,
+      "commit": "5b031251daccd120b3044adf5a62ce65e0f63e5a",
+      "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }

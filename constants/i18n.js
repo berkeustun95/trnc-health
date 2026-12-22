@@ -1132,7 +1132,7 @@ const translations = {
     // Admin
     accomAdminProperties: 'Properties', accomAdminAgents: 'Agents & Agencies',
     accomAdminPendingProps: 'Pending listings', accomAdminPendingAgents: 'Pending agents',
-    accomClear: 'Clear', accomApply: 'Apply', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Clear', accomFilters: 'Filters', accomApply: 'Apply', accomMin: 'Min', accomMax: 'Max',
     favourites: 'Favourites', showAll: 'Show all', adaOnly: 'ADA only', allFacilities: 'All facilities', noFavourites: 'No favourites yet. Tap the ♥ on any facility to save it here.', hiddenFacilitiesHint: 'ADA registered',
     yourReview: 'Your Review', getDirections: 'Get Directions', call: 'Call', visitWebsite: 'Website', viewProfile: 'View Profile',
     noFacilitiesTitle: 'No facilities yet', noFacilitiesBody: 'Verified pharmacies, clinics, and hospitals will appear here as they join ADA.',
@@ -5030,7 +5030,7 @@ const translations = {
     agentSubActive: 'Abonelik {date} tarihine kadar geçerli',
     accomAdminProperties: 'Mülkler', accomAdminAgents: 'Ajanlar & Ajanslar',
     accomAdminPendingProps: 'Bekleyen ilanlar', accomAdminPendingAgents: 'Bekleyen ajanlar',
-    accomClear: 'Temizle', accomApply: 'Uygula', accomMin: 'Min', accomMax: 'Maks',
+    accomClear: 'Temizle', accomFilters: 'Filtreler', accomApply: 'Uygula', accomMin: 'Min', accomMax: 'Maks',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Ulaşım', trSubtitle: 'Taksi, araç kiralama, transfer ve otobüs hatları',
@@ -8166,7 +8166,7 @@ const translations = {
     agentSubActive: 'الاشتراك ساري حتى {date}',
     accomAdminProperties: 'العقارات', accomAdminAgents: 'الوكلاء والوكالات',
     accomAdminPendingProps: 'الإعلانات المعلقة', accomAdminPendingAgents: 'الوكلاء المنتظرون',
-    accomClear: 'مسح', accomApply: 'تطبيق', accomMin: 'الحد الأدنى', accomMax: 'الحد الأقصى',
+    accomClear: 'مسح', accomFilters: 'الفلاتر', accomApply: 'تطبيق', accomMin: 'الحد الأدنى', accomMax: 'الحد الأقصى',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'المواصلات', trSubtitle: 'تاكسي وتأجير سيارات ونقل وخطوط حافلات',
@@ -11294,7 +11294,7 @@ const translations = {
     agentSubActive: 'Подписка активна до {date}',
     accomAdminProperties: 'Объекты', accomAdminAgents: 'Агенты и агентства',
     accomAdminPendingProps: 'Объявления на рассмотрении', accomAdminPendingAgents: 'Агенты на рассмотрении',
-    accomClear: 'Сбросить', accomApply: 'Применить', accomMin: 'Мин', accomMax: 'Макс',
+    accomClear: 'Сбросить', accomFilters: 'Фильтры', accomApply: 'Применить', accomMin: 'Мин', accomMax: 'Макс',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Транспорт', trSubtitle: 'Такси, аренда авто, трансферы и автобусные маршруты',
@@ -14412,7 +14412,7 @@ const translations = {
     agentSubActive: 'Η συνδρομή είναι ενεργή έως {date}',
     accomAdminProperties: 'Ακίνητα', accomAdminAgents: 'Πράκτορες & Γραφεία',
     accomAdminPendingProps: 'Αγγελίες σε αναμονή', accomAdminPendingAgents: 'Πράκτορες σε αναμονή',
-    accomClear: 'Καθαρισμός', accomApply: 'Εφαρμογή', accomMin: 'Ελάχ.', accomMax: 'Μέγ.',
+    accomClear: 'Καθαρισμός', accomFilters: 'Φίλτρα', accomApply: 'Εφαρμογή', accomMin: 'Ελάχ.', accomMax: 'Μέγ.',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Μεταφορές', trSubtitle: 'Ταξί, ενοικίαση αυτοκινήτων, μεταφορές & δρομολόγια λεωφορείων',
@@ -17521,7 +17521,7 @@ const translations = {
     agentSubActive: "Abonnement actif jusqu'au {date}",
     accomAdminProperties: 'Biens', accomAdminAgents: 'Agents & Agences',
     accomAdminPendingProps: 'Annonces en attente', accomAdminPendingAgents: 'Agents en attente',
-    accomClear: 'Effacer', accomApply: 'Appliquer', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Effacer', accomFilters: 'Filtres', accomApply: 'Appliquer', accomMin: 'Min', accomMax: 'Max',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transport', trSubtitle: 'Taxis, location de voitures, transferts & lignes de bus',
@@ -20628,7 +20628,7 @@ const translations = {
     agentSubActive: 'Suscripción activa hasta el {date}',
     accomAdminProperties: 'Propiedades', accomAdminAgents: 'Agentes y Agencias',
     accomAdminPendingProps: 'Anuncios pendientes', accomAdminPendingAgents: 'Agentes pendientes',
-    accomClear: 'Limpiar', accomApply: 'Aplicar', accomMin: 'Mín', accomMax: 'Máx',
+    accomClear: 'Limpiar', accomFilters: 'Filtros', accomApply: 'Aplicar', accomMin: 'Mín', accomMax: 'Máx',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transporte', trSubtitle: 'Taxis, alquiler de coches, traslados y rutas de autobús',
@@ -23735,7 +23735,7 @@ const translations = {
     agentSubActive: 'Abonnement aktiv bis {date}',
     accomAdminProperties: 'Immobilien', accomAdminAgents: 'Makler & Büros',
     accomAdminPendingProps: 'Ausstehende Anzeigen', accomAdminPendingAgents: 'Ausstehende Makler',
-    accomClear: 'Löschen', accomApply: 'Anwenden', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Löschen', accomFilters: 'Filter', accomApply: 'Anwenden', accomMin: 'Min', accomMax: 'Max',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transport', trSubtitle: 'Taxis, Mietwagen, Transfers & Buslinien',
@@ -26837,7 +26837,7 @@ const translations = {
     agentSubActive: 'اشتراک تا {date} فعال است',
     accomAdminProperties: 'ملک‌ها', accomAdminAgents: 'مشاوران و آژانس‌ها',
     accomAdminPendingProps: 'آگهی‌های در انتظار', accomAdminPendingAgents: 'مشاوران در انتظار',
-    accomClear: 'پاک کردن', accomApply: 'اعمال', accomMin: 'حداقل', accomMax: 'حداکثر',
+    accomClear: 'پاک کردن', accomFilters: 'فیلترها', accomApply: 'اعمال', accomMin: 'حداقل', accomMax: 'حداکثر',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'حمل‌ونقل', trSubtitle: 'تاکسی، اجاره خودرو، ترانسفر و مسیرهای اتوبوس',
