@@ -29,6 +29,18 @@ test('a bounce only when the trigger turns to a new truthy value', () => {
   act(() => { tree.unmount() })
 })
 
+test('ref.bounce() starts at once, and not with reduce motion on', () => {
+  const ref = React.createRef()
+  act(() => { renderer.create(<Pulse ref={ref}><Text>x</Text></Pulse>) })
+  act(() => { ref.current.bounce() })
+  expect(Animated.sequence).toHaveBeenCalledTimes(1)
+  useReduceMotion.mockReturnValue(true)
+  const r2 = React.createRef()
+  act(() => { renderer.create(<Pulse ref={r2}><Text>x</Text></Pulse>) })
+  act(() => { r2.current.bounce() })
+  expect(Animated.sequence).toHaveBeenCalledTimes(1)
+})
+
 test('no bounce with reduce motion on', () => {
   useReduceMotion.mockReturnValue(true)
   let tree
@@ -66,7 +78,7 @@ test('only the agreed spots use it; shared buttons that provider and partner scr
   expect(live).toMatch(/<IconSwap name=\{filled \? 'notifications'/)
   expect(live).toMatch(/<Pulse trigger=\{on\}>\s*<IconSwap name=\{on \? 'star'/)
   expect(read('components/OliMic.js')).toMatch(/<IconSwap name=\{listening \? 'stop-circle'/)
-  expect(read('components/OliChatSheet.js')).toMatch(/<Pulse trigger=\{sendTap\}>/)
+  expect(read('components/OliChatSheet.js')).toMatch(/sendPulse\.current\?\.bounce\(\); haptic\(\); send\(input\)/)
   const fav = read('components/home/FavouritesEditSheet.js')
   expect(fav).toMatch(/<Pulse trigger=\{bump\}/)
   expect(fav).toMatch(/<Swap swapKey=\{draft\.includes\(mod\.id\)\}/)

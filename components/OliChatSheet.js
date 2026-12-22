@@ -166,7 +166,7 @@ export default function OliChatSheet({ lang, userLocation, userId, isGuest, onNa
   const pendingRef = useRef([])                       // not saved yet, oldest first: { row, inflight? }
   const retryingRef = useRef(false)
   const sendingRef = useRef(false)                    // `busy` is state: two taps in one frame both read false
-  const [sendTap, setSendTap] = useState(0)          // the send button bounces on each tap that sends
+  const sendPulse = useRef(null)                      // the send button bounces on each tap that sends
   const inputRef = useRef('')
   inputRef.current = input
   const voice = useVoiceInput({ lang, getText: () => inputRef.current, onText: setInput })
@@ -397,10 +397,10 @@ export default function OliChatSheet({ lang, userLocation, userId, isGuest, onNa
             />
             {voice.available && <MicButton lang={lang} listening={voice.listening} onPress={voice.toggle} />}
           </View>
-          <Pulse trigger={sendTap}>
+          <Pulse ref={sendPulse}>
             <TouchableOpacity style={[s.send, !canSend && s.sendOff]} disabled={!canSend} activeOpacity={press.small}
               accessibilityRole="button" accessibilityLabel={t('oliChatSend', lang)} accessibilityState={{ disabled: !canSend }}
-              onPress={() => { setSendTap(n => n + 1); haptic(); send(input) }}>
+              onPress={() => { sendPulse.current?.bounce(); haptic(); send(input) }}>
               <Ionicons name="arrow-up" size={20} color={colors.onPrimary} />
             </TouchableOpacity>
           </Pulse>
