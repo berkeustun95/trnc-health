@@ -80,24 +80,28 @@ function Pill({ label, on, onPress, icon }) {
   )
 }
 
+// Follows also load in (screen open, app back in front): only the control the user just tapped animates.
+// fx = that tap's counter for this control's key, else 0.
+const tapFx = (follow, key) => (follow?.lastTap?.key === key ? follow.lastTap.n : 0)
+
 // The bell on a fixture (and the star on a standings row): its own 44 x 44 button, never part of the row's one reading.
-function FollowBell({ state, label, onPress }) {
+function FollowBell({ state, label, onPress, fx }) {
   const filled = state !== 'none'
   return (
     <TouchableOpacity style={s.bellBtn} onPress={onPress} activeOpacity={press.small} hitSlop={{ top: 0, bottom: 0, left: 8, right: 8 }}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filled }}>
-      <IconSwap name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
+      <IconSwap still={!fx} name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
       {state === 'team' && <View style={s.badge}><Ionicons name="star" size={11} color={colors.primaryDark} /></View>}
     </TouchableOpacity>
   )
 }
 
-function FollowStar({ on, label, onPress }) {
+function FollowStar({ on, label, onPress, fx }) {
   return (
     <TouchableOpacity style={s.iconBtn} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
-      <Pulse trigger={on}>
-        <IconSwap name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+      <Pulse trigger={on && fx ? fx : 0}>
+        <IconSwap still={!fx} name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
       </Pulse>
     </TouchableOpacity>
   )
@@ -111,11 +115,11 @@ const kickedOffAt = (m, tbd) => (tbd || !m.kickoff_at ? null : Date.parse(m.kick
 
 // One team of a fixture row: a tap stars or unstars it (only a team KTFF gave an id). The row keeps its one reading for a
 // screen reader; the follow lives in the row's accessibility actions instead.
-function FixtureSide({ home, name, logo, on, onPress }) {
+function FixtureSide({ home, name, logo, on, onPress, fx }) {
   const inner = (
     <>
       {home && <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{name || '—'}</Text>}
-      <Pulse trigger={on}>
+      <Pulse trigger={on && fx ? fx : 0}>
         <TeamLogo uri={logo} />
         {on && <View style={[s.logoStar, home ? s.logoStarHome : s.logoStarAway]}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
       </Pulse>
@@ -166,19 +170,19 @@ function FixtureRow({ m, lang, follow }) {
     const text = matchOn ? t('lsUnfollowMatchA11y', lang).replace('{match}', match)
       : viaTeam ? t('lsFollowedViaTeam', lang).replace('{team}', viaTeam)
       : t('lsFollowMatchA11y', lang).replace('{match}', match)
-    bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text}
+    bell = <FollowBell state={viaTeam ? 'team' : matchOn ? 'match' : 'none'} label={text} fx={tapFx(follow, `m${m.match_id}`)}
       onPress={() => follow.onBell(m, { matchOn, viaTeam, started: !!kicked && kicked <= Date.now() })} />
   }
   const row = (
     <View style={[s.row, !!bell && s.rowBell]} accessible accessibilityLabel={label}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={actions.length ? e => run[e.nativeEvent.actionName]?.() : undefined}>
-      <FixtureSide home name={home} logo={m.home_logo_url} on={homeOn} onPress={starHome} />
+      <FixtureSide home name={home} logo={m.home_logo_url} on={homeOn} onPress={starHome} fx={tapFx(follow, `t${m.home_team_id}`)} />
       <View style={s.mid}>
         <Text style={played ? s.score : s.vs}>{played ? `${m.home_score} – ${m.away_score}` : 'VS'}</Text>
         {!played && !!time && <Text style={s.kick} numberOfLines={3}>{time}</Text>}
       </View>
-      <FixtureSide name={away} logo={m.away_logo_url} on={awayOn} onPress={starAway} />
+      <FixtureSide name={away} logo={m.away_logo_url} on={awayOn} onPress={starAway} fx={tapFx(follow, `t${m.away_team_id}`)} />
     </View>
   )
   if (!bell) return row
@@ -255,7 +259,7 @@ function StandingRow({ r, lang, wide, legend, follow }) {
   return (
     <View style={s.stFollowRow}>
       <View style={s.stInfo} accessible accessibilityLabel={label}>{info}</View>
-      <FollowStar on={on} onPress={() => follow.onStar(r, team)}
+      <FollowStar on={on} onPress={() => follow.onStar(r, team)} fx={tapFx(follow, `t${r.team_id}`)}
         label={t(on ? 'lsUnfollowTeamA11y' : 'lsFollowTeamA11y', lang).replace('{team}', team)} />
     </View>
   )
@@ -653,8 +657,10 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     if (err) { setMatchIds(l => (l.includes(id) ? l : [...l, id])); failFollow(err, true) }
   })()
   const askAccount = () => onRequireAccount?.('lsFollowGuestGate', { leagueId, week, tab })
+  const [lastTap, setLastTap] = useState({ key: null, n: 0 })   // the follow control the user just tapped (tapFx)
   const onStar = (r, name) => {
     if (guest) return askAccount()
+    setLastTap(f => ({ key: `t${r.team_id}`, n: f.n + 1 }))
     if (teamIds.has(r.team_id)) { say(fill(t('lsUnfollowedTeamToast', lang), { team: name })); return removeTeam(r.team_id) }
     return guarded(`t${r.team_id}`, async () => {
       const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
@@ -669,6 +675,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
   }
   const onBell = (m, { matchOn, viaTeam, started }) => {
     if (guest) return askAccount()
+    setLastTap(f => ({ key: `m${m.match_id}`, n: f.n + 1 }))
     if (matchOn) return removeMatch(m.match_id)
     if (viaTeam) return say(fill(t('lsFollowedViaTeam', lang), { team: viaTeam }))
     return guarded(`m${m.match_id}`, async () => {
@@ -688,7 +695,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     else { pushOnRef.current = v; if (v) syncToken(true) }
     setSwitchBusy(false)
   }
-  const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell } : null
+  const followProps = follow ? { teamIds, matchIds: matchSet, onStar, onBell, lastTap } : null
 
   const leagueName = id => {
     const l = leagues.find(x => x.league_id === id)
