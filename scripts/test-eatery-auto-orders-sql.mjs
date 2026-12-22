@@ -398,12 +398,16 @@ const probes = {
     out.push(['exactly ONE alert per admin, text = a fixed phrase + the restaurant name only', [await alerts(d, 'Automatic orders switched off%') - a0, (await q(d, `SELECT body FROM public.notifications WHERE title = 'WhatsApp orders' AND body LIKE 'Automatic orders switched off%' ORDER BY id DESC LIMIT 1`))[0]?.body],
       [admins, 'Automatic orders switched off after 3 failed deliveries in a row: Harness zz-e']])
     out.push(['the failed sends erased their contact rows', [(await orderRow(d, o[1].code)).contacts, (await orderRow(d, o3.code)).contacts], [0, 0]])
+    const replay = await resultCall(d, o3.sendId, 'failed', '131026', true), replayAlerts = await alerts(d, 'Automatic orders switched off%') - a0
+    out.push(['REPLAY (Meta redelivery) of the third failure: no second streak step, no second alert, no change', [replay.rows?.[0]?.r?.changed, replay.rows?.[0]?.r?.auto_off, await st(), replayAlerts], [false, false, { fail_streak: 3, en: false }, admins]])
     const again = await as(d, 'user:9', `SELECT public.admin_set_eatery_auto_order('${PID.e}', true) AS r`)
     out.push(['an admin switching it back on resets the streak', [again.ok, await st()], [true, { fail_streak: 0, en: true }]])
     const p1 = await autoOrder(d, 48, PID.e), p2 = await autoOrder(d, 49, PID.e)
     await resultCall(d, p1.sendId, 'failed', '131026', true)
     const dv = await resultCall(d, p2.sendId, 'delivered')
     out.push(['a DELIVERY resets the streak and erases the contact row', [(await st()).fail_streak, (await orderRow(d, p2.code)).contacts, dv.rows?.[0]?.r?.state], [0, 0, 'delivered']])
+    const dv2 = await resultCall(d, p2.sendId, 'delivered'), rf = await resultCall(d, p1.sendId, 'failed', '131026', true)
+    out.push(['REPLAY of a delivered status and of an earlier failure: no change, streak stays 0', [dv2.rows?.[0]?.r?.changed, dv2.rows?.[0]?.r?.state, rf.rows?.[0]?.r?.changed, (await st()).fail_streak], [false, 'delivered', false, 0]])
     return out
   },
   async template(d) {

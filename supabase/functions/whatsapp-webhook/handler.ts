@@ -40,6 +40,7 @@ export async function handleWebhook(req: Request, deps: Deps): Promise<Response>
   let applied = 0, unknownSend = 0, confirmed = 0, ignored = 0, rpcErrors = 0
   for (const s of ev.statuses) {
     const sendId = s.sendId ?? (s.wamid ? await db.sendIdByWamid(s.wamid) : null)
+    if (sendId === 'error') { rpcErrors++; continue }
     if (sendId === null) { unknownSend++; continue }
     const failed = s.state === 'failed'
     const verdict = failed ? classifyMetaError(null, s.errorCode) : null
@@ -57,7 +58,9 @@ export async function handleWebhook(req: Request, deps: Deps): Promise<Response>
   }
   const dropped = Object.entries(ev.dropped).map(([t, c]) => `${t}:${c}`).join(',')
   deps.log(`statuses=${ev.statuses.length} applied=${applied} unknown_send=${unknownSend} buttons=${ev.buttons.length} confirmed=${confirmed} ignored=${ignored} dropped=${dropped || 'none'} foreign=${ev.foreign} rpc_errors=${rpcErrors}`)
-  return text(200, 'ok')
+  // A failed database call means Meta must redeliver the whole payload. Replays are harmless: eatery_order_send_result is forward-only
+  // and terminal states never move; eatery_order_confirm moves the order and pushes once (20261321, covered by the SQL harness).
+  return rpcErrors > 0 ? text(503, 'retry') : text(200, 'ok')
 }
 
 async function verifyRequest(req: Request, deps: Deps): Promise<Response> {

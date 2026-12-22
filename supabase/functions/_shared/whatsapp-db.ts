@@ -3,7 +3,8 @@
 export type FetchFn = typeof fetch
 export interface Db {
   rpc(fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; status: number; body: unknown }>
-  sendIdByWamid(wamid: string): Promise<number | null>
+  // 'error' = the lookup itself failed (network / non-2xx): not the same as null (no such send), so a caller can ask for a retry.
+  sendIdByWamid(wamid: string): Promise<number | null | 'error'>
 }
 
 export const WAMID_RE = /^[A-Za-z0-9._=+/-]{1,200}$/
@@ -35,12 +36,12 @@ export function makeDb(cfg: { url: string; key: string; fetchFn: FetchFn }): Db 
         const res = await cfg.fetchFn(`${base}/rest/v1/eatery_order_sends?select=id&or=(wamid.eq.${v},wamid_first.eq.${v})&limit=1`, {
           headers, signal: AbortSignal.timeout(TIMEOUT_MS),
         })
-        if (!res.ok) return null
+        if (!res.ok) return 'error'
         const rows = await res.json()
         const id = Array.isArray(rows) && rows.length === 1 ? rows[0]?.id : null
         return Number.isSafeInteger(id) && id > 0 ? id : null
       } catch {
-        return null
+        return 'error'
       }
     },
   }

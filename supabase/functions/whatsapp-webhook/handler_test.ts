@@ -129,11 +129,52 @@ Deno.test('text, images and every other inbound message cause NO database call a
   assertEquals(g.logs, ['statuses=0 applied=0 unknown_send=0 buttons=0 confirmed=0 ignored=0 dropped=text:1,image:1 foreign=0 rpc_errors=0'])
 })
 
-Deno.test('a database error is not an HTTP error: a valid signature is always answered 200', async () => {
-  const g = rig(); const f = g.deps.fetchFn
-  g.deps.fetchFn = (async (u: string, i?: RequestInit) => String(u).includes('/rpc/') ? new Response('{}', { status: 500 }) : await f(u, i)) as typeof fetch
-  const res = await handleWebhook(await post(value({ statuses: [st()], messages: [{ from: '905480000000', id: 'w', type: 'button', button: { payload: 's:41' } }] })), g.deps)
-  assertEquals(res.status, 200); assert(g.logs[0].includes('rpc_errors=2'))
+const withFetch = (g: ReturnType<typeof rig>, bad: (u: string) => 'status' | 'throw' | null) => {
+  const f = g.deps.fetchFn
+  g.deps.fetchFn = (async (u: string, i?: RequestInit) => {
+    const m = bad(String(u))
+    if (m === 'throw') throw new Error('network')
+    if (m === 'status') return new Response('{}', { status: 500 })
+    return await f(u, i)
+  }) as typeof fetch
+}
+const tap = { from: '905480000000', id: 'w', type: 'button', button: { payload: 's:41' } }
+
+Deno.test('RED-FIRST: a failed database call (RPC non-2xx, network error, wamid lookup) is answered 503 with no detail so Meta redelivers; the other events are still processed', async () => {
+  const cases: [string, Record<string, unknown>, (u: string) => 'status' | 'throw' | null][] = [
+    ['status rpc 500', { statuses: [st()] }, u => u.includes('/rpc/') ? 'status' : null],
+    ['status rpc network error', { statuses: [st()] }, u => u.includes('/rpc/') ? 'throw' : null],
+    ['button rpc 500', { messages: [tap] }, u => u.includes('/rpc/') ? 'status' : null],
+    ['button rpc network error', { messages: [tap] }, u => u.includes('/rpc/') ? 'throw' : null],
+    ['wamid lookup 500', { statuses: [st({ biz_opaque_callback_data: undefined })] }, u => u.includes('/rest/v1/eatery_order_sends') ? 'status' : null],
+    ['wamid lookup network error', { statuses: [st({ biz_opaque_callback_data: undefined })] }, u => u.includes('/rest/v1/eatery_order_sends') ? 'throw' : null],
+  ]
+  for (const [name, o, bad] of cases) {
+    const g = rig({}, undefined, () => [{ id: 77 }]); withFetch(g, bad)
+    const res = await handleWebhook(await post(value(o)), g.deps)
+    assertEquals(res.status, 503, name); assertEquals(await res.text(), 'retry', name); assert(g.logs[0].includes('rpc_errors=1'), name)
+  }
+  const g = rig(); withFetch(g, u => u.endsWith('/rpc/eatery_order_send_result') ? 'status' : null)
+  const res = await handleWebhook(await post(value({ statuses: [st()], messages: [tap] })), g.deps)
+  assertEquals(res.status, 503); assertEquals(g.rpc('eatery_order_confirm').length, 1)
+})
+
+Deno.test('POSITIVE CONTROL: database ok -> 200; unknown wamid, dropped messages and another phone number id stay 200', async () => {
+  const ok = rig({}, () => ({ status: 'ok' }))
+  assertEquals((await handleWebhook(await post(value({ statuses: [st()], messages: [tap] })), ok.deps)).status, 200)
+  const unknown = rig({}, undefined, () => [])
+  assertEquals((await handleWebhook(await post(value({ statuses: [st({ biz_opaque_callback_data: undefined })] })), unknown.deps)).status, 200)
+  const dropped = rig(); withFetch(dropped, () => 'status')
+  assertEquals((await handleWebhook(await post(value({ messages: [{ from: '905550000000', id: 'w', type: 'text', text: { body: 'x' } }] })), dropped.deps)).status, 200)
+  const foreign = rig(); withFetch(foreign, () => 'status')
+  assertEquals((await handleWebhook(await post(value({ statuses: [st()] }, '999')), foreign.deps)).status, 200)
+})
+
+Deno.test('REPLAY: the same payload twice sends the same calls twice (no hidden state here); the database makes it a no-op (SQL harness REPLAY cases)', async () => {
+  const payload = value({ statuses: [st()], messages: [tap] })
+  const g1 = rig(), g2 = rig()
+  await handleWebhook(await post(payload), g1.deps); await handleWebhook(await post(payload), g2.deps)
+  assertEquals(g1.calls, g2.calls); assertEquals(g1.calls.length, 2)
 })
 
 Deno.test('NO PERSONAL DATA in any log line, across every kind of request', async () => {
