@@ -11,7 +11,7 @@ const useReduceMotion = require('../utils/useReduceMotion')
 const Pulse = require('../components/ui/Pulse').default
 const IconSwap = require('../components/ui/IconSwap').default
 
-beforeEach(() => { useReduceMotion.mockReturnValue(false); jest.spyOn(Animated, 'sequence') })
+beforeEach(() => { useReduceMotion.mockReturnValue(false); jest.spyOn(Animated, 'timing') })
 afterEach(() => jest.restoreAllMocks())
 
 const bounce = (trigger) => <Pulse trigger={trigger}><Text>x</Text></Pulse>
@@ -19,13 +19,13 @@ const bounce = (trigger) => <Pulse trigger={trigger}><Text>x</Text></Pulse>
 test('a bounce only when the trigger turns to a new truthy value', () => {
   let tree
   act(() => { tree = renderer.create(bounce(false)) })
-  expect(Animated.sequence).not.toHaveBeenCalled()          // first render: never
+  expect(Animated.timing).not.toHaveBeenCalled()          // first render: never
   act(() => { tree.update(bounce(true)) })
-  expect(Animated.sequence).toHaveBeenCalledTimes(1)        // follow
+  expect(Animated.timing).toHaveBeenCalledTimes(1)        // follow
   act(() => { tree.update(bounce(false)) })
-  expect(Animated.sequence).toHaveBeenCalledTimes(1)        // unfollow: no bounce
+  expect(Animated.timing).toHaveBeenCalledTimes(1)        // unfollow: no bounce
   act(() => { tree.update(bounce(1)) }); act(() => { tree.update(bounce(2)) })
-  expect(Animated.sequence).toHaveBeenCalledTimes(3)        // each send / pin counts
+  expect(Animated.timing).toHaveBeenCalledTimes(3)        // each send / pin counts
   act(() => { tree.unmount() })
 })
 
@@ -33,12 +33,12 @@ test('ref.bounce() starts at once, and not with reduce motion on', () => {
   const ref = React.createRef()
   act(() => { renderer.create(<Pulse ref={ref}><Text>x</Text></Pulse>) })
   act(() => { ref.current.bounce() })
-  expect(Animated.sequence).toHaveBeenCalledTimes(1)
+  expect(Animated.timing).toHaveBeenCalledTimes(1)
   useReduceMotion.mockReturnValue(true)
   const r2 = React.createRef()
   act(() => { renderer.create(<Pulse ref={r2}><Text>x</Text></Pulse>) })
   act(() => { r2.current.bounce() })
-  expect(Animated.sequence).toHaveBeenCalledTimes(1)
+  expect(Animated.timing).toHaveBeenCalledTimes(1)
 })
 
 test('no bounce with reduce motion on', () => {
@@ -46,7 +46,7 @@ test('no bounce with reduce motion on', () => {
   let tree
   act(() => { tree = renderer.create(bounce(0)) })
   act(() => { tree.update(bounce(1)) })
-  expect(Animated.sequence).not.toHaveBeenCalled()
+  expect(Animated.timing).not.toHaveBeenCalled()
 })
 
 const icons = tree => tree.root.findAll(n => n.type === 'Icon').map(n => n.props.name)
