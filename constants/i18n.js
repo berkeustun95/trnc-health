@@ -26802,7 +26802,7 @@ const translations = {
     accomFilterDistrict: 'ناحیه', accomFilterType: 'نوع', accomFilterAgency: 'آژانس', accomFilterSort: 'مرتب‌سازی',
     accomFilterPrice: 'قیمت', accomFilterPriceRange: 'بازه قیمتی',
     accomPerMonth: '/ماه', accomPerNight: '/شب', accomTotal: 'کل',
-    accomBeds: 'تخت', accomBaths: 'حمام', accomFurnished: 'مبله', accomUnfurnished: 'بدون مبل',
+    accomBeds: 'تخت', accomBaths: 'حمام', accomFurnished: 'مبله', accomUnfurnished: 'نامبله',
     accomIndependent: 'مشاور مستقل', accomNoResults: 'ملکی یافت نشد', accomNoResultsSub: 'فیلترها را تنظیم کنید',
     accomAddListing: 'افزودن آگهی', accomMyListings: 'آگهی‌های من',
     accomBecomeAgent: 'ملک خود را ثبت کنید', accomBecomeAgentSub: 'به عنوان مشاور ملکی ثبت‌نام کنید تا ملک خود را در ADA ثبت کنید',
