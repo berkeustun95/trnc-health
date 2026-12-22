@@ -411,7 +411,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261314_onboarding_events_push_asks.sql', '64607c70c146f2f11aec12cb8e45935cbd5359f7818ce62979358beed1e18a1e'),
   ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099'),
   ('20261320_crunchy_express_options_site_1221.sql', '0fb4c2eed5ae3268869f9325cdabbb0cb473da5ab7608f144139a3048d4b5c2b'),
-  ('20261321_eatery_auto_orders.sql', '4d24514a23d1f64ee5b2e7a74f4ef0b6ee37a728cd9fd0a627a1d42758193fe7'),
+  ('20261321_eatery_auto_orders.sql', 'dda67b5c38202864e1513973d3c217d67a27408025bbc0b4702130e9e82e74a7'),
   ('20261322_undo_eatery_auto_orders.sql', 'e771a9c594129dcd36dfb90f7a7f83d723f270008f9452bc8758f32db94e6ea7')
 )
 SELECT * FROM (

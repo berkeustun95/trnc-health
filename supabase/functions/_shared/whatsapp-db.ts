@@ -3,7 +3,7 @@
 export type FetchFn = typeof fetch
 export interface Db {
   rpc(fn: string, args: Record<string, unknown>): Promise<{ ok: boolean; status: number; body: unknown }>
-  // 'error' = the lookup itself failed (network error or 5xx): not the same as null (no such send), so a caller can ask for a retry. A 4xx counts as not found: a malformed lookup must never loop Meta's redelivery.
+  // 'error' = the lookup itself failed (network error, 5xx, 401, 403, 408 or 429: a bad key, a lock-out or a throttle is ours to retry): not the same as null (no such send), so a caller can ask for a retry. Any other 4xx counts as not found: a malformed lookup must never loop Meta's redelivery.
   sendIdByWamid(wamid: string): Promise<number | null | 'error'>
 }
 
@@ -37,7 +37,7 @@ export function makeDb(cfg: { url: string; key: string; fetchFn: FetchFn }): Db 
         const res = await cfg.fetchFn(`${base}/rest/v1/eatery_order_sends?select=id&or=(wamid.eq.${v},wamid_first.eq.${v})&limit=1`, {
           headers, signal: AbortSignal.timeout(TIMEOUT_MS),
         })
-        if (res.status >= 500) return 'error'
+        if (res.status >= 500 || [401, 403, 408, 429].includes(res.status)) return 'error'
         if (!res.ok) return null
         const rows = await res.json()
         const id = Array.isArray(rows) && rows.length === 1 ? rows[0]?.id : null

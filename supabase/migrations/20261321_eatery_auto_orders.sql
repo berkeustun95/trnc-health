@@ -211,7 +211,7 @@ BEGIN
     RETURN NULL;
   END IF;
   v_t := btrim(p_j #>> '{}');
-  IF v_t ~ '[[:cntrl:]\u0080-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]' OR char_length(v_t) > p_max OR (p_required AND v_t = '') THEN
+  IF v_t ~ '[[:cntrl:]\u0080-\u009f\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]' OR char_length(v_t) > p_max OR (p_required AND v_t = '') THEN
     RETURN NULL;
   END IF;
   RETURN v_t;
@@ -1425,7 +1425,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261321_eatery_auto_orders.sql', '4d24514a23d1f64ee5b2e7a74f4ef0b6ee37a728cd9fd0a627a1d42758193fe7')
+VALUES ('20261321_eatery_auto_orders.sql', 'dda67b5c38202864e1513973d3c217d67a27408025bbc0b4702130e9e82e74a7')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
