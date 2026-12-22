@@ -177,8 +177,9 @@ const s = StyleSheet.create({
   header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title:       { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   // 44 x 44 on the box itself: on Android a hitSlop does not reach past the header row, which is only as tall as the title.
-  // The negative margins keep the row and the sheet exactly as they were.
-  doneBtn:     { minWidth: TAP, minHeight: TAP, marginVertical: -11, marginRight: -8, paddingHorizontal: 8,
+  // The negative margins keep the row and the sheet exactly as they were. The box reaches up into the sheet's padding
+  // and stops at the hint below: Android hands a tap on the hint text to the hint, not to Bitti (measured on the phone).
+  doneBtn:     { minWidth: TAP, minHeight: TAP, marginTop: -16, marginBottom: -6, marginRight: -8, paddingHorizontal: 8,
                  alignItems: 'flex-end', justifyContent: 'center' },
   done:        { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
   hint:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6, lineHeight: 18 },
