@@ -949,7 +949,7 @@
     },
     {
       "pr": 865,
-      "commit": "bc3fb09492883f619ef5645eec0179d6161aaf12",
+      "commit": "017ccb451f21f0b97309a2650e96964c435f0b2f",
       "what": "Feel pass C: bounce + haptic (favourites pin, Canlı Skor team follow, Oli send) and icon crossfade (bell, star, mic, pin badge); off with reduce motion",
       "since": "2026-12-22",
       "cleared": false,
