@@ -957,7 +957,7 @@
     },
     {
       "pr": 866,
-      "commit": "c1e30a20dcc5383c1b99c9267b6a5fa02d3a7921",
+      "commit": "4fa569726e04f59e8c4e2c7f0545b046d9f87493",
       "what": "Feel pass D: Nöbetçi Eczaneler card opens its full address on tap, other cards dim; Ara/Yol tarifi unchanged",
       "since": "2026-12-22",
       "cleared": false,
