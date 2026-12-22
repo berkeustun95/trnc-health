@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
-  TextInput, ScrollView, Dimensions, Modal, Pressable,
+  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
@@ -640,8 +640,6 @@ export default function AccommodationScreen({
     setFiltersOpen(false)
   }
 
-  // areaOptions() sorts with the 'tr' collator — see constants/areas.js.
-  const areaChoices = useMemo(() => (district ? areaOptions(district) : []), [district])
 
   function sortLabel(s) {
     if (s === 'price_asc')  return t('accomSortPriceLow', lang)
@@ -961,7 +959,10 @@ function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, ap
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard>
-      <ScrollView style={fs.scroll} contentContainerStyle={fs.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      {/* liftForKeyboard is Android-only; on iOS the scroll view insets itself above the keyboard so Min. arsa can be
+          scrolled into view, and a drag puts the keyboard away to reach Uygula. */}
+      <ScrollView style={fs.scroll} contentContainerStyle={fs.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
         <Text style={fs.label}>{t('accomFilterArea', lang)}</Text>
         <TouchableOpacity style={[fs.field, d.area && fs.fieldOn]} activeOpacity={0.8} accessibilityRole="button"
           accessibilityLabel={`${t('accomFilterArea', lang)}: ${d.area ? areaName(d.area, d.district) : t('filterAll', lang)}`}
@@ -976,7 +977,9 @@ function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, ap
           value={d.district}
           onChange={v => {
             if (v !== d.district) setD(x => ({ ...x, district: v, area: null }))
-            if (chain && v) setPick('area')
+            // iOS cannot present the area list while the İlçe list is still dismissing (FilterDropdown's note), and here both
+            // sit inside the sheet's own Modal: wait for the slide-out there.
+            if (chain && v) { if (Platform.OS === 'ios') setTimeout(() => setPick('area'), 450); else setPick('area') }
           }}
           open={pick === 'district'}
           onOpenChange={o => { if (!o) { setChain(false); setPick(cur => (cur === 'district' ? null : cur)) } }} />
