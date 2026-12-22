@@ -11,6 +11,8 @@ import { loadOliHistory, saveOliMessage, saveRefused, deleteOliHistory } from '.
 import { localDateKey } from '../utils/dutyStatus'
 import { IconButton, ErrorState, RowSkeleton, ConfirmDialog } from './ui'
 import { useVoiceInput, MicButton } from './OliMic'
+import Pulse from './ui/Pulse'
+import { haptic } from './ui/haptics'
 
 // ─── Ask Oli guided chat (OLI_CHAT) ──────────────────────────────────────────
 // Replaces OliSearchSheet when OLI_CHAT is on, with the SAME interface (openRef / closeRef / onOpenChange /
@@ -164,6 +166,7 @@ export default function OliChatSheet({ lang, userLocation, userId, isGuest, onNa
   const pendingRef = useRef([])                       // not saved yet, oldest first: { row, inflight? }
   const retryingRef = useRef(false)
   const sendingRef = useRef(false)                    // `busy` is state: two taps in one frame both read false
+  const [sendTap, setSendTap] = useState(0)          // the send button bounces on each tap that sends
   const inputRef = useRef('')
   inputRef.current = input
   const voice = useVoiceInput({ lang, getText: () => inputRef.current, onText: setInput })
@@ -394,11 +397,13 @@ export default function OliChatSheet({ lang, userLocation, userId, isGuest, onNa
             />
             {voice.available && <MicButton lang={lang} listening={voice.listening} onPress={voice.toggle} />}
           </View>
-          <TouchableOpacity style={[s.send, !canSend && s.sendOff]} disabled={!canSend} activeOpacity={press.small}
-            accessibilityRole="button" accessibilityLabel={t('oliChatSend', lang)} accessibilityState={{ disabled: !canSend }}
-            onPress={() => send(input)}>
-            <Ionicons name="arrow-up" size={20} color={colors.onPrimary} />
-          </TouchableOpacity>
+          <Pulse trigger={sendTap}>
+            <TouchableOpacity style={[s.send, !canSend && s.sendOff]} disabled={!canSend} activeOpacity={press.small}
+              accessibilityRole="button" accessibilityLabel={t('oliChatSend', lang)} accessibilityState={{ disabled: !canSend }}
+              onPress={() => { setSendTap(n => n + 1); haptic(); send(input) }}>
+              <Ionicons name="arrow-up" size={20} color={colors.onPrimary} />
+            </TouchableOpacity>
+          </Pulse>
         </View>
       </KeyboardAvoidingView>
       </View>

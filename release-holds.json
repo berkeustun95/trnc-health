@@ -962,6 +962,14 @@
       "since": "2026-12-22",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 865,
+      "commit": "bc3fb09492883f619ef5645eec0179d6161aaf12",
+      "what": "Feel pass C: bounce + haptic (favourites pin, Canlı Skor team follow, Oli send) and icon crossfade (bell, star, mic, pin badge); off with reduce motion",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }

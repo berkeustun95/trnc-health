@@ -18,6 +18,9 @@ import {
 } from '../components/ui'
 import { CARD_BG, PILL_ALPHA } from '../components/ui/ModuleScreen'
 import Button from '../components/ui/Button'
+import Pulse from '../components/ui/Pulse'
+import IconSwap from '../components/ui/IconSwap'
+import { haptic } from '../components/ui/haptics'
 import Snackbar from '../components/Snackbar'
 
 // Canlı Skor: TRNC football only (KTFF Süper Lig + 1. Lig). Reads Supabase tables that a
@@ -83,7 +86,7 @@ function FollowBell({ state, label, onPress }) {
   return (
     <TouchableOpacity style={s.bellBtn} onPress={onPress} activeOpacity={press.small} hitSlop={{ top: 0, bottom: 0, left: 8, right: 8 }}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filled }}>
-      <Ionicons name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
+      <IconSwap name={filled ? 'notifications' : 'notifications-outline'} size={22} color={filled ? colors.primaryDark : colors.textSecondary} />
       {state === 'team' && <View style={s.badge}><Ionicons name="star" size={11} color={colors.primaryDark} /></View>}
     </TouchableOpacity>
   )
@@ -93,7 +96,9 @@ function FollowStar({ on, label, onPress }) {
   return (
     <TouchableOpacity style={s.iconBtn} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
-      <Ionicons name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+      <Pulse trigger={on}>
+        <IconSwap name={on ? 'star' : 'star-outline'} size={22} color={on ? colors.primaryDark : colors.textSecondary} />
+      </Pulse>
     </TouchableOpacity>
   )
 }
@@ -110,10 +115,10 @@ function FixtureSide({ home, name, logo, on, onPress }) {
   const inner = (
     <>
       {home && <Text style={[s.teamName, s.nameHome]} numberOfLines={2}>{name || '—'}</Text>}
-      <View>
+      <Pulse trigger={on}>
         <TeamLogo uri={logo} />
         {on && <View style={[s.logoStar, home ? s.logoStarHome : s.logoStarAway]}><Ionicons name="star" size={9} color={colors.primaryDark} /></View>}
-      </View>
+      </Pulse>
       {!home && <Text style={s.teamName} numberOfLines={2}>{name || '—'}</Text>}
     </>
   )
@@ -654,6 +659,7 @@ export default function LiveScoresScreen({ lang, onBack, session, openAt, onOpen
     return guarded(`t${r.team_id}`, async () => {
       const row = { team_id: r.team_id, league_id: r.league_id ?? leagueId, team_name: name }
       setTeams(l => [...l, row])
+      haptic()
       const err = await addTeamFollow(supabase, userId, row)
       if (err) { setTeams(l => l.filter(x => x.team_id !== r.team_id)); return failFollow(err, false) }
       setLogos(o => ({ ...o, [`${row.league_id}-${r.team_id}`]: r }))
