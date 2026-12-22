@@ -60,6 +60,13 @@ test('icon change crossfades: old and new are both drawn, then only the new', ()
   act(() => { tree.unmount() })
 })
 
+test('still: a change the user did not tap (data loading in) does not animate', () => {
+  let tree
+  act(() => { tree = renderer.create(<IconSwap still name="star-outline" size={22} color="#000" />) })
+  act(() => { tree.update(<IconSwap still name="star" size={22} color="#000" />) })
+  expect(icons(tree)).toEqual(['star'])
+})
+
 test('with reduce motion on the icon just changes', () => {
   useReduceMotion.mockReturnValue(true)
   let tree
@@ -75,8 +82,11 @@ test('only the agreed spots use it; shared buttons that provider and partner scr
     expect([f, /Pulse|IconSwap/.test(read(f))]).toEqual([f, false])
   }
   const live = read('screens/LiveScoresScreen.js')
-  expect(live).toMatch(/<IconSwap name=\{filled \? 'notifications'/)
-  expect(live).toMatch(/<Pulse trigger=\{on\}>\s*<IconSwap name=\{on \? 'star'/)
+  // Follows also load in on open and on return to the app: only the control the user tapped animates (QA, 22 Dec).
+  expect(live).toMatch(/<IconSwap still=\{!fx\} name=\{filled \? 'notifications'/)
+  expect(live).toMatch(/<Pulse trigger=\{on && fx \? fx : 0\}>\s*<IconSwap still=\{!fx\} name=\{on \? 'star'/)
+  expect(live.match(/<Pulse trigger=\{on && fx \? fx : 0\}>/g)).toHaveLength(2)   // standings star + fixture logo
+  expect(live).not.toMatch(/<Pulse trigger=\{on\}>/)
   expect(read('components/OliMic.js')).toMatch(/<IconSwap name=\{listening \? 'stop-circle'/)
   expect(read('components/OliChatSheet.js')).toMatch(/sendPulse\.current\?\.bounce\(\); haptic\(\); send\(input\)/)
   const fav = read('components/home/FavouritesEditSheet.js')

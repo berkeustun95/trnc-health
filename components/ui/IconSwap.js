@@ -7,9 +7,10 @@ import useReduceMotion from '../../utils/useReduceMotion'
 // Crossfade plus scale from what was shown to what is shown now, keyed by `swapKey`. No blur.
 // The outgoing node shrinks and fades as the new one grows in; with reduce motion it simply changes.
 // Layout effect, so the frame with the new node at full size and no old node is never painted.
+// `still`: change without animating (a change the user's own tap did not make, e.g. data loading in).
 const FROM = 0.6
 
-export function Swap({ swapKey, style, children }) {
+export function Swap({ swapKey, still = false, style, children }) {
   const reduce = useReduceMotion()
   const p = useRef(new Animated.Value(1)).current
   const last = useRef({ key: swapKey, node: children })
@@ -18,7 +19,7 @@ export function Swap({ swapKey, style, children }) {
     if (last.current.key === swapKey) { last.current.node = children; return }
     const old = last.current.node
     last.current = { key: swapKey, node: children }
-    if (reduce) { setPrev(null); return }
+    if (reduce || still) { setPrev(null); return }
     p.stopAnimation()
     p.setValue(0)
     setPrev(old)
@@ -37,9 +38,9 @@ export function Swap({ swapKey, style, children }) {
   )
 }
 
-export default function IconSwap({ name, size, color }) {
+export default function IconSwap({ name, size, color, still }) {
   return (
-    <Swap swapKey={name} style={{ width: size, height: size }}>
+    <Swap swapKey={name} still={still} style={{ width: size, height: size }}>
       <Ionicons name={name} size={size} color={color} />
     </Swap>
   )
