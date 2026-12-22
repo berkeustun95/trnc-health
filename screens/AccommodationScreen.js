@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
-  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform,
+  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform, Animated, Easing,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
@@ -21,7 +21,8 @@ import DovecEntryCard from '../components/dovec/DovecEntryCard'
 import DovecProjectsScreen from './DovecProjectsScreen'
 import { loadDovec } from '../utils/loadDovec'
 import { dovecShown } from '../constants/dovec'
-import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad } from '../constants/theme'
+import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion } from '../constants/theme'
+import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
 import {
@@ -116,6 +117,24 @@ function priceDisplay(price, currency, period, lang) {
   const formatted = Number(price).toLocaleString('en-GB', { maximumFractionDigits: 0 })
   const key = PERIOD_SUFFIX_KEY[period]
   return `${sym}${formatted}${key ? t(key, lang) : ''}`
+}
+
+// The Fiyat pill: symbol and range ("£500–1500", "£500+", "≤ £1500") so the row fills up less
+// often (Berke, 23 Dec). Screen readers get the words: currency, minimum, maximum.
+function pricePillText(currency, min, max) {
+  const sym = currency ? CURRENCIES[currency] : ''
+  if (min && max) return `${sym}${min}–${max}`
+  if (min)        return `${sym}${min}+`
+  if (max)        return `≤ ${sym}${max}`
+  return `${sym} ${currency}`
+}
+
+function pricePillA11y(currency, min, max, lang) {
+  const parts = []
+  if (min) parts.push(t('accomPriceAtLeast', lang).replace('{n}', min))
+  if (max) parts.push(t('accomPriceAtMost', lang).replace('{n}', max))
+  if (currency) parts.push(currency)
+  return `${t('accomFilterPrice', lang)}: ${parts.join(', ')}`
 }
 
 function intentLabel(intent, lang) {
@@ -695,9 +714,8 @@ export default function AccommodationScreen({
           onChange={v => { if (v !== district) { setDistrict(v); setArea(null) } }} />
         <FilterPill
           label={t('accomFilterPrice', lang)}
-          text={(priceMin || priceMax || currency)
-            ? `${currency || ''}${priceMin ? ` >${priceMin}` : ''}${priceMax ? ` <${priceMax}` : ''}`.trim()
-            : t('accomFilterPrice', lang)}
+          text={(priceMin || priceMax || currency) ? pricePillText(currency, priceMin, priceMax) : t('accomFilterPrice', lang)}
+          a11yLabel={(priceMin || priceMax || currency) ? pricePillA11y(currency, priceMin, priceMax, lang) : undefined}
           active={!!(priceMin || priceMax || currency)} onPress={() => setSheet('price')} />
         {/* Feel pass audit fix (Berke, 22 Dec): Bölge, Tür, Yatak odası, Min. arsa, Eşyalı, Kira dönemi and Sırala
             live in one sheet. The count is what keeps a hidden filter from being forgotten. */}
@@ -915,12 +933,33 @@ function OffPhoto({ children }) {
 
 // A wrapping row, not a horizontal scroll: with three filters left nothing may hide off the edge, and at large text
 // or in a long language the last pill drops to a second line instead. flexShrink:0 as every fixed row above the list.
+// When the row wraps to a second line (or back), its height eases over motion.fast so the list
+// below slides instead of jumping (Berke, 23 Dec). Reduce motion: the height changes at once.
 function PillRow({ children }) {
-  return <View style={filterRow.row}>{children}</View>
+  const reduce = useReduceMotion()
+  const height = useRef(new Animated.Value(0)).current
+  const last = useRef(null)
+  const [measured, setMeasured] = useState(false)
+  function onLayout(e) {
+    const h = e.nativeEvent.layout.height
+    if (last.current === h) return
+    const first = last.current === null
+    last.current = h
+    height.stopAnimation()
+    if (first || reduce) { height.setValue(h); if (first) setMeasured(true); return }
+    Animated.timing(height, { toValue: h, duration: motion.fast, easing: Easing.out(Easing.quad), useNativeDriver: false }).start()
+  }
+  return (
+    <Animated.View style={[filterRow.clip, measured && { height }]}>
+      <View style={filterRow.row} onLayout={onLayout}>{children}</View>
+    </Animated.View>
+  )
 }
 
 const filterRow = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, flexShrink: 0 },
+  clip: { overflow: 'hidden', flexShrink: 0 },
+  row:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-start', gap: 8,
+          paddingHorizontal: 16, paddingVertical: 8, flexShrink: 0 },
 })
 
 function FiltersPill({ lang, count, onPress }) {
