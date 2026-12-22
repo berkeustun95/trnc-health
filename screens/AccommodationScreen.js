@@ -703,9 +703,10 @@ export default function AccommodationScreen({
             live in one sheet. The count is what keeps a hidden filter from being forgotten. */}
         <FiltersPill lang={lang} count={sheetCount} onPress={() => setFiltersOpen(true)} />
         {(activeCount > 0 || sortChanged) && (
-          <TouchableOpacity style={cs.clearPill} onPress={clearAll}>
-            <Feather name="x" size={14} color={REDESIGN ? colors.dangerInk : colors.danger} />
-            <Text style={cs.clearPillText}>{t('accomClear', lang)}</Text>
+          <TouchableOpacity style={cs.clearIcon} onPress={clearAll}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+            accessibilityRole="button" accessibilityLabel={t('accomClear', lang)}>
+            <Feather name="x" size={18} color={REDESIGN ? colors.dangerInk : colors.danger} />
           </TouchableOpacity>
         )}
       </PillRow>
@@ -1124,8 +1125,7 @@ const legacyCs = StyleSheet.create({
   panes:               { flex: 1 },
   hidden:              { display: 'none' },
   pillBarContent:      { paddingHorizontal: 16, gap: 8, paddingBottom: 12 },
-  clearPill:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: colors.dangerLight, backgroundColor: colors.dangerLight },
-  clearPillText:       { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.danger },
+  clearIcon:           { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerLight },
 
   listContent:         { paddingHorizontal: 16, paddingBottom: 24 },
 
@@ -1200,9 +1200,8 @@ const redesignCs = StyleSheet.create({
                          padding: 3, borderRadius: radii.tile, backgroundColor: colors.card, ...elevation.card },
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
-  clearPill:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, minHeight: 36,
-                         borderRadius: radii.pill, backgroundColor: colors.dangerLight },
-  clearPillText:       { ...type.small, fontFamily: 'Inter_700Bold', color: colors.dangerInk },
+  clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
+                         backgroundColor: colors.dangerLight },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },

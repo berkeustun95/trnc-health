@@ -94,7 +94,16 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     expect(pill()).toBe(`${F} (2)`)
     expect(lastEq('property_type')).toEqual(['eq', 'property_type', 'villa'])
     expect(lastEq('bedrooms')).toEqual(['eq', 'bedrooms', 2])
-    expect(has(t('accomClear', L))).toBe(true)           // the row's clear shows
+    expect(screen.getAllByLabelText(t('accomClear', L))).toHaveLength(1)   // the row's clear: icon only
+    expect(has(t('accomClear', L))).toBe(false)
+    const before = global.__accomCalls.length
+    await act(async () => { fireEvent.press(screen.getByLabelText(t('accomClear', L))) }); await flush()
+    expect(pill()).toBe(F)
+    const after = global.__accomCalls.slice(before)
+    expect(after.some(c => c[0] === 'eq' && c[1] === 'bedrooms')).toBe(false)
+    expect(after.some(c => c[0] === 'eq' && c[1] === 'property_type')).toBe(false)
+    expect(after.length).toBeGreaterThan(0)                // it did re-query
+    expect(screen.queryAllByLabelText(t('accomClear', L))).toHaveLength(0)
   })
 
   test('Clear in the sheet empties the draft only; it lands on Apply', async () => {
