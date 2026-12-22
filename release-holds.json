@@ -946,6 +946,14 @@
       "since": "2026-12-21",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 863,
+      "commit": "9e3d93395bd18830ea87a91aca84cc94c6798f62",
+      "what": "Feel pass tap areas: favourites sheet buttons (Bitti, Kutuyu temizle, Otomatik sırala) and dropdown pills take a 44 dp tap; looks unchanged",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }

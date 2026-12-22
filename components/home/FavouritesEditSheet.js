@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius } from '../../constants/theme'
+import { colors, radius, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById } from '../../constants/homeGroups'
@@ -106,11 +106,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <View style={s.sheet}>
           <View style={s.header}>
             <Text style={s.title}>{t('favEditTitle', lang)}</Text>
-            <TouchableOpacity
-              onPress={() => onSave(draft)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityRole="button"
-            >
+            <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
           </View>
@@ -180,6 +176,10 @@ const s = StyleSheet.create({
                  padding: 20, paddingHorizontal: PAGE_INSET, paddingBottom: 24, maxHeight: '78%' },
   header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title:       { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  // 44 x 44 on the box itself: on Android a hitSlop does not reach past the header row, which is only as tall as the title.
+  // The negative margins keep the row and the sheet exactly as they were.
+  doneBtn:     { minWidth: TAP, minHeight: TAP, marginVertical: -11, marginRight: -8, paddingHorizontal: 8,
+                 alignItems: 'flex-end', justifyContent: 'center' },
   done:        { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
   hint:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6, lineHeight: 18 },
   slots:       { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 12, paddingHorizontal: PANEL_GUTTER },
@@ -208,8 +208,9 @@ const s = StyleSheet.create({
   // German — sat within a few points of the edge on a 0.52em ESTIMATE, and an estimate
   // that close is a coin toss rather than a fit. Wrapping costs a line; overflowing a
   // row pushes a button off the sheet where it cannot be pressed at all.
-  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: 8, marginTop: 12, marginBottom: 4 },
-  action:      { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: 8, marginTop: 13, marginBottom: 4 },
+  // 44 tall to tap, 18 in the layout: the negative margin keeps the slots and the list where they were.
+  action:      { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, marginVertical: -13 },
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   list:        { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
   listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
