@@ -122,7 +122,7 @@ const buildPre = async () => {
   return d
 }
 const seed = async (d) => {
-  const ids = Array.from({ length: 80 }, (_, i) => `('${UID(i + 1)}')`).join(',')
+  const ids = Array.from({ length: 81 }, (_, i) => `('${UID(i + 1)}')`).join(',')
   await d.exec(`INSERT INTO auth.users (id) VALUES ${ids};
     INSERT INTO public.profiles (id, role) SELECT id, 'customer' FROM auth.users;
     UPDATE public.profiles SET role = 'admin' WHERE id IN ('${UID(9)}', '${UID(7)}');`)
