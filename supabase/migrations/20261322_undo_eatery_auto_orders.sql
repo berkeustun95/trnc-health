@@ -5,10 +5,11 @@
 --
 -- ⚠ HELD: NEVER APPLIED, NOT PART OF A RELEASE. Written and kept so that taking 20261321 back out is ONE approval. Apply it only on Berke's explicit go.
 --
--- WHAT IT DOES: unschedules the cron jobs eatery-order-send and purge-eatery-order-contacts and deletes their two data_jobs rows (with their run records and watchdog state); drops the wake trigger and the 15 functions
---   of 20261321 (place_eatery_order, eatery_order_fallback, admin_set_eatery_auto_order, admin_eatery_auto_orders, eatery_order_send_claim / _result, eatery_order_template_refused, eatery_order_confirm,
+-- WHAT IT DOES: unschedules the cron jobs eatery-order-send and purge-eatery-order-contacts and deletes their two data_jobs rows (with their run records and watchdog state); drops the wake trigger, the auto_order_enabled guard trigger on eatery_partners and the 17 functions
+--   of 20261321 (ada_is_owner, eatery_auto_order_guard, place_eatery_order, eatery_order_fallback, admin_set_eatery_auto_order, admin_eatery_auto_orders, eatery_order_send_claim / _result, eatery_order_template_refused, eatery_order_confirm,
 --   eatery_order_admin_alert, eatery_order_send_due / _due_ids / _sweep / _wake, eatery_order_contact_check, eatery_order_text); puts my_eatery_orders() back to its 20261193 body; drops the tables eatery_order_sends,
 --   eatery_order_contacts and eatery_order_recipients (the send ledger, any contact rows and every recipient number go with them); drops eatery_orders.request_id and auto_result and eatery_partners.auto_order_enabled;
+--   the column-level revokes on auto_order_enabled go with the column (the table had no client write privilege before either); the Vault secret ada_owner_user_id is NOT touched (it belongs to the owner, made by hand) and the audit rows in private.admin_audit stay (history, purged by their own 12-month job);
 --   deletes the ledger row of 20261321 in the same transaction (so it can be applied again). create_eatery_order was never touched, so there is nothing to restore (its function text is asserted unchanged).
 -- WHO CAN DO WHAT AFTER IT: exactly as before 20261321: guests and signed-in customers order through create_eatery_order and WhatsApp (wa.me); no automatic path, no contact data on the server.
 -- IT REFUSES (nothing applied) unless: 20261321 is in the ledger; the Data jobs switch eatery-order-send is PAUSED (pause it first: nothing may be mid-send); no send is still sending / accepted / unknown / sent;
@@ -55,6 +56,9 @@ END $d$;
 DELETE FROM public.data_job_runs WHERE job_key IN ('eatery-order-send', 'purge-eatery-order-contacts');
 DELETE FROM public.data_jobs WHERE key IN ('eatery-order-send', 'purge-eatery-order-contacts');
 
+DROP TRIGGER IF EXISTS eatery_partners_auto_order_guard ON public.eatery_partners;
+DROP FUNCTION IF EXISTS public.eatery_auto_order_guard();
+DROP FUNCTION IF EXISTS public.ada_is_owner();
 DROP TRIGGER IF EXISTS eatery_order_sends_wake ON public.eatery_order_sends;
 DROP FUNCTION IF EXISTS public.eatery_order_send_wake();
 DROP FUNCTION IF EXISTS public.eatery_order_send_sweep();
@@ -137,9 +141,12 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('place_eatery_order', 'eatery_order_fallback', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders',
          'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due', 'eatery_order_send_due_ids',
-         'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text');
+         'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text', 'ada_is_owner', 'eatery_auto_order_guard');
   IF v_n IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'UNDO: % function(s) of 20261321 are still there.', v_n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname IN ('eatery_partners_auto_order_guard', 'eatery_order_sends_wake') AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'UNDO: a trigger of 20261321 is still there.';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'eatery_orders' AND column_name IN ('request_id', 'auto_result'))
                                                                                          OR (table_name = 'eatery_partners' AND column_name = 'auto_order_enabled'))) THEN
@@ -173,7 +180,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261322_undo_eatery_auto_orders.sql', 'e771a9c594129dcd36dfb90f7a7f83d723f270008f9452bc8758f32db94e6ea7')
+VALUES ('20261322_undo_eatery_auto_orders.sql', '17cd4b375f5c44807d49030032ecccf063ca0c810859321ce1b71ed2c4fc4026')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

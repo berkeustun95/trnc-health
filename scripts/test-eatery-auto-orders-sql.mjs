@@ -98,8 +98,10 @@ const DNONE = Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map
 const WA = '+905480000000', WA_DIGITS = '905480000000', CUST = '+447700900123'
 const J = (x) => `'${JSON.stringify(x).replace(/'/g, "''")}'::jsonb`
 const as = async (d, who, sql) => {
-  const role = who === 'anon' ? 'anon' : who === 'pg' ? null : who === 'service' ? 'service_role' : 'authenticated'
+  const role = who === 'anon' ? 'anon' : who === 'pg' || who.startsWith('pgas:') || who.startsWith('pgasg:') ? null : who === 'service' ? 'service_role' : 'authenticated'
   const claims = who === 'anon' || who === 'pg' || who === 'service' ? ''
+    : who.startsWith('pgasg:') ? JSON.stringify({ sub: UID(who.split(':')[1]), role: 'authenticated', is_anonymous: true })
+    : who.startsWith('pgas:') ? JSON.stringify({ sub: UID(who.split(':')[1]), role: 'authenticated' })
     : who.startsWith('guest:') ? JSON.stringify({ sub: UID(who.split(':')[1]), role: 'authenticated', is_anonymous: true })
     : JSON.stringify({ sub: UID(who.split(':')[1]), role: 'authenticated' })
   await d.exec('RESET ROLE;')
@@ -121,7 +123,13 @@ const buildPre = async () => {
   for (const f of CHAIN) { const r = await applyFile(d, f); if (!r.ok) throw new Error(f + ' did not apply: ' + r.msg) }
   return d
 }
+// who: 'pgas:N' = the postgres role with user N's JWT claims (a DEFINER / owner-level path run on behalf of that user); 'pgasg:N' = the same as a guest session.
+const setOwner = async (d, vals) => {
+  await d.exec(`DELETE FROM vault.secrets WHERE name = 'ada_owner_user_id'`)
+  for (const v of vals) await d.query(`INSERT INTO vault.secrets (name, secret) VALUES ('ada_owner_user_id', $1)`, [v])
+}
 const seed = async (d) => {
+  await setOwner(d, [UID(9)])
   const ids = Array.from({ length: 81 }, (_, i) => `('${UID(i + 1)}')`).join(',')
   await d.exec(`INSERT INTO auth.users (id) VALUES ${ids};
     INSERT INTO public.profiles (id, role) SELECT id, 'customer' FROM auth.users;
@@ -217,7 +225,7 @@ const probes = {
     const run = async (n, partner, o) => { const r = await place(d, `user:${n}`, partner, { req: REQ(100 + n), ...o }); const row = r.ok ? await orderRow(d, r.r.code) : null
       return [r.r?.auto, r.r?.reason, row && row.contacts, row && row.sends] }
     out.push(['partner switch off (recipient present): auto false partner_off, no contact, no send', await run(10, PID.c, {}), [false, 'partner_off', 0, 0]])
-    await d.exec(`UPDATE public.eatery_partners SET auto_order_enabled = true WHERE id = '${PID.b}'`)
+    await as(d, 'pgas:9', `UPDATE public.eatery_partners SET auto_order_enabled = true WHERE id = '${PID.b}'`)
     out.push(['switch on but NO recipient row: no_recipient, no contact', await run(11, PID.b, {}), [false, 'no_recipient', 0, 0]])
     await d.exec(`UPDATE public.eatery_partners SET auto_order_enabled = false WHERE id = '${PID.b}'`)
     await d.exec(`UPDATE public.data_jobs SET paused = true WHERE key = 'eatery-order-send'`)
@@ -335,8 +343,9 @@ const probes = {
     out.push(['the answer never carries the full number', dump(ok).includes('5480000000') || dump(ok).includes('548000'), false])
     const stored = (await q(d, `SELECT wa_e164 FROM public.eatery_order_recipients WHERE partner_id = '${PID.b}'`))[0]?.wa_e164
     out.push(['the number landed (read as the owner, which is allowed to)', stored, WA])
-    const audit = await q(d, `SELECT action, target_kind, detail::text AS d FROM private.admin_audit WHERE target_ref = 'eatery:${PID.b}' ORDER BY at`)
-    out.push(['audited, with the MASKED number only', [audit.length > 0, audit.every(r => !r.d.includes('5480000000') && !r.d.includes('548000')), audit.at(-1)?.action, JSON.parse(audit.at(-1)?.d ?? '{}').wa_masked], [true, true, 'eatery_auto_order_set', '+90 ••• •• 00']])
+    const audit = await q(d, `SELECT action, target_kind, detail::text AS d FROM private.admin_audit WHERE target_ref = 'eatery:${PID.b}' ORDER BY action`)
+    const acts = audit.map(r => r.action), setRow = audit.find(r => r.action === 'eatery_auto_order_number_set')
+    out.push(['audited (number set + switched on), with the MASKED number only (earlier probes also toggled this restaurant: only the rows of this call are named)', [acts.includes('eatery_auto_order_number_set'), acts.includes('eatery_auto_order_on'), audit.every(r => !r.d.includes('5480000000') && !r.d.includes('548000')), setRow && JSON.parse(setRow.d).wa_masked], [true, true, true, '+90 ••• •• 00']])
     const list = await as(d, 'user:9', 'SELECT public.admin_eatery_auto_orders() AS r')
     const row = list.rows?.find?.(() => true)?.r?.find?.(x => x.partner_id === PID.b)
     out.push(['admin list: enabled, has_recipient, masked, fail_streak; never the number', [list.ok, row?.enabled, row?.has_recipient, row?.wa_masked, row?.fail_streak, JSON.stringify(list.rows ?? '').includes('548000')], [true, true, true, '+90 ••• •• 00', 0, false]])
@@ -408,6 +417,8 @@ const probes = {
     out.push(['two recipient-side failures: streak 2, still on, no alert yet', [await st(), await alerts(d, 'Automatic orders switched off%') - a0], [{ fail_streak: 2, en: true }, 0]])
     const third = await resultCall(d, o3.sendId, 'failed', '131026', true)
     out.push(['the third switches the restaurant OFF and reports it', [third.rows?.[0]?.r?.auto_off, await st()], [true, { fail_streak: 3, en: false }]])
+    const sys = await q(d, `SELECT actor_id, detail FROM private.admin_audit WHERE target_ref = 'eatery:${PID.e}' AND action = 'eatery_auto_order_off'`)
+    out.push(['the automatic switch-off (no JWT) is audited ONCE: actor NULL, kind system, masked number only', [sys.length, sys[0]?.actor_id, sys[0]?.detail], [1, null, { kind: 'system', wa_masked: '+90 ••• •• 00' }]])
     out.push(['exactly ONE alert per admin, text = a fixed phrase + the restaurant name only', [await alerts(d, 'Automatic orders switched off%') - a0, (await q(d, `SELECT body FROM public.notifications WHERE title = 'WhatsApp orders' AND body LIKE 'Automatic orders switched off%' ORDER BY id DESC LIMIT 1`))[0]?.body],
       [admins, 'Automatic orders switched off after 3 failed deliveries in a row: Harness zz-e']])
     out.push(['the failed sends erased their contact rows', [(await orderRow(d, o[1].code)).contacts, (await orderRow(d, o3.code)).contacts], [0, 0]])
@@ -566,6 +577,148 @@ const probes = {
       ['the order, contact and send rows survive the user (the purge / delivery erases the contact)', [row?.contacts, row?.sends], [1, 1]],
       ['deleting the ORDER cascades the contact and send rows', await (async () => { await d.exec(`DELETE FROM public.eatery_orders WHERE code = '${o.code}'`); return (await q(d, `SELECT (SELECT count(*)::int FROM public.eatery_order_contacts WHERE order_id = '${o.orderId}') c, (SELECT count(*)::int FROM public.eatery_order_sends WHERE order_id = '${o.orderId}') s`))[0] })(), { c: 0, s: 0 }]]
   },
+  async owner(d) {
+    // Berke's rule: only the owner switches ON / sets or changes the number; any real admin switches OFF. Fake uuids only: user 9 = the owner, 7 = another admin,
+    // 30 = a customer. The Vault stub holds zero, one or two ada_owner_user_id rows per case; every denial has a positive control beside it.
+    const out = [], P = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', P2 = 'f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1', N2 = '+905480000009'
+    const mk = (id, slug, on = false) => `INSERT INTO public.eatery_partners (id, slug, name, category, lat, lng, geocode_source, logo_path, menu_verified_on, is_active, order_method, auto_order_enabled)
+      VALUES ('${id}', '${slug}', 'Harness ${slug}', 'cafe', 35.1, 33.3, 'partner', '${slug}/logo.png', current_date, true, 'whatsapp', ${on})`
+    await setOwner(d, [UID(9)])
+    await d.exec(mk(P, 'zz-own-a')); await d.exec(mk(P2, 'zz-own-b'))
+    const call = (who, p, en, wa) => as(d, who, `SELECT public.admin_set_eatery_auto_order('${p}', ${en}, ${wa === undefined ? 'NULL' : `'${wa}'`}) AS r`)
+    const st = async (p) => (await q(d, `SELECT p.auto_order_enabled AS en, r.wa_e164 AS wa FROM public.eatery_partners p LEFT JOIN public.eatery_order_recipients r ON r.partner_id = p.id WHERE p.id = '${p}'`))[0]
+    const aud = async (p) => (await q(d, `SELECT action, actor_id, detail FROM private.admin_audit WHERE target_ref = 'eatery:${p}' ORDER BY action, at`))
+    const act = async (p) => (await aud(p)).map(r => r.action).join(',')
+    const upd = (who, p, v) => as(d, who, `UPDATE public.eatery_partners SET auto_order_enabled = ${v} WHERE id = '${p}'`)
+    const refused = (r) => [r.ok, r.msg, r.code]
+    const OWN = [false, 'owner_only', '42501']
+
+    // A. the secret is Berke's uid
+    let r = await call('user:7', P, true, WA)
+    out.push(['non-owner admin: switch ON with a number refused owner_only (42501), nothing written', [refused(r), await st(P)], [OWN, { en: false, wa: null }]])
+    r = await call('user:7', P, false, WA)
+    out.push(['non-owner admin: setting a number alone (switch stays off) refused owner_only', [refused(r), (await st(P)).wa], [OWN, null]])
+    r = await call('user:9', P, true, WA)
+    out.push(['POSITIVE CONTROL: the owner switches ON and sets the number', [r.ok, r.rows?.[0]?.r?.enabled, r.rows?.[0]?.r?.wa_masked, await st(P)], [true, true, '+90 ••• •• 00', { en: true, wa: WA }]])
+    out.push(['audit so far: number set + ON, actor = the owner, kind admin, masked only', [await act(P), (await aud(P)).every(a => a.actor_id === UID(9) && a.detail.kind === 'admin'), (await aud(P)).map(a => a.detail.wa_masked)], ['eatery_auto_order_number_set,eatery_auto_order_on', true, ['+90 ••• •• 00', '+90 ••• •• 00']]])
+    r = await call('user:7', P, true, N2)
+    out.push(['non-owner admin: CHANGING the number refused owner_only; stored number unchanged', [refused(r), (await st(P)).wa], [OWN, WA]])
+    r = await call('user:7', P, true, WA)
+    out.push(['non-owner admin: re-sending the SAME number is refused too (no oracle on the stored number)', [refused(r), (await st(P)).wa], [OWN, WA]])
+    r = await call('user:7', P, false)
+    out.push(['POSITIVE CONTROL: the same non-owner admin may switch OFF (no number)', [r.ok, r.rows?.[0]?.r?.enabled, (await st(P)).en], [true, false, false]])
+    const off = (await aud(P)).filter(a => a.action === 'eatery_auto_order_off')
+    out.push(['the OFF is audited: actor = that admin, kind admin, masked number', [off.length, off[0]?.actor_id, off[0]?.detail], [1, UID(7), { kind: 'admin', wa_masked: '+90 ••• •• 00' }]])
+    r = await call('user:7', P, true)
+    out.push(['non-owner admin: switching it back ON (recipient already stored, no number) refused owner_only', [refused(r), (await st(P)).en], [OWN, false]])
+    r = await call('user:9', P, true, N2)
+    out.push(['POSITIVE CONTROL: the owner CHANGES the number and switches ON', [r.ok, await st(P)], [true, { en: true, wa: N2 }]])
+    const chg = (await aud(P)).filter(a => a.action === 'eatery_auto_order_number_changed')
+    out.push(['number change audited: masked old -> masked new, never a full number', [chg.length, chg[0]?.detail], [1, { kind: 'admin', wa_masked: '+90 ••• •• 09', from_masked: '+90 ••• •• 00' }]])
+    const onsBefore = (await aud(P)).filter(a => a.action === 'eatery_auto_order_on').length
+    r = await call('user:7', P, true)
+    out.push(['a non-owner admin re-sending ON on a restaurant that is already on changes nothing (no new audit row)', [r.ok, (await aud(P)).filter(a => a.action === 'eatery_auto_order_on').length === onsBefore, (await st(P)).wa], [true, true, N2]])
+    await call('user:7', P, false)
+
+    // B. the secret is not set: nobody, not even the would-be owner, may switch ON; OFF still works
+    await setOwner(d, [])
+    r = await call('user:9', P, true)
+    out.push(['secret UNSET: the would-be owner is refused ON (fail closed)', [refused(r), (await st(P)).en], [OWN, false]])
+    r = await upd('pgas:9', P, true)
+    out.push(['secret UNSET: the trigger refuses it on a direct UPDATE too', [r.ok, r.msg], [false, 'owner_only']])
+    r = await call('user:9', P2, false, WA)
+    out.push(['secret UNSET: setting a number is refused', [refused(r)], [OWN]])
+    // C. duplicates
+    await setOwner(d, [UID(9), UID(9)])
+    out.push(['TWO identical secret rows: refused', [refused(await call('user:9', P, true)), (await st(P)).en], [OWN, false]])
+    await setOwner(d, [UID(9), UID(7)])
+    out.push(['TWO different secret rows: refused for both candidates', [refused(await call('user:9', P, true)), refused(await call('user:7', P, true))], [OWN, OWN]])
+    // D. garbage
+    for (const g of ['not-a-uuid', '', '   ', '00000000-0000-4000-8000-00000000000z']) {
+      await setOwner(d, [g])
+      out.push([`secret holding ${JSON.stringify(g)} (not a uuid): refused, never an error that leaks the value`, [refused(await call('user:9', P, true)), (await st(P)).en], [OWN, false]])
+    }
+    await setOwner(d, [`  ${UID(9)}  `])
+    out.push(['POSITIVE CONTROL: the secret with stray spaces around a valid uuid still works (typed by hand in the dashboard)', [(await call('user:9', P, true)).ok, (await st(P)).en], [true, true]])
+    await call('user:9', P, false)
+    // E. guest session + the owner's uid; F. the owner's uid but not an admin
+    await setOwner(d, [UID(7)])
+    r = await upd('pgasg:7', P, true)
+    out.push(['owner uid on a GUEST session (admin profile): the trigger refuses', [r.ok, r.msg, (await st(P)).en], [false, 'owner_only', false]])
+    out.push(['owner uid on a GUEST session: the RPC refuses NOT_ADMIN', (await call('guest:7', P, true)).msg, 'NOT_ADMIN'])
+    out.push(['ada_is_owner(): true for the real session of that uid, false for the guest session of it', [(await as(d, 'pgas:7', 'SELECT public.ada_is_owner() AS v')).rows[0].v, (await as(d, 'pgasg:7', 'SELECT public.ada_is_owner() AS v')).rows[0].v], [true, false]])
+    out.push(['POSITIVE CONTROL: with that secret the real (non-guest) admin 7 may switch ON', [(await call('user:7', P, true)).ok, (await st(P)).en], [true, true]])
+    await call('user:7', P, false)
+    await setOwner(d, [UID(30)])
+    out.push(['owner uid but NOT an admin (a customer): RPC refuses NOT_ADMIN, the trigger refuses a direct UPDATE', [(await call('user:30', P, true)).msg, (await upd('pgas:30', P, true)).msg, (await st(P)).en], ['NOT_ADMIN', 'owner_only', false]])
+    out.push(['ada_is_owner() for that customer: false', (await as(d, 'pgas:30', 'SELECT public.ada_is_owner() AS v')).rows[0].v, false])
+    await setOwner(d, [UID(9)])
+
+    // G. enforcement beyond the RPC
+    for (const who of ['user:9', 'user:7', 'user:30', 'guest:31', 'anon']) {
+      const rr = await upd(who, P, true)
+      out.push([`${who.split(':')[0]}${who.includes(':') ? ' (' + who.split(':')[1] + ')' : ''}: a plain table UPDATE of auto_order_enabled = true is a privilege error`, [rr.ok, rr.code, /permission denied/.test(rr.msg ?? '')], [false, '42501', true]])
+    }
+    const ins = await as(d, 'user:9', `INSERT INTO public.eatery_partners (slug, name, category, auto_order_enabled) VALUES ('zz-own-ins', 'x', 'cafe', true)`)
+    out.push(['an authenticated INSERT with auto_order_enabled = true is a privilege error', [ins.ok, ins.code], [false, '42501']])
+    const cp = (role, priv) => `has_column_privilege('${role}', 'public.eatery_partners', 'auto_order_enabled', '${priv}')`
+    out.push(['column privileges, derived: anon / authenticated can SELECT the column, cannot INSERT or UPDATE it', (await q(d, `SELECT ${cp('anon', 'SELECT')} a_s, ${cp('authenticated', 'SELECT')} u_s, ${cp('anon', 'INSERT')} a_i, ${cp('authenticated', 'INSERT')} u_i, ${cp('anon', 'UPDATE')} a_u, ${cp('authenticated', 'UPDATE')} u_u`))[0],
+      { a_s: true, u_s: true, a_i: false, u_i: false, a_u: false, u_u: false }])
+    out.push(['every UPDATE / INSERT / DELETE / ALL policy on eatery_partners: none (printed, derived)', (await q(d, `SELECT count(*)::int n, string_agg(policyname || ':' || cmd, ',') p FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners' AND cmd <> 'SELECT'`))[0], { n: 0, p: null }])
+    r = await upd('pg', P, true)
+    out.push(['a DEFINER-level path with no signed-in caller (postgres, no JWT) cannot switch ON either', [r.ok, r.msg], [false, 'owner_only']])
+    r = await upd('service', P, true)
+    out.push(['service_role (the edge functions) cannot switch ON', [r.ok, r.msg], [false, 'owner_only']])
+    r = await upd('pgas:7', P, true)
+    out.push(['an admin who is not the owner, on a path that skips the RPC (postgres with his claims): the trigger refuses', [r.ok, r.msg, (await st(P)).en], [false, 'owner_only', false]])
+    await d.exec(`CREATE FUNCTION public.zz_switch_on(p uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$ BEGIN UPDATE public.eatery_partners SET auto_order_enabled = true WHERE id = p; END $f$;
+                  GRANT EXECUTE ON FUNCTION public.zz_switch_on(uuid) TO authenticated`)
+    r = await as(d, 'user:7', `SELECT public.zz_switch_on('${P}')`)
+    out.push(['a stand-in for ANY other DEFINER function that writes the column, called by a non-owner admin: refused by the trigger', [r.ok, r.msg, (await st(P)).en], [false, 'owner_only', false]])
+    r = await as(d, 'user:9', `SELECT public.zz_switch_on('${P}')`)
+    out.push(['POSITIVE CONTROL: the same function called by the owner works (the trigger lets the owner through)', [r.ok, (await st(P)).en], [true, true]])
+    r = await upd('pgas:9', P2, true)
+    out.push(['POSITIVE CONTROL: the owner on a direct owner-level UPDATE: allowed, audited ON', [r.ok, (await act(P2))], [true, 'eatery_auto_order_on']])
+    r = await as(d, 'pgas:7', mk('f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2', 'zz-own-ins2', true))
+    out.push(['an INSERT with the switch already true by a non-owner admin: refused by the trigger', [r.ok, r.msg], [false, 'owner_only']])
+    r = await as(d, 'pgas:9', mk('f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3', 'zz-own-ins3', true))
+    out.push(['POSITIVE CONTROL: the same INSERT by the owner works and is audited ON', [r.ok, await act('f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3')], [true, 'eatery_auto_order_on']])
+    r = await as(d, 'pg', mk('f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4', 'zz-own-ins4', false))
+    out.push(['an INSERT with the default (false) writes no audit row and is not refused (the migrations\' own fixtures keep working)', [r.ok, await act('f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4')], [true, '']])
+    r = await upd('service', P, false)
+    out.push(['service_role switching OFF (the automatic switch-off path): allowed, audited as system (actor NULL)', [r.ok, (await aud(P)).filter(a => a.action === 'eatery_auto_order_off' && a.actor_id === null && a.detail.kind === 'system').length], [true, 1]])
+    r = await as(d, 'service', `UPDATE public.eatery_partners SET name = 'Harness zz-own-a' WHERE id = '${P}'`)
+    out.push(['POSITIVE CONTROL: service_role can still write other columns of eatery_partners', [r.ok], [true]])
+
+    // H. no full number anywhere; the Vault is closed to clients
+    const allAud = JSON.stringify(await q(d, `SELECT action, actor_id, detail, target_ref FROM private.admin_audit`))
+    out.push(['no audit row anywhere holds a full number (digits), and none holds the owner uid', [/5480{5}|54800000\d/.test(allAud), allAud.includes(UID(9))], [false, true]])
+    out.push(['(the owner uid appears ONLY as actor_id of his own rows, never inside detail / target_ref)', [(await q(d, `SELECT count(*)::int n FROM private.admin_audit WHERE detail::text LIKE '%${UID(9)}%' OR target_ref LIKE '%${UID(9)}%'`))[0].n], [0]])
+    out.push(['no alert text holds a number', (await q(d, `SELECT count(*)::int n FROM public.notifications WHERE body ~ '\\+?[0-9]{9,}'`))[0].n, 0])
+    const vaultErr = []
+    for (const who of ['anon', 'user:9', 'guest:31']) for (const sql of ['SELECT * FROM vault.decrypted_secrets', 'SELECT * FROM vault.secrets', `INSERT INTO vault.secrets (name, secret) VALUES ('ada_owner_user_id', '${UID(30)}')`, `UPDATE vault.secrets SET secret = '${UID(30)}'`, `DELETE FROM vault.secrets`]) {
+      const vr = await as(d, who, sql); vaultErr.push(vr.ok ? `${who}: ALLOWED ${sql.slice(0, 20)}` : vr.code)
+    }
+    out.push(['anon / the owner\'s own JWT / a guest cannot read, insert, update or delete the Vault (every statement 42501; the schema is not even usable)', [...new Set(vaultErr)], ['42501']])
+    out.push(['POSITIVE CONTROL: the owner role CAN read the secret (so the denials above are not a missing table)', (await q(d, `SELECT count(*)::int n FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id'`))[0].n, 1])
+    out.push(['ada_is_owner() is not callable by anon / authenticated / service_role, and the guard function neither', [
+      ...(await Promise.all(['anon', 'user:9', 'service'].map(async w => (await as(d, w, 'SELECT public.ada_is_owner()')).code))),
+      (await as(d, 'user:9', 'SELECT public.eatery_auto_order_guard()')).code], ['42501', '42501', '42501', '42501']])
+
+    // I. can_switch_on
+    const flag = async (w) => { const l = await as(d, w, 'SELECT public.admin_eatery_auto_orders() AS r'); return l.ok ? { n: l.rows[0].r.length > 0, v: [...new Set(l.rows[0].r.map(x => x.can_switch_on))], raw: JSON.stringify(l.rows[0].r) } : l }
+    const fo = await flag('user:9'), fn = await flag('user:7')
+    out.push(['can_switch_on: true on every row for the owner, false on every row for another admin (the list is not empty)', [fo.n, fo.v, fn.n, fn.v], [true, [true], true, [false]]])
+    out.push(['the list carries no owner id (nor the secret) in either answer', [fo.raw.includes(UID(9)), fn.raw.includes(UID(9)), fo.raw.includes(UID(7)), fn.raw.includes(UID(7))], [false, false, false, false]])
+    await setOwner(d, [])
+    out.push(['can_switch_on with the secret unset: false even for the would-be owner (the list still works)', [(await flag('user:9')).v], [[false]]])
+    await setOwner(d, [UID(9), UID(9)])
+    out.push(['can_switch_on with two secret rows: false', [(await flag('user:9')).v], [[false]]])
+    await setOwner(d, [UID(9)])
+    out.push(['POSITIVE CONTROL: back to one row, true again', [(await flag('user:9')).v], [[true]]])
+    await d.exec(`DROP FUNCTION public.zz_switch_on(uuid)`)
+    return out
+  },
   async parity(d) {
     const out = []
     const closed = await place(d, 'user:75', PID.d, { req: REQ(7500) })
@@ -604,9 +757,10 @@ const G = await buildPre()
 const first = await apply(G, F21)
 if (!(first.ok)) { console.log('  ✗ 20261321 did not apply: ' + first.msg); process.exit(1) }
 console.log('  ✓ applies cleanly on the 20261249 state (its own assertions are green)')
-for (const n of first.notices.filter(x => /policies on|EXECUTE on|foreign keys|eatery_partners policies/.test(x))) console.log('      notice: ' + n)
+for (const n of first.notices.filter(x => /policies on|EXECUTE on|foreign keys|eatery_partners policies|owner not set/.test(x))) console.log('      notice: ' + n)
 const notices = first.notices.join('\n')
 bad += report('notices', [['the migration prints no uuid, no number, no email', /[0-9a-f]{8}-[0-9a-f]{4}-|\+\d{7,}|@/.test(notices), false]])
+bad += report('notices', [['with no owner secret the apply succeeds and says so (no value): owner not set', [first.notices.filter(n => /^owner not set/.test(n)), first.ok], [['owner not set: switching ON is refused until it is'], true]]])
 const defPost = (await q(G, `SELECT pg_get_functiondef('public.create_eatery_order(uuid,jsonb,text,text)'::regprocedure) d`))[0].d
 bad += report('create', [['create_eatery_order is BYTE-IDENTICAL before and after (pg_get_functiondef)', defPre === defPost, true],
   ['and it is still exactly one overload, DEFINER, authenticated only', (await q(G, `SELECT count(*)::int n FROM pg_proc WHERE proname = 'create_eatery_order'`))[0].n, 1]])
@@ -639,13 +793,15 @@ console.log('— the held undo (20261322)')
   const un = await apply(u, F22)
   bad += report('undo', [['applies when paused and nothing is in flight (its own assertions green)', [un.ok, un.msg], [true, null]]])
   const rem = (await q(u, `SELECT (SELECT count(*)::int FROM pg_class WHERE relname ~ '^eatery_order_(recipients|contacts|sends)$' AND relkind = 'r') t,
-     (SELECT count(*)::int FROM pg_proc WHERE proname IN ('place_eatery_order','eatery_order_confirm','eatery_order_send_result','eatery_order_send_sweep','admin_set_eatery_auto_order')) f,
+     (SELECT count(*)::int FROM pg_proc WHERE proname IN ('place_eatery_order','eatery_order_confirm','eatery_order_send_result','eatery_order_send_sweep','admin_set_eatery_auto_order','ada_is_owner','eatery_auto_order_guard')) f,
+     (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('eatery_partners_auto_order_guard','eatery_order_sends_wake') AND NOT tgisinternal) trg,
      (SELECT count(*)::int FROM cron.job WHERE jobname IN ('eatery-order-send','purge-eatery-order-contacts')) c,
      (SELECT count(*)::int FROM public.data_jobs WHERE key IN ('eatery-order-send','purge-eatery-order-contacts')) j,
      (SELECT count(*)::int FROM information_schema.columns WHERE column_name IN ('request_id','auto_result','auto_order_enabled') AND table_name IN ('eatery_orders','eatery_partners')) col,
      (SELECT count(*)::int FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql') l`))[0]
   const eventsTable = (await q(u, `SELECT count(*)::int n FROM pg_class WHERE relname = 'eatery_order_events'`))[0].n
-  bad += report('undo', [['after the undo: none of the three new tables (eatery_order_events is an older table), no function, no cron job, no data_jobs row, no column, no ledger row', [rem.t, rem.f, rem.c, rem.j, rem.col, rem.l, eventsTable], [0, 0, 0, 0, 0, 0, 1]],
+  bad += report('undo', [['after the undo: none of the three new tables (eatery_order_events is an older table), no function (the owner helper and the guard included), no trigger, no cron job, no data_jobs row, no column, no ledger row', [rem.t, rem.f, rem.trg, rem.c, rem.j, rem.col, rem.l, eventsTable], [0, 0, 0, 0, 0, 0, 0, 1]],
+    ['the undo leaves the Vault secret and the audit rows alone, and a plain eatery_partners INSERT still works', [(await q(u, `SELECT count(*)::int n FROM vault.secrets WHERE name = 'ada_owner_user_id'`))[0].n, (await q(u, `SELECT count(*)::int n FROM private.admin_audit WHERE action LIKE 'eatery_auto_order_%'`))[0].n > 0], [1, true]],
     ['create_eatery_order unchanged by the undo too', (await q(u, `SELECT pg_get_functiondef('public.create_eatery_order(uuid,jsonb,text,text)'::regprocedure) d`))[0].d === defPre, true],
     ['my_eatery_orders is the 20261193 body again (md5 of prosrc equals the pre-20261321 database)', (await q(u, `SELECT md5(prosrc) m FROM pg_proc WHERE proname = 'my_eatery_orders'`))[0].m === myPre, true],
     ['my_eatery_orders EXECUTE: authenticated yes, anon no', [(await q(u, `SELECT has_function_privilege('authenticated','public.my_eatery_orders()','EXECUTE') a, has_function_privilege('anon','public.my_eatery_orders()','EXECUTE') n`))[0]], [{ a: true, n: false }]],
@@ -663,8 +819,8 @@ console.log('— verify_schema.sql: the 1321 tokens, the 1322 token, the Q2 rows
   const tokens = async (d, from, to) => (await d.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${vs.slice(from, to)}) t`)).rows
   const tk = async (d) => tokens(d, a1, b1)
   const t1 = await tk(G), t0 = await tk(await buildPre())
-  bad += report('vs', [['the 1321 H tokens: 8 rows, all true on the applied database', [t1.length, t1.every(r => r.ok === true)], [8, true]],
-    ['and ALL RED before the file is applied (never an error, never silently green)', [t0.length, t0.every(r => r.ok === false)], [8, true]]])
+  bad += report('vs', [['the 1321 H tokens: 10 rows, all true on the applied database', [t1.length, t1.every(r => r.ok === true)], [10, true]],
+    ['and ALL RED before the file is applied (never an error, never silently green)', [t0.length, t0.every(r => r.ok === false)], [10, true]]])
   const q2a = vs.indexOf("SELECT '20261321_eatery_auto_orders', 'eatery-order-send:"), q2b = vs.indexOf('ORDER BY status ASC, migration;', q2a)
   const q2 = async (d) => (await d.query(`SELECT * FROM (SELECT ''::text AS migration, ''::text AS object, ''::text AS status WHERE false UNION ALL ${vs.slice(q2a, q2b)}) t`)).rows
   bad += report('vs', [['the two Q2 cron rows are OK', (await q2(G)).map(r => r.status), ['OK', 'OK']]])
@@ -690,6 +846,21 @@ console.log('— verify_schema.sql: the 1321 tokens, the 1322 token, the Q2 rows
   await G.exec(`ALTER TABLE public.eatery_partners ALTER COLUMN auto_order_enabled SET DEFAULT true`)
   bad += report('vs', [['RED: a reverted DEFAULT (true) turns the DEFAULT token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
   await G.exec(`ALTER TABLE public.eatery_partners ALTER COLUMN auto_order_enabled SET DEFAULT false`)
+  await G.exec('GRANT UPDATE (auto_order_enabled) ON public.eatery_partners TO authenticated')
+  bad += report('vs', [['RED: a column UPDATE grant on auto_order_enabled for authenticated turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE UPDATE (auto_order_enabled) ON public.eatery_partners FROM authenticated')
+  await G.exec('GRANT SELECT ON vault.decrypted_secrets TO authenticated')
+  bad += report('vs', [['RED: authenticated SELECT on the Vault view turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE SELECT ON vault.decrypted_secrets FROM authenticated')
+  await G.exec('ALTER TABLE public.eatery_partners DISABLE TRIGGER eatery_partners_auto_order_guard')
+  bad += report('vs', [['RED: the guard trigger disabled turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('ALTER TABLE public.eatery_partners ENABLE TRIGGER eatery_partners_auto_order_guard')
+  await G.exec('GRANT EXECUTE ON FUNCTION public.ada_is_owner() TO authenticated')
+  bad += report('vs', [['RED: EXECUTE on ada_is_owner() for authenticated turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE EXECUTE ON FUNCTION public.ada_is_owner() FROM authenticated')
+  await G.exec(`CREATE POLICY zz_w ON public.eatery_partners FOR UPDATE TO authenticated USING (true)`)
+  bad += report('vs', [['RED: an UPDATE policy on eatery_partners turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('DROP POLICY zz_w ON public.eatery_partners')
   await G.exec(`UPDATE cron.job SET schedule = '* * * * 1' WHERE jobname = 'eatery-order-send'`)
   bad += report('vs', [['RED: a moved cron schedule turns the Q2 row red', (await q2(G)).map(r => r.status)[0] === 'OK', false]])
   await G.exec(`UPDATE cron.job SET schedule = '* * * * *' WHERE jobname = 'eatery-order-send'`)
@@ -744,6 +915,24 @@ await mutantApplies('delivery keeps the contact row', [['    IF v_new >= 4 THEN\
 await mutantApplies('the admin gate lets a guest session through', [['IF NOT public.is_admin() OR public.is_anonymous_session() THEN', 'IF NOT public.is_admin() THEN']], ['admin'], true)
 await mutantApplies('the sweep never expires', [["WHERE s.state IN ('sending', 'accepted', 'unknown', 'sent') AND s.created_at < now() - interval '15 minutes'\n            ORDER BY s.id FOR UPDATE OF s SKIP LOCKED LOOP", "WHERE false\n            ORDER BY s.id FOR UPDATE OF s SKIP LOCKED LOOP"]], ['sweep'])
 await mutantApplies('a template refusal also counts as a recipient failure', [["  UPDATE public.eatery_order_sends\n     SET state = 'fallback', error_code = v_why, template_name = COALESCE(template_name, p_template)\n   WHERE id = v_s.id;", "  UPDATE public.eatery_order_sends\n     SET state = 'fallback', error_code = v_why, template_name = COALESCE(template_name, p_template)\n   WHERE id = v_s.id;\n  UPDATE public.eatery_order_recipients SET fail_streak = fail_streak + 1 WHERE partner_id = (SELECT partner_id FROM public.eatery_orders WHERE id = v_s.order_id);"]], ['template'])
+const OWN_GATE = "IF (p_wa IS NOT NULL OR (p_enabled AND NOT COALESCE(v_was_on, false))) AND NOT public.ada_is_owner() THEN"
+await mutantApplies('the RPC owner gate removed (the trigger still holds ON; numbers get through)', [[OWN_GATE, 'IF false THEN']], ['owner'])
+await mutantApplies('the RPC refuses OFF for a non-owner as well', [[OWN_GATE, 'IF (p_wa IS NOT NULL OR true) AND NOT public.ada_is_owner() THEN']], ['owner'])
+await mutantApplies('the trigger lets any change through (a DEFINER path / direct UPDATE by a non-owner)', [['IF NEW.auto_order_enabled AND NOT public.ada_is_owner() THEN', 'IF false THEN']], ['owner'])
+await mutantApplies('the trigger forgets to audit a switch-OFF (the automatic switch-off would go unlogged)', [["  SELECT r.wa_e164 INTO v_wa FROM public.eatery_order_recipients r WHERE r.partner_id = NEW.id;\n  INSERT INTO private.admin_audit", "  IF NOT NEW.auto_order_enabled THEN RETURN NEW; END IF;\n  SELECT r.wa_e164 INTO v_wa FROM public.eatery_order_recipients r WHERE r.partner_id = NEW.id;\n  INSERT INTO private.admin_audit"]], ['owner', 'streak'])
+await mutantApplies('the audit holds the FULL number', [["'wa_masked', CASE WHEN v_wa IS NULL THEN NULL ELSE left(v_wa, 3) || ' ••• •• ' || right(v_wa, 2) END", "'wa_masked', v_wa"]], ['owner', 'streak', 'admin'])
+await mutantApplies('the secret count rule accepts duplicate rows of one value', [['SELECT count(*), min(d.decrypted_secret) INTO v_n, v_val', 'SELECT count(DISTINCT d.decrypted_secret), min(d.decrypted_secret) INTO v_n, v_val']], ['owner'])
+await mutantApplies('a guest session of the owner uid counts as the owner', [['RETURN v_owner IS NOT DISTINCT FROM v_uid AND NOT public.is_anonymous_session() AND public.is_admin();', 'RETURN v_owner IS NOT DISTINCT FROM v_uid AND NOT public.is_anonymous_session() AND public.is_admin() OR (v_owner IS NOT DISTINCT FROM v_uid AND public.is_admin());']], ['owner'])
+await mutantApplies('the owner uid without an admin profile counts as the owner', [['RETURN v_owner IS NOT DISTINCT FROM v_uid AND NOT public.is_anonymous_session() AND public.is_admin();', 'RETURN v_owner IS NOT DISTINCT FROM v_uid AND NOT public.is_anonymous_session() AND public.is_admin() OR v_owner IS NOT DISTINCT FROM v_uid;']], ['owner'])
+await mutantRefused('no JWT at all counts as the owner (fail OPEN)', [['  IF v_uid IS NULL THEN\n    RETURN false;\n  END IF;\n  SELECT count(*), min', '  IF v_uid IS NULL THEN\n    RETURN true;\n  END IF;\n  SELECT count(*), min']], 'ada_is_owner() is not the fail-closed')
+await mutantApplies('can_switch_on is always true', [['v_can := public.ada_is_owner();', 'v_can := true;']], ['owner'])
+await mutantRefused('a missing secret counts as the owner (fail OPEN)', [['IF v_n IS DISTINCT FROM 1 THEN\n    RETURN false;', 'IF v_n IS DISTINCT FROM 1 THEN\n    RETURN true;']], 'ada_is_owner() is not the fail-closed')
+await mutantRefused('an error inside ada_is_owner() is raised instead of answering false', [['EXCEPTION WHEN OTHERS THEN\n  RETURN false;', 'EXCEPTION WHEN no_data_found THEN\n  RETURN false;']], 'ada_is_owner() is not the fail-closed')
+await mutantRefused('authenticated may write the switch column', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT UPDATE (auto_order_enabled) ON public.eatery_partners TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'is writable by an app role')
+await mutantRefused('authenticated has a table-level UPDATE on eatery_partners (a column revoke would not undo it)', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT UPDATE ON public.eatery_partners TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'is writable by an app role')
+await mutantRefused('authenticated may read the Vault view', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT SELECT ON vault.decrypted_secrets TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'privilege on the Vault')
+await mutantRefused('an UPDATE policy on eatery_partners', [['-- ═══ VERIFICATION — inside the transaction', 'CREATE POLICY zz_u ON public.eatery_partners FOR UPDATE TO authenticated USING (true);\n-- ═══ VERIFICATION — inside the transaction']], 'non-SELECT policy')
+await mutantRefused('ada_is_owner() callable by authenticated', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT EXECUTE ON FUNCTION public.ada_is_owner() TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'EXECUTE list of ada_is_owner')
 await mutantRefused('anon may read the contacts table', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT SELECT ON public.eatery_order_contacts TO anon;\n-- ═══ VERIFICATION — inside the transaction']], 'is reachable by an app role')
 await mutantRefused('a policy on the recipients table', [['-- ═══ VERIFICATION — inside the transaction', "CREATE POLICY zz ON public.eatery_order_recipients FOR SELECT TO authenticated USING (true);\n-- ═══ VERIFICATION — inside the transaction"]], 'must have ZERO policies')
 await mutantRefused('authenticated may EXECUTE the result function', [['GRANT EXECUTE ON FUNCTION %s TO service_role', 'GRANT EXECUTE ON FUNCTION %s TO service_role, authenticated']], 'EXECUTE list of')

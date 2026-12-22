@@ -9,6 +9,15 @@
 -- until an admin switches a restaurant on AND the Data jobs switch 'eatery-order-send' is turned on (it is inserted PAUSED).
 -- create_eatery_order is NOT touched (asserted: its function text is identical before and after). Old apps and guests keep today's flow.
 --
+-- WHO MAY SWITCH IT (owner decision, 2026-12-22): ONLY the owner (the product owner's own account) can switch a restaurant's automatic orders ON or set / change
+-- its WhatsApp recipient number. Any real (non-guest) admin can switch it OFF. The owner is NOT a column and NOT in this file: it is the Supabase Vault
+-- secret 'ada_owner_user_id' (the owner's auth user id), created once by hand in the dashboard SQL editor, like novest_sync_key. No app role can read or write Vault.
+-- ada_is_owner() answers true only when exactly ONE such secret exists, it is a uuid, it equals the caller's auth.uid(), the session is not a guest, and the
+-- caller is an admin; anything else (no secret, two secrets, garbage) answers false, never an error. Applying this file does NOT need the secret (switching OFF
+-- works without it; switching ON is refused until it is set). The rule holds beyond the RPC: a BEFORE trigger on eatery_partners refuses any change of
+-- auto_order_enabled to true that is not the owner's (a plain UPDATE, an INSERT, any DEFINER function), and writes the audit row of EVERY change of it, both ways,
+-- automatic switch-off included. Audit = the existing private.admin_audit (actor_id NULL + detail.kind 'system' for the automatic switch-off; masked numbers only).
+--
 -- THE RECIPIENT NUMBER IS NOT IN THIS FILE OR ANYWHERE IN THE REPO. eatery_partners is readable by anon, so the number lives in its own
 -- table that no app role can read; an admin sets it through admin_set_eatery_auto_order (the control screen is a later PR).
 --
@@ -17,8 +26,10 @@
 --      eatery_orders.request_id uuid + auto_result text (idempotency + the answer given), unique (created_by, request_id).
 --   2. eatery_order_recipients (partner_id PK, wa_e164, fail_streak, updated_at, updated_by), eatery_order_contacts (order_id PK:
 --      phone, note, delivery, created_at) and eatery_order_sends (one row per automatic order: state, wamid, attempts, times).
+--   2b. ada_is_owner() (the owner gate), eatery_auto_order_guard() + the BEFORE INSERT OR UPDATE OF auto_order_enabled trigger on eatery_partners,
+--      the column-level revoke of INSERT / UPDATE (auto_order_enabled) from PUBLIC / anon / authenticated.
 --   3. place_eatery_order(...) (the new RPC), eatery_order_fallback(code), my_eatery_orders() (replaced: + send_state, delivered_at,
---      confirmed_at), admin_set_eatery_auto_order(...), admin_eatery_auto_orders().
+--      confirmed_at), admin_set_eatery_auto_order(...), admin_eatery_auto_orders() (+ can_switch_on).
 --   4. service_role functions for the edge functions: eatery_order_send_claim, eatery_order_send_result, eatery_order_template_refused,
 --      eatery_order_confirm. Owner-only helpers: eatery_order_contact_check / eatery_order_text, eatery_order_send_due / _due_ids,
 --      eatery_order_send_sweep, eatery_order_admin_alert, eatery_order_send_wake (trigger function).
@@ -33,12 +44,17 @@
 --     (country digits and the last two). A customer sees the state of their OWN send only through my_eatery_orders().
 --   eatery_partners: unchanged policies (still exactly the ones that exist: select_active, select_preview and the partner-off hide
 --     when 20261271 is applied); the table-level SELECT grant for anon and authenticated now also covers auto_order_enabled, a boolean
---     that tells the app whether to try the automatic path. Writes: service_role and the admin function below only.
+--     that tells the app whether to try the automatic path. Writes: anon and authenticated have NO write privilege on the table at all (20261115) and
+--     none on this column (asserted, with every non-SELECT policy counted = 0); service_role and the admin function below only. Whatever the path, a change
+--     to true needs ada_is_owner() (the trigger) and every change is audited.
+--   ada_is_owner(), eatery_auto_order_guard(): owner only (no API role). The Vault secret ada_owner_user_id: no grant to anon / authenticated (asserted).
 --   place_eatery_order, eatery_order_fallback, my_eatery_orders: authenticated only (guests included, as for create_eatery_order);
 --     each touches only the CALLER's own order. A guest can place an order (it is the plain order) but never reaches the automatic path
 --     and never causes a contact or send row. anon has no EXECUTE.
 --   admin_set_eatery_auto_order, admin_eatery_auto_orders: authenticated only, and each refuses at its first statement with NOT_ADMIN
---     unless the caller is an admin with a real (non-guest) session (the check admin_set_partner_off uses).
+--     unless the caller is an admin with a real (non-guest) session (the check admin_set_partner_off uses). Inside admin_set_eatery_auto_order: switching
+--     OFF is open to such an admin; switching ON (off -> on) and ANY number (set or change, even the same one: no oracle) need the owner, else 'owner_only' (42501).
+--     admin_eatery_auto_orders adds can_switch_on (true only for the owner) on every row, never the owner id.
 --   eatery_order_send_claim / _result / eatery_order_template_refused / eatery_order_confirm: service_role only.
 --   Every other function here: owner only (no API role).
 --
@@ -97,6 +113,7 @@ BEGIN
   IF to_regclass('public.eatery_order_recipients') IS NOT NULL OR to_regclass('public.eatery_order_contacts') IS NOT NULL
      OR to_regclass('public.eatery_order_sends') IS NOT NULL
      OR to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)') IS NOT NULL
+     OR to_regprocedure('public.ada_is_owner()') IS NOT NULL OR to_regprocedure('public.eatery_auto_order_guard()') IS NOT NULL
      OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'eatery_partners' AND column_name = 'auto_order_enabled') THEN
     RAISE EXCEPTION 'REFUSING: this file''s objects already exist. Nothing applied.';
   END IF;
@@ -192,6 +209,75 @@ ALTER TABLE public.eatery_order_sends      ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.eatery_order_recipients, public.eatery_order_contacts, public.eatery_order_sends FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.eatery_order_recipients, public.eatery_order_contacts, public.eatery_order_sends TO service_role;
 REVOKE ALL ON SEQUENCE public.eatery_order_sends_id_seq FROM PUBLIC, anon, authenticated;
+
+-- ─── (2b) the owner gate: ada_is_owner(), the guard trigger, the column revoke ─
+-- ada_is_owner(): true only for the product owner's own account. The owner id lives in ONE Vault secret named ada_owner_user_id (created by hand in the
+-- dashboard SQL editor; never in a table a client can reach, never in the repo). FAIL CLOSED: no secret, two secrets, a value that is not a uuid, a vault
+-- error, no JWT, a guest session, a non-admin: all false, never an error and never a value in the answer. Owner only: no API role can call it.
+CREATE OR REPLACE FUNCTION public.ada_is_owner()
+  RETURNS boolean
+  LANGUAGE plpgsql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid   uuid := auth.uid();
+  v_n     int;
+  v_val   text;
+  v_owner uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN false;
+  END IF;
+  SELECT count(*), min(d.decrypted_secret) INTO v_n, v_val FROM vault.decrypted_secrets d WHERE d.name = 'ada_owner_user_id';
+  IF v_n IS DISTINCT FROM 1 THEN
+    RETURN false;
+  END IF;
+  v_owner := btrim(v_val)::uuid;
+  RETURN v_owner IS NOT DISTINCT FROM v_uid AND NOT public.is_anonymous_session() AND public.is_admin();
+EXCEPTION WHEN OTHERS THEN
+  RETURN false;
+END
+$fn$;
+
+-- eatery_auto_order_guard(): runs on every INSERT and on every UPDATE that names auto_order_enabled, whoever the caller and whichever function does it.
+-- A change to true needs ada_is_owner(); every change (true or false, a person or the automatic switch-off) writes ONE private.admin_audit row, so the
+-- log cannot be bypassed. actor_id NULL + detail.kind 'system' = no signed-in caller (the 3-failures switch-off). Only the MASKED number is ever written.
+CREATE OR REPLACE FUNCTION public.eatery_auto_order_guard()
+  RETURNS trigger
+  LANGUAGE plpgsql
+  VOLATILE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_was boolean := CASE WHEN TG_OP = 'INSERT' THEN false ELSE OLD.auto_order_enabled END;
+  v_uid uuid := auth.uid();
+  v_wa  text;
+BEGIN
+  IF NEW.auto_order_enabled IS NOT DISTINCT FROM v_was THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.auto_order_enabled AND NOT public.ada_is_owner() THEN
+    RAISE EXCEPTION 'owner_only' USING ERRCODE = '42501';
+  END IF;
+  SELECT r.wa_e164 INTO v_wa FROM public.eatery_order_recipients r WHERE r.partner_id = NEW.id;
+  INSERT INTO private.admin_audit (actor_id, action, target_kind, target_ref, detail)
+  VALUES (v_uid, CASE WHEN NEW.auto_order_enabled THEN 'eatery_auto_order_on' ELSE 'eatery_auto_order_off' END, 'partner', 'eatery:' || NEW.id::text,
+          jsonb_build_object('kind', CASE WHEN v_uid IS NULL THEN 'system' ELSE 'admin' END,
+                             'wa_masked', CASE WHEN v_wa IS NULL THEN NULL ELSE left(v_wa, 3) || ' ••• •• ' || right(v_wa, 2) END));
+  RETURN NEW;
+END
+$fn$;
+
+DROP TRIGGER IF EXISTS eatery_partners_auto_order_guard ON public.eatery_partners;
+CREATE TRIGGER eatery_partners_auto_order_guard BEFORE INSERT OR UPDATE OF auto_order_enabled ON public.eatery_partners
+  FOR EACH ROW EXECUTE FUNCTION public.eatery_auto_order_guard();
+
+-- No client may write the switch column even if a table-level grant ever appears (a column-level revoke does not undo a table-level grant: the
+-- verification below asserts the effective privilege, and the trigger above still refuses a non-owner change to true).
+REVOKE INSERT (auto_order_enabled), UPDATE (auto_order_enabled) ON public.eatery_partners FROM PUBLIC, anon, authenticated;
 
 -- ─── (3a) contact validation helpers (owner only) ───────────────────────────
 -- eatery_order_text: one cleaned single-line string or NULL when invalid. Absent / JSON null = '' when optional, NULL when required.
@@ -688,11 +774,10 @@ CREATE OR REPLACE FUNCTION public.admin_set_eatery_auto_order(p_partner uuid, p_
   SET search_path = public, pg_temp
 AS $fn$
 DECLARE
-  v_wa      text;
-  v_old     text;
-  v_was_on  boolean;
-  v_changed boolean := false;
-  v_masked  text;
+  v_wa     text;
+  v_old    text;
+  v_was_on boolean;
+  v_masked text;
 BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
@@ -703,6 +788,11 @@ BEGIN
   SELECT p.auto_order_enabled INTO v_was_on FROM public.eatery_partners p WHERE p.id = p_partner FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  -- Owner only: any number (set or change, even the same one, so a non-owner learns nothing about the stored one) and the switch going on.
+  -- Switching OFF needs only the admin check above. The trigger on eatery_partners repeats the switch rule for every other path.
+  IF (p_wa IS NOT NULL OR (p_enabled AND NOT COALESCE(v_was_on, false))) AND NOT public.ada_is_owner() THEN
+    RAISE EXCEPTION 'owner_only' USING ERRCODE = '42501';
   END IF;
   IF p_wa IS NOT NULL THEN
     v_wa := regexp_replace(p_wa, '[\s().-]', '', 'g');
@@ -721,7 +811,13 @@ BEGIN
       SET wa_e164 = excluded.wa_e164,
           fail_streak = CASE WHEN r.wa_e164 IS DISTINCT FROM excluded.wa_e164 THEN 0 ELSE r.fail_streak END,
           updated_at = now(), updated_by = auth.uid();
-    v_changed := v_old IS DISTINCT FROM v_wa;
+    IF v_old IS DISTINCT FROM v_wa THEN
+      INSERT INTO private.admin_audit (actor_id, action, target_kind, target_ref, detail)
+      VALUES (auth.uid(), CASE WHEN v_old IS NULL THEN 'eatery_auto_order_number_set' ELSE 'eatery_auto_order_number_changed' END, 'partner', 'eatery:' || p_partner::text,
+              jsonb_build_object('kind', 'admin',
+                                 'from_masked', CASE WHEN v_old IS NULL THEN NULL ELSE left(v_old, 3) || ' ••• •• ' || right(v_old, 2) END,
+                                 'wa_masked', left(v_wa, 3) || ' ••• •• ' || right(v_wa, 2)));
+    END IF;
   END IF;
   IF p_enabled AND NOT COALESCE(v_was_on, false) THEN
     UPDATE public.eatery_order_recipients SET fail_streak = 0, updated_at = now(), updated_by = auth.uid() WHERE partner_id = p_partner;
@@ -729,9 +825,6 @@ BEGIN
   UPDATE public.eatery_partners SET auto_order_enabled = p_enabled WHERE id = p_partner;
   SELECT CASE WHEN r.wa_e164 IS NULL THEN NULL ELSE left(r.wa_e164, 3) || ' ••• •• ' || right(r.wa_e164, 2) END INTO v_masked
     FROM public.eatery_order_recipients r WHERE r.partner_id = p_partner;
-  INSERT INTO private.admin_audit (actor_id, action, target_kind, target_ref, detail)
-  VALUES (auth.uid(), 'eatery_auto_order_set', 'partner', 'eatery:' || p_partner::text,
-          jsonb_build_object('enabled', p_enabled, 'number_changed', v_changed, 'wa_masked', v_masked));
   RETURN jsonb_build_object('partner_id', p_partner, 'enabled', p_enabled, 'wa_masked', v_masked);
 END;
 $fn$;
@@ -743,15 +836,18 @@ CREATE OR REPLACE FUNCTION public.admin_eatery_auto_orders()
   SECURITY DEFINER
   SET search_path = public, pg_temp
 AS $fn$
+DECLARE
+  v_can boolean;
 BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN
     RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501';
   END IF;
+  v_can := public.ada_is_owner();
   RETURN COALESCE((
     SELECT jsonb_agg(jsonb_build_object('partner_id', p.id, 'name', p.name, 'is_active', p.is_active, 'order_method', p.order_method,
                                         'enabled', p.auto_order_enabled, 'has_recipient', r.partner_id IS NOT NULL,
                                         'wa_masked', CASE WHEN r.wa_e164 IS NULL THEN NULL ELSE left(r.wa_e164, 3) || ' ••• •• ' || right(r.wa_e164, 2) END,
-                                        'fail_streak', COALESCE(r.fail_streak, 0))
+                                        'fail_streak', COALESCE(r.fail_streak, 0), 'can_switch_on', v_can)
                      ORDER BY p.name, p.id)
       FROM public.eatery_partners p LEFT JOIN public.eatery_order_recipients r ON r.partner_id = p.id), '[]'::jsonb);
 END;
@@ -1183,6 +1279,7 @@ BEGIN
     'public.eatery_order_text(jsonb,integer,boolean)', 'public.eatery_order_contact_check(text,jsonb)',
     'public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)', 'public.eatery_order_fallback(text)', 'public.my_eatery_orders()',
     'public.admin_set_eatery_auto_order(uuid,boolean,text)', 'public.admin_eatery_auto_orders()',
+    'public.ada_is_owner()', 'public.eatery_auto_order_guard()',
     'public.eatery_order_admin_alert(text)', 'public.eatery_order_send_due_ids()', 'public.eatery_order_send_due()', 'public.eatery_order_send_sweep()',
     'public.eatery_order_send_wake()',
     'public.eatery_order_send_claim(bigint)', 'public.eatery_order_send_result(bigint,text,text,boolean,text,text)',
@@ -1207,9 +1304,13 @@ COMMENT ON FUNCTION public.eatery_order_fallback(text) IS
 COMMENT ON FUNCTION public.my_eatery_orders() IS
   'The caller''s OWN eatery orders (created_by = auth.uid()) of the last 24 hours, newest first, max 20: code, partner_id, partner_name, total, currency, created_at, fulfilment, order_status, status_at, cancel_reason, is_test, status_enabled, status_open, notify_set, send_state (NULL for a plain order), delivered_at, confirmed_at. Never counts a view, never returns the push token. authenticated only (guests included). 20261193; send keys 20261321.';
 COMMENT ON FUNCTION public.admin_set_eatery_auto_order(uuid, boolean, text) IS
-  'Admin only (NOT_ADMIN 42501 unless an admin with a real session): switch a restaurant''s automatic orders on or off and/or set its receiving number (E.164 after stripping spaces and punctuation; BAD_NUMBER). Enabling needs a recipient row (NO_RECIPIENT). A changed number or a switch-on resets the failure streak. Audited with the MASKED number only. Returns {partner_id, enabled, wa_masked}; never the full number. 20261321.';
+  'Admin only (NOT_ADMIN 42501 unless an admin with a real session): switch a restaurant''s automatic orders on or off and/or set its receiving number (E.164 after stripping spaces and punctuation; BAD_NUMBER). OFF: any such admin. ON (off to on) and any number (set or change): the owner only, else owner_only 42501 (ada_is_owner()). Enabling needs a recipient row (NO_RECIPIENT). A changed number or a switch-on resets the failure streak. Audited in private.admin_audit (on / off by the trigger, number set / changed here) with the MASKED number only. Returns {partner_id, enabled, wa_masked}; never the full number. 20261321.';
 COMMENT ON FUNCTION public.admin_eatery_auto_orders() IS
-  'Admin only: per restaurant {partner_id, name, is_active, order_method, enabled, has_recipient, wa_masked, fail_streak}. The number is masked; no client ever reads it. 20261321.';
+  'Admin only: per restaurant {partner_id, name, is_active, order_method, enabled, has_recipient, wa_masked, fail_streak, can_switch_on}. The number is masked; no client ever reads it. can_switch_on = ada_is_owner() for the caller (the same on every row; never the owner id). 20261321.';
+COMMENT ON FUNCTION public.ada_is_owner() IS
+  'Owner only (no API role). True only when exactly one Vault secret ada_owner_user_id exists, parses as a uuid and equals auth.uid(), the session is not a guest and the caller is an admin; every other case (no secret, two, garbage, an error) is false. 20261321.';
+COMMENT ON FUNCTION public.eatery_auto_order_guard() IS
+  'Owner only (trigger function on eatery_partners, BEFORE INSERT OR UPDATE OF auto_order_enabled). A change to true needs ada_is_owner() (owner_only 42501); every change writes one private.admin_audit row (actor NULL + kind system when there is no signed-in caller), masked number only. 20261321.';
 COMMENT ON FUNCTION public.eatery_order_send_claim(bigint) IS
   'service_role only. Claims one send (attempts + 1 where it is claimable: sending and never claimed, or sending / unknown and claimed over 90 seconds ago; under 2 attempts; inside 15 minutes; switch on) and returns what the edge function needs, the recipient number included. NULL when nothing is claimable. A missing contact or recipient row fails the send (no_contact / no_recipient). 20261321.';
 COMMENT ON FUNCTION public.eatery_order_send_result(bigint, text, text, boolean, text, text) IS
@@ -1276,8 +1377,8 @@ BEGIN
      OR (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('place_eatery_order', 'eatery_order_fallback', 'my_eatery_orders',
           'admin_set_eatery_auto_order', 'admin_eatery_auto_orders', 'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused',
           'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due', 'eatery_order_send_due_ids', 'eatery_order_send_sweep',
-          'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text')) IS DISTINCT FROM 16 THEN
-    RAISE EXCEPTION 'one overload per function expected (16 here + create_eatery_order). Rolled back.';
+          'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text', 'ada_is_owner', 'eatery_auto_order_guard')) IS DISTINCT FROM 18 THEN
+    RAISE EXCEPTION 'one overload per function expected (18 here + create_eatery_order). Rolled back.';
   END IF;
 
   -- the three tables: RLS on, ZERO policies (printed), no client privilege at table or column level, service_role full, no PUBLIC
@@ -1318,10 +1419,10 @@ BEGIN
   SELECT count(*) INTO v_n FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('place_eatery_order', 'eatery_order_fallback', 'my_eatery_orders', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders',
           'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due',
-          'eatery_order_send_due_ids', 'eatery_order_send_sweep', 'eatery_order_send_wake')
+          'eatery_order_send_due_ids', 'eatery_order_send_sweep', 'eatery_order_send_wake', 'ada_is_owner', 'eatery_auto_order_guard')
      AND p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=public, pg_temp'];
-  IF v_n IS DISTINCT FROM 14 THEN
-    RAISE EXCEPTION 'the 14 DEFINER functions must be owned by postgres with search_path public, pg_temp (found %). Rolled back.', v_n;
+  IF v_n IS DISTINCT FROM 16 THEN
+    RAISE EXCEPTION 'the 16 DEFINER functions must be owned by postgres with search_path public, pg_temp (found %). Rolled back.', v_n;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('eatery_order_contact_check', 'eatery_order_text')
                 AND (p.prosecdef OR NOT (p.proconfig @> ARRAY['search_path=public, pg_temp']))) THEN
@@ -1334,7 +1435,8 @@ BEGIN
                FROM pg_proc p
               WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('place_eatery_order', 'eatery_order_fallback', 'my_eatery_orders', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders',
                     'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due',
-                    'eatery_order_send_due_ids', 'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text')
+                    'eatery_order_send_due_ids', 'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text',
+                    'ada_is_owner', 'eatery_auto_order_guard')
               ORDER BY p.proname LOOP
     RAISE NOTICE 'EXECUTE on %: [%]', v_f.proname, v_f.g;
     v_want := CASE WHEN v_f.proname IN ('place_eatery_order', 'eatery_order_fallback', 'my_eatery_orders', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders') THEN 'authenticated'
@@ -1411,6 +1513,39 @@ BEGIN
     RAISE EXCEPTION 'the two data_jobs rows are not of the intended shape (eatery-order-send PAUSED). Rolled back.';
   END IF;
 
+  -- the owner gate: nobody but the DEFINER code can reach the Vault secret or write the switch column; the whole policy set of eatery_partners is read
+  IF to_regclass('vault.decrypted_secrets') IS NULL OR to_regclass('vault.secrets') IS NULL THEN
+    RAISE EXCEPTION 'the Vault views are missing. Rolled back.';
+  END IF;
+  IF has_table_privilege('anon', 'vault.decrypted_secrets', 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', 'vault.decrypted_secrets', 'SELECT,INSERT,UPDATE,DELETE')
+     OR has_table_privilege('anon', 'vault.secrets', 'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated', 'vault.secrets', 'SELECT,INSERT,UPDATE,DELETE')
+     OR has_any_column_privilege('anon', 'vault.decrypted_secrets', 'SELECT') OR has_any_column_privilege('authenticated', 'vault.decrypted_secrets', 'SELECT')
+     OR has_any_column_privilege('anon', 'vault.secrets', 'SELECT,INSERT,UPDATE') OR has_any_column_privilege('authenticated', 'vault.secrets', 'SELECT,INSERT,UPDATE') THEN
+    RAISE EXCEPTION 'an app role has a privilege on the Vault (the owner secret would be reachable). Rolled back.';
+  END IF;
+  IF has_column_privilege('anon', 'public.eatery_partners', 'auto_order_enabled', 'INSERT,UPDATE') OR has_column_privilege('authenticated', 'public.eatery_partners', 'auto_order_enabled', 'INSERT,UPDATE')
+     OR has_table_privilege('anon', 'public.eatery_partners', 'INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('authenticated', 'public.eatery_partners', 'INSERT,UPDATE,DELETE,TRUNCATE')
+     OR NOT has_column_privilege('authenticated', 'public.eatery_partners', 'auto_order_enabled', 'SELECT') OR NOT has_column_privilege('anon', 'public.eatery_partners', 'auto_order_enabled', 'SELECT') THEN
+    RAISE EXCEPTION 'eatery_partners.auto_order_enabled is writable by an app role (or no longer readable). Rolled back.';
+  END IF;
+  SELECT count(*), string_agg(policyname || ':' || cmd, ',' ORDER BY policyname) INTO v_n, v_names FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners' AND cmd IS DISTINCT FROM 'SELECT';
+  RAISE NOTICE 'eatery_partners policies that are not SELECT: % (%)', v_n, COALESCE(v_names, 'none');
+  IF v_n IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'eatery_partners has a non-SELECT policy; a client could reach auto_order_enabled through it. Rolled back.';
+  END IF;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.eatery_partners'::regclass AND tgname = 'eatery_partners_auto_order_guard' AND NOT tgisinternal AND tgenabled = 'O'
+        AND pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE OF auto_order_enabled ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION %eatery_auto_order_guard()%') IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'the auto_order_enabled guard trigger is not the enabled BEFORE INSERT OR UPDATE OF row trigger. Rolled back.';
+  END IF;
+  SELECT prosrc INTO v_cmd FROM pg_proc WHERE oid = to_regprocedure('public.ada_is_owner()');
+  IF v_cmd NOT LIKE '%name = ''ada_owner_user_id''%' OR v_cmd !~ 'IF v_uid IS NULL THEN\s+RETURN false;' OR v_cmd !~ 'IF v_n IS DISTINCT FROM 1 THEN\s+RETURN false;'
+     OR v_cmd NOT LIKE '%NOT public.is_anonymous_session() AND public.is_admin()%' OR v_cmd !~ 'EXCEPTION WHEN OTHERS THEN\s+RETURN false;' OR v_cmd LIKE '%RAISE%' THEN
+    RAISE EXCEPTION 'ada_is_owner() is not the fail-closed one-secret / guest / admin check. Rolled back.';
+  END IF;
+  IF (SELECT count(*) FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id') IS DISTINCT FROM 1 THEN
+    RAISE NOTICE 'owner not set: switching ON is refused until it is';
+  END IF;
+
   RAISE NOTICE 'automatic WhatsApp orders: schema, grants, trigger, cron and registry in place; the global switch is PAUSED and no restaurant is on';
 END $$;
 
@@ -1425,7 +1560,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261321_eatery_auto_orders.sql', 'dda67b5c38202864e1513973d3c217d67a27408025bbc0b4702130e9e82e74a7')
+VALUES ('20261321_eatery_auto_orders.sql', 'ef4ec12d4b149b11c239dc8d490de8e1cdeca3d78865f36f9fef8064619f65e4')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
