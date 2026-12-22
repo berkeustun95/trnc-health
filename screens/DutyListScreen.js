@@ -186,7 +186,8 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // their minimumFontScale; English uses the short "Directions" ("Get Directions" needed 0.66).
 //
 // Feel pass D (Berke, 2026-12-22, option A): a tap on the info block opens the full address in the same card and dims
-// the other cards slightly. No height animation; the dim fades (off with reduce motion). The call and directions
+// the other cards slightly. No height animation; the dim fades (off with reduce motion). Only the card's contents fade:
+// fading the whole card let the page photo show through it and muddied the text (seen on the test phone). The call and directions
 // buttons stay outside the tappable block and work the same, open or not. The block's label already reads the full
 // address, so a screen reader only hears the new expanded state: no new text.
 const DIM = 0.55
@@ -201,7 +202,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
     Animated.timing(fade, { toValue: dim ? DIM : 1, duration: motion.fast, useNativeDriver: true }).start()
   }, [dim, reduce, fade])
   return (
-    <Animated.View style={[r.pCard, { opacity: fade }]}>
+    <View style={r.pCard}>
+      <Animated.View style={{ opacity: fade }}>
       <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle}
         accessible accessibilityLabel={infoLabel} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <View style={r.pTop}>
@@ -239,7 +241,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
           <Text style={r.pDirText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t('dutyDirections', lang)}</Text>
         </TouchableOpacity>
       </View>
-    </Animated.View>
+      </Animated.View>
+    </View>
   )
 }
 
