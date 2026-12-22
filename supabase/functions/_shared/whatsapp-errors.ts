@@ -5,8 +5,7 @@
 //   ours:      our token, account, quota, template or request. Never counts against the restaurant.
 //   retry:     Meta says "something went wrong on our side": the send's outcome is not known, so it is recorded 'unknown' and the
 //              database resends once after 90 seconds with the same code.
-// sure=true: the code and its meaning are in Meta's published error-code list (as read when this was written; no network was
-// available to re-check). sure=false: inferred from the code's family or from the order brief; confirm against
+// sure=true: the code and its meaning are in Meta's published error-code list (re-read 2026-12-22). sure=false: inferred from the code's family or from the order brief; confirm against
 // developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes at deploy time.
 // An unknown code is 'ours' (never switches a restaurant off by mistake).
 export type CodeKind = 'recipient' | 'ours' | 'retry'
@@ -14,15 +13,16 @@ export interface CodeInfo { kind: CodeKind; sure: boolean; meaning: string }
 
 export const META_CODES: Readonly<Record<string, CodeInfo>> = {
   // recipient side
+  '130403': { kind: 'ours', sure: true, meaning: 'this business has blocked the recipient on WhatsApp (do not retry)' },
   '131026': { kind: 'recipient', sure: true, meaning: 'message undeliverable (not on WhatsApp, old app, or terms not accepted)' },
-  '131021': { kind: 'recipient', sure: false, meaning: 'recipient is the sender number (a wrong recipient number)' },
-  '131030': { kind: 'recipient', sure: false, meaning: 'recipient not in the allowed list (test-mode number list)' },
-  '131047': { kind: 'recipient', sure: false, meaning: 're-engagement: more than 24 h since the recipient last wrote (should not happen for a template)' },
-  '131049': { kind: 'recipient', sure: false, meaning: 'Meta chose not to deliver to this recipient (ecosystem engagement)' },
-  '131050': { kind: 'recipient', sure: false, meaning: 'recipient opted out of this kind of message' },
-  '130472': { kind: 'recipient', sure: false, meaning: "recipient's number is part of a Meta experiment" },
+  '131021': { kind: 'recipient', sure: true, meaning: 'recipient is the sender number (a wrong recipient number)' },
+  '131030': { kind: 'recipient', sure: true, meaning: 'recipient not in the allowed list (test-mode number list)' },
+  '131047': { kind: 'recipient', sure: true, meaning: 're-engagement: more than 24 h since the recipient last wrote (should not happen for a template)' },
+  '131049': { kind: 'recipient', sure: true, meaning: 'Meta chose not to deliver to this recipient (ecosystem engagement)' },
+  '131050': { kind: 'recipient', sure: true, meaning: 'recipient opted out of this kind of message' },
+  '130472': { kind: 'recipient', sure: true, meaning: "recipient's number is part of a Meta experiment" },
   // Meta-side transient: outcome unknown, resend once
-  '1': { kind: 'retry', sure: false, meaning: 'unknown API error' },
+  '1': { kind: 'retry', sure: true, meaning: 'unknown API error' },
   '2': { kind: 'retry', sure: true, meaning: 'API service temporarily unavailable' },
   '131000': { kind: 'retry', sure: true, meaning: 'something went wrong' },
   '131016': { kind: 'retry', sure: true, meaning: 'service temporarily unavailable' },
@@ -34,7 +34,7 @@ export const META_CODES: Readonly<Record<string, CodeInfo>> = {
   '17': { kind: 'ours', sure: true, meaning: 'API user too many calls' },
   '32': { kind: 'ours', sure: false, meaning: 'page-level throttle' },
   '613': { kind: 'ours', sure: false, meaning: 'calls to this API exceed the rate limit' },
-  '368': { kind: 'ours', sure: false, meaning: 'temporarily blocked for policy violations' },
+  '368': { kind: 'ours', sure: true, meaning: 'temporarily blocked for policy violations' },
   '80007': { kind: 'ours', sure: true, meaning: 'WhatsApp Business Account rate limit reached' },
   '130429': { kind: 'ours', sure: true, meaning: 'Cloud API throughput limit reached' },
   '131005': { kind: 'ours', sure: true, meaning: 'access denied' },
