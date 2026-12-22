@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
@@ -17,7 +17,8 @@ import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/du
 import { REDESIGN } from '../constants/redesign'
 import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation } from '../constants/theme'
+import { colors as C, category, type, radii, elevation, motion } from '../constants/theme'
+import useReduceMotion from '../utils/useReduceMotion'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
 // office line; the page shows TODAY's list for every region.
@@ -183,13 +184,28 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // button + Yol Tarifi outlined, 44pt. Directions URL unchanged (name + address + country search).
 // Measured at 320dp (Inter Bold 14): the number needs 0.86 scale, "Cómo llegar" 0.78 — both above
 // their minimumFontScale; English uses the short "Directions" ("Get Directions" needed 0.66).
-function PharmacyCardRedesign({ item, showRegionBadge, lang }) {
+//
+// Feel pass D (Berke, 2026-12-22, option A): a tap on the info block opens the full address in the same card and dims
+// the other cards slightly. No height animation; the dim fades (off with reduce motion). Only the card's contents fade:
+// fading the whole card let the page photo show through it and muddied the text (seen on the test phone). The call and directions
+// buttons stay outside the tappable block and work the same, open or not. The block's label already reads the full
+// address, so a screen reader only hears the new expanded state: no new text.
+const DIM = 0.55
+function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim = false, onToggle }) {
   const region = showRegionBadge && item.region ? regionLabel(item.region, lang) : null
   const dist = item._dist != null ? `${item._dist.toFixed(1)} km ${t('dutyStraightLine', lang)}` : null
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
+  const reduce = useReduceMotion()
+  const fade = useRef(new Animated.Value(dim ? DIM : 1)).current
+  useEffect(() => {
+    if (reduce) { fade.setValue(dim ? DIM : 1); return }
+    Animated.timing(fade, { toValue: dim ? DIM : 1, duration: motion.fast, useNativeDriver: true }).start()
+  }, [dim, reduce, fade])
   return (
     <View style={r.pCard}>
-      <View accessible accessibilityLabel={infoLabel}>
+      <Animated.View style={{ opacity: fade }}>
+      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle}
+        accessible accessibilityLabel={infoLabel} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <View style={r.pTop}>
         <Text style={r.pName} numberOfLines={2}>{item.name}</Text>
         <View style={r.pHours}><Text style={r.pHoursText} numberOfLines={1}>{item.open_from}–{item.open_until}</Text></View>
@@ -202,9 +218,9 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang }) {
         </View>
       ) : null}
       {item.address ? (
-        <Text style={r.pAddress} numberOfLines={1}>{item.address}</Text>
+        <Text style={r.pAddress} numberOfLines={open ? undefined : 1}>{item.address}</Text>
       ) : null}
-      </View>
+      </TouchableOpacity>
       <View style={r.pActions}>
         {item.phone ? (
           <TouchableOpacity style={[r.pBtn, r.pCall]} activeOpacity={0.8}
@@ -225,6 +241,7 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang }) {
           <Text style={r.pDirText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t('dutyDirections', lang)}</Text>
         </TouchableOpacity>
       </View>
+      </Animated.View>
     </View>
   )
 }
@@ -296,6 +313,12 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   // Redesign region filter. Plain state on purpose: the screen always reopens on "Tümü".
   const [region, setRegion] = useState(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  // The one card showing its full address (feel pass D); a second tap on it, or on another card, moves or closes it.
+  const [openId, setOpenId] = useState(null)
+  const toggleOpen = id => setOpenId(o => (o === id ? null : id))
+  // Never leave every card dimmed: a new region or a refresh that drops the open pharmacy closes it.
+  useEffect(() => { setOpenId(null) }, [region])
+  useEffect(() => { if (openId != null && !rows.some(x => x.id === openId)) setOpenId(null) }, [rows, openId])
 
   // ee28b42's condition, restored unchanged: distance sorting is on only when we actually
   // have a fix. locationDenied is checked separately from userLocation because a denied
@@ -559,7 +582,9 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={r.listContent}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang} />}
+              extraData={openId}
+              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
+                open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
               ListFooterComponent={region == null && mesaryaMissing ? <MesaryaNoteRedesign lang={lang} /> : null}
             />
           ) : (
@@ -577,7 +602,9 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               renderSectionFooter={({ section }) => (
                 section.data.length === 0 ? <MesaryaNoteRedesign lang={lang} /> : null
               )}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang} />}
+              extraData={openId}
+              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang}
+                open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
             />
           )}
         </View>
