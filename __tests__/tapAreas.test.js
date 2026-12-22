@@ -21,6 +21,12 @@ test('favourites sheet: Bitti, Kutuyu temizle and Otomatik sırala are 44 tall o
     expect([key, node.props.hitSlop]).toEqual([key, undefined])   // a hitSlop cannot reach past the row on Android
   }
   expect(StyleSheet.flatten(pressableWith(tree, t('favDone', 'Turkish')).props.style).minWidth).toBe(TAP)
+  // Wrapped (2x text, Spanish, on the phone): the two 44 dp boxes overlapped by 17 dp with rowGap 8.
+  const clear = pressableWith(tree, t('favClearSlot', 'Turkish'))
+  const row = StyleSheet.flatten(clear.parent.props.style)
+  const box = StyleSheet.flatten(clear.props.style)
+  expect(18 + row.rowGap).toBeGreaterThanOrEqual(box.minHeight)   // 18 = the row's layout height per button
+  expect(box.minHeight + 2 * box.marginVertical).toBe(18)
 })
 
 test('a dropdown pill reaches 44 tall unless the screen gives its own touch area', () => {

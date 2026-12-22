@@ -174,13 +174,14 @@ const s = StyleSheet.create({
   // sheet must not push its own Bitti button off the bottom.
   sheet:       { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
                  padding: 20, paddingHorizontal: PAGE_INSET, paddingBottom: 24, maxHeight: '78%' },
-  header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title:       { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  // The title shrinks and wraps, never Bitti: at 2x text in Spanish the title pushed Bitti off the screen edge.
+  header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title:       { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
   // 44 x 44 on the box itself: on Android a hitSlop does not reach past the header row, which is only as tall as the title.
   // The negative margins keep the row and the sheet exactly as they were. The box reaches up into the sheet's padding
   // and stops at the hint below: Android hands a tap on the hint text to the hint, not to Bitti (measured on the phone).
   doneBtn:     { minWidth: TAP, minHeight: TAP, marginTop: -16, marginBottom: -6, marginRight: -8, paddingHorizontal: 8,
-                 alignItems: 'flex-end', justifyContent: 'center' },
+                 alignItems: 'flex-end', justifyContent: 'center', flexShrink: 0 },
   done:        { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
   hint:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6, lineHeight: 18 },
   slots:       { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 12, paddingHorizontal: PANEL_GUTTER },
@@ -209,7 +210,8 @@ const s = StyleSheet.create({
   // German — sat within a few points of the edge on a 0.52em ESTIMATE, and an estimate
   // that close is a coin toss rather than a fit. Wrapping costs a line; overflowing a
   // row pushes a button off the sheet where it cannot be pressed at all.
-  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: 8, marginTop: 13, marginBottom: 4 },
+  // rowGap 26 = TAP - 18: when the two buttons wrap (2x text, long languages) their 44 dp boxes meet but never overlap.
+  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: TAP - 18, marginTop: 13, marginBottom: 4 },
   // 44 tall to tap, 18 in the layout: the negative margin keeps the slots and the list where they were.
   action:      { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, marginVertical: -13 },
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
