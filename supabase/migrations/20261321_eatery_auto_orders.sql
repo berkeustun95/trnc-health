@@ -26,7 +26,7 @@
 --      eatery_orders.request_id uuid + auto_result text (idempotency + the answer given), unique (created_by, request_id).
 --   2. eatery_order_recipients (partner_id PK, wa_e164, fail_streak, updated_at, updated_by), eatery_order_contacts (order_id PK:
 --      phone, note, delivery, created_at) and eatery_order_sends (one row per automatic order: state, wamid, attempts, times).
---   2b. ada_is_owner() (the owner gate), eatery_auto_order_guard() + the BEFORE INSERT OR UPDATE OF auto_order_enabled trigger on eatery_partners,
+--   2b. ada_is_owner() (the owner gate), eatery_auto_order_guard() + the BEFORE INSERT OR UPDATE trigger zz_eatery_partners_auto_order_guard on eatery_partners,
 --      the column-level revoke of INSERT / UPDATE (auto_order_enabled) from PUBLIC / anon / authenticated.
 --   3. place_eatery_order(...) (the new RPC), eatery_order_fallback(code), my_eatery_orders() (replaced: + send_state, delivered_at,
 --      confirmed_at), admin_set_eatery_auto_order(...), admin_eatery_auto_orders() (+ can_switch_on).
@@ -40,7 +40,7 @@
 -- WHO CAN READ / WRITE WHAT (plain English)
 --   eatery_order_recipients / eatery_order_contacts / eatery_order_sends: RLS on, ZERO policies, no privilege of any kind for PUBLIC,
 --     anon or authenticated (table AND column level; guests are authenticated, so they are shut out too). service_role (the edge
---     functions) reads and writes all three. No admin client reads the number back: the admin functions return it MASKED only
+--     functions) reads and writes contacts and sends; on recipients it has NO privilege (the number is reached only through the DEFINER claim / result functions). No admin client reads the number back: the admin functions return it MASKED only
 --     (country digits and the last two). A customer sees the state of their OWN send only through my_eatery_orders().
 --   eatery_partners: unchanged policies (still exactly the ones that exist: select_active, select_preview and the partner-off hide
 --     when 20261271 is applied); the table-level SELECT grant for anon and authenticated now also covers auto_order_enabled, a boolean
@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS public.eatery_order_recipients (
   CONSTRAINT eatery_order_recipients_streak_check CHECK (fail_streak >= 0)
 );
 COMMENT ON TABLE public.eatery_order_recipients IS
-  'The WhatsApp number a restaurant receives automatic orders on. RLS on, ZERO policies, no privilege for PUBLIC / anon / authenticated: service_role (the edge functions) and the DEFINER admin functions only; admins see it MASKED. updated_by has no foreign key (an FK to users broke account deletion before). 20261321.';
+  'The WhatsApp number a restaurant receives automatic orders on. RLS on, ZERO policies, no privilege for PUBLIC / anon / authenticated / service_role: the DEFINER functions only (the owner-run claim / result and the owner-gated admin function); admins see it MASKED. updated_by has no foreign key (an FK to users broke account deletion before). 20261321.';
 
 CREATE TABLE IF NOT EXISTS public.eatery_order_contacts (
   order_id   uuid        NOT NULL,
@@ -207,7 +207,11 @@ ALTER TABLE public.eatery_order_recipients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.eatery_order_contacts   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.eatery_order_sends      ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.eatery_order_recipients, public.eatery_order_contacts, public.eatery_order_sends FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.eatery_order_recipients, public.eatery_order_contacts, public.eatery_order_sends TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.eatery_order_contacts, public.eatery_order_sends TO service_role;
+-- The recipients table (the number) is NOT granted to service_role: Supabase's default privileges would hand it ALL, so it is revoked by name. Anything holding
+-- the service key (edge functions, the GitHub production environment) reaches the number only through eatery_order_send_claim / _result (owner-run DEFINER),
+-- and only the owner's admin_set_eatery_auto_order (owner check + audit) writes it.
+REVOKE ALL ON TABLE public.eatery_order_recipients FROM service_role;
 REVOKE ALL ON SEQUENCE public.eatery_order_sends_id_seq FROM PUBLIC, anon, authenticated;
 
 -- ─── (2b) the owner gate: ada_is_owner(), the guard trigger, the column revoke ─
@@ -241,7 +245,7 @@ EXCEPTION WHEN OTHERS THEN
 END
 $fn$;
 
--- eatery_auto_order_guard(): runs on every INSERT and on every UPDATE that names auto_order_enabled, whoever the caller and whichever function does it.
+-- eatery_auto_order_guard(): runs on every INSERT and every UPDATE (returns at once when the column is unchanged), whoever the caller and whichever function does it.
 -- A change to true needs ada_is_owner(); every change (true or false, a person or the automatic switch-off) writes ONE private.admin_audit row, so the
 -- log cannot be bypassed. actor_id NULL + detail.kind 'system' = no signed-in caller (the 3-failures switch-off). Only the MASKED number is ever written.
 CREATE OR REPLACE FUNCTION public.eatery_auto_order_guard()
@@ -271,8 +275,12 @@ BEGIN
 END
 $fn$;
 
+-- Fires on EVERY insert and update (no OF column list), so a future BEFORE UPDATE trigger cannot set the column without passing this guard; the function
+-- returns at once when the value is unchanged. Row triggers of one event fire in name order: the 'zz_' prefix makes it fire AFTER any other BEFORE trigger on
+-- the table (the verification refuses a BEFORE row trigger whose name sorts after it).
 DROP TRIGGER IF EXISTS eatery_partners_auto_order_guard ON public.eatery_partners;
-CREATE TRIGGER eatery_partners_auto_order_guard BEFORE INSERT OR UPDATE OF auto_order_enabled ON public.eatery_partners
+DROP TRIGGER IF EXISTS zz_eatery_partners_auto_order_guard ON public.eatery_partners;
+CREATE TRIGGER zz_eatery_partners_auto_order_guard BEFORE INSERT OR UPDATE ON public.eatery_partners
   FOR EACH ROW EXECUTE FUNCTION public.eatery_auto_order_guard();
 
 -- No client may write the switch column even if a table-level grant ever appears (a column-level revoke does not undo a table-level grant: the
@@ -1381,7 +1389,7 @@ BEGIN
     RAISE EXCEPTION 'one overload per function expected (18 here + create_eatery_order). Rolled back.';
   END IF;
 
-  -- the three tables: RLS on, ZERO policies (printed), no client privilege at table or column level, service_role full, no PUBLIC
+  -- the three tables: RLS on, ZERO policies (printed), no client privilege at table or column level, service_role full (NONE on recipients), no PUBLIC
   FOREACH t IN ARRAY ARRAY['eatery_order_recipients', 'eatery_order_contacts', 'eatery_order_sends'] LOOP
     IF NOT (SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = to_regclass('public.' || t)) THEN
       RAISE EXCEPTION 'RLS is off on %. Rolled back.', t;
@@ -1398,7 +1406,13 @@ BEGIN
        OR EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.' || t) AND a.grantee = 0) THEN
       RAISE EXCEPTION '% is reachable by an app role or PUBLIC. Rolled back.', t;
     END IF;
-    IF NOT has_table_privilege('service_role', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE') THEN
+    IF t = 'eatery_order_recipients' THEN
+      IF has_table_privilege('service_role', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         OR has_any_column_privilege('service_role', 'public.' || t, 'SELECT,INSERT,UPDATE,REFERENCES')
+         OR EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = to_regclass('public.' || t) AND a.grantee = (SELECT r.oid FROM pg_roles r WHERE r.rolname = 'service_role')) THEN
+        RAISE EXCEPTION 'service_role has a privilege on % (the number must change only through the owner gate). Rolled back.', t;
+      END IF;
+    ELSIF NOT has_table_privilege('service_role', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE') THEN
       RAISE EXCEPTION 'service_role cannot use %. Rolled back.', t;
     END IF;
   END LOOP;
@@ -1523,6 +1537,21 @@ BEGIN
      OR has_any_column_privilege('anon', 'vault.secrets', 'SELECT,INSERT,UPDATE') OR has_any_column_privilege('authenticated', 'vault.secrets', 'SELECT,INSERT,UPDATE') THEN
     RAISE EXCEPTION 'an app role has a privilege on the Vault (the owner secret would be reachable). Rolled back.';
   END IF;
+  -- the Vault SCHEMA and FUNCTIONS too (create_secret / update_secret would overwrite the owner secret): by catalog, so nothing errors on absence
+  IF to_regnamespace('vault') IS NOT NULL THEN
+    IF has_schema_privilege('anon', 'vault', 'USAGE') OR has_schema_privilege('authenticated', 'vault', 'USAGE')
+       OR EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a WHERE n.oid = to_regnamespace('vault') AND a.grantee = 0 AND a.privilege_type = 'USAGE') THEN
+      RAISE EXCEPTION 'an app role (or PUBLIC) has USAGE on schema vault. Rolled back.';
+    END IF;
+    SELECT count(*), string_agg(p.oid::regprocedure::text, ', ') INTO v_n, v_names FROM pg_proc p
+     WHERE p.pronamespace = to_regnamespace('vault')
+       AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+            OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'));
+    RAISE NOTICE 'vault functions executable by anon / authenticated / PUBLIC: % (%)', v_n, COALESCE(v_names, 'none');
+    IF v_n IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'an app role (or PUBLIC) can EXECUTE a function in schema vault. Rolled back.';
+    END IF;
+  END IF;
   IF has_column_privilege('anon', 'public.eatery_partners', 'auto_order_enabled', 'INSERT,UPDATE') OR has_column_privilege('authenticated', 'public.eatery_partners', 'auto_order_enabled', 'INSERT,UPDATE')
      OR has_table_privilege('anon', 'public.eatery_partners', 'INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('authenticated', 'public.eatery_partners', 'INSERT,UPDATE,DELETE,TRUNCATE')
      OR NOT has_column_privilege('authenticated', 'public.eatery_partners', 'auto_order_enabled', 'SELECT') OR NOT has_column_privilege('anon', 'public.eatery_partners', 'auto_order_enabled', 'SELECT') THEN
@@ -1533,9 +1562,15 @@ BEGIN
   IF v_n IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'eatery_partners has a non-SELECT policy; a client could reach auto_order_enabled through it. Rolled back.';
   END IF;
-  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.eatery_partners'::regclass AND tgname = 'eatery_partners_auto_order_guard' AND NOT tgisinternal AND tgenabled = 'O'
-        AND pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE OF auto_order_enabled ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION %eatery_auto_order_guard()%') IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'the auto_order_enabled guard trigger is not the enabled BEFORE INSERT OR UPDATE OF row trigger. Rolled back.';
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.eatery_partners'::regclass AND tgname = 'zz_eatery_partners_auto_order_guard' AND NOT tgisinternal AND tgenabled = 'O'
+        AND pg_get_triggerdef(oid) LIKE '%BEFORE INSERT OR UPDATE ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION %eatery_auto_order_guard()%') IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'the auto_order_enabled guard trigger is not the enabled BEFORE INSERT OR UPDATE (no column list) row trigger. Rolled back.';
+  END IF;
+  SELECT count(*), string_agg(tgname, ', ') INTO v_n, v_names FROM pg_trigger
+   WHERE tgrelid = 'public.eatery_partners'::regclass AND NOT tgisinternal AND (tgtype & 2) = 2 AND (tgtype & 1) = 1 AND tgname COLLATE "C" > 'zz_eatery_partners_auto_order_guard';
+  RAISE NOTICE 'BEFORE row triggers on eatery_partners that fire after the guard: % (%)', v_n, COALESCE(v_names, 'none');
+  IF v_n IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'a BEFORE row trigger on eatery_partners fires after the owner guard. Rolled back.';
   END IF;
   SELECT prosrc INTO v_cmd FROM pg_proc WHERE oid = to_regprocedure('public.ada_is_owner()');
   IF v_cmd NOT LIKE '%name = ''ada_owner_user_id''%' OR v_cmd !~ 'IF v_uid IS NULL THEN\s+RETURN false;' OR v_cmd !~ 'IF v_n IS DISTINCT FROM 1 THEN\s+RETURN false;'
@@ -1560,7 +1595,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261321_eatery_auto_orders.sql', 'ef4ec12d4b149b11c239dc8d490de8e1cdeca3d78865f36f9fef8064619f65e4')
+VALUES ('20261321_eatery_auto_orders.sql', '91ce60126f5cc5fcd8f073ec4b34c9be80ff13606723315c0942e30217cb875f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

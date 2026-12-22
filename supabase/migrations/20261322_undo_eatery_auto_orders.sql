@@ -56,7 +56,7 @@ END $d$;
 DELETE FROM public.data_job_runs WHERE job_key IN ('eatery-order-send', 'purge-eatery-order-contacts');
 DELETE FROM public.data_jobs WHERE key IN ('eatery-order-send', 'purge-eatery-order-contacts');
 
-DROP TRIGGER IF EXISTS eatery_partners_auto_order_guard ON public.eatery_partners;
+DROP TRIGGER IF EXISTS zz_eatery_partners_auto_order_guard ON public.eatery_partners;
 DROP FUNCTION IF EXISTS public.eatery_auto_order_guard();
 DROP FUNCTION IF EXISTS public.ada_is_owner();
 DROP TRIGGER IF EXISTS eatery_order_sends_wake ON public.eatery_order_sends;
@@ -145,7 +145,7 @@ BEGIN
   IF v_n IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'UNDO: % function(s) of 20261321 are still there.', v_n;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname IN ('eatery_partners_auto_order_guard', 'eatery_order_sends_wake') AND NOT tgisinternal) THEN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname IN ('zz_eatery_partners_auto_order_guard', 'eatery_order_sends_wake') AND NOT tgisinternal) THEN
     RAISE EXCEPTION 'UNDO: a trigger of 20261321 is still there.';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'eatery_orders' AND column_name IN ('request_id', 'auto_result'))
@@ -180,7 +180,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261322_undo_eatery_auto_orders.sql', '17cd4b375f5c44807d49030032ecccf063ca0c810859321ce1b71ed2c4fc4026')
+VALUES ('20261322_undo_eatery_auto_orders.sql', 'f6e5218aff1c5640f20bdfbb3152bbd81f806815a185c00fbbecda2d5cd7a69f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

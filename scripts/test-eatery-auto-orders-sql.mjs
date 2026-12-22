@@ -60,6 +60,9 @@ CREATE SCHEMA vault;
 CREATE TABLE vault.secrets (name text, secret text);
 CREATE VIEW vault.decrypted_secrets AS SELECT name, secret AS decrypted_secret FROM vault.secrets;
 INSERT INTO vault.secrets VALUES ('novest_sync_key', 'harness-not-a-key');
+CREATE FUNCTION vault.create_secret(new_secret text, new_name text DEFAULT NULL) RETURNS uuid LANGUAGE sql AS $f$ SELECT gen_random_uuid() $f$;
+CREATE FUNCTION vault.update_secret(secret_id uuid, new_secret text DEFAULT NULL) RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$;
+REVOKE ALL ON FUNCTION vault.create_secret(text, text), vault.update_secret(uuid, text) FROM PUBLIC;
 CREATE TABLE public.notifications (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   title text, body text, type text, created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT notifications_type_check CHECK (type IS NULL OR type IN ('duty','message','waitlist','question','admin_alert','admin_message','featured','general','weekend')));
@@ -311,10 +314,16 @@ const probes = {
       const r = await as(d, who, sql); out.push([`${who.split(':')[0]} ${name} on ${t}: permission denied`, [r.ok, r.code], [false, '42501']])
     }
     const rows = (await q(d, `SELECT (SELECT count(*)::int FROM public.eatery_order_recipients) r, (SELECT count(*)::int FROM public.eatery_order_contacts) c, (SELECT count(*)::int FROM public.eatery_order_sends) s`))[0]
-    out.push(['positive control: service_role reads all three (the rows are really there)', [(await svc(d, 'SELECT count(*)::int n FROM public.eatery_order_recipients')).rows[0].n === rows.r && rows.r >= 3, (await svc(d, 'SELECT count(*)::int n FROM public.eatery_order_contacts')).rows[0].n === rows.c && rows.c >= 1,
-      (await svc(d, 'SELECT count(*)::int n FROM public.eatery_order_sends')).rows[0].n === rows.s && rows.s >= 1], [true, true, true]])
-    const sw = await svc(d, `UPDATE public.eatery_order_recipients SET fail_streak = fail_streak WHERE partner_id = '${PID.a}'`)
-    out.push(['positive control: service_role can write a recipient row', [sw.ok], [true]])
+    out.push(['positive control: service_role reads contacts and sends (the rows are really there)', [(await svc(d, 'SELECT count(*)::int n FROM public.eatery_order_contacts')).rows[0].n === rows.c && rows.c >= 1,
+      (await svc(d, 'SELECT count(*)::int n FROM public.eatery_order_sends')).rows[0].n === rows.s && rows.s >= 1, rows.r >= 3], [true, true, true]])
+    const svStm = [['SELECT', 'SELECT * FROM public.eatery_order_recipients'], ['SELECT column', 'SELECT wa_e164 FROM public.eatery_order_recipients'],
+      ['INSERT', `INSERT INTO public.eatery_order_recipients (partner_id, wa_e164) VALUES ('${PID.b}', '${WA}')`], ['UPDATE', `UPDATE public.eatery_order_recipients SET wa_e164 = '${WA}'`], ['DELETE', 'DELETE FROM public.eatery_order_recipients']]
+    for (const [name, sql] of svStm) { const r = await svc(d, sql); out.push([`service_role ${name} on eatery_order_recipients: permission denied (the number changes only through the owner gate)`, [r.ok, r.code], [false, '42501']]) }
+    out.push(['table / column privileges of service_role on recipients: none', (await q(d, `SELECT has_table_privilege('service_role','public.eatery_order_recipients','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege('service_role','public.eatery_order_recipients','SELECT,INSERT,UPDATE,REFERENCES') AS x`))[0].x, false])
+    const wasPaused = (await q(d, `SELECT paused FROM public.data_jobs WHERE key = 'eatery-order-send'`))[0].paused
+    await d.exec(`UPDATE public.data_jobs SET paused = false WHERE key = 'eatery-order-send'`)
+    out.push(['POSITIVE CONTROL: the DEFINER claim still hands service_role the number (so the denials above are not a missing row)', (await svc(d, `SELECT (public.eatery_order_send_claim(${o.sendId})) ->> 'to' AS r`)).rows[0].r, WA])
+    await d.exec(`UPDATE public.data_jobs SET paused = ${wasPaused} WHERE key = 'eatery-order-send'`)
     const pol = (await q(d, `SELECT count(*)::int n FROM pg_policies WHERE tablename IN ('eatery_order_recipients','eatery_order_contacts','eatery_order_sends')`))[0].n
     out.push(['policies on the three tables: zero', pol, 0])
     const rd = await as(d, 'anon', `SELECT auto_order_enabled FROM public.eatery_partners WHERE id = '${PID.a}'`)
@@ -700,6 +709,9 @@ const probes = {
       const vr = await as(d, who, sql); vaultErr.push(vr.ok ? `${who}: ALLOWED ${sql.slice(0, 20)}` : vr.code)
     }
     out.push(['anon / the owner\'s own JWT / a guest cannot read, insert, update or delete the Vault (every statement 42501; the schema is not even usable)', [...new Set(vaultErr)], ['42501']])
+    out.push(['anon / authenticated: no USAGE on schema vault and no EXECUTE on any vault function (PUBLIC included)', (await q(d, `SELECT (has_schema_privilege('anon','vault','USAGE') OR has_schema_privilege('authenticated','vault','USAGE')) AS s,
+      (SELECT count(*)::int FROM pg_proc p WHERE p.pronamespace = 'vault'::regnamespace AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))) AS f,
+      (SELECT count(*)::int FROM pg_proc WHERE pronamespace = 'vault'::regnamespace) AS stubs`)).map(r => [r.s, r.f, r.stubs >= 2])[0], [false, 0, true]])
     out.push(['POSITIVE CONTROL: the owner role CAN read the secret (so the denials above are not a missing table)', (await q(d, `SELECT count(*)::int n FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id'`))[0].n, 1])
     out.push(['ada_is_owner() is not callable by anon / authenticated / service_role, and the guard function neither', [
       ...(await Promise.all(['anon', 'user:9', 'service'].map(async w => (await as(d, w, 'SELECT public.ada_is_owner()')).code))),
@@ -794,7 +806,7 @@ console.log('— the held undo (20261322)')
   bad += report('undo', [['applies when paused and nothing is in flight (its own assertions green)', [un.ok, un.msg], [true, null]]])
   const rem = (await q(u, `SELECT (SELECT count(*)::int FROM pg_class WHERE relname ~ '^eatery_order_(recipients|contacts|sends)$' AND relkind = 'r') t,
      (SELECT count(*)::int FROM pg_proc WHERE proname IN ('place_eatery_order','eatery_order_confirm','eatery_order_send_result','eatery_order_send_sweep','admin_set_eatery_auto_order','ada_is_owner','eatery_auto_order_guard')) f,
-     (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('eatery_partners_auto_order_guard','eatery_order_sends_wake') AND NOT tgisinternal) trg,
+     (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('zz_eatery_partners_auto_order_guard','eatery_order_sends_wake') AND NOT tgisinternal) trg,
      (SELECT count(*)::int FROM cron.job WHERE jobname IN ('eatery-order-send','purge-eatery-order-contacts')) c,
      (SELECT count(*)::int FROM public.data_jobs WHERE key IN ('eatery-order-send','purge-eatery-order-contacts')) j,
      (SELECT count(*)::int FROM information_schema.columns WHERE column_name IN ('request_id','auto_result','auto_order_enabled') AND table_name IN ('eatery_orders','eatery_partners')) col,
@@ -852,9 +864,21 @@ console.log('— verify_schema.sql: the 1321 tokens, the 1322 token, the Q2 rows
   await G.exec('GRANT SELECT ON vault.decrypted_secrets TO authenticated')
   bad += report('vs', [['RED: authenticated SELECT on the Vault view turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
   await G.exec('REVOKE SELECT ON vault.decrypted_secrets FROM authenticated')
-  await G.exec('ALTER TABLE public.eatery_partners DISABLE TRIGGER eatery_partners_auto_order_guard')
+  await G.exec('ALTER TABLE public.eatery_partners DISABLE TRIGGER zz_eatery_partners_auto_order_guard')
   bad += report('vs', [['RED: the guard trigger disabled turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
-  await G.exec('ALTER TABLE public.eatery_partners ENABLE TRIGGER eatery_partners_auto_order_guard')
+  await G.exec('ALTER TABLE public.eatery_partners ENABLE TRIGGER zz_eatery_partners_auto_order_guard')
+  await G.exec('GRANT EXECUTE ON FUNCTION vault.create_secret(text, text) TO authenticated')
+  bad += report('vs', [['RED: EXECUTE on a Vault function for authenticated turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE EXECUTE ON FUNCTION vault.create_secret(text, text) FROM authenticated')
+  await G.exec('GRANT USAGE ON SCHEMA vault TO anon')
+  bad += report('vs', [['RED: USAGE on schema vault for anon turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE USAGE ON SCHEMA vault FROM anon')
+  await G.exec('GRANT SELECT ON public.eatery_order_recipients TO service_role')
+  bad += report('vs', [['RED: service_role SELECT on the recipients table turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('REVOKE SELECT ON public.eatery_order_recipients FROM service_role')
+  await G.exec('CREATE FUNCTION public.zzz_noop() RETURNS trigger LANGUAGE plpgsql AS $x$ BEGIN RETURN NEW; END $x$; CREATE TRIGGER zzz_late BEFORE UPDATE ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION public.zzz_noop()')
+  bad += report('vs', [['RED: a BEFORE row trigger sorting after the guard turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
+  await G.exec('DROP TRIGGER zzz_late ON public.eatery_partners; DROP FUNCTION public.zzz_noop()')
   await G.exec('GRANT EXECUTE ON FUNCTION public.ada_is_owner() TO authenticated')
   bad += report('vs', [['RED: EXECUTE on ada_is_owner() for authenticated turns a token false', (await tk(G)).filter(r => !r.ok).length > 0, true]])
   await G.exec('REVOKE EXECUTE ON FUNCTION public.ada_is_owner() FROM authenticated')
@@ -933,6 +957,13 @@ await mutantRefused('authenticated has a table-level UPDATE on eatery_partners (
 await mutantRefused('authenticated may read the Vault view', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT SELECT ON vault.decrypted_secrets TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'privilege on the Vault')
 await mutantRefused('an UPDATE policy on eatery_partners', [['-- ═══ VERIFICATION — inside the transaction', 'CREATE POLICY zz_u ON public.eatery_partners FOR UPDATE TO authenticated USING (true);\n-- ═══ VERIFICATION — inside the transaction']], 'non-SELECT policy')
 await mutantRefused('ada_is_owner() callable by authenticated', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT EXECUTE ON FUNCTION public.ada_is_owner() TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'EXECUTE list of ada_is_owner')
+await mutantRefused('service_role may use the recipients table (a number change with no owner check and no audit)', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT UPDATE ON public.eatery_order_recipients TO service_role;\n-- ═══ VERIFICATION — inside the transaction']], 'service_role has a privilege on eatery_order_recipients')
+await mutantRefused('service_role has a column privilege on the recipients number', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT SELECT (wa_e164) ON public.eatery_order_recipients TO service_role;\n-- ═══ VERIFICATION — inside the transaction']], 'service_role has a privilege on eatery_order_recipients')
+await mutantRefused('authenticated may EXECUTE a Vault function (create_secret could overwrite the owner secret)', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT EXECUTE ON FUNCTION vault.create_secret(text, text) TO authenticated;\n-- ═══ VERIFICATION — inside the transaction']], 'can EXECUTE a function in schema vault')
+await mutantRefused('PUBLIC may EXECUTE a Vault function', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT EXECUTE ON FUNCTION vault.update_secret(uuid, text) TO PUBLIC;\n-- ═══ VERIFICATION — inside the transaction']], 'can EXECUTE a function in schema vault')
+await mutantRefused('anon has USAGE on schema vault', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT USAGE ON SCHEMA vault TO anon;\n-- ═══ VERIFICATION — inside the transaction']], 'USAGE on schema vault')
+await mutantRefused('the guard trigger is back to UPDATE OF auto_order_enabled (a later BEFORE UPDATE trigger could slip past it)', [['BEFORE INSERT OR UPDATE ON public.eatery_partners\n  FOR EACH ROW EXECUTE FUNCTION public.eatery_auto_order_guard();', 'BEFORE INSERT OR UPDATE OF auto_order_enabled ON public.eatery_partners\n  FOR EACH ROW EXECUTE FUNCTION public.eatery_auto_order_guard();']], 'no column list')
+await mutantRefused('another BEFORE row trigger on eatery_partners fires after the guard', [['-- ═══ VERIFICATION — inside the transaction', 'CREATE FUNCTION public.zzz_noop() RETURNS trigger LANGUAGE plpgsql AS $x$ BEGIN RETURN NEW; END $x$;\nCREATE TRIGGER zzz_late BEFORE UPDATE ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION public.zzz_noop();\n-- ═══ VERIFICATION — inside the transaction']], 'fires after the owner guard')
 await mutantRefused('anon may read the contacts table', [['-- ═══ VERIFICATION — inside the transaction', 'GRANT SELECT ON public.eatery_order_contacts TO anon;\n-- ═══ VERIFICATION — inside the transaction']], 'is reachable by an app role')
 await mutantRefused('a policy on the recipients table', [['-- ═══ VERIFICATION — inside the transaction', "CREATE POLICY zz ON public.eatery_order_recipients FOR SELECT TO authenticated USING (true);\n-- ═══ VERIFICATION — inside the transaction"]], 'must have ZERO policies')
 await mutantRefused('authenticated may EXECUTE the result function', [['GRANT EXECUTE ON FUNCTION %s TO service_role', 'GRANT EXECUTE ON FUNCTION %s TO service_role, authenticated']], 'EXECUTE list of')

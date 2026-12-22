@@ -411,8 +411,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261314_onboarding_events_push_asks.sql', '64607c70c146f2f11aec12cb8e45935cbd5359f7818ce62979358beed1e18a1e'),
   ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099'),
   ('20261320_crunchy_express_options_site_1221.sql', '0fb4c2eed5ae3268869f9325cdabbb0cb473da5ab7608f144139a3048d4b5c2b'),
-  ('20261321_eatery_auto_orders.sql', 'ef4ec12d4b149b11c239dc8d490de8e1cdeca3d78865f36f9fef8064619f65e4'),
-  ('20261322_undo_eatery_auto_orders.sql', '17cd4b375f5c44807d49030032ecccf063ca0c810859321ce1b71ed2c4fc4026')
+  ('20261321_eatery_auto_orders.sql', '91ce60126f5cc5fcd8f073ec4b34c9be80ff13606723315c0942e30217cb875f'),
+  ('20261322_undo_eatery_auto_orders.sql', 'f6e5218aff1c5640f20bdfbb3152bbd81f806815a185c00fbbecda2d5cd7a69f')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
