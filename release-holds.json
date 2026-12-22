@@ -933,7 +933,7 @@
     },
     {
       "pr": 863,
-      "commit": "9e3d93395bd18830ea87a91aca84cc94c6798f62",
+      "commit": "383e7b55a50f5b96f0e7cc7db33a51b8f9e9a316",
       "what": "Feel pass tap areas: favourites sheet buttons (Bitti, Kutuyu temizle, Otomatik sırala) and dropdown pills take a 44 dp tap; looks unchanged",
       "since": "2026-12-22",
       "cleared": false,
