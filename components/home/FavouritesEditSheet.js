@@ -236,7 +236,9 @@ const s = StyleSheet.create({
   action:      { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, marginVertical: -13 },
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   list:        { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
+  // paddingBottom: the last row's second label line sat under Android's button bar at the end of the scroll
+  // ("Hoş Geldin Rehberi", test phone, 22 Dec). 48 = the 3-button bar.
+  listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6, paddingBottom: 48 },
   // Full width so each heading starts its own line in the wrapping grid; the dot and title match Tüm hizmetler.
   groupHead:   { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: PANEL_GUTTER + 4,
                  paddingTop: 12, paddingBottom: 2 },

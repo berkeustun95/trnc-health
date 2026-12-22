@@ -1030,10 +1030,10 @@ function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, ap
       </ScrollView>
       <View style={fs.footer}>
         <TouchableOpacity style={[fs.btn, fs.btnQuiet]} onPress={clear} activeOpacity={0.8} accessibilityRole="button">
-          <Text style={fs.btnQuietText} numberOfLines={1}>{t('accomClear', lang)}</Text>
+          <Text style={fs.btnQuietText}>{t('accomClear', lang)}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[fs.btn, fs.btnMain]} onPress={() => onApply(d)} activeOpacity={0.85} accessibilityRole="button">
-          <Text style={fs.btnMainText} numberOfLines={1}>{t('accomApply', lang)}</Text>
+          <Text style={fs.btnMainText}>{t('accomApply', lang)}</Text>
         </TouchableOpacity>
       </View>
     </BottomSheet>
@@ -1067,8 +1067,10 @@ const fs = StyleSheet.create({
   fieldTextOn:  { fontFamily: 'Inter_600SemiBold', color: colors.primary },
   input:        { minHeight: TAP + 4, borderWidth: 1.5, borderColor: colors.border, borderRadius: radii.md, paddingHorizontal: 14,
                   ...type.body, color: colors.textPrimary, backgroundColor: colors.cardBg },
-  footer:       { flexDirection: 'row', gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
-  btn:          { flex: 1, minHeight: 48, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  // Side by side while both labels fit; when they do not (2x text, Greek: "Καθαρισμός" / "Εφαρμογή" were cut, test
+  // phone 23 Dec) each takes its content width as its basis, the row wraps and both go full width. Never truncated.
+  footer:       { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  btn:          { flexGrow: 1, flexBasis: 'auto', minWidth: '40%', minHeight: 48, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   btnQuiet:     { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border },
   btnQuietText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   btnMain:      { backgroundColor: colors.primary },
