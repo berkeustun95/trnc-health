@@ -7,6 +7,9 @@ import { tileLabel } from '../../constants/homeModules'
 import { moduleById } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
+import Pulse from '../ui/Pulse'
+import { Swap } from '../ui/IconSwap'
+import { haptic } from '../ui/haptics'
 import { PAGE_INSET, PANEL_GUTTER, TILE_PAD, TILE_WIDTH, labelCap } from './redesign/ServicePanels'
 
 // Düzenle — pin or replace the eight favourite slots.
@@ -36,11 +39,11 @@ const SLOT_LINE_H = 13
 
 // Each slot is one Home "Sık kullandıkların" tile wide: the same PAGE_INSET + PANEL_GUTTER
 // row inset, the same TILE_WIDTH column and TILE_PAD, so the two cannot drift apart.
-function SlotBox({ mod, index, selected, lang, onPress }) {
+function SlotBox({ mod, index, selected, lang, onPress, bump }) {
   const cap = labelCap(useWindowDimensions().width)
   const px = (mod && SLOT_LABEL_FIT[lang]?.[mod.id]) || SLOT_LABEL_PX
   return (
-    <View style={s.slotCell}>
+    <Pulse trigger={bump} style={s.slotCell}>
       <TouchableOpacity
         style={[s.slot, selected && s.slotSelected]}
         onPress={() => onPress(index)}
@@ -60,12 +63,13 @@ function SlotBox({ mod, index, selected, lang, onPress }) {
           {mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}
         </Text>
       </TouchableOpacity>
-    </View>
+    </Pulse>
   )
 }
 
 export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, lang, onSave, onClose }) {
   const [draft, setDraft]       = useState(pins)
+  const [bump, setBump]         = useState({ slot: -1, n: 0 })   // the slot a module just landed in bounces
   const [selected, setSelected] = useState(0)
 
   // Re-seed from storage each time the sheet OPENS, not on every prop change: editing is
@@ -88,6 +92,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     for (let i = 0; i < FAVOURITE_SLOTS; i++) if (next[i] === mod.id) next[i] = null
     next[selected] = mod.id
     setDraft(next)
+    setBump(b => ({ slot: selected, n: b.n + 1 }))
+    haptic()
     setSelected(sel => (sel + 1) % FAVOURITE_SLOTS)
   }
 
@@ -122,6 +128,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 selected={selected === i}
                 lang={lang}
                 onPress={setSelected}
+                bump={bump.slot === i ? bump.n : 0}
               />
             ))}
           </View>
@@ -155,9 +162,10 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 // The grid's own label (and, with the sheet inset matching the page's 16, the
                 // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.
                 labelOverride={tileLabel(mod, lang)}
-                trailing={draft.includes(mod.id)
-                  ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View>
-                  : null}
+                trailing={
+                  <Swap swapKey={draft.includes(mod.id)} style={s.pinSpot}>
+                    {draft.includes(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
+                  </Swap>}
               />
             ))}
           </ScrollView>
@@ -219,7 +227,8 @@ const s = StyleSheet.create({
   listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
   // Sits on the icon's top-right corner. `pin`, not a check: a check reads as "selected"
   // and these are already-pinned modules the user may be about to move.
-  pinDot:      { position: 'absolute', top: 8, right: 12, width: 18, height: 18, borderRadius: 9,
+  pinSpot:     { position: 'absolute', top: 8, right: 12, width: 18, height: 18 },
+  pinDot:      { width: 18, height: 18, borderRadius: 9,
                  backgroundColor: colors.primary, justifyContent: 'center', alignItems: 'center',
                  borderWidth: 1.5, borderColor: colors.cardBg },
 })

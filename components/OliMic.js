@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { requireOptionalNativeModule } from 'expo'
 import { VOICE_INPUT } from '../constants/flags'
-import { colors } from '../constants/theme'
+import { TouchableOpacity, StyleSheet } from 'react-native'
+import { colors, press, TAP } from '../constants/theme'
 import { t } from '../constants/i18n'
-import { IconButton } from './ui'
+import IconSwap from './ui/IconSwap'
 import { showWakeWordAsOli } from '../constants/oliIntents'
 
 // ─── Ask Oli voice input (VOICE_INPUT) ───────────────────────────────────────
@@ -121,10 +122,18 @@ export function useVoiceInput({ lang, getText, onText }) {
   return { available, listening, toggle, abort }
 }
 
+// IconButton's plain look and 44 x 44 box, drawn here so the mic → stop change can crossfade
+// without touching IconButton, which provider and partner screens also use.
 export function MicButton({ lang, listening, onPress }) {
   return (
-    <IconButton icon={listening ? 'stop-circle' : 'mic-outline'} iconSize={20}
-      color={listening ? colors.primary : colors.textSecondary} onPress={onPress}
-      accessibilityLabel={t(listening ? 'oliMicStop' : 'oliMicStart', lang)} />
+    <TouchableOpacity style={s.btn} onPress={onPress} activeOpacity={press.small}
+      accessibilityRole="button" accessibilityLabel={t(listening ? 'oliMicStop' : 'oliMicStart', lang)}>
+      <IconSwap name={listening ? 'stop-circle' : 'mic-outline'} size={20}
+        color={listening ? colors.primary : colors.textSecondary} />
+    </TouchableOpacity>
   )
 }
+
+const s = StyleSheet.create({
+  btn: { width: TAP, height: TAP, borderRadius: TAP / 2, justifyContent: 'center', alignItems: 'center' },
+})
