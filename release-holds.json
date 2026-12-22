@@ -957,7 +957,7 @@
     },
     {
       "pr": 864,
-      "commit": "5b10cec0a293bac3b0e4d805cc4043c2b7e55c82",
+      "commit": "52e1766dff090e34ec6ade4ea91dce4b80266d04",
       "what": "Feel pass: weekend picks row in Profile flips from its label (consent switches unchanged)",
       "since": "2026-12-22",
       "cleared": false,
