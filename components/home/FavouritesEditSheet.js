@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius, TAP } from '../../constants/theme'
+import { colors, radius, TAP, type, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { tileLabel } from '../../constants/homeModules'
-import { moduleById } from '../../constants/homeGroups'
+import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
 import Pulse from '../ui/Pulse'
@@ -83,6 +83,12 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
   // outcome, auto-filled entries included, rather than showing eight holes.
   const resolved = resolveFavourites({ pins: draft, usage, visible: visibleIds })
   const options  = visibleIds.map(moduleById).filter(Boolean)
+  // Under the same four headings as Tüm hizmetler (feel pass, Berke 22 Dec). Built from visibleIds, never a fresh
+  // liveGroups(): the picker must offer exactly what Home can show. visibleIds is already in group order, so the
+  // filter keeps every module's place; only the headings are new.
+  const groups = HOME_GROUPS
+    .map(g => ({ key: g.key, titleKey: g.titleKey, mods: options.filter(m => categoryOf(m.id) === g.key) }))
+    .filter(g => g.mods.length > 0)
 
   function assign(mod) {
     const next = [...draft]
@@ -152,7 +158,12 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
               would be a way to put a Coming Soon tile on Home by hand — the one thing the
               resolver refuses to do on its own, so the editor must refuse it too. */}
           <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
-            {options.map(mod => (
+            {groups.map(g => [
+              <View key={`h-${g.key}`} style={s.groupHead}>
+                <View style={[s.groupDot, { backgroundColor: CATEGORY[g.key].ink }]} />
+                <Text style={s.groupTitle} accessibilityRole="header">{t(g.titleKey, lang)}</Text>
+              </View>,
+              ...g.mods.map(mod => (
               <ModuleTile
                 key={mod.id}
                 mod={mod}
@@ -167,7 +178,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                     {draft.includes(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
                   </Swap>}
               />
-            ))}
+              )),
+            ])}
           </ScrollView>
         </View>
       </View>
@@ -225,6 +237,11 @@ const s = StyleSheet.create({
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   list:        { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
   listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
+  // Full width so each heading starts its own line in the wrapping grid; the dot and title match Tüm hizmetler.
+  groupHead:   { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: PANEL_GUTTER + 4,
+                 paddingTop: 12, paddingBottom: 2 },
+  groupDot:    { width: 8, height: 8, borderRadius: 4 },
+  groupTitle:  { flexShrink: 1, ...type.rowTitle, color: colors.textPrimary },
   // Sits on the icon's top-right corner. `pin`, not a check: a check reads as "selected"
   // and these are already-pinned modules the user may be about to move.
   pinSpot:     { position: 'absolute', top: 8, right: 12, width: 18, height: 18 },
