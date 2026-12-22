@@ -211,7 +211,7 @@ BEGIN
     RETURN NULL;
   END IF;
   v_t := btrim(p_j #>> '{}');
-  IF v_t ~ '[[:cntrl:]\u0080-\u009f\u2028\u2029]' OR char_length(v_t) > p_max OR (p_required AND v_t = '') THEN
+  IF v_t ~ '[[:cntrl:]\u0080-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]' OR char_length(v_t) > p_max OR (p_required AND v_t = '') THEN
     RETURN NULL;
   END IF;
   RETURN v_t;
@@ -624,8 +624,8 @@ BEGIN
   IF v_st IN ('failed', 'fallback', 'expired') THEN
     RETURN jsonb_build_object('status', 'fallback', 'changed', false, 'send_state', v_st);
   END IF;
-  -- Not before Meta may have taken it: accepted / sent / delivered / read, or an attempt in flight right now.
-  IF v_st IN ('accepted', 'sent', 'delivered', 'read') OR (v_st = 'sending' AND v_cl IS NOT NULL AND v_cl > now() - interval '30 seconds') THEN
+  -- Not before Meta may have taken it: accepted / sent / delivered / read, or an attempt in flight right now (an 'unknown' send keeps its state while the resend claim sets claimed_at, so it counts too).
+  IF v_st IN ('accepted', 'sent', 'delivered', 'read') OR (v_st IN ('sending', 'unknown') AND v_cl IS NOT NULL AND v_cl > now() - interval '30 seconds') THEN
     RETURN jsonb_build_object('status', 'too_late', 'send_state', v_st);
   END IF;
   UPDATE public.eatery_order_sends SET state = 'fallback', error_code = COALESCE(error_code, 'customer_fallback') WHERE id = v_sid;
@@ -1425,7 +1425,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261321_eatery_auto_orders.sql', 'bfa18d23e425d6404a78b839c164aa1b01a8ea28d4077d389b3adb7a79a52bc6')
+VALUES ('20261321_eatery_auto_orders.sql', '4d24514a23d1f64ee5b2e7a74f4ef0b6ee37a728cd9fd0a627a1d42758193fe7')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

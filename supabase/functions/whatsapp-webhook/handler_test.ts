@@ -191,3 +191,24 @@ Deno.test('NO PERSONAL DATA in any log line, across every kind of request', asyn
   assert(!/\+?\d{9,}/.test(all), all)
   for (const s of ['Örnek', 'Sokak', '905', 'Fake', 'wamid', 'FAKE_SERVICE_KEY', APP, VERIFY]) assert(!all.includes(s), `${s} in logs`)
 })
+
+const noSendId = () => value({ statuses: [st({ id: 'wamid.HBg.NzA=+x/y-z_1', biz_opaque_callback_data: undefined })] })
+
+Deno.test('RED-FIRST: the wamid lookup sends the value double-quoted (dots, "=", "+", "/" inside) and URL-encoded', async () => {
+  const g = rig({}, undefined, () => [{ id: 77 }])
+  const res = await handleWebhook(await post(noSendId()), g.deps)
+  assertEquals(res.status, 200)
+  const u = g.calls.find(c => c.url.includes('/rest/v1/eatery_order_sends'))!.url
+  const q = encodeURIComponent('"wamid.HBg.NzA=+x/y-z_1"')
+  assert(u.includes(`or=(wamid.eq.${q},wamid_first.eq.${q})`), u)
+})
+
+Deno.test('a lookup the database rejects with a 4xx is "not found" (200, ignored); a 5xx is a retry (503)', async () => {
+  for (const [code, want] of [[400, 200], [404, 200], [500, 503], [503, 503]] as const) {
+    const g = rig(); const f = g.deps.fetchFn
+    g.deps.fetchFn = (async (u: string, i?: RequestInit) => String(u).includes('/rest/v1/eatery_order_sends') ? new Response('{}', { status: code }) : await f(u, i)) as typeof fetch
+    const res = await handleWebhook(await post(noSendId()), g.deps)
+    assertEquals(res.status, want, String(code))
+    assertEquals(g.rpc('eatery_order_send_result').length, 0, String(code))
+  }
+})

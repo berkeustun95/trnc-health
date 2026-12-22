@@ -264,7 +264,8 @@ const probes = {
     const out = [], D = DELIVERY.delivery
     const bad = [
       ['phone without +', { phone: '0548 000 0000' }, 'pickup'], ['phone too short', { phone: '+12345' }, 'pickup'], ['phone with letters', { phone: '+90548abc0000' }, 'pickup'],
-      ['note with a line break', { phone: CUST, note: 'a\nb' }, 'pickup'], ['note with a tab', { phone: CUST, note: 'a\tb' }, 'pickup'], ['note over 200 characters', { phone: CUST, note: 'x'.repeat(201) }, 'pickup'],
+      ['note with a line break', { phone: CUST, note: 'a\nb' }, 'pickup'], ...[['U+200B','\u200b'],['U+200F','\u200f'],['U+202A','\u202a'],['U+202E','\u202e'],['U+2066','\u2066'],['U+2069','\u2069'],['U+FEFF','\ufeff']].map(([n, c]) => [`note with ${n}`, { phone: CUST, note: `a${c}b` }, 'pickup']),
+      ['note with a tab', { phone: CUST, note: 'a\tb' }, 'pickup'], ['note over 200 characters', { phone: CUST, note: 'x'.repeat(201) }, 'pickup'],
       ['unknown key', { phone: CUST, evil: 1 }, 'pickup'], ['delivery object on a pick-up order', { phone: CUST, delivery: D }, 'pickup'], ['delivery order with no address', { phone: CUST }, 'delivery'],
       ['street with a line break', { phone: CUST, delivery: { ...D, street: 'A\nB' } }, 'delivery'], ['district missing', { phone: CUST, delivery: { ...D, district: '' } }, 'delivery'],
       ['directions over 140', { phone: CUST, delivery: { ...D, directions: 'd'.repeat(141) } }, 'delivery'], ['lat without lng', { phone: CUST, delivery: { ...D, lng: undefined } }, 'delivery'],
@@ -278,6 +279,8 @@ const probes = {
       n++
       if (n > 78) throw new Error('out of users')
     }
+    const tr = await place(d, 'user:79', PID.a, { req: REQ(7900), contact: { phone: CUST, note: 'İş ğüzel öç' }, mode: 'pickup' })
+    out.push(['positive control: a Turkish note (İ ş ğ ü ö ç) is accepted', [tr.r?.auto, tr.r?.reason], [true, undefined]])
     const foreign = await place(d, 'user:60', PID.a, { req: REQ(6000), contact: { phone: '+447700900123' }, mode: 'pickup' })
     out.push(['positive control: a foreign (+44) number is accepted', [foreign.r?.auto], [true]])
     const full = await place(d, 'user:61', PID.a, { req: REQ(6100), contact: DELIVERY, mode: 'delivery' })
@@ -363,7 +366,13 @@ const probes = {
     out.push(['an attempt in flight (claimed 5 s ago): too_late, so a late accept cannot double-send', [(await fb('user:37', m.code)).rows?.[0]?.r?.status], ['too_late']])
     const u = await autoOrder(d, 38)
     await resultCall(d, u.sendId, 'unknown', 'timeout')
-    out.push(['an UNKNOWN send may fall back', [(await fb('user:38', u.code)).rows?.[0]?.r?.status, (await sendRow(d, u.sendId)).state], ['fallback', 'fallback']])
+    await d.exec(`UPDATE public.eatery_order_sends SET claimed_at = now() - interval '40 seconds' WHERE id = ${u.sendId}`)
+    out.push(['an UNKNOWN send whose claim is older than 30 s may fall back (positive control)', [(await fb('user:38', u.code)).rows?.[0]?.r?.status, (await sendRow(d, u.sendId)).state], ['fallback', 'fallback']])
+    const k = await autoOrder(d, 40)
+    await resultCall(d, k.sendId, 'unknown', 'timeout')
+    await d.exec(`UPDATE public.eatery_order_sends SET claimed_at = now() - interval '5 seconds' WHERE id = ${k.sendId}`)
+    const kr = await fb('user:40', k.code)
+    out.push(['an UNKNOWN send re-claimed 5 s ago (resend in flight): too_late, state and contact kept', [kr.rows?.[0]?.r?.status, kr.rows?.[0]?.r?.send_state, (await sendRow(d, k.sendId)).state, (await orderRow(d, k.code)).contacts], ['too_late', 'unknown', 'unknown', 1]])
     const g = await place(d, 'guest:39', PID.a, { req: REQ(3900) })
     out.push(['a plain (guest) order has no send: not_automatic', (await fb('guest:39', g.r.code)).rows?.[0]?.r?.status, 'not_automatic'])
     out.push(['garbage code: not_found', (await fb('user:34', 'xx')).rows?.[0]?.r?.status, 'not_found'])
@@ -431,7 +440,7 @@ const probes = {
   async confirm(d) {
     const out = [], o = await autoOrder(d, 53)
     await d.exec(`UPDATE public.profiles SET push_token = 'ExponentPushToken[harness]' WHERE id = '${UID(53)}'; DELETE FROM net.calls;`)
-    const bad = await confirmCall(d, o.sendId, '905559999999')
+    const bad = await confirmCall(d, o.sendId, '905480000001')
     out.push(['a button from a NON-recipient number is ignored', [bad.rows?.[0]?.r?.status, (await orderRow(d, o.code)).status, (await sendRow(d, o.sendId)).confirmed_at], ['ignored', 'sent', null]])
     out.push(['an unknown send id is ignored the same way (no oracle)', (await confirmCall(d, 999999)).rows?.[0]?.r?.status, 'ignored'])
     out.push(['anon / a real JWT cannot call it (42501)', [(await as(d, 'anon', `SELECT public.eatery_order_confirm(${o.sendId}, NULL, '${WA_DIGITS}')`)).code, (await as(d, 'user:53', `SELECT public.eatery_order_confirm(${o.sendId}, NULL, '${WA_DIGITS}')`)).code], ['42501', '42501']])
@@ -723,7 +732,9 @@ await mutantApplies('the unconfirmed-open guard removed', [['ELSIF EXISTS (SELEC
 await mutantApplies('the global switch ignored', [["ELSIF NOT EXISTS (SELECT 1 FROM public.data_jobs d WHERE d.key = 'eatery-order-send' AND NOT d.paused) THEN", 'ELSIF false THEN']], ['decisions'])
 await mutantApplies('the confirm button trusts any sender', [["regexp_replace(v_wa, '\\D', '', 'g') IS DISTINCT FROM regexp_replace(p_sender, '\\D', '', 'g')", 'false']], ['confirm'])
 await mutantApplies('auto-off at 4 instead of 3', [['IF v_streak >= 3 THEN', 'IF v_streak >= 4 THEN']], ['streak'])
-await mutantApplies('fallback allowed after accepted', [["IF v_st IN ('accepted', 'sent', 'delivered', 'read') OR (v_st = 'sending'", "IF (v_st = 'sending'"]], ['fallback'])
+await mutantApplies('fallback allowed after accepted', [["IF v_st IN ('accepted', 'sent', 'delivered', 'read') OR (v_st IN ('sending', 'unknown')", "IF (v_st IN ('sending', 'unknown')"]], ['fallback'])
+await mutantApplies('the in-flight guard forgets an unknown send being re-claimed', [["OR (v_st IN ('sending', 'unknown') AND v_cl", "OR (v_st = 'sending' AND v_cl"]], ['fallback'])
+await mutantApplies('hidden bidi / zero-width characters allowed in contact text', [["\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff", "\\u2028\\u2029"]], ['contact'])
 await mutantApplies('delivery keeps the contact row', [['    IF v_new >= 4 THEN\n      DELETE FROM public.eatery_order_contacts WHERE order_id = v_s.order_id;\n', '    IF v_new >= 4 THEN\n']], ['forward'])
 await mutantApplies('the admin gate lets a guest session through', [['IF NOT public.is_admin() OR public.is_anonymous_session() THEN', 'IF NOT public.is_admin() THEN']], ['admin'], true)
 await mutantApplies('the sweep never expires', [["WHERE s.state IN ('sending', 'accepted', 'unknown', 'sent') AND s.created_at < now() - interval '15 minutes'\n            ORDER BY s.id FOR UPDATE OF s SKIP LOCKED LOOP", "WHERE false\n            ORDER BY s.id FOR UPDATE OF s SKIP LOCKED LOOP"]], ['sweep'])
