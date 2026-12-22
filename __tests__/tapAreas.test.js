@@ -47,6 +47,10 @@ test('only the weekend picks row flips from its label; consent and privacy switc
   const profile = fs.readFileSync(path.join(__dirname, '../screens/ProfileScreen.js'), 'utf8')
   const badges = fs.readFileSync(path.join(__dirname, '../components/RouteBadges.js'), 'utf8')
   expect(profile).toContain('onPress={() => toggleWeekend(!weekendOn)}')
+  // The row is the one switch screen readers see; the inner Switch would be a second, unlabelled one.
+  const row = profile.slice(profile.indexOf('onPress={() => toggleWeekend(!weekendOn)}'), profile.indexOf('</TouchableOpacity>', profile.indexOf('toggleWeekend(!weekendOn)')))
+  expect(row).toContain('importantForAccessibility="no-hide-descendants"')
+  expect(row).toContain('accessibilityElementsHidden')
   // Berke, 22 Dec 2026 (option B): marketing, Student Hub listing and public badges keep switch-only taps.
   expect(profile).not.toMatch(/onPress=\{[^}]*toggleMarketing/)
   expect(profile).not.toMatch(/onPress=\{[^}]*toggleListing/)

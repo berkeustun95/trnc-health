@@ -1567,6 +1567,8 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                     disabled={weekendBusy}
                     trackColor={{ true: colors.primary }}
                     thumbColor="#fff"
+                    importantForAccessibility="no-hide-descendants"
+                    accessibilityElementsHidden
                   />
                 </TouchableOpacity>
                 <Text style={s.fieldHint}>{t('weekendDigestHint', lang)}</Text>
