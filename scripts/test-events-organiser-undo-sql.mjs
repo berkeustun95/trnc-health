@@ -71,7 +71,8 @@ const TOK_1290 = cut('  -- 20261290-BEGIN', '  -- 20261290-END')
 const FILTER = cut('-- undo-filter:begin', '-- undo-filter:end')
 const TOK1042 = cut("UNION ALL SELECT '1042_capture_dashboard_storage_policies'", "UNION ALL SELECT '1041_avatars_drop_dashboard_policies'")
 const TOK_LIST = cut("UNION ALL SELECT '1026_student_education','content_reports admits the 5 old types", '-- ► BUMPED FROM 9 TO 10')
-const TOK_1066 = cut("UNION ALL SELECT '1066_notification_type','12 notification writers", '-- ── 1067:')
+const TOK_1066 = cut("UNION ALL SELECT '1066_notification_type','", '-- ── 1067:')
+const CASE_1066 = (() => { const m = TOK_1066.match(/count\(\*\) = (11[\s\S]*?)\n\s*AND bool_and/); if (!m) throw new Error('1066 CASE anchor missing'); return m[1] })()
 const TOK_GOING = (() => { const a = VERIFY.indexOf("UNION ALL SELECT '20261261_event_going'"); const b = VERIFY.indexOf('UNION ALL SELECT', a + 30); if (a < 0 || b < 0) throw new Error('going token'); return VERIFY.slice(a, b) })()
 const TOK_64A = cut("UNION ALL SELECT '20261264_events_photos_security','events: admin-only INSERT", '-- 20261264 (b)')
 const TOK_64B = cut("UNION ALL SELECT '20261264_events_photos_security','admin_event_organizers: DEFINER", '-- 20261264 (c)')
@@ -229,7 +230,7 @@ async function tokensNow(d, label, want) {
     eq(`${label}: 20261264 (b) organizer_id function list token`, await tokenRows(d, TOK_64B), [true])
   }
   const cnt = (await q(d, 'pg', `SELECT count(*)::int n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosrc ~* 'insert\\s+into\\s+(public\\.)?notifications\\M'`)).rows[0].n
-  const caseOf = (await q(d, 'pg', `SELECT CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 12 ELSE 11 END n`)).rows[0].n
+  const caseOf = (await q(d, 'pg', `SELECT (${CASE_1066}) n`)).rows[0].n
   eq(`${label}: 1066 notification writers: the token's CASE (${want.writers}) and the real count differ by the same constant as in the base state`, [caseOf, cnt - want.writersBase], [want.writers, want.writers])
 }
 const baseWriters = (await q(await fresh(), 'pg', `SELECT count(*)::int n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosrc ~* 'insert\\s+into\\s+(public\\.)?notifications\\M'`)).rows[0].n
@@ -279,7 +280,7 @@ eq('state undone: report filter drops every 20261290 row, keeps the 20261264 / 2
 }
 // the cron rows of verify_schema QUERY 2
 {
-  const q2 = cut("SELECT '20261290_events_organiser', 'event-review-alerts: exactly one job", 'ORDER BY status ASC, migration;')
+  const q2 = cut("SELECT '20261290_events_organiser', 'event-review-alerts: exactly one job", 'UNION ALL\n-- ─── 20261321')
   const run = async d => { const r = await q(d, 'pg', `SELECT migration, status FROM (${q2}\n) z(migration, object, status)`); if (!r.ok) throw new Error(`QUERY 2 piece: ${r.msg}`); return r.rows }
   const afterUndo = await run(A)
   eq('QUERY 2: the two timer rows vanish while the undo is recorded and 20261290 is not', afterUndo, [])

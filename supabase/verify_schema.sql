@@ -214,7 +214,11 @@ WITH report AS (
     ('20261290_events_organiser','place_link_attempts'),
     ('20261290_events_organiser','place_link_codes'),
     ('20261290_events_organiser','place_link_requests'),
-    ('20261290_events_organiser','place_members')
+    ('20261290_events_organiser','place_members'),
+    -- 20261321: automatic WhatsApp orders, the three private tables; red until it runs (filtered once 20261322 undoes it).
+    ('20261321_eatery_auto_orders','eatery_order_contacts'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients'),
+    ('20261321_eatery_auto_orders','eatery_order_sends')
   ) e(m,o)
 
   UNION ALL
@@ -1097,7 +1101,40 @@ WITH report AS (
     ('20261290_events_organiser','profiles','organiser_terms_version'),
     ('20261290_events_organiser','profiles','organizer_display_name'),
     -- 20261308: the limits-off switch column; red until it runs (filtered once 20261309 undoes it).
-    ('20261308_events_organiser_limits','event_admin_settings','limits_off')
+    ('20261308_events_organiser_limits','event_admin_settings','limits_off'),
+    -- 20261321: automatic WhatsApp orders: the public switch column, the idempotency pair, and every column of the three private tables (H tokens own the exact lists); red until it runs.
+    ('20261321_eatery_auto_orders','eatery_partners','auto_order_enabled'),
+    ('20261321_eatery_auto_orders','eatery_orders','request_id'),
+    ('20261321_eatery_auto_orders','eatery_orders','auto_result'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients','partner_id'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients','wa_e164'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients','fail_streak'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients','updated_at'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients','updated_by'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts','order_id'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts','phone'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts','note'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts','delivery'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts','created_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','id'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','order_id'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','state'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','template_name'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','wamid'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','wamid_first'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','attempts'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','error_code'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','created_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','claimed_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','accepted_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','sent_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','delivered_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','read_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','confirmed_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','failed_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','alerted_undelivered_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','alerted_unconfirmed_at'),
+    ('20261321_eatery_auto_orders','eatery_order_sends','alerted_template_at')
   ) e(m,t,c)
 
   UNION ALL
@@ -1499,7 +1536,25 @@ WITH report AS (
     ('20261290_events_organiser','withdraw_event_submission'),
     -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
     ('20261308_events_organiser_limits','my_event_allowance'),
-    ('20261308_events_organiser_limits','set_event_limits_off')
+    ('20261308_events_organiser_limits','set_event_limits_off'),
+    -- 20261321: automatic WhatsApp orders: the 17 new functions (my_eatery_orders is replaced, already listed); G + H tokens carry grants and bodies; red until it runs.
+    ('20261321_eatery_auto_orders','place_eatery_order'),
+    ('20261321_eatery_auto_orders','eatery_order_fallback'),
+    ('20261321_eatery_auto_orders','admin_set_eatery_auto_order'),
+    ('20261321_eatery_auto_orders','admin_eatery_auto_orders'),
+    ('20261321_eatery_auto_orders','eatery_order_send_claim'),
+    ('20261321_eatery_auto_orders','eatery_order_send_result'),
+    ('20261321_eatery_auto_orders','eatery_order_template_refused'),
+    ('20261321_eatery_auto_orders','eatery_order_confirm'),
+    ('20261321_eatery_auto_orders','eatery_order_admin_alert'),
+    ('20261321_eatery_auto_orders','eatery_order_send_due'),
+    ('20261321_eatery_auto_orders','eatery_order_send_due_ids'),
+    ('20261321_eatery_auto_orders','eatery_order_send_sweep'),
+    ('20261321_eatery_auto_orders','eatery_order_send_wake'),
+    ('20261321_eatery_auto_orders','eatery_order_contact_check'),
+    ('20261321_eatery_auto_orders','eatery_order_text'),
+    ('20261321_eatery_auto_orders','ada_is_owner'),
+    ('20261321_eatery_auto_orders','eatery_auto_order_guard')
   ) e(m,o)
 
   UNION ALL
@@ -1619,7 +1674,10 @@ WITH report AS (
     ('20261290_events_organiser','event_submissions_version'),
     ('20261290_events_organiser','events_before_delete'),
     ('20261290_events_organiser','events_set_nightlife'),
-    ('20261290_events_organiser','places_after_category')
+    ('20261290_events_organiser','places_after_category'),
+    -- 20261321: wakes eatery-order-send when a send row is inserted; the owner gate on eatery_partners.auto_order_enabled; red until it runs.
+    ('20261321_eatery_auto_orders','eatery_order_sends_wake'),
+    ('20261321_eatery_auto_orders','zz_eatery_partners_auto_order_guard')
   ) e(m,o)
 
   UNION ALL
@@ -2401,7 +2459,27 @@ WITH report AS (
     ('20261290_events_organiser','place_link_requests_code_check'),
     ('20261290_events_organiser','place_link_requests_status_check'),
     ('20261290_events_organiser','place_members_via_check'),
-    ('20261290_events_organiser','profiles_organizer_display_name_check')
+    ('20261290_events_organiser','profiles_organizer_display_name_check'),
+    -- 20261321: automatic WhatsApp orders; the H tokens own what each permits; red until it runs.
+    ('20261321_eatery_auto_orders','eatery_orders_auto_result_check'),
+    ('20261321_eatery_auto_orders','eatery_orders_request_pair_check'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients_partner_fkey'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients_wa_check'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients_streak_check'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_order_fkey'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_phone_check'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_note_check'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_delivery_check'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_order_key'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_order_fkey'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_state_check'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_attempts_check'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_error_code_check'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_template_check'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_wamid_check')
   ) e(m,o)
 
   UNION ALL
@@ -2609,7 +2687,16 @@ WITH report AS (
     ('20261290_events_organiser','place_link_requests_place_idx'),
     ('20261290_events_organiser','place_members_one_per_place'),
     ('20261290_events_organiser','place_members_pkey'),
-    ('20261290_events_organiser','place_members_user_idx')
+    ('20261290_events_organiser','place_members_user_idx'),
+    -- 20261321: automatic WhatsApp orders; red until it runs.
+    ('20261321_eatery_auto_orders','eatery_orders_request_uidx'),
+    ('20261321_eatery_auto_orders','eatery_order_recipients_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_contacts_created_at_idx'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_pkey'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_order_key'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_wamid_uidx'),
+    ('20261321_eatery_auto_orders','eatery_order_sends_open_idx')
   ) e(m,o)
 
   UNION ALL
@@ -2836,7 +2923,12 @@ WITH report AS (
     ('20261290_events_organiser','withdraw_event_submission'),
     -- 20261308: the switch RPC (admin) and the caller's own allowance read (G + H tokens carry grants and bodies); red until it runs.
     ('20261308_events_organiser_limits','my_event_allowance'),
-    ('20261308_events_organiser_limits','set_event_limits_off')
+    ('20261308_events_organiser_limits','set_event_limits_off'),
+    -- 20261321: automatic WhatsApp orders: EXECUTE for authenticated only (the H token asserts anon / PUBLIC have none and the service_role-only set); my_eatery_orders is listed above; red until it runs.
+    ('20261321_eatery_auto_orders','place_eatery_order'),
+    ('20261321_eatery_auto_orders','eatery_order_fallback'),
+    ('20261321_eatery_auto_orders','admin_set_eatery_auto_order'),
+    ('20261321_eatery_auto_orders','admin_eatery_auto_orders')
   ) e(m,o)
 
   UNION ALL
@@ -4688,6 +4780,178 @@ WITH report AS (
                                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
                                              AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false) END
   -- 20261313-END
+  -- 1321-BEGIN
+  -- 20261321 automatic WhatsApp orders (database half): red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE; no read of a private table, so the read-only role can run it).
+  -- The Data jobs switch 'eatery-order-send' is inserted PAUSED and an admin flips it, so no token reads its paused state. Writer count: eatery_order_admin_alert is the ONE new notifications writer (the 1066_notification_type token went 12 -> 13).
+  -- Filtered once 20261322 (the held undo) is recorded and 20261321 is not.
+  UNION ALL SELECT '20261321_eatery_auto_orders','eatery_order_{recipients,contacts,sends}: RLS on, ZERO policies, no privilege for PUBLIC / anon / authenticated (table or column), service_role SELECT+INSERT+UPDATE+DELETE on contacts and sends and NO privilege at all on recipients (the number changes only through the owner-gated DEFINER functions); exactly the intended columns; the send id sequence has no app grant',
+    COALESCE((SELECT count(*) = 3 AND bool_and(c.relrowsecurity
+                     AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                     AND NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                     AND NOT has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                     AND NOT has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                     AND CASE WHEN c.oid = to_regclass('public.eatery_order_recipients')
+                              THEN NOT has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND NOT has_any_column_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                              ELSE has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE') END
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                FROM pg_class c WHERE c.oid IN (to_regclass('public.eatery_order_recipients'), to_regclass('public.eatery_order_contacts'), to_regclass('public.eatery_order_sends'))), false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('eatery_order_recipients', 'eatery_order_contacts', 'eatery_order_sends')), false)
+    AND COALESCE((SELECT string_agg(t.relname || ':' || t.cols, ' | ' ORDER BY t.relname COLLATE "C")
+                    FROM (SELECT c.relname, string_agg(a.attname, ',' ORDER BY a.attnum) AS cols
+                            FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                           WHERE c.oid IN (to_regclass('public.eatery_order_recipients'), to_regclass('public.eatery_order_contacts'), to_regclass('public.eatery_order_sends')) GROUP BY c.relname) t)
+                 = 'eatery_order_contacts:order_id,phone,note,delivery,created_at | eatery_order_recipients:partner_id,wa_e164,fail_streak,updated_at,updated_by | eatery_order_sends:id,order_id,state,template_name,wamid,wamid_first,attempts,error_code,created_at,claimed_at,accepted_at,sent_at,delivered_at,read_at,confirmed_at,failed_at,alerted_undelivered_at,alerted_unconfirmed_at,alerted_template_at', false)
+    AND COALESCE(NOT has_sequence_privilege('anon', to_regclass('public.eatery_order_sends_id_seq'), 'USAGE,SELECT,UPDATE') AND NOT has_sequence_privilege('authenticated', to_regclass('public.eatery_order_sends_id_seq'), 'USAGE,SELECT,UPDATE'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','the new tables hold exactly three foreign keys, all ON DELETE CASCADE to eatery_orders / eatery_partners, none to users or profiles (account deletion is never blocked); the recipient number CHECK is E.164; the sends state CHECK carries the nine states',
+    COALESCE((SELECT string_agg((SELECT relname FROM pg_class WHERE oid = conrelid) || '->' || (SELECT relname FROM pg_class WHERE oid = confrelid) || ':' || confdeltype::text, ', ' ORDER BY (SELECT relname FROM pg_class WHERE oid = conrelid))
+                FROM pg_constraint WHERE contype = 'f' AND conrelid IN (to_regclass('public.eatery_order_recipients'), to_regclass('public.eatery_order_contacts'), to_regclass('public.eatery_order_sends')))
+             = 'eatery_order_contacts->eatery_orders:c, eatery_order_recipients->eatery_partners:c, eatery_order_sends->eatery_orders:c', false)
+    AND COALESCE((SELECT position('^\+[1-9][0-9]{7,14}$' IN pg_get_constraintdef(oid)) > 0 FROM pg_constraint WHERE conrelid = to_regclass('public.eatery_order_recipients') AND conname = 'eatery_order_recipients_wa_check'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''sending''%' AND pg_get_constraintdef(oid) LIKE '%''accepted''%' AND pg_get_constraintdef(oid) LIKE '%''unknown''%' AND pg_get_constraintdef(oid) LIKE '%''sent''%'
+                         AND pg_get_constraintdef(oid) LIKE '%''delivered''%' AND pg_get_constraintdef(oid) LIKE '%''read''%' AND pg_get_constraintdef(oid) LIKE '%''failed''%'
+                         AND pg_get_constraintdef(oid) LIKE '%''fallback''%' AND pg_get_constraintdef(oid) LIKE '%''expired''%'
+                    FROM pg_constraint WHERE conrelid = to_regclass('public.eatery_order_sends') AND conname = 'eatery_order_sends_state_check'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','eatery_partners.auto_order_enabled boolean NOT NULL DEFAULT false (a reverted DEFAULT creates no named object); eatery_orders.request_id uuid + auto_result with the unique (created_by, request_id) partial index and the pair CHECK; no recipient column on the anon-readable eatery_partners',
+    COALESCE((SELECT a.atttypid = 'boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin, d.adrelid) = 'false'
+                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+               WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'auto_order_enabled' AND NOT a.attisdropped), false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attnum > 0 AND NOT a.attisdropped AND (a.attname LIKE '%wa\_e164%' OR a.attname LIKE 'auto\_order\_wa%' OR a.attname LIKE 'fail\_streak%')), false)
+    AND COALESCE((SELECT count(*) = 2 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_orders') AND a.attname IN ('request_id', 'auto_result') AND NOT a.attisdropped AND NOT a.attnotnull), false)
+    AND COALESCE((SELECT indexdef = 'CREATE UNIQUE INDEX eatery_orders_request_uidx ON public.eatery_orders USING btree (created_by, request_id) WHERE (request_id IS NOT NULL)' FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'eatery_orders_request_uidx'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%request_id IS NULL%auto_result IS NULL%' FROM pg_constraint WHERE conrelid = to_regclass('public.eatery_orders') AND conname = 'eatery_orders_request_pair_check'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','the 18 functions: one overload each; the 16 DEFINER ones owned by postgres with search_path public, pg_temp, the two pure helpers INVOKER; EXECUTE derived: place / fallback / my_eatery_orders / the two admin functions = authenticated ONLY (no anon, no PUBLIC), claim / result / template_refused / confirm = service_role ONLY, the other ten (incl. ada_is_owner and the guard trigger function: NOT client-callable) owner only',
+    COALESCE((SELECT count(*) = 18 AND bool_and(p.prosecdef = x.definer AND pg_get_userbyid(p.proowner) = 'postgres' AND p.proconfig @> ARRAY['search_path=public, pg_temp']
+                     AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname END)
+                                     FROM aclexplode(p.proacl) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = x.grants)
+                FROM pg_proc p JOIN (VALUES ('place_eatery_order', true, 'authenticated'), ('eatery_order_fallback', true, 'authenticated'), ('my_eatery_orders', true, 'authenticated'),
+                       ('admin_set_eatery_auto_order', true, 'authenticated'), ('admin_eatery_auto_orders', true, 'authenticated'),
+                       ('eatery_order_send_claim', true, 'service_role'), ('eatery_order_send_result', true, 'service_role'), ('eatery_order_template_refused', true, 'service_role'), ('eatery_order_confirm', true, 'service_role'),
+                       ('eatery_order_admin_alert', true, ''), ('eatery_order_send_due', true, ''), ('eatery_order_send_due_ids', true, ''), ('eatery_order_send_sweep', true, ''), ('eatery_order_send_wake', true, ''),
+                       ('ada_is_owner', true, ''), ('eatery_auto_order_guard', true, ''),
+                       ('eatery_order_contact_check', false, ''), ('eatery_order_text', false, '')) AS x(nm, definer, grants) ON p.proname = x.nm
+               WHERE p.pronamespace = 'public'::regnamespace), false)
+    AND COALESCE((SELECT count(*) = 18 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('place_eatery_order', 'eatery_order_fallback', 'my_eatery_orders', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders',
+                       'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due', 'eatery_order_send_due_ids',
+                       'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text', 'ada_is_owner', 'eatery_auto_order_guard')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','place_eatery_order body: request id first, the replay answer before the partner read, the price check (prices_changed) BEFORE the first order INSERT, the same advisory locks and 5-per-hour cap as create_eatery_order, the guest / switch / global-switch / contact / limit decisions, contact and send rows written only for auto; create_eatery_order carries NONE of it',
+    COALESCE((SELECT position('invalid_request_id' IN p.prosrc) > 0
+                     AND position('invalid_request_id' IN p.prosrc) < position('v_prev.code' IN p.prosrc) AND position('v_prev.code' IN p.prosrc) < position('partner_unavailable' IN p.prosrc)
+                     AND position('order_not_supported' IN p.prosrc) < position('eatery_closed' IN p.prosrc) AND position('eatery_closed' IN p.prosrc) < position('IF v_partner.adult_only THEN' IN p.prosrc)
+                     AND position('MESSAGE = ''prices_changed''' IN p.prosrc) > 0 AND position('MESSAGE = ''prices_changed''' IN p.prosrc) < position('INSERT INTO public.eatery_orders' IN p.prosrc)
+                     AND position('MESSAGE = ''prices_changed''' IN p.prosrc) < position('MESSAGE = ''rate_limited''' IN p.prosrc)
+                     AND p.prosrc LIKE '%pg_advisory_xact_lock(hashtext(''eatery_orders:user:'' || v_uid::text))%' AND p.prosrc LIKE '%pg_advisory_xact_lock(hashtext(''eatery_orders:partner:'' || p_partner::text))%'
+                     AND p.prosrc LIKE '%IF v_user_n >= 5 THEN%'
+                     AND p.prosrc LIKE '%IF v_guest THEN%v_result := ''guest''%' AND p.prosrc LIKE '%NOT COALESCE(v_partner.auto_order_enabled, false)%'
+                     AND p.prosrc LIKE '%d.key = ''eatery-order-send'' AND NOT d.paused%' AND p.prosrc LIKE '%eatery_order_contact_check(p_mode, p_contact)%'
+                     AND p.prosrc LIKE '%o.auto_result = ''auto'' AND o.created_at > now() - interval ''1 hour''%) >= 3%'
+                     AND p.prosrc LIKE '%IF v_result = ''auto'' THEN%INSERT INTO public.eatery_order_contacts%INSERT INTO public.eatery_order_sends%'
+                     AND position('INSERT INTO public.eatery_order_contacts' IN p.prosrc) > position('INSERT INTO public.eatery_orders' IN p.prosrc)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false)
+    AND COALESCE((SELECT p.prosrc NOT LIKE '%request_id%' AND p.prosrc NOT LIKE '%eatery_order_contacts%' AND p.prosrc NOT LIKE '%eatery_order_sends%' AND p.prosrc NOT LIKE '%p_contact%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.create_eatery_order(uuid,jsonb,text,text)')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','my_eatery_orders (20261321 body): the 20261193 keys plus send_state, delivered_at, confirmed_at; own orders only (created_by = v_uid); eatery_order_fallback: caller''s own order, nothing after accepted; the admin functions: admin AND not-a-guest gate first, then (for a number or a switch going ON) ada_is_owner() or owner_only BEFORE any write, the number only masked (never the wa_e164 column in a result), number set / changed audited with masked numbers, can_switch_on = ada_is_owner() on the list',
+    COALESCE((SELECT p.prosrc LIKE '%''send_state'',     s.state,%' AND p.prosrc LIKE '%''delivered_at'',   s.delivered_at,%' AND p.prosrc LIKE '%''confirmed_at'',   s.confirmed_at)%'
+                     AND p.prosrc LIKE '%''notify_set'',     (o.notify_token IS NOT NULL)%' AND p.prosrc LIKE '%''status_open'',%' AND p.prosrc LIKE '%WHERE o.created_by = v_uid AND o.created_at > now() - interval ''24 hours''%'
+                     AND p.prosrc NOT LIKE '%notify_token,%' AND p.prosrc NOT LIKE '%''notify_token''%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_eatery_orders()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%o.code = v_c AND o.created_by = v_uid%' AND p.prosrc LIKE '%v_st IN (''accepted'', ''sent'', ''delivered'', ''read'')%' AND p.prosrc LIKE '%too_late%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_order_fallback(text)')), false)
+    AND COALESCE((SELECT position('IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN p.prosrc) > 0
+                     AND position('IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN p.prosrc) < position('p.auto_order_enabled INTO' IN p.prosrc)
+                     AND position('NOT_ADMIN' IN p.prosrc) < position('UPDATE public.eatery_partners' IN p.prosrc)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_eatery_auto_order(uuid,boolean,text)')), false)
+    AND COALESCE((SELECT position('IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN p.prosrc) > 0
+                     AND position('IF NOT public.is_admin() OR public.is_anonymous_session() THEN' IN p.prosrc) < position('RETURN COALESCE' IN p.prosrc)
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_eatery_auto_orders()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%left(r.wa_e164, 3) || '' ••• •• '' || right(r.wa_e164, 2)%'
+                         AND p.prosrc LIKE '%RETURN jsonb_build_object(''partner_id'', p_partner, ''enabled'', p_enabled, ''wa_masked'', v_masked)%'
+                         AND p.prosrc LIKE '%(p_wa IS NOT NULL OR (p_enabled AND NOT COALESCE(v_was_on, false))) AND NOT public.ada_is_owner() THEN%owner_only%'
+                         AND position('owner_only' IN p.prosrc) < position('INSERT INTO public.eatery_order_recipients' IN p.prosrc)
+                         AND position('owner_only' IN p.prosrc) < position('UPDATE public.eatery_partners' IN p.prosrc)
+                         AND p.prosrc LIKE '%''eatery_auto_order_number_set''%' AND p.prosrc LIKE '%''eatery_auto_order_number_changed''%'
+                         AND p.prosrc LIKE '%''from_masked'', CASE WHEN v_old IS NULL THEN NULL ELSE left(v_old, 3) || '' ••• •• '' || right(v_old, 2) END%'
+                         AND p.prosrc LIKE '%''wa_masked'', left(v_wa, 3) || '' ••• •• '' || right(v_wa, 2)%'
+                         AND p.prosrc NOT LIKE '%''wa_masked'', v_wa)%' AND p.prosrc NOT LIKE '%''wa_masked'', v_old)%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_eatery_auto_order(uuid,boolean,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%v_can := public.ada_is_owner();%' AND p.prosrc LIKE '%''can_switch_on'', v_can)%' AND p.prosrc NOT LIKE '%ada_owner_user_id%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_eatery_auto_orders()')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','send results and the button: forward-only states, three recipient-side failures switch the restaurant off (v_streak >= 3) with one alert, a template refusal never touches the streak (no reference to eatery_order_recipients), the confirm button compares digits of the SENDER with the restaurant''s recipient number and moves the order through the 20261193 transition table; the wake trigger posts {"send_id": n} only, with the Vault key',
+    COALESCE((SELECT p.prosrc LIKE '%IF v_streak >= 3 THEN%' AND p.prosrc LIKE '%auto_order_enabled = false WHERE id = v_o.partner_id AND auto_order_enabled RETURNING name%'
+                     AND p.prosrc LIKE '%v_cur := CASE v_s.state WHEN ''sending'' THEN 0 WHEN ''unknown'' THEN 1 WHEN ''accepted'' THEN 2 WHEN ''sent'' THEN 3 WHEN ''delivered'' THEN 4 ELSE 5 END;%'
+                     AND p.prosrc LIKE '%IF v_new > v_cur THEN%' AND p.prosrc LIKE '%DELETE FROM public.eatery_order_contacts WHERE order_id = v_s.order_id;%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_order_send_result(bigint,text,text,boolean,text,text)')), false)
+    AND COALESCE((SELECT p.prosrc NOT LIKE '%eatery_order_recipients%' AND p.prosrc LIKE '%x.alerted_template_at > now() - interval ''1 hour''%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_order_template_refused(bigint,text,text)')), false)
+    AND COALESCE((SELECT position('regexp_replace(v_wa, ''\D'', '''', ''g'') IS DISTINCT FROM regexp_replace(p_sender, ''\D'', '''', ''g'')' IN p.prosrc) > 0 AND p.prosrc LIKE '%eatery_order_next_statuses(v_o.status, v_o.fulfilment)%'
+                         AND p.prosrc LIKE '%INSERT INTO public.eatery_order_events (order_id, status, cancel_reason, device_id) VALUES (v_o.id, ''received'', NULL, NULL)%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_order_confirm(bigint,text,text)')), false)
+    AND COALESCE((SELECT (SELECT count(*) = 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.eatery_order_sends') AND tg.tgname = 'eatery_order_sends_wake' AND NOT tg.tgisinternal
+                              AND pg_get_triggerdef(tg.oid) LIKE '%AFTER INSERT ON public.eatery_order_sends FOR EACH ROW EXECUTE FUNCTION %eatery_order_send_wake()%')
+                     AND p.prosrc LIKE '%/functions/v1/eatery-order-send%' AND p.prosrc LIKE '%vault.decrypted_secrets WHERE name = ''novest_sync_key''%'
+                     AND p.prosrc LIKE '%body    := jsonb_build_object(''send_id'', NEW.id)%' AND p.prosrc NOT LIKE '%eyJ%' AND p.prosrc NOT LIKE '%sb_secret%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_order_send_wake()')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','data_jobs: eatery-order-send (cron_http, push, switchable, expected_every NULL, sort 67; its PAUSED state is the admin''s switch and is not asserted) and purge-eatery-order-contacts (cron_sql, retention, not switchable, not paused, 30 minutes, sort 68); exactly one row covers each cron job',
+    COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['eatery-order-send']), false)
+    AND COALESCE((SELECT runner = 'cron_http' AND kind = 'push' AND switchable AND cron_jobnames = ARRAY['eatery-order-send'] AND schedule_note IS NULL AND expected_every IS NULL AND sort = 67
+                    FROM public.data_jobs WHERE key = 'eatery-order-send'), false)
+    AND COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames @> ARRAY['purge-eatery-order-contacts']), false)
+    AND COALESCE((SELECT runner = 'cron_sql' AND kind = 'retention' AND NOT switchable AND NOT paused AND cron_jobnames = ARRAY['purge-eatery-order-contacts'] AND schedule_note IS NULL AND expected_every = interval '30 minutes' AND sort = 68
+                    FROM public.data_jobs WHERE key = 'purge-eatery-order-contacts'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','the owner gate: ada_is_owner() is fail-closed (exactly ONE Vault secret ada_owner_user_id, equal to auth.uid(), not a guest, an admin; no secret / two / garbage / any error = false, no RAISE); the Vault tables are closed to anon and authenticated (no table or column privilege), and so are the Vault schema (no USAGE, PUBLIC included) and every Vault function (no EXECUTE, PUBLIC included); not client-callable (the 18-function token derives EXECUTE)',
+    COALESCE((SELECT p.prosrc LIKE '%name = ''ada_owner_user_id''%' AND p.prosrc ~ 'IF v_uid IS NULL THEN\s+RETURN false;' AND p.prosrc ~ 'IF v_n IS DISTINCT FROM 1 THEN\s+RETURN false;'
+                     AND p.prosrc LIKE '%NOT public.is_anonymous_session() AND public.is_admin()%' AND p.prosrc ~ 'EXCEPTION WHEN OTHERS THEN\s+RETURN false;'
+                     AND p.prosrc NOT LIKE '%RAISE%' AND p.prosrc NOT LIKE '%INSERT%' AND p.prosrc NOT LIKE '%UPDATE%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.ada_is_owner()')), false)
+    AND COALESCE(to_regclass('vault.decrypted_secrets') IS NOT NULL AND to_regclass('vault.secrets') IS NOT NULL
+                 AND NOT has_table_privilege('anon', 'vault.decrypted_secrets', 'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated', 'vault.decrypted_secrets', 'SELECT,INSERT,UPDATE,DELETE')
+                 AND NOT has_table_privilege('anon', 'vault.secrets', 'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated', 'vault.secrets', 'SELECT,INSERT,UPDATE,DELETE')
+                 AND NOT has_any_column_privilege('anon', 'vault.decrypted_secrets', 'SELECT') AND NOT has_any_column_privilege('authenticated', 'vault.decrypted_secrets', 'SELECT')
+                 AND NOT has_any_column_privilege('anon', 'vault.secrets', 'SELECT,INSERT,UPDATE') AND NOT has_any_column_privilege('authenticated', 'vault.secrets', 'SELECT,INSERT,UPDATE'), false)
+    AND COALESCE(to_regnamespace('vault') IS NOT NULL
+                 AND NOT has_schema_privilege('anon', 'vault', 'USAGE') AND NOT has_schema_privilege('authenticated', 'vault', 'USAGE')
+                 AND NOT EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a WHERE n.oid = to_regnamespace('vault') AND a.grantee = 0 AND a.privilege_type = 'USAGE')
+                 AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = to_regnamespace('vault')
+                                  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                                       OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  UNION ALL SELECT '20261321_eatery_auto_orders','eatery_partners.auto_order_enabled cannot be set true by a non-owner on ANY path: the BEFORE INSERT OR UPDATE row trigger zz_eatery_partners_auto_order_guard (no column list, so it sees every update; enabled, pg_get_triggerdef; no BEFORE row trigger sorts after it) refuses it via ada_is_owner() (owner_only) and writes the audit row of every change to private.admin_audit (on / off, actor NULL + kind system when no caller, masked number only); no INSERT / UPDATE on the column for anon / authenticated, no write privilege on the table, no non-SELECT policy',
+    COALESCE((SELECT count(*) = 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.eatery_partners') AND tg.tgname = 'zz_eatery_partners_auto_order_guard' AND NOT tg.tgisinternal AND tg.tgenabled = 'O'
+                 AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE INSERT OR UPDATE ON public.eatery_partners FOR EACH ROW EXECUTE FUNCTION %eatery_auto_order_guard()%'), false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.eatery_partners') AND NOT tg.tgisinternal AND (tg.tgtype & 2) = 2 AND (tg.tgtype & 1) = 1 AND tg.tgname COLLATE "C" > 'zz_eatery_partners_auto_order_guard'), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%IF NEW.auto_order_enabled AND NOT public.ada_is_owner() THEN%owner_only%INSERT INTO private.admin_audit (actor_id, action, target_kind, target_ref, detail)%'
+                     AND p.prosrc LIKE '%''eatery_auto_order_on''%''eatery_auto_order_off''%' AND p.prosrc LIKE '%CASE WHEN v_uid IS NULL THEN ''system'' ELSE ''admin'' END%'
+                     AND p.prosrc LIKE '%''wa_masked'', CASE WHEN v_wa IS NULL THEN NULL ELSE left(v_wa, 3) || '' ••• •• '' || right(v_wa, 2) END%' AND p.prosrc NOT LIKE '%''wa_masked'', v_wa)%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.eatery_auto_order_guard()')), false)
+    AND COALESCE(NOT has_column_privilege('anon', to_regclass('public.eatery_partners'), 'auto_order_enabled', 'INSERT,UPDATE') AND NOT has_column_privilege('authenticated', to_regclass('public.eatery_partners'), 'auto_order_enabled', 'INSERT,UPDATE')
+                 AND has_column_privilege('anon', to_regclass('public.eatery_partners'), 'auto_order_enabled', 'SELECT') AND has_column_privilege('authenticated', to_regclass('public.eatery_partners'), 'auto_order_enabled', 'SELECT')
+                 AND NOT has_table_privilege('anon', to_regclass('public.eatery_partners'), 'INSERT,UPDATE,DELETE,TRUNCATE') AND NOT has_table_privilege('authenticated', to_regclass('public.eatery_partners'), 'INSERT,UPDATE,DELETE,TRUNCATE'), false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'eatery_partners' AND cmd IS DISTINCT FROM 'SELECT'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  -- 1321-END
+  -- 1322-BEGIN
+  -- 20261322 (the undo of 20261321, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261321 is NOT recorded, the END STATE is asserted: none of the three tables, none of the 17 new functions (create_eatery_order untouched, my_eatery_orders back to its 20261193 keys),
+  -- no wake trigger, neither cron job nor data_jobs row, and neither column of eatery_orders nor auto_order_enabled on eatery_partners.
+  UNION ALL SELECT '20261322_undo_eatery_auto_orders','undone state: pending until 20261322 is applied; then (20261321 not recorded) no table, function, trigger, cron job, data_jobs row or column of the automatic-orders feature remains',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql') THEN true
+    ELSE to_regclass('public.eatery_order_recipients') IS NULL AND to_regclass('public.eatery_order_contacts') IS NULL AND to_regclass('public.eatery_order_sends') IS NULL
+         AND COALESCE((SELECT count(*) = 0 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('place_eatery_order', 'eatery_order_fallback', 'admin_set_eatery_auto_order', 'admin_eatery_auto_orders',
+                       'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due', 'eatery_order_send_due_ids',
+                       'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text', 'ada_is_owner', 'eatery_auto_order_guard')), false)
+         AND COALESCE((SELECT count(*) = 0 FROM pg_trigger tg WHERE tg.tgname = 'zz_eatery_partners_auto_order_guard' AND NOT tg.tgisinternal), false)
+         AND COALESCE((SELECT p.prosrc NOT LIKE '%send_state%' AND p.prosrc LIKE '%''notify_set''%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.my_eatery_orders()')), false)
+         AND COALESCE((SELECT count(*) = 0 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_orders') AND a.attname IN ('request_id', 'auto_result') AND NOT a.attisdropped), false)
+         AND COALESCE((SELECT count(*) = 0 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'auto_order_enabled' AND NOT a.attisdropped), false)
+         AND COALESCE((SELECT count(*) = 0 FROM public.data_jobs WHERE key IN ('eatery-order-send', 'purge-eatery-order-contacts')), false) END
+  -- 1322-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -8548,8 +8812,12 @@ WITH report AS (
     --     Eleven since 20261257 added rental_close_months (the daily Araç Kiralama close: when it created monthly rows it inserts one admin_alert notice per
     --     admin, "<N> rental firms' monthly numbers are ready"; sets type, 4-column INSERT with the public. qualifier). Berke, 2026-11-13 rule.
     -- ► BUMPED FROM 11 TO 12 BY 20261290: event_review_alerts is a NEW public function that inserts into notifications (admin review alerts), with the 4-column INSERT inline; red until it applies. The organiser draft heads-up also inserts, but its writer is private.event_draft_heads_up_at (the public event_draft_heads_up is a one-line wrapper), and this token counts schema public only; the 4-column shape of that private writer is held by the 20261290 in-file verification and the SQL test.
-    UNION ALL SELECT '1066_notification_type','12 notification writers (11 before 20261290), all set type, none uses the 3-column INSERT',
-      COALESCE((SELECT count(*) = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 12 ELSE 11 END
+    -- ► BUMPED FROM 12 TO 13 BY 20261321 (recounted from the definition set, not remembered: the writers are rental_close_months, event_review_alerts, data_jobs_watchdog, dovec_health_watchdog, dovec_notify_undelivered,
+    --   marketplace_photo_review_reminder, notify_admins, insert_notification, notify_facility_owner, notify_module_waitlist, notify_new_message, process_featured_expiring = 12 with 20261290 applied): eatery_order_admin_alert is a NEW public function that
+    --   inserts into public.notifications (the one admin-alert writer of the automatic WhatsApp orders: 5-minute undelivered, 10-minute unconfirmed, auto-off, template refused), with the 4-column INSERT inline; red until it applies.
+    UNION ALL SELECT '1066_notification_type','13 notification writers (12 before 20261321, 11 before 20261290), all set type, none uses the 3-column INSERT',
+      COALESCE((SELECT count(*) = 11 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 1 ELSE 0 END
+                                     + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql') THEN 1 ELSE 0 END
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -10840,6 +11108,31 @@ SELECT '20261290_events_organiser', 'event-draft-heads-up: exactly one job, acti
               THEN 'OK'
             ELSE 'event-draft-heads-up IS NOT THE ACTIVE JOB AT 0 8,9 * * * CALLING public.event_draft_heads_up() ← FIX (20261290)' END
  WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))
+UNION ALL
+-- ─── 20261321: eatery-order-send (every minute: the sweep, then one HTTP call per DUE send and none when nothing is due) and purge-eatery-order-contacts (every 5 minutes, minutes 3,8,..,58: contact rows older than 2 hours); no inline key ───
+SELECT '20261321_eatery_auto_orders', 'eatery-order-send: exactly one job, active, schedule * * * * *, sweep + gated per-send HTTP call (eatery_order_send_due_ids / eatery_order_send_due), Vault lookup, timeout_milliseconds := 60000, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'eatery-order-send') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'eatery-order-send' AND active
+                    AND schedule = '* * * * *'
+                    AND command LIKE '%public.eatery_order_send_sweep()%'
+                    AND command LIKE '%FROM public.eatery_order_send_due_ids() d(id)%'
+                    AND command LIKE '%WHERE public.eatery_order_send_due()%'
+                    AND command LIKE '%/functions/v1/eatery-order-send%'
+                    AND command LIKE '%timeout_milliseconds := 60000%'
+                    AND command LIKE '%vault.decrypted_secrets%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'eatery-order-send IS NOT THE ACTIVE SWEPT, GATED JOB AT * * * * * WITH THE VAULT LOOKUP AND THE 60 s TIMEOUT ← FIX (20261321)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+UNION ALL
+SELECT '20261321_eatery_auto_orders', 'purge-eatery-order-contacts: exactly one job, active, schedule 3-58/5 * * * *, deletes eatery_order_contacts older than 2 hours',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'purge-eatery-order-contacts') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'purge-eatery-order-contacts' AND active
+                    AND schedule = '3-58/5 * * * *'
+                    AND command LIKE '%DELETE FROM public.eatery_order_contacts WHERE created_at < now() - interval ''2 hours''%') = 1
+              THEN 'OK'
+            ELSE 'purge-eatery-order-contacts IS NOT THE ACTIVE 2-HOUR DELETE AT 3-58/5 * * * * ← FIX (20261321)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
 ORDER BY status ASC, migration;
 
 

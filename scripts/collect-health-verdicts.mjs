@@ -51,6 +51,8 @@ export const STEP_CHECK = {
   'duyurular:staleness': 'duyurular_staleness',
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',
+  // no verdict codes: a new CHECK_KEYS key needs the SQL spec migration (check-health-codes-sql); this step still shows in "Failing checks" by name
+  'eatery:auto-orders (contact rows erased on time; sends needing a look)': null,
   'ktff:scores (kicked off 6+ h ago, no score)': 'ktff_scores',
   'feeds:freshness (every feed synced in 48 h)': 'feeds_freshness',
   'data-jobs watchdog ran in the last 3 h': 'watchdog',

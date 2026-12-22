@@ -304,6 +304,14 @@ jobs:
       - name: eatery:partner-ids
         if: success() || failure()
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partner-ids.mjs
+      # Automatic WhatsApp orders (2026-12-23, 20261321): RED when a contact row (customer phone, address, note) is older than 2 h,
+      # i.e. the purge is not running. A failed / expired / fallback send in the last 24 h is a warning annotation, not red. Service
+      # key, GET only. Prints fixed phrases only (no counts, ids or codes: this log is public). Skips until 20261321 is applied.
+      - name: eatery:auto-orders (contact rows erased on time; sends needing a look)
+        if: success() || failure()
+        run: |
+          node scripts/check-eatery-auto-orders.mjs --self
+          node scripts/check-eatery-auto-orders.mjs
 
       # KTFF scores (2026-12-10): a match that kicked off 6+ hours ago and still has no score is red (a KTFF "00:00" kick-off is
       # a placeholder: it can flag only from 06:00 local the day AFTER). Anon key (ktff_fixtures is public read), no new secret.

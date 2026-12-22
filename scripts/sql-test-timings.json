@@ -40,6 +40,7 @@
  "test-duty-push-shift-sql.mjs": 42,
  "test-duyurular-notify-sql.mjs": 4,
  "test-duyurular-sql.mjs": 7,
+ "test-eatery-auto-orders-sql.mjs": 26,
  "test-eatery-dish-photos-sql.mjs": 21,
  "test-eatery-hours-sql.mjs": 35,
  "test-eatery-item-options-sql.mjs": 45,
