@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
-  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform, Animated, Easing,
+  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform, Animated, Easing, useWindowDimensions,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
@@ -542,6 +542,8 @@ export default function AccommodationScreen({
   const isRental = tab === 'daily_rental'
   // Bottom inset for the Emlak/Yurtlar list: the SafeAreaView pads only the top (edge-to-edge).
   const insets = useSafeAreaInsets()
+  // At large text the four currency chips go two per row, so none is left alone on a full-width row.
+  const largeText = useWindowDimensions().fontScale > 1.3
 
   // 'all' mixes intents, currencies and rent periods, so a price sort there is
   // meaningless. Offer it only on a single-intent tab.
@@ -869,7 +871,7 @@ export default function AccommodationScreen({
             <View style={cs.currencyChips}>
               {CURRENCY_CODES.map(c => (
                 <TouchableOpacity key={c}
-                  style={[cs.currencyChip, currency === c && cs.currencyChipActive]}
+                  style={[cs.currencyChip, largeText && cs.currencyChipHalf, currency === c && cs.currencyChipActive]}
                   onPress={() => setCurrency(currency === c ? null : c)}>
                   <Text numberOfLines={1} style={[cs.currencyChipText, currency === c && cs.currencyChipTextActive]}>
                     {CURRENCIES[c]} {c}
@@ -1236,6 +1238,7 @@ const legacyCs = StyleSheet.create({
   sheetTitle:          { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.textSecondary, letterSpacing: 0.2, marginBottom: 14 },
 
   priceSheet:          { maxHeight: '90%' },
+  currencyChipHalf:    { flexBasis: '45%' },
   // Chips grow to share the row; at large text they keep their one-line label and wrap to a second row.
   currencyChips:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center' },
