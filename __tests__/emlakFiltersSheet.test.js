@@ -235,6 +235,7 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     })
 
   test.each([['English', '£125,550–1,234,567'], ['Turkish', '£125.550–1.234.567'], ['German', '£125.550–1.234.567'],
+    ['Spanish', '£125.550–1.234.567'], ['Greek', '£125.550–1.234.567'],
     ['Russian', '£125\u00A0550–1\u00A0234\u00A0567'], ['French', '£125\u202F550–1\u202F234\u202F567'],
     ['Arabic', '\u200F£125,550\u200F–\u200F1,234,567'], ['Persian', '\u200F£125,550\u200F–\u200F1,234,567']])(
     'a full value is grouped the way the language groups (%s)', async (lang, want) => {
