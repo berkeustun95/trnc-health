@@ -14347,7 +14347,7 @@ const translations = {
     accomTranslateNote: 'Αυτόματη μετάφραση από την πηγή', accomContactTitle: 'Επικοινωνία', accomCall: 'Κλήση', accomDeposit: 'Εγγύηση', accomMinTerm: 'Ελάχ. διάρκεια', accomBills: 'Λογαριασμοί', accomEnsuite: 'Ιδιωτικό μπάνιο', accomMonths: 'μήνες',
     accomPropPeriodWeekly: 'Εβδομαδιαία', accomPropPeriodYearly: 'Ετήσια', accomPerWeek: '/εβδ.', accomPerYear: '/έτος',
     accomFilterDistrict: 'Επαρχία', accomFilterType: 'Τύπος', accomFilterAgency: 'Πρακτορείο', accomFilterSort: 'Ταξινόμηση',
-    accomFilterPrice: 'Τιμή', accomFilterPriceRange: 'Εύρος τιμών', accomPriceAtLeast: 'τουλάχιστον {n}', accomNumThousand: '{n} χιλ.', accomNumMillion: '{n} εκ.', accomDecimalSep: ',', accomPriceAtMost: 'το πολύ {n}',
+    accomFilterPrice: 'Τιμή', accomFilterPriceRange: 'Εύρος τιμών', accomPriceAtLeast: 'τουλάχιστον {n}', accomNumThousand: '{n} χιλ.', accomNumMillion: '{n} εκατ.', accomDecimalSep: ',', accomPriceAtMost: 'το πολύ {n}',
     accomPerMonth: '/μήνα', accomPerNight: '/νύχτα', accomTotal: 'σύνολο',
     accomBeds: 'κρεβ.', accomBaths: 'μπ.', accomFurnished: 'Επιπλωμένο', accomUnfurnished: 'Ανεπίπλωτο',
     accomIndependent: 'Ανεξάρτητος πράκτορας', accomNoResults: 'Δεν βρέθηκαν ακίνητα', accomNoResultsSub: 'Δοκιμάστε να προσαρμόσετε τα φίλτρα',

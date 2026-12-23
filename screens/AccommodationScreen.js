@@ -130,7 +130,9 @@ function shortPrice(v, lang) {
   const r = Math.round(n / div * 10) / 10
   if (Math.round(r * div) !== n) return String(v)
   const num = (Number.isInteger(r) ? String(r) : r.toFixed(1)).replace('.', t('accomDecimalSep', lang))
-  return t(key, lang).replace('{n}', num)
+  const out = t(key, lang).replace('{n}', num)
+  // Arabic / Persian words: a left-to-right mark after each value keeps a range's min–max order.
+  return /[\u0600-\u06FF]/.test(out) ? `${out}\u200E` : out
 }
 
 function pricePillText(currency, min, max, lang) {

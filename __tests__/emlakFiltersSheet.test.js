@@ -190,7 +190,8 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     expect(has('≤ £1250000')).toBe(true)
   })
 
-  test.each([['Turkish', '125,5K–1,2M'], ['Russian', '125,5 тыс.–1,2 млн'], ['German', '125,5 Tsd.–1,2 Mio.']])(
+  test.each([['Turkish', '125,5K–1,2M'], ['Russian', '125,5 тыс.–1,2 млн'], ['German', '125,5 Tsd.–1,2 Mio.'], ['Greek', '125,5 χιλ.–1,2 εκατ.'],
+    ['Arabic', '125.5 ألف\u200E–1.2 مليون\u200E']])(
     'the short forms follow the language (%s)', async (lang, want) => {
       await render(<AccommodationScreen {...props()} lang={lang} />); await flush()
       const pills = screen.getAllByLabelText(t('accomFilterPrice', lang))
