@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
-  TextInput, ScrollView, Dimensions, Modal, Pressable,
+  TextInput, ScrollView, Dimensions, Modal, Pressable, Platform, Animated, Easing,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
@@ -21,15 +21,17 @@ import DovecEntryCard from '../components/dovec/DovecEntryCard'
 import DovecProjectsScreen from './DovecProjectsScreen'
 import { loadDovec } from '../utils/loadDovec'
 import { dovecShown } from '../constants/dovec'
-import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad } from '../constants/theme'
+import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion } from '../constants/theme'
+import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
 import {
-  ScreenHeader as RScreenHeader, FilterBar, CardSkeleton, EmptyState, ErrorState, ModuleScreen,
+  ScreenHeader as RScreenHeader, CardSkeleton, EmptyState, ErrorState, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
 import { t } from '../constants/i18n'
 import FilterDropdown, { FilterPill } from '../components/FilterDropdown'
+import BottomSheet from '../components/ui/BottomSheet'
 import { REGIONS, REGION_LABEL_KEY } from '../constants/regions'
 import { areaOptions, areaName } from '../constants/areas'
 import { DORMS_LIVE, DOVEC_PARTNER_LIVE } from '../constants/flags'
@@ -115,6 +117,40 @@ function priceDisplay(price, currency, period, lang) {
   const formatted = Number(price).toLocaleString('en-GB', { maximumFractionDigits: 0 })
   const key = PERIOD_SUFFIX_KEY[period]
   return `${sym}${formatted}${key ? t(key, lang) : ''}`
+}
+
+// The Fiyat pill: symbol and range ("£500–1500", "£150K–250K", "£1.2M+", "≤ £1500") so the row fills up less
+// often (Berke, 23 Dec). Screen readers get the words: currency, minimum, maximum.
+// From 10,000 up: K / M (each language's own short form), one decimal at most. A value one decimal
+// cannot show exactly stays in full, so the pill never reads differently from what was set.
+function shortPrice(v, lang) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 10000) return String(v)
+  const [div, key] = n >= 1e6 ? [1e6, 'accomNumMillion'] : [1e3, 'accomNumThousand']
+  const r = Math.round(n / div * 10) / 10
+  if (Math.round(r * div) !== n) return String(v)
+  const num = (Number.isInteger(r) ? String(r) : r.toFixed(1)).replace('.', t('accomDecimalSep', lang))
+  const out = t(key, lang).replace('{n}', num)
+  // Arabic / Persian words: a left-to-right mark after each value keeps a range's min–max order.
+  return /[\u0600-\u06FF]/.test(out) ? `${out}\u200E` : out
+}
+
+function pricePillText(currency, min, max, lang) {
+  const sym = currency ? CURRENCIES[currency] : ''
+  const lo = min ? shortPrice(min, lang) : null
+  const hi = max ? shortPrice(max, lang) : null
+  if (lo && hi) return `${sym}${lo}–${hi}`
+  if (lo)       return `${sym}${lo}+`
+  if (hi)       return `≤ ${sym}${hi}`
+  return `${sym} ${currency}`
+}
+
+function pricePillA11y(currency, min, max, lang) {
+  const parts = []
+  if (min) parts.push(t('accomPriceAtLeast', lang).replace('{n}', min))
+  if (max) parts.push(t('accomPriceAtMost', lang).replace('{n}', max))
+  if (currency) parts.push(currency)
+  return `${t('accomFilterPrice', lang)}: ${parts.join(', ')}`
 }
 
 function intentLabel(intent, lang) {
@@ -475,6 +511,7 @@ export default function AccommodationScreen({
   const [period, setPeriod]     = useState(null)     // rent only
 
   const [sheet, setSheet] = useState(null)           // which picker is open
+  const [filtersOpen, setFiltersOpen] = useState(false) // the Filtreler sheet: its own flag, since its pickers use `sheet`'s names inside it
   // Döveç projects: the entry card shows only when the module is visible (flag + published, or dev/Preview) AND projects exist.
   // Until published, RLS returns 0 rows to non-admins, so the card stays hidden for them even in Preview.
   const [dovecReady, setDovecReady] = useState(false)
@@ -488,7 +525,6 @@ export default function AccommodationScreen({
   }, [])
   // The overlay state lives in App.js (back chain); leaving Konaklama by another route must not leave it open.
   useEffect(() => () => onCloseDovec?.(), [])
-  const [pendingArea, setPendingArea] = useState(false)  // came via the area pill
 
   const isSale = intent === 'sale'
   const isRent = intent === 'rent' || intent === 'short_term'
@@ -623,8 +659,22 @@ export default function AccommodationScreen({
     (priceMin || priceMax) || null, plotMin || null, furnished, period,
   ].filter(v => v !== null && v !== undefined && v !== '').length
 
-  // areaOptions() sorts with the 'tr' collator — see constants/areas.js.
-  const areaChoices = useMemo(() => (district ? areaOptions(district) : []), [district])
+  // What the Filtreler pill counts: only what lives in its sheet, read from the APPLIED state (never a draft),
+  // and only what applies to this segment. changeIntent already clears plot / furnished / period on a switch,
+  // so the count follows the segment by itself. The default sort is not a filter; a changed one is.
+  const sortDefault = intent === 'all' ? 'updated' : 'price_asc'
+  const sortChanged = effectiveSort !== sortDefault
+  const sheetCount = [area, propType, beds, isSale ? (plotMin || null) : null, isRent ? furnished : null, isRent ? period : null]
+    .filter(v => v !== null && v !== undefined && v !== '').length + (sortChanged ? 1 : 0)
+  function applySheet(d) {
+    if (d.district !== district) setDistrict(d.district)
+    setArea(d.area); setPropType(d.propType); setBeds(d.beds)
+    if (isSale) setPlotMin(d.plotMin)
+    if (isRent) { setFurnished(d.furnished); setPeriod(d.period) }
+    setSort(d.sort)
+    setFiltersOpen(false)
+  }
+
 
   function sortLabel(s) {
     if (s === 'price_asc')  return t('accomSortPriceLow', lang)
@@ -677,68 +727,20 @@ export default function AccommodationScreen({
         <FilterDropdown label={t('accomFilterDistrict', lang)} lang={lang}
           options={REGIONS.map(d => ({ value: d, label: districtLabel(d, lang) }))}
           value={district}
-          onChange={v => {
-            if (v !== district) { setDistrict(v); setArea(null) }
-            // Chained from the area pill: hand straight over to areas rather than closing
-            // and making them tap again. The close that follows keeps 'area' (functional update).
-            if (pendingArea && v) setSheet('area')
-          }}
-          open={sheet === 'district'}
-          onOpenChange={o => {
-            if (o) { setSheet('district'); return }
-            setPendingArea(false); setSheet(cur => (cur === 'district' ? null : cur))
-          }} />
-        {/* Area depends on district — but a greyed-out pill that does nothing when tapped
-            reads as BROKEN, not as waiting. So it is always live: with no district chosen
-            it opens the district picker and then advances straight to areas, turning a
-            dead control into a two-step flow. */}
-        <FilterDropdown label={t('accomFilterArea', lang)} lang={lang}
-          options={areaChoices.map(a => ({ value: a.value, label: areaName(a.value, district) }))}
-          value={area} onChange={setArea}
-          open={sheet === 'area'}
-          onOpenChange={o => {
-            if (!o) { setSheet(cur => (cur === 'area' ? null : cur)); return }
-            if (district) setSheet('area')
-            else { setPendingArea(true); setSheet('district') }
-          }} />
-        <FilterDropdown label={t('accomFilterType', lang)} lang={lang}
-          options={PROP_TYPES.map(tp => ({ value: tp, label: typeLabel(tp, lang) }))}
-          value={propType} onChange={setPropType} />
-        <FilterDropdown label={t('accomFilterBeds', lang)} lang={lang}
-          options={BED_OPTS.map(n => ({ value: n, label: n >= 4 ? '4+' : String(n) }))}
-          value={beds} onChange={setBeds} />
+          onChange={v => { if (v !== district) { setDistrict(v); setArea(null) } }} />
         <FilterPill
           label={t('accomFilterPrice', lang)}
-          text={(priceMin || priceMax || currency)
-            ? `${currency || ''}${priceMin ? ` >${priceMin}` : ''}${priceMax ? ` <${priceMax}` : ''}`.trim()
-            : t('accomFilterPrice', lang)}
+          text={(priceMin || priceMax || currency) ? pricePillText(currency, priceMin, priceMax, lang) : t('accomFilterPrice', lang)}
+          a11yLabel={(priceMin || priceMax || currency) ? pricePillA11y(currency, priceMin, priceMax, lang) : undefined}
           active={!!(priceMin || priceMax || currency)} onPress={() => setSheet('price')} />
-
-        {/* Listing-type-aware: a control that cannot apply is not rendered at all. */}
-        {isSale && (
-          <FilterPill label={t('accomFilterPlotMin', lang)}
-            text={plotMin ? `${t('accomFilterPlotMin', lang)} ${plotMin}` : t('accomFilterPlotMin', lang)}
-            active={!!plotMin} onPress={() => setSheet('plot')} />
-        )}
-        {isRent && (
-          <FilterDropdown label={t('accomFilterFurnished', lang)} lang={lang}
-            options={[{ value: true, label: t('accomFurnished', lang) }, { value: false, label: t('accomUnfurnished', lang) }]}
-            value={furnished} onChange={setFurnished} />
-        )}
-        {isRent && (
-          <FilterDropdown label={t('accomFilterPeriod', lang)} lang={lang}
-            options={PERIODS.map(pd => ({ value: pd, label: periodLabel(pd, lang) }))}
-            value={period} onChange={setPeriod} />
-        )}
-
-        <FilterDropdown label={t('accomFilterSort', lang)} lang={lang} allowAll={false}
-          options={sortOpts.map(o => ({ value: o, label: sortLabel(o) }))}
-          value={effectiveSort} onChange={setSort} />
-
-        {activeCount > 0 && (
-          <TouchableOpacity style={cs.clearPill} onPress={clearAll}>
-            <Feather name="x" size={14} color={REDESIGN ? colors.dangerInk : colors.danger} />
-            <Text style={cs.clearPillText}>{t('accomClear', lang)}</Text>
+        {/* Feel pass audit fix (Berke, 22 Dec): Bölge, Tür, Yatak odası, Min. arsa, Eşyalı, Kira dönemi and Sırala
+            live in one sheet. The count is what keeps a hidden filter from being forgotten. */}
+        <FiltersPill lang={lang} count={sheetCount} onPress={() => setFiltersOpen(true)} />
+        {(activeCount > 0 || sortChanged) && (
+          <TouchableOpacity style={cs.clearIcon} onPress={clearAll}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+            accessibilityRole="button" accessibilityLabel={t('accomClear', lang)}>
+            <Feather name="x" size={18} color={REDESIGN ? colors.dangerInk : colors.danger} />
           </TouchableOpacity>
         )}
       </PillRow>
@@ -923,21 +925,11 @@ export default function AccommodationScreen({
         </View>
       )}
 
-      <Modal visible={sheet === 'plot'} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
-        <KeyboardAwareForm>
-        <Pressable style={cs.overlay} onPress={() => setSheet(null)}>
-          <Pressable style={cs.sheet}>
-            <Text style={cs.sheetTitle}>{t('accomFilterPlotMin', lang)}</Text>
-            <TextInput style={cs.input} placeholder={t('accomMin', lang)}
-              placeholderTextColor={colors.textSecondary} keyboardType="numeric"
-              value={plotMin} onChangeText={setPlotMin} />
-            <TouchableOpacity style={[cs.applyBtn, { marginTop: 16 }]} onPress={() => setSheet(null)}>
-              <Text style={cs.applyBtnText}>{t('accomApply', lang)}</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-        </KeyboardAwareForm>
-      </Modal>
+
+      <EmlakFiltersSheet visible={filtersOpen && tab === 'property'} onClose={() => setFiltersOpen(false)} onApply={applySheet}
+        lang={lang} isSale={isSale} isRent={isRent}
+        applied={{ district, area, propType, beds, plotMin, furnished, period, sort: effectiveSort }}
+        sortOpts={sortOpts} sortLabel={sortLabel} sortDefault={sortDefault} />
     </SafeAreaView>
     </Root>
   )
@@ -955,16 +947,194 @@ function OffPhoto({ children }) {
   return <OnPhotoContext.Provider value={false}>{children}</OnPhotoContext.Provider>
 }
 
-// The existing pill row, or the redesign's FilterBar (same children, same flexShrink: 0).
+// A wrapping row, not a horizontal scroll: with three filters left nothing may hide off the edge, and at large text
+// or in a long language the last pill drops to a second line instead. flexShrink:0 as every fixed row above the list.
+// When the row wraps to a second line (or back), its height eases over motion.fast so the list
+// below slides instead of jumping (Berke, 23 Dec). Reduce motion: the height changes at once.
 function PillRow({ children }) {
-  if (REDESIGN) return <FilterBar>{children}</FilterBar>
+  const reduce = useReduceMotion()
+  const height = useRef(new Animated.Value(0)).current
+  const last = useRef(null)
+  const [measured, setMeasured] = useState(false)
+  function onLayout(e) {
+    const h = e.nativeEvent.layout.height
+    if (last.current === h) return
+    const first = last.current === null
+    last.current = h
+    height.stopAnimation()
+    if (first || reduce) { height.setValue(h); if (first) setMeasured(true); return }
+    Animated.timing(height, { toValue: h, duration: motion.fast, easing: Easing.out(Easing.quad), useNativeDriver: false }).start()
+  }
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}
-      style={cs.pillBar} contentContainerStyle={cs.pillBarContent}>
-      {children}
-    </ScrollView>
+    <Animated.View style={[filterRow.clip, measured && { height }]}>
+      <View style={filterRow.row} onLayout={onLayout}>{children}</View>
+    </Animated.View>
   )
 }
+
+const filterRow = StyleSheet.create({
+  clip: { overflow: 'hidden', flexShrink: 0 },
+  row:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-start', gap: 8,
+          paddingHorizontal: 16, paddingVertical: 8, flexShrink: 0 },
+})
+
+function FiltersPill({ lang, count, onPress }) {
+  const on = count > 0
+  const text = on ? `${t('accomFilters', lang)} (${count})` : t('accomFilters', lang)
+  return (
+    <TouchableOpacity style={[fp.pill, on && fp.pillOn]} onPress={onPress} activeOpacity={0.8}
+      hitSlop={{ top: 3, bottom: 3 }} accessibilityRole="button" accessibilityLabel={text}>
+      <Feather name="sliders" size={14} color={on ? colors.primary : colors.textSecondary} />
+      <Text style={[fp.text, on && fp.textOn]} numberOfLines={1}>{text}</Text>
+    </TouchableOpacity>
+  )
+}
+
+// The same pill as FilterDropdown's, with a sliders icon in place of the chevron.
+const fp = StyleSheet.create({
+  pill:   { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
+            borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
+  pillOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  text:   { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  textOn: { color: colors.primary },
+})
+
+// The Filtreler sheet. It edits a DRAFT seeded from the applied filters each time it opens, and only Uygula hands
+// it back: X, back and a tap outside drop the draft, so the next open shows what is really active. Temizle empties
+// the draft (İlçe and Fiyat stay; they live in the row) and still waits for Uygula. Bölge keeps today's chain:
+// with no İlçe it asks for İlçe first, and that İlçe is part of the draft too, so an abandoned sheet changes nothing.
+function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, applied, sortOpts, sortLabel, sortDefault }) {
+  const [d, setD] = useState(applied)
+  const [pick, setPick] = useState(null)          // 'district' | 'area': the list open over the sheet
+  const [chain, setChain] = useState(false)       // came from Bölge with no İlçe
+  useEffect(() => { if (visible) { setD(applied); setPick(null); setChain(false) } }, [visible])
+  const set = (k, v) => setD(x => ({ ...x, [k]: v }))
+  const toggle = (k, v) => setD(x => ({ ...x, [k]: x[k] === v ? null : v }))
+  const areaChoices = d.district ? areaOptions(d.district) : []
+  const clear = () => setD(x => ({ ...x, area: null, propType: null, beds: null, plotMin: '', furnished: null, period: null, sort: sortDefault }))
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard>
+      {/* liftForKeyboard is Android-only; on iOS the scroll view insets itself above the keyboard so Min. arsa can be
+          scrolled into view, and a drag puts the keyboard away to reach Uygula. */}
+      <ScrollView style={fs.scroll} contentContainerStyle={fs.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
+        <Text style={fs.label}>{t('accomFilterArea', lang)}</Text>
+        <TouchableOpacity style={[fs.field, d.area && fs.fieldOn]} activeOpacity={0.8} accessibilityRole="button"
+          accessibilityLabel={`${t('accomFilterArea', lang)}: ${d.area ? areaName(d.area, d.district) : t('filterAll', lang)}`}
+          onPress={() => { if (d.district) setPick('area'); else { setChain(true); setPick('district') } }}>
+          <Text style={[fs.fieldText, d.area && fs.fieldTextOn]} numberOfLines={1}>
+            {d.area ? areaName(d.area, d.district) : t('filterAll', lang)}
+          </Text>
+          <Feather name="chevron-right" size={18} color={d.area ? colors.primary : colors.textSecondary} />
+        </TouchableOpacity>
+        <FilterDropdown label={t('accomFilterDistrict', lang)} lang={lang} style={fs.hidden}
+          options={REGIONS.map(x => ({ value: x, label: districtLabel(x, lang) }))}
+          value={d.district}
+          onChange={v => {
+            if (v !== d.district) setD(x => ({ ...x, district: v, area: null }))
+            // iOS cannot present the area list while the İlçe list is still dismissing (FilterDropdown's note), and here both
+            // sit inside the sheet's own Modal: wait for the slide-out there.
+            if (chain && v) { if (Platform.OS === 'ios') setTimeout(() => setPick('area'), 450); else setPick('area') }
+          }}
+          open={pick === 'district'}
+          onOpenChange={o => { if (!o) { setChain(false); setPick(cur => (cur === 'district' ? null : cur)) } }} />
+        <FilterDropdown label={t('accomFilterArea', lang)} lang={lang} style={fs.hidden}
+          options={areaChoices.map(a => ({ value: a.value, label: areaName(a.value, d.district) }))}
+          value={d.area} onChange={v => set('area', v)}
+          open={pick === 'area'}
+          onOpenChange={o => { if (!o) setPick(cur => (cur === 'area' ? null : cur)) }} />
+
+        <Text style={fs.label}>{t('accomFilterType', lang)}</Text>
+        <View style={fs.chips}>
+          {PROP_TYPES.map(tp => <Chip key={tp} text={typeLabel(tp, lang)} on={d.propType === tp} onPress={() => toggle('propType', tp)} />)}
+        </View>
+
+        <Text style={fs.label}>{t('accomFilterBeds', lang)}</Text>
+        <View style={fs.chips}>
+          {BED_OPTS.map(n => <Chip key={n} text={n >= 4 ? '4+' : String(n)} on={d.beds === n} onPress={() => toggle('beds', n)} />)}
+        </View>
+
+        {isSale && (
+          <>
+            <Text style={fs.label}>{t('accomFilterPlotMin', lang)}</Text>
+            <TextInput style={[fs.input, !!d.plotMin && fs.fieldOn]} placeholder={t('accomMin', lang)}
+              placeholderTextColor={colors.textSecondary} keyboardType="numeric"
+              value={d.plotMin} onChangeText={v => set('plotMin', v)} accessibilityLabel={t('accomFilterPlotMin', lang)} />
+          </>
+        )}
+        {isRent && (
+          <>
+            <Text style={fs.label}>{t('accomFilterFurnished', lang)}</Text>
+            <View style={fs.chips}>
+              <Chip text={t('accomFurnished', lang)} on={d.furnished === true} onPress={() => toggle('furnished', true)} />
+              <Chip text={t('accomUnfurnished', lang)} on={d.furnished === false} onPress={() => toggle('furnished', false)} />
+            </View>
+            <Text style={fs.label}>{t('accomFilterPeriod', lang)}</Text>
+            <View style={fs.chips}>
+              {PERIODS.map(pd => <Chip key={pd} text={periodLabel(pd, lang)} on={d.period === pd} onPress={() => toggle('period', pd)} />)}
+            </View>
+          </>
+        )}
+
+        {/* Tümü has one sort only: a one-option choice is not shown. */}
+        {sortOpts.length > 1 && (
+          <>
+            <Text style={fs.label}>{t('accomFilterSort', lang)}</Text>
+            <View style={fs.chips}>
+              {sortOpts.map(o => <Chip key={o} text={sortLabel(o)} on={d.sort === o} onPress={() => set('sort', o)} />)}
+            </View>
+          </>
+        )}
+      </ScrollView>
+      <View style={fs.footer}>
+        <TouchableOpacity style={[fs.btn, fs.btnQuiet]} onPress={clear} activeOpacity={0.8} accessibilityRole="button">
+          <Text style={fs.btnQuietText}>{t('accomClear', lang)}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[fs.btn, fs.btnMain]} onPress={() => onApply(d)} activeOpacity={0.85} accessibilityRole="button">
+          <Text style={fs.btnMainText}>{t('accomApply', lang)}</Text>
+        </TouchableOpacity>
+      </View>
+    </BottomSheet>
+  )
+}
+
+function Chip({ text, on, onPress }) {
+  return (
+    <TouchableOpacity style={[fs.chip, on && fs.chipOn]} onPress={onPress} activeOpacity={0.8}
+      accessibilityRole="button" accessibilityState={{ selected: on }}>
+      <Text style={[fs.chipText, on && fs.chipTextOn]}>{text}</Text>
+    </TouchableOpacity>
+  )
+}
+
+const fs = StyleSheet.create({
+  scroll:       { flexShrink: 1 },
+  content:      { paddingBottom: 8 },
+  hidden:       { display: 'none' },
+  label:        { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary, marginTop: 14, marginBottom: 8 },
+  chips:        { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip:         { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radii.pill,
+                  borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
+  chipOn:       { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  chipText:     { ...type.small, fontFamily: 'Inter_500Medium', color: colors.textPrimary },
+  chipTextOn:   { fontFamily: 'Inter_700Bold', color: colors.primary },
+  field:        { minHeight: TAP + 4, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14,
+                  borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
+  fieldOn:      { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  fieldText:    { flex: 1, ...type.body, color: colors.textPrimary },
+  fieldTextOn:  { fontFamily: 'Inter_600SemiBold', color: colors.primary },
+  input:        { minHeight: TAP + 4, borderWidth: 1.5, borderColor: colors.border, borderRadius: radii.md, paddingHorizontal: 14,
+                  ...type.body, color: colors.textPrimary, backgroundColor: colors.cardBg },
+  // Side by side while both labels fit; when they do not (2x text, Greek: "Καθαρισμός" / "Εφαρμογή" were cut, test
+  // phone 23 Dec) each takes its content width as its basis, the row wraps and both go full width. Never truncated.
+  footer:       { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  btn:          { flexGrow: 1, flexBasis: 'auto', minWidth: '40%', minHeight: 48, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  btnQuiet:     { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border },
+  btnQuietText: { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
+  btnMain:      { backgroundColor: colors.primary },
+  btnMainText:  { ...type.body, fontFamily: 'Inter_700Bold', color: colors.onPrimary || '#fff' },
+})
 
 const legacyCs = StyleSheet.create({
   safe:                { flex: 1, backgroundColor: colors.bg },
@@ -1010,8 +1180,7 @@ const legacyCs = StyleSheet.create({
   panes:               { flex: 1 },
   hidden:              { display: 'none' },
   pillBarContent:      { paddingHorizontal: 16, gap: 8, paddingBottom: 12 },
-  clearPill:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: colors.dangerLight, backgroundColor: colors.dangerLight },
-  clearPillText:       { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.danger },
+  clearIcon:           { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerLight },
 
   listContent:         { paddingHorizontal: 16, paddingBottom: 24 },
 
@@ -1086,9 +1255,8 @@ const redesignCs = StyleSheet.create({
                          padding: 3, borderRadius: radii.tile, backgroundColor: colors.card, ...elevation.card },
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
-  clearPill:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, minHeight: 36,
-                         borderRadius: radii.pill, backgroundColor: colors.dangerLight },
-  clearPillText:       { ...type.small, fontFamily: 'Inter_700Bold', color: colors.dangerInk },
+  clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
+                         backgroundColor: colors.dangerLight },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },
