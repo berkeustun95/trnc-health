@@ -4,7 +4,7 @@
 -- Read this note: if the probe role (supabase_read_only_user) cannot read private.partner_off, the whole run errors
 -- (permission denied) and returns nothing. Fallback: read the same fact from the anon partner_switches() function
 -- (the "dovec" key; true = shown). That function is deliberately not called here: its EXECUTE is revoked from PUBLIC
--- and the probe role has no grant on it (20261271).
+-- and the probe role has no right to run it (20261271).
 --
 -- control_role_bypasses_rls: true means this role skips row-level security, so an empty-looking table read is a real
 -- empty table. false means a row-level-security blind spot is possible: do not trust any "no rows" column then.
