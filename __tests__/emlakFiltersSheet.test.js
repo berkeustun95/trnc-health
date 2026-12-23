@@ -165,4 +165,38 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     expect(screen.getByLabelText(`${P}: at most 1500, GBP`)).toBeTruthy()
     expect(has('GBP >500 <1500')).toBe(false)
   })
+
+  test('from 10,000 the Fiyat pill shortens to K / M; anything one decimal cannot show stays in full', async () => {
+    await open()
+    const P = t('accomFilterPrice', L)
+    await press(P)
+    await press('£ GBP')
+    const min = v => act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMin', L)), v) })
+    const max = v => act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', L)), v) })
+    await min('150000'); await max('250000')
+    expect(has('£150K–250K')).toBe(true)
+    expect(screen.getByLabelText(`${P}: at least 150000, at most 250000, GBP`)).toBeTruthy()   // readers: full numbers
+    await min('1200000'); await max('')
+    expect(has('£1.2M+')).toBe(true)
+    await min(''); await max('250000')
+    expect(has('≤ £250K')).toBe(true)
+    await max('125500')
+    expect(has('≤ £125.5K')).toBe(true)
+    await max('125550')                                   // 125.6K would hide a real difference
+    expect(has('≤ £125550')).toBe(true)
+    await max('9999')
+    expect(has('≤ £9999')).toBe(true)
+    await max('1250000')
+    expect(has('≤ £1250000')).toBe(true)
+  })
+
+  test.each([['Turkish', '125,5K–1,2M'], ['Russian', '125,5 тыс.–1,2 млн'], ['German', '125,5 Tsd.–1,2 Mio.']])(
+    'the short forms follow the language (%s)', async (lang, want) => {
+      await render(<AccommodationScreen {...props()} lang={lang} />); await flush()
+      const pills = screen.getAllByLabelText(t('accomFilterPrice', lang))
+      await act(async () => { fireEvent.press(pills[0]) }); await flush()
+      await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMin', lang)), '125500') })
+      await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', lang)), '1200000') })
+      expect(screen.queryAllByText(want)).toHaveLength(1)
+    })
 })
