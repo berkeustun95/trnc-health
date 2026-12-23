@@ -965,7 +965,7 @@
     },
     {
       "pr": 868,
-      "commit": "493553f8442a3f9d1f4829632e023cbf869b173c",
+      "commit": "deebd35629bbde286fbb3c3aa40cd5857bb02f4b",
       "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
       "since": "2026-12-22",
       "cleared": false,
