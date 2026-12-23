@@ -123,25 +123,30 @@ function priceDisplay(price, currency, period, lang) {
 // often (Berke, 23 Dec). Screen readers get the words: currency, minimum, maximum.
 // From 10,000 up: K / M (each language's own short form), one decimal at most. A value one decimal
 // cannot show exactly stays in full, so the pill never reads differently from what was set.
+const RTL_LANGS = ['Arabic', 'Persian']
+
 function shortPrice(v, lang) {
   const n = Number(v)
   if (!Number.isFinite(n) || n < 10000) return String(v)
-  const [div, key] = n >= 1e6 ? [1e6, 'accomNumMillion'] : [1e3, 'accomNumThousand']
-  const r = Math.round(n / div * 10) / 10
-  if (Math.round(r * div) !== n) return String(v)
-  const num = (Number.isInteger(r) ? String(r) : r.toFixed(1)).replace('.', t('accomDecimalSep', lang))
-  const out = t(key, lang).replace('{n}', num)
-  // Arabic / Persian words: a left-to-right mark after each value keeps a range's min–max order.
-  return /[\u0600-\u06FF]/.test(out) ? `${out}\u200E` : out
+  // Millions keep two decimals (£1.25M), thousands one (£125.5K); a value neither can show exactly stays in
+  // full, grouped like the listing cards (en-GB), so a real difference is never rounded away.
+  const [div, key, dp] = n >= 1e6 ? [1e6, 'accomNumMillion', 2] : [1e3, 'accomNumThousand', 1]
+  const r = Math.round(n / div * 10 ** dp) / 10 ** dp
+  if (Math.round(r * div) !== n) return Number.isInteger(n) ? n.toLocaleString('en-GB') : String(v)
+  const num = String(r).replace('.', t('accomDecimalSep', lang))
+  return t(key, lang).replace('{n}', num)
 }
 
 function pricePillText(currency, min, max, lang) {
   const sym = currency ? CURRENCIES[currency] : ''
   const lo = min ? shortPrice(min, lang) : null
   const hi = max ? shortPrice(max, lang) : null
-  if (lo && hi) return `${sym}${lo}–${hi}`
-  if (lo)       return `${sym}${lo}+`
-  if (hi)       return `≤ ${sym}${hi}`
+  // Arabic / Persian: right-to-left marks make the whole label one RTL line and pin the dash between the two
+  // values, so it reads minimum – maximum with each thousand/million word beside its own number.
+  const m = RTL_LANGS.includes(lang) ? '\u200F' : ''
+  if (lo && hi) return `${m}${sym}${lo}${m}–${m}${hi}`
+  if (lo)       return `${m}${sym}${lo}+`
+  if (hi)       return `${m}≤ ${sym}${hi}`
   return `${sym} ${currency}`
 }
 
@@ -857,14 +862,16 @@ export default function AccommodationScreen({
       <Modal visible={sheet === 'price'} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
         <KeyboardAwareForm>
         <Pressable style={cs.overlay} onPress={() => setSheet(null)}>
-          <Pressable style={cs.sheet}>
+          <Pressable style={[cs.sheet, cs.priceSheet, { paddingBottom: 20 + insets.bottom }]}>
+            {/* Scrolls at large text sizes so Uygula always stays reachable above the system bar. */}
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={cs.sheetTitle}>{t('accomFilterPriceRange', lang)}</Text>
             <View style={cs.currencyChips}>
               {CURRENCY_CODES.map(c => (
                 <TouchableOpacity key={c}
                   style={[cs.currencyChip, currency === c && cs.currencyChipActive]}
                   onPress={() => setCurrency(currency === c ? null : c)}>
-                  <Text style={[cs.currencyChipText, currency === c && cs.currencyChipTextActive]}>
+                  <Text numberOfLines={1} style={[cs.currencyChipText, currency === c && cs.currencyChipTextActive]}>
                     {CURRENCIES[c]} {c}
                   </Text>
                 </TouchableOpacity>
@@ -882,6 +889,7 @@ export default function AccommodationScreen({
             <TouchableOpacity style={cs.applyBtn} onPress={() => setSheet(null)}>
               <Text style={cs.applyBtnText}>{t('accomApply', lang)}</Text>
             </TouchableOpacity>
+            </ScrollView>
           </Pressable>
         </Pressable>
         </KeyboardAwareForm>
@@ -1227,8 +1235,10 @@ const legacyCs = StyleSheet.create({
   sheet:               { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 40 },
   sheetTitle:          { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.textSecondary, letterSpacing: 0.2, marginBottom: 14 },
 
-  currencyChips:       { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  currencyChip:        { flex: 1, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center' },
+  priceSheet:          { maxHeight: '90%' },
+  // Chips grow to share the row; at large text they keep their one-line label and wrap to a second row.
+  currencyChips:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, paddingVertical: 11, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center' },
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipText:    { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
   currencyChipTextActive: { color: colors.primary },
@@ -1271,7 +1281,7 @@ const redesignCs = StyleSheet.create({
   imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.homeLife.bg, alignItems: 'center', justifyContent: 'center' },
   sheet:               { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, padding: 20, paddingBottom: 40 },
   sheetTitle:          { ...type.sheetTitle, color: colors.textPrimary, marginBottom: 14 },
-  currencyChip:        { flex: 1, minHeight: TAP, justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, alignItems: 'center' },
+  currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, minHeight: TAP, justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, alignItems: 'center' },
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipTextActive: { color: colors.primaryDark },
   input:               { borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, minHeight: 48, paddingHorizontal: 12, ...type.body, fontSize: 15, color: colors.textPrimary, backgroundColor: colors.card },

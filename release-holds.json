@@ -986,6 +986,14 @@
       "since": "2026-12-22",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 872,
+      "commit": "f44b21f657ad3e70e455d439b3a17ae66f469ef8",
+      "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, grouped full values",
+      "since": "2026-12-23",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }

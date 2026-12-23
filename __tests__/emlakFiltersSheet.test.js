@@ -182,16 +182,31 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     expect(has('≤ £250K')).toBe(true)
     await max('125500')
     expect(has('≤ £125.5K')).toBe(true)
-    await max('125550')                                   // 125.6K would hide a real difference
-    expect(has('≤ £125550')).toBe(true)
+    await max('125550')                                   // 125.6K would hide a real difference: full, grouped
+    expect(has('≤ £125,550')).toBe(true)
     await max('9999')
     expect(has('≤ £9999')).toBe(true)
-    await max('1250000')
-    expect(has('≤ £1250000')).toBe(true)
+    await max('1250000')                                  // millions keep two decimals
+    expect(has('≤ £1.25M')).toBe(true)
+    await max('1230000')
+    expect(has('≤ £1.23M')).toBe(true)
+    await max('1234567')                                  // two decimals cannot show it: full, grouped like the cards
+    expect(has('≤ £1,234,567')).toBe(true)
+    expect(screen.getByLabelText(`${P}: at most 1234567, GBP`)).toBeTruthy()   // readers: full number, unchanged
+  })
+
+  test('the Fiyat aralığı sheet scrolls, keeps Uygula above the system bar, and its currency labels never break', async () => {
+    await open()
+    await press(t('accomFilterPrice', L))
+    const apply = screen.getAllByText(t('accomApply', L)).pop()
+    let n = apply, inScroll = false
+    while (n) { if (n.type === 'RCTScrollView') { inScroll = true; break } n = n.parent }
+    expect(inScroll).toBe(true)
+    for (const c of ['£ GBP', '€ EUR', '$ USD', '₺ TRY']) expect(screen.getByText(c).props.numberOfLines).toBe(1)
   })
 
   test.each([['Turkish', '125,5K–1,2M'], ['Russian', '125,5 тыс.–1,2 млн'], ['German', '125,5 Tsd.–1,2 Mio.'], ['Greek', '125,5 χιλ.–1,2 εκατ.'],
-    ['Arabic', '125.5 ألف\u200E–1.2 مليون\u200E']])(
+    ['Arabic', '\u200F125.5 ألف\u200F–\u200F1.2 مليون'], ['Persian', '\u200F125.5 هزار\u200F–\u200F1.2 میلیون']])(
     'the short forms follow the language (%s)', async (lang, want) => {
       await render(<AccommodationScreen {...props()} lang={lang} />); await flush()
       const pills = screen.getAllByLabelText(t('accomFilterPrice', lang))
