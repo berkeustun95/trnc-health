@@ -233,4 +233,28 @@ describe('Emlak filters: row + Filtreler sheet', () => {
       await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', lang)), '1200000') })
       expect(screen.queryAllByText(want)).toHaveLength(1)
     })
+
+  test.each([['English', '£125,550–1,234,567'], ['Turkish', '£125.550–1.234.567'], ['German', '£125.550–1.234.567'],
+    ['Russian', '£125\u00A0550–1\u00A0234\u00A0567'], ['French', '£125\u202F550–1\u202F234\u202F567'],
+    ['Arabic', '\u200F£125,550\u200F–\u200F1,234,567'], ['Persian', '\u200F£125,550\u200F–\u200F1,234,567']])(
+    'a full value is grouped the way the language groups (%s)', async (lang, want) => {
+      await render(<AccommodationScreen {...props()} lang={lang} />); await flush()
+      const pills = screen.getAllByLabelText(t('accomFilterPrice', lang))
+      await act(async () => { fireEvent.press(pills[0]) }); await flush()
+      await act(async () => { fireEvent.press(screen.getByText('£ GBP')) })
+      await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMin', lang)), '125550') })
+      await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', lang)), '1234567') })
+      expect(screen.queryAllByText(want)).toHaveLength(1)
+      expect(screen.getByLabelText(`${t('accomFilterPrice', lang)}: ${t('accomPriceAtLeast', lang).replace('{n}', '125550')}, `
+        + `${t('accomPriceAtMost', lang).replace('{n}', '1234567')}, GBP`)).toBeTruthy()   // readers: full numbers, ungrouped
+    })
+
+  test('Turkish: a full value reads with Turkish grouping, never as a decimal', async () => {
+    await render(<AccommodationScreen {...props()} lang="Turkish" />); await flush()
+    await act(async () => { fireEvent.press(screen.getAllByLabelText(t('accomFilterPrice', 'Turkish'))[0]) }); await flush()
+    await act(async () => { fireEvent.press(screen.getByText('£ GBP')) })
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(t('accomMax', 'Turkish')), '125550') })
+    expect(screen.queryAllByText('≤ £125.550')).toHaveLength(1)
+    expect(screen.queryAllByText('≤ £125,550')).toHaveLength(0)
+  })
 })

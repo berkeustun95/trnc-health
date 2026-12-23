@@ -125,15 +125,22 @@ function priceDisplay(price, currency, period, lang) {
 // cannot show exactly stays in full, so the pill never reads differently from what was set.
 const RTL_LANGS = ['Arabic', 'Persian']
 
+const GROUP_SEP = { French: '\u202F', Russian: '\u00A0' }
+function groupDigits(n, lang, dec) {
+  const sep = GROUP_SEP[lang] ?? (dec === ',' ? '.' : ',')
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, sep)
+}
+
 function shortPrice(v, lang) {
   const n = Number(v)
   if (!Number.isFinite(n) || n < 10000) return String(v)
   // Millions keep two decimals (£1.25M), thousands one (£125.5K); a value neither can show exactly stays in
-  // full, grouped like the listing cards (en-GB), so a real difference is never rounded away.
+  // full, grouped the way the language groups (Turkish 125.550), so a real difference is never rounded away.
   const [div, key, dp] = n >= 1e6 ? [1e6, 'accomNumMillion', 2] : [1e3, 'accomNumThousand', 1]
   const r = Math.round(n / div * 10 ** dp) / 10 ** dp
-  if (Math.round(r * div) !== n) return Number.isInteger(n) ? n.toLocaleString('en-GB') : String(v)
-  const num = String(r).replace('.', t('accomDecimalSep', lang))
+  const dec = t('accomDecimalSep', lang)
+  if (Math.round(r * div) !== n) return Number.isInteger(n) ? groupDigits(n, lang, dec) : String(v)
+  const num = String(r).replace('.', dec)
   return t(key, lang).replace('{n}', num)
 }
 
