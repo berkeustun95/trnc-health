@@ -91,7 +91,10 @@ import TERMS_TR   from './terms.tr.js'
 // records, retention) and the push delivery services (Expo, Apple, Google). Own notice text. Terms unchanged.
 // Bumped 2026-12-15 -> 2026-12-21 for the anonymous welcome-screen and notification counts (onboarding_events: 90 days, the Android test
 // answers 180, 20261315). Own notice text. Terms unchanged.
-export const LEGAL_VERSION = '2026-12-21'
+// Bumped 2026-12-21 -> 2026-12-31 for enquiries to a real-estate partner (what is stored, what is passed on, the partner as an
+// independent controller, 90-day deletion of the personal fields). Own notice text. Terms unchanged. ⚠ 2026-12-31 is a PLACEHOLDER:
+// set it to the real go-live day (here, the four privacy copies, the two terms version lines) before merge.
+export const LEGAL_VERSION = '2026-12-31'
 
 // Which i18n key the policy-updated notice shows for each LEGAL_VERSION. A version with no entry falls back
 // to 'policyUpdatedBody' in components/PolicyUpdateNotice.js.
@@ -101,6 +104,7 @@ export const POLICY_NOTICE_BODY_KEY = {
   '2026-12-06': 'policyUpdatedBodyV20261206',
   '2026-12-15': 'policyUpdatedBodyV20261215',
   '2026-12-21': 'policyUpdatedBodyV20261221',
+  '2026-12-31': 'policyUpdatedBodyV20261231',
 }
 // Student Hub's terms came in with 2026-09-20 (profiles, affiliation, messaging). A signed-in,
 // non-guest account whose recorded terms_version is older — or NULL, i.e. never recorded — is
