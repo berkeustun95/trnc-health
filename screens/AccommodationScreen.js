@@ -119,13 +119,29 @@ function priceDisplay(price, currency, period, lang) {
   return `${sym}${formatted}${key ? t(key, lang) : ''}`
 }
 
-// The Fiyat pill: symbol and range ("£500–1500", "£500+", "≤ £1500") so the row fills up less
+// The Fiyat pill: symbol and range ("£500–1500", "£150K–250K", "£1.2M+", "≤ £1500") so the row fills up less
 // often (Berke, 23 Dec). Screen readers get the words: currency, minimum, maximum.
-function pricePillText(currency, min, max) {
+// From 10,000 up: K / M (each language's own short form), one decimal at most. A value one decimal
+// cannot show exactly stays in full, so the pill never reads differently from what was set.
+function shortPrice(v, lang) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 10000) return String(v)
+  const [div, key] = n >= 1e6 ? [1e6, 'accomNumMillion'] : [1e3, 'accomNumThousand']
+  const r = Math.round(n / div * 10) / 10
+  if (Math.round(r * div) !== n) return String(v)
+  const num = (Number.isInteger(r) ? String(r) : r.toFixed(1)).replace('.', t('accomDecimalSep', lang))
+  const out = t(key, lang).replace('{n}', num)
+  // Arabic / Persian words: a left-to-right mark after each value keeps a range's min–max order.
+  return /[\u0600-\u06FF]/.test(out) ? `${out}\u200E` : out
+}
+
+function pricePillText(currency, min, max, lang) {
   const sym = currency ? CURRENCIES[currency] : ''
-  if (min && max) return `${sym}${min}–${max}`
-  if (min)        return `${sym}${min}+`
-  if (max)        return `≤ ${sym}${max}`
+  const lo = min ? shortPrice(min, lang) : null
+  const hi = max ? shortPrice(max, lang) : null
+  if (lo && hi) return `${sym}${lo}–${hi}`
+  if (lo)       return `${sym}${lo}+`
+  if (hi)       return `≤ ${sym}${hi}`
   return `${sym} ${currency}`
 }
 
@@ -714,7 +730,7 @@ export default function AccommodationScreen({
           onChange={v => { if (v !== district) { setDistrict(v); setArea(null) } }} />
         <FilterPill
           label={t('accomFilterPrice', lang)}
-          text={(priceMin || priceMax || currency) ? pricePillText(currency, priceMin, priceMax) : t('accomFilterPrice', lang)}
+          text={(priceMin || priceMax || currency) ? pricePillText(currency, priceMin, priceMax, lang) : t('accomFilterPrice', lang)}
           a11yLabel={(priceMin || priceMax || currency) ? pricePillA11y(currency, priceMin, priceMax, lang) : undefined}
           active={!!(priceMin || priceMax || currency)} onPress={() => setSheet('price')} />
         {/* Feel pass audit fix (Berke, 22 Dec): Bölge, Tür, Yatak odası, Min. arsa, Eşyalı, Kira dönemi and Sırala
