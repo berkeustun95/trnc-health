@@ -989,7 +989,7 @@
     },
     {
       "pr": 872,
-      "commit": "f44b21f657ad3e70e455d439b3a17ae66f469ef8",
+      "commit": "68bc752c31b92ebc29304cec01ab446e96fd1379",
       "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, grouped full values",
       "since": "2026-12-23",
       "cleared": false,

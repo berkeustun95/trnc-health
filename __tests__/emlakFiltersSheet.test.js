@@ -205,6 +205,24 @@ describe('Emlak filters: row + Filtreler sheet', () => {
     for (const c of ['£ GBP', '€ EUR', '$ USD', '₺ TRY']) expect(screen.getByText(c).props.numberOfLines).toBe(1)
   })
 
+  test('at large text the currency chips go two per row; at normal text they share one row', async () => {
+    const { Dimensions, StyleSheet } = require('react-native')
+    const basis = () => {
+      let n = screen.getByText('₺ TRY')
+      while (n && StyleSheet.flatten(n.props.style)?.minWidth !== '21%') n = n.parent
+      return StyleSheet.flatten(n.props.style).flexBasis
+    }
+    const win = Dimensions.get('window')
+    try {
+      await open()
+      await press(t('accomFilterPrice', L))
+      for (const [fontScale, want] of [[2, '45%'], [1, 'auto'], [1.3, 'auto']]) {
+        await act(async () => { Dimensions.set({ window: { ...win, fontScale }, screen: { ...win, fontScale } }) })
+        expect([fontScale, basis()]).toEqual([fontScale, want])
+      }
+    } finally { Dimensions.set({ window: win, screen: win }) }
+  })
+
   test.each([['Turkish', '125,5K–1,2M'], ['Russian', '125,5 тыс.–1,2 млн'], ['German', '125,5 Tsd.–1,2 Mio.'], ['Greek', '125,5 χιλ.–1,2 εκατ.'],
     ['Arabic', '\u200F125.5 ألف\u200F–\u200F1.2 مليون'], ['Persian', '\u200F125.5 هزار\u200F–\u200F1.2 میلیون']])(
     'the short forms follow the language (%s)', async (lang, want) => {
