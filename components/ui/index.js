@@ -13,7 +13,10 @@ export { default as ConfirmDialog } from './ConfirmDialog'
 export { default as Dropdown } from './Dropdown'
 export { default as EmptyState } from './EmptyState'
 export { default as ErrorState } from './ErrorState'
-export { Bone, CardSkeleton, RowSkeleton, DutyCardSkeleton, ListCardSkeleton } from './Skeleton'
+export {
+  Bone, SurfaceBone, CardSkeleton, RowSkeleton, DutyCardSkeleton, ListCardSkeleton,
+  PropertyCardSkeleton, HotelCardSkeleton, LogoCardSkeleton, PlaceCardSkeleton, TileRowsSkeleton,
+} from './Skeleton'
 export { default as UpdatedLabel } from './UpdatedLabel'
 export { default as CategoryIcon } from './CategoryIcon'
 export { default as FloatingTabBar, TabBarPad, useTabBarFootprint, TAB_BAR_H } from './FloatingTabBar'

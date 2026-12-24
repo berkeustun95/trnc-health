@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../../lib/supabase'
 import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad } from '../../constants/theme'
 import { REDESIGN } from '../../constants/redesign'
-import { CardSkeleton, EmptyState, ErrorState, RemoteImage } from '../ui'
+import { HotelCardSkeleton, SurfaceBone, EmptyState, ErrorState, RemoteImage } from '../ui'
 import { t } from '../../constants/i18n'
 import FilterDropdown from '../FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../../constants/regions'
@@ -268,7 +268,15 @@ export default function HotelsTab({ lang, initialQuery = '' }) {
     && (!area || areaOf.get(h.id)?.value === area) && matchesName(h.name, query))
 
   if (loading) {
-    if (REDESIGN) return <View style={hs.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={240} style={{ marginBottom: 12 }} />)}</View>
+    if (REDESIGN) return (
+      <View style={[hs.root, hs.loading]}>
+        <SurfaceBone height={TAP} style={hs.searchBone} />
+        <View style={hs.filterBar}>{[84, 78, 78, 96].map((w, i) => <SurfaceBone key={i} width={w} height={38} />)}</View>
+        <View style={hs.listContent}>
+          {[0, 1, 2].map(i => <HotelCardSkeleton key={i} photoHeight={hs.photo.height} bodyStyle={hs.cardBody} style={{ marginBottom: 12 }} />)}
+        </View>
+      </View>
+    )
     return <ActivityIndicator style={{ marginTop: 60 }} size="large" color={colors.primary} />
   }
 
@@ -426,6 +434,8 @@ const redesignHs = StyleSheet.create({
   filterBar:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 12, flexShrink: 0 },
   searchBox:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 4, marginBottom: 8, paddingHorizontal: 12,
                    minHeight: TAP, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, flexShrink: 0 },
+  loading:       { overflow: 'hidden' },
+  searchBone:    { marginHorizontal: 16, marginTop: 4, marginBottom: 8, flexShrink: 0 },
   searchInput:   { flex: 1, paddingVertical: 8, fontSize: type.body.fontSize, fontFamily: type.body.fontFamily, color: colors.textPrimary },
   clearPill:     { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, minHeight: 36,
                    borderRadius: radii.pill, backgroundColor: colors.dangerLight },

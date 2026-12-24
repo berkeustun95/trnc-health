@@ -52,6 +52,108 @@ export function ListCardSkeleton({ style }) {
   )
 }
 
+// The two Konaklama cards (Emlak, Oteller): photo on top, then the text. `photoHeight` and `bodyStyle`
+// come from the screen's own card, so the shape follows it.
+export function PropertyCardSkeleton({ photoHeight, bodyStyle, style }) {
+  return (
+    <View style={[s.photoCard, elevation.card, style]}>
+      <Bone width="100%" height={photoHeight} borderRadius={0} />
+      <View style={bodyStyle}>
+        <Bone width="86%" height={15} />
+        <Bone width="52%" height={12} />
+        <View style={s.chips}>
+          <Bone width={56} height={12} />
+          <Bone width={44} height={22} borderRadius={radii.xs} />
+          <Bone width={64} height={22} borderRadius={radii.xs} />
+          <Bone width={58} height={22} borderRadius={radii.xs} />
+        </View>
+      </View>
+    </View>
+  )
+}
+
+export function HotelCardSkeleton({ photoHeight, bodyStyle, style }) {
+  return (
+    <View style={[s.photoCard, elevation.card, style]}>
+      <Bone width="100%" height={photoHeight} borderRadius={0} />
+      <View style={bodyStyle}>
+        <Bone width="66%" height={17} />
+        <Bone width="42%" height={13} style={{ marginTop: 10 }} />
+        <Bone width="74%" height={13} style={{ marginTop: 12 }} />
+        <Bone width="100%" height={12} style={{ marginTop: 16 }} />
+        <Bone width="94%" height={12} style={{ marginTop: 7 }} />
+        <Bone width="58%" height={12} style={{ marginTop: 7 }} />
+        <View style={s.buttons}>
+          {[0, 1, 2].map(i => <Bone key={i} height={50} borderRadius={radii.md} style={{ flex: 1 }} />)}
+        </View>
+      </View>
+    </View>
+  )
+}
+
+// A 64pt logo with a name, a category and one line of facts (the Yeme & İçme list).
+export function LogoCardSkeleton({ style }) {
+  return (
+    <View style={[s.card, s.onPhoto, s.lead, s.middle, elevation.card, style]}>
+      <Bone width={64} height={64} borderRadius={radii.tile} />
+      <View style={{ flex: 1 }}>
+        <Bone width="58%" height={15} />
+        <Bone width="36%" height={12} style={{ marginTop: 8 }} />
+        <Bone width="72%" height={12} style={{ marginTop: 10 }} />
+      </View>
+    </View>
+  )
+}
+
+// ListCard with a 64pt photo, a badge and one action button (a place in a Keşfet list).
+export function PlaceCardSkeleton({ style }) {
+  return (
+    <View style={[s.card, s.onPhoto, s.place, elevation.card, style]}>
+      <View style={s.lead}>
+        <Bone width={64} height={64} borderRadius={radii.tile} />
+        <View style={{ flex: 1 }}>
+          <View style={s.between}>
+            <Bone width="58%" height={15} />
+            <Bone width={62} height={20} borderRadius={radii.pill} />
+          </View>
+          <Bone width="92%" height={12} style={{ marginTop: 8 }} />
+          <Bone width="40%" height={12} style={{ marginTop: 10 }} />
+        </View>
+      </View>
+      <Bone width="100%" height={44} borderRadius={radii.md} style={{ marginTop: 12 }} />
+    </View>
+  )
+}
+
+// The Keşfet landing: titled rows of 168pt photo tiles (components/ExploreSections.js).
+export function TileRowsSkeleton({ rows = 3 }) {
+  return (
+    <View style={s.clip}>
+      {Array.from({ length: rows }, (_, r) => (
+        <View key={r}>
+          <SurfaceBone width={132} height={32} style={s.rowTitle} />
+          <View style={s.tiles}>
+            {[0, 1, 2].map(i => (
+              <View key={i} style={[s.tile, elevation.card]}>
+                <Bone width="100%" height={104} borderRadius={0} />
+                <View style={s.tileBody}>
+                  <Bone width="84%" height={14} />
+                  <Bone width="56%" height={12} style={{ marginTop: 10 }} />
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+// A control that sits straight on the module photo (search box, filter pill, row title): white, not grey.
+export function SurfaceBone({ style, ...rest }) {
+  return <Bone borderRadius={radii.pill} {...rest} style={[s.surface, style]} />
+}
+
 export function RowSkeleton({ count = 3 }) {
   return Array.from({ length: count }, (_, i) => (
     <View key={i} style={s.row}>
@@ -70,4 +172,15 @@ const s = StyleSheet.create({
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   lead: { flexDirection: 'row', gap: 12 },
   row:  { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  middle:    { alignItems: 'center' },
+  place:     { padding: 14 },
+  photoCard: { backgroundColor: CARD_BG, borderRadius: radii.card, overflow: 'hidden' },
+  chips:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  buttons:   { flexDirection: 'row', gap: 8, marginTop: 14 },
+  clip:      { flex: 1, overflow: 'hidden' },
+  rowTitle:  { marginTop: 24, marginBottom: 12, marginLeft: 16 },
+  tiles:     { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },
+  tile:      { width: 168, flexShrink: 0, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden' },
+  tileBody:  { padding: 10, minHeight: 66 },
+  surface:   { backgroundColor: colors.card },
 })
