@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
@@ -296,6 +296,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
   // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
   // hunting for a duty pharmacy.
+  const insets = useSafeAreaInsets()
   const [day, setDay] = useState(() => localDateKey())
   const [first] = useState(() => peekList(SAVED_KEY, savedOpts(day)))
   const [rows, setRows] = useState(first?.data.rows ?? [])   // each row carries `pos`, its matched coordinates or null
@@ -581,7 +582,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               keyExtractor={item => item.id}
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               extraData={openId}
               renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
@@ -593,7 +594,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               keyExtractor={item => item.id}
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               stickySectionHeadersEnabled={false}
               renderSectionHeader={({ section }) => (
                 <SectionHeader style={r.regionHeader}
@@ -811,7 +812,7 @@ const r = StyleSheet.create({
   pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
   pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
   pMetaText:    { ...type.meta, color: C.textSecondary },
-  pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[8] },
+  pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[4] },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
   pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

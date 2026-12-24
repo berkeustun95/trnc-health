@@ -1143,6 +1143,7 @@ const rd = StyleSheet.create({
   dotActive:     { backgroundColor: C.primary, width: 18 },
 
   skeletons:     { paddingHorizontal: space[16], paddingTop: space[8], gap: space[12] },
+  // One-line strip, not a card: 12/8 keeps the first event higher on the screen.
   banner:        { marginBottom: 0, paddingHorizontal: space[12], paddingVertical: space[8] },
   detailSafe:    { flex: 1 },
   posterFallback:{ height: 200, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },

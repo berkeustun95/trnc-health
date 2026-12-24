@@ -1165,7 +1165,7 @@ const legacyCs = StyleSheet.create({
   // lines, which is why one wrapped line costs 32.9pt (chip) + 8pt (gap) = 40.9pt.
   // flexShrink:0 is load-bearing and more so than before — see the comment at the markup.
   intentBar:           { flexDirection: 'row', flexWrap: 'wrap', flexGrow: 0, flexShrink: 0,
-                         paddingHorizontal: 16, gap: 8, paddingBottom: 10 },
+                         paddingHorizontal: 16, gap: 8, paddingBottom: space[12] },
   intentTab:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.cardBg },
   intentTabActive:     { backgroundColor: colors.primary },
   intentTabText:       { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
@@ -1252,7 +1252,7 @@ const legacyCs = StyleSheet.create({
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipText:    { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
   currencyChipTextActive: { color: colors.primary },
-  priceRow:            { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+  priceRow:            { flexDirection: 'row', alignItems: 'center', gap: space[8], marginBottom: 16 },
   priceDash:           { fontSize: 18, color: colors.textSecondary },
   input:               { borderWidth: 1.5, borderColor: colors.border, borderRadius: 12, padding: 12, fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textPrimary, backgroundColor: colors.surface },
   applyBtn:            { backgroundColor: colors.primary, borderRadius: 14, padding: 14, alignItems: 'center' },
