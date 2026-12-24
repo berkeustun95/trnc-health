@@ -97,6 +97,9 @@ for (const status of [404, 410]) {
   t('all gone: nothing for that listing, each file asked for once', [all.status, all.inserted, all.downloads.filter(m => m < 200)], [1, [201, 202, 301, 302], [101, 102, 103]])
   const row = mirror(world(undefined, { images: [have(1, 102, 1)], faults: [download(101, { status: 404 })] }))
   t('the next photo is already mirrored: its row is promoted', [row.repairs, row.inserted, row.primaries], [['p1:1'], [103, 201, 202, 301, 302], [201, 301]])
+  // Real media ids have 4+ digits; only those are recognised from the row's path without reading the media record.
+  const known = mirror(world({ 1: [10101, 10102, 10103] }, { images: [have(1, 10102, 1)], faults: [download(10101, { status: 404 })] }))
+  t('  the same when its media record was never read', [known.repairs, known.inserted, known.primaries], [['p1:1'], [10103], []])
   const later = mirror(world(undefined, { images: [have(1, 103, 2)], faults: [download(101, { status: 404 })] }))
   t('a mirrored photo further down does not beat the next one', [later.repairs, later.primaries], [[], [102, 201, 301]])
   const held = mirror(world(undefined, { faults: [download(101, { status: 404 }), download(102, { status: 403 })] }))
