@@ -58,6 +58,10 @@ function assertHomogeneous(label: string, rows: Record<string, unknown>[]) {
   }
 }
 
+// Per worker: the feed limiter counts across runs, and two runs never overlap.
+const feedStarts: number[] = []
+let running = false
+
 const JOB = 'sync-novest'
 const jobCfg = () => ({ url: Deno.env.get('SUPABASE_URL'), key: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), log: (c: string) => console.error('sync-novest:', c) })
 
@@ -86,7 +90,12 @@ Deno.serve(async (req) => {
   if (!manual && (await dataJobGate(jobCfg(), JOB)) === 'paused') {
     return new Response(JSON.stringify({ skipped: 'paused' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
-  const work = run(caller, started)
+  if (running) {
+    return new Response(JSON.stringify({ ok: false, caller, error: 'already running' }),
+      { status: 409, headers: { 'Content-Type': 'application/json' } })
+  }
+  running = true
+  const work = run(caller, started).finally(() => { running = false })
   if (typeof EdgeRuntime !== 'undefined' && typeof EdgeRuntime.waitUntil === 'function') EdgeRuntime.waitUntil(work)
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<Response>(resolve => {
@@ -116,34 +125,42 @@ async function run(caller: string, started: number): Promise<Response> {
     }
 
     // ── Fetch ───────────────────────────────────────────────────────────────
-    const { feed, ...terms } = await readFeed({ deadline: BOOTED + FEED_BUDGET_MS, log: say })
+    const { feed, ...terms } = await readFeed({ deadline: BOOTED + FEED_BUDGET_MS, log: say, starts: feedStarts })
     say(`feed: ${feed.length} listing(s)`)
 
     // An empty feed would delist everything. Refuse before any write.
     if (!feed.length) throw new Error('feed returned ZERO listings — refusing to run')
 
     // ── Map ─────────────────────────────────────────────────────────────────
-    const { rows, skipped, flagged, unknown } = await mapListings(feed, terms, say)
+    const { rows, skipped, flagged, unknown, unplaced } = await mapListings(feed, terms, say)
 
     // ── Diff ────────────────────────────────────────────────────────────────
     const { data: existing, error: readErr } = await readAllResult((a: number, b: number) => supabase
-      .from('properties').select('external_id,status,content_hash', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
+      .from('properties').select('external_id,status,content_hash,district,area', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
     if (readErr) throw new Error(`read failed: ${readErr.message}`)
 
-    type ExistingRow = { external_id: string; status: string; content_hash: string | null }
+    type ExistingRow = { external_id: string; status: string; content_hash: string | null; district: string | null; area: string | null }
     const prev = new Map(((existing ?? []) as ExistingRow[]).map(r => [r.external_id, r] as const))
     const presentIds = rows.map(r => r.external_id)
     const presentSet = new Set(presentIds)
 
     const inserts = rows.filter(r => !prev.has(r.external_id))
-    // A held listing (a term we do not know) keeps its stored row: no update, relist or delist.
-    const known = rows.filter(r => prev.has(r.external_id) && !unknown.has(r.external_id))
+    // A held listing keeps its stored row (no update, relist or delist): a term we do not know,
+    // or a city we can no longer place that would blank the stored area.
+    const held = new Set(unknown)
+    for (const r of rows) {
+      const old = prev.get(r.external_id)
+      // Karpaz villages arrive under the İskele state; only the city term moves them to karpaz.
+      const sameDistrict = r.district === old?.district || (old?.district === 'karpaz' && r.district === 'iskele')
+      if (old?.area && unplaced.has(r.external_id) && sameDistrict) held.add(r.external_id)
+    }
+    const known = rows.filter(r => prev.has(r.external_id) && !held.has(r.external_id))
     const updates = known.filter(r => prev.get(r.external_id)!.content_hash !== r.content_hash)
     const unchanged = known.length - updates.length
 
     // Sync owns active <-> delisted and nothing else. rejected/archived are admin acts.
-    const relist = (existing ?? []).filter(r => r.status === 'delisted' && presentSet.has(r.external_id) && !unknown.has(r.external_id))
-    const delist = (existing ?? []).filter(r => r.status === 'active' && !presentSet.has(r.external_id) && !unknown.has(r.external_id))
+    const relist = (existing ?? []).filter(r => r.status === 'delisted' && presentSet.has(r.external_id) && !held.has(r.external_id))
+    const delist = (existing ?? []).filter(r => r.status === 'active' && !presentSet.has(r.external_id) && !held.has(r.external_id))
 
     // ── Mass-delist guard ───────────────────────────────────────────────────
     const activeBefore = (existing ?? []).filter(r => r.status === 'active').length
@@ -209,11 +226,11 @@ async function run(caller: string, started: number): Promise<Response> {
     if (stampErr) throw new Error(`last_seen_at stamp: ${stampErr.message}`)
 
     say(`ok in ${Date.now() - started}ms`)
-    await recordDataJobRun(jobCfg(), JOB, unknown.size ? 'warning' : 'ok', unknown.size ? 'novest_unknown_term' : null, started)
+    await recordDataJobRun(jobCfg(), JOB, held.size ? 'warning' : 'ok', held.size ? 'novest_unknown_term' : null, started)
     return new Response(JSON.stringify({
       ok: true, caller, feed: feed.length, imported: rows.length,
       inserts: inserts.length, updates: updates.length, unchanged,
-      relist: relist.length, delist: delist.length, held: [...unknown], skipped, flagged, log,
+      relist: relist.length, delist: delist.length, held: [...held], skipped, flagged, log,
     }), { headers: { 'Content-Type': 'application/json' } })
 
   } catch (e) {

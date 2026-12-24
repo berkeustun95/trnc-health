@@ -34,9 +34,8 @@ export async function readFeed({
   sleep = ms => new Promise(r => setTimeout(r, ms)),
   now = () => Date.now(),
   log = _line => {},
+  starts = [],
 }) {
-  const starts = []
-
   async function readPage(page) {
     const url = new URL(`${BASE}/properties`)
     url.search = String(new URLSearchParams({

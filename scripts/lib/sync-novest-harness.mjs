@@ -36,7 +36,7 @@ function fakeSupabase(dbRows, writes) {
     from(table) {
       const op = { table, where: [] }
       const q = {
-        select() { op.kind = 'select'; return q },
+        select(cols) { Object.assign(op, { kind: 'select', cols: cols.split(',') }); return q },
         upsert(payload, opts) { Object.assign(op, { kind: 'upsert', payload, onConflict: opts?.onConflict }); return q },
         update(values) { Object.assign(op, { kind: 'update', values }); return q },
         eq(col, v) { op.where.push(['eq', col, v]); return q },
@@ -46,7 +46,11 @@ function fakeSupabase(dbRows, writes) {
         maybeSingle: async () => ({ data: { id: op.where[0][2], status: 'active' }, error: null }),
         then(ok, bad) {
           let result = { error: null }
-          if (op.kind === 'select') result = { data: dbRows.slice(op.range[0], op.range[1] + 1), count: dbRows.length, error: null }
+          if (op.kind === 'select') {
+            const data = dbRows.slice(op.range[0], op.range[1] + 1)
+              .map(r => Object.fromEntries(op.cols.filter(c => c in r).map(c => [c, r[c]])))
+            result = { data, count: dbRows.length, error: null }
+          }
           else writes.push(JSON.parse(JSON.stringify(op)))
           return Promise.resolve(result).then(ok, bad)
         },
@@ -58,9 +62,10 @@ function fakeSupabase(dbRows, writes) {
 
 let loads = 0
 
-// novest(url, callNumber, signal) answers each Novest request. Times in the result are ms since the worker booted;
-// idleMs passes between boot and the request, as in a reused worker.
-export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0 }) {
+// novest(url, callNumber, signal, send) answers each Novest request. Times in the result are ms since the worker booted;
+// idleMs passes between boot and the request, as in a reused worker. send() makes another request to the same worker
+// while this run is active; `again` more requests follow one by one after it has ended (results in `later`).
+export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0, again = 0 }) {
   const real = { now: Date.now, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
     fetch: globalThis.fetch, log: console.log, error: console.error }
   const T0 = Date.parse('2030-01-01T00:00:00Z')
@@ -89,7 +94,13 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
       return new Response(JSON.stringify(fn === 'data_job_gate' ? 'run' : 1))
     }
     calls.push({ url: String(url), at: t - T0 })
-    return novest(url, calls.length, init?.signal)
+    return novest(url, calls.length, init?.signal, send)
+  }
+  const send = async () => {
+    const res = await handler(new Request('http://fn.invalid', {
+      method: 'POST', headers: { Authorization: `Bearer ${SERVICE_KEY}` }, body: JSON.stringify(body),
+    }))
+    return { status: res.status, body: await res.json() }
   }
 
   // Virtual time moves only after a real pause; a lone answer timer waits up to 5 s for real work (hashing) to finish.
@@ -114,13 +125,16 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
   try {
     await import(`${pathToFileURL(indexPath).href}?load=${++loads}`)
     t += idleMs
-    const res = await settle(Promise.resolve(handler(new Request('http://fn.invalid', {
-      method: 'POST', headers: { Authorization: `Bearer ${SERVICE_KEY}` }, body: JSON.stringify(body),
-    }))))
+    const res = await settle(send())
     const answeredAt = t - T0
-    const out = { status: res.status, body: await res.json(), answeredAt, writesAtAnswer: writes.length, recordsAtAnswer: records.length }
+    const out = { ...res, answeredAt, writesAtAnswer: writes.length, recordsAtAnswer: records.length }
     await settle(Promise.all(background))
-    return { ...out, writes, records, calls, background: background.length }
+    const later = []
+    for (let i = 0; i < again; i++) {
+      later.push(await settle(send()))
+      await settle(Promise.all(background))
+    }
+    return { ...out, later, writes, records, calls, background: background.length }
   } finally {
     Date.now = real.now
     Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, fetch: real.fetch })

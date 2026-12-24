@@ -2,7 +2,7 @@
 import {
   SOURCE, decodeEntities, cleanDescription, contactCutReport, assertNoContact,
   num, int, meta, mapPropertyType, extractDeedType, coordsInCyprus,
-  INTENT_BY_STATUS, DISTRICT_BY_STATE, FEATURE_TO_COLUMN, placeListing,
+  INTENT_BY_STATUS, DISTRICT_BY_STATE, FEATURE_TO_COLUMN, placeListing, TYPE_PRIORITY, KONUT,
 } from '../_shared/novest-feed.mjs'
 import { AREAS_BY_REGION, areaSlug } from '../../../constants/areas.js'
 
@@ -49,6 +49,7 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
   const skipped = []
   const flagged = []   // ids + kind only: a cut that removed more than a short contact block
   const unknown = new Set()
+  const unplaced = new Set()   // has a city term we could not turn into an area
 
   for (const p of feed) {
     const typeSlugs = (p.property_type || []).map(i => T.get(i)?.slug).filter(Boolean)
@@ -56,8 +57,10 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
     const statusSlug = (p.property_status || []).map(i => S.get(i)?.slug).filter(Boolean)[0]
     const intent = INTENT_BY_STATUS[statusSlug]
     const stateSlug = (p.property_state || []).map(i => ST.get(i)?.slug).filter(Boolean)[0]
+    // Only the 'konut' fallback answered, and it sits beside a type slug we do not know.
+    const konutGuess = typeSlugs.some(s => s !== KONUT) && !TYPE_PRIORITY.some(([, slugs]) => typeSlugs.some(s => slugs.includes(s)))
     // Tagged, but with a term we do not know: the caller must not touch or delist what it already stores.
-    if ((p.property_type?.length && !property_type) || (p.property_status?.length && !intent) ||
+    if (konutGuess || (p.property_type?.length && !property_type) || (p.property_status?.length && !intent) ||
         (p.property_state?.length && !DISTRICT_BY_STATE[stateSlug])) {
       unknown.add(`${SOURCE}-${p.id}`)
     }
@@ -119,7 +122,8 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
 
     row.content_hash = await sha256Hex(JSON.stringify(MUTABLE.map(k => row[k] ?? null)))
     rows.push(row)
+    if (p.property_city?.length && !area) unplaced.add(row.external_id)
   }
 
-  return { rows, skipped, flagged, unknown }
+  return { rows, skipped, flagged, unknown, unplaced }
 }

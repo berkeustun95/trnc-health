@@ -314,6 +314,77 @@ for (const [name, change, inserted] of [
     Array.from({ length: 10 }, (_, i) => listing(300 + i, i < 6 ? BASIC : { ...BASIC, type: ['yeni-tip'] })), 'delist_floor', { dbRows: ten })
 }
 
+// A type we do not know beside the generic 'konut': the apartment fallback must not overwrite a stored row.
+const stored = (ids, over = {}) => ids.map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...over[id] }))
+const updated = r => r.writes.filter(w => w.kind === 'upsert').flatMap(w => w.payload).map(x => x.external_id)
+const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w).includes(id))
+{
+  const list = [listing(201, { ...BASIC, type: ['konut'] }), listing(202, { ...BASIC, type: ['konut', 'villa', 'yeni-tip'] }),
+    listing(204, { ...BASIC, type: ['konut', 'yeni-tip'] })]
+  for (const status of ['active', 'delisted']) {
+    const r = await sync(list, { dbRows: stored([201, 202, 204], { 204: { status } }) })
+    eq([touching(r, 'novest-204').length, r.body.held, r.body.updates, r.body.unchanged, r.body.relist, record(r)],
+      [0, ['novest-204'], 2, 0, 0, [1, 'warning', 'novest_unknown_term']], `unknown type beside konut (${status}): held`)
+    eq(updated(r), ['novest-201', 'novest-202'], `konut alone and a known type beside konut still update (${status})`)
+  }
+  const fresh = await sync(list)
+  eq(fresh.writes[0].payload.find(x => x.external_id === 'novest-204')?.property_type, 'apartment', 'unknown type beside konut: a new listing is inserted as before')
+}
+
+// A city term that no longer matches: the stored area must not be blanked.
+{
+  const lost = { ...BASIC, city: ['bilinmeyen'] }
+  const list = [listing(201, BASIC), listing(202, { ...lost, state: ['gazimagusa'] }), listing(203, { ...BASIC, city: [] }),
+    listing(204, lost), listing(205, lost)]
+  const place = { district: 'kyrenia', area: 'alsancak' }
+  const over = { 201: place, 202: place, 203: place, 204: place, 205: { district: 'kyrenia', area: null } }
+  for (const status of ['active', 'delisted']) {
+    const r = await sync(list, { dbRows: stored([201, 202, 203, 204, 205], { ...over, 204: { ...place, status } }) })
+    eq([touching(r, 'novest-204').length, r.body.held, r.body.updates, r.body.unchanged, r.body.relist, r.body.delist, record(r)],
+      [0, ['novest-204'], 4, 0, 0, 0, [1, 'warning', 'novest_unknown_term']], `unmatched city over a stored area (${status}): held`)
+    eq(updated(r), ['novest-201', 'novest-202', 'novest-203', 'novest-205'], `matched city, changed district, no city term, no stored area still update (${status})`)
+    check(idsIn(r.writes.at(-1)).includes('novest-204'), `unmatched city (${status}): still stamped`)
+  }
+  const fresh = await sync(list)
+  eq([fresh.writes[0].payload.length, fresh.body.held, record(fresh)], [5, [], [1, 'ok', null]], 'unmatched city on new listings is normal')
+}
+
+// Karpaz villages sit under the İskele state in their feed; only the city term moves them to karpaz.
+{
+  const lost = { ...BASIC, city: ['bilinmeyen'] }
+  const list = [listing(206, { ...lost, state: ['iskele'] }), listing(207, { ...lost, state: ['gazimagusa'] }),
+    listing(208, { ...lost, state: ['iskele'] })]
+  const karpaz = { district: 'karpaz', area: 'yenierenkoy' }
+  const r = await sync(list, { dbRows: stored([206, 207, 208], { 206: karpaz, 207: karpaz, 208: { district: 'famagusta', area: 'sakarya' } }) })
+  eq([touching(r, 'novest-206').length, r.body.held, record(r)], [0, ['novest-206'], [1, 'warning', 'novest_unknown_term']], 'unmatched city under İskele over a stored karpaz area: held')
+  eq(updated(r), ['novest-207', 'novest-208'], 'karpaz to another district, and another district to İskele, still update')
+}
+
+// One run at a time in a worker, and one request limiter for all of them.
+{
+  const good = feedServer(LISTINGS)
+  const busy = { status: 409, body: { ok: false, caller: 'exact', error: 'already running' } }
+  let second
+  const r = await sync(LISTINGS, { novest: async (url, n, _signal, send) => { if (n === 1) second = await send(); return good(url) } })
+  eq([second, r.status, r.calls.length, r.records.length, r.writes.length], [busy, 200, 1, 1, 2], 'a second request during a run: refused, nothing asked, written or recorded')
+
+  const slow = await sync(LISTINGS, {
+    again: 1,
+    novest: (url, n, _signal, send) => (n > 1 ? good(url) : new Promise(done => setTimeout(async () => { second = await send(); done(good(url)) }, 60_000))),
+  })
+  eq([slow.status, second, slow.later[0]?.status], [202, busy, 200], 'still refused after the 202; accepted once the run has finished')
+
+  const failed = await sync(LISTINGS, { again: 1, novest: (url, n) => (n === 1 ? new Response('', { status: 403 }) : good(url)) })
+  eq([failed.status, failed.later[0]?.status, failed.records.map(x => x.p_outcome)], [500, 200, ['failed', 'ok']], 'accepted after a failed run')
+
+  const pages = url => {
+    const n = Number(url.searchParams.get('page'))
+    return new Response(JSON.stringify([listing(n, BASIC)]), { headers: { 'x-wp-total': '4', 'x-wp-totalpages': '4' } })
+  }
+  const two = await sync([], { novest: pages, again: 1 })
+  eq(two.calls.map(c => c.at), [0, 0, 0, 0, 65_000, 65_000, 65_000, 65_000], 'two runs in one worker share the 4-starts-per-65-s limit')
+}
+
 // pg_net has stopped listening: 202 at 50 s, then the run finishes and records itself.
 {
   const good = feedServer(LISTINGS)
