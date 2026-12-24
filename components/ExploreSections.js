@@ -6,7 +6,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-nati
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { t } from '../constants/i18n'
-import { colors, type, radii, elevation, press } from '../constants/theme'
+import { colors, type, radii, elevation, press, space } from '../constants/theme'
 import { GROUP_META, categoryToGroup } from '../constants/exploreCategories'
 import { eventsInRange, eventIcon } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
@@ -155,11 +155,11 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
 const s = StyleSheet.create({
   wrap:      { paddingBottom: 32 },
   headPad:   { paddingHorizontal: 16 },
-  row:       { paddingHorizontal: 16, gap: 10 },
+  row:       { paddingHorizontal: space[16], gap: space[12] },
   tile:      { width: 168, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
   photo:     { width: '100%', height: 104, backgroundColor: colors.border },
   photoIcon: { backgroundColor: colors.pageBase, alignItems: 'center', justifyContent: 'center' },
-  body:      { padding: 10, gap: 3, minHeight: 66 },
+  body:      { padding: space[12], gap: space[4], minHeight: 66 },
   title:     { ...type.rowTitle, fontSize: 14, color: colors.textPrimary },
   meta:      { ...type.small, color: colors.textSecondary },
 })
