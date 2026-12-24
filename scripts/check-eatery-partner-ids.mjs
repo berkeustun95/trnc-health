@@ -16,9 +16,9 @@
 // partner whose is_active is true, or not readable, stays red; so does every other problem of a not-live partner.
 // NOTE only (stays green): dishes on the site that ADA does not list (the owner added something: a menu refresh is due).
 //
-// Reads ALL website partners, INACTIVE included (the service key bypasses RLS: Pasatiempo is pre-launch). GET only, nothing is
-// written. The site reader for pasatiempo is its public Firestore (the documents its own SPA loads); the web key is the one the
-// site publishes to every visitor (pasatiempocy.com/firebase-config.js), not a secret.
+// Reads ALL website partners, INACTIVE included (the service key bypasses RLS). GET only, nothing is written. A site
+// reader lists the documents of the partner's public Firestore (the ones its own SPA loads); the web key is the one such a
+// site publishes to every visitor, not a secret.
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
@@ -30,10 +30,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SELF = process.argv.includes('--self')
 
-// slug -> how to list the partner's own item ids. Add a reader with every new website partner (a missing one is RED).
-const SITE_READERS = {
-  pasatiempo: { kind: 'firestore', project: 'pasatiempocy-ef0b7', collection: 'items', webKey: 'AIzaSyDRXq-Ar3Wg92QzNZbruaTc4KjvILTERsY' },
-}
+// slug -> how to list the partner's own item ids: { kind: 'firestore', project, collection, webKey }. Add a reader with every
+// new website partner (a missing one is RED). None today.
+const SITE_READERS = {}
 
 // Pure. stored = [{ slug, id, name, partner_item_id }], site = { [slug]: Set(ids) } (only slugs whose read succeeded),
 // readers = the slugs that have a reader. Returns { problems, notes, codes, entries } (codes = one health-verdict code per problem,
