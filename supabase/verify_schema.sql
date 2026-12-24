@@ -3708,7 +3708,7 @@ WITH report AS (
     -- 1235-END
     -- 1231-BEGIN
     -- 20261231 Dovec read gate: red until applied, never an error (to_regclass / catalogs / COALESCE).
-    UNION ALL SELECT '20261231_dovec_read_gate','dovec_projects read gate: the policy dovec_projects_read, whose USING reads listed AND dovec_projects_visible() (not the 20261229 dovec_feed_is_fresh() expression); dovec_projects_visible(): one overload, DEFINER, STABLE, boolean, search_path pinned, EXECUTE anon + authenticated + service_role, no PUBLIC, body = is_admin() OR (published AND dovec_feed_is_fresh()); dovec_settings.published is false and its DEFAULT is false',
+    UNION ALL SELECT '20261231_dovec_read_gate','dovec_projects read gate: the policy dovec_projects_read, whose USING reads listed AND dovec_projects_visible() (not the 20261229 dovec_feed_is_fresh() expression); dovec_projects_visible(): one overload, DEFINER, STABLE, boolean, search_path pinned, EXECUTE anon + authenticated + service_role, no PUBLIC, body = is_admin() OR (published AND dovec_feed_is_fresh()); dovec_settings.published DEFAULT is false (the value is NOT asserted: 20261324 and its undo 20261325 flip it)',
       -- total policy count RETIRED by 20261271 (partner_off_hide is the second policy on this table; the named policy below stays asserted)
       (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'dovec_projects'
               AND p.policyname = 'dovec_projects_read' AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE'
@@ -3725,7 +3725,6 @@ WITH report AS (
                        AND strpos(pg_get_functiondef(p.oid), 'public.dovec_feed_is_fresh()') > 0
                   FROM pg_proc p WHERE p.oid = to_regprocedure('public.dovec_projects_visible()')), false)
       AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'dovec_projects_visible') = 1
-      AND COALESCE((SELECT s.published = false FROM public.dovec_settings s WHERE s.id = 1), false)
       AND COALESCE((SELECT pg_get_expr(d.adbin, d.adrelid) = 'false' FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
                      WHERE d.adrelid = to_regclass('public.dovec_settings') AND a.attname = 'published'), false)
     UNION ALL SELECT '20261231_dovec_read_gate','dovec_coord_report(): DEFINER, STABLE, search_path pinned, NO EXECUTE for anon, authenticated, service_role or PUBLIC (only DEFINER code calls it), one overload. dovec_coord_status(): DEFINER, STABLE, body raises DOVEC_NOT_PUBLIC unless auth.role() is service_role or is_admin() (never the published path), then returns dovec_coord_report(); EXECUTE for authenticated and service_role only, NOT anon, no PUBLIC. dovec_sync_coords(): body returns dovec_coord_report() not the gated function; still service_role only',
