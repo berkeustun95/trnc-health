@@ -1,0 +1,320 @@
+{
+ "empty": [
+  {
+   "table": "properties",
+   "where": [],
+   "kind": "upsert",
+   "payload": [
+    {
+     "external_id": "novest-101",
+     "title": "Test – Villa & Havuz",
+     "description": "Deniz manzaralı\n• 3+1\n• Türk Koçanlı",
+     "intent": "sale",
+     "property_type": "villa",
+     "price": 150000,
+     "currency": "GBP",
+     "price_period": "total",
+     "bedrooms": 3,
+     "bathrooms": 2,
+     "living_rooms": 1,
+     "area_sqm": 180,
+     "plot_sqm": 400.5,
+     "district": "kyrenia",
+     "area": "alsancak",
+     "deed_type": "turkish",
+     "amenities": [
+      "Özellik 0 & Test",
+      "Özellik 1 & Test",
+      "Özellik 2 & Test",
+      "Özellik 3 & Test",
+      "Özellik 4 & Test",
+      "Özellik 5 & Test",
+      "Özellik 6 & Test",
+      "Özellik 7 & Test",
+      "Özellik 8 & Test",
+      "Özellik 9 & Test",
+      "Özellik 10 & Test"
+     ],
+     "furnished": true,
+     "gated_community": true,
+     "source_url": "https://example.invalid/property/101/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "e8bfdfe40687d99accdc780bcfda05cb7f5ed51aabebdc34fb151d4071192514",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "status": "active",
+     "location_precision": "area",
+     "last_seen_at": "NOW"
+    },
+    {
+     "external_id": "novest-102",
+     "title": "Test 102",
+     "description": "Test 102",
+     "intent": "rent",
+     "property_type": "apartment",
+     "price": 500,
+     "currency": "GBP",
+     "price_period": "monthly",
+     "bedrooms": null,
+     "bathrooms": null,
+     "living_rooms": null,
+     "area_sqm": null,
+     "plot_sqm": null,
+     "district": "famagusta",
+     "area": "sakarya",
+     "deed_type": null,
+     "amenities": null,
+     "furnished": null,
+     "gated_community": null,
+     "source_url": "https://example.invalid/property/102/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "7b422ad78bc4bc268d6dc89fb4650975b901b4b96500fb5a231098cde4e53f05",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "status": "active",
+     "location_precision": "area",
+     "last_seen_at": "NOW"
+    },
+    {
+     "external_id": "novest-103",
+     "title": "Test 103",
+     "description": "Test 103",
+     "intent": "sale",
+     "property_type": "apartment",
+     "price": 100000,
+     "currency": "GBP",
+     "price_period": "total",
+     "bedrooms": null,
+     "bathrooms": null,
+     "living_rooms": null,
+     "area_sqm": null,
+     "plot_sqm": null,
+     "district": "karpaz",
+     "area": "yenierenkoy",
+     "deed_type": null,
+     "amenities": null,
+     "furnished": null,
+     "gated_community": null,
+     "source_url": "https://example.invalid/property/103/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "0c7700d88871af0a936278014a074a931913e3b2e5a1bcc6a8e007d02619b4b1",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "status": "active",
+     "location_precision": "area",
+     "last_seen_at": "NOW"
+    },
+    {
+     "external_id": "novest-104",
+     "title": "Test 104",
+     "description": "Test 104",
+     "intent": "rent",
+     "property_type": "studio",
+     "price": 100000,
+     "currency": "GBP",
+     "price_period": "monthly",
+     "bedrooms": null,
+     "bathrooms": null,
+     "living_rooms": null,
+     "area_sqm": null,
+     "plot_sqm": null,
+     "district": "nicosia",
+     "area": "yenikent",
+     "deed_type": null,
+     "amenities": null,
+     "furnished": null,
+     "gated_community": null,
+     "source_url": "https://example.invalid/property/104/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "519a9ef7089c69791461056a6eececc1f45ef6c7aa5543abd3f34ae6aa33466e",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "status": "active",
+     "location_precision": "area",
+     "last_seen_at": "NOW"
+    },
+    {
+     "external_id": "novest-107",
+     "title": "Test 107",
+     "description": "Arsa",
+     "intent": "sale",
+     "property_type": "land",
+     "price": 100000,
+     "currency": "GBP",
+     "price_period": "total",
+     "bedrooms": null,
+     "bathrooms": null,
+     "living_rooms": null,
+     "area_sqm": null,
+     "plot_sqm": null,
+     "district": "morphou",
+     "area": null,
+     "deed_type": null,
+     "amenities": null,
+     "furnished": null,
+     "gated_community": null,
+     "source_url": "https://example.invalid/property/107/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "8ed5d618ae53d71200145f5d39c07a17069543527bf8a411bd2af917761c58e8",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "status": "active",
+     "location_precision": "area",
+     "last_seen_at": "NOW"
+    }
+   ],
+   "onConflict": "external_id"
+  },
+  {
+   "table": "properties",
+   "where": [
+    [
+     "eq",
+     "source",
+     "novest"
+    ],
+    [
+     "in",
+     "external_id",
+     [
+      "novest-101",
+      "novest-102",
+      "novest-103",
+      "novest-104",
+      "novest-107"
+     ]
+    ]
+   ],
+   "kind": "update",
+   "values": {
+    "last_seen_at": "NOW"
+   }
+  }
+ ],
+ "seeded": [
+  {
+   "table": "properties",
+   "where": [],
+   "kind": "upsert",
+   "payload": [
+    {
+     "external_id": "novest-101",
+     "title": "Test – Villa & Havuz",
+     "description": "Deniz manzaralı\n• 3+1\n• Türk Koçanlı",
+     "intent": "sale",
+     "property_type": "villa",
+     "price": 150000,
+     "currency": "GBP",
+     "price_period": "total",
+     "bedrooms": 3,
+     "bathrooms": 2,
+     "living_rooms": 1,
+     "area_sqm": 180,
+     "plot_sqm": 400.5,
+     "district": "kyrenia",
+     "area": "alsancak",
+     "deed_type": "turkish",
+     "amenities": [
+      "Özellik 0 & Test",
+      "Özellik 1 & Test",
+      "Özellik 2 & Test",
+      "Özellik 3 & Test",
+      "Özellik 4 & Test",
+      "Özellik 5 & Test",
+      "Özellik 6 & Test",
+      "Özellik 7 & Test",
+      "Özellik 8 & Test",
+      "Özellik 9 & Test",
+      "Özellik 10 & Test"
+     ],
+     "furnished": true,
+     "gated_community": true,
+     "source_url": "https://example.invalid/property/101/",
+     "published_at": "2029-05-01T10:00:00Z",
+     "content_hash": "e8bfdfe40687d99accdc780bcfda05cb7f5ed51aabebdc34fb151d4071192514",
+     "source": "novest",
+     "agency_id": "00000000-0000-4000-9000-000000000002",
+     "location_precision": "area"
+    }
+   ],
+   "onConflict": "external_id"
+  },
+  {
+   "table": "properties",
+   "where": [
+    [
+     "eq",
+     "source",
+     "novest"
+    ],
+    [
+     "eq",
+     "status",
+     "delisted"
+    ],
+    [
+     "in",
+     "external_id",
+     [
+      "novest-102"
+     ]
+    ]
+   ],
+   "kind": "update",
+   "values": {
+    "status": "active"
+   }
+  },
+  {
+   "table": "properties",
+   "where": [
+    [
+     "eq",
+     "source",
+     "novest"
+    ],
+    [
+     "eq",
+     "status",
+     "active"
+    ],
+    [
+     "in",
+     "external_id",
+     [
+      "novest-999"
+     ]
+    ]
+   ],
+   "kind": "update",
+   "values": {
+    "status": "delisted"
+   }
+  },
+  {
+   "table": "properties",
+   "where": [
+    [
+     "eq",
+     "source",
+     "novest"
+    ],
+    [
+     "in",
+     "external_id",
+     [
+      "novest-101",
+      "novest-102",
+      "novest-103",
+      "novest-104",
+      "novest-107"
+     ]
+    ]
+   ],
+   "kind": "update",
+   "values": {
+    "last_seen_at": "NOW"
+   }
+  }
+ ]
+}

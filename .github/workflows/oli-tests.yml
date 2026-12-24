@@ -35,6 +35,8 @@ jobs:
           node scripts/check-dispatcher-actor.mjs
       - name: sync-novest caller gate (offline guard)
         run: node scripts/check-sync-novest-auth.mjs
+      - name: sync-novest feed read and writes (offline guard)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sync-novest-feed.mjs
       - name: push functions caller gate (offline guard)
         run: node scripts/check-push-fn-auth.mjs
 
