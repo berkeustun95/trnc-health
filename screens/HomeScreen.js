@@ -48,7 +48,7 @@ import OliBar, { OLI_BAR_H } from '../components/home/redesign/OliBar'
 import { weatherPhoto, isNightNow } from '../constants/weatherPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { useSafeAreaInsets, useSafeAreaFrame } from 'react-native-safe-area-context'
-import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, TILE_H, TILE_H_ALERT, GAP as WIDGET_GAP } from '../components/home/redesign/Widgets'
+import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, TILE_H, TILE_H_ALERT } from '../components/home/redesign/Widgets'
 import ServicePanels, { FavouritePanel, PAGE_INSET } from '../components/home/redesign/ServicePanels'
 import { CustomiseCard, ServicesHeader, AllServicesButton } from '../components/home/redesign/HomeServices'
 import DuyurularBanner from '../components/home/redesign/DuyurularBanner'
@@ -62,7 +62,7 @@ import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById
 // Facility-list redesign (S3) — renderFacilityList() only.
 import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
-import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
+import { category as CAT, type as TYPE, radii, elevation, space } from '../constants/theme'
 
 const TYPE_ICON_MAP = {
   pharmacy: { lib: 'ion', name: 'medkit' },
@@ -1112,7 +1112,7 @@ export default function HomeScreen({
             {/* Onboarding v2: below the Nöbetçi/Acil tiles (Berke: nothing pushes them down), gone after
                 one tap (either target). */}
             {tourChip && !hideHeaderActions && (
-              <View style={{ marginTop: WIDGET_GAP }}>
+              <View style={{ marginTop: space[16] }}>
                 <TourChip lang={lang} onStart={onStartTour} onDismiss={onDismissTourChip} />
               </View>
             )}
@@ -1120,12 +1120,12 @@ export default function HomeScreen({
             {/* Duyurular: no tile, a banner (Berke 2026-10-11). Nothing at all for production users
                 until the flag flips; dev and ADA Preview show it (constants/redesign.js DUYURULAR). */}
             {DUYURULAR && (
-              <View style={{ marginTop: WIDGET_GAP }}>
+              <View style={{ marginTop: space[16] }}>
                 <DuyurularBanner lang={lang} onPress={onShowDuyurular} />
               </View>
             )}
 
-            <View style={{ marginTop: WIDGET_GAP }}>
+            <View style={{ marginTop: space[16] }}>
               <StripSlider slides={stripSlides} loading={stripLoading} lang={lang} paused={stripPaused}
                 onPress={handleStripPress} onDismiss={dismissStripItem} />
             </View>
