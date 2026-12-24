@@ -684,7 +684,7 @@ else {
   for (const bad of ['yes', 'TRUE', '0', '1', 'no']) t(`NOVEST_RATE_COUNT_DOWNLOADS=${JSON.stringify(bad)} throws`, g({ NOVEST_RATE_COUNT_DOWNLOADS: bad }), 'THROWS')
 }
 
-console.log('fetch policy: retry rules, ladder, pacing, stop state, log')
+console.log('fetch policy: retry rules, ladder, limiter, stop state, log')
 if (P.loadError) t('novest-fetch-policy.mjs loads', P.loadError, 'loaded')
 else {
   const SECRET_URL = 'https://203.0.113.9:8443/'
@@ -726,7 +726,7 @@ else {
   for (const code of [500, 502, 503, 504, 520]) {
     for (const route of ['relay', 'direct']) {
       const x = mkPolicy([code, code, code, 200], { route })
-      t(`HTTP ${code} (${route}): retried 3 times with a growing wait, then 200`, [await outcome(x.f(MEDIA, {})), x.st.calls.length, x.st.sleeps], [200, 4, [40000, 120000, 240000]])
+      t(`HTTP ${code} (${route}): retried 3 times with a growing wait, then 200`, [await outcome(x.f(MEDIA, {})), x.st.calls.length, x.st.sleeps], [200, 4, [60000, 240000, 600000]])
       const down = mkPolicy([code], { route })
       t(`HTTP ${code} (${route}) that stays: fails after 3 retries (run red)`, [await outcome(down.f(MEDIA, {})), down.st.calls.length],
         [`Novest answered ${code} ${route === 'relay' ? 'via relay' : '(direct)'} on /wp-json/wp/v2/media (Retry-After: none); gave up after 3/3 retries`, 4])
@@ -734,14 +734,14 @@ else {
   }
   {
     const x = mkPolicy([new Response('x', { status: 503, headers: { 'retry-after': '7' } }), 429, 503, 503])
-    t('503 and 429 climb the same ladder; a short Retry-After never shortens a step', [(await outcome(x.f(MEDIA, {}))).startsWith?.('Novest answered 503 via relay'), x.st.calls.length, x.st.sleeps], [true, 4, [40000, 120000, 240000]])
-    t('  503 log line: code, path only, wait, retry', x.st.logs[0], 'novest 503 route=relay path=/wp-json/wp/v2/media Retry-After: 7 wait=40s retry 1/3')
+    t('503 and 429 climb the same ladder; a short Retry-After never shortens a step', [(await outcome(x.f(MEDIA, {}))).startsWith?.('Novest answered 503 via relay'), x.st.calls.length, x.st.sleeps], [true, 4, [60000, 240000, 600000]])
+    t('  503 log line: code, path only, wait, retry', x.st.logs[0], 'novest 503 route=relay path=/wp-json/wp/v2/media Retry-After: 7 wait=60s retry 1/3')
     t('  last log line says it stops', x.st.logs.at(-1), 'novest 503 route=relay path=/wp-json/wp/v2/media Retry-After: none stopping: gave up after 3/3 retries')
     t('  summary counts server errors apart from 429s', x.f.summary().includes('429s: api 1, downloads 0, relay-busy 0 server-errors 3 retries 3'), true)
     const paced = mkPolicy(n => (n === 4 ? 503 : 200), { rate: { calls: 4, windowMs: 65000, countDownloads: true } })
     const t0 = paced.st.clock
     for (const u of [PROPS, MEDIA, MEDIA, MEDIA, MEDIA]) await paced.f(u, {})
-    t('  a retry is paced like any call, and the next call after it too', paced.st.calls.map(c => (c.at - t0) / 1000), [0, 16.25, 32.5, 48.75, 88.75, 105])
+    t('  a retry waits for a limiter slot like any call', paced.st.calls.map(c => (c.at - t0) / 1000), [0, 0, 0, 0, 65, 65])
   }
   {
     // The real feed reader over the policy: a 503 on page 2 asks page 2 again, pages 1 and 3 are read once, nothing is lost.
@@ -764,22 +764,22 @@ else {
   const bu = mkPolicy([503, 200, 503, 200, 503, 200, 503, 503, 200])
   const res = []
   for (const u of [PROPS, MEDIA, IMG, PROPS]) res.push(await outcome(bu.f(u, {})))
-  t('each refused request starts its own ladder (no budget shared across the run)', [res, bu.st.calls.length, bu.st.sleeps], [[200, 200, 200, 200], 9, [40000, 40000, 40000, 40000, 120000]])
+  t('each refused request starts its own ladder (no budget shared across the run)', [res, bu.st.calls.length, bu.st.sleeps], [[200, 200, 200, 200], 9, [60000, 60000, 60000, 60000, 240000]])
   t('  nothing is stopped; summary counts every retry', [bu.f.stopped(), bu.f.summary().includes('retries 5 |')], [null, true])
 
   const bd = mkPolicy([429], { route: 'direct' })
   t('direct route: giving up names the source', await outcome(bd.f(MEDIA, {})), 'Novest answered 429 (direct) on /wp-json/wp/v2/media (Retry-After: none); gave up after 3/3 retries')
-  t('  one request used 4 calls and slept 40/120/240', [bd.st.calls.length, bd.st.sleeps], [4, [40000, 120000, 240000]])
+  t('  one request used 4 calls and slept 60/240/600', [bd.st.calls.length, bd.st.sleeps], [4, [60000, 240000, 600000]])
   const after = await bd.f(IMG, {}).then(() => null, e => e)
   t('  once stopped, a later call never reaches the network and says so', [bd.st.calls.length, bd.st.sleeps.length, after?.notAttempted, after?.message], [4, 3, true, 'not sent: Novest calls stopped earlier in this run (novest-429) on /wp-content/uploads/a.jpg'])
   const bb = mkPolicy([refusal('busy', 429, '2'), refusal('busy')])
   t('busy that stays says relay refused: busy and the retries', await outcome(bb.f(PROPS, {})), 'relay refused: busy (429) on /wp-json/wp/v2/properties (Retry-After: none); gave up after 3/3 retries')
-  t('  busy climbs the same ladder', [bb.st.sleeps, bb.f.stopped()], [[40000, 120000, 240000], { kind: 'relay-busy', status: 429 }])
+  t('  busy climbs the same ladder', [bb.st.sleeps, bb.f.stopped()], [[60000, 240000, 600000], { kind: 'relay-busy', status: 429 }])
 
   const conc = mkPolicy(n => (n <= 4 ? 503 : 200), { route: 'relay' })
   const rs = await Promise.all([1, 2, 3, 4].map(i => outcome(conc.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {}))))
   t('4 concurrent callers in one refusing window: only the first request is asked, one ladder, the rest send nothing',
-    [conc.st.calls.length, conc.st.sleeps, new Set(conc.st.calls.map(c => c.url)).size, rs.filter(r => typeof r === 'string' && r.startsWith('not sent')).length], [4, [40000, 120000, 240000], 1, 3])
+    [conc.st.calls.length, conc.st.sleeps, new Set(conc.st.calls.map(c => c.url)).size, rs.filter(r => typeof r === 'string' && r.startsWith('not sent')).length], [4, [60000, 240000, 600000], 1, 3])
   const recovers = mkPolicy(n => (n <= 2 ? 503 : 200))
   await Promise.all([1, 2, 3, 4].map(i => recovers.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {})))
   t('  a window that ends: the refused request keeps its place at the head', recovers.st.calls.map(c => c.url.slice(-5)), ['1.jpg', '1.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg'])
@@ -791,12 +791,12 @@ else {
   }
 
   const clamp = async (h, route = 'relay') => { const x = mkPolicy([r429(h), 200], { route }); await x.f(PROPS, {}); return x.st.sleeps[0] }
-  t('Retry-After 0 or 7 -> the 40 s step (never shorter)', [await clamp({ 'retry-after': '0' }), await clamp({ 'retry-after': '7' })], [40000, 40000])
+  t('Retry-After 0 or 7 -> the 60 s step (never shorter)', [await clamp({ 'retry-after': '0' }), await clamp({ 'retry-after': '7' })], [60000, 60000])
   t('Retry-After 300 -> 300 s (never retried early)', await clamp({ 'retry-after': '300' }), 300000)
   t('Retry-After 600 -> 600 s', await clamp({ 'retry-after': '600' }), 600000)
   t('Retry-After HTTP-date 90 s ahead -> 90 s', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 12, 1, 30)).toUTCString() }), 90000)
-  t('Retry-After HTTP-date in the past -> the 40 s step', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 11, 0, 0)).toUTCString() }), 40000)
-  t('invalid, unparseable or overlong Retry-After -> the 40 s step', [await clamp({ 'retry-after': 'soon' }), await clamp({ 'retry-after': 'Mon, 99 Jan 2026 99:99:99 GMT' }), await clamp({ 'retry-after': '9999999' })], [40000, 40000, 40000])
+  t('Retry-After HTTP-date in the past -> the 60 s step', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 11, 0, 0)).toUTCString() }), 60000)
+  t('invalid, unparseable or overlong Retry-After -> the 60 s step', [await clamp({ 'retry-after': 'soon' }), await clamp({ 'retry-after': 'Mon, 99 Jan 2026 99:99:99 GMT' }), await clamp({ 'retry-after': '9999999' })], [60000, 60000, 60000])
   t('direct route honours a long Retry-After too', await clamp({ 'retry-after': '150' }, 'direct'), 150000)
   for (const h of ['601', new Date(Date.UTC(2026, 10, 21, 18, 0, 0)).toUTCString()]) {
     const x = mkPolicy([r429({ 'retry-after': h }), 200])
@@ -805,7 +805,7 @@ else {
   }
   const bk = mkPolicy([429, 429, 429, 200], { route: 'direct' })
   await bk.f(PROPS, {})
-  t('missing Retry-After backoff 40/120/240 s', bk.st.sleeps, [40000, 120000, 240000])
+  t('missing Retry-After backoff 60/240/600 s', bk.st.sleeps, [60000, 240000, 600000])
 
   const kind = async (step, route = 'relay') => { const x = mkPolicy([step], { route }); await outcome(x.f(PROPS, {})); return x.f.stopped()?.kind }
   const r503 = h => () => new Response('x', { status: 503, headers: h })
@@ -823,30 +823,30 @@ else {
     const e = await x.f(MEDIA, {}).then(() => null, err => err)
     t('deadline: no call starts after it', [x.st.calls.length, e?.notAttempted, x.f.stopped(), x.f.elapsedMs()], [1, true, { kind: 'deadline', status: null }, 60001])
     const w = mkPolicy(() => 200, { maxRunMs: 20000, rate: { calls: 4, windowMs: 65000, countDownloads: true } })
-    await w.f(PROPS, {}); await w.f(PROPS, {})
+    for (let i = 0; i < 4; i++) await w.f(PROPS, {})
     await outcome(w.f(PROPS, {}))
-    t('deadline: a pacing wait that would end after it is not begun', [w.st.calls.length, w.st.sleeps, w.f.stopped()?.kind], [2, [16250], 'deadline'])
+    t('deadline: a limiter wait that would end after it is not begun', [w.st.calls.length, w.st.sleeps, w.f.stopped()?.kind], [4, [], 'deadline'])
     const c = mkPolicy([new Response('x', { status: 503, headers: { 'x-relay-source': 'upstream' } })], { maxRunMs: 100000 })
     const msg = await outcome(c.f(PROPS, {}))
-    t('deadline cuts a ladder short: the wait is not begun and the cause stays the refusal', [c.st.calls.length, c.st.sleeps, c.f.stopped(), msg.endsWith("the run's time limit ends before the next retry")], [2, [40000], { kind: 'novest-5xx', status: 503 }, true])
+    t('deadline cuts a ladder short: the wait is not begun and the cause stays the refusal', [c.st.calls.length, c.st.sleeps, c.f.stopped(), msg.endsWith("the run's time limit ends before the next retry")], [2, [60000], { kind: 'novest-5xx', status: 503 }, true])
     const d30 = mkPolicy(() => 200)
     d30.st.clock += 30 * 60000
     await d30.f(PROPS, {}); d30.st.clock += 1
     await outcome(d30.f(PROPS, {}))
     t('default deadline is 30 minutes', [d30.st.calls.length, d30.f.stopped()?.kind], [1, 'deadline'])
     const early = (() => { let clock = 0; const at = []; const f = P.createRetryingFetch({ fetch: async () => { at.push(clock); return new Response('x') }, route: 'relay', rate: { calls: 4, windowMs: 65000, countDownloads: true }, sleep: async ms => { clock += Math.max(1, ms - 7) }, now: () => clock }); return { f, at } })()
-    await early.f(PROPS, {}); await early.f(PROPS, {})
-    t('a timer that fires early never starts a call early', early.at, [0, 16250])
+    for (let i = 0; i < 5; i++) await early.f(PROPS, {})
+    t('a timer that fires early never starts a call early', early.at, [0, 0, 0, 0, 65000])
   }
 
   const lg = mkPolicy([r429({ 'retry-after': '70', 'x-relay-source': 'upstream' }), 429, 200])
   await lg.f(MEDIA, {})
   t('log line on each refusal, before waiting: route, path only, Retry-After, wait, retry', lg.st.logs, [
     'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: 70 wait=70s retry 1/3',
-    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: none wait=120s retry 2/3'])
+    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: none wait=240s retry 2/3'])
   const lb = mkPolicy([refusal('busy'), 200])
   await lb.f(PROPS, {})
-  t('log line for a relay busy refusal', lb.st.logs, ['novest relay refused busy route=relay path=/wp-json/wp/v2/properties Retry-After: none wait=40s retry 1/3'])
+  t('log line for a relay busy refusal', lb.st.logs, ['novest relay refused busy route=relay path=/wp-json/wp/v2/properties Retry-After: none wait=60s retry 1/3'])
   const all = [...lg.st.logs, ...lb.st.logs, ...bu.st.logs, ...bd.st.logs, after.message].join('\n')
   t('logs and errors carry no query string, relay URL, key or CA', [/[?&]include|_fields|per_page|203\.0\.113|8443|stub-key|BEGIN CERT/.test(all), all.includes(SECRET_URL)], [false, false])
   const ev = mkPolicy([r429(), 429, 429, 429])
@@ -858,31 +858,28 @@ else {
   const lm = mkPolicy(() => 200, { rate: R })
   for (const u of [PROPS, MEDIA, MEDIA, MEDIA, MEDIA, MEDIA, MEDIA, MEDIA, MEDIA]) await lm.f(u, {})
   const at = lm.st.calls.map(c => (c.at - T0) / 1000)
-  t('pacing: feed + 8 lookups go evenly, 16.25 s apart', at, [0, 16.25, 32.5, 48.75, 65, 81.25, 97.5, 113.75, 130])
+  t('limiter: feed + 8 lookups -> 4 at once, then each slot only once 65 s have passed', at, [0, 0, 0, 0, 65, 65, 65, 65, 130])
   const maxIn = (xs, w) => Math.max(...xs.map(x => xs.filter(y => y >= x && y < x + w).length))
-  t('pacing: never more than 4 calls in any rolling 65 s (and so never 5 in 60 s)', [maxIn(at, 65), maxIn(at, 60)], [4, 4])
-  t('pacing: summary counts calls and wall-clock wait', lm.f.summary(), 'novest calls: route=relay limiter=4/65s downloads counted calls=9 (api 9, downloads 0) limiter-wait=130s 429s: api 0, downloads 0, relay-busy 0 server-errors 0 retries 0 | downloads: no downloads this run (no evidence)')
-  const l3 = mkPolicy(() => 200, { rate: { calls: 3, windowMs: 65000, countDownloads: true } })
-  await l3.f(PROPS, {}); await l3.f(PROPS, {})
-  t('pacing: the gap rounds up (ceil(window / calls))', l3.st.calls[1].at - T0, 21667)
+  t('limiter: never more than 4 calls in any rolling 65 s (and so never 5 in 60 s)', [maxIn(at, 65), maxIn(at, 60)], [4, 4])
+  t('limiter: summary counts calls and wall-clock wait', lm.f.summary(), 'novest calls: route=relay limiter=4/65s downloads counted calls=9 (api 9, downloads 0) limiter-wait=130s 429s: api 0, downloads 0, relay-busy 0 server-errors 0 retries 0 | downloads: no downloads this run (no evidence)')
 
   const lc = mkPolicy(() => 200, { rate: R })
   await Promise.all(Array.from({ length: 10 }, (_, i) => lc.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {})))
   const atc = lc.st.calls.map(c => (c.at - T0) / 1000)
-  t('pacing: 10 concurrent downloads (4 workers or more) are paced the same', [atc.at(-1), maxIn(atc, 65)], [146.25, 4])
-  t('  wait is wall-clock (146 s), not the sum of overlapping waits', lc.f.summary().includes('limiter-wait=146s'), true)
+  t('limiter: 10 concurrent downloads (4 workers or more) are paced the same', [atc, maxIn(atc, 65)], [[0, 0, 0, 0, 65, 65, 65, 65, 130, 130], 4])
+  t('  wait is wall-clock (130 s), not the sum of overlapping waits', lc.f.summary().includes('limiter-wait=130s'), true)
   t('  summary: downloads counted, no 429 -> says it is no evidence', lc.f.summary().endsWith('| downloads: 10, no 429 (paced by the limiter, so no evidence either way)'), true)
 
   const lr = mkPolicy(n => (n === 2 ? r429({ 'retry-after': '60' }) : 200), { rate: R })
   for (const u of [PROPS, MEDIA, MEDIA, MEDIA]) await lr.f(u, {})
   const atr = lr.st.calls.map(c => (c.at - T0) / 1000)
-  t('pacing: a retry is a call too and the next one keeps the gap from it', atr, [0, 16.25, 76.25, 92.5, 108.75])
+  t('limiter: a retry is a call too and waits for a slot as well', [atr, lr.st.sleeps], [[0, 0, 60, 60, 65], [60000, 5000]])
   t('  429 counted as api, retry used', lr.f.summary().includes('429s: api 1, downloads 0, relay-busy 0 server-errors 0 retries 1 |'), true)
 
   const lu = mkPolicy(u => 200, { rate: { ...R, countDownloads: false } })
   for (const u of [PROPS, MEDIA, MEDIA, MEDIA, IMG, IMG, IMG, IMG, IMG, MEDIA]) await lu.f(u, {})
   const atu = lu.st.calls.map(c => (c.at - T0) / 1000)
-  t('downloads not counted: they skip the pacing and do not use its slots', atu, [0, 16.25, 32.5, 48.75, 48.75, 48.75, 48.75, 48.75, 48.75, 65])
+  t('downloads not counted: they skip the limiter and do not use its slots', atu, [0, 0, 0, 0, 0, 0, 0, 0, 0, 65])
   t('  summary for unpaced downloads with no 429', lu.f.summary().endsWith('| downloads: 5, no 429 (unpaced: downloads do not seem to count)'), true)
   const ld = mkPolicy((n, u) => (u.includes('/uploads/') && n === 2 ? 429 : 200), { rate: { ...R, countDownloads: false } })
   await ld.f(PROPS, {}); await ld.f(IMG, {}); await ld.f(IMG, {})
@@ -890,8 +887,52 @@ else {
 
   const ln = mkPolicy(() => 200, { route: 'direct' })
   for (let i = 0; i < 9; i++) await ln.f(MEDIA, {})
-  t('direct route: no pacing, no wait', [ln.st.sleeps, ln.f.summary().startsWith('novest calls: route=direct limiter=off calls=9 (api 9, downloads 0) limiter-wait=0s')], [[], true])
+  t('direct route: no limiter, no wait', [ln.st.sleeps, ln.f.summary().startsWith('novest calls: route=direct limiter=off calls=9 (api 9, downloads 0) limiter-wait=0s')], [[], true])
   t('summary carries no query string or relay address', /[?&]|203\.0\.113|8443/.test([lm, lc, lr, lu, ld, ln].map(x => x.f.summary()).join('\n')), false)
+
+  {
+    const mx = mkPolicy(n => (n % 7 === 0 ? 429 : 200), { rate: R, maxRunMs: 60 * 60000 })
+    await Promise.all(Array.from({ length: 40 }, (_, i) => mx.f(i % 3 ? IMG : MEDIA, {})))
+    const xs = mx.st.calls.map(c => (c.at - T0) / 1000)
+    t('limiter: long mixed run with retries and downloads never starts more than 4 in any 65 s; 4 at once is allowed', [maxIn(xs, 65), xs.slice(0, 4), xs.length > 40], [4, [0, 0, 0, 0], true])
+  }
+  {
+    // Calls take a second each, as real ones do: two full ladders are exactly 30 min of waiting.
+    let x
+    x = mkPolicy(n => { x.st.clock += 1000; return n <= 3 || n >= 5 ? 503 : 200 })
+    await x.f(PROPS, {})
+    await outcome(x.f(MEDIA, {}))
+    t('a second refused request gets only the steps that still fit before the deadline', [x.st.sleeps, x.st.calls.length, x.f.stopped()?.kind], [[60000, 240000, 600000, 60000, 240000], 7, 'relay-5xx'])
+  }
+  {
+    const IMG2 = 'https://coldwellbankernovest.com/wp-content/uploads/b.jpg'
+    const run = async (first, opts, url = IMG) => {
+      let n = 0
+      const x = mkPolicy((c, u) => (u === url ? (typeof first === 'function' ? first(++n) : first) : 200), opts)
+      const err = await outcome(x.f(url, {}))
+      const next = await outcome(x.f(IMG2, {}))
+      return { x, err, next, stopped: x.f.stopped()?.kind ?? null }
+    }
+    for (const code of [500, 502, 504, 520]) {
+      const r = await run(code)
+      t(`photo ${code} that stays: that photo fails after the ladder, the next call goes out`, [r.err, r.next, r.stopped, r.x.st.sleeps], [`Novest answered ${code} via relay on /wp-content/uploads/a.jpg (Retry-After: none); gave up after 3/3 retries`, 200, null, [60000, 240000, 600000]])
+      t('  its last log line says only the photo is given up', r.x.st.logs.at(-1).endsWith('giving up on this photo: gave up after 3/3 retries'), true)
+    }
+    const stops = async (name, got, kind) => t(`${name}: stops the run`, [got.stopped, got.next.startsWith?.('not sent')], [kind, true])
+    stops('photo 503', await run(503), 'relay-5xx')
+    stops('photo 429', await run(429), 'novest-429')
+    stops('photo, relay busy', await run(() => refusal('busy')), 'relay-busy')
+    stops('API 500', await run(500, {}, MEDIA), 'relay-5xx')
+    stops('photo 500 with Retry-After over the ceiling', await run(() => new Response('x', { status: 500, headers: { 'retry-after': '601' } })), 'relay-5xx')
+    stops('photo whose ladder ends on a 503', await run(n => (n < 4 ? 500 : 503)), 'relay-5xx')
+    const ends500 = await run(n => (n < 4 ? 503 : 500))
+    t('photo whose ladder ends on a 500: only that photo fails', [ends500.stopped, ends500.next], [null, 200])
+    const cut = await run(500, { maxRunMs: 100000 })
+    t('photo 500 with the deadline ending the ladder: not a stop; calls still go until the deadline', [cut.err.endsWith("the run's time limit ends before the next retry"), cut.stopped, cut.next], [true, null, 200])
+    const late = mkPolicy([500, 200], { maxRunMs: 80000, rate: { calls: 1, windowMs: 90000, countDownloads: true } })
+    await outcome(late.f(IMG, {}))
+    t('  a limiter wait past the deadline after a photo 500 is reported as the time limit, not as Novest', [late.f.stopped()?.kind, late.st.calls.length], ['deadline', 1])
+  }
 
   const wired = readFileSync(policyPath, 'utf8')
   t('policy lib uses Node built-ins only', /^\s*import\b(?![^\n]*node:)/m.test(wired), false)

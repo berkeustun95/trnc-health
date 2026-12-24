@@ -6,9 +6,10 @@
 //   node scripts/mirror-novest-images.mjs --limit 20
 //   node scripts/mirror-novest-images.mjs --only novest-1,novest-2   # just these (by hand only; max 10)
 //
-// NOVEST REFUSALS (503 / 429 / relay busy): one call at a time, each refused request retried after 40, 120 and 240 s;
+// NOVEST REFUSALS (5xx / 429 / relay busy): one call at a time, each refused request retried after 60, 240 and 600 s;
 // when that fails, or after 30 min, the run makes no more calls and ends red (scripts/lib/novest-fetch-policy.mjs).
-// Main photos go in first, and a listing gets no other photo until its main is in.
+// A photo download stuck on a 5xx other than 503 fails only that photo. Main photos go in first, and a listing gets no
+// other photo until its main is in.
 //
 // PRUNE (removes images Novest dropped from a listing's gallery) is opt-in and OFF in the
 // schedule — the scheduled run only ever mirrors:
@@ -24,9 +25,11 @@
 // it WILL be interrupted, so resumption is the primary design constraint, not a nicety.
 //
 // HOW RESUMPTION WORKS, and why it is keyed on the DB and not on storage:
-//   A mirrored image is "done" when a property_images row exists whose source_url is
-//   the partner's original URL for that media id. That column exists for exactly this
-//   ("kept untouched so a mirrored image can always be re-fetched", 20260904).
+//   A mirrored image is "done" when its listing has a property_images row whose storage
+//   path carries that media id (parseImageUrl), so its media record is not even read.
+//   TRADE-OFF: a file Novest replaces under the same media id is not noticed by a normal
+//   run. A --prune run still reads every record. It, and rows whose url does not parse,
+//   compare source_url (the partner's original URL, 20260904).
 //
 //   The order is UPLOAD THEN INSERT. If the process dies between the two, the object is
 //   in storage with no row — and the next run re-uploads it (upsert: true, same
@@ -204,7 +207,7 @@ if (only) {
 let haveImages
 try {
   haveImages = (await readAllRows((a, b) => supabase.from('property_images')
-    .select('id,property_id,source_url,sort_order,is_primary', { count: 'exact' })
+    .select('id,property_id,url,source_url,sort_order,is_primary', { count: 'exact' })
     .in('property_id', props.map(p => p.id)).order('id').range(a, b))).rows
 } catch (e) { fail(`Reading property_images failed: ${e.message}`) }
 
@@ -217,6 +220,16 @@ try {
 //
 // Caught by counting: 712 references resolve to 691 distinct media ids.
 const done = new Set((haveImages ?? []).map(r => `${r.property_id}|${r.source_url}`))
+const externalId = new Map(props.map(p => [p.id, p.external_id]))
+// The media id a row holds, only when its path names the row's own listing.
+const rowMediaId = r => {
+  const u = parseImageUrl(r.url)
+  return u && u.externalId === externalId.get(r.property_id) ? u.mediaId : null
+}
+const mirrored = new Set((haveImages ?? []).filter(rowMediaId).map(r => `${r.property_id}|${rowMediaId(r)}`))
+// Pairs whose media record is not read. A --prune run holds none: it compares source_url for every id.
+const held = prune ? new Set() : mirrored
+const isHeld = j => held.has(`${j.prop.id}|${j.mediaId}`)
 const hasPrimary = new Set((haveImages ?? []).filter(r => r.is_primary).map(r => r.property_id))
 
 console.log(`\n${props.length} listing(s) · ${done.size} image(s) already mirrored`)
@@ -258,9 +271,9 @@ if (only) {
 
 console.log(`  ${jobs.length} image reference(s) across ${perListing.size} listing(s)`)
 
-// Resolve media -> URLs, in batches of 100 (the endpoint's per_page ceiling). A failed batch ends the reading and
-// keeps what was read. `readIds` tells "asked and not served" apart from "never asked".
-const needIds = [...new Set(jobs.map(j => j.mediaId))]
+// Resolve media -> URLs for the ids not held, in batches of 100 (the endpoint's per_page ceiling). A failed batch ends
+// the reading and keeps what was read. `readIds` tells "asked and not served" apart from "never asked".
+const needIds = [...new Set(jobs.filter(j => !isHeld(j)).map(j => j.mediaId))]
 const media = new Map()
 const readIds = new Set()
 let mediaGap = null
@@ -278,12 +291,12 @@ for (let i = 0; i < needIds.length; i += 100) {
 console.log('')
 if (mediaGap) console.log(`::error::the media read is incomplete (${readIds.size}/${needIds.length} ids): ${mediaGap}`)
 
-// A listing is processed only when every one of its ids was read: a partial gallery could pick the wrong main.
-const unread = new Set(jobs.filter(j => !readIds.has(j.mediaId)).map(j => j.prop.id))
+// A listing is processed only when every id it needed was read: a partial gallery could pick the wrong main.
+const unread = new Set(jobs.filter(j => !isHeld(j) && !readIds.has(j.mediaId)).map(j => j.prop.id))
 const readable = jobs.filter(j => !unread.has(j.prop.id))
 const missingMedia = needIds.filter(id => readIds.has(id) && !media.has(id))
 
-// ─── PRIMARY GOES TO THE FIRST *RESOLVABLE* IMAGE ────────────────────────────
+// ─── PRIMARY GOES TO THE FIRST *AVAILABLE* IMAGE ─────────────────────────────
 //
 // Decided HERE and not when the jobs were built, because at that point we do not yet
 // know which media ids actually exist. featured_media is the intended primary, but on
@@ -292,18 +305,27 @@ const missingMedia = needIds.filter(id => readIds.has(id) && !media.has(id))
 // which falls back to sort_order and can put a bathroom on the card.
 //
 // Skipped entirely for a listing that already has a primary: property_images_primary_unique
-// is a UNIQUE index, so a second one is an error, not an overwrite.
+// is a UNIQUE index, so a second one is an error, not an overwrite. When the first available
+// image is already mirrored, nothing is inserted as primary: the repair below promotes its row.
+const sourceOf = j => (media.has(j.mediaId) ? pickVariant(media.get(j.mediaId)).url : null)
+const isDone = j => isHeld(j) || done.has(`${j.prop.id}|${sourceOf(j)}`)
 for (const group of Object.values(readable.reduce((a, j) => ((a[j.prop.id] ??= []).push(j), a), {}))) {
   if (hasPrimary.has(group[0].prop.id)) continue
-  const first = group.find(j => media.has(j.mediaId))
-  if (first) first.isPrimary = true
+  const first = group.find(j => isHeld(j) || media.has(j.mediaId))
+  if (first && !isDone(first)) first.isPrimary = true
 }
-const pending = readable.filter(j =>
-  media.has(j.mediaId) && !done.has(`${j.prop.id}|${pickVariant(media.get(j.mediaId)).url}`))
+const pending = readable.filter(j => media.has(j.mediaId) && !isDone(j))
+
+// Feed position of the row each feed image already has, so the repair promotes the earliest one.
+const feedRank = new Map()
+for (const j of readable) {
+  for (const v of [j.mediaId, sourceOf(j)]) if (v && !feedRank.has(`${j.prop.id}|${v}`)) feedRank.set(`${j.prop.id}|${v}`, j.sortOrder)
+}
+const rowRank = r => Math.min(feedRank.get(`${r.property_id}|${rowMediaId(r)}`) ?? Infinity, feedRank.get(`${r.property_id}|${r.source_url}`) ?? Infinity)
 
 console.log(`\n── plan ──`)
 console.log(`  total references   ${String(jobs.length).padStart(4)}`)
-console.log(`  already mirrored   ${String(readable.filter(j => media.has(j.mediaId)).length - pending.length).padStart(4)}   (skipped — resumable)`)
+console.log(`  already mirrored   ${String(readable.filter(j => isHeld(j) || media.has(j.mediaId)).length - pending.length).padStart(4)}   (skipped — resumable)`)
 console.log(`  to mirror          ${String(pending.length).padStart(4)}`)
 // Not returned by /media: deleted, or private on their side (401 rest_forbidden, e.g. novest-20111).
 if (missingMedia.length) console.log(`  media not served   ${String(missingMedia.length).padStart(4)}   ${missingMedia.slice(0, 10).join(', ')}`)
@@ -384,12 +406,11 @@ async function runPrune(incomplete, incoming = new Map()) {
   return bad === 0
 }
 
-const externalId = new Map(props.map(p => [p.id, p.external_id]))
 const repairLine = (verb, r) => `  ${verb}  ${externalId.get(r.property_id)}  sort=${r.sort_order} -> primary`
 
 if (dry) {
   console.log('\n── writes the applying run would make ──')
-  for (const r of planRepairs(haveImages, noRepair)) console.log(repairLine('repair', r))
+  for (const r of planRepairs(haveImages, noRepair, rowRank)) console.log(repairLine('repair', r))
   for (const [ext, list] of Map.groupBy(work, j => j.prop.external_id)) {
     console.log(`  mirror  ${ext}  ${list.length} photo(s)  main=${list.find(j => j.isPrimary)?.mediaId ?? '-'}  media=${list.map(j => j.mediaId).join(',')}`)
   }
@@ -410,15 +431,15 @@ if (dry) {
 // (20796) is absent from their library — got seven images and no primary. The mapper is
 // fixed, but a fixed mapper does not go back and repair rows it already wrote.
 //
-// Lowest sort_order wins, which is the same fallback Slice 3 already applies at render.
+// The row of the earliest feed image wins; else lowest sort_order, the fallback Slice 3 applies at render.
 {
   let cur
   try {
     cur = (await readAllRows((a, b) => supabase.from('property_images')
-      .select('id,property_id,sort_order,is_primary', { count: 'exact' })
+      .select('id,property_id,url,source_url,sort_order,is_primary', { count: 'exact' })
       .in('property_id', props.map(p => p.id)).order('id').range(a, b))).rows
   } catch (e) { fail(`primary repair read failed: ${e.message}`) }
-  const repairs = planRepairs(cur, noRepair)
+  const repairs = planRepairs(cur, noRepair, rowRank)
   for (const r of repairs) {
     const { error: uErr } = await supabase.from('property_images')
       .update({ is_primary: true }).eq('id', r.id)

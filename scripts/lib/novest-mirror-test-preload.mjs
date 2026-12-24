@@ -60,7 +60,9 @@ function rest(url, method, body) {
     const inList = url.searchParams.get('property_id')?.match(/^in\.\((.*)\)$/)?.[1].split(',').map(s => s.replace(/"/g, ''))
     if (inList) rows = rows.filter(r => inList.includes(r.property_id))
     const from = Number(url.searchParams.get('offset') ?? 0)
-    const page = rows.slice(from, from + Number(url.searchParams.get('limit') ?? 1000))
+    // Only the selected columns come back, so a column the script forgot to ask for is missing here too.
+    const cols = url.searchParams.get('select').split(',')
+    const page = rows.slice(from, from + Number(url.searchParams.get('limit') ?? 1000)).map(r => Object.fromEntries(cols.map(c => [c, r[c]])))
     return json(page, 200, { 'content-range': `${page.length ? `${from}-${from + page.length - 1}` : '*'}/${rows.length}` })
   }
   const primaryTaken = (prop, id) => world.images.some(r => r.property_id === prop && r.is_primary && r.id !== id)

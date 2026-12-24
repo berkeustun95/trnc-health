@@ -16,8 +16,9 @@
 #   gh workflow run novest-images -f only=novest-1,novest-2    # dry, just these (max 10); add -f apply=true to write
 # `only` never combines with limit, prune or timer_slot, writes no heartbeat row and skips the relay-photo job.
 #
-# WHEN NOVEST REFUSES (503 / 429): calls go one at a time, a refused one is retried after 40, 120 and 240 s, and then the
+# WHEN NOVEST REFUSES (5xx / 429): calls go one at a time, a refused one is retried after 60, 240 and 600 s, and then the
 # run stops calling Novest and ends red; no Novest call starts after 30 min. What was left is picked up by a later run.
+# One exception: a photo download stuck on a 5xx other than 503 fails only that photo (the run still ends red).
 #
 # PRUNE (removes images Novest dropped from a listing's gallery). OFF by default and NEVER on the
 # schedule: --prune is passed only when inputs.prune == 'true' AND the event is workflow_dispatch

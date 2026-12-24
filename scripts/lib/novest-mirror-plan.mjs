@@ -27,14 +27,15 @@ export function orderWork(pending, limit = Infinity) {
   return [...pending.filter(j => j.isPrimary), ...pending.filter(j => !j.isPrimary)].slice(0, limit)
 }
 
-// A listing with images but no primary gets its lowest sort_order row. `skip` holds property ids that must not be
-// touched: the mirror is about to insert their main, or their media records were not all read.
-export function planRepairs(rows, skip = new Set()) {
+// A listing with images but no primary gets the row `rank` puts first (the earliest image of the feed), else its
+// lowest sort_order row. `skip` holds property ids that must not be touched: the mirror is about to insert their main,
+// or their media records were not all read.
+export function planRepairs(rows, skip = new Set(), rank = () => Infinity) {
   const grouped = new Map()
   for (const r of rows) (grouped.get(r.property_id) ?? grouped.set(r.property_id, []).get(r.property_id)).push(r)
   return [...grouped]
     .filter(([id, g]) => !skip.has(id) && !g.some(r => r.is_primary))
-    .map(([, g]) => g.slice().sort((a, b) => a.sort_order - b.sort_order)[0])
+    .map(([, g]) => g.slice().sort((a, b) => (rank(a) === rank(b) ? a.sort_order - b.sort_order : rank(a) - rank(b)))[0])
 }
 
 // The last line of a run that stopped calling Novest. `left` is null when not even the listing feed was read.

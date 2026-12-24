@@ -105,7 +105,7 @@ console.log('a partial media read')
   const images = [have(3, 3001, 1)]
   const r = mirror(world(many, { faults: [second], images, notServed: [1001] }))
   t('only listings whose ids were all read are processed; red', [r.status, r.inserted.length, r.inserted.every(m => m >= 1000 && m < 1060)], [1, 59, true])
-  t('  "not served" and "never read" are reported apart', [/media not served\s+1\s+1001/.test(r.stdout), /never read\s+63\s+reference\(s\) of 2 listing\(s\)/.test(r.stdout), r.stdout.includes('the media read is incomplete (100/123 ids)')], [true, true, true])
+  t('  "not served" and "never read" are reported apart', [/media not served\s+1\s+1001/.test(r.stdout), /never read\s+63\s+reference\(s\) of 2 listing\(s\)/.test(r.stdout), r.stdout.includes('the media read is incomplete (100/122 ids)')], [true, true, true])
   t('  a listing that was not read is not repaired', r.repairs, [])
   t('  no query string in the output', /[?&](include|_fields|per_page|page)=/.test(r.all), false)
   const pr = mirror(world(many, { faults: [second], images: [have(1, 9999, 70)] }), ['--prune'], { IN_PRUNE: 'true' })
@@ -120,7 +120,7 @@ console.log('Novest refuses')
 {
   const down = mirror(world(undefined, { images: [have(1, 101, 0), have(1, 102, 1)], faults: [{ match: '^GET /wp-json/wp/v2/properties', times: -1, status: 503, headers: { 'retry-after': '6' } }] }))
   const asked = down.novest.map(x => x.at)
-  t('listing feed refused: 4 calls with 40/120/240 s between, then nothing', [down.status, asked.slice(1).map((a, i) => a - asked[i])], [1, [40, 120, 240]])
+  t('listing feed refused: 4 calls with 60/240/600 s between, then nothing', [down.status, asked.slice(1).map((a, i) => a - asked[i])], [1, [60, 240, 600]])
   t('  nothing is processed, not even a repair', down.writes, [])
   t('  the last line blames Novest and says nothing was processed', down.last, "::error::Novest's own server is refusing requests (503). The cause is outside ADA. Nothing was processed; the next run tries again.")
   t('  clean error line without a query string', [down.all.includes('::error::Reading the Novest listing feed failed'), /[?&](orderby|per_page)=/.test(down.all), /\n\s+at /.test(down.all)], [true, false, false])
@@ -131,7 +131,7 @@ console.log('Novest refuses')
   t('  last line names what was left', img.last, "::error::Novest's own server is refusing requests (503). The cause is outside ADA. 3 listing(s) were left for the next run.")
 
   const twice = mirror(world(undefined, { faults: [download(101, { status: 503, times: 1 }), download(302, { status: 503, times: 1 })] }))
-  t('each refused request gets its own ladder; a run that recovers is green with no stop line', [twice.status, twice.inserted.length, (twice.stdout.match(/wait=40s retry 1\/3/g) ?? []).length, stopLines(twice)], [0, 7, 2, 0])
+  t('each refused request gets its own ladder; a run that recovers is green with no stop line', [twice.status, twice.inserted.length, (twice.stdout.match(/wait=60s retry 1\/3/g) ?? []).length, stopLines(twice)], [0, 7, 2, 0])
 
   const limited = mirror(world(undefined, { faults: [download(101, { status: 429 })] }))
   t('429: stops with its own line, not "outside ADA"', [limited.status, limited.last, OUTSIDE.test(limited.all)], [1, '::error::Novest is rate limiting this job (429). 3 listing(s) were left for the next run.', false])
@@ -154,6 +154,63 @@ console.log('Novest refuses')
   }
   t('through the relay only a 503 it passed on from Novest is called outside ADA', [await refusedBy({ 'x-relay-source': 'upstream' }), await refusedBy({ 'x-relay-source': 'relay' }), await refusedBy({})], [true, false, false])
   t('nothing left -> no stop line', [stopLine({ kind: 'novest-5xx', status: 503 }, 0), stopLine(null, 3)], [null, null])
+}
+
+console.log('one photo that always fails')
+for (const [name, bad500, inserted] of [['a main', 101, [201, 202, 301, 302]], ['not a main', 102, [101, 103, 201, 202, 301, 302]]]) {
+  const r = mirror(world(undefined, { faults: [download(bad500, { status: 500 })] }))
+  t(`500 on ${name}: only what depends on it is left, red, no stop line`, [r.status, r.inserted, r.downloads.filter(m => m === bad500).length, stopLines(r), OUTSIDE.test(r.all)], [1, inserted, 4, 0, false])
+  t('  reported as one failed photo', [/ 1 failure\(s\) /.test(r.all), r.all.includes(`novest-1/${bad500}`), r.all.includes('not attempted')], [true, true, false])
+}
+{
+  const r = mirror(world(undefined, { faults: [{ match: '^GET /wp-json/wp/v2/media', times: -1, status: 500 }] }))
+  t('500 on an API call still stops the run', [r.status, r.writes, r.last.includes('3 listing(s) were left')], [1, [], true])
+}
+
+console.log('a media record is read only for a photo that is not mirrored yet')
+{
+  const asked = r => r.novest.filter(x => x.line.includes('/media')).flatMap(x => new URLSearchParams(x.line.split('?')[1]).get('include').split(',').map(Number))
+  const two = { 1: [1101, 1102, 1103], 2: [2201, 2202] }
+  const all = [have(1, 1101, 0, true), have(1, 1102, 1), have(1, 1103, 2), have(2, 2201, 0, true), have(2, 2202, 1)]
+  const quiet = mirror(world(two, { images: all }))
+  t('quiet run: the feed request and nothing else', [quiet.status, quiet.novest.length, asked(quiet), quiet.downloads, quiet.writes], [0, 1, [], [], []])
+  t('  and the plan says so', /total references +5\n +already mirrored +5 .*\n +to mirror +0\n/.test(quiet.stdout), true)
+  const gone = mirror(world({ 1: [1101, 1102], 2: [2201] }, { images: [have(1, 1101, 0, true), have(2, 2201, 0, true)], notServed: [1102] }))
+  t('quiet run with one photo Novest does not serve: feed + one media read', [gone.status, gone.novest.length, asked(gone)], [0, 2, [1102]])
+
+  const shared = mirror(world({ 1: [1101, 1500], 2: [2201, 1500] }, { images: [have(1, 1101, 0, true), have(1, 1500, 1), have(2, 2201, 0, true)] }))
+  t('a media id shared by two listings is read and mirrored for the one that lacks it, once', [asked(shared), shared.downloads, shared.writes.filter(x => x.op === 'insert').map(x => x.property_id)], [[1500], [1500], ['p2']])
+
+  const main = mirror(world({ 1: [1101, 1102, 1103] }, { images: [have(1, 1102, 0), have(1, 1101, 5)] }))
+  t('no primary, main already mirrored: THAT row is promoted, not the lowest sort_order', [main.repairs, main.inserted, main.primaries, asked(main)], [['p1:5'], [1103], [], [1103]])
+  const dryMain = mirror(world({ 1: [1101, 1102, 1103] }, { images: [have(1, 1102, 0), have(1, 1101, 5)] }), ['--dry'])
+  t('  the dry run prints the same repair', [...dryMain.stdout.matchAll(/repair {2}\S+ {2}sort=(\d+)/g)].map(m => m[1]), ['5'])
+  const stray = { ...have(1, 1199, 0), url: 'https://x.invalid/storage/v1/object/public/property-images/partner/novest/novest-1/1.jpg', source_url: null }
+  t('a row that no feed image identifies never outranks one that is', mirror(world({ 1: [1101] }, { images: [stray, have(1, 1101, 5)] })).repairs, ['p1:5'])
+  const noMain = mirror(world({ 1: [1101, 1102] }, { images: [have(1, 1102, 0)] }))
+  t('no primary, main not mirrored: inserted as main, no repair', [noMain.primaries, noMain.repairs], [[1101], []])
+  const second = mirror(world({ 1: [1101, 1102, 1103] }, { images: [have(1, 1103, 1), have(1, 1102, 3)], notServed: [1101] }))
+  t('main not served: the next feed image already mirrored is the one promoted', [second.repairs, second.inserted], [['p1:3'], []])
+
+  const legacy = { ...have(1, 1101, 0, true), url: 'https://x.invalid/storage/v1/object/public/property-images/partner/novest/novest-1/1.jpg' }
+  const kept = mirror(world({ 1: [1101] }, { images: [legacy] }))
+  t('a url that does not parse: the record is read and source_url decides (no re-mirror)', [asked(kept), kept.inserted], [[1101], []])
+  const other = { ...have(1, 1101, 0), url: have(2, 1101, 0).url, source_url: `${HOST}/wp-content/uploads/old.jpg` }
+  const foreign = mirror(world({ 1: [1101], 2: [2201] }, { images: [other, have(2, 2201, 0, true)] }))
+  t("a url naming another listing does not count", [asked(foreign), foreign.downloads], [[1101], [1101]])
+  const replaced = { ...have(1, 1101, 0, true), source_url: `${HOST}/wp-content/uploads/old.jpg` }
+  t('a normal run does not notice a replaced file (the stated trade-off)', mirror(world({ 1: [1101] }, { images: [replaced] })).novest.length, 1)
+
+  const pr = mirror(world(two, { images: all }), ['--prune'], { IN_PRUNE: 'true' })
+  t('--prune reads every id', [pr.status, asked(pr).sort()], [0, [1101, 1102, 1103, 2201, 2202]])
+
+  const part = mirror(world(two, { images: [have(1, 1101, 0), have(1, 1102, 1), have(1, 1103, 2)], faults: [{ match: '^GET /wp-json/wp/v2/media', times: -1, status: 404 }] }))
+  t('a failed media read does not hold back a fully mirrored listing', [part.status, part.repairs, /never read +2 +reference\(s\) of 1 listing\(s\)/.test(part.stdout), /already mirrored +3 /.test(part.stdout)], [1, ['p1:0'], true, true])
+
+  const sizes = { 1: range(1000, 3), 2: range(2000, 13) }
+  const only = mirror(world(sizes), ['--only', 'novest-1,novest-2'])
+  t('--only, two listings with 3 + 13 photos: 1 feed + 1 media + 16 downloads', [only.status, only.novest.length, asked(only).length, only.downloads.length], [0, 18, 16, 16])
+  t('  --only holds mirrored ids too', asked(mirror(world(sizes, { images: range(1000, 3).map((m, i) => have(1, m, i, !i)) }), ['--only', 'novest-1,novest-2'])).length, 13)
 }
 
 console.log('a body that is not an image')
@@ -207,13 +264,18 @@ for (const args of [[], ['--limit', '3']]) {
   t(`${label}: the repair positive control is in it`, apply.repairs.includes('p4:0'), true)
 }
 
-console.log('pacing with retries and downloads')
+console.log('the limiter with retries and downloads')
 {
   let clock = 0, n = 0
   const at = []
   const f = createRetryingFetch({ fetch: async () => { at.push(clock); return new Response('x', { status: ++n % 5 === 0 ? 503 : 200 }) }, route: 'relay', rate: { calls: 4, windowMs: 65000, countDownloads: true }, sleep: async ms => { clock += ms }, now: () => clock, log: () => {} })
   await Promise.all(range(0, 20).map(i => f(`${HOST}/${i % 2 ? 'wp-content/uploads/a.jpg' : 'wp-json/wp/v2/media'}`, {})))
-  t('never more than 4 calls in any 65 s, never closer than 16.25 s', [Math.max(...at.map(x => at.filter(y => y >= x && y < x + 65000).length)), Math.min(...at.slice(1).map((a, i) => a - at[i]))], [4, 16250])
+  t('never more than 4 calls in any 65 s; the first 4 start at once', [Math.max(...at.map(x => at.filter(y => y >= x && y < x + 65000).length)), at.slice(0, 4)], [4, [0, 0, 0, 0]])
+  clock = 0
+  const starts = []
+  const g = createRetryingFetch({ fetch: async () => { starts.push(clock); return new Response('x') }, route: 'relay', rate: { calls: 4, windowMs: 65000, countDownloads: true }, sleep: async ms => { clock += ms }, now: () => clock, log: () => {} })
+  await Promise.all(range(0, 18).map(() => g(`${HOST}/wp-json/wp/v2/media`, {})))
+  t('the 18 calls of that --only run: the last starts after 260 s on the relay', starts.at(-1), 260000)
 }
 
 console.log('workflow wiring')
