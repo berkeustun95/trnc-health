@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 877,
+      "commit": "63b08a6c675b22ff21803914e35396b349856d8a",
+      "what": "Policy-updated notice: body scrolls so the buttons stay reachable at large text",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
