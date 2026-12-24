@@ -6,7 +6,7 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, shadow, category as CAT, type, radii, elevation, TAP } from '../constants/theme'
+import { colors, shadow, category as CAT, type, radii, elevation, TAP, space } from '../constants/theme'
 import { REDESIGN } from '../constants/redesign'
 import { IconButton, InfoRow, ContactBar, Button, RemoteImage, PageCanvas } from '../components/ui'
 import { useCoveredTopBar, CoveredBand } from '../components/ui/DetailScaffold'
@@ -627,24 +627,24 @@ const rs = StyleSheet.create({
                  paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.pill, backgroundColor: 'rgba(0,0,0,0.6)' },
   counterText: { ...type.meta, fontFamily: 'Inter_700Bold', color: '#fff' },
   sheet:       { marginTop: -28, backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
-                 paddingHorizontal: 20, paddingTop: 20, minHeight: 300 },
+                 paddingHorizontal: space[16], paddingTop: space[16], minHeight: 300 },
   tagRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   tag:         { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
   tagText:     { ...type.meta, fontFamily: 'Inter_700Bold' },
   title:       { ...type.detailTitle, color: colors.textPrimary },
-  price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: 6 },
+  price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: space[8] },
   rows:        { marginTop: 12 },
-  section:     { ...type.sectionHeading, color: colors.textPrimary, marginTop: 24, marginBottom: 10 },
+  section:     { ...type.sectionHeading, color: colors.textPrimary, marginTop: space[24], marginBottom: space[12] },
   factGrid:    { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.soft, borderRadius: radii.tile, padding: 6 },
   fact:        { width: '50%', paddingVertical: 8, paddingHorizontal: 8 },
   factLabel:   { ...type.meta, color: colors.textSecondary },
   factValue:   { ...type.rowTitle, color: colors.textPrimary, marginTop: 2 },
-  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 10 },
+  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space[24], marginBottom: space[12] },
   translateBtn:{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.pill,
                  backgroundColor: colors.primaryLight },
   translateText:{ ...type.small, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   description: { ...type.body, fontSize: 15, lineHeight: 23, color: colors.textPrimary },
-  note:        { ...type.meta, color: colors.textSecondary, marginTop: 10, fontStyle: 'italic' },
+  note:        { ...type.meta, color: colors.textSecondary, marginTop: space[8], fontStyle: 'italic' },
   amenityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   amenityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.pill,
                  backgroundColor: colors.soft },
