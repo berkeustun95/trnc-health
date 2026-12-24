@@ -50,6 +50,9 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
   const flagged = []   // ids + kind only: a cut that removed more than a short contact block
   const unknown = new Set()
   const unplaced = new Set()   // has a city term we could not turn into an area
+  const oddType = new Set()    // has a type slug we do not know, whatever it mapped to
+  const carried = new Set(feed.flatMap(p => (p.property_feature || []).map(i => F.get(i)?.slug)))
+  const goneFlags = Object.entries(FEATURE_TO_COLUMN).filter(([slug]) => !carried.has(slug)).map(([, column]) => column)
 
   for (const p of feed) {
     const typeSlugs = (p.property_type || []).map(i => T.get(i)?.slug).filter(Boolean)
@@ -123,7 +126,8 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
     row.content_hash = await sha256Hex(JSON.stringify(MUTABLE.map(k => row[k] ?? null)))
     rows.push(row)
     if (p.property_city?.length && !area) unplaced.add(row.external_id)
+    if (typeSlugs.some(s => s !== KONUT && !TYPE_PRIORITY.some(([, slugs]) => slugs.includes(s)))) oddType.add(row.external_id)
   }
 
-  return { rows, skipped, flagged, unknown, unplaced }
+  return { rows, skipped, flagged, unknown, unplaced, oddType, goneFlags }
 }

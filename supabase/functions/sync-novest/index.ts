@@ -132,27 +132,33 @@ async function run(caller: string, started: number): Promise<Response> {
     if (!feed.length) throw new Error('feed returned ZERO listings — refusing to run')
 
     // ── Map ─────────────────────────────────────────────────────────────────
-    const { rows, skipped, flagged, unknown, unplaced } = await mapListings(feed, terms, say)
+    const { rows, skipped, flagged, unknown, unplaced, oddType, goneFlags } = await mapListings(feed, terms, say)
 
     // ── Diff ────────────────────────────────────────────────────────────────
     const { data: existing, error: readErr } = await readAllResult((a: number, b: number) => supabase
-      .from('properties').select('external_id,status,content_hash,district,area', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
+      .from('properties').select('external_id,status,content_hash,district,area,property_type,furnished,gated_community', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
     if (readErr) throw new Error(`read failed: ${readErr.message}`)
 
-    type ExistingRow = { external_id: string; status: string; content_hash: string | null; district: string | null; area: string | null }
+    type ExistingRow = {
+      external_id: string; status: string; content_hash: string | null; district: string | null; area: string | null
+      property_type: string | null; furnished: boolean | null; gated_community: boolean | null
+    }
     const prev = new Map(((existing ?? []) as ExistingRow[]).map(r => [r.external_id, r] as const))
     const presentIds = rows.map(r => r.external_id)
     const presentSet = new Set(presentIds)
 
     const inserts = rows.filter(r => !prev.has(r.external_id))
     // A held listing keeps its stored row (no update, relist or delist): a term we do not know,
-    // or a city we can no longer place that would blank the stored area.
+    // or one that looks renamed and would change the stored type or blank a stored area or flag.
     const held = new Set(unknown)
     for (const r of rows) {
       const old = prev.get(r.external_id)
       // Karpaz villages arrive under the İskele state; only the city term moves them to karpaz.
       const sameDistrict = r.district === old?.district || (old?.district === 'karpaz' && r.district === 'iskele')
       if (old?.area && unplaced.has(r.external_id) && sameDistrict) held.add(r.external_id)
+      if (old?.property_type && oddType.has(r.external_id) && r.property_type !== old.property_type) held.add(r.external_id)
+      // Only a slug gone from the whole feed reads as renamed; otherwise the partner removed it here.
+      if (goneFlags.some(c => old?.[c as 'furnished' | 'gated_community'] === true && r[c] === null)) held.add(r.external_id)
     }
     const known = rows.filter(r => prev.has(r.external_id) && !held.has(r.external_id))
     const updates = known.filter(r => prev.get(r.external_id)!.content_hash !== r.content_hash)

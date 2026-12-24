@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { readFeed } from '../supabase/functions/sync-novest/read-feed.mjs'
+import { TYPE_PRIORITY, KONUT, INTENT_BY_STATUS, DISTRICT_BY_STATE, AREA_ALIASES, FEATURE_TO_COLUMN } from '../supabase/functions/_shared/novest-feed.mjs'
+import { AREAS_BY_REGION, areaSlug } from '../constants/areas.js'
 import { runSync, feedServer, normaliseWrites, TAXONOMIES } from './lib/sync-novest-harness.mjs'
 
 const INDEX = fileURLToPath(new URL('../supabase/functions/sync-novest/index.ts', import.meta.url))
@@ -395,6 +397,104 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   check(isStamp(r.writes.at(-1)), 'slow run: stamp last')
   const bad = await sync([], { novest: () => later(40_000, () => new Response('', { status: 503 })) })
   eq([bad.status, record(bad)], [202, [1, 'failed', 'novest_site_down_outside_ada']], 'slow failure is still recorded')
+}
+
+// A renamed term beside a known one, and a renamed flag feature.
+{
+  const price = { fave_property_price: ['123000'] }
+  const row = (id, over) => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...over })
+  for (const [name, type, was] of [['land beside commercial', ['ticari', 'yeni-tip'], 'land'],
+    ['studio beside apartment', ['apartman-dairesi', 'yeni-tip'], 'studio'], ['villa beside apartment', ['konut', 'yeni-tip', 'apartman'], 'villa']]) {
+    const r = await sync([listing(201, { ...BASIC, type })], { dbRows: [row(201, { property_type: was })] })
+    eq([touching(r, 'novest-201').length, r.body.held, record(r)], [0, ['novest-201'], [1, 'warning', 'novest_unknown_term']], `renamed ${name}: held`)
+  }
+  const same = await sync([listing(201, { ...BASIC, type: ['villa', 'yeni-tip'], meta: price })], { dbRows: [row(201, { property_type: 'villa' })] })
+  eq([same.body.held, same.writes[0].payload?.[0].price, record(same)], [[], 123000, [1, 'ok', null]], 'same type beside an unknown term: price still updates')
+  const dbRows = [row(201, { furnished: true }), row(202, { furnished: true })]
+  const one = await sync([listing(201, BASIC), listing(202, { ...BASIC, features: [['esyali']] })], { dbRows })
+  eq([one.body.held, one.writes[0].payload?.map(x => x.furnished), record(one)], [[], [null, true], [1, 'ok', null]], 'a flag removed from one listing while another carries it: updates')
+}
+
+// The whole class: rename each slug the mapping relies on, everywhere in the feed. A stored listing must be held or keep its facts.
+{
+  const types = [...TYPE_PRIORITY.flatMap(([, slugs]) => slugs), KONUT]
+  const statuses = Object.keys(INTENT_BY_STATUS)
+  const states = Object.keys(DISTRICT_BY_STATE)
+  const flags = Object.keys(FEATURE_TO_COLUMN)
+  const stateOf = region => states.find(s => DISTRICT_BY_STATE[s] === (region === 'karpaz' ? 'iskele' : region))
+  const places = Object.entries(AREAS_BY_REGION).flatMap(([region, names]) => names.flatMap(n => {
+    const area = areaSlug(n)
+    return [area, ...Object.keys(AREA_ALIASES).filter(a => AREA_ALIASES[a] === area)].map(city => ({ state: stateOf(region), city, area }))
+  }))
+  const cities = [...new Set(places.map(p => p.city))]
+  const pairs = list => list.flatMap((a, i) => list.slice(i + 1).map(b => [a, b]))
+  const base = { type: ['villa'], status: ['satilik'], state: ['girne'], city: [], features: [] }
+  const specs = [
+    ...types.map(t => ({ type: [t] })), ...pairs(types).map(type => ({ type })),
+    ...pairs(types.filter(t => t !== KONUT)).map(type => ({ type: [KONUT, ...type] })),
+    ...[...statuses.map(s => [s]), ...pairs(statuses), ...pairs(statuses).map(p => [...p].reverse())].map(status => ({ status })),
+    ...[...states.map(s => [s]), ...pairs(states), ...pairs(states).map(p => [...p].reverse())].map(state => ({ state })),
+    ...places.map(p => ({ state: [p.state], city: [p.city] })),
+    ...[...flags.map(f => [f]), flags].map(features => ({ features })),
+  ].map(spec => ({ ...base, ...spec }))
+  const tables = { type: types, status: statuses, state: states, city: cities, features: flags }
+  const build = (spec, i, gone = new Set()) => {
+    const as = (key, slug) => (gone.has(`${key}/${slug}`) ? `x-${slug}` : slug)
+    const t = Object.fromEntries(Object.keys(tables).map(k => [k, spec[k].map(s => as(k, s))]))
+    return listing(1000 + i, { ...t, features: t.features.map(f => [f]) })
+  }
+  const onePage = list => () => new Response(JSON.stringify(list), { headers: { 'x-wp-total': String(list.length), 'x-wp-totalpages': '1' } })
+  const run = (list, dbRows) => runSync({ indexPath: INDEX, novest: onePage(list), dbRows })
+  const first = await run(specs.map((s, i) => build(s, i)))
+  const rows = first.writes[0].payload.map(r => ({ ...r, status: 'active' }))
+  eq([first.status, rows.length, first.body.held], [200, specs.length, []], 'class: every listing is stored as the current mapping gives it')
+  const byId = new Map(rows.map(r => [r.external_id, r]))
+  const stored = (i, field) => byId.get(`novest-${1000 + i}`)?.[field]
+  for (const p of places) {
+    const i = specs.findIndex(s => s.city[0] === p.city && s.state[0] === p.state)
+    eq(stored(i, 'area'), p.area, `class: ${p.city} under ${p.state} is stored with its area`)
+  }
+  check(rows.some(r => r.district === 'karpaz' && r.area), 'class: Karpaz villages are among them')
+
+  // Slugs no listing shares are renamed in the same run.
+  const batches = []
+  for (const [key, slugs] of Object.entries(tables)) {
+    check(slugs.length > 0, `class: no ${key} slugs derived`)
+    for (const slug of slugs) {
+      const ids = specs.flatMap((s, i) => (s[key].includes(slug) ? [i] : []))
+      check(ids.length > 0, `class: no listing carries ${key}/${slug}`)
+      let b = batches.find(x => ids.every(i => !x.ids.has(i)))
+      if (!b) batches.push(b = { gone: new Set(), ids: new Set() })
+      b.gone.add(`${key}/${slug}`)
+      ids.forEach(i => b.ids.add(i))
+    }
+  }
+  const FACTS = ['intent', 'property_type', 'district', 'area', 'furnished', 'gated_community', 'status']
+  const changed = new Map()
+  for (const { gone } of batches) {
+    const unused = (key, list) => list.find(s => !gone.has(`${key}/${s}`))
+    const other = { ...base, type: [unused('type', types)], status: [unused('status', statuses)], state: [unused('state', states)] }
+    // Never stored, so a rename that skips many listings cannot trip the delist floor.
+    const filler = Array.from({ length: Math.ceil(specs.length * 0.7) }, (_, i) => build(other, 5000 + i))
+    const r = await run([...specs.map((s, i) => build(s, i, gone)), ...filler], rows)
+    eq(r.status, 200, `class: run without ${[...gone][0]} finished`)
+    const held = new Set(r.body.held)
+    const after = new Map(rows.map(x => [x.external_id, { ...x }]))
+    for (const w of r.writes) {
+      if (w.kind === 'upsert') for (const x of w.payload) after.has(x.external_id) && Object.assign(after.get(x.external_id), x)
+      else for (const id of idsIn(w)) after.has(id) && Object.assign(after.get(id), w.values)
+    }
+    for (const [id, was] of byId) {
+      const fields = FACTS.filter(f => after.get(id)[f] !== was[f])
+      if (!fields.length) continue
+      const i = Number(id.slice('novest-'.length)) - 1000
+      const slug = [...gone].find(g => { const [key, s] = g.split('/'); return specs[i][key].includes(s) })
+      if (held.has(id)) check(false, `class: ${id} is held but was written`)
+      else changed.set(slug, [...(changed.get(slug) ?? []), `${fields.join('+')} (${specs[i].type.join(',')})`])
+    }
+  }
+  for (const [slug, list] of changed) check(false, `class: without ${slug}, ${list.length} stored listing(s) changed unheld, e.g. ${list[0]}`)
+  console.log(`class: ${Object.entries(tables).map(([k, v]) => `${k} ${v.length}`).join(', ')} slugs renamed, ${specs.length} listings, ${batches.length} runs`)
 }
 
 if (problems.length) {
