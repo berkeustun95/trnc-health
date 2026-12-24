@@ -33,7 +33,7 @@ export function createRetryingFetch({ fetch: base, route, rate = null, sleep = m
   let used = 0
   const starts = []
   let gate = Promise.resolve()
-  const st = { api: 0, downloads: 0, waitedMs: 0, api429: 0, download429: 0, busy: 0 }
+  const st = { api: 0, downloads: 0, waitedMs: 0, api429: 0, download429: 0, busy: 0, server: 0 }
 
   // Serialised so concurrent download workers queue one at a time and waitedMs is wall-clock, not a sum of overlaps.
   const take = async () => {
@@ -65,6 +65,8 @@ export function createRetryingFetch({ fetch: base, route, rate = null, sleep = m
     }
   }
 
+  // Retried: a 429, a relay "busy" refusal and any 5xx Novest answers itself. Only the refused request is asked again, so a list
+  // read goes on from the page it stopped at. One budget per run for all of them: a site that stays down still ends the run red.
   async function retryingFetch(url, init) {
     const path = new URL(String(url)).pathname
     const isDownload = path.startsWith(DOWNLOAD_PATH)
@@ -72,19 +74,20 @@ export function createRetryingFetch({ fetch: base, route, rate = null, sleep = m
       if (rate && (rate.countDownloads || !isDownload)) await acquire()
       if (isDownload) st.downloads++; else st.api++
       const { res, busy } = await attempt(url, init)
-      if (!busy && res.status !== 429) return res
-      if (busy) st.busy++; else if (isDownload) st.download429++; else st.api429++
+      const server = !busy && res.status >= 500
+      if (!busy && !server && res.status !== 429) return res
+      if (busy) st.busy++; else if (server) st.server++; else if (isDownload) st.download429++; else st.api429++
       const retryAfter = sanitizeRetryAfter(busy ? busy.retryAfter : res.headers.get('retry-after'))
       const raText = `Retry-After: ${retryAfter ?? 'none'}`
-      const what = busy ? 'relay refused: busy (429)' : `Novest answered 429 ${route === 'relay' ? 'via relay' : '(direct)'}`
+      const what = busy ? 'relay refused: busy (429)' : `Novest answered ${res.status} ${route === 'relay' ? 'via relay' : '(direct)'}`
       if (used >= MAX_RETRIES) {
-        log(`novest ${busy ? 'relay refused busy' : '429'} route=${route} path=${path} ${raText} retry budget exhausted ${used}/${MAX_RETRIES}`)
+        log(`novest ${busy ? 'relay refused busy' : res.status} route=${route} path=${path} ${raText} retry budget exhausted ${used}/${MAX_RETRIES}`)
         throw new Error(`${what} on ${path} (${raText}); retry budget used ${used}/${MAX_RETRIES}`)
       }
       used++
       const ms = waitMs(retryAfter)
       if (res) res.body?.cancel?.().catch(() => {})
-      log(`novest ${busy ? 'relay refused busy' : '429'} route=${route} path=${path} ${raText} wait=${ms / 1000}s retries ${used}/${MAX_RETRIES}`)
+      log(`novest ${busy ? 'relay refused busy' : res.status} route=${route} path=${path} ${raText} wait=${ms / 1000}s retries ${used}/${MAX_RETRIES}`)
       await sleep(ms)
     }
   }
@@ -97,7 +100,7 @@ export function createRetryingFetch({ fetch: base, route, rate = null, sleep = m
       : rate?.countDownloads ? `${st.downloads}, no 429 (paced by the limiter, so no evidence either way)`
       : `${st.downloads}, no 429 (unpaced: downloads do not seem to count)`
     return `novest calls: route=${route} limiter=${lim} calls=${st.api + st.downloads} (api ${st.api}, downloads ${st.downloads}) limiter-wait=${Math.round(st.waitedMs / 1000)}s ` +
-      `429s: api ${st.api429}, downloads ${st.download429}, relay-busy ${st.busy} retries ${used}/${MAX_RETRIES} | downloads: ${dl}`
+      `429s: api ${st.api429}, downloads ${st.download429}, relay-busy ${st.busy} server-errors ${st.server} retries ${used}/${MAX_RETRIES} | downloads: ${dl}`
   }
   return retryingFetch
 }
