@@ -13,6 +13,11 @@
 #   gh workflow run novest-images                              # dry
 #   gh workflow run novest-images -f apply=true                # mirror everything due
 #   gh workflow run novest-images -f apply=true -f limit=20    # first 20
+#   gh workflow run novest-images -f only=novest-1,novest-2    # dry, just these (max 10); add -f apply=true to write
+# `only` never combines with limit, prune or timer_slot, writes no heartbeat row and skips the relay-photo job.
+#
+# WHEN NOVEST REFUSES (503 / 429): calls go one at a time, a refused one is retried after 40, 120 and 240 s, and then the
+# run stops calling Novest and ends red; no Novest call starts after 30 min. What was left is picked up by a later run.
 #
 # PRUNE (removes images Novest dropped from a listing's gallery). OFF by default and NEVER on the
 # schedule: --prune is passed only when inputs.prune == 'true' AND the event is workflow_dispatch
@@ -53,6 +58,10 @@ on:
         description: 'Also remove images Novest dropped (prints the plan only unless apply is also true)'
         type: boolean
         default: false
+      only:
+        description: 'Optional: just these listings, like novest-1,novest-2 (max 10). Not with limit or prune'
+        type: string
+        default: ''
       timer_slot:
         description: 'Hermes timer only. Never set by hand: it makes this run count as the scheduled slot (see ops/hermes/slot-timer/README.md)'
         type: boolean
@@ -100,7 +109,7 @@ jobs:
   # only the exact output `false` stops it. See scripts/data-job-gate.mjs.
   gate:
     needs: slot
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.only == '' && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 5
@@ -129,7 +138,7 @@ jobs:
   run:
     runs-on: ubuntu-24.04
     needs: [slot, gate]
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false') }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.only == '' && inputs.timer_slot == false)) && (!cancelled() && needs.slot.outputs.run != 'false' && needs.gate.outputs.run != 'false') }}
     environment: production
     timeout-minutes: 45
     permissions:
@@ -140,6 +149,7 @@ jobs:
       IN_APPLY: ${{ inputs.apply }}
       IN_LIMIT: ${{ inputs.limit }}
       IN_PRUNE: ${{ inputs.prune }}
+      IN_ONLY: ${{ inputs.only }}
       # Set only by the Hermes timer: it behaves as the scheduled run (writes, never prunes) and takes no other input.
       TIMER_SLOT: ${{ inputs.timer_slot == true && 'true' || 'false' }}
       # ONE write gate, read by the Mirror step and the record step: a scheduled or timer-slot run applies, a dispatch only with apply=true.
@@ -151,9 +161,9 @@ jobs:
       NOVEST_RATE_COUNT_DOWNLOADS: ${{ vars.NOVEST_RATE_COUNT_DOWNLOADS }}
     steps:
       - name: Timer slot runs take the defaults only
-        if: ${{ inputs.timer_slot == true && (inputs.apply == true || inputs.limit != '' || inputs.prune == true) }}
+        if: ${{ inputs.timer_slot == true && (inputs.apply == true || inputs.limit != '' || inputs.prune == true || inputs.only != '') }}
         run: |
-          echo "::error::a timer-slot run takes no apply / limit / prune; dispatch by hand without timer_slot"
+          echo "::error::a timer-slot run takes no apply / limit / prune / only; dispatch by hand without timer_slot"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
@@ -169,6 +179,11 @@ jobs:
             [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
           done
           [ -z "$IN_LIMIT" ] || [[ "$IN_LIMIT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::limit must be a positive integer"; exit 1; }
+          if [ -n "$IN_ONLY" ]; then
+            only_re='^novest-[1-9][0-9]{0,8}(,novest-[1-9][0-9]{0,8}){0,9}$'
+            [[ "$IN_ONLY" =~ $only_re ]] || { echo "::error::only takes 1 to 10 listing ids like novest-123, separated by commas, no spaces"; exit 1; }
+            [ "$IN_PRUNE" != "true" ] && [ -z "$IN_LIMIT" ] || { echo "::error::only cannot be combined with limit or prune"; exit 1; }
+          fi
           case "$NOVEST_ROUTE" in
             ''|direct) ;;
             relay|relay-dispatch)
@@ -183,6 +198,9 @@ jobs:
       - name: Relay self-test (offline)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}
         run: node scripts/check-novest-relay.mjs
+      - name: Mirror self-test (offline)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}
+        run: node scripts/check-novest-mirror.mjs
       - name: Mirror
         env:
           NOVEST_RELAY_URL: ${{ secrets.NOVEST_RELAY_URL }}
@@ -196,20 +214,21 @@ jobs:
           [ "$IN_PRUNE" = "true" ] && [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$TIMER_SLOT" != "true" ] && args+=(--prune)
           [ "$WRITE" = "true" ] || args+=(--dry)
           [ -z "$IN_LIMIT" ] || args+=(--limit "$IN_LIMIT")
+          [ -z "$IN_ONLY" ] || args+=(--only "$IN_ONLY")
           node scripts/mirror-novest-images.mjs "${args[@]}"
 
-      # One heartbeat row per real run (applies, no --limit). Non-fatal: a failure to record is one warning (data jobs, slice 2).
+      # One heartbeat row per real run (applies, no --limit, no --only). Non-fatal: a failure to record is one warning (data jobs, slice 2).
       - name: Record the run (data_job_runs)
-        if: ${{ always() && env.WRITE == 'true' && !inputs.limit }}
+        if: ${{ always() && env.WRITE == 'true' && !inputs.limit && !inputs.only }}
         timeout-minutes: 2
         env:
           JOB_STATUS: ${{ job.status }}
-          REAL_RUN: ${{ env.WRITE == 'true' && !inputs.limit }}
+          REAL_RUN: ${{ env.WRITE == 'true' && !inputs.limit && !inputs.only }}
         run: node scripts/record-data-job-run.mjs --status="$JOB_STATUS" --real-run="$REAL_RUN"
 
   # Read-only: one photo through the relay, sha256 compared. No service key in this job's env, no npm ci (built-ins only).
   relay-photo:
-    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.timer_slot == false)) && (github.event_name == 'workflow_dispatch' && inputs.timer_slot == false && (vars.NOVEST_ROUTE == 'relay' || vars.NOVEST_ROUTE == 'relay-dispatch')) }}
+    if: ${{ (!(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') || (github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.apply == false && inputs.limit == '' && inputs.prune == false && inputs.only == '' && inputs.timer_slot == false)) && (github.event_name == 'workflow_dispatch' && inputs.timer_slot == false && inputs.only == '' && (vars.NOVEST_ROUTE == 'relay' || vars.NOVEST_ROUTE == 'relay-dispatch')) }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 10
