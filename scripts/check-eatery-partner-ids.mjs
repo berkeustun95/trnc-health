@@ -2,6 +2,7 @@
 // ─── Website partners: every stored partner_item_id still exists on the partner's site ─────────────
 //
 //   node scripts/check-eatery-partner-ids.mjs          # daily-health (production env: service key, READ ONLY)
+//   … --not-live-out <file>                              # also writes the not-live partners whose site is unreadable (warning)
 //   node scripts/check-eatery-partner-ids.mjs --self   # the pure comparison against its controls only
 //
 // WHY (Berke, 2026-11-02): a website partner's basket hands off as ?cart=<their id>:<qty> (20261159). The ids are THEIR
@@ -10,12 +11,16 @@
 //
 // RED when: a stored id is missing on the site; a website partner's item has no id (it can never reach the cart); a website
 // partner with ids has no site reader below (fail closed); any read fails (HTTP / network / truncation), after retries.
+// WARNING, not red (Berke, 2026-12-24): the site of a partner that is NOT live (eatery_partners.is_active = false) is unreadable for
+// an outside reason (5xx / 429 / network). It goes to --not-live-out, and scripts/eatery-not-live-notice.mjs keeps its issue. A
+// partner whose is_active is true, or not readable, stays red; so does every other problem of a not-live partner.
 // NOTE only (stays green): dishes on the site that ADA does not list (the owner added something: a menu refresh is due).
 //
 // Reads ALL website partners, INACTIVE included (the service key bypasses RLS: Pasatiempo is pre-launch). GET only, nothing is
 // written. The site reader for pasatiempo is its public Firestore (the documents its own SPA loads); the web key is the one the
 // site publishes to every visitor (pasatiempocy.com/firebase-config.js), not a secret.
-import { readFileSync, existsSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, today, isOutsideError, writeNames } from './lib/health-verdict.mjs'
@@ -80,6 +85,11 @@ export function idItemsNamed(entries, pub = new Map(), todayStr = today()) {
   return [...out.values()]
 }
 
+// A failed site read -> 'warn' only when the cause is outside AND the database says the partner is not active. Anything unknown is red.
+export function siteReadLevel(message, isActive, isPublic = false) {
+  return isOutsideError(message) && isActive === false && !isPublic ? 'warn' : 'red'
+}
+
 let controls = 0, bad = 0
 const ctl = (name, got, want) => { controls++; const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) { bad++; console.error(`  ✗ control ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`) } }
 const row = (id, pid) => ({ slug: 'p', id, name: 'd' + id, partner_item_id: pid })
@@ -139,6 +149,13 @@ ctl('outside: 403 mentioning timeout is ours', [isOutsideError('HTTP 403 request
   ctl('masked: numbering is per run and stable within it', [L('b-one'), L('a-one'), L('b-one'), L('open-one')], ['partner #1', 'partner #2', 'partner #1', 'open-one'])
 }
 ctl('items: site down is outside since today', idItems(['eatery_site_down', 'eatery_site_down'], '2026-11-29'), [{ code: 'eatery_site_down', kind: 'outside', since: '2026-11-29' }])
+for (const [name, args, want] of [
+  ['not live + 429 / 503 / network', [['HTTP 429', false], ['HTTP 503', false], ['network error: ECONNRESET', false]], ['warn', 'warn', 'warn']],
+  ['live partner is RED for the same errors', [['HTTP 429', true], ['HTTP 503', true], ['network error: ECONNRESET', true]], ['red', 'red', 'red']],
+  ['not live, but the error is ours', [['HTTP 403', false], ['unreadable body: not JSON on HTTP 200', false], ['more than 50 pages — refusing to guess', false]], ['red', 'red', 'red']],
+  ['liveness unknown is RED', [['HTTP 429', undefined], ['HTTP 429', null]], ['red', 'red']],
+  ['a partner visitors can see is RED whatever the row says', [['HTTP 429', false, true]], ['red']],
+]) ctl(`level: ${name}`, args.map(a => siteReadLevel(...a)), want)
 if (bad) { console.error(`✗ ${bad} control(s) failed — the comparison cannot be trusted`); process.exit(1) }
 if (SELF) { console.log(`✓ partner-id comparison: ${controls} controls`); process.exit(0) }
 
@@ -191,7 +208,7 @@ if (!base || !key) {
   writeVerdict('eatery_partner_ids', idItems(['eatery_db_read']))
   process.exit(1)
 }
-const path = 'eatery_menu_items?select=id,name,partner_item_id,eatery_partners!inner(slug,order_method)&eatery_partners.order_method=eq.website&order=id'
+const path = 'eatery_menu_items?select=id,name,partner_item_id,eatery_partners!inner(id,slug,order_method,is_active)&eatery_partners.order_method=eq.website&order=id'
 const res = await getJson(`${base}/rest/v1/${path}`, { apikey: key, Authorization: `Bearer ${key}`, Prefer: 'count=exact' })
 let stored = []
 if (res.error) { problems.push(`eatery_menu_items read failed: ${res.error}`); readEntries.push({ code: 'eatery_db_read' }) }
@@ -199,7 +216,7 @@ else {
   const total = Number((res.headers.get('content-range') || '').split('/')[1])
   if (!Array.isArray(res.body)) { problems.push('eatery_menu_items returned a non-array body — failing closed'); readEntries.push({ code: 'eatery_db_read' }) }
   else if (Number.isNaN(total) || total !== res.body.length) { problems.push(`truncated or unreadable count: ${res.headers.get('content-range')} vs ${res.body.length} rows`); readEntries.push({ code: 'eatery_db_read' }) }
-  else stored = res.body.map(r => ({ slug: r.eatery_partners.slug, id: r.id, name: r.name, partner_item_id: r.partner_item_id }))
+  else stored = res.body.map(r => ({ slug: r.eatery_partners.slug, partner: r.eatery_partners, id: r.id, name: r.name, partner_item_id: r.partner_item_id }))
 }
 // Who may be named: only partners a logged-out visitor can see. The anon key sees exactly the ACTIVE rows (RLS); the module flags
 // and gates are then applied by publicPartners(). Any read problem = nobody named (the generic wording), never a red of its own.
@@ -214,13 +231,25 @@ if (stored.length && anon) {
   } else console.log('partner names: the public partner list was not readable, generic wording')
 }
 const label = partnerLabel(pub)
-const site = {}, failed = new Set()
+// Keyed, never the id or a plain hash of it: migrations in this public repo hold ids beside names, and a live partner's id is public.
+const refOf = id => createHmac('sha256', key).update(Buffer.from(`eatery-not-live:${id}`)).digest('hex').slice(0, 8)
+const site = {}, failed = new Set(), notLive = []
 for (const slug of new Set(stored.map(r => r.slug))) {
   const r = SITE_READERS[slug]
   if (!r) continue
   try { site[slug] = await readFirestoreIds(r); console.log(`${label(slug)}: ${stored.filter(x => x.slug === slug).length} stored, ${site[slug].size} on the site`) }
-  catch (e) { problems.push(`${label(slug)}: site read failed: ${e.message}`); readEntries.push({ code: isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read', slug }); failed.add(slug) }
+  catch (e) {
+    failed.add(slug)
+    const { id, is_active: isActive } = stored.find(x => x.slug === slug).partner
+    if (siteReadLevel(e.message, isActive, pub.has(slug)) === 'warn') { notLive.push({ label: label(slug), ref: refOf(id), error: e.message }); continue }
+    problems.push(`${label(slug)}: site read failed: ${e.message}`)
+    readEntries.push({ code: isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read', slug })
+  }
 }
+// Not written when our own read failed: the notice would take an empty list for "readable again" and lose its dates.
+const outAt = process.argv.indexOf('--not-live-out')
+if (outAt > 0 && !readEntries.some(e => e.code === 'eatery_db_read')) writeFileSync(process.argv[outAt + 1], JSON.stringify(notLive))
+for (const w of notLive) console.log(`WARNING ${w.label} (ref ${w.ref}): not live in ADA, site unreadable, cause outside ADA (${w.error})`)
 const cmp = compareIds(stored, site, Object.keys(SITE_READERS), failed, label)
 problems.push(...cmp.problems)
 const entries = [...readEntries, ...cmp.entries]
@@ -233,4 +262,4 @@ if (problems.length) {
   for (const p of problems) console.error(`  - ${p}`)
   process.exit(1)
 }
-console.log('✓ eatery partner ids OK')
+console.log(`✓ eatery partner ids OK${notLive.length ? ` (${notLive.length} not-live site(s) unreadable: warning)` : ''}`)

@@ -300,10 +300,41 @@ jobs:
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-eatery-daily.mjs
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partners.mjs --daily
       # Website partners (2026-11-02): every stored partner_item_id (the ?cart= ids) still exists on the partner's own site.
-      # Service key, GET only: inactive partners included. Red on a missing id, an item without one, or any failed read.
+      # Service key, GET only: inactive partners included. Red on a missing id, an item without one, or any failed read, except
+      # an outside failure of a partner that is not live: that is the warning below.
       - name: eatery:partner-ids
         if: success() || failure()
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partner-ids.mjs
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-eatery-partner-ids.mjs --not-live-out "$RUNNER_TEMP/eatery-not-live.json"
+      # A not-live partner's site is unreadable for an outside reason (2026-12-24): a warning with its own issue; the job stays green.
+      # The issue body holds each partner's first day, so the count survives green runs; from day 3 in a row it says NEEDS ACTION.
+      # Berke is mentioned when it opens, when the set changes, on day 3 and every 3 days after. It closes when none is left (readable
+      # again, or live and therefore red above). Partner number + keyed code only, never a name or database id: issues are public.
+      - name: Eatery site unreadable, partner not live (warning, not red)
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail # a failed issue list must stop here, not open a second issue at day 1
+          f="$RUNNER_TEMP/eatery-not-live.json"
+          [ -f "$f" ] || { echo "eatery:partner-ids wrote no list (it failed before the end); nothing to report."; exit 0; }
+          title='Eatery site unreadable, partner not live'
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t and .author.login == "app/github-actions")][0].number // empty')
+          d="$RUNNER_TEMP/eatery-notice"
+          mkdir -p "$d"
+          : > "$d/old.md"
+          if [ -n "$num" ]; then gh issue view "$num" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$d/old.md"; fi
+          node scripts/eatery-not-live-notice.mjs --state "$f" --dir "$d"
+          if [ ! -s "$d/body.md" ]; then
+            [ -z "$num" ] || gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment 'No partner that is not live has an unreadable site any more (readable again, or now live and covered by the red check).'
+          elif [ -z "$num" ]; then
+            printf '\n@berkeustun95\n' >> "$d/body.md"
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$d/body.md"
+          else
+            gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body-file "$d/body.md"
+            [ ! -s "$d/comment.md" ] || gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body-file "$d/comment.md"
+          fi
 
       # KTFF scores (2026-12-10): a match that kicked off 6+ hours ago and still has no score is red (a KTFF "00:00" kick-off is
       # a placeholder: it can flag only from 06:00 local the day AFTER). Anon key (ktff_fixtures is public read), no new secret.
