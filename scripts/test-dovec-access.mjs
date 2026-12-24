@@ -1,6 +1,6 @@
 // Döveç access (static), node only:  node scripts/test-dovec-access.mjs
-// Merge condition: in a production build a guest or normal user has no way to reach any Döveç screen or data; only an admin
-// through AdminScreen's preview entry can. Each check reads the SOURCE and prints what it matched.
+// Live state: in a production build the only user entry is the Emlak card (flag + dovec_settings.published); no deep link, push,
+// Home, Explore or search path, and isAdmin gates nothing but AdminScreen's preview entry. Each check reads the SOURCE and prints what it matched.
 import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -19,12 +19,12 @@ const grep = args => { try { return execFileSync('git', ['grep', '-n', ...args],
 const APP = read('App.js'), ACC = read('screens/AccommodationScreen.js')
 
 // ── T1 flags
-check('T1 DOVEC_PARTNER_LIVE is false (imported)', DOVEC_PARTNER_LIVE === false, `constants/flags.js export = ${DOVEC_PARTNER_LIVE}`)
+check('T1 DOVEC_PARTNER_LIVE is true (imported)', DOVEC_PARTNER_LIVE === true, `constants/flags.js export = ${DOVEC_PARTNER_LIVE}`)
 {
   const g = read('scripts/check-module-flags.mjs')
   const blk = g.slice(g.indexOf('const EXPECTED_SCALARS = {'))
   const m = blk.slice(0, blk.indexOf('\n}')).match(/^\s*DOVEC_PARTNER_LIVE:\s*(\w+)/m)
-  check('T1 check-module-flags EXPECTED_SCALARS baseline DOVEC_PARTNER_LIVE false', !!m && m[1] === 'false', m ? norm(m[0]) : 'no match')
+  check('T1 check-module-flags EXPECTED_SCALARS baseline DOVEC_PARTNER_LIVE true', !!m && m[1] === 'true', m ? norm(m[0]) : 'no match')
 }
 
 // ── T2 DOVEC_PREVIEW source

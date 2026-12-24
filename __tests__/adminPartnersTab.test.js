@@ -89,6 +89,9 @@ const askHide = async name => { await fireEvent.press(screen.getByLabelText(`Hid
 const confirmHide = async () => { await fireEvent.press(screen.getByText('Hide')); await settle() }
 const hide = async name => { await askHide(name); await confirmHide() }
 
+const DOVEC_ARGS = { p_kind: 'dovec', p_ref: 'dovec' }
+let wantDovec = []
+
 beforeEach(() => {
   jest.useFakeTimers()
   mockServer.rows = freshRows()
@@ -100,10 +103,11 @@ beforeEach(() => {
   mockGate.on = false
   mockGate.pending = []
   mockCalls.length = 0
+  wantDovec = []
 })
 afterEach(() => {
-  // Doveç is on hold: no test may ever have reached an rpc for it.
-  expect(mockCalls.filter(([, a]) => String(a?.p_kind ?? '').toLowerCase() === 'dovec')).toEqual([])
+  // An rpc for Doveç is sent only by a test that acts on its row and says so.
+  expect(mockCalls.filter(([, a]) => String(a?.p_kind ?? '').toLowerCase() === 'dovec')).toEqual(wantDovec)
   jest.useRealTimers()
 })
 
@@ -113,16 +117,18 @@ describe('what a row shows', () => {
     expect(screen.getByText('Eateries · 1 of 2 live')).toBeTruthy()
     expect(screen.getByText('Cars · 0 of 1 live')).toBeTruthy()
     expect(screen.getByLabelText('All, 7')).toBeTruthy()
-    expect(screen.getByLabelText('Visible, 4')).toBeTruthy()
-    expect(screen.getByLabelText('Hidden, 3')).toBeTruthy()
+    expect(screen.getByLabelText('Visible, 5')).toBeTruthy()
+    expect(screen.getByLabelText('Hidden, 2')).toBeTruthy()
     expect(screen.getByLabelText('Crunchy, Hidden — Preview only')).toBeTruthy()
     expect(screen.getByLabelText('Cars Co, Hidden — Preview only')).toBeTruthy()
     expect(screen.getByLabelText('Hide Test Diner')).toBeTruthy()
     expect(screen.getByLabelText('Hide Tow A')).toBeTruthy()
     for (const n of ['Crunchy', 'Cars Co']) expect(screen.queryByLabelText(`Hide ${n}`)).toBeNull()
     await only('Dovec')
-    expect(screen.getByLabelText('Dovec Projects, On hold')).toBeTruthy()
-    expect(screen.queryByLabelText('Hide Dovec Projects')).toBeNull()
+    expect(screen.getByText('Property & stay · 1 of 1 live')).toBeTruthy()
+    expect(screen.getByLabelText('Dovec Projects, Visible in app')).toBeTruthy()
+    expect(screen.getByLabelText('Hide Dovec Projects')).toBeTruthy()
+    expect(screen.queryByText('Takes effect after the next app update')).toBeNull()
     await only('Home services')
     expect(screen.getByLabelText('Home services, Locked · live')).toBeTruthy()
     expect(screen.queryByLabelText('Hide Home services')).toBeNull()
@@ -135,9 +141,13 @@ describe('what a row shows', () => {
     expect(screen.queryByText('Test Diner')).toBeNull()
     expect(screen.getByText('Crunchy')).toBeTruthy()
     await fireEvent.changeText(screen.getByLabelText('Search partners'), '')
-    await fireEvent.press(screen.getByLabelText('Hidden, 3'))
+    await fireEvent.press(screen.getByLabelText('Hidden, 2'))
     expect(screen.queryByText('Test Diner')).toBeNull()
     expect(screen.getByText('Cars Co')).toBeTruthy()
+    await only('Dovec')
+    expect(screen.queryByText('Dovec Projects')).toBeNull()
+    await fireEvent.press(screen.getByLabelText('Visible, 5'))
+    expect(screen.getByText('Dovec Projects')).toBeTruthy()
   })
   test('the header tool links open the old tools in More', async () => {
     const { open } = await mountTab()
@@ -178,7 +188,23 @@ describe('hide and undo', () => {
     await waitFor(() => expect(hiddenRows()).toBe(1))
     expect(feedValues(feed).slice(-1)).toEqual([1])
     expect(screen.getByLabelText('Switch Test Diner back on')).toBeTruthy()
-    expect(screen.getByLabelText('Hidden, 4')).toBeTruthy()
+    expect(screen.getByLabelText('Hidden, 3')).toBeTruthy()
+  })
+  test('Doveç hides and switches back on like every other partner', async () => {
+    wantDovec = [['admin_set_partner_off', DOVEC_ARGS], ['admin_undo_partner_off', DOVEC_ARGS]]
+    const { feed } = await mountTab()
+    await only('Dovec')
+    await askHide('Dovec Projects')
+    expect(screen.getByText('Hide Dovec Projects?')).toBeTruthy()
+    expect(screen.getByText(/All its projects disappear/)).toBeTruthy()
+    await confirmHide()
+    await waitFor(() => expect(hiddenRows()).toBe(1))
+    expect(feedValues(feed).slice(-1)).toEqual([1])
+    await fireEvent.press(screen.getByLabelText('Switch Dovec Projects back on'))
+    await settle()
+    expect(hiddenRows()).toBe(0)
+    expect(screen.getByLabelText('Hide Dovec Projects')).toBeTruthy()
+    expect(feedValues(feed).slice(-1)).toEqual([0])
   })
   test('a double tap on Hide sends one call', async () => {
     await mountTab()
@@ -351,9 +377,9 @@ describe('expand affordance', () => {
     await settle()
     expect(screen.getAllByTestId('icon-chevron-up')).toHaveLength(1)
   })
-  test('locked, on-hold and Doveç rows have no chevron', async () => {
+  test('locked rows have no chevron; Doveç has one like every other partner', async () => {
     await mountTab()
-    const want = { 'Test Diner': 1, Crunchy: 1, 'Cars Co': 1, 'Tow A': 1, Veles: 1, 'Dovec Projects': 0, 'Home services': 0 }
+    const want = { 'Test Diner': 1, Crunchy: 1, 'Cars Co': 1, 'Tow A': 1, Veles: 1, 'Dovec Projects': 1, 'Home services': 0 }
     for (const [name, n] of Object.entries(want)) {
       await only(name)
       expect([name, screen.queryAllByTestId('icon-chevron-down').length]).toEqual([name, n])
@@ -402,10 +428,16 @@ describe('expanding a row', () => {
     expect(screen.getByText('Hidden with partner')).toBeTruthy()
     expect(screen.queryByText('Live')).toBeNull()
   })
-  test('Doveç and locked rows do not expand and never call listings', async () => {
+  test('Doveç expands and lists its projects like other partners', async () => {
+    wantDovec = [['admin_partner_listings', DOVEC_ARGS]]
+    mockServer.listings.dovec = [{ id: 'p1', name: 'Fixture Project' }]
     await mountTab()
     await only('Dovec')
-    expect(screen.getByLabelText('Dovec Projects, On hold').props.accessibilityRole).not.toBe('button')
+    await fireEvent.press(screen.getByLabelText('Dovec Projects, Visible in app'))
+    await waitFor(() => expect(screen.queryByText('Fixture Project')).not.toBeNull())
+  })
+  test('locked rows do not expand and never call listings', async () => {
+    await mountTab()
     await only('Home services')
     expect(screen.getByLabelText('Home services, Locked · live').props.accessibilityRole).not.toBe('button')
     expect(calls('admin_partner_listings')).toHaveLength(0)
