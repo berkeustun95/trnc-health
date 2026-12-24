@@ -111,8 +111,8 @@ once as "pending Berke", never as a fix.
 - `space`: 4 · 8 · 12 · 16 · 24 · 32 (Berke, 2026-12-24; 20 stays only for screens not moved yet). By role: 4 icon to its
   text · 8 inside one group · 12 between cards · 16 screen edge, card inside, between blocks · 24 before a new section ·
   32 page end. It does not govern pill/chip/button insides, 1-3pt optical nudges, inset-derived paddings, touch targets,
-  guard-pinned geometry (Home tiles, hero chips) or partner surfaces. Home: Duty/Emergency tiles sit 12 under Oli (first
-  viewport); the blocks below them are 16 apart.
+  guard-pinned geometry (Home tiles, hero chips) or partner surfaces. Home: its blocks stay 12
+  apart, not 16 (16 pushed the event title under the tab bar on the test phone, 2026-12-24).
 - `elevation`: card (y3 blur12 .07) · floating (y8 blur24 .12) · tabBar (y10 blur30 .16). Never a
   border AND a shadow on the same card.
 - `motion`: fast 180 · base 250 · sheetIn 280 · sheetOut 220 · spring {bounciness 4, speed 12}.

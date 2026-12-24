@@ -562,8 +562,8 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 </View>
                 <Text style={r.errorTitle}>{t('dutyUnavailableTitle', lang)}</Text>
                 <Text style={r.errorBody}>{t('dutyUnavailableBody', lang)}</Text>
-                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 18, alignSelf: 'stretch' }} />
-                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: 6 }} /> : null}
+                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[16], alignSelf: 'stretch' }} />
+                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: space[8] }} /> : null}
                 <Text style={r.attribution}>{t('dutyKtebAttribution', lang)}</Text>
               </View>
             </View>
