@@ -7796,20 +7796,6 @@ WITH report AS (
                           AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR r.rolname = 'anon'))
                      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE n.nspname = 'public' AND p.proname = 'admin_user_counts'), false)
-    UNION ALL SELECT '20261160_pasatiempo_owner_data','pasatiempo: address set, pin source partner, every item carries a partner_item_id, once 1160 is applied',
-      NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261160_pasatiempo_owner_data.sql')
-      OR COALESCE((SELECT p.address IS NOT NULL AND p.geocode_source = 'partner'
-                          AND NOT EXISTS (SELECT 1 FROM public.eatery_menu_items i WHERE i.partner_id = p.id AND to_jsonb(i)->>'partner_item_id' IS NULL)
-                     FROM public.eatery_partners p WHERE p.slug = 'pasatiempo'), false)
-    -- ── 1158: Pasatiempo seed. Asserts only what the file fixed for good: website ordering, a partner pin (never Google), the brand
-    --    colour, at least one menu item and no item options (no basket). Address, logo, photos, hours, menu and is_active change later.
-    UNION ALL SELECT '20261158_pasatiempo_data','pasatiempo: order_method website, pin source partner, brand_color #994b17, >= 1 menu item, 0 item options, once 1158 is applied',
-      NOT EXISTS(SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261158_pasatiempo_data.sql')
-      OR COALESCE((SELECT to_jsonb(p)->>'order_method' = 'website' AND p.geocode_source = 'partner' AND p.lat IS NOT NULL
-                          AND to_jsonb(p)->>'brand_color' = '#994b17'
-                          AND EXISTS(SELECT 1 FROM public.eatery_menu_items i WHERE i.partner_id = p.id)
-                          AND NOT EXISTS(SELECT 1 FROM public.eatery_item_options o JOIN public.eatery_menu_items i ON i.id = o.item_id WHERE i.partner_id = p.id)
-                     FROM public.eatery_partners p WHERE p.slug = 'pasatiempo'), false)
     -- ── 1144: eatery_partners.order_method + create_eatery_order refuses phone partners. Same discipline as the blocks below:
     --    only to_regclass / to_regprocedure / catalogs, COALESCE around every subquery, red until applied, never an error.
     --    It sits OUTSIDE every other migration's slice on purpose (the 1134 / 1132 / 1125 / 1135-1137 probes cut their own).

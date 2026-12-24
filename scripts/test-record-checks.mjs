@@ -42,8 +42,8 @@ t('builder: setup + unlisted_check are valid', buildChecks(file([{ check: 'setup
 // ── partner items (20261253): the slug and the menu date go through; a name never does
 const named = [
   { check: 'eatery_menu', code: 'eatery_menu_old', kind: 'ada', item: 'bidda-badadez', at: '2026-10-30' },
-  { check: 'eatery_partner_ids', code: 'eatery_site_down', kind: 'outside', since: '2026-11-29', item: 'pasatiempo' },
-  { check: 'eatery_partner_ids', code: 'eatery_id_gone', kind: 'ada', item: 'pasatiempo' },
+  { check: 'eatery_partner_ids', code: 'eatery_site_down', kind: 'outside', since: '2026-11-29', item: 'some-partner' },
+  { check: 'eatery_partner_ids', code: 'eatery_id_gone', kind: 'ada', item: 'some-partner' },
 ]
 t('builder: item (+ at on eatery_menu_old) passes through unchanged', buildChecks(file(named)), { checks: named, reason: 'ok' })
 t('builder: item on a code that cannot carry one -> null', buildChecks(file([{ ...good[0], item: 'bidda-badadez' }])).checks, null)
