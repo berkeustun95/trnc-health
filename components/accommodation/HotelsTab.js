@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../../lib/supabase'
 import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad } from '../../constants/theme'
 import { REDESIGN } from '../../constants/redesign'
-import { HotelCardSkeleton, SurfaceBone, EmptyState, ErrorState, RemoteImage } from '../ui'
+import { HotelCardSkeleton, SurfaceBone, LOADING_A11Y, EmptyState, ErrorState, RemoteImage } from '../ui'
 import { t } from '../../constants/i18n'
 import FilterDropdown from '../FilterDropdown'
 import { REGIONS, REGION_LABEL_KEY } from '../../constants/regions'
@@ -97,6 +97,9 @@ function HotelPhotos({ hotel, lang }) {
     </View>
   )
 }
+
+// The filter row's own labels, so the loading pills are about as wide and wrap where the real ones do.
+const FILTER_LABELS = ['hotelFilterClass', 'accomFilterDistrict', 'accomFilterArea', 'accomFilterSort']
 
 function HotelCard({ hotel, lang, district }) {
   const [expanded, setExpanded] = useState(false)
@@ -269,9 +272,9 @@ export default function HotelsTab({ lang, initialQuery = '' }) {
 
   if (loading) {
     if (REDESIGN) return (
-      <View style={[hs.root, hs.loading]}>
+      <View style={[hs.root, hs.loading]} {...LOADING_A11Y}>
         <SurfaceBone height={TAP} style={hs.searchBone} />
-        <View style={hs.filterBar}>{[84, 78, 78, 96].map((w, i) => <SurfaceBone key={i} width={w} height={38} />)}</View>
+        <View style={hs.filterBar}>{FILTER_LABELS.map(k => <SurfaceBone key={k} width={48 + t(k, lang).length * 7.2} height={38} />)}</View>
         <View style={hs.listContent}>
           {[0, 1, 2].map(i => <HotelCardSkeleton key={i} photoHeight={hs.photo.height} bodyStyle={hs.cardBody} style={{ marginBottom: 12 }} />)}
         </View>

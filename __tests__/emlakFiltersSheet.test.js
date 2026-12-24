@@ -21,7 +21,7 @@ jest.mock('../lib/supabase', () => {
 
 jest.mock('../components/ui', () => {
   const P = ({ children }) => children ?? null
-  return { ScreenHeader: () => null, FilterBar: P, PropertyCardSkeleton: () => null, HotelCardSkeleton: () => null, SurfaceBone: () => null, EmptyState: () => null, ErrorState: () => null, ModuleScreen: P, RemoteImage: () => null }
+  return { ScreenHeader: () => null, FilterBar: P, CardSkeleton: () => null, PropertyCardSkeleton: () => null, HotelCardSkeleton: () => null, SurfaceBone: () => null, EmptyState: () => null, ErrorState: () => null, ModuleScreen: P, RemoteImage: () => null }
 })
 jest.mock('../components/ScreenHeader', () => () => null)
 jest.mock('../components/PageBackground', () => () => null)

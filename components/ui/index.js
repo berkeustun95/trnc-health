@@ -15,7 +15,7 @@ export { default as EmptyState } from './EmptyState'
 export { default as ErrorState } from './ErrorState'
 export {
   Bone, SurfaceBone, CardSkeleton, RowSkeleton, DutyCardSkeleton, ListCardSkeleton,
-  PropertyCardSkeleton, HotelCardSkeleton, LogoCardSkeleton, PlaceCardSkeleton, TileRowsSkeleton,
+  PropertyCardSkeleton, HotelCardSkeleton, LogoCardSkeleton, QuizCardSkeleton, LOADING_A11Y, PlaceCardSkeleton, TileRowsSkeleton,
 } from './Skeleton'
 export { default as UpdatedLabel } from './UpdatedLabel'
 export { default as CategoryIcon } from './CategoryIcon'

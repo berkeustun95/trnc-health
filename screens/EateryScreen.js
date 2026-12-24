@@ -7,7 +7,7 @@ import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { EATERY_CATEGORY_KEY, eateryOpenStatus } from '../constants/eatery'
 import { colors, type, space, listBottomPad } from '../constants/theme'
-import { ScreenHeader, ErrorState, Card, LogoCardSkeleton, ModuleScreen } from '../components/ui'
+import { ScreenHeader, ErrorState, Card, LogoCardSkeleton, QuizCardSkeleton, LOADING_A11Y, ModuleScreen } from '../components/ui'
 import { EateryLogo, PlaceholderTag, useReduceMotion } from '../components/EateryBits'
 import { QuizEntryCard, QuizPage } from '../components/EateryQuiz'
 import { quizHasMains, quizSteps, QUIZ_GENERAL } from '../constants/eateryQuiz'
@@ -122,7 +122,7 @@ export default function EateryScreen({ lang, session, dateOfBirth = null, onRequ
       <View style={s.shown} {...(quizOpen === true ? { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true } : null)}>
       <ScreenHeader lang={lang} title={t('menuEatery', lang)} onBack={onBack} />
       {loading || (!!openSlug && !error) ? (
-        <View style={s.content}>{[0, 1, 2].map(i => <LogoCardSkeleton key={i} />)}</View>
+        <View style={s.content} {...LOADING_A11Y}><QuizCardSkeleton />{[0, 1, 2].map(i => <LogoCardSkeleton key={i} />)}</View>
       ) : error ? (
         <ErrorState onRetry={retry} lang={lang} />
       ) : (

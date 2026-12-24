@@ -1,12 +1,25 @@
 import { View, StyleSheet } from 'react-native'
 import { Skeleton as Bone } from '../Skeleton'
-import { colors, radii, elevation } from '../../constants/theme'
+import { colors, radii, elevation, withAlpha } from '../../constants/theme'
 import { CARD_BG } from './ModuleScreen'
 
 // Re-uses the pulse from components/Skeleton.js (one animation, not two) and adds presets
 // shaped like the new components, so a loading screen has the same geometry as the loaded
 // one and nothing jumps.
 export { Bone }
+
+// Spread on a loading container: screen readers announce "busy" instead of silence.
+export const LOADING_A11Y = { accessible: true, accessibilityRole: 'progressbar', accessibilityState: { busy: true } }
+
+// A bone on a 93% white card: the default grey vanishes where the photo under the card is dark.
+function CardBone({ style, ...rest }) {
+  return <Bone {...rest} style={[s.cardBone, style]} />
+}
+
+// One line of text: takes the real line height, draws a thinner bone in the middle of it.
+function Line({ h, w, style }) {
+  return <View style={[{ height: h, justifyContent: 'center' }, style]}><CardBone width={w} height={Math.round(h * 0.65)} /></View>
+}
 
 export function CardSkeleton({ height = 120, style }) {
   return (
@@ -53,38 +66,44 @@ export function ListCardSkeleton({ style }) {
 }
 
 // The two Konaklama cards (Emlak, Oteller): photo on top, then the text. `photoHeight` and `bodyStyle`
-// come from the screen's own card, so the shape follows it.
+// come from the screen's own card, so the shape follows it. Line heights are the real cards' own.
 export function PropertyCardSkeleton({ photoHeight, bodyStyle, style }) {
   return (
     <View style={[s.photoCard, elevation.card, style]}>
-      <Bone width="100%" height={photoHeight} borderRadius={0} />
+      <CardBone width="100%" height={photoHeight} borderRadius={0} />
       <View style={bodyStyle}>
-        <Bone width="86%" height={15} />
-        <Bone width="52%" height={12} />
+        <View>
+          <Line h={20} w="92%" />
+          <Line h={20} w="58%" />
+        </View>
+        <Line h={16} w="52%" />
         <View style={s.chips}>
-          <Bone width={56} height={12} />
-          <Bone width={44} height={22} borderRadius={radii.xs} />
-          <Bone width={64} height={22} borderRadius={radii.xs} />
-          <Bone width={58} height={22} borderRadius={radii.xs} />
+          <CardBone width={56} height={12} />
+          <CardBone width={44} height={22} borderRadius={radii.xs} />
+          <CardBone width={64} height={22} borderRadius={radii.xs} />
+          <CardBone width={58} height={22} borderRadius={radii.xs} />
         </View>
       </View>
     </View>
   )
 }
 
+// With the booking button: bookable hotels come first in the default order.
 export function HotelCardSkeleton({ photoHeight, bodyStyle, style }) {
   return (
     <View style={[s.photoCard, elevation.card, style]}>
-      <Bone width="100%" height={photoHeight} borderRadius={0} />
+      <CardBone width="100%" height={photoHeight} borderRadius={0} />
       <View style={bodyStyle}>
-        <Bone width="66%" height={17} />
-        <Bone width="42%" height={13} style={{ marginTop: 10 }} />
-        <Bone width="74%" height={13} style={{ marginTop: 12 }} />
-        <Bone width="100%" height={12} style={{ marginTop: 16 }} />
-        <Bone width="94%" height={12} style={{ marginTop: 7 }} />
-        <Bone width="58%" height={12} style={{ marginTop: 7 }} />
+        <Line h={22} w="66%" />
+        <Line h={20} w="42%" style={{ marginTop: 6 }} />
+        <Line h={18} w="74%" style={{ marginTop: 8 }} />
+        <Line h={19} w="100%" style={{ marginTop: 10 }} />
+        <Line h={19} w="94%" />
+        <Line h={19} w="58%" />
+        <Line h={16} w="28%" style={{ marginTop: 4 }} />
+        <CardBone width="100%" height={44} borderRadius={radii.md} style={{ marginTop: 14 }} />
         <View style={s.buttons}>
-          {[0, 1, 2].map(i => <Bone key={i} height={50} borderRadius={radii.md} style={{ flex: 1 }} />)}
+          {[0, 1, 2].map(i => <CardBone key={i} height={50} borderRadius={radii.md} style={{ flex: 1 }} />)}
         </View>
       </View>
     </View>
@@ -95,32 +114,45 @@ export function HotelCardSkeleton({ photoHeight, bodyStyle, style }) {
 export function LogoCardSkeleton({ style }) {
   return (
     <View style={[s.card, s.onPhoto, s.lead, s.middle, elevation.card, style]}>
-      <Bone width={64} height={64} borderRadius={radii.tile} />
+      <CardBone width={64} height={64} borderRadius={radii.tile} />
       <View style={{ flex: 1 }}>
-        <Bone width="58%" height={15} />
-        <Bone width="36%" height={12} style={{ marginTop: 8 }} />
-        <Bone width="72%" height={12} style={{ marginTop: 10 }} />
+        <Line h={20} w="58%" />
+        <Line h={18} w="36%" style={{ marginTop: 2 }} />
+        <Line h={16} w="72%" style={{ marginTop: 6 }} />
       </View>
     </View>
   )
 }
 
-// ListCard with a 64pt photo, a badge and one action button (a place in a Keşfet list).
+// The quiz card above the Yeme & İçme list: the 72pt mascot, a title and its text.
+export function QuizCardSkeleton({ style }) {
+  return (
+    <View style={[s.card, s.onPhoto, s.lead, s.middle, elevation.card, { padding: 12 }, style]}>
+      <CardBone width={72} height={72} borderRadius={radii.pill} />
+      <View style={{ flex: 1 }}>
+        <Line h={20} w="54%" />
+        <Line h={18} w="88%" style={{ marginTop: 2 }} />
+      </View>
+    </View>
+  )
+}
+
+// ListCard with a 64pt photo, a badge, the save heart and one action button (a place in a Keşfet list).
 export function PlaceCardSkeleton({ style }) {
   return (
     <View style={[s.card, s.onPhoto, s.place, elevation.card, style]}>
       <View style={s.lead}>
-        <Bone width={64} height={64} borderRadius={radii.tile} />
+        <CardBone width={64} height={64} borderRadius={radii.tile} />
         <View style={{ flex: 1 }}>
-          <View style={s.between}>
-            <Bone width="58%" height={15} />
-            <Bone width={62} height={20} borderRadius={radii.pill} />
-          </View>
-          <Bone width="92%" height={12} style={{ marginTop: 8 }} />
-          <Bone width="40%" height={12} style={{ marginTop: 10 }} />
+          <Line h={20} w="80%" />
+          <Line h={18} w="100%" style={{ marginTop: 2 }} />
+          <Line h={18} w="70%" />
+          <Line h={16} w="48%" style={{ marginTop: 6 }} />
         </View>
+        <CardBone width={62} height={20} borderRadius={radii.pill} />
       </View>
-      <Bone width="100%" height={44} borderRadius={radii.md} style={{ marginTop: 12 }} />
+      <View style={s.heart}><CardBone width={22} height={22} borderRadius={radii.pill} /></View>
+      <CardBone width="100%" height={44} borderRadius={radii.md} style={{ marginTop: 12 }} />
     </View>
   )
 }
@@ -128,17 +160,17 @@ export function PlaceCardSkeleton({ style }) {
 // The Keşfet landing: titled rows of 168pt photo tiles (components/ExploreSections.js).
 export function TileRowsSkeleton({ rows = 3 }) {
   return (
-    <View style={s.clip}>
+    <View style={s.clip} {...LOADING_A11Y}>
       {Array.from({ length: rows }, (_, r) => (
         <View key={r}>
           <SurfaceBone width={132} height={32} style={s.rowTitle} />
           <View style={s.tiles}>
             {[0, 1, 2].map(i => (
               <View key={i} style={[s.tile, elevation.card]}>
-                <Bone width="100%" height={104} borderRadius={0} />
+                <CardBone width="100%" height={104} borderRadius={0} />
                 <View style={s.tileBody}>
-                  <Bone width="84%" height={14} />
-                  <Bone width="56%" height={12} style={{ marginTop: 10 }} />
+                  <CardBone width="84%" height={14} />
+                  <CardBone width="56%" height={12} style={{ marginTop: 10 }} />
                 </View>
               </View>
             ))}
@@ -182,5 +214,7 @@ const s = StyleSheet.create({
   tiles:     { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },
   tile:      { width: 168, flexShrink: 0, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden' },
   tileBody:  { padding: 10, minHeight: 66 },
+  heart:     { height: 44, marginTop: 4, marginBottom: -8, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 11 },
+  cardBone:  { backgroundColor: withAlpha(colors.textPrimary, 0.14) },
   surface:   { backgroundColor: colors.card },
 })

@@ -33,7 +33,7 @@ import { REDESIGN } from '../constants/redesign'
 import HeroCreditSheet from '../components/home/HeroCreditSheet'
 import { EXPLORE_PHOTO_CREDIT } from '../constants/exploreCover'
 import {
-  ScreenHeader as KitHeader, FilterBar, ListCard, EmptyState, ErrorState, PlaceCardSkeleton, SurfaceBone, TileRowsSkeleton,
+  ScreenHeader as KitHeader, FilterBar, ListCard, EmptyState, ErrorState, PlaceCardSkeleton, SurfaceBone, LOADING_A11Y, TileRowsSkeleton,
   CategoryIcon, IconButton, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
@@ -677,7 +677,7 @@ export default function ExploreScreen({ lang, onBack, onSelectPlace, onSelectEve
       {loading ? (
         REDESIGN
           ? (rooted || activeGroup
-            ? <View style={r.loadingList}>
+            ? <View style={r.loadingList} {...LOADING_A11Y}>
                 <FilterBar>{[92, 78].map(w => <SurfaceBone key={w} width={w} height={38} />)}</FilterBar>
                 <View style={r.listContent}>{[0, 1, 2, 3].map(i => <PlaceCardSkeleton key={i} />)}</View>
               </View>
