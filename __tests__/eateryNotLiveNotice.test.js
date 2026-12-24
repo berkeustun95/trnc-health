@@ -78,13 +78,14 @@ describe('check-eatery-partner-ids: red or warning', () => {
       codes: fs.existsSync(verdict) ? JSON.parse(fs.readFileSync(verdict, 'utf8')).items.map(i => i.code) : [],
     }
   }
-  const warned = [{ label: 'partner #1', ref: 'abcdef12', error: 'HTTP 429' }]
+  const warned = [{ label: 'partner #1', ref: expect.stringMatching(/^[0-9a-f]{8}$/), error: 'HTTP 429' }]
 
-  it('not live + unreadable = green with a warning, and no name in the log', () => {
+  it('not live + unreadable = green with a warning, and no name or database id in the output', () => {
     const r = run({ active: false })
     expect([r.status, r.state, r.codes]).toEqual([0, warned, []])
-    expect(r.log).toMatch(/WARNING partner #1 \(ref abcdef12\): not live in ADA, site unreadable, cause outside ADA \(HTTP 429\)/)
-    expect(r.log).not.toMatch(new RegExp(`${slug}|Secret`))
+    expect(r.log).toMatch(/WARNING partner #1 \(ref [0-9a-f]{8}\): not live in ADA, site unreadable, cause outside ADA \(HTTP 429\)/)
+    expect(r.log + JSON.stringify(r.state)).not.toMatch(new RegExp(`${slug}|Secret|abcdef12`))
+    expect(run({ active: false }).state).toEqual(r.state)
   })
   it('the same failure is red the moment the partner is live', () => {
     const r = run({ active: true })

@@ -5,7 +5,7 @@
 //
 // state = [{ label, ref, error }] from check-eatery-partner-ids.mjs --not-live-out; <dir>/old.md = the open issue's body ('' = none).
 // Writes <dir>/body.md ('' = nothing to report, close the issue) and <dir>/comment.md ('' = no mention today).
-// Each line carries the partner's first day, keyed by ref (the start of its random database id): the body is the memory, so one
+// Each line carries the partner's first day, keyed by ref (a keyed code, not the database id: ids can be traced to names): the body is the memory, so one
 // partner never takes over another's date, and a day on which the site was readable starts the count again.
 // The output is public: number, ref, dates and an HTTP or network code only, never a name.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -29,7 +29,7 @@ export function notice(state, oldBody, today) {
   })
   const list = lines.join('\n')
   return {
-    body: `${list}\n\nApp users see no effect: these partners are not live. daily-health stays green for them; the moment one goes live, the same failure is red.\nThe ref is the start of the partner's id in the database (eatery_partners). Action: ask the partner to fix their site before go-live.\n`,
+    body: `${list}\n\nApp users see no effect: these partners are not live. daily-health stays green for them; the moment one goes live, the same failure is red.\nNo name here because this page is public: ask Claude Code which partner it is. Action: ask the partner to fix their site before go-live.\n`,
     comment: mention ? `@berkeustun95 partner site unreadable (partner not live, cause outside ADA):\n\n${list}\n` : '',
   }
 }

@@ -19,6 +19,7 @@
 // Reads ALL website partners, INACTIVE included (the service key bypasses RLS: Pasatiempo is pre-launch). GET only, nothing is
 // written. The site reader for pasatiempo is its public Firestore (the documents its own SPA loads); the web key is the one the
 // site publishes to every visitor (pasatiempocy.com/firebase-config.js), not a secret.
+import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -230,6 +231,8 @@ if (stored.length && anon) {
   } else console.log('partner names: the public partner list was not readable, generic wording')
 }
 const label = partnerLabel(pub)
+// Keyed, never the id or a plain hash of it: migrations in this public repo hold ids beside names, and a live partner's id is public.
+const refOf = id => createHmac('sha256', key).update(`eatery-not-live:${id}`).digest('hex').slice(0, 8)
 const site = {}, failed = new Set(), notLive = []
 for (const slug of new Set(stored.map(r => r.slug))) {
   const r = SITE_READERS[slug]
@@ -238,7 +241,7 @@ for (const slug of new Set(stored.map(r => r.slug))) {
   catch (e) {
     failed.add(slug)
     const { id, is_active: isActive } = stored.find(x => x.slug === slug).partner
-    if (siteReadLevel(e.message, isActive, pub.has(slug)) === 'warn') { notLive.push({ label: label(slug), ref: String(id).slice(0, 8), error: e.message }); continue }
+    if (siteReadLevel(e.message, isActive, pub.has(slug)) === 'warn') { notLive.push({ label: label(slug), ref: refOf(id), error: e.message }); continue }
     problems.push(`${label(slug)}: site read failed: ${e.message}`)
     readEntries.push({ code: isOutsideError(e.message) ? 'eatery_site_down' : 'eatery_site_read', slug })
   }

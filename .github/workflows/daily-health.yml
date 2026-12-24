@@ -308,13 +308,14 @@ jobs:
       # A not-live partner's site is unreadable for an outside reason (2026-12-24): a warning with its own issue; the job stays green.
       # The issue body holds each partner's first day, so the count survives green runs; from day 3 in a row it says NEEDS ACTION.
       # Berke is mentioned when it opens, when the set changes, on day 3 and every 3 days after. It closes when none is left (readable
-      # again, or live and therefore red above). Partner number + database ref only, never a name: issues are public.
+      # again, or live and therefore red above). Partner number + keyed code only, never a name or database id: issues are public.
       - name: Eatery site unreadable, partner not live (warning, not red)
         if: success() || failure()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail # a failed issue list must stop here, not open a second issue at day 1
           f="$RUNNER_TEMP/eatery-not-live.json"
           [ -f "$f" ] || { echo "eatery:partner-ids wrote no list (it failed before the end); nothing to report."; exit 0; }
           title='Eatery site unreadable, partner not live'
