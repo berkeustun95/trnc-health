@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 878,
+      "commit": "24f3ff31aea4efe56cf6be7aa5b91bcf54934eab",
+      "what": "Döveç go-live: DOVEC_PARTNER_LIVE on (flag flip, both files, tests for the live state)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only on Berke's go-live go for Döveç, after his Preview check and the store forms."
     }
   ]
 }
