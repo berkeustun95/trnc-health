@@ -232,7 +232,7 @@ if (stored.length && anon) {
 }
 const label = partnerLabel(pub)
 // Keyed, never the id or a plain hash of it: migrations in this public repo hold ids beside names, and a live partner's id is public.
-const refOf = id => createHmac('sha256', key).update(`eatery-not-live:${id}`).digest('hex').slice(0, 8)
+const refOf = id => createHmac('sha256', key).update(Buffer.from(`eatery-not-live:${id}`)).digest('hex').slice(0, 8)
 const site = {}, failed = new Set(), notLive = []
 for (const slug of new Set(stored.map(r => r.slug))) {
   const r = SITE_READERS[slug]
