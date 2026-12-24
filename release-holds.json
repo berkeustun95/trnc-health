@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 883,
+      "commit": "82395d9f33484ea10bf2d827adf9246be7373b41",
+      "what": "Etkinliklerim: the Organizatör adın sheet lifts above the Android keyboard (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
