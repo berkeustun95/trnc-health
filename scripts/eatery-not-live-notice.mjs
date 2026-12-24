@@ -29,7 +29,7 @@ export function notice(state, oldBody, today) {
   })
   const list = lines.join('\n')
   return {
-    body: `${list}\n\nApp users see no effect: these partners are not live. daily-health stays green for them; the moment one goes live, the same failure is red.\nNo name here because this page is public: ask Claude Code which partner it is. Action: ask the partner to fix their site before go-live.\n`,
+    body: `${list}\n\nApp users see no effect: these partners are not live. daily-health stays green for them; the moment one goes live, the same failure is red.\nNo name here because this page is public. To see which partner: database table eatery_partners, rows with is_active = false and order_method = website. Action: ask the partner to fix their site before go-live.\n`,
     comment: mention ? `@berkeustun95 partner site unreadable (partner not live, cause outside ADA):\n\n${list}\n` : '',
   }
 }
