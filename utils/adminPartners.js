@@ -46,11 +46,11 @@ const dayMon = iso => {
 const noteFor = kind => (!PARTNER_SWITCHES_IN_APP && CODE_PARTNERS.includes(kind) ? 'Takes effect after the next app update' : undefined)
 
 // One row -> { status, visible, control, note? }. control: 'switch-on' (a switch, on) | 'switch-undo' (a switch, off, can still be undone) |
-// 'golive' (off past the window: a label only) | 'none-notlaunched' | 'locked' | 'onhold'. visible = shown in the app to everyone.
+// 'golive' (off past the window: a label only) | 'none-notlaunched' | 'locked' | 'onhold' (Döveç while dark). visible = shown in the app to everyone.
 // A locked row (home_services, pets) has no switch; it counts as visible only when the server reports it live.
 export function partnerStatus(row, flags = MODULE_LIVE, nowMs = Date.now()) {
   if (row.locked === true) return { status: row.live === true ? 'Locked · live' : 'Locked · hidden', visible: row.live === true, control: 'locked' }
-  if (isDovecKind(row.kind)) return { status: 'On hold', visible: false, control: 'onhold' }
+  if (isDovecLocked(row.kind, flags)) return { status: 'On hold', visible: false, control: 'onhold' }
   if (row.off === true) {
     const until = Date.parse(row.undo_until)
     if (row.can_undo !== false && Number.isFinite(until) && nowMs < until - UNDO_MARGIN_MS) {
@@ -125,6 +125,7 @@ const SIZE = {
   estate_agency: 'All its listings disappear from the app for everyone now.',
   hotel: 'This hotel disappears from the app for everyone now.',
   velesbit: 'The Home banner disappears from the app for everyone.',
+  dovec: 'All its projects disappear from the app for everyone now.',
   alasia_dorm: 'The dorm tab disappears from the app for everyone.',
   north_houses: 'Booking requests are refused at once; the tab disappears from the app for everyone.',
 }
@@ -173,19 +174,21 @@ export const whenIdle = () => (mutBusy === 0 ? Promise.resolve() : new Promise(r
 
 const refused = message => ({ data: null, error: { code: 'P0001', message } })
 
-// Doveç is on hold and completely untouched: nothing here reaches the network for it, whatever the caller passes.
+// While Döveç is dark (DOVEC_PARTNER_LIVE false) it is on hold: nothing here reaches the network for it, whatever the caller passes.
+// Once live it takes the same switch path as every other partner.
 export const isDovecKind = kind => String(kind ?? '').trim().toLowerCase() === DOVEC_KIND
+export const isDovecLocked = (kind, flags = MODULE_LIVE) => isDovecKind(kind) && flags?.dovec !== true
 
 export async function setPartnerOff(kind, ref) {
-  if (isDovecKind(kind)) return refused('LOCKED_KIND')
+  if (isDovecLocked(kind)) return refused('LOCKED_KIND')
   return supabase.rpc('admin_set_partner_off', { p_kind: kind, p_ref: ref })
 }
 export async function undoPartnerOff(kind, ref) {
-  if (isDovecKind(kind)) return refused('LOCKED_KIND')
+  if (isDovecLocked(kind)) return refused('LOCKED_KIND')
   return supabase.rpc('admin_undo_partner_off', { p_kind: kind, p_ref: ref })
 }
 export async function loadListings(kind, ref) {
-  if (isDovecKind(kind)) return refused('LOCKED_KIND')
+  if (isDovecLocked(kind)) return refused('LOCKED_KIND')
   return supabase.rpc('admin_partner_listings', { p_kind: kind, p_ref: ref })
 }
 
