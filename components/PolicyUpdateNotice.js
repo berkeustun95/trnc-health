@@ -17,7 +17,7 @@ export default function PolicyUpdateNotice({ visible, lang, onRead, onDismiss })
           <Ionicons name="shield-checkmark-outline" size={28} color={colors.primary} />
           <Text style={s.title}>{t('policyUpdatedTitle', lang)}</Text>
           {/* Scrolls, so a long notice at large text never pushes the buttons off screen (iOS has no back to close it). */}
-          <ScrollView style={s.bodyScroll} bounces={false}>
+          <ScrollView style={s.bodyScroll} bounces={false} persistentScrollbar>
             <Text style={s.body}>{t(POLICY_NOTICE_BODY_KEY[LEGAL_VERSION] || 'policyUpdatedBody', lang)}</Text>
           </ScrollView>
           <TouchableOpacity style={s.primary} onPress={onRead} activeOpacity={0.85}>
