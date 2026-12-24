@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 882,
+      "commit": "9d8d7522d24532ab6dffb5b4396c0132ff485106",
+      "what": "Yurtlar partner card no longer disappears when an Emlak answer arrives late (slow connection)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
