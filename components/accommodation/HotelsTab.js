@@ -99,7 +99,7 @@ function HotelPhotos({ hotel, lang }) {
 }
 
 // The filter row's own labels, so the loading pills are about as wide and wrap where the real ones do.
-const FILTER_LABELS = ['hotelFilterClass', 'accomFilterDistrict', 'accomFilterArea', 'accomFilterSort']
+const FILTER_LABELS = ['hotelFilterClass', 'accomFilterDistrict', 'accomFilterArea', 'hotelSortRecommended']
 
 function HotelCard({ hotel, lang, district }) {
   const [expanded, setExpanded] = useState(false)
