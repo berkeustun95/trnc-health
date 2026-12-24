@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 881,
+      "commit": "77fb4aeeb55b00652bc9cbbe172219c1e99fdfea",
+      "what": "Loading placeholders shaped like the real cards on Emlak, Oteller, Yeme & İçme and Keşfet",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }

@@ -26,7 +26,7 @@ import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
 import {
-  ScreenHeader as RScreenHeader, CardSkeleton, EmptyState, ErrorState, ModuleScreen,
+  ScreenHeader as RScreenHeader, CardSkeleton, PropertyCardSkeleton, LOADING_A11Y, EmptyState, ErrorState, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
 import { t } from '../constants/i18n'
@@ -768,7 +768,9 @@ export default function AccommodationScreen({
         <NorthHousesTab lang={lang} onOpenApartment={onOpenRental} bottomPad={listBottomPad(insets)} />
       ) : loading ? (
         REDESIGN
-          ? <View style={cs.listContent}>{[0, 1, 2].map(i => <CardSkeleton key={i} height={280} style={{ marginBottom: 12 }} />)}</View>
+          ? <View style={cs.listContent} {...LOADING_A11Y}>{[0, 1, 2].map(i => isDorm
+              ? <CardSkeleton key={i} height={280} style={{ marginBottom: 12 }} />
+              : <PropertyCardSkeleton key={i} photoHeight={CARD_IMAGE_H} bodyStyle={cs.cardBody} style={{ marginBottom: 12 }} />)}</View>
           : <ActivityIndicator style={{ marginTop: 60 }} size="large" color={colors.primary} />
       ) : loadError ? (
         <ErrorState lang={lang} onRetry={() => load(0)} style={{ marginTop: 40 }} />

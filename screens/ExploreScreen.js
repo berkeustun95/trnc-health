@@ -33,7 +33,7 @@ import { REDESIGN } from '../constants/redesign'
 import HeroCreditSheet from '../components/home/HeroCreditSheet'
 import { EXPLORE_PHOTO_CREDIT } from '../constants/exploreCover'
 import {
-  ScreenHeader as KitHeader, FilterBar, ListCard, EmptyState, ErrorState, CardSkeleton,
+  ScreenHeader as KitHeader, FilterBar, ListCard, EmptyState, ErrorState, PlaceCardSkeleton, SurfaceBone, LOADING_A11Y, TileRowsSkeleton,
   CategoryIcon, IconButton, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
@@ -676,7 +676,12 @@ export default function ExploreScreen({ lang, onBack, onSelectPlace, onSelectEve
 
       {loading ? (
         REDESIGN
-          ? <View style={r.skeletons}><CardSkeleton height={96} /><CardSkeleton height={96} /><CardSkeleton height={96} /></View>
+          ? (rooted || activeGroup
+            ? <View style={r.loadingList} {...LOADING_A11Y}>
+                <FilterBar>{[92, 78].map(w => <SurfaceBone key={w} width={w} height={38} />)}</FilterBar>
+                <View style={r.listContent}>{[0, 1, 2, 3].map(i => <PlaceCardSkeleton key={i} />)}</View>
+              </View>
+            : <TileRowsSkeleton />)
           : <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 60 }} />
       ) : loadError ? (
         <ErrorState lang={lang} onRetry={load} />
@@ -921,7 +926,7 @@ const r = StyleSheet.create({
   safe:         { flex: 1, backgroundColor: 'transparent' },
   placeOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, elevation: 10, backgroundColor: C.canvas },
   listContent:  { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 96, gap: 12 },
-  skeletons:    { paddingHorizontal: 16, paddingTop: 8, gap: 12 },
+  loadingList:  { flex: 1, overflow: 'hidden' },
   cardFoot:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: -8 },
   cardFootLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   tilesWrap:    { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16 },
