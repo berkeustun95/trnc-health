@@ -29,7 +29,8 @@
 //   path carries that media id (parseImageUrl), so its media record is not even read.
 //   TRADE-OFF: a file Novest replaces under the same media id is not noticed by a normal
 //   run. A --prune run still reads every record. It, and rows whose url does not parse,
-//   compare source_url (the partner's original URL, 20260904).
+//   compare source_url (the partner's original URL, 20260904). A replaced file that an
+//   applying --prune run finds that way is added as a second row; the old row is not removed.
 //
 //   The order is UPLOAD THEN INSERT. If the process dies between the two, the object is
 //   in storage with no row — and the next run re-uploads it (upsert: true, same
