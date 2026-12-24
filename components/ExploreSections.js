@@ -156,7 +156,8 @@ const s = StyleSheet.create({
   wrap:      { paddingBottom: 32 },
   headPad:   { paddingHorizontal: 16 },
   row:       { paddingHorizontal: space[16], gap: space[12] },
-  tile:      { width: 172, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
+  // 168 leaves the next tile peeking in on a 384dp phone: the only sign that the row scrolls.
+  tile:      { width: 168, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
   photo:     { width: '100%', height: 104, backgroundColor: colors.border },
   photoIcon: { backgroundColor: colors.pageBase, alignItems: 'center', justifyContent: 'center' },
   body:      { padding: space[12], gap: space[4], minHeight: 66 },

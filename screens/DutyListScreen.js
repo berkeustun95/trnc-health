@@ -293,10 +293,10 @@ const DAY_CHECK_MS = 20000
 // and SectionList.scrollToLocation throws when the index is out of range — which
 // it would be on any day that region has no duty pharmacy.
 export default function DutyListScreen({ onBack, lang, userLocation, locationDenied, locationCanAsk = true, onEnableLocation, initialRegion = null }) {
+  const insets = useSafeAreaInsets()
   // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
   // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
   // hunting for a duty pharmacy.
-  const insets = useSafeAreaInsets()
   const [day, setDay] = useState(() => localDateKey())
   const [first] = useState(() => peekList(SAVED_KEY, savedOpts(day)))
   const [rows, setRows] = useState(first?.data.rows ?? [])   // each row carries `pos`, its matched coordinates or null
