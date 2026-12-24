@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 886,
+      "commit": "e8617036d7aea08061661f783e8e9faa0b28250a",
+      "what": "Elegance pass 1: one spacing scale (Nöbetçi, Etkinlikler, Yeme & İçme, Emlak, Keşfet)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
