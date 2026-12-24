@@ -43,7 +43,8 @@ function world() {
       eatery_photos: [{ id: 1, partner_id: 'p1', storage_path: 'crunchy/gallery.jpg' }],
       eatery_menu_items: [1, 2, 3, 4, 5].map(id => ({ id, partner_id: 'p1', photo_path: id === 1 ? 'crunchy/dish.webp' : null })),
       eatery_item_options: [], home_strip_pin: [], ad_banners: [], events: [], event_submissions: [], places: [],
-      facilities: [], announcements: [], connectivity_operators: [], app_public_config: [{ key: 'k', value: 'v' }],
+      facilities: [], announcements: [], connectivity_operators: [], hotels: [], beaches: [], dovec_projects: [], towing_companies: [],
+      app_public_config: [{ key: 'k', value: 'v' }],
     },
     bucket: {
       crunchy: [obj('logo.png'), obj('gallery.jpg'), obj('dish.webp')],
@@ -215,17 +216,33 @@ function scenarios(src) {
   kept('a reference held only by an inactive partner keeps the folder', w => { w.tables.eatery_partners[1].banner_path = `${ORPHAN}/logo-zzcc.png` })
   kept('a URL in an eatery column that is not a path column keeps it', w => { w.tables.eatery_partners[1].website_url = `https://example.com/x/${ORPHAN}/y` })
   kept('a nested json value in an option label keeps it', w => { w.tables.eatery_item_options = [{ id: 1, label_i18n: { Turkish: [`${ORPHAN}/a.png`] } }] })
-  for (const t of ['home_strip_pin', 'ad_banners', 'events', 'event_submissions', 'places', 'facilities', 'announcements', 'connectivity_operators'])
+  for (const t of ['home_strip_pin', 'ad_banners', 'events', 'event_submissions', 'places', 'facilities', 'announcements', 'connectivity_operators',
+    'hotels', 'beaches', 'dovec_projects', 'towing_companies'])
     kept(`an image URL in ${t} keeps the folder`, w => { w.tables[t] = [{ id: 1, images: [`https://h/storage/v1/object/public/eatery-images/${ORPHAN}/logo-zzcc.png`] }] })
   kept('an image URL in app_public_config keeps the folder', w => { w.tables.app_public_config[0].value = `${ORPHAN}/logo-zzcc.png` })
   for (const p of ['App.js', 'constants/a.js', 'screens/a.js', 'components/a.js', 'utils/a.js', 'lib/a.js', 'supabase/functions/a.ts', 'web/a.html'])
     kept(`a hardcoded path in ${p} keeps the folder`, w => { w.app[p] = `const x = '${ORPHAN}/logo.png'\n` })
+  kept('a folder named as an inactive partner slug is kept, with no row path', w => { w.tables.eatery_partners[1].slug = ORPHAN })
+  for (const enc of ['%2F', '%2f']) {
+    kept(`a URL-encoded path (${enc}) in a row keeps the folder`, w => { w.tables.places = [{ id: 1, cover_image_url: `https://h/render?path=eatery-images${enc}${ORPHAN}${enc}logo-zzcc.png` }] })
+    kept(`a URL-encoded path (${enc}) in app source keeps the folder`, w => { w.app['screens/a.js'] = `const x = 'https://h/?u=${ORPHAN}${enc}logo.png'\n` })
+  }
   kept('data/eatery/<folder>/ in the checkout keeps the folder', w => { w.dataDirs = [ORPHAN] })
 
   for (const t of Object.keys(world().tables))
     refused(`query error on ${t}`, w => { w.fault.table = t }, `read of ${t} failed (code 500, status 500)`)
-  refused('truncated page', w => { w.fault.short = 'eatery_menu_items' }, 'truncated: count 6 vs received 5')
-  refused('count changes between pages', w => { w.fault.maxRows = 2; w.fault.drift = 'eatery_menu_items' }, 'changed between pages')
+  // The whole refusal line, so that no row count can ride along.
+  for (const [name, mutate, line] of [
+    ['truncated page', w => { w.fault.short = 'eatery_menu_items' }, 'read of eatery_menu_items was truncated'],
+    ['count changes between pages', w => { w.fault.maxRows = 2; w.fault.drift = 'eatery_menu_items' }, 'eatery_menu_items changed between pages'],
+  ]) test(`${name}: refused, and no count is printed`, async ({ env, check }) => {
+    const e = await env(mutate)
+    const r = await e.exec(TARGET(3))
+    const lines = r.text.split('\n').filter(l => l.startsWith('  - '))
+    check(`exit 1 (got ${r.status})`, r.status === 1)
+    check(`exactly "${line}" (${r.text})`, JSON.stringify(lines) === JSON.stringify([`  - ${line}`]))
+    check('no delete request, no digest', e.log.removes.length === 0 && r.digest === null)
+  })
   refused('pages overlap', w => { w.fault.maxRows = 2; w.fault.overlap = 'eatery_menu_items' }, 'pages overlap')
   refused('root listing error', w => { w.fault.list = 'root' }, 'bucket listing failed (code 500')
   refused('folder listing error', w => { w.fault.list = ORPHAN }, 'bucket listing failed (code 500')
@@ -349,6 +366,7 @@ async function statics() {
   t('one second younger may not', target('2026-06-08T00:00:01Z').problems.length === 1)
   t('the digest depends on the key', lib.orphanDigest('a', { folders: [], index: 1, paths: [] }) !== lib.orphanDigest('b', { folders: [], index: 1, paths: [] }))
   t('a mention needs the slash', !lib.mentionsFolder('https://zz.example/x', 'zz') && lib.mentionsFolder({ 'zz/a': 1 }, 'zz'))
+  t('an encoded slash counts, in any case, in a key or a value', ['a?p=zz%2Fx', 'a?p=ZZ%2fx'].every(s => lib.mentionsFolder([s], 'zz') && lib.mentionsFolder({ [s]: 1 }, 'zz')) && !lib.mentionsFolder('zz%20x', 'zz'))
   t('the data folder in the repo is scanned from the repo root', existsSync(join(REPO, 'data/eatery')))
   return { total, failures }
 }
@@ -358,7 +376,11 @@ const MUTANTS = [
   ['exact collector empty (positive control must notice)', 'lib', 'const refs = []\n', 'const refs = []\n  return refs\n'],
   ['dish photos not collected', 'lib', 'for (const r of items) add(r.photo_path, r.partner_id)', ''],
   ['wide net over rows', 'lib', '|| mentionsFolder(rows, name)\n', '\n'],
-  ['app source net', 'lib', '|| appTexts.some(t => t.includes(`${name}/`))', ''],
+  ['app source net', 'lib', '|| appTexts.some(t => mentionsFolder(t, name))', ''],
+  ['folder named as a partner slug', 'lib', '|| partners.some(p => p.slug === name)', ''],
+  ['URL-encoded mention', 'lib', ' || value.toLowerCase().includes(`${folder.toLowerCase()}%2f`)', ''],
+  ['URL-encoded mention in app source', 'lib', 'appTexts.some(t => mentionsFolder(t, name))', 'appTexts.some(t => t.includes(`${name}/`))'],
+  ['extra reference tables', 'lib', "'hotels', 'beaches', 'dovec_projects',\n    'towing_companies'", ''],
   ['data/eatery folder', 'lib', '|| dataFolders.includes(name)', ''],
   ['missing referenced path', 'lib', 'if (missing) problems', 'if (false) problems'],
   ['no active partner', 'lib', 'if (!active.length)', 'if (false)'],
@@ -372,8 +394,10 @@ const MUTANTS = [
   ['grace', 'lib', 'if (fresh) problems', 'if (false) problems'],
   ['digest compare', 'script', 'if (digest !== dryDigest)', 'if (false)'],
   ['query error', 'script', 'if (r.error) refuse([`read of', 'if (false) refuse([`read of'],
-  ['truncation', 'script', 'if (short) refuse([short])', ''],
+  ['truncation', 'script', 'if (queryRefusal(`read of ${table}`, { count, received: rows.length })) refuse', 'if (false) refuse'],
   ['count drift', 'script', 'if (count !== null && r.count !== count)', 'if (false)'],
+  ['no count in the truncation text', 'script', 'was truncated`', 'was truncated: ${count} vs ${rows.length}`'],
+  ['no count in the drift text', 'script', 'changed between pages`', 'changed between pages: ${count}, then ${r.count}`'],
   ['one page only', 'script', 'if (rows.length >= count || r.data.length === 0) break', 'break'],
   ['overlap', 'script', ' || new Set(rows.map(x => x[order])).size !== rows.length', ''],
   ['listing error', 'script', 'if (r.error) refuse([`bucket listing failed', 'if (false) refuse([`bucket listing failed'],

@@ -510,12 +510,13 @@ export function safeRead(dir, name) {
 // slug" (folder crunchy/ can belong to slug crunchy-express). Everything here errs towards keeping.
 import { createHmac } from 'node:crypto'
 
-// Read whole (select *). The four eatery tables hold the real references; the others are the places an admin could put
-// an image URL that the app then renders. `order` is the unique column the read is paged by. eatery_orders is left out:
+// Read whole (select *). The four eatery tables hold the real references; the others are places where an image URL that
+// the app renders could be stored. `order` is the unique column the read is paged by. eatery_orders is left out:
 // customer data, and its `lines` snapshot holds item id, name, quantity and price only.
 export const ORPHAN_REF_TABLES = [
   ...['eatery_partners', 'eatery_photos', 'eatery_menu_items', 'eatery_item_options', 'home_strip_pin', 'ad_banners', 'events',
-    'event_submissions', 'places', 'facilities', 'announcements', 'connectivity_operators'].map(table => ({ table, order: 'id' })),
+    'event_submissions', 'places', 'facilities', 'announcements', 'connectivity_operators', 'hotels', 'beaches', 'dovec_projects',
+    'towing_companies'].map(table => ({ table, order: 'id' })),
   { table: 'app_public_config', order: 'key' },
 ]
 export const ORPHAN_APP_ROOTS = ['App.js', 'constants', 'screens', 'components', 'utils', 'lib', 'supabase/functions', 'web']
@@ -529,9 +530,9 @@ export function collectEateryRefs({ partners, photos, items }) {
   return refs
 }
 
-// Any string anywhere in the value (keys included) containing `<folder>/`.
+// Any string anywhere in the value (keys included) containing `<folder>/`, or its URL-encoded form `<folder>%2F` in any case.
 export function mentionsFolder(value, folder) {
-  if (typeof value === 'string') return value.includes(`${folder}/`)
+  if (typeof value === 'string') return value.includes(`${folder}/`) || value.toLowerCase().includes(`${folder.toLowerCase()}%2f`)
   if (value === null || typeof value !== 'object') return false
   return Object.entries(value).some(([k, v]) => mentionsFolder(k, folder) || mentionsFolder(v, folder))
 }
@@ -552,7 +553,9 @@ export function planOrphans({ root, listings, rows, refs, partners, appTexts, da
       objects: entries.filter(e => e.id),
       subfolders: entries.filter(e => !e.id).length,
       referenced: refs.some(r => r.path.startsWith(`${name}/`)) || mentionsFolder(rows, name)
-        || appTexts.some(t => t.includes(`${name}/`)) || dataFolders.includes(name),
+        || appTexts.some(t => mentionsFolder(t, name)) || dataFolders.includes(name)
+        // A folder named as any partner's slug is kept. Never the reverse: "no slug matches" alone makes no orphan.
+        || partners.some(p => p.slug === name),
     }
   })
   const listed = new Set(folders.flatMap(f => f.objects.map(o => `${f.name}/${o.name}`)))

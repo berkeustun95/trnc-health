@@ -50,13 +50,13 @@ async function readAll(sb, { table, order }) {
     const r = await sb.from(table).select('*', { count: 'exact' }).order(order, { ascending: true }).range(rows.length, rows.length + PAGE - 1)
     if (r.error) refuse([`read of ${table} failed (code ${code(r.error)}, status ${code({ status: r.status })})`])
     if (!Number.isInteger(r.count) || !Array.isArray(r.data)) refuse([`read of ${table} returned no exact count`])
-    if (count !== null && r.count !== count) refuse([`${table} changed between pages: count ${count}, then ${r.count}`])
+    if (count !== null && r.count !== count) refuse([`${table} changed between pages`])
     count = r.count
     rows.push(...r.data)
     if (rows.length >= count || r.data.length === 0) break
   }
-  const short = queryRefusal(`read of ${table}`, { count, received: rows.length })
-  if (short) refuse([short])
+  // Fixed text: a row count of these tables can be a user total, and the log is public.
+  if (queryRefusal(`read of ${table}`, { count, received: rows.length })) refuse([`read of ${table} was truncated`])
   if (rows.some(x => x[order] == null) || new Set(rows.map(x => x[order])).size !== rows.length) refuse([`${table}: pages overlap or a row has no ${order}`])
   return rows
 }
