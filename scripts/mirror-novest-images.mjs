@@ -9,7 +9,7 @@
 // NOVEST REFUSALS (5xx / 429 / relay busy): one call at a time, each refused request retried after 60, 240 and 600 s;
 // when that fails, or after 30 min, the run makes no more calls and ends red (scripts/lib/novest-fetch-policy.mjs).
 // A photo download stuck on a 5xx other than 503 fails only that photo. Main photos go in first, and a listing gets no
-// other photo until its main is in.
+// other photo until its main is in. A main whose file is gone (404/410) gives way to the listing's next photo.
 //
 // PRUNE (removes images Novest dropped from a listing's gallery) is opt-in and OFF in the
 // schedule — the scheduled run only ever mirrors:
@@ -187,7 +187,7 @@ async function politeFetch(url) {
   lastFetchAt = Date.now()
   const res = await novestFetch(url, { headers: { 'User-Agent': MIRROR_UA } })
     .catch(e => { throw Object.assign(new Error(safeText(`GET ${url}: ${e.message}${e.cause ? ` (${e.cause.code ?? e.cause.name}: ${e.cause.message})` : ''}`)), { notAttempted: e.notAttempted }) })
-  if (!res.ok) throw new Error(safeText(`GET ${url} -> ${res.status}`))
+  if (!res.ok) throw Object.assign(new Error(safeText(`GET ${url} -> ${res.status}`)), { gone: res.status === 404 || res.status === 410 })
   return { body: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') || '' }
 }
 
@@ -461,6 +461,7 @@ if (!pending.length) {
 // ─── Mirror ──────────────────────────────────────────────────────────────────
 
 let uploaded = 0, failedJobs = []
+const goneKeys = new Set()
 
 async function worker(queue) {
   while (!novestFetch.stopped()) {
@@ -495,6 +496,7 @@ async function worker(queue) {
       mirroredKeys.add(jobKey(j))
       process.stdout.write(`\r  mirrored ${uploaded}/${work.length}  (${variant})            `)
     } catch (e) {
+      if (e.gone) goneKeys.add(jobKey(j))
       if (!e.notAttempted) failedJobs.push(`${j.prop.external_id}/${j.mediaId}: ${e.message}`)
     }
   }
@@ -503,10 +505,33 @@ async function worker(queue) {
 const runAll = list => { const queue = [...list]; return Promise.all(Array.from({ length: CONCURRENCY }, () => worker(queue))) }
 
 console.log('')
-await runAll(work.filter(j => j.isPrimary))
+// A main whose file is gone (404/410) would hide its listing for good, so its next available photo takes over: a new
+// one is mirrored as the main, one already mirrored is promoted. Any other failure keeps the main for the next run.
+async function nextMain(gone) {
+  const next = readable.find(j => j.prop.id === gone.prop.id && j.sortOrder > gone.sortOrder && (isHeld(j) || media.has(j.mediaId)))
+  if (!next) return null
+  if (!isDone(next)) {
+    if (!work.includes(next)) return null
+    gone.isPrimary = false
+    next.isPrimary = true
+    return next
+  }
+  const [row] = planRepairs(haveImages.filter(r => r.property_id === gone.prop.id), new Set(), rowRank)
+  const { error } = await supabase.from('property_images').update({ is_primary: true }).eq('id', row.id)
+  if (error) { failedJobs.push(`${gone.prop.external_id}/${next.mediaId}: primary: ${error.message}`); return null }
+  gone.isPrimary = false
+  console.log(`\n${repairLine('repaired', row)}`)
+  return null
+}
+for (let mains = work.filter(j => j.isPrimary); mains.length;) {
+  await runAll(mains)
+  const next = []
+  for (const j of mains.filter(m => goneKeys.has(jobKey(m)))) next.push(await nextMain(j))
+  mains = next.filter(Boolean)
+}
 // A listing whose main was planned and did not go in gets nothing else: the next run starts again with that main.
 const mainMissing = new Set(pending.filter(j => j.isPrimary && !mirroredKeys.has(jobKey(j))).map(j => j.prop.id))
-const rest = work.filter(j => !j.isPrimary)
+const rest = work.filter(j => !j.isPrimary && !goneKeys.has(jobKey(j)))
 const free = rest.filter(j => !mainMissing.has(j.prop.id))
 await runAll(free)
 console.log('')

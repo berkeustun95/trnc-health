@@ -75,12 +75,34 @@ console.log('a clean run')
 }
 
 console.log('main photos first; a listing without its main gets nothing else')
-for (const [name, fault] of [['download 404', download(101, { status: 404 })], ['upload fails', { match: '^POST /storage/v1/object/property-images/partner/novest/novest-1/101\\.', times: -1, status: 500 }], ['row insert fails', { match: '^POST /rest/v1/property_images', times: 1, status: 500 }]]) {
+for (const [name, fault] of [['download 403', download(101, { status: 403 })], ['upload fails', { match: '^POST /storage/v1/object/property-images/partner/novest/novest-1/101\\.', times: -1, status: 500 }], ['row insert fails', { match: '^POST /rest/v1/property_images', times: 1, status: 500 }]]) {
   const r = mirror(world(undefined, { faults: [fault] }))
   t(`main ${name}: no photo of that listing, the others are complete, red`, [r.status, r.inserted, r.downloads.filter(m => m > 101 && m < 200)], [1, [201, 202, 301, 302], []])
   t(`  and it is not a Novest stop line`, stopLines(r), 0)
   const next = again(r)
   t('  the following run gives that listing the right main', [next.status, next.inserted, next.primaries], [0, [101, 102, 103], [101]])
+}
+
+console.log('a main photo file that is gone (404/410): the next available photo becomes the main')
+for (const status of [404, 410]) {
+  const r = mirror(world(undefined, { faults: [download(101, { status })] }))
+  t(`${status}: the listing is complete without it, the next photo is its main, still red, nothing reported as held back`, [r.status, r.inserted, r.primaries, stopLines(r), r.stdout.includes('held back')], [1, [102, 103, 201, 202, 301, 302], [102, 201, 301], 0, false])
+  const next = again(r, [download(101, { status })])
+  t('  the following run changes nothing', [next.status, next.writes], [1, []])
+}
+{
+  const two = mirror(world(undefined, { faults: [download('10[12]', { status: 404 })] }))
+  t('two gone in a row: the third is the main', [two.inserted, two.primaries], [[103, 201, 202, 301, 302], [103, 201, 301]])
+  const all = mirror(world(undefined, { faults: [download('10[123]', { status: 404 })] }))
+  t('all gone: nothing for that listing, each file asked for once', [all.status, all.inserted, all.downloads.filter(m => m < 200)], [1, [201, 202, 301, 302], [101, 102, 103]])
+  const row = mirror(world(undefined, { images: [have(1, 102, 1)], faults: [download(101, { status: 404 })] }))
+  t('the next photo is already mirrored: its row is promoted', [row.repairs, row.inserted, row.primaries], [['p1:1'], [103, 201, 202, 301, 302], [201, 301]])
+  const later = mirror(world(undefined, { images: [have(1, 103, 2)], faults: [download(101, { status: 404 })] }))
+  t('a mirrored photo further down does not beat the next one', [later.repairs, later.primaries], [[], [102, 201, 301]])
+  const held = mirror(world(undefined, { faults: [download(101, { status: 404 }), download(102, { status: 403 })] }))
+  t('the next photo fails another way: the listing waits', [held.inserted, held.downloads.includes(103)], [[201, 202, 301, 302], false])
+  const cut = mirror(world(undefined, { faults: [download(101, { status: 404 })] }), ['--limit', '3'])
+  t('a next photo beyond --limit is not used', [cut.inserted, cut.primaries], [[201, 301], [201, 301]])
 }
 
 console.log('--limit and the primary repair')
@@ -92,7 +114,7 @@ console.log('--limit and the primary repair')
   const hole = mirror(world(undefined, { images: [have(3, 302, 1)] }), ['--limit', '1'])
   t('a main left out by --limit is not stolen by the repair', [hole.status, hole.inserted, hole.repairs], [0, [101], []])
   t('  the following run inserts that main as primary', again(hole).primaries, [201, 301])
-  const fail = mirror(world(undefined, { images: [have(1, 102, 1)], faults: [download(101, { status: 404 })] }))
+  const fail = mirror(world(undefined, { images: [have(1, 102, 1)], faults: [download(101, { status: 403 })] }))
   t('a main that fails to download is not replaced by the repair', [fail.repairs, again(fail).primaries], [[], [101]])
   const done = mirror(world({ 1: [101, 102] }, { images: [have(1, 101, 0), have(1, 102, 1)] }))
   t('positive control: all mirrored and no primary -> the lowest sort_order is repaired', [done.status, done.repairs, done.inserted], [0, ['p1:0'], []])
