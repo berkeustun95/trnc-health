@@ -989,7 +989,7 @@
     },
     {
       "pr": 881,
-      "commit": "338b77c242a71bb593690824ff5b308ec5b091d9",
+      "commit": "3ad62a142dac83211de85af9943ded22f1681828",
       "what": "Loading placeholders shaped like the real cards on Emlak, Oteller, Yeme & İçme and Keşfet",
       "since": "2026-12-24",
       "cleared": false,
