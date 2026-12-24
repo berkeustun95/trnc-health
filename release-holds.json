@@ -978,6 +978,14 @@
       "since": "2026-12-23",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 874,
+      "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
+      "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
