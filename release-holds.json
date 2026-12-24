@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 885,
+      "commit": "04b95acd67631e4c9d6ec531c201608513bea21f",
+      "what": "Check-ins: the first-check-in name sheet lifts above the Android keyboard (live module). Ships on its own after Döveç, not in the 4 Jan release.",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on a phone video or Preview and says go in chat."
     }
   ]
 }
