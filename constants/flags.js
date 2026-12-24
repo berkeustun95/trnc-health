@@ -257,7 +257,7 @@ export const AD_BANNERS_LIVE = false
 // Döveç projects inside Emlak (screens/DovecProjectsScreen.js). Production shows the entry only when this is true AND
 // dovec_settings.published; a dev bundle or ADA Preview skips those two checks (constants/redesign.js DOVEC_PREVIEW), but the rows still need published unless the reader is an admin (20261231).
 // Go-live is its own commit (both files, check-module-flags.mjs) after Berke's go.
-export const DOVEC_PARTNER_LIVE = false
+export const DOVEC_PARTNER_LIVE = true
 
 // ADA's own house banner in the two unsold placements below (constants/ads.js AD_HOUSE_PLACEMENTS), once per
 // app open. A working-tree true would show it to every production user; ADA Preview sees it through
