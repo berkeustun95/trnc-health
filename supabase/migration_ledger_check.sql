@@ -412,7 +412,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261315_onboarding_events_direct_retention.sql', 'cba8543732d758c6133ca4401f831bd721088994494791735391d5c6555ad099'),
   ('20261320_crunchy_express_options_site_1221.sql', '0fb4c2eed5ae3268869f9325cdabbb0cb473da5ab7608f144139a3048d4b5c2b'),
   ('20261323_dovec_mock_lead_cleanup_3.sql', '146483c5d2c3a86b263bb79341572596a13fcb66da8f790cc0109677e3b17d33'),
-  ('20261324_dovec_publish.sql', '38523ab90cd1cb51b665cd2db398288381b0a530844f02ced009d10a9127f2bd'),
+  ('20261324_dovec_publish.sql', 'f5a6c35d9ba1dcfe3d968c8be2a4708d856c3341d1011daf89b9176e21bd79f0'),
   ('20261325_undo_dovec_publish.sql', '016a56f94f79337f12025207eee724f3294b789cfaf813fb289e23f4aedac74a')
 )
 SELECT * FROM (

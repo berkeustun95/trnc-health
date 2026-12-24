@@ -9,9 +9,9 @@
 -- published changes nothing.
 --
 -- WHO CAN READ / WRITE WHAT AFTER IT: anyone, signed in or not (guests included), can read the LISTED rows of dovec_projects while the
--- feed is fresh (policy dovec_projects_read, 20261231), and the dovec-lead function accepts enquiries from non-admins. dovec_leads stays
+-- feed is fresh (policy dovec_projects_read, 20261231), and the dovec-lead function (v16+) accepts enquiries from signed-in, non-guest users aged 18+. dovec_leads stays
 -- unreadable and unwritable by every app role. Nobody from the app can write dovec_settings or dovec_projects. No policy, grant,
--- function or table changes here. The partner kill switch (partner_off / partner_off_hide) is not touched and still applies.
+-- function or table changes here. The partner kill switch (partner_off / partner_off_hide) is not touched and still applies (dovec-lead v16+ refuses enquiries when it is off).
 -- The app shows the module only once DOVEC_PARTNER_LIVE is also true in the shipped code: that is a separate OTA.
 --
 -- LEDGER: removes the ledger row of the undo file 20261325 if there is one, so the undo can be applied again after a re-launch.
@@ -73,7 +73,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261324_dovec_publish.sql', '38523ab90cd1cb51b665cd2db398288381b0a530844f02ced009d10a9127f2bd')
+VALUES ('20261324_dovec_publish.sql', 'f5a6c35d9ba1dcfe3d968c8be2a4708d856c3341d1011daf89b9176e21bd79f0')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
