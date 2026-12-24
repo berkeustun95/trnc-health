@@ -6,6 +6,8 @@ import {
 } from '../_shared/novest-feed.mjs'
 import { AREAS_BY_REGION, areaSlug } from '../../../constants/areas.js'
 
+const TYPE_TERMS = new Set([KONUT, ...TYPE_PRIORITY.flatMap(([, slugs]) => slugs)])
+
 // Identical list, identical order to import-novest-properties.mjs. If you change one,
 // change both — the content_hash is computed over exactly these keys, so a divergence
 // makes every row look modified on the next run of whichever side changed.
@@ -48,23 +50,21 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
   const rows = []
   const skipped = []
   const flagged = []   // ids + kind only: a cut that removed more than a short contact block
-  const unknown = new Set()
-  const unplaced = new Set()   // has a city term we could not turn into an area
-  const oddType = new Set()    // has a type slug we do not know, whatever it mapped to
+  const unknown = new Set()    // carries a type, status or state term we do not know, in any position
+  const unplaced = new Set()   // carries a city term that gives no area, in any position
   const carried = new Set(feed.flatMap(p => (p.property_feature || []).map(i => F.get(i)?.slug)))
   const goneFlags = Object.entries(FEATURE_TO_COLUMN).filter(([slug]) => !carried.has(slug)).map(([, column]) => column)
 
   for (const p of feed) {
-    const typeSlugs = (p.property_type || []).map(i => T.get(i)?.slug).filter(Boolean)
+    const slugsOf = (ids, terms) => (ids || []).map(i => terms.get(i)?.slug).filter(Boolean)
+    const typeSlugs = slugsOf(p.property_type, T)
+    const statusSlugs = slugsOf(p.property_status, S)
+    const stateSlugs = slugsOf(p.property_state, ST)
+    const citySlugs = slugsOf(p.property_city, CI)
     const property_type = mapPropertyType(typeSlugs)
-    const statusSlug = (p.property_status || []).map(i => S.get(i)?.slug).filter(Boolean)[0]
-    const intent = INTENT_BY_STATUS[statusSlug]
-    const stateSlug = (p.property_state || []).map(i => ST.get(i)?.slug).filter(Boolean)[0]
-    // Only the 'konut' fallback answered, and it sits beside a type slug we do not know.
-    const konutGuess = typeSlugs.some(s => s !== KONUT) && !TYPE_PRIORITY.some(([, slugs]) => typeSlugs.some(s => slugs.includes(s)))
-    // Tagged, but with a term we do not know: the caller must not touch or delist what it already stores.
-    if (konutGuess || (p.property_type?.length && !property_type) || (p.property_status?.length && !intent) ||
-        (p.property_state?.length && !DISTRICT_BY_STATE[stateSlug])) {
+    const intent = INTENT_BY_STATUS[statusSlugs[0]]
+    const stateSlug = stateSlugs[0]
+    if (typeSlugs.some(s => !TYPE_TERMS.has(s)) || statusSlugs.some(s => !INTENT_BY_STATUS[s]) || stateSlugs.some(s => !DISTRICT_BY_STATE[s])) {
       unknown.add(`${SOURCE}-${p.id}`)
     }
 
@@ -75,9 +75,9 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
     const price = num(meta(p, 'fave_property_price'))
     if (price === null || price <= 0) { skipped.push(`${p.id}: price ${JSON.stringify(meta(p, 'fave_property_price'))}`); continue }
 
-    const citySlug = (p.property_city || []).map(i => CI.get(i)?.slug).filter(Boolean)[0]
     // Same function as the local importer: Karpaz villages filed under İskele move to karpaz.
-    const { district, area } = placeListing(stateSlug, citySlug, AREAS_BY_REGION, areaSlug)
+    const place = city => placeListing(stateSlug, city, AREAS_BY_REGION, areaSlug)
+    const { district, area } = place(citySlugs[0])
 
     const featureSlugs = (p.property_feature || []).map(i => F.get(i)?.slug).filter(Boolean)
     const amenityNames = (p.property_feature || [])
@@ -125,9 +125,8 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
 
     row.content_hash = await sha256Hex(JSON.stringify(MUTABLE.map(k => row[k] ?? null)))
     rows.push(row)
-    if (p.property_city?.length && !area) unplaced.add(row.external_id)
-    if (typeSlugs.some(s => s !== KONUT && !TYPE_PRIORITY.some(([, slugs]) => slugs.includes(s)))) oddType.add(row.external_id)
+    if (citySlugs.some(c => !place(c).area)) unplaced.add(row.external_id)
   }
 
-  return { rows, skipped, flagged, unknown, unplaced, oddType, goneFlags }
+  return { rows, skipped, flagged, unknown, unplaced, goneFlags }
 }

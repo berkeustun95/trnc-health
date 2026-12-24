@@ -317,7 +317,8 @@ for (const [name, change, inserted] of [
 }
 
 // A type we do not know beside the generic 'konut': the apartment fallback must not overwrite a stored row.
-const stored = (ids, over = {}) => ids.map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...over[id] }))
+const FACTS_OF_BASIC = { intent: 'sale', property_type: 'villa', district: 'kyrenia', area: 'alsancak' }
+const stored = (ids, over = {}) => ids.map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...FACTS_OF_BASIC, ...over[id] }))
 const updated = r => r.writes.filter(w => w.kind === 'upsert').flatMap(w => w.payload).map(x => x.external_id)
 const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w).includes(id))
 {
@@ -331,6 +332,7 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   }
   const fresh = await sync(list)
   eq(fresh.writes[0].payload.find(x => x.external_id === 'novest-204')?.property_type, 'apartment', 'unknown type beside konut: a new listing is inserted as before')
+  eq(record(fresh), [1, 'warning', 'novest_unknown_term'], 'unknown type beside konut on a new listing: recorded warning')
 }
 
 // A city term that no longer matches: the stored area must not be blanked.
@@ -402,7 +404,7 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
 // A renamed term beside a known one, and a renamed flag feature.
 {
   const price = { fave_property_price: ['123000'] }
-  const row = (id, over) => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...over })
+  const row = (id, over) => stored([id], { [id]: over })[0]
   for (const [name, type, was] of [['land beside commercial', ['ticari', 'yeni-tip'], 'land'],
     ['studio beside apartment', ['apartman-dairesi', 'yeni-tip'], 'studio'], ['villa beside apartment', ['konut', 'yeni-tip', 'apartman'], 'villa']]) {
     const r = await sync([listing(201, { ...BASIC, type })], { dbRows: [row(201, { property_type: was })] })
@@ -413,6 +415,11 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   const dbRows = [row(201, { furnished: true }), row(202, { furnished: true })]
   const one = await sync([listing(201, BASIC), listing(202, { ...BASIC, features: [['esyali']] })], { dbRows })
   eq([one.body.held, one.writes[0].payload?.map(x => x.furnished), record(one)], [[], [null, true], [1, 'ok', null]], 'a flag removed from one listing while another carries it: updates')
+  const pool = { features: [['havuz', 'Havuz']] }
+  const last = await sync([listing(201, { ...BASIC, ...pool })],
+    { dbRows: [row(201, { furnished: true, gated_community: true, amenities: ['Havuz'] })] })
+  const written = last.writes[0].payload?.[0]
+  eq([last.body.held, written?.furnished, written?.gated_community, record(last)], [[], null, null, [1, 'ok', null]], 'a flag removed from its last carrier: updates')
 }
 
 // The whole class: rename each slug the mapping relies on, everywhere in the feed. A stored listing must be held or keep its facts.
@@ -429,18 +436,26 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   const cities = [...new Set(places.map(p => p.city))]
   const pairs = list => list.flatMap((a, i) => list.slice(i + 1).map(b => [a, b]))
   const base = { type: ['villa'], status: ['satilik'], state: ['girne'], city: [], features: [] }
+  // Each city beside the next one under its state, so each is once first and once second.
+  const cityPairs = states.flatMap(state => {
+    const own = places.filter(p => p.state === state).map(p => p.city)
+    return own.map((city, i) => ({ state: [state], city: [city, own[(i + 1) % own.length]] }))
+  })
   const specs = [
     ...types.map(t => ({ type: [t] })), ...pairs(types).map(type => ({ type })),
     ...pairs(types.filter(t => t !== KONUT)).map(type => ({ type: [KONUT, ...type] })),
     ...[...statuses.map(s => [s]), ...pairs(statuses), ...pairs(statuses).map(p => [...p].reverse())].map(status => ({ status })),
     ...[...states.map(s => [s]), ...pairs(states), ...pairs(states).map(p => [...p].reverse())].map(state => ({ state })),
-    ...places.map(p => ({ state: [p.state], city: [p.city] })),
+    ...places.map(p => ({ state: [p.state], city: [p.city] })), ...cityPairs,
     ...[...flags.map(f => [f]), flags].map(features => ({ features })),
   ].map(spec => ({ ...base, ...spec }))
   const tables = { type: types, status: statuses, state: states, city: cities, features: flags }
-  const build = (spec, i, gone = new Set()) => {
-    const as = (key, slug) => (gone.has(`${key}/${slug}`) ? `x-${slug}` : slug)
-    const t = Object.fromEntries(Object.keys(tables).map(k => [k, spec[k].map(s => as(k, s))]))
+  const build = (spec, i, gone = new Set(), toEnd = false) => {
+    const renamed = (key, slug) => gone.has(`${key}/${slug}`)
+    const t = Object.fromEntries(Object.keys(tables).map(k => {
+      const list = toEnd ? [...spec[k]].sort((a, b) => renamed(k, a) - renamed(k, b)) : spec[k]
+      return [k, list.map(s => (renamed(k, s) ? `x-${s}` : s))]
+    }))
     return listing(1000 + i, { ...t, features: t.features.map(f => [f]) })
   }
   const onePage = list => () => new Response(JSON.stringify(list), { headers: { 'x-wp-total': String(list.length), 'x-wp-totalpages': '1' } })
@@ -471,13 +486,15 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   }
   const FACTS = ['intent', 'property_type', 'district', 'area', 'furnished', 'gated_community', 'status']
   const changed = new Map()
-  for (const { gone } of batches) {
+  let toKarpaz = 0
+  for (const { gone, toEnd } of batches.flatMap(b => [b, { ...b, toEnd: true }])) {
     const unused = (key, list) => list.find(s => !gone.has(`${key}/${s}`))
     const other = { ...base, type: [unused('type', types)], status: [unused('status', statuses)], state: [unused('state', states)] }
     // Never stored, so a rename that skips many listings cannot trip the delist floor.
     const filler = Array.from({ length: Math.ceil(specs.length * 0.7) }, (_, i) => build(other, 5000 + i))
-    const r = await run([...specs.map((s, i) => build(s, i, gone)), ...filler], rows)
-    eq(r.status, 200, `class: run without ${[...gone][0]} finished`)
+    const r = await run([...specs.map((s, i) => build(s, i, gone, toEnd)), ...filler], rows)
+    const how = toEnd ? 'moved to the end' : 'in place'
+    eq(r.status, 200, `class: run without ${[...gone][0]} (${how}) finished`)
     const held = new Set(r.body.held)
     const after = new Map(rows.map(x => [x.external_id, { ...x }]))
     for (const w of r.writes) {
@@ -489,12 +506,16 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
       if (!fields.length) continue
       const i = Number(id.slice('novest-'.length)) - 1000
       const slug = [...gone].find(g => { const [key, s] = g.split('/'); return specs[i][key].includes(s) })
+      // Updates by rule: the city term that is left is a Karpaz village, so an İskele listing moves there.
+      if (!held.has(id) && specs[i].city.length > 1 && was.district === 'iskele' && after.get(id).district === 'karpaz') { toKarpaz++; continue }
+      const what = `${slug} ${how}`
       if (held.has(id)) check(false, `class: ${id} is held but was written`)
-      else changed.set(slug, [...(changed.get(slug) ?? []), `${fields.join('+')} (${specs[i].type.join(',')})`])
+      else changed.set(what, [...(changed.get(what) ?? []), `${fields.join('+')} (${['type', 'status', 'state', 'city'].map(k => specs[i][k].join(',')).join(' | ')})`])
     }
   }
+  check(toKarpaz > 0, 'class: an İskele listing with a Karpaz village left over moves to karpaz')
   for (const [slug, list] of changed) check(false, `class: without ${slug}, ${list.length} stored listing(s) changed unheld, e.g. ${list[0]}`)
-  console.log(`class: ${Object.entries(tables).map(([k, v]) => `${k} ${v.length}`).join(', ')} slugs renamed, ${specs.length} listings, ${batches.length} runs`)
+  console.log(`class: ${Object.entries(tables).map(([k, v]) => `${k} ${v.length}`).join(', ')} slugs renamed, ${specs.length} listings, ${batches.length * 2} runs`)
 }
 
 if (problems.length) {

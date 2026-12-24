@@ -132,33 +132,41 @@ async function run(caller: string, started: number): Promise<Response> {
     if (!feed.length) throw new Error('feed returned ZERO listings — refusing to run')
 
     // ── Map ─────────────────────────────────────────────────────────────────
-    const { rows, skipped, flagged, unknown, unplaced, oddType, goneFlags } = await mapListings(feed, terms, say)
+    const { rows, skipped, flagged, unknown, unplaced, goneFlags } = await mapListings(feed, terms, say)
 
     // ── Diff ────────────────────────────────────────────────────────────────
     const { data: existing, error: readErr } = await readAllResult((a: number, b: number) => supabase
-      .from('properties').select('external_id,status,content_hash,district,area,property_type,furnished,gated_community', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
+      .from('properties').select('external_id,status,content_hash,intent,property_type,district,area,amenities,furnished,gated_community', { count: 'exact' }).eq('source', SOURCE).order('id').range(a, b))
     if (readErr) throw new Error(`read failed: ${readErr.message}`)
 
     type ExistingRow = {
-      external_id: string; status: string; content_hash: string | null; district: string | null; area: string | null
-      property_type: string | null; furnished: boolean | null; gated_community: boolean | null
+      external_id: string; status: string; content_hash: string | null
+      intent: string | null; property_type: string | null; district: string | null; area: string | null
+      amenities: string[] | null; furnished: boolean | null; gated_community: boolean | null
     }
     const prev = new Map(((existing ?? []) as ExistingRow[]).map(r => [r.external_id, r] as const))
     const presentIds = rows.map(r => r.external_id)
     const presentSet = new Set(presentIds)
 
     const inserts = rows.filter(r => !prev.has(r.external_id))
-    // A held listing keeps its stored row (no update, relist or delist): a term we do not know,
-    // or one that looks renamed and would change the stored type or blank a stored area or flag.
-    const held = new Set(unknown)
+    // A term we do not know must never delist, blank or mis-map a stored listing. A held one keeps its
+    // stored row (no update, relist or delist).
+    const mapped = new Map(rows.map(r => [r.external_id, r] as const))
+    const held = new Set<string>()
+    for (const id of unknown) {
+      const old = prev.get(id), r = mapped.get(id)
+      if (!old || !r || (['intent', 'property_type', 'district', 'area'] as const).some(k => r[k] !== old[k])) held.add(id)
+    }
     for (const r of rows) {
       const old = prev.get(r.external_id)
+      if (!old) continue
+      // Cities with no ADA area are normal: hold only if one would change a stored area.
       // Karpaz villages arrive under the İskele state; only the city term moves them to karpaz.
-      const sameDistrict = r.district === old?.district || (old?.district === 'karpaz' && r.district === 'iskele')
-      if (old?.area && unplaced.has(r.external_id) && sameDistrict) held.add(r.external_id)
-      if (old?.property_type && oddType.has(r.external_id) && r.property_type !== old.property_type) held.add(r.external_id)
-      // Only a slug gone from the whole feed reads as renamed; otherwise the partner removed it here.
-      if (goneFlags.some(c => old?.[c as 'furnished' | 'gated_community'] === true && r[c] === null)) held.add(r.external_id)
+      const sameDistrict = r.district === old.district || (old.district === 'karpaz' && r.district === 'iskele')
+      if (old.area && unplaced.has(r.external_id) && r.area !== old.area && sameDistrict) held.add(r.external_id)
+      // A flag slug gone from the whole feed, beside an amenity name we had not stored: renamed, not removed.
+      if (goneFlags.some(c => old[c as 'furnished' | 'gated_community'] === true && r[c] === null) &&
+          r.amenities?.some((a: string) => !old.amenities?.includes(a))) held.add(r.external_id)
     }
     const known = rows.filter(r => prev.has(r.external_id) && !held.has(r.external_id))
     const updates = known.filter(r => prev.get(r.external_id)!.content_hash !== r.content_hash)
