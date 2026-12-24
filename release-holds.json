@@ -972,6 +972,14 @@
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
+      "pr": 872,
+      "commit": "ad86d9a100b1ca93170df4e4243dedac35a905c5",
+      "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, full values grouped per language",
+      "since": "2026-12-23",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
       "pr": 874,
       "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
       "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
