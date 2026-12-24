@@ -1018,7 +1018,7 @@ const legacy = StyleSheet.create({
                         zIndex: 10, elevation: 10 },
   center:             { flex: 1, justifyContent: 'center', alignItems: 'center' },
   // paddingBottom is applied inline from the safe-area inset — see the FlatList.
-  listContent:        { paddingHorizontal: 16, gap: 16 },
+  listContent:        { paddingHorizontal: 16, gap: space[12] },
 
   // Filter chips
   introCard:          { marginBottom: 16 },
@@ -1142,8 +1142,8 @@ const rd = StyleSheet.create({
   detailImage:   { width: SCREEN_W, backgroundColor: 'transparent' },
   dotActive:     { backgroundColor: C.primary, width: 18 },
 
-  skeletons:     { paddingHorizontal: 16, paddingTop: 8, gap: 16 },
-  banner:        { marginBottom: 0 },
+  skeletons:     { paddingHorizontal: space[16], paddingTop: space[8], gap: space[12] },
+  banner:        { marginBottom: 0, paddingHorizontal: space[12], paddingVertical: space[8] },
   detailSafe:    { flex: 1 },
   posterFallback:{ height: 200, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
   sheet:         { backgroundColor: C.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
