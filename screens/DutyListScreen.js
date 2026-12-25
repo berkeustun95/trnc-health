@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import PageBackground from '../components/PageBackground'
@@ -17,7 +17,7 @@ import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/du
 import { REDESIGN } from '../constants/redesign'
 import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation, motion } from '../constants/theme'
+import { colors as C, category, type, radii, elevation, motion, space } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
@@ -293,6 +293,7 @@ const DAY_CHECK_MS = 20000
 // and SectionList.scrollToLocation throws when the index is out of range — which
 // it would be on any day that region has no duty pharmacy.
 export default function DutyListScreen({ onBack, lang, userLocation, locationDenied, locationCanAsk = true, onEnableLocation, initialRegion = null }) {
+  const insets = useSafeAreaInsets()
   // localDateKey(), not toISOString(): TRNC is UTC+2/+3, so between local midnight
   // and 03:00 the UTC date is still YESTERDAY — precisely the hours someone is
   // hunting for a duty pharmacy.
@@ -539,7 +540,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
           {!loading && status === DUTY_PARTIAL ? (
             <View style={r.partial}>
               <InlineAlert message={t('dutyIncompleteNotice', lang)} />
-              <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 10 }} />
+              <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[12] }} />
             </View>
           ) : null}
           {/* Nearest-first needs location: offer it once, quietly (App.js enableLocation). */}
@@ -562,8 +563,8 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 </View>
                 <Text style={r.errorTitle}>{t('dutyUnavailableTitle', lang)}</Text>
                 <Text style={r.errorBody}>{t('dutyUnavailableBody', lang)}</Text>
-                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 18, alignSelf: 'stretch' }} />
-                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: 6 }} /> : null}
+                <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[16], alignSelf: 'stretch' }} />
+                {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: space[8] }} /> : null}
                 <Text style={r.attribution}>{t('dutyKtebAttribution', lang)}</Text>
               </View>
             </View>
@@ -581,7 +582,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               keyExtractor={item => item.id}
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               extraData={openId}
               renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
@@ -593,7 +594,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               keyExtractor={item => item.id}
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={r.listContent}
+              contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               stickySectionHeadersEnabled={false}
               renderSectionHeader={({ section }) => (
                 <SectionHeader style={r.regionHeader}
@@ -800,18 +801,18 @@ const r = StyleSheet.create({
   safe:         { flex: 1 },
   container:    { flex: 1, paddingHorizontal: 16 },
   center:       { flex: 1, justifyContent: 'center' },
-  listContent:  { paddingTop: 4, paddingBottom: 40 },
-  card:         { marginBottom: 10 },
-  pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 16, marginBottom: 10, ...elevation.card },
-  pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  listContent:  { paddingTop: space[4], paddingBottom: space[32] },
+  card:         { marginBottom: space[12] },
+  pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: space[16], marginBottom: space[12], ...elevation.card },
+  pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: space[8] },
   pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
   pHours:       { backgroundColor: C.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, flexShrink: 0 },
   pHoursText:   { ...type.caption, fontFamily: 'Inter_700Bold', color: C.primaryDark },
-  pMeta:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  pMeta:        { flexDirection: 'row', alignItems: 'center', gap: space[8], marginTop: space[8] },
   pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
   pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
   pMetaText:    { ...type.meta, color: C.textSecondary },
-  pAddress:     { ...type.small, color: C.textSecondary, marginTop: 6 },
+  pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[4] },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
   pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
@@ -820,13 +821,13 @@ const r = StyleSheet.create({
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
   pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
-  note:         { marginBottom: 10 },
+  note:         { marginBottom: space[12] },
   updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
   regionHeader: { marginTop: 16, marginBottom: 8 },
-  errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: 20, alignItems: 'center', ...elevation.card },
+  errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: space[16], alignItems: 'center', ...elevation.card },
   errorIcon:    { width: 56, height: 56, borderRadius: radii.tile, backgroundColor: category.health.bg, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
-  errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
+  errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: space[8] },
   errorBody:    { ...type.body, color: C.textSecondary, textAlign: 'center' },
   attribution:  { ...type.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
   regionEmpty:  { marginHorizontal: 0, marginTop: 4 },

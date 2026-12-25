@@ -295,7 +295,9 @@ export const radii = {
   xs: 6, sm: 10, md: 12, tile: 16, card: 20, widget: 24, sheet: 28, pill: 999,
 }
 
-export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24 }
+// 4 icon to its text · 8 inside one group · 12 between cards · 16 screen edge, card inside, between
+// blocks · 24 before a new section · 32 page end. 20 is legacy: no new uses.
+export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24, 32: 32 }
 
 // iOS shadow + Android elevation per level. shadowColor is textPrimary, as `shadow` above.
 const lift = (y, blur, opacity, elevation) => ({
