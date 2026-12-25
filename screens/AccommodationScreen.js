@@ -318,7 +318,7 @@ function PropertyCard({ item, lang, onPress }) {
         ) : (
           <TouchableOpacity activeOpacity={0.92} onPress={onPress} style={cs.imagePlaceholder}
             accessibilityRole="button" accessibilityLabel={item.title}>
-            <Ionicons name="home-outline" size={44} color={REDESIGN ? category.homeLife.ink : colors.border} />
+            <Ionicons name="home-outline" size={44} color={REDESIGN ? category.ada.ink : colors.border} />
           </TouchableOpacity>
         )}
 
@@ -817,7 +817,7 @@ export default function AccommodationScreen({
             // one entry and the list is not a query), so this is what the list does at
             // N=0, not something a user can currently see.
             isDorm ? null : REDESIGN ? (
-              <EmptyState icon="home-outline" category="homeLife"
+              <EmptyState icon="home-outline" category="ada"
                 title={t('accomNoResults', lang)} message={t('accomNoResultsSub', lang)} style={{ marginTop: 28 }} />
             ) : (
               <View style={cs.emptyWrap}>
@@ -1293,7 +1293,7 @@ const redesignCs = StyleSheet.create({
   specChip:            { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.xs, backgroundColor: colors.soft },
   specText:            { ...type.meta, color: colors.textSecondary },
   agencyName:          { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark, maxWidth: '45%' },
-  imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.homeLife.bg, alignItems: 'center', justifyContent: 'center' },
+  imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.ada.bg, alignItems: 'center', justifyContent: 'center' },
   sheet:               { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, padding: 20, paddingBottom: 40 },
   sheetTitle:          { ...type.sheetTitle, color: colors.textPrimary, marginBottom: 14 },
   currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, minHeight: TAP, justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, alignItems: 'center' },

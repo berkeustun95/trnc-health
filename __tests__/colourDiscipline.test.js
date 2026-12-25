@@ -1,4 +1,4 @@
-// Elegance pass d: Profil's Tercihler and Destek rows are teal for guests and customers only. Every other role that
+// Elegance pass d: Profil's Tercihler, Destek and Yasal rows are teal for guests and customers only. Every other role that
 // reaches Profil keeps today's group tints.
 import React from 'react'
 import fs from 'fs'
@@ -32,16 +32,17 @@ test('default: the group tints, as provider accounts see them', async () => {
   const g = grounds(screen.toJSON())
   expect(count(g, category.city.bg)).toBe(3)
   expect(count(g, category.homeLife.bg)).toBeGreaterThan(3)
+  expect(count(g, category.explore.bg)).toBe(2)
   expect(g).not.toContain(category.ada.bg)
 })
 
-test('calm: Tercihler and Destek are teal, Yasal and Hesap keep their colours', async () => {
+test('calm: every row is teal except the red Hesap rows', async () => {
   await render(<SettingsGroups lang="Turkish" a={a} calm />)
   const g = grounds(screen.toJSON())
   expect(g).not.toContain(category.city.bg)
   expect(g).not.toContain(category.homeLife.bg)
   expect(count(g, category.ada.bg)).toBeGreaterThan(6)
-  expect(count(g, category.explore.bg)).toBe(2)
+  expect(g).not.toContain(category.explore.bg)
   expect(count(g, category.health.bg)).toBe(2)
 })
 

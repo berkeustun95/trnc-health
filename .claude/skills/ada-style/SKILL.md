@@ -48,7 +48,7 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   icon = the category's ink (elegance pass d, Berke 2026-12-25; was the category's soft tint), icon size `round(size × 0.46)`.
 - Category tints (`category` in theme.js), bg / ink:
   health `#FBEAEC` / `#B83246` · explore `#F1EAFB` / `#6B3FB0` · homeLife `#FBF0E0` / `#92560C` · city `#F7FEE7` / `#4D7C0F` (olive). Module screens still use the bg.
-- `category.ada` (`primaryLight` / `primaryDark`) = ADA's own rows with no module group: Profil's Tercihler and Destek, for
+- `category.ada` (`primaryLight` / `primaryDark`) = ADA's own rows with no module group: Profil's Tercihler, Destek and Yasal, for
   guests and customers only (`SettingsGroups calm`); provider roles keep the group tints.
 - `DuyurularBanner` deadline pill: white on `rgba(255,255,255,0.14)`, the same well as its icon. No peach.
 - Tile label: 11pt, `Inter_500Medium` (Medium, not SemiBold), `colors.tileInk`, centred, fixed

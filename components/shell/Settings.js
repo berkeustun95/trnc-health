@@ -22,11 +22,12 @@ function Group({ title, children }) {
   )
 }
 
-// `calm` (guests and customers): Tercihler and Destek take ADA's teal instead of two group tints. Off by default, so
+// `calm` (guests and customers): Tercihler, Destek and Yasal take ADA's teal instead of three group tints. Off by default, so
 // every provider role that reaches Profil keeps its colours.
 export function SettingsGroups({ lang, a, isGuest = false, calm = false }) {
   const prefs = calm ? 'ada' : 'city'
   const support = calm ? 'ada' : 'homeLife'
+  const legal = calm ? 'ada' : 'explore'
   const row = (icon, category, labelKey, onPress, extra = {}) => (
     <ListRow key={labelKey} leading={{ icon, category }} title={t(labelKey, lang)} onPress={onPress} divider {...extra} />
   )
@@ -45,8 +46,8 @@ export function SettingsGroups({ lang, a, isGuest = false, calm = false }) {
         {WORK_WITH_ADA_ROW && row('briefcase-outline', support, 'hrRowWorkWithAda', a.onWorkWithAda)}
       </Group>
       <Group title={t('hrSetLegal', lang)}>
-        {row('document-text-outline', 'explore', 'hrRowLegal', a.onLegal)}
-        {row('information-circle-outline', 'explore', 'menuAbout', a.onAbout)}
+        {row('document-text-outline', legal, 'hrRowLegal', a.onLegal)}
+        {row('information-circle-outline', legal, 'menuAbout', a.onAbout)}
       </Group>
       <Group title={t('hrSetAccount', lang)}>
         {row('log-out-outline', 'health', 'signOut', a.onSignOut, { destructive: true, chevron: false })}
