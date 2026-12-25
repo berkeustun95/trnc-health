@@ -21,7 +21,8 @@ import DovecEntryCard from '../components/dovec/DovecEntryCard'
 import DovecProjectsScreen from './DovecProjectsScreen'
 import { loadDovec } from '../utils/loadDovec'
 import { dovecShown } from '../constants/dovec'
-import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion } from '../constants/theme'
+import { colors, shadow, radii, type, scale, elevation, category, TAP, listBottomPad, motion } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
@@ -700,7 +701,7 @@ export default function AccommodationScreen({
     <Root>
     <SafeAreaView style={cs.safe} edges={['top']}>
       {REDESIGN ? (
-        <RScreenHeader onBack={onClose} title={t(TITLE_KEY, lang)} lang={lang} />
+        <RScreenHeader onBack={onClose} title={t(TITLE_KEY, lang)} lang={lang} adaHeading />
       ) : (
         <>
           <PageBackground topic="accommodation" />
@@ -874,7 +875,7 @@ export default function AccommodationScreen({
           <Pressable style={[cs.sheet, cs.priceSheet, { paddingBottom: 20 + insets.bottom }]}>
             {/* Scrolls at large text sizes so Uygula always stays reachable above the system bar. */}
             <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={cs.sheetTitle}>{t('accomFilterPriceRange', lang)}</Text>
+            <Text style={[cs.sheetTitle, REDESIGN && headingFace(lang)]}>{t('accomFilterPriceRange', lang)}</Text>
             <View style={cs.currencyChips}>
               {CURRENCY_CODES.map(c => (
                 <TouchableOpacity key={c}
@@ -1269,8 +1270,8 @@ const redesignCs = StyleSheet.create({
   intentTab:           { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radii.pill,
                          backgroundColor: colors.card, borderWidth: 1, borderColor: colors.fieldBorder },
   intentTabActive:     { backgroundColor: colors.primary, borderColor: colors.primary },
-  intentTabText:       { ...type.small, fontFamily: 'Inter_500Medium', color: colors.textPrimary },
-  intentTabTextActive: { fontFamily: 'Inter_700Bold', color: colors.onPrimary },
+  intentTabText:       { ...scale.chip, color: colors.textPrimary },
+  intentTabTextActive: { fontFamily: 'Inter_600SemiBold', color: colors.onPrimary },
   tabBar:              { flexDirection: 'row', flexGrow: 0, flexShrink: 0, marginHorizontal: 16, marginBottom: 10,
                          padding: 3, borderRadius: radii.tile, backgroundColor: colors.card, ...elevation.card },
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
@@ -1283,14 +1284,14 @@ const redesignCs = StyleSheet.create({
   dormMetaText:        { flex: 1, ...type.small, color: colors.textSecondary },
   cardBody:            { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 6 },
   title:               { ...type.rowTitle, color: colors.textPrimary },
-  placeText:           { flex: 1, ...type.meta, color: colors.textSecondary },
-  propType:            { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark, letterSpacing: 0.3 },
+  placeText:           { flex: 1, ...scale.meta, color: colors.textSecondary },
+  propType:            { ...scale.meta, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark, letterSpacing: 0.3 },
   specChip:            { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.xs, backgroundColor: colors.soft },
-  specText:            { ...type.meta, color: colors.textSecondary },
+  specText:            { ...scale.meta, color: colors.textSecondary },
   agencyName:          { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark, maxWidth: '45%' },
   imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.homeLife.bg, alignItems: 'center', justifyContent: 'center' },
   sheet:               { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, padding: 20, paddingBottom: 40 },
-  sheetTitle:          { ...type.sheetTitle, color: colors.textPrimary, marginBottom: 14 },
+  sheetTitle:          { ...scale.heading, color: colors.textPrimary, marginBottom: 14 },
   currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, minHeight: TAP, justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, alignItems: 'center' },
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipTextActive: { color: colors.primaryDark },

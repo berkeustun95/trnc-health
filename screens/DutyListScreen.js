@@ -16,8 +16,9 @@ import { withTimeout } from '../utils/withTimeout'
 import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/dutyFacilityMatch'
 import { REDESIGN } from '../constants/redesign'
 import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
-import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation, motion } from '../constants/theme'
+import { CARD_BG, HEADER_BAND } from '../components/ui/ModuleScreen'
+import { headingFace } from '../utils/headingFace'
+import { colors as C, category, type, scale, radii, elevation, motion } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
@@ -303,6 +304,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   const [refresh, setRefresh] = useState('updating')         // 'updating' | 'updated' | 'failed', with rows on screen
   const [updatedAt, setUpdatedAt] = useState(first?.at ?? null)
   const [scrolled, setScrolled] = useState(false)
+  const [headerH, setHeaderH] = useState(0)
   const shownRef = useRef(!!first)                           // today's rows are on screen: a failed or empty read keeps them
   const loadSeq = useRef(0)
   // 'fresh' | 'stale' | 'absent' — see utils/dutyStatus.js. Only 'fresh' is a good state.
@@ -521,9 +523,12 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
     return (
-      <ModuleScreen topic="duty">
+      <ModuleScreen topic="duty" headerBand={Math.max(HEADER_BAND, headerH)}>
       <SafeAreaView style={r.safe} edges={['top']}>
-        <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} />
+        {/* A two-line title plus the date is taller than the default scrim band: the band follows the header. */}
+        <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
+          <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} adaHeading />
+        </View>
         {loading || !empty ? (
           <FilterBar>
             <DutyChip text={t('filterAll', lang)} active={region == null} onPress={() => setRegion(null)} />
@@ -560,7 +565,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 <View style={r.errorIcon}>
                   <Ionicons name="alert-circle-outline" size={30} color={C.dangerInk} />
                 </View>
-                <Text style={r.errorTitle}>{t('dutyUnavailableTitle', lang)}</Text>
+                <Text style={[r.errorTitle, headingFace(lang)]}>{t('dutyUnavailableTitle', lang)}</Text>
                 <Text style={r.errorBody}>{t('dutyUnavailableBody', lang)}</Text>
                 <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 18, alignSelf: 'stretch' }} />
                 {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: 6 }} /> : null}
@@ -596,7 +601,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               contentContainerStyle={r.listContent}
               stickySectionHeadersEnabled={false}
               renderSectionHeader={({ section }) => (
-                <SectionHeader style={r.regionHeader}
+                <SectionHeader style={r.regionHeader} adaHeading lang={lang}
                   title={section.data.length > 0 ? `${regionLabel(section.title, lang)} · ${section.data.length}` : regionLabel(section.title, lang)} />
               )}
               renderSectionFooter={({ section }) => (
@@ -804,31 +809,31 @@ const r = StyleSheet.create({
   card:         { marginBottom: 10 },
   pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 16, marginBottom: 10, ...elevation.card },
   pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
+  pName:        { ...scale.name, color: C.textPrimary, flex: 1 },
   pHours:       { backgroundColor: C.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, flexShrink: 0 },
   pHoursText:   { ...type.caption, fontFamily: 'Inter_700Bold', color: C.primaryDark },
   pMeta:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
   pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
-  pMetaText:    { ...type.meta, color: C.textSecondary },
+  pMetaText:    { ...scale.meta, color: C.textSecondary },
   pAddress:     { ...type.small, color: C.textSecondary, marginTop: 6 },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
   pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   pCall:        { flex: 1.35, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi" (fits 320dp at ≥ 0.8 scale)
-  pCallText:    { ...type.body, fontFamily: 'Inter_700Bold', color: '#FFFFFF', flexShrink: 1 },
+  pCallText:    { ...scale.name, color: '#FFFFFF', flexShrink: 1 },
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
-  pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
+  pDirText:     { ...scale.name, color: C.primaryDark, flexShrink: 1 },
   note:         { marginBottom: 10 },
   updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
   regionHeader: { marginTop: 16, marginBottom: 8 },
   errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: 20, alignItems: 'center', ...elevation.card },
   errorIcon:    { width: 56, height: 56, borderRadius: radii.tile, backgroundColor: category.health.bg, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
-  errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
-  errorBody:    { ...type.body, color: C.textSecondary, textAlign: 'center' },
-  attribution:  { ...type.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
+  errorTitle:   { ...scale.heading, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
+  errorBody:    { ...scale.body, color: C.textSecondary, textAlign: 'center' },
+  attribution:  { ...scale.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
   regionEmpty:  { marginHorizontal: 0, marginTop: 4 },
   // Same pill as FilterDropdown's trigger; text on primaryLight is primaryDark (contrast).
   chip:         { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 14,
@@ -838,6 +843,6 @@ const r = StyleSheet.create({
   chipTextOn:   { color: C.primaryDark },
   sheetRow:     { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth,
                   borderBottomColor: C.border },
-  sheetRowText: { ...type.body, color: C.textPrimary, flex: 1 },
-  sheetRowTextOn: { fontFamily: 'Inter_700Bold', color: C.primaryDark },
+  sheetRowText: { ...scale.body, color: C.textPrimary, flex: 1 },
+  sheetRowTextOn: { fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
 })

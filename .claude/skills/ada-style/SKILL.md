@@ -38,7 +38,7 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   (duty / event, `Widgets.js`) → `DuyurularBanner` → favourites → the four `ServicePanels` → bottom ad slot.
 - Event banner (`EventBanner`): date line + title in ONE dark band at the TOP of the card (Berke approved
   the partner-visible change 2026-10-15): at the first scroll position the card's lower part is under the tab bar.
-- Fonts: Inter only today. `TILE_FONT_MANROPE` (Manrope tile labels) and `HOME_POLISH_LIVE` (Playfair
+- Fonts: Inter, plus Literata SemiBold for ADA's own headings (see "Type" below). `TILE_FONT_MANROPE` (Manrope tile labels) and `HOME_POLISH_LIVE` (Playfair
   section headers, unmerged `02c68bd`) are OFF-FLAG EXPERIMENTS. If either ships, this file must be
   updated in the same PR.
 - Ink: `colors.textPrimary` `#1A2B33`, secondary `colors.textSecondary` `#55657A`, tile labels `colors.tileInk` `#3F4E57`.
@@ -103,7 +103,14 @@ pin, restyle its placement or reorder around it without Berke's explicit go. Aud
 once as "pending Berke", never as a fix.
 
 ## Type, radii, spacing, elevation, motion (theme.js)
-- Fonts: Inter only (`font.regular/medium/semibold/bold`); `check-font-family.mjs` guards it.
+- Fonts: Inter (`font.regular/medium/semibold/bold`); `check-font-family.mjs` guards it.
+- Literata 600 is for ADA's OWN headings only (page, section, panel, sheet titles): at render
+  `style={[s.title, headingFace(lang)]}` (`utils/headingFace.js`), or the opt-in `adaHeading` prop on
+  `ScreenHeader` / `SectionHeader` (with `lang`). Never for names, event or listing titles, prices, body,
+  buttons, tabs, chips, or partner, provider, admin and organiser screens. Arabic and Persian, and a
+  failed load, keep Inter.
+- `scale` (beside `type`): page 28/34 B · heading 20/26 B (Literata via headingFace) · name 16/22 SB ·
+  body 15/22 R · small 13/18 R · chip 13/18 SB · meta 12/16 R.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·
   sheetTitle 17/22 B · sectionHeading 18/24 B · detailTitle 24/30 B · heroHeadline 26/32 B ·
   pageTitle 28/34 B · display 30/36 B.

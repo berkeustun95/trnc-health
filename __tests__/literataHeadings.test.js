@@ -1,0 +1,190 @@
+// ADA's own headings are Literata when the optional font loaded, Inter otherwise (utils/optionalFonts.js,
+// utils/headingFace.js). The loader keeps one frozen answer per app session, so every case starts from a
+// fresh module registry (and takes React from that same registry).
+jest.mock('expo-font', () => ({ loadAsync: jest.fn() }))
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
+jest.mock('@expo/vector-icons', () => new Proxy({}, { get: () => () => null }))
+jest.mock('../components/SplashStatusBar', () => () => null)
+jest.mock('../components/ui/IconButton', () => () => null)
+
+const fs = require('fs')
+const path = require('path')
+const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8')
+
+const LITERATA = 'Literata_600SemiBold'
+const SEVEN = ['Turkish', 'English', 'Russian', 'Greek', 'German', 'French', 'Spanish']
+
+function fresh() {
+  jest.resetModules()
+  return {
+    React: require('react'),
+    rtl: require('@testing-library/react-native/pure'),
+    RN: require('react-native'),
+    loadAsync: require('expo-font').loadAsync,
+    fonts: require('../utils/optionalFonts'),
+    headingFace: require('../utils/headingFace').headingFace,
+  }
+}
+
+async function start(map, load) {
+  const env = fresh()
+  env.loadAsync.mockImplementation(load)
+  env.hook = await env.rtl.renderHook(() => env.fonts.useOptionalFonts(map))
+  return env
+}
+const tick = (env, ms) => env.rtl.act(async () => { await jest.advanceTimersByTimeAsync(ms) })
+
+beforeEach(() => jest.useFakeTimers())
+afterEach(() => jest.useRealTimers())
+
+test('a rejected load settles without waiting, and no heading face is used', async () => {
+  const env = await start({ [LITERATA]: 1 }, () => Promise.reject(new Error('bad file')))
+  await tick(env, 0)
+  expect(env.hook.result.current).toBe(true)
+  expect(env.headingFace('Turkish')).toBeNull()
+})
+
+test('a load that throws synchronously is treated the same way', async () => {
+  const env = await start({ [LITERATA]: 1 }, () => { throw new Error('native module') })
+  await tick(env, 0)
+  expect(env.hook.result.current).toBe(true)
+  expect(env.headingFace('Turkish')).toBeNull()
+})
+
+test('a load that never answers settles at the timeout, and a late arrival changes nothing', async () => {
+  let arrive
+  const env = await start({ [LITERATA]: 1 }, () => new Promise(res => { arrive = res }))
+  await tick(env, 1999)
+  expect(env.hook.result.current).toBe(false)
+  await tick(env, 1)
+  expect(env.hook.result.current).toBe(true)
+  await env.rtl.act(async () => { arrive() })
+  expect(env.headingFace('Turkish')).toBeNull()
+  // A second mount in the same session starts settled.
+  const again = await env.rtl.renderHook(() => env.fonts.useOptionalFonts({ [LITERATA]: 1 }))
+  expect(again.result.current).toBe(true)
+})
+
+test('a loaded font is used for the seven languages only, and the timer is cleared', async () => {
+  const env = await start({ [LITERATA]: 1 }, () => Promise.resolve())
+  await tick(env, 0)
+  expect(env.hook.result.current).toBe(true)
+  expect(jest.getTimerCount()).toBe(0)
+  for (const lang of SEVEN) expect(env.headingFace(lang)).toEqual({ fontFamily: LITERATA })
+  for (const lang of ['Arabic', 'Persian', 'tr', undefined]) expect(env.headingFace(lang)).toBeNull()
+})
+
+test('one failed font does not disqualify another', async () => {
+  const env = await start({ Broken_400Regular: 1, [LITERATA]: 2 },
+    map => (map.Broken_400Regular ? Promise.reject(new Error('x')) : Promise.resolve()))
+  await tick(env, 0)
+  expect(env.fonts.isOptionalFontUsable(LITERATA)).toBe(true)
+  expect(env.fonts.isOptionalFontUsable('Broken_400Regular')).toBe(false)
+})
+
+test('the shared headers change only when adaHeading asks for it', async () => {
+  const env = await start({ [LITERATA]: 1 }, () => Promise.resolve())
+  await tick(env, 0)
+  const ScreenHeader = require('../components/ui/ScreenHeader').default
+  const SectionHeader = require('../components/ui/SectionHeader').default
+  const { type, colors } = require('../constants/theme')
+  const { createElement: h } = env.React
+  const styleOf = async el => {
+    const view = await env.rtl.render(el)
+    return env.RN.StyleSheet.flatten(view.getByText('Title').props.style)
+  }
+  expect(await styleOf(h(ScreenHeader, { title: 'Title', lang: 'Turkish' })))
+    .toEqual({ ...type.sheetTitle, color: colors.textPrimary })
+  expect(await styleOf(h(SectionHeader, { title: 'Title', lang: 'Turkish' })))
+    .toEqual({ ...type.sectionHeading, color: colors.textPrimary, flexShrink: 1 })
+  const heading = { fontSize: 20, lineHeight: 26, fontFamily: LITERATA }
+  expect(await styleOf(h(ScreenHeader, { title: 'Title', lang: 'Turkish', adaHeading: true })))
+    .toEqual({ ...heading, color: colors.textPrimary })
+  expect(await styleOf(h(SectionHeader, { title: 'Title', lang: 'Turkish', adaHeading: true })))
+    .toEqual({ ...heading, color: colors.textPrimary, flexShrink: 1 })
+  expect(await styleOf(h(SectionHeader, { title: 'Title', lang: 'Arabic', adaHeading: true })))
+    .toMatchObject({ fontSize: 20, fontFamily: 'Inter_700Bold' })
+})
+
+test('the event detail heading keeps its 26pt row, so the ticket button does not move', () => {
+  const { scale, type } = require('../constants/theme')
+  const m = read('screens/EventsScreen.js')
+    .match(/^\s*descTitle:\s*\{ \.\.\.(scale|type)\.(\w+), color: C\.textPrimary, marginBottom: (\d+) \}/m)
+  expect(m).not.toBeNull()
+  const base = { scale, type }[m[1]][m[2]]
+  expect(base.lineHeight + Number(m[3])).toBe(26)
+})
+
+// Code points the font maps to a glyph (cmap formats 4 and 12), and its table tags.
+function parseFont(file) {
+  const b = fs.readFileSync(path.join(__dirname, '..', file))
+  const tables = {}
+  for (let i = 0; i < b.readUInt16BE(4); i++) {
+    const o = 12 + i * 16
+    tables[b.toString('ascii', o, o + 4)] = b.readUInt32BE(o + 8)
+  }
+  const points = new Set()
+  for (let i = 0; i < b.readUInt16BE(tables.cmap + 2); i++) {
+    const o = tables.cmap + b.readUInt32BE(tables.cmap + 8 + i * 8)
+    const format = b.readUInt16BE(o)
+    if (format === 4) {
+      const n = b.readUInt16BE(o + 6) / 2
+      for (let s = 0; s < n; s++) {
+        const end = b.readUInt16BE(o + 14 + s * 2)
+        const from = b.readUInt16BE(o + 16 + n * 2 + s * 2)
+        const delta = b.readInt16BE(o + 16 + n * 4 + s * 2)
+        const at = o + 16 + n * 6 + s * 2
+        const range = b.readUInt16BE(at)
+        for (let c = from; c <= end && c !== 0xFFFF; c++) {
+          const g = range ? b.readUInt16BE(at + range + (c - from) * 2) : (c + delta) & 0xFFFF
+          if (g) points.add(c)
+        }
+      }
+    }
+    if (format === 12) {
+      for (let k = 0; k < b.readUInt32BE(o + 12); k++) {
+        const q = o + 16 + k * 12
+        for (let c = b.readUInt32BE(q); c <= b.readUInt32BE(q + 4); c++) points.add(c)
+      }
+    }
+  }
+  return { points, tags: Object.keys(tables) }
+}
+
+test('the vendored Literata is a static cut that covers every heading in the seven languages', () => {
+  const { points, tags } = parseFont('assets/fonts/Literata-SemiBold.ttf')
+  expect(tags).not.toContain('fvar')
+  const { t } = require('../constants/i18n')
+  const { REGION_LABEL_KEY } = require('../constants/regions')
+  const { GROUP_META, CATEGORY_LABEL_KEY } = require('../constants/exploreCategories')
+  const keys = [
+    'homeServicesTitle', 'hrGroupHealth', 'hrGroupExplore', 'hrGroupHome', 'hrGroupCity', 'hrAllServices',
+    'dutyPharmacies', 'dutyUnavailableTitle', 'eventsTitle', 'aboutThisEvent', 'menuEatery', 'menuAccomTile',
+    'accomFilterPriceRange', 'accomKeyFacts', 'accomDescription', 'accomFeatures', 'accomFilterArea',
+    'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
+    'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
+    ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
+  ]
+  const missing = []
+  for (const lang of SEVEN) {
+    for (const key of keys) {
+      const text = t(key, lang)
+      expect([key, text]).not.toEqual([key, key])
+      for (const ch of text) if (ch !== ' ' && !points.has(ch.codePointAt(0))) missing.push(`${lang} ${key} ${ch}`)
+    }
+  }
+  // District names printed raw, and the region header's "name · count".
+  for (const ch of 'LefkoşaGazimağusaGirneGüzelyurtİskeleLefkeKarpazÜstMesaryaAltMesarya·0123456789') {
+    if (!points.has(ch.codePointAt(0))) missing.push(`district ${ch}`)
+  }
+  expect(missing).toEqual([])
+})
+
+test('boot waits for the optional fonts, and Literata is not a font the app cannot start without', () => {
+  const app = read('App.js')
+  expect(app.match(/const bootReady = .*/)[0]).toContain('!optionalFontsSettled')
+  const required = app.match(/useFonts\(\{[\s\S]*?\n {2}\}\)/)[0]
+  expect(required).toContain('Inter_400Regular')
+  expect(required).not.toContain('Literata')
+  expect(app).toMatch(/useOptionalFonts\(\{ Literata_600SemiBold: require\('\.\/assets\/fonts\/Literata-SemiBold\.ttf'\) \}\)/)
+})

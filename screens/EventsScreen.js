@@ -41,7 +41,8 @@ import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
 } from '../components/ui'
-import { colors as C, category as CAT, type, radii, elevation, listBottomPad } from '../constants/theme'
+import { colors as C, category as CAT, type, scale, radii, elevation, listBottomPad } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { withReadableTitle } from '../utils/readableTitle'
 import { feedAdsAllowed } from '../constants/ads'
 
@@ -480,7 +481,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 {event.description ? (
                   <View style={rd.descBlock}>
-                    <Text style={rd.descTitle}>{t('aboutThisEvent', lang)}</Text>
+                    <Text style={[rd.descTitle, headingFace(lang)]}>{t('aboutThisEvent', lang)}</Text>
                     <Text style={rd.descText}>{event.description}</Text>
                   </View>
                 ) : null}
@@ -849,11 +850,11 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     <SafeAreaView style={s.safe} edges={['top']}>
       {REDESIGN ? (
         <View>
-          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} adaHeading />
           {/* Events organiser (EVENTS_ORGANISER): a quiet text button, never a floating one. App passes null when this account must not see it. */}
           {!!onAddEvent && (
             <TouchableOpacity style={find.addEvent} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
-              <Text style={find.addEventText} numberOfLines={1}>{t('evOrgAddEvent', lang)}</Text>
+              <Text style={find.addEventText} numberOfLines={2}>{t('evOrgAddEvent', lang)}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -1000,8 +1001,8 @@ const find = StyleSheet.create({
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
   // The header's frosted pill (IconButton 'frosted'): readable over a module photo scrim as well as on the canvas.
-  addEvent:   { position: 'absolute', right: 12, top: 6, bottom: 6, maxWidth: '45%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
-  addEventText: { ...type.rowTitle, color: C.primaryDark },
+  addEvent:   { position: 'absolute', right: 12, top: 6, maxWidth: '32%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  addEventText: { ...scale.chip, color: C.primaryDark, textAlign: 'center' },
   // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
                 paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },
@@ -1154,7 +1155,7 @@ const rd = StyleSheet.create({
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
   descBlock:     { marginTop: 16, padding: 16, backgroundColor: C.soft, borderRadius: radii.tile },
-  descTitle:     { ...type.rowTitle, color: C.textPrimary, marginBottom: 6 },
+  descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 0 },
   descText:      { ...type.body, color: C.textPrimary },
   buyBtn:        { marginTop: 20 },
   shareBtn:      { marginTop: 12 },

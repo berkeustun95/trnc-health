@@ -15,6 +15,7 @@ import PermissionPrimer from './components/PermissionPrimer'
 // of top-level requires, so importing ANY name from it bundles every face it has. These six
 // are the faces that are registered and rendered; see the note at useFonts below.
 import { useFonts } from 'expo-font'
+import { useOptionalFonts } from './utils/optionalFonts'
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular'
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium'
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold'
@@ -591,6 +592,8 @@ export default function App() {
     // Manrope, not a barrel; Android OEM system fonts are not reliably Roboto.
     Roboto_500Medium: require('./assets/fonts/Roboto-Medium.ttf'),
   })
+  // Literata (ADA headings) is optional: a failed or slow load falls back to Inter (utils/headingFace.js).
+  const optionalFontsSettled = useOptionalFonts({ Literata_600SemiBold: require('./assets/fonts/Literata-SemiBold.ttf') })
   const [session, setSession] = useState(undefined)
   const [facilities, setFacilities] = useState([])
   const [loading, setLoading] = useState(true)
@@ -2742,7 +2745,7 @@ export default function App() {
   // than falling through to the rest of the app. This gates only the MODAL.
   const forceBlocking = updateTier === 'force' && !showEmergencyModal && !showDutyList
 
-  const bootReady = !(session === undefined || !fontsLoaded || onboarded === null || onbPending === undefined)
+  const bootReady = !(session === undefined || !fontsLoaded || !optionalFontsSettled || onboarded === null || onbPending === undefined)
   if (!bootReady) {
     content = <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>
   // ─── FORCE UPDATE: position 2, and the position is the design ──────────────
@@ -3797,7 +3800,7 @@ export default function App() {
             // its own scroll and lifts its Save button above the bar (no TabBarPad here).
             underTabBar={REDESIGN}
             settingsSlot={REDESIGN ? (({ onDeleteAccount }) => (
-              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} />
+              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} elegant={profile?.role === 'customer'} />
             )) : null}
             session={session}
             lang={lang}
