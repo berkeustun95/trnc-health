@@ -994,6 +994,14 @@
       "since": "2026-12-25",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 892,
+      "commit": "ce0ae620f2ce0ba8d6742a7f201396ee63dbb3c1",
+      "what": "Home icons: ADA's own line set for the 25 modules, drawn from a bundled font",
+      "since": "2026-12-25",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
