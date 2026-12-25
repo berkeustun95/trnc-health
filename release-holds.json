@@ -997,7 +997,7 @@
     },
     {
       "pr": 888,
-      "commit": "019df5d8bede6ec0119e6cbb9a309f7816ad9b60",
+      "commit": "5e89704684b9c6d700752bb7be0be236cb3a2111",
       "what": "Elegance pass 2: fewer boxes (Nöbetçi, Etkinlik detail, Profil for guests and customers); depends on #886",
       "since": "2026-12-25",
       "cleared": false,
