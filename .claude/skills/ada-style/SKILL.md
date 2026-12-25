@@ -113,7 +113,7 @@ pin, restyle its placement or reorder around it without Berke's explicit go. Aud
 once as "pending Berke", never as a fix.
 
 ## Type, radii, spacing, elevation, motion (theme.js)
-- Fonts: Inter only for text (`AdaModules` is the module icon font, §3) (`font.regular/medium/semibold/bold`); `check-font-family.mjs` guards it.
+- Fonts: Inter only for text (`font.regular/medium/semibold/bold`; `AdaModules` is the module icon font, §3); `check-font-family.mjs` guards it.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·
   sheetTitle 17/22 B · sectionHeading 18/24 B · detailTitle 24/30 B · heroHeadline 26/32 B ·
   pageTitle 28/34 B · display 30/36 B.
