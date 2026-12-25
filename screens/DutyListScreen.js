@@ -835,7 +835,7 @@ const r = StyleSheet.create({
   panelBottom:  { borderBottomLeftRadius: radii.card, borderBottomRightRadius: radii.card },
   panelPad:     { padding: space[16] },
   panelGap:     { marginTop: space[16] },
-  line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.16), marginHorizontal: space[16] },
+  line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.22), marginHorizontal: space[16] },
   offer:        { paddingLeft: space[16], paddingRight: space[8] },
   noteTime:     { paddingHorizontal: space[16], paddingTop: space[12] },
   regionHead:   { paddingHorizontal: space[16], paddingTop: space[12] },
