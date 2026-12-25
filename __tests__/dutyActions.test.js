@@ -81,7 +81,7 @@ test('a 360pt phone at normal text size keeps them side by side; 320pt, large te
 
 test('the add-event pill drops to its own line only on a narrow screen', () => {
   expect(isNarrowLayout({ width: 360, fontScale: 1 })).toBe(false)
-  expect(isNarrowLayout({ width: 320, fontScale: 1 })).toBe(true)
+  expect(isNarrowLayout({ width: 340, fontScale: 1 })).toBe(true)   // German overlapped the title here
   expect(isNarrowLayout({ width: 360, fontScale: 1.3 })).toBe(true)
 })
 
@@ -111,4 +111,12 @@ test('the card follows the rule, and both buttons stay at least 44 high', async 
   expect(stacked.row.flexDirection).toBe('column')
   for (const b of [stacked.call, stacked.dir]) expect(b).toMatchObject({ flex: 0, alignSelf: 'stretch' })
   for (const b of [side.call, side.dir, stacked.call, stacked.dir]) expect(b.minHeight).toBeGreaterThanOrEqual(44)
+})
+
+// "Εξερεύνηση & διασκέδαση" is 261pt at 20pt Literata; a 320pt phone gives it 240.
+test('a service panel title may use two lines and shrinks to its row instead of being cut', () => {
+  const src = readFileSync(join(__dirname, '../components/home/redesign/ServicePanels.js'), 'utf8')
+  const title = src.match(/<Text style=\{\[s\.title,[^>]*>/)[0]
+  expect(title).toContain('numberOfLines={2}')
+  expect(src).toMatch(/title:\s+\{ \.\.\.scale\.heading,[^}]*flexShrink: 1/)
 })

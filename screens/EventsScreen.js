@@ -1140,7 +1140,7 @@ const rd = StyleSheet.create({
   card:          { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20,
                    overflow: 'hidden', minHeight: CARD_H, ...elevation.card },
   thumbFallback: { backgroundColor: CAT.explore.bg, justifyContent: 'center', alignItems: 'center' },
-  catLabel:      { ...type.caption, fontFamily: 'Inter_700Bold', lineHeight: 16, color: CAT.explore.ink, letterSpacing: 0.4 },
+  catLabel:      { ...type.caption, fontFamily: 'Inter_600SemiBold', lineHeight: 16, color: CAT.explore.ink, letterSpacing: 0.4 },
   divider:       { height: 1, backgroundColor: C.divider, marginVertical: 5 },
   cardTitle:     { ...type.rowTitle, minHeight: 40, color: C.textPrimary },
   infoText:      { ...type.meta, lineHeight: 17, color: C.textSecondary, flex: 1 },
@@ -1155,7 +1155,7 @@ const rd = StyleSheet.create({
                    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, minHeight: 300 },
   tag:           { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill,
                    paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8, backgroundColor: CAT.explore.bg },
-  tagText:       { ...type.meta, fontFamily: 'Inter_700Bold', color: CAT.explore.ink },
+  tagText:       { ...type.meta, fontFamily: 'Inter_600SemiBold', color: CAT.explore.ink },
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
   // 12 above + 4 under the title: the block is as tall as before, so "Bilet al" below it does not move.
