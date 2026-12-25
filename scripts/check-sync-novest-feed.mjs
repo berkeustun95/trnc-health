@@ -263,6 +263,9 @@ const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'))
 const sync = (list, opts = {}) => runSync({ indexPath: INDEX, novest: feedServer(list, opts), ...opts })
 const kinds = r => r.writes.map(w => `${w.kind}:${w.values?.status ?? (w.values?.last_seen_at ? 'stamp' : '')}`)
 const record = r => [r.records.length, r.records[0]?.p_outcome, r.records[0]?.p_error_class]
+// An unknown status leaves two rows: 'ok' (keeps the job fresh) and then, 1 ms later, the warning the overview shows.
+const WARNED = [['ok', null], ['warning', 'novest_unknown_status']]
+const recorded = r => r.records.map(x => [x.p_outcome, x.p_error_class])
 const isStamp = w => w?.kind === 'update' && w.values.last_seen_at !== undefined
 const idsIn = w => w.where.find(x => x[0] === 'in')?.[2]
 
@@ -320,20 +323,23 @@ const refused = async (name, list, cls, { status = 500, ...opts } = {}) => {
   eq(golden.odd.filter(w => w.values?.status === 'delisted').map(idsIn), [['novest-407', 'novest-411']], 'golden: the stored listing with an unknown status is hidden')
   check(!JSON.stringify(golden.odd).includes('novest-408') && !JSON.stringify(golden.odd).includes('novest-410'), 'golden: a hidden one stays hidden, a new one is not added')
   check(golden.odd.find(w => w.kind === 'upsert' && JSON.stringify(w).includes('novest-409')), 'golden: known status first, unknown second: still shown and updated')
-  eq([r.status, record(r)], [200, [1, 'warning', 'novest_unknown_status']], 'unknown status: the run is recorded as a warning')
+  eq([r.status, recorded(r)], [200, WARNED], 'unknown status: recorded ok, then as a warning')
+  eq(Date.parse(r.records[1]?.p_started_at) - Date.parse(r.records[0]?.p_started_at), 1, 'the warning is the latest run')
+  eq(r.writes.find(w => w.table === 'notifications')?.recordsBefore, 2, 'the run is on record before the alert goes out')
   eq(alerts(r), ['admin-1', 'admin-2'].map(user_id => ({ user_id, title: TITLE, body: HIDDEN, type: 'admin_alert' })), 'the alert names the status and the number of listings, admins only')
   eq(r.pushes, [[{ to: 'tok-1', title: TITLE, body: HIDDEN, sound: 'default', data: { screen: 'admin', tab: 'datajobs' } }]], 'one push, only to admins with a token')
 
   for (const [name, notes, want] of [['same text two days ago', [past(HIDDEN, 2)], 0], ['same text eight days ago', [past(HIDDEN, 8)], 2],
     ['another text since', [past(HIDDEN, 3), past('other', 1)], 2]]) {
     const x = await run(notes)
-    eq([alerts(x).length, x.pushes.length, record(x)[1]], [want, want / 2, 'warning'], `repeat rule: ${name}`)
+    eq([alerts(x).length, x.pushes.length, recorded(x)], [want, want / 2, WARNED], `repeat rule: ${name}`)
   }
   for (const [name, opts] of [['notifications unreadable', { broken: ['select notifications'] }], ['admins unreadable', { broken: ['select profiles'] }],
     ['alert not writable', { broken: ['insert notifications'] }], ['push refused', { push: () => new Response('', { status: 500 }) }],
-    ['push unreachable', { push: () => { throw new Error('boom') } }], ['no admin', { tables: {} }]]) {
+    ['push unreachable', { push: () => { throw new Error('boom') } }], ['no admin', { tables: {} }],
+    ['notifications hang', { hanging: ['select notifications'] }], ['admins hang', { hanging: ['select profiles'] }], ['the alert write hangs', { hanging: ['insert notifications'] }]]) {
     const x = await run([], opts)
-    eq([x.status, property(x), record(x)], [200, golden.odd, [1, 'warning', 'novest_unknown_status']], `the sync survives: ${name}`)
+    eq([x.status, property(x), recorded(x)], [200, golden.odd, WARNED], `the sync survives: ${name}`)
   }
 
   const most = TEN.map((_, i) => listing(300 + i, i < 6 ? BASIC : { ...BASIC, status: ['devren'] }))
@@ -341,6 +347,7 @@ const refused = async (name, list, cls, { status = 500, ...opts } = {}) => {
   eq([stopped.status, property(stopped), record(stopped), alerts(stopped)[0]?.body],
     [500, [], [1, 'failed', 'novest_unknown_status'], 'Sync stopped, nothing changed. Affected: 4 listing(s) with a status ADA does not know: "devren" (4).'],
     'too many at once: nothing written, and the alert says so')
+  eq(stopped.writes[0]?.recordsBefore, 1, 'a stopped run is on record before its alert goes out')
 
   const clean = await sync(LISTINGS, { tables: { profiles: admins } })
   eq([alerts(clean).length, clean.pushes.length, record(clean)], [0, 0, [1, 'ok', null]], 'only known statuses: no alert')

@@ -4,6 +4,7 @@ import { INTENT_BY_STATUS } from '../_shared/novest-feed.mjs'
 
 export const ALERT_TITLE = 'Novest: unknown listing status'
 const REPEAT_MS = 7 * 86_400_000
+const TIMEOUT_MS = 5000
 const PUSH_URL = 'https://exp.host/--/api/v2/push/send'
 
 // Partner text on its way to a public GitHub issue: slug characters only, no digit run long enough to be a phone number.
@@ -40,18 +41,20 @@ export async function alertAdmins(supabase, body, log) {
   try {
     const since = new Date(Date.now() - REPEAT_MS).toISOString()
     const { data: sent, error: readErr } = await supabase.from('notifications').select('body')
-      .eq('type', 'admin_alert').eq('title', ALERT_TITLE).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
+      .eq('type', 'admin_alert').eq('title', ALERT_TITLE).gte('created_at', since).order('created_at', { ascending: false }).limit(1).abortSignal(AbortSignal.timeout(TIMEOUT_MS))
     if (readErr) return log('unknown_status_alert_read_failed')
     if (sent[0]?.body === body) return
     const { data: admins, error: adminErr } = await supabase.from('profiles').select('id,push_token').eq('role', 'admin').limit(100)
+      .abortSignal(AbortSignal.timeout(TIMEOUT_MS))
     if (adminErr || !admins.length) return log('unknown_status_alert_no_admin')
     const { error } = await supabase.from('notifications')
       .insert(admins.map(a => ({ user_id: a.id, title: ALERT_TITLE, body, type: 'admin_alert' })))
+      .abortSignal(AbortSignal.timeout(TIMEOUT_MS))
     if (error) return log('unknown_status_alert_write_failed')
     const tokens = [...new Set(admins.map(a => a.push_token?.trim()).filter(Boolean))]
     if (!tokens.length) return
     const res = await fetch(PUSH_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify(tokens.map(to => ({ to, title: ALERT_TITLE, body, sound: 'default', data: { screen: 'admin', tab: 'datajobs' } }))),
     })
     if (!res.ok) log(`unknown_status_push_${res.status}`)

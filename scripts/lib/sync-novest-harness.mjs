@@ -31,7 +31,7 @@ export function feedServer(listings, { total } = {}) {
   }
 }
 
-function fakeSupabase(dbRows, writes, tables, broken) {
+function fakeSupabase(dbRows, writes, tables, broken, hanging, records) {
   return {
     from(table) {
       const op = { table, where: [] }
@@ -43,12 +43,18 @@ function fakeSupabase(dbRows, writes, tables, broken) {
         in(col, v) { op.where.push(['in', col, v]); return q },
         gte(col, v) { op.where.push(['gte', col, v]); return q },
         insert(payload) { Object.assign(op, { kind: 'insert', payload }); return q },
+        abortSignal(s) { op.signal = s; return q },
         limit(n) { op.limit = n; return q },
         order(col, o) { op.order = [col, o?.ascending !== false]; return q },
         range(a, b) { op.range = [a, b]; return q },
         maybeSingle: async () => ({ data: { id: op.where[0][2], status: 'active' }, error: null }),
         then(ok, bad) {
           let result = { error: null }
+          const { signal, ...sent } = op
+          // A database call that never answers: only its own time limit ends it (not waited for; without one the run never settles).
+          if (hanging.includes(`${op.kind} ${table}`)) {
+            return signal ? Promise.resolve({ data: null, error: { message: 'timed out' } }).then(ok, bad) : new Promise(() => {})
+          }
           if (broken.includes(`${op.kind} ${table}`)) result = { data: null, error: { message: 'broken on purpose' } }
           else if (op.kind === 'select' && table !== 'properties') {
             const data = (tables[table] ?? []).filter(r => op.where.every(([k, c, v]) => (k === 'gte' ? r[c] >= v : r[c] === v)))
@@ -60,7 +66,7 @@ function fakeSupabase(dbRows, writes, tables, broken) {
               .map(r => Object.fromEntries(op.cols.filter(c => c in r).map(c => [c, r[c]])))
             result = { data, count: dbRows.length, error: null }
           }
-          else writes.push(JSON.parse(JSON.stringify(op)))
+          else writes.push(JSON.parse(JSON.stringify({ ...sent, recordsBefore: table === 'notifications' ? records.length : undefined })))
           return Promise.resolve(result).then(ok, bad)
         },
       }
@@ -74,7 +80,7 @@ let loads = 0
 // novest(url, callNumber, signal, send) answers each Novest request. Times in the result are ms since the worker booted;
 // idleMs passes between boot and the request, as in a reused worker. send() makes another request to the same worker
 // while this run is active; `again` more requests follow one by one after it has ended (results in `later`).
-export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0, again = 0, tables = {}, broken = [], push }) {
+export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0, again = 0, tables = {}, broken = [], hanging = [], push }) {
   const real = { now: Date.now, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
     fetch: globalThis.fetch, log: console.log, error: console.error }
   const T0 = Date.parse('2030-01-01T00:00:00Z')
@@ -88,7 +94,7 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
   globalThis.setTimeout = (fn, ms = 0) => { timers.set(++seq, { at: t + Math.max(0, ms), fn, answer: ms === 50_000 }); return seq }
   globalThis.clearTimeout = id => timers.delete(id)
   console.log = console.error = () => {}
-  globalThis.__fakeSupabase = fakeSupabase(dbRows, writes, tables, broken)
+  globalThis.__fakeSupabase = fakeSupabase(dbRows, writes, tables, broken, hanging, records)
   globalThis.EdgeRuntime = { waitUntil: p => background.push(p) }
   globalThis.Deno = {
     serve: h => { handler = h },

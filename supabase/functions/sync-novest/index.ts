@@ -158,10 +158,11 @@ async function run(caller: string, started: number): Promise<Response> {
     // ── Mass-delist guard ───────────────────────────────────────────────────
     const activeBefore = (existing ?? []).filter(r => r.status === 'active').length
     if (activeBefore > 0 && presentIds.length < activeBefore * DELIST_FLOOR) {
-      if (unknown) await alertAdmins(supabase, alertBody(unknown, false), warn)
       const abort = new Error(`ABORT: ${presentIds.length} usable listing(s) against ${activeBefore} active — ` +
         `below the ${Math.round(DELIST_FLOOR * 100)}% floor. Looks like a bad fetch. Nothing written.`)
-      throw unknown ? Object.assign(abort, { errorClass: 'novest_unknown_status' }) : abort
+      throw unknown ? Object.assign(abort, {
+        errorClass: 'novest_unknown_status', alert: () => alertAdmins(supabase, alertBody(unknown, false), warn),
+      }) : abort
     }
 
     say(`insert ${inserts.length} · update ${updates.length} · unchanged ${unchanged} · ` +
@@ -220,10 +221,13 @@ async function run(caller: string, started: number): Promise<Response> {
       .update({ last_seen_at: now }).eq('source', SOURCE).in('external_id', presentIds)
     if (stampErr) throw new Error(`last_seen_at stamp: ${stampErr.message}`)
 
-    if (unknown) await alertAdmins(supabase, alertBody(unknown, true), warn)
-
     say(`ok in ${Date.now() - started}ms`)
-    await recordDataJobRun(jobCfg(), JOB, unknown ? 'warning' : 'ok', unknown ? 'novest_unknown_status' : null, started)
+    await recordDataJobRun(jobCfg(), JOB, 'ok', null, started)
+    if (unknown) {
+      // A second row, 1 ms later so it is the latest: only an 'ok' row counts as fresh, a warning alone would read stale after 36 h.
+      await recordDataJobRun(jobCfg(), JOB, 'warning', 'novest_unknown_status', started + 1)
+      await alertAdmins(supabase, alertBody(unknown, true), warn)
+    }
     return new Response(JSON.stringify({
       ok: true, caller, feed: feed.length, imported: rows.length,
       inserts: inserts.length, updates: updates.length, unchanged,
@@ -234,9 +238,11 @@ async function run(caller: string, started: number): Promise<Response> {
     // 500 so the failure is visible in the Edge Function logs and to pg_cron. It is NOT
     // the primary alarm though — a cron that never fires produces no failed invocation
     // to look at. The staleness banner is what catches that, and it catches this too.
-    const { message = String(e), errorClass: thrownClass } = (e ?? {}) as Error & { errorClass?: string }
+    const { message = String(e), errorClass: thrownClass, alert } =
+      (e ?? {}) as Error & { errorClass?: string; alert?: () => Promise<void> }
     console.error('sync-novest FAILED:', message)
     await recordDataJobRun(jobCfg(), JOB, 'failed', thrownClass ?? errorClass(message), started)
+    await alert?.()
     return new Response(JSON.stringify({ ok: false, caller, error: message, log }),
       { status: 500, headers: { 'Content-Type': 'application/json' } })
   }
