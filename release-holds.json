@@ -994,6 +994,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 888,
+      "commit": "da0ed0b2d53040a1b21e5a506be8dd848e376b58",
+      "what": "Elegance pass 2: fewer boxes (Nöbetçi, Etkinlik detail, Profil for guests and customers); depends on #886",
+      "since": "2026-12-25",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
