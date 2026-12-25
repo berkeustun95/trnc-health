@@ -3,6 +3,7 @@
 #   gh workflow run novest-test-alert                  # DRY: prints the text, sends nothing
 #   gh workflow run novest-test-alert -f apply=true    # one inbox row and one push per admin, marked TEST
 #
+# Do not run it while a real unknown-status alert is open: the next sync would send the real one again.
 # No listing is read or changed. Actions logs are public: fixed words only. Engine: scripts/novest-test-alert.mjs.
 
 name: novest-test-alert
