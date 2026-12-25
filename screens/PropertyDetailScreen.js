@@ -77,6 +77,9 @@ function typeLabel(type, lang) {
   return map[type] || type
 }
 
+// The Emlak list badge draws the same icon.
+export const INTENT_ICON = { sale: 'pricetag', rent: 'key', short_term: 'calendar' }
+
 function intentLabel(intent, lang) {
   if (intent === 'rent')       return t('accomRent', lang)
   if (intent === 'sale')       return t('accomSale', lang)
@@ -509,6 +512,7 @@ function PropertyDetailRedesign({
               <Text style={[rs.tagText, { color: c.ink }]} numberOfLines={1}>{typeLabel(prop.property_type, lang)}</Text>
             </View>
             <View style={[rs.tag, { backgroundColor: colors.primaryLight }]}>
+              {!!INTENT_ICON[prop.intent] && <Ionicons name={INTENT_ICON[prop.intent]} size={16} color={colors.primaryDark} />}
               <Text style={[rs.tagText, { color: colors.primaryDark }]} numberOfLines={1}>{intentLabel(prop.intent, lang)}</Text>
             </View>
           </View>
