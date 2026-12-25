@@ -590,6 +590,8 @@ export default function App() {
     // Google's sign-in button guideline names Roboto Medium. Same single-file pattern as
     // Manrope, not a barrel; Android OEM system fonts are not reliably Roboto.
     Roboto_500Medium: require('./assets/fonts/Roboto-Medium.ttf'),
+    // ADA's module icons (components/ui/ModuleIcon.js), here so the tiles never paint empty first.
+    AdaModules: require('./assets/fonts/AdaModules.ttf'),
   })
   const [session, setSession] = useState(undefined)
   const [facilities, setFacilities] = useState([])
