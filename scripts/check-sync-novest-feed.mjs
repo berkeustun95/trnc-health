@@ -2,7 +2,7 @@
 // sync-novest feed read and writes, offline (synthetic listings, stubbed fetch, fake database, virtual clock).
 //
 // scripts/fixtures/sync-novest-golden.json holds every database write the PREVIOUS function (index.ts at ca264260,
-// terms read from their own endpoints) made for LISTINGS below. It was made once with
+// terms read from their own endpoints) made for LISTINGS and ODD below. It was made once with
 //   node scripts/check-sync-novest-feed.mjs --write-golden <path to that index.ts, inside a copy of the tree>
 // Regenerate it only when a mapping rule changes on purpose.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -10,8 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { readFeed } from '../supabase/functions/sync-novest/read-feed.mjs'
-import { TYPE_PRIORITY, KONUT, INTENT_BY_STATUS, DISTRICT_BY_STATE, AREA_ALIASES, FEATURE_TO_COLUMN } from '../supabase/functions/_shared/novest-feed.mjs'
-import { AREAS_BY_REGION, areaSlug } from '../constants/areas.js'
+import { unknownStatuses, alertBody } from '../supabase/functions/sync-novest/unknown-status.mjs'
 import { runSync, feedServer, normaliseWrites, TAXONOMIES } from './lib/sync-novest-harness.mjs'
 
 const INDEX = fileURLToPath(new URL('../supabase/functions/sync-novest/index.ts', import.meta.url))
@@ -73,6 +72,17 @@ function seeded(emptyWrites) {
   return rows
 }
 
+// Terms ADA does not know, over a stored database (410 is new).
+const ODD = [
+  ...[401, 402, 403, 404, 405, 406].map(id => listing(id, BASIC)),
+  listing(407, { ...BASIC, status: ['devren'] }), listing(408, { ...BASIC, status: ['devren', 'satilik'] }),
+  listing(409, { ...BASIC, status: ['satilik', 'firsat'] }), listing(410, { ...BASIC, status: ['devren'] }),
+  listing(411, { ...BASIC, type: ['yeni-tip'] }), listing(412, { ...BASIC, type: ['konut', 'yeni-tip'] }),
+  listing(413, { ...BASIC, state: ['yeni-ilce'] }), listing(414, { ...BASIC, city: ['bilinmeyen'] }),
+]
+const ODD_DB = ODD.filter(p => p.id !== 410).map(p => ({ external_id: `novest-${p.id}`, status: p.id === 408 ? 'delisted' : 'active', content_hash: 'old' }))
+const TEN = Array.from({ length: 10 }, (_, i) => ({ external_id: `novest-${300 + i}`, status: 'active', content_hash: 'x' }))
+
 async function writesFor(indexPath) {
   const empty = await runSync({ indexPath, novest: feedServer(LISTINGS) })
   const again = await runSync({ indexPath, novest: feedServer(LISTINGS), dbRows: seeded(empty.writes) })
@@ -81,8 +91,9 @@ async function writesFor(indexPath) {
 
 if (process.argv[2] === '--write-golden') {
   const { empty, seeded: second } = await writesFor(resolve(process.argv[3]))
-  writeFileSync(GOLDEN, JSON.stringify({ empty, seeded: second }, null, 1) + '\n')
-  console.log(`golden written: ${empty.length} + ${second.length} writes`)
+  const odd = normaliseWrites((await runSync({ indexPath: resolve(process.argv[3]), novest: feedServer(ODD), dbRows: ODD_DB })).writes)
+  writeFileSync(GOLDEN, JSON.stringify({ empty, seeded: second, odd }, null, 1) + '\n')
+  console.log(`golden written: ${empty.length} + ${second.length} + ${odd.length} writes`)
   process.exit(0)
 }
 
@@ -201,6 +212,7 @@ for (const [r0, cls, calls] of [
 ]) {
   const r = await read(seq(r0))
   eq([r.error?.errorClass, r.starts.length], [cls, calls], `status ${r0.status ?? 'network error'}`)
+  if (r0.throws || r0.bodyThrows) eq(r.error?.message, 'feed page 1: no answer (Error)', 'no answer: the message names the kind of error')
   check(!/[?&]|_embed|wp-json/.test(r.error?.message ?? ''), `error message carries no URL: ${r.error?.message}`)
 }
 
@@ -285,83 +297,56 @@ const refused = async (name, list, cls, { status = 500, ...opts } = {}) => {
   await refused('refused outright', [], 'novest_refused_request', { novest: () => new Response('', { status: 403 }) })
 }
 
-// Unknown terms: the stored listing is neither updated, relisted nor delisted.
-for (const [name, change, inserted] of [
-  ['unknown type', { type: ['yeni-tip'] }, false],
-  ['unknown status', { status: ['devren'] }, false],
-  ['unknown type on an otherwise untagged status', { type: ['yeni-tip'], status: [] }, false],
-  ['unknown state', { state: ['yeni-ilce'] }, true],
-]) {
-  const list = [listing(201, BASIC), listing(202, BASIC), listing(203, BASIC), listing(204, { ...BASIC, ...change })]
-  for (const status of ['active', 'delisted']) {
-    const dbRows = [201, 202, 203, 204].map(id => ({ external_id: `novest-${id}`, status: id === 204 ? status : 'active', content_hash: 'old' }))
-    const r = await sync(list, { dbRows })
-    const touched = r.writes.filter(w => !isStamp(w) && JSON.stringify(w).includes('novest-204'))
-    eq([r.status, touched.length, r.body.held, record(r)], [200, 0, ['novest-204'], [1, 'warning', 'novest_unknown_term']], `${name} (${status}): stored row left alone, run recorded warning`)
-    eq(isStamp(r.writes.at(-1)) && idsIn(r.writes.at(-1)).includes('novest-204'), inserted, `${name}: stamped only when the row is present`)
-  }
-  const fresh = await sync(list)
-  eq(fresh.writes[0].payload.some(x => x.external_id === 'novest-204'), inserted, `${name}: a new listing is inserted as before`)
-}
 {
-  const r = await sync([listing(201, BASIC), listing(202, BASIC), listing(203, { ...BASIC, city: ['bilinmeyen'] })],
-    { dbRows: [201, 202, 203].map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old' })) })
-  eq([r.body.held, r.body.updates, record(r)], [[], 3, [1, 'ok', null]], 'an unmatched city is not unknown')
   const gone = await sync([listing(201, BASIC), listing(202, BASIC), listing(203, BASIC), listing(205), listing(206, BASIC), listing(207, BASIC)],
     { dbRows: [201, 202, 203, 204, 205, 206, 207].map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old' })) })
   eq(gone.writes.filter(w => w.values?.status === 'delisted').map(idsIn), [['novest-204', 'novest-205']], 'a removed or untagged listing is still delisted')
-  const ten = Array.from({ length: 10 }, (_, i) => ({ external_id: `novest-${300 + i}`, status: 'active', content_hash: 'x' }))
-  await refused('delist floor', [300, 301, 302].map(id => listing(id, BASIC)), 'delist_floor', { dbRows: ten })
-  await refused('held listings do not count towards the floor',
-    Array.from({ length: 10 }, (_, i) => listing(300 + i, i < 6 ? BASIC : { ...BASIC, type: ['yeni-tip'] })), 'delist_floor', { dbRows: ten })
+  await refused('delist floor', [300, 301, 302].map(id => listing(id, BASIC)), 'delist_floor', { dbRows: TEN })
 }
 
-// A type we do not know beside the generic 'konut': the apartment fallback must not overwrite a stored row.
-const FACTS_OF_BASIC = { intent: 'sale', property_type: 'villa', district: 'kyrenia', area: 'alsancak' }
-const stored = (ids, over = {}) => ids.map(id => ({ external_id: `novest-${id}`, status: 'active', content_hash: 'old', ...FACTS_OF_BASIC, ...over[id] }))
-const updated = r => r.writes.filter(w => w.kind === 'upsert').flatMap(w => w.payload).map(x => x.external_id)
-const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w).includes(id))
+// A status ADA does not know: hidden exactly as the previous function hid it, and the admins are told which and how many.
 {
-  const list = [listing(201, { ...BASIC, type: ['konut'] }), listing(202, { ...BASIC, type: ['konut', 'villa', 'yeni-tip'] }),
-    listing(204, { ...BASIC, type: ['konut', 'yeni-tip'] })]
-  for (const status of ['active', 'delisted']) {
-    const r = await sync(list, { dbRows: stored([201, 202, 204], { 204: { status } }) })
-    eq([touching(r, 'novest-204').length, r.body.held, r.body.updates, r.body.unchanged, r.body.relist, record(r)],
-      [0, ['novest-204'], 2, 0, 0, [1, 'warning', 'novest_unknown_term']], `unknown type beside konut (${status}): held`)
-    eq(updated(r), ['novest-201', 'novest-202'], `konut alone and a known type beside konut still update (${status})`)
+  const admins = [{ id: 'admin-1', role: 'admin', push_token: 'tok-1' }, { id: 'admin-2', role: 'admin', push_token: null }, { id: 'user-1', role: 'customer', push_token: 'tok-9' }]
+  const day = n => new Date(Date.parse('2030-01-01T00:00:00Z') - n * 86_400_000).toISOString()
+  const TITLE = 'Novest: unknown listing status'
+  const HIDDEN = 'Hidden in ADA: 3 listing(s) with a status ADA does not know: "devren" (3).\nStill shown: 1 listing(s) with an unknown status after a known one: "firsat" (1).'
+  const past = (body, n) => ({ type: 'admin_alert', title: TITLE, body, created_at: day(n) })
+  const property = r => normaliseWrites(r.writes.filter(w => w.table === 'properties'))
+  const alerts = r => r.writes.filter(w => w.table === 'notifications').flatMap(w => w.payload)
+  const run = (notifications = [], opts = {}) => sync(ODD, { dbRows: ODD_DB, tables: { profiles: admins, notifications }, ...opts })
+
+  const r = await run()
+  eq(property(r), golden.odd, 'unknown status, type, state and city: writes equal the previous function')
+  eq(golden.odd.filter(w => w.values?.status === 'delisted').map(idsIn), [['novest-407', 'novest-411']], 'golden: the stored listing with an unknown status is hidden')
+  check(!JSON.stringify(golden.odd).includes('novest-408') && !JSON.stringify(golden.odd).includes('novest-410'), 'golden: a hidden one stays hidden, a new one is not added')
+  check(golden.odd.find(w => w.kind === 'upsert' && JSON.stringify(w).includes('novest-409')), 'golden: known status first, unknown second: still shown and updated')
+  eq([r.status, record(r)], [200, [1, 'warning', 'novest_unknown_status']], 'unknown status: the run is recorded as a warning')
+  eq(alerts(r), ['admin-1', 'admin-2'].map(user_id => ({ user_id, title: TITLE, body: HIDDEN, type: 'admin_alert' })), 'the alert names the status and the number of listings, admins only')
+  eq(r.pushes, [[{ to: 'tok-1', title: TITLE, body: HIDDEN, sound: 'default', data: { screen: 'admin', tab: 'datajobs' } }]], 'one push, only to admins with a token')
+
+  for (const [name, notes, want] of [['same text two days ago', [past(HIDDEN, 2)], 0], ['same text eight days ago', [past(HIDDEN, 8)], 2],
+    ['another text since', [past(HIDDEN, 3), past('other', 1)], 2]]) {
+    const x = await run(notes)
+    eq([alerts(x).length, x.pushes.length, record(x)[1]], [want, want / 2, 'warning'], `repeat rule: ${name}`)
   }
-  const fresh = await sync(list)
-  eq(fresh.writes[0].payload.find(x => x.external_id === 'novest-204')?.property_type, 'apartment', 'unknown type beside konut: a new listing is inserted as before')
-  eq(record(fresh), [1, 'warning', 'novest_unknown_term'], 'unknown type beside konut on a new listing: recorded warning')
-}
-
-// A city term that no longer matches: the stored area must not be blanked.
-{
-  const lost = { ...BASIC, city: ['bilinmeyen'] }
-  const list = [listing(201, BASIC), listing(202, { ...lost, state: ['gazimagusa'] }), listing(203, { ...BASIC, city: [] }),
-    listing(204, lost), listing(205, lost)]
-  const place = { district: 'kyrenia', area: 'alsancak' }
-  const over = { 201: place, 202: place, 203: place, 204: place, 205: { district: 'kyrenia', area: null } }
-  for (const status of ['active', 'delisted']) {
-    const r = await sync(list, { dbRows: stored([201, 202, 203, 204, 205], { ...over, 204: { ...place, status } }) })
-    eq([touching(r, 'novest-204').length, r.body.held, r.body.updates, r.body.unchanged, r.body.relist, r.body.delist, record(r)],
-      [0, ['novest-204'], 4, 0, 0, 0, [1, 'warning', 'novest_unknown_term']], `unmatched city over a stored area (${status}): held`)
-    eq(updated(r), ['novest-201', 'novest-202', 'novest-203', 'novest-205'], `matched city, changed district, no city term, no stored area still update (${status})`)
-    check(idsIn(r.writes.at(-1)).includes('novest-204'), `unmatched city (${status}): still stamped`)
+  for (const [name, opts] of [['notifications unreadable', { broken: ['select notifications'] }], ['admins unreadable', { broken: ['select profiles'] }],
+    ['alert not writable', { broken: ['insert notifications'] }], ['push refused', { push: () => new Response('', { status: 500 }) }],
+    ['push unreachable', { push: () => { throw new Error('boom') } }], ['no admin', { tables: {} }]]) {
+    const x = await run([], opts)
+    eq([x.status, property(x), record(x)], [200, golden.odd, [1, 'warning', 'novest_unknown_status']], `the sync survives: ${name}`)
   }
-  const fresh = await sync(list)
-  eq([fresh.writes[0].payload.length, fresh.body.held, record(fresh)], [5, [], [1, 'ok', null]], 'unmatched city on new listings is normal')
-}
 
-// Karpaz villages sit under the İskele state in their feed; only the city term moves them to karpaz.
-{
-  const lost = { ...BASIC, city: ['bilinmeyen'] }
-  const list = [listing(206, { ...lost, state: ['iskele'] }), listing(207, { ...lost, state: ['gazimagusa'] }),
-    listing(208, { ...lost, state: ['iskele'] })]
-  const karpaz = { district: 'karpaz', area: 'yenierenkoy' }
-  const r = await sync(list, { dbRows: stored([206, 207, 208], { 206: karpaz, 207: karpaz, 208: { district: 'famagusta', area: 'sakarya' } }) })
-  eq([touching(r, 'novest-206').length, r.body.held, record(r)], [0, ['novest-206'], [1, 'warning', 'novest_unknown_term']], 'unmatched city under İskele over a stored karpaz area: held')
-  eq(updated(r), ['novest-207', 'novest-208'], 'karpaz to another district, and another district to İskele, still update')
+  const most = TEN.map((_, i) => listing(300 + i, i < 6 ? BASIC : { ...BASIC, status: ['devren'] }))
+  const stopped = await sync(most, { dbRows: TEN, tables: { profiles: admins } })
+  eq([stopped.status, property(stopped), record(stopped), alerts(stopped)[0]?.body],
+    [500, [], [1, 'failed', 'novest_unknown_status'], 'Sync stopped, nothing changed. Affected: 4 listing(s) with a status ADA does not know: "devren" (4).'],
+    'too many at once: nothing written, and the alert says so')
+
+  const clean = await sync(LISTINGS, { tables: { profiles: admins } })
+  eq([alerts(clean).length, clean.pushes.length, record(clean)], [0, 0, [1, 'ok', null]], 'only known statuses: no alert')
+  const text = slug => alertBody(unknownStatuses([{ property_status: [1] }], new Map([[1, { slug }]])), true)
+  eq(text('Tel-0533-123-45-67 @x').match(/"(.*)"/)[1], 'tel-xx', 'no phone number or mention reaches the alert')
+  eq(text('%C5%9F'.repeat(20)).match(/"(.*)"/)[1].length, 40, 'a long slug is cut')
 }
 
 // One run at a time in a worker, and one request limiter for all of them.
@@ -399,123 +384,6 @@ const touching = (r, id) => r.writes.filter(w => !isStamp(w) && JSON.stringify(w
   check(isStamp(r.writes.at(-1)), 'slow run: stamp last')
   const bad = await sync([], { novest: () => later(40_000, () => new Response('', { status: 503 })) })
   eq([bad.status, record(bad)], [202, [1, 'failed', 'novest_site_down_outside_ada']], 'slow failure is still recorded')
-}
-
-// A renamed term beside a known one, and a renamed flag feature.
-{
-  const price = { fave_property_price: ['123000'] }
-  const row = (id, over) => stored([id], { [id]: over })[0]
-  for (const [name, type, was] of [['land beside commercial', ['ticari', 'yeni-tip'], 'land'],
-    ['studio beside apartment', ['apartman-dairesi', 'yeni-tip'], 'studio'], ['villa beside apartment', ['konut', 'yeni-tip', 'apartman'], 'villa']]) {
-    const r = await sync([listing(201, { ...BASIC, type })], { dbRows: [row(201, { property_type: was })] })
-    eq([touching(r, 'novest-201').length, r.body.held, record(r)], [0, ['novest-201'], [1, 'warning', 'novest_unknown_term']], `renamed ${name}: held`)
-  }
-  const same = await sync([listing(201, { ...BASIC, type: ['villa', 'yeni-tip'], meta: price })], { dbRows: [row(201, { property_type: 'villa' })] })
-  eq([same.body.held, same.writes[0].payload?.[0].price, record(same)], [[], 123000, [1, 'ok', null]], 'same type beside an unknown term: price still updates')
-  const dbRows = [row(201, { furnished: true }), row(202, { furnished: true })]
-  const one = await sync([listing(201, BASIC), listing(202, { ...BASIC, features: [['esyali']] })], { dbRows })
-  eq([one.body.held, one.writes[0].payload?.map(x => x.furnished), record(one)], [[], [null, true], [1, 'ok', null]], 'a flag removed from one listing while another carries it: updates')
-  const pool = { features: [['havuz', 'Havuz']] }
-  const last = await sync([listing(201, { ...BASIC, ...pool })],
-    { dbRows: [row(201, { furnished: true, gated_community: true, amenities: ['Havuz'] })] })
-  const written = last.writes[0].payload?.[0]
-  eq([last.body.held, written?.furnished, written?.gated_community, record(last)], [[], null, null, [1, 'ok', null]], 'a flag removed from its last carrier: updates')
-}
-
-// The whole class: rename each slug the mapping relies on, everywhere in the feed. A stored listing must be held or keep its facts.
-{
-  const types = [...TYPE_PRIORITY.flatMap(([, slugs]) => slugs), KONUT]
-  const statuses = Object.keys(INTENT_BY_STATUS)
-  const states = Object.keys(DISTRICT_BY_STATE)
-  const flags = Object.keys(FEATURE_TO_COLUMN)
-  const stateOf = region => states.find(s => DISTRICT_BY_STATE[s] === (region === 'karpaz' ? 'iskele' : region))
-  const places = Object.entries(AREAS_BY_REGION).flatMap(([region, names]) => names.flatMap(n => {
-    const area = areaSlug(n)
-    return [area, ...Object.keys(AREA_ALIASES).filter(a => AREA_ALIASES[a] === area)].map(city => ({ state: stateOf(region), city, area }))
-  }))
-  const cities = [...new Set(places.map(p => p.city))]
-  const pairs = list => list.flatMap((a, i) => list.slice(i + 1).map(b => [a, b]))
-  const base = { type: ['villa'], status: ['satilik'], state: ['girne'], city: [], features: [] }
-  // Each city beside the next one under its state, so each is once first and once second.
-  const cityPairs = states.flatMap(state => {
-    const own = places.filter(p => p.state === state).map(p => p.city)
-    return own.map((city, i) => ({ state: [state], city: [city, own[(i + 1) % own.length]] }))
-  })
-  const specs = [
-    ...types.map(t => ({ type: [t] })), ...pairs(types).map(type => ({ type })),
-    ...pairs(types.filter(t => t !== KONUT)).map(type => ({ type: [KONUT, ...type] })),
-    ...[...statuses.map(s => [s]), ...pairs(statuses), ...pairs(statuses).map(p => [...p].reverse())].map(status => ({ status })),
-    ...[...states.map(s => [s]), ...pairs(states), ...pairs(states).map(p => [...p].reverse())].map(state => ({ state })),
-    ...places.map(p => ({ state: [p.state], city: [p.city] })), ...cityPairs,
-    ...[...flags.map(f => [f]), flags].map(features => ({ features })),
-  ].map(spec => ({ ...base, ...spec }))
-  const tables = { type: types, status: statuses, state: states, city: cities, features: flags }
-  const build = (spec, i, gone = new Set(), toEnd = false) => {
-    const renamed = (key, slug) => gone.has(`${key}/${slug}`)
-    const t = Object.fromEntries(Object.keys(tables).map(k => {
-      const list = toEnd ? [...spec[k]].sort((a, b) => renamed(k, a) - renamed(k, b)) : spec[k]
-      return [k, list.map(s => (renamed(k, s) ? `x-${s}` : s))]
-    }))
-    return listing(1000 + i, { ...t, features: t.features.map(f => [f]) })
-  }
-  const onePage = list => () => new Response(JSON.stringify(list), { headers: { 'x-wp-total': String(list.length), 'x-wp-totalpages': '1' } })
-  const run = (list, dbRows) => runSync({ indexPath: INDEX, novest: onePage(list), dbRows })
-  const first = await run(specs.map((s, i) => build(s, i)))
-  const rows = first.writes[0].payload.map(r => ({ ...r, status: 'active' }))
-  eq([first.status, rows.length, first.body.held], [200, specs.length, []], 'class: every listing is stored as the current mapping gives it')
-  const byId = new Map(rows.map(r => [r.external_id, r]))
-  const stored = (i, field) => byId.get(`novest-${1000 + i}`)?.[field]
-  for (const p of places) {
-    const i = specs.findIndex(s => s.city[0] === p.city && s.state[0] === p.state)
-    eq(stored(i, 'area'), p.area, `class: ${p.city} under ${p.state} is stored with its area`)
-  }
-  check(rows.some(r => r.district === 'karpaz' && r.area), 'class: Karpaz villages are among them')
-
-  // Slugs no listing shares are renamed in the same run.
-  const batches = []
-  for (const [key, slugs] of Object.entries(tables)) {
-    check(slugs.length > 0, `class: no ${key} slugs derived`)
-    for (const slug of slugs) {
-      const ids = specs.flatMap((s, i) => (s[key].includes(slug) ? [i] : []))
-      check(ids.length > 0, `class: no listing carries ${key}/${slug}`)
-      let b = batches.find(x => ids.every(i => !x.ids.has(i)))
-      if (!b) batches.push(b = { gone: new Set(), ids: new Set() })
-      b.gone.add(`${key}/${slug}`)
-      ids.forEach(i => b.ids.add(i))
-    }
-  }
-  const FACTS = ['intent', 'property_type', 'district', 'area', 'furnished', 'gated_community', 'status']
-  const changed = new Map()
-  let toKarpaz = 0
-  for (const { gone, toEnd } of batches.flatMap(b => [b, { ...b, toEnd: true }])) {
-    const unused = (key, list) => list.find(s => !gone.has(`${key}/${s}`))
-    const other = { ...base, type: [unused('type', types)], status: [unused('status', statuses)], state: [unused('state', states)] }
-    // Never stored, so a rename that skips many listings cannot trip the delist floor.
-    const filler = Array.from({ length: Math.ceil(specs.length * 0.7) }, (_, i) => build(other, 5000 + i))
-    const r = await run([...specs.map((s, i) => build(s, i, gone, toEnd)), ...filler], rows)
-    const how = toEnd ? 'moved to the end' : 'in place'
-    eq(r.status, 200, `class: run without ${[...gone][0]} (${how}) finished`)
-    const held = new Set(r.body.held)
-    const after = new Map(rows.map(x => [x.external_id, { ...x }]))
-    for (const w of r.writes) {
-      if (w.kind === 'upsert') for (const x of w.payload) after.has(x.external_id) && Object.assign(after.get(x.external_id), x)
-      else for (const id of idsIn(w)) after.has(id) && Object.assign(after.get(id), w.values)
-    }
-    for (const [id, was] of byId) {
-      const fields = FACTS.filter(f => after.get(id)[f] !== was[f])
-      if (!fields.length) continue
-      const i = Number(id.slice('novest-'.length)) - 1000
-      const slug = [...gone].find(g => { const [key, s] = g.split('/'); return specs[i][key].includes(s) })
-      // Updates by rule: the city term that is left is a Karpaz village, so an İskele listing moves there.
-      if (!held.has(id) && specs[i].city.length > 1 && was.district === 'iskele' && after.get(id).district === 'karpaz') { toKarpaz++; continue }
-      const what = `${slug} ${how}`
-      if (held.has(id)) check(false, `class: ${id} is held but was written`)
-      else changed.set(what, [...(changed.get(what) ?? []), `${fields.join('+')} (${['type', 'status', 'state', 'city'].map(k => specs[i][k].join(',')).join(' | ')})`])
-    }
-  }
-  check(toKarpaz > 0, 'class: an İskele listing with a Karpaz village left over moves to karpaz')
-  for (const [slug, list] of changed) check(false, `class: without ${slug}, ${list.length} stored listing(s) changed unheld, e.g. ${list[0]}`)
-  console.log(`class: ${Object.entries(tables).map(([k, v]) => `${k} ${v.length}`).join(', ')} slugs renamed, ${specs.length} listings, ${batches.length * 2} runs`)
 }
 
 if (problems.length) {

@@ -31,7 +31,7 @@ export function feedServer(listings, { total } = {}) {
   }
 }
 
-function fakeSupabase(dbRows, writes) {
+function fakeSupabase(dbRows, writes, tables, broken) {
   return {
     from(table) {
       const op = { table, where: [] }
@@ -41,12 +41,21 @@ function fakeSupabase(dbRows, writes) {
         update(values) { Object.assign(op, { kind: 'update', values }); return q },
         eq(col, v) { op.where.push(['eq', col, v]); return q },
         in(col, v) { op.where.push(['in', col, v]); return q },
-        order() { return q },
+        gte(col, v) { op.where.push(['gte', col, v]); return q },
+        insert(payload) { Object.assign(op, { kind: 'insert', payload }); return q },
+        limit(n) { op.limit = n; return q },
+        order(col, o) { op.order = [col, o?.ascending !== false]; return q },
         range(a, b) { op.range = [a, b]; return q },
         maybeSingle: async () => ({ data: { id: op.where[0][2], status: 'active' }, error: null }),
         then(ok, bad) {
           let result = { error: null }
-          if (op.kind === 'select') {
+          if (broken.includes(`${op.kind} ${table}`)) result = { data: null, error: { message: 'broken on purpose' } }
+          else if (op.kind === 'select' && table !== 'properties') {
+            const data = (tables[table] ?? []).filter(r => op.where.every(([k, c, v]) => (k === 'gte' ? r[c] >= v : r[c] === v)))
+            if (op.order) data.sort((a, b) => (a[op.order[0]] < b[op.order[0]] ? -1 : 1) * (op.order[1] ? 1 : -1))
+            result = { data: data.slice(0, op.limit), error: null }
+          }
+          else if (op.kind === 'select') {
             const data = dbRows.slice(op.range[0], op.range[1] + 1)
               .map(r => Object.fromEntries(op.cols.filter(c => c in r).map(c => [c, r[c]])))
             result = { data, count: dbRows.length, error: null }
@@ -65,13 +74,13 @@ let loads = 0
 // novest(url, callNumber, signal, send) answers each Novest request. Times in the result are ms since the worker booted;
 // idleMs passes between boot and the request, as in a reused worker. send() makes another request to the same worker
 // while this run is active; `again` more requests follow one by one after it has ended (results in `later`).
-export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0, again = 0 }) {
+export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleMs = 0, again = 0, tables = {}, broken = [], push }) {
   const real = { now: Date.now, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
     fetch: globalThis.fetch, log: console.log, error: console.error }
   const T0 = Date.parse('2030-01-01T00:00:00Z')
   let t = T0, seq = 0
   const timers = new Map()
-  const writes = [], records = [], calls = [], background = []
+  const writes = [], records = [], calls = [], pushes = [], background = []
   let handler
 
   Date.now = () => t
@@ -79,7 +88,7 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
   globalThis.setTimeout = (fn, ms = 0) => { timers.set(++seq, { at: t + Math.max(0, ms), fn, answer: ms === 50_000 }); return seq }
   globalThis.clearTimeout = id => timers.delete(id)
   console.log = console.error = () => {}
-  globalThis.__fakeSupabase = fakeSupabase(dbRows, writes)
+  globalThis.__fakeSupabase = fakeSupabase(dbRows, writes, tables, broken)
   globalThis.EdgeRuntime = { waitUntil: p => background.push(p) }
   globalThis.Deno = {
     serve: h => { handler = h },
@@ -92,6 +101,10 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
       const fn = url.pathname.split('/rpc/')[1]
       if (fn === 'record_data_job_run') records.push({ ...JSON.parse(init.body), at: t - T0 })
       return new Response(JSON.stringify(fn === 'data_job_gate' ? 'run' : 1))
+    }
+    if (url.host === 'exp.host') {
+      pushes.push(JSON.parse(init.body))
+      return push ? push() : new Response('{}')
     }
     calls.push({ url: String(url), at: t - T0 })
     return novest(url, calls.length, init?.signal, send)
@@ -134,7 +147,7 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
       later.push(await settle(send()))
       await settle(Promise.all(background))
     }
-    return { ...out, later, writes, records, calls, background: background.length }
+    return { ...out, later, writes, records, calls, pushes, background: background.length }
   } finally {
     Date.now = real.now
     Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, fetch: real.fetch })

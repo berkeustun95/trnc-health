@@ -2,11 +2,9 @@
 import {
   SOURCE, decodeEntities, cleanDescription, contactCutReport, assertNoContact,
   num, int, meta, mapPropertyType, extractDeedType, coordsInCyprus,
-  INTENT_BY_STATUS, DISTRICT_BY_STATE, FEATURE_TO_COLUMN, placeListing, TYPE_PRIORITY, KONUT,
+  INTENT_BY_STATUS, FEATURE_TO_COLUMN, placeListing,
 } from '../_shared/novest-feed.mjs'
 import { AREAS_BY_REGION, areaSlug } from '../../../constants/areas.js'
-
-const TYPE_TERMS = new Set([KONUT, ...TYPE_PRIORITY.flatMap(([, slugs]) => slugs)])
 
 // Identical list, identical order to import-novest-properties.mjs. If you change one,
 // change both — the content_hash is computed over exactly these keys, so a divergence
@@ -50,34 +48,20 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
   const rows = []
   const skipped = []
   const flagged = []   // ids + kind only: a cut that removed more than a short contact block
-  const unknown = new Set()    // carries a type, status or state term we do not know, in any position
-  const unplaced = new Set()   // carries a city term that gives no area, in any position
-  const carried = new Set(feed.flatMap(p => (p.property_feature || []).map(i => F.get(i)?.slug)))
-  const goneFlags = Object.entries(FEATURE_TO_COLUMN).filter(([slug]) => !carried.has(slug)).map(([, column]) => column)
 
   for (const p of feed) {
     const slugsOf = (ids, terms) => (ids || []).map(i => terms.get(i)?.slug).filter(Boolean)
-    const typeSlugs = slugsOf(p.property_type, T)
-    const statusSlugs = slugsOf(p.property_status, S)
-    const stateSlugs = slugsOf(p.property_state, ST)
-    const citySlugs = slugsOf(p.property_city, CI)
-    const property_type = mapPropertyType(typeSlugs)
-    const intent = INTENT_BY_STATUS[statusSlugs[0]]
-    const stateSlug = stateSlugs[0]
-    if (typeSlugs.some(s => !TYPE_TERMS.has(s)) || statusSlugs.some(s => !INTENT_BY_STATUS[s]) || stateSlugs.some(s => !DISTRICT_BY_STATE[s])) {
-      unknown.add(`${SOURCE}-${p.id}`)
-    }
-
+    const property_type = mapPropertyType(slugsOf(p.property_type, T))
     if (!property_type) { skipped.push(`${p.id}: no property_type`); continue }
 
+    const intent = INTENT_BY_STATUS[slugsOf(p.property_status, S)[0]]
     if (!intent) { skipped.push(`${p.id}: no property_status`); continue }
 
     const price = num(meta(p, 'fave_property_price'))
     if (price === null || price <= 0) { skipped.push(`${p.id}: price ${JSON.stringify(meta(p, 'fave_property_price'))}`); continue }
 
     // Same function as the local importer: Karpaz villages filed under İskele move to karpaz.
-    const place = city => placeListing(stateSlug, city, AREAS_BY_REGION, areaSlug)
-    const { district, area } = place(citySlugs[0])
+    const { district, area } = placeListing(slugsOf(p.property_state, ST)[0], slugsOf(p.property_city, CI)[0], AREAS_BY_REGION, areaSlug)
 
     const featureSlugs = (p.property_feature || []).map(i => F.get(i)?.slug).filter(Boolean)
     const amenityNames = (p.property_feature || [])
@@ -125,8 +109,7 @@ export async function mapListings(feed, { T, S, ST, CI, F }, say) {
 
     row.content_hash = await sha256Hex(JSON.stringify(MUTABLE.map(k => row[k] ?? null)))
     rows.push(row)
-    if (citySlugs.some(c => !place(c).area)) unplaced.add(row.external_id)
   }
 
-  return { rows, skipped, flagged, unknown, unplaced, goneFlags }
+  return { rows, skipped, flagged }
 }
