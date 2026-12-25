@@ -9,6 +9,7 @@ import { category, colors, contrastRatio } from '../constants/theme'
 import glyphs from '../constants/moduleIconGlyphs.json'
 import ModuleIcon from '../components/ui/ModuleIcon'
 import { DutyTile, EmergencyTile } from '../components/home/redesign/Widgets'
+import { RESULT_META } from '../components/OliSearchSheet'
 import { DUTY_FRESH } from '../utils/dutyStatus'
 
 jest.mock('@expo/vector-icons', () => {
@@ -21,6 +22,9 @@ jest.mock('@expo/vector-icons/createIconSet', () => (map, family) => {
 })
 
 jest.mock('../components/ui', () => ({ Bone: () => null, IconButton: () => null, RemoteImage: () => null }))
+jest.mock('../lib/supabase', () => ({ supabase: {} }))
+jest.mock('../components/OliGuide', () => ({ CHIPS: [] }))
+jest.mock('../components/OliMic', () => ({ useVoiceInput: () => ({}), MicButton: () => null }))
 jest.mock('../components/EateryBits', () => ({ PlaceholderTag: () => null, eateryImageUrl: () => null }))
 jest.mock('../utils/homeStripResolver', () => ({ rememberStripKind: () => {} }))
 jest.mock('../utils/eateryBasket', () => ({ EATERY_DEMO: false }))
@@ -70,7 +74,17 @@ test('every module in the four groups has a drawing, and its codepoint is that d
     expect({ id, drawn: font.get(glyphs[id]).outlines > 0 }).toEqual({ id, drawn: true })
   }
   expect(new Set(Object.values(glyphs)).size).toBe(Object.keys(glyphs).length)
-  expect(Object.keys(glyphs).sort()).toEqual([...ids].sort())
+  // The two -bold drawings are for Home's two big cards only.
+  const bold = ['duty-bold', 'emergency-bold']
+  expect(Object.keys(glyphs).sort()).toEqual([...ids, ...bold].sort())
+  for (const id of bold) expect(font.get(glyphs[id])).toEqual({ name: id, outlines: font.get(glyphs[id.replace('-bold', '')]).outlines })
+})
+
+test('every module in Oli\'s search shows the icon of its tile', () => {
+  const mods = Object.values(RESULT_META).map(m => m.mod).filter(Boolean)
+  expect(mods).toHaveLength(6)
+  for (const id of mods) expect(Object.hasOwn(glyphs, moduleById(id)?.id)).toBe(true)
+  expect(Object.keys(RESULT_META).filter(k => !RESULT_META[k].mod)).toEqual(['beach', 'landmark'])
 })
 
 test('a drawn module uses ADA\'s icon, any other keeps its Ionicon', async () => {
@@ -87,11 +101,11 @@ test('App registers the font under the name the icon set uses', () => {
   expect(fs.readFileSync(path.join(root, 'App.js'), 'utf8')).toContain("AdaModules: require('./assets/fonts/AdaModules.ttf')")
 })
 
-test('Home\'s two big cards draw the same icons as the tiles, and a missing roster still shows the alert', async () => {
-  const card = (module, el) => render(el).then(() => expect(screen.getByText(`AdaModules:${module}:${glyphs[module]}`)).toBeTruthy())
+test('Home\'s two big cards draw the thicker version of their icons, and a missing roster still shows the alert', async () => {
+  const card = (module, el) => render(el).then(() => expect(screen.getByText(`AdaModules:${module}-bold:${glyphs[`${module}-bold`]}`)).toBeTruthy())
   await card('emergency', <EmergencyTile lang="Turkish" onPress={() => {}} height={104} />)
   await card('duty', <DutyTile lang="Turkish" onPress={() => {}} height={104} summary={{ loaded: true, status: DUTY_FRESH, count: 3 }} />)
   await render(<DutyTile lang="Turkish" onPress={() => {}} height={128} summary={{ loaded: true, status: 'absent', count: 0 }} />)
   expect(screen.getByText('ion:alert-circle')).toBeTruthy()
-  expect(screen.queryByText(`AdaModules:duty:${glyphs.duty}`)).toBeNull()
+  expect(screen.queryByText(/AdaModules/)).toBeNull()
 })

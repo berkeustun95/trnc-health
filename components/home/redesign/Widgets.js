@@ -47,7 +47,7 @@ function Tile({ image, bg, mod, iconColor, title, line, corner, onPress, a11y, i
       <View style={[s.badge, alert && s.badgeAlert]}>
         {alert
           ? <Ionicons name="alert-circle" size={15} color="#FFFFFF" />
-          : <ModuleIcon mod={mod} size={18} color={iconColor || colors.textPrimary} />}
+          : <ModuleIcon bold mod={mod} size={18} color={iconColor || colors.textPrimary} />}
       </View>
       {corner}
       <View style={[s.band, !onPhoto && s.bandClear]}>
