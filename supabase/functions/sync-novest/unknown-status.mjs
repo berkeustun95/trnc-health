@@ -43,7 +43,7 @@ export async function alertAdmins(supabase, body, log) {
       .eq('type', 'admin_alert').eq('title', ALERT_TITLE).gte('created_at', since).order('created_at', { ascending: false }).limit(1)
     if (readErr) return log('unknown_status_alert_read_failed')
     if (sent[0]?.body === body) return
-    const { data: admins, error: adminErr } = await supabase.from('profiles').select('id,push_token').eq('role', 'admin')
+    const { data: admins, error: adminErr } = await supabase.from('profiles').select('id,push_token').eq('role', 'admin').limit(100)
     if (adminErr || !admins.length) return log('unknown_status_alert_no_admin')
     const { error } = await supabase.from('notifications')
       .insert(admins.map(a => ({ user_id: a.id, title: ALERT_TITLE, body, type: 'admin_alert' })))
