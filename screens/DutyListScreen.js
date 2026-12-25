@@ -15,9 +15,8 @@ import { peekList, readList, saveList } from '../utils/listCache'
 import { withTimeout } from '../utils/withTimeout'
 import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/dutyFacilityMatch'
 import { REDESIGN } from '../constants/redesign'
-import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
-import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation, motion, space } from '../constants/theme'
+import { ScreenHeader as KitHeader, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, BottomSheet, EmptyState, FilterBar } from '../components/ui'
+import { colors as C, type, radii, motion, space, withAlpha } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
@@ -178,8 +177,8 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // Redesign: the equal list card. Same URLs as PharmacyCard, byte for byte; no ranking of
 // any kind — the order is the list's own (district, then name; or nearest-first).
 // Redesign duty card: the LIVE app's layout (Berke, 2026-10-01: "cards are too tall") in the new
-// card style — 93% white, radius 20, elevation.card, kit type tokens. No icon well. Equal for every
-// pharmacy. Row 1 name + hours pill · row 2 region chip + straight-line distance · row 3 address
+// card style — a row of one solid white panel (elegance pass c), kit type tokens. No icon well. Equal for every
+// pharmacy. Row 1 name + hours · row 2 region + straight-line distance · row 3 address
 // (one line; the whole info block is one screen-reader stop) · row 4 the NUMBER on a solid teal
 // button + Yol Tarifi outlined, 44pt. Directions URL unchanged (name + address + country search).
 // Measured at 320dp (Inter Bold 14): the number needs 0.86 scale, "Cómo llegar" 0.78 — both above
@@ -191,7 +190,9 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // buttons stay outside the tappable block and work the same, open or not. The block's label already reads the full
 // address, so a screen reader only hears the new expanded state: no new text.
 const DIM = 0.55
-function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim = false, onToggle }) {
+// Elegance pass c (2026-12-25): one solid white panel per region, rows split by hairlines. `top`/`bottom` round the
+// panel's ends; the hairline sits outside the fading part, so dimming never fades it.
+function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim = false, onToggle, top = false, bottom = false, line = false }) {
   const region = showRegionBadge && item.region ? regionLabel(item.region, lang) : null
   const dist = item._dist != null ? `${item._dist.toFixed(1)} km ${t('dutyStraightLine', lang)}` : null
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
@@ -202,17 +203,19 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
     Animated.timing(fade, { toValue: dim ? DIM : 1, duration: motion.fast, useNativeDriver: true }).start()
   }, [dim, reduce, fade])
   return (
-    <View style={r.pCard}>
-      <Animated.View style={{ opacity: fade }}>
-      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle}
+    <View style={[r.pRow, top ? r.panelTop : r.pJoin, bottom && r.panelBottom]}>
+      {line ? <View style={r.line} /> : null}
+      <Animated.View style={[r.pBody, { opacity: fade }]}>
+      {/* The slop keeps a one-line row (42pt) as tall to tap as the two-line rows the old hours pill caused (62pt). */}
+      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle} hitSlop={{ top: 12, bottom: 8 }}
         accessible accessibilityLabel={infoLabel} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <View style={r.pTop}>
         <Text style={r.pName} numberOfLines={2}>{item.name}</Text>
-        <View style={r.pHours}><Text style={r.pHoursText} numberOfLines={1}>{item.open_from}–{item.open_until}</Text></View>
+        <Text style={r.pHours} numberOfLines={1}>{item.open_from}–{item.open_until}</Text>
       </View>
       {region || dist ? (
         <View style={r.pMeta}>
-          {region ? <View style={r.pRegion}><Text style={r.pRegionText} numberOfLines={1}>{region}</Text></View> : null}
+          {region ? <Text style={r.pRegionText} numberOfLines={1}>{region}</Text> : null}
           {region && dist ? <Text style={r.pMetaText}>·</Text> : null}
           {dist ? <Text style={[r.pMetaText, { flexShrink: 1 }]} numberOfLines={1}>{dist}</Text> : null}
         </View>
@@ -247,7 +250,7 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
 }
 
 function MesaryaNoteRedesign({ lang }) {
-  return <InfoBanner icon="information-circle-outline" category="health" message={t('dutyMesaryaWeekdayNote', lang)} style={r.note} />
+  return <Text style={r.note}>{t('dutyMesaryaWeekdayNote', lang)}</Text>
 }
 
 function DutyChip({ text, active, chevron, onPress }) {
@@ -521,6 +524,12 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     // row is not: Mesarya on weekdays is normal, elsewhere it gets a short state + KTEB.
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
+    const hasList = !loading && !empty && !regionEmpty
+    const failed = refresh === 'failed'
+    // In the panel the time is a plain line; a failed refresh stays above the list, where scrolling cannot hide it.
+    const note = failed ? null : <UpdatedLabel plain state={refresh} at={updatedAt} lang={lang} style={r.noteTime} />
+    const offerLocation = !loading && locationDenied && !!onEnableLocation
+    const offerInPanel = offerLocation && hasList && !sortByDistance
     return (
       <ModuleScreen topic="duty">
       <SafeAreaView style={r.safe} edges={['top']}>
@@ -534,7 +543,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
         <RegionSheet visible={sheetOpen} selected={region} lang={lang}
           onPick={name => { setRegion(name); setSheetOpen(false) }} onClose={() => setSheetOpen(false)} />
         <View style={r.container}>
-          {loading || !empty ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
+          {!empty && !loading && (failed || regionEmpty) ? <UpdatedLabel state={refresh} at={updatedAt} lang={lang} onRetry={retry} style={r.updated} /> : null}
           {/* PARTIAL keeps its rows and its KTEB escape; flexShrink 0 for the same reason as
               the legacy notice (cropped once the list scrolls). */}
           {!loading && status === DUTY_PARTIAL ? (
@@ -544,13 +553,14 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
             </View>
           ) : null}
           {/* Nearest-first needs location: offer it once, quietly (App.js enableLocation). */}
-          {!loading && locationDenied && !!onEnableLocation ? (
+          {offerLocation && !offerInPanel ? (
             <LocationOffRow lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.partial} />
           ) : null}
 
           {loading ? (
-            <View style={{ paddingTop: 4 }} accessibilityState={{ busy: true }}>
-              {[0, 1, 2].map(i => <DutyCardSkeleton key={i} style={r.card} />)}
+            <View style={[r.panel, r.panelTop, r.panelBottom, { marginTop: space[4] }]} accessibilityState={{ busy: true }}>
+              {note}
+              {[0, 1, 2].map(i => <View key={i}>{i > 0 ? <View style={r.line} /> : null}<DutyCardSkeleton /></View>)}
             </View>
           ) : empty ? (
             /* An ERROR state, never an empty state: there is always a duty pharmacy in the
@@ -570,7 +580,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
             </View>
           ) : regionEmpty ? (
             MESARYA_REGIONS.includes(region) ? (
-              <View style={r.listContent}><MesaryaNoteRedesign lang={lang} /></View>
+              <View style={r.listContent}><View style={[r.panel, r.panelTop, r.panelBottom, r.panelPad]}><MesaryaNoteRedesign lang={lang} /></View></View>
             ) : (
               <EmptyState icon="medkit-outline" category="health" style={r.regionEmpty}
                 title={t('dutyRegionEmpty', lang).replace('{region}', regionLabel(region, lang))}
@@ -584,9 +594,11 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               extraData={openId}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
+              ListHeaderComponent={note ? <View style={[r.panel, r.panelTop]}>{note}</View> : null}
+              renderItem={({ item, index }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
+                top={index === 0 && !note} bottom={index === nearest.length - 1} line={index > 0}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
-              ListFooterComponent={region == null && mesaryaMissing ? <MesaryaNoteRedesign lang={lang} /> : null}
+              ListFooterComponent={region == null && mesaryaMissing ? <View style={[r.panel, r.panelTop, r.panelBottom, r.panelPad, r.panelGap]}><MesaryaNoteRedesign lang={lang} /></View> : null}
             />
           ) : (
             <SectionList
@@ -596,15 +608,30 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               stickySectionHeadersEnabled={false}
-              renderSectionHeader={({ section }) => (
-                <SectionHeader style={r.regionHeader}
-                  title={section.data.length > 0 ? `${regionLabel(section.title, lang)} · ${section.data.length}` : regionLabel(section.title, lang)} />
-              )}
-              renderSectionFooter={({ section }) => (
-                section.data.length === 0 ? <MesaryaNoteRedesign lang={lang} /> : null
-              )}
+              renderSectionHeader={({ section }) => {
+                const first = section.title === sections[0]?.title
+                const none = section.data.length === 0
+                return (
+                  <View style={[r.panel, r.panelTop, !first && r.panelGap, none && r.panelBottom]}>
+                    {first && offerInPanel ? (
+                      <>
+                        <LocationOffRow flat lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.offer} />
+                        <View style={r.line} />
+                      </>
+                    ) : null}
+                    {first ? note : null}
+                    <View style={[r.regionHead, none && r.regionHeadNone]}>
+                      <Text style={r.regionTitle} accessibilityRole="header">
+                        {none ? regionLabel(section.title, lang) : `${regionLabel(section.title, lang)} · ${section.data.length}`}
+                      </Text>
+                      {none ? <MesaryaNoteRedesign lang={lang} /> : null}
+                    </View>
+                  </View>
+                )
+              }}
               extraData={openId}
-              renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang}
+              renderItem={({ item, index, section }) => <PharmacyCardRedesign item={item} showRegionBadge={false} lang={lang}
+                bottom={index === section.data.length - 1} line={index > 0}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
             />
           )}
@@ -802,15 +829,28 @@ const r = StyleSheet.create({
   container:    { flex: 1, paddingHorizontal: 16 },
   center:       { flex: 1, justifyContent: 'center' },
   listContent:  { paddingTop: space[4], paddingBottom: space[32] },
-  card:         { marginBottom: space[12] },
-  pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: space[16], marginBottom: space[12], ...elevation.card },
+  // One panel is drawn in pieces (header, rows), so it is opaque and has no shadow: see-through or raised pieces show their seams.
+  panel:        { backgroundColor: C.card },
+  panelTop:     { borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card },
+  panelBottom:  { borderBottomLeftRadius: radii.card, borderBottomRightRadius: radii.card },
+  panelPad:     { padding: space[16] },
+  panelGap:     { marginTop: space[16] },
+  line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.22), marginHorizontal: space[16] },
+  offer:        { paddingLeft: space[16], paddingRight: space[8] },
+  noteTime:     { paddingHorizontal: space[16], paddingTop: space[12] },
+  regionHead:   { paddingHorizontal: space[16], paddingTop: space[12] },
+  regionHeadNone: { paddingBottom: space[16] },
+  regionTitle:  { ...type.sectionHeading, color: C.textPrimary },
+  pRow:         { backgroundColor: C.card },
+  // Rows can land on half pixels, which leaves a 1px gap with the photo in it: overlap the piece above.
+  pJoin:        { marginTop: -StyleSheet.hairlineWidth },
+  pBody:        { padding: space[16] },
   pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: space[8] },
   pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
-  pHours:       { backgroundColor: C.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, flexShrink: 0 },
-  pHoursText:   { ...type.caption, fontFamily: 'Inter_700Bold', color: C.primaryDark },
+  pHours:       { ...type.small, lineHeight: 20, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 0 },
   pMeta:        { flexDirection: 'row', alignItems: 'center', gap: space[8], marginTop: space[8] },
-  pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
-  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
+  // The padding keeps the old pill's height: this line is part of the tap area that opens the address.
+  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary, flexShrink: 0, paddingVertical: 2 },
   pMetaText:    { ...type.meta, color: C.textSecondary },
   pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[4] },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
@@ -821,12 +861,11 @@ const r = StyleSheet.create({
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
   pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
-  note:         { marginBottom: space[12] },
+  note:         { ...type.small, color: C.textSecondary, marginTop: space[4] },
   updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
-  regionHeader: { marginTop: 16, marginBottom: 8 },
-  errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: space[16], alignItems: 'center', ...elevation.card },
-  errorIcon:    { width: 56, height: 56, borderRadius: radii.tile, backgroundColor: category.health.bg, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
+  errorCard:    { backgroundColor: C.card, borderRadius: radii.card, padding: space[16], alignItems: 'center' },
+  errorIcon:    { marginBottom: space[8] },
   errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: space[8] },
   errorBody:    { ...type.body, color: C.textSecondary, textAlign: 'center' },
   attribution:  { ...type.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
