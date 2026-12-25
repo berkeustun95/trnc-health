@@ -77,6 +77,9 @@ function typeLabel(type, lang) {
   return map[type] || type
 }
 
+// The Emlak list badge draws the same icon.
+export const INTENT_ICON = { sale: 'pricetag', rent: 'key', short_term: 'calendar' }
+
 function intentLabel(intent, lang) {
   if (intent === 'rent')       return t('accomRent', lang)
   if (intent === 'sale')       return t('accomSale', lang)
@@ -441,7 +444,9 @@ function PropertyDetailRedesign({
   // Same band as DetailScaffold: once the sheet (gallery − 28) reaches the back button, it gets a
   // solid ground instead of sitting over the tag and the title (Berke, 2026-11-08).
   const [covered, onScroll] = useCoveredTopBar(GALLERY_H - 28 - 56)
-  const c = CAT.homeLife
+  // No photo: teal, like the same listing's card on the list (Berke, 2026-12-25).
+  const cat = images.length > 0 ? 'homeLife' : 'ada'
+  const c = CAT[cat]
   const hasCoords = prop.latitude != null && prop.longitude != null
   const actions = [
     phone && { kind: 'call', label: t('accomCall', lang), onPress: call },
@@ -495,7 +500,7 @@ function PropertyDetailRedesign({
             )}
           </View>
         ) : (
-          <View style={rs.ground}>
+          <View style={[rs.ground, { backgroundColor: c.bg }]}>
             <Ionicons name="home-outline" size={64} color={c.ink} />
           </View>
         )}
@@ -507,6 +512,7 @@ function PropertyDetailRedesign({
               <Text style={[rs.tagText, { color: c.ink }]} numberOfLines={1}>{typeLabel(prop.property_type, lang)}</Text>
             </View>
             <View style={[rs.tag, { backgroundColor: colors.primaryLight }]}>
+              {!!INTENT_ICON[prop.intent] && <Ionicons name={INTENT_ICON[prop.intent]} size={16} color={colors.primaryDark} />}
               <Text style={[rs.tagText, { color: colors.primaryDark }]} numberOfLines={1}>{intentLabel(prop.intent, lang)}</Text>
             </View>
           </View>
@@ -514,10 +520,10 @@ function PropertyDetailRedesign({
           <Text style={rs.price}>{priceDisplay(prop.price, prop.currency, prop.price_period, lang)}</Text>
 
           <View style={rs.rows}>
-            <InfoRow icon="location-outline" category="homeLife" label={t('accomFilterArea', lang)} value={place}
+            <InfoRow icon="location-outline" category={cat} label={t('accomFilterArea', lang)} value={place}
               onPress={hasCoords ? openMap : undefined} />
-            <InfoRow icon="business-outline" category="homeLife" label={null} value={prop.development_name} />
-            <InfoRow icon="pricetag-outline" category="homeLife" label={t('accomRefNo', lang)}
+            <InfoRow icon="business-outline" category={cat} label={null} value={prop.development_name} />
+            <InfoRow icon="pricetag-outline" category={cat} label={t('accomRefNo', lang)}
               value={prop.external_id != null ? String(prop.external_id) : null} divider={false} />
           </View>
 
@@ -569,7 +575,7 @@ function PropertyDetailRedesign({
             <>
               <Text style={rs.section}>{t('accomFilterArea', lang)}</Text>
               {prop.location_precision === 'area' && (
-                <View style={rs.approxBox}>
+                <View style={[rs.approxBox, { backgroundColor: c.bg }]}>
                   <Ionicons name="information-circle-outline" size={18} color={c.ink} />
                   <View style={{ flex: 1 }}>
                     <Text style={rs.approxTitle}>{t('accomApproxArea', lang)}</Text>
@@ -583,7 +589,7 @@ function PropertyDetailRedesign({
           ) : !!place && (
             <>
               <Text style={rs.section}>{t('accomFilterArea', lang)}</Text>
-              <View style={rs.approxBox}>
+              <View style={[rs.approxBox, { backgroundColor: c.bg }]}>
                 <Ionicons name="information-circle-outline" size={18} color={c.ink} />
                 <View style={{ flex: 1 }}>
                   <Text style={rs.approxTitle}>{place}</Text>
@@ -649,7 +655,7 @@ const rs = StyleSheet.create({
   amenityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.pill,
                  backgroundColor: colors.soft },
   amenityText: { ...type.small, color: colors.textPrimary },
-  approxBox:   { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: radii.tile, backgroundColor: CAT.homeLife.bg },
+  approxBox:   { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: radii.tile },
   approxTitle: { ...type.body, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   approxSub:   { ...type.meta, color: colors.textSecondary, marginTop: 2 },
   topBar:      { position: 'absolute', top: 8, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },

@@ -43,11 +43,17 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   updated in the same PR.
 - Ink: `colors.textPrimary` `#1A2B33`, secondary `colors.textSecondary` `#55657A`, tile labels `colors.tileInk` `#3F4E57`.
 
-## 3. Home tiles: soft-tinted, labels Medium
-- Icon well: `CategoryIcon`, 52×52, radius `radii.tile` (16), background = the category's soft tint,
-  icon = its ink, icon size `round(size × 0.46)`.
+## 3. Home tiles: one neutral well, group colour in the icon, labels Medium
+- Icon well: `CategoryIcon`, 52×52, radius `radii.tile` (16), background = `colors.soft` for every tile,
+  icon = the category's ink (elegance pass d, Berke 2026-12-25; was the category's soft tint), icon size `round(size × 0.46)`.
 - Category tints (`category` in theme.js), bg / ink:
-  health `#FBEAEC` / `#B83246` · explore `#F1EAFB` / `#6B3FB0` · homeLife `#FBF0E0` / `#92560C` · city `#F7FEE7` / `#4D7C0F` (olive).
+  health `#FBEAEC` / `#B83246` · explore `#F1EAFB` / `#6B3FB0` · homeLife `#FBF0E0` / `#92560C` · city `#F7FEE7` / `#4D7C0F` (olive). Module screens still use the bg.
+- `category.ada` (`primaryLight` / `primaryDark`) = ADA's own rows with no module group: Profil's Tercihler, Destek and Yasal, for
+  guests and customers only (`SettingsGroups calm`); provider roles keep the group tints.
+- `DuyurularBanner` deadline pill: solid white, `primaryDark` text (7.58), so a deadline is not missed (Berke, 2026-12-25). No peach.
+- Emlak type badges on listing photos (`IntentBadge`): one look for every type, solid white pill, `primaryDark` text and a 16pt filled
+  icon (sale `pricetag`, rent `key`, short term `calendar`). The icon tells the types apart, never a colour (Berke, 2026-12-25).
+- A listing without a photo is teal (`category.ada`) on the list and on its whole detail page; with a photo the detail page keeps `homeLife`.
 - Tile label: 11pt, `Inter_500Medium` (Medium, not SemiBold), `colors.tileInk`, centred, fixed
   two-line box `GRID_LABEL_HEIGHT` (`constants/homeModules.js`) so rows keep one rhythm in all 9 languages.
 - Panels: white, `radii.card` (20), `paddingVertical: 12`; panel title `type.rowTitle`, 8pt category dot.
