@@ -30,6 +30,7 @@ const bytes = readFileSync(FILE)
 if (bytes[0] !== 0xff || bytes[1] !== 0xd8) fail(`${FILE} is not a JPEG`)
 console.log(`poster: ${FILE}, ${bytes.length} bytes`)
 
+// unpaged-ok: one title + start + source matches at most a handful of rows; count is exact and must be 1
 const { data: rows, error, count } = await sb.from('events').select('id, images', { count: 'exact' })
   .eq('source', 'ada').eq('title', TITLE).eq('start_date', START)
 if (error) fail(`event read failed (${error.code ?? 'error'})`)
