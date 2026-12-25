@@ -986,6 +986,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 891,
+      "commit": "79212737a8d43691b8232a99a04e469b73d0a218",
+      "what": "Colour discipline: teal plus one accent on Home, Emlak list and Profil (customers and guests)",
+      "since": "2026-12-25",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
