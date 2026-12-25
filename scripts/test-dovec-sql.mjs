@@ -1,4 +1,4 @@
-// 20261229 (dovec_projects), 20261233, 20261323 and 20261235 (privacy URLs) against the PGlite harness (PostgreSQL 18; prod is older, see supabase/CLAUDE.md).
+// 20261229 (dovec_projects), 20261233, 20261323, 20261326 and 20261235 (privacy URLs) against the PGlite harness (PostgreSQL 18; prod is older, see supabase/CLAUDE.md).
 // Seeds: auth.users, profiles (cascading from auth.users, as in prod), is_admin(). Says nothing about PostgREST or the real
 // profiles table's other triggers. The migration's own DO blocks are the policy assertions; this file adds what they cannot:
 // account deletion through the cascade, and red-first mutants proving the assertions can fail.
@@ -568,44 +568,45 @@ console.log('20261233 — mock-lead cleanup, on top of 20261229 + 20261231 (writ
   const MSG_ROW = /not an unsent admin mock\/test row: stop and ask Berke/
   const abortedWith = (r, re) => r.ok === false && re.test(r.msg || '')
 
-  const scenarios = async (file) => {
+  const scenarios = async (file, only) => {
+    const want = name => !only || name === only
     const o = {}
-    { const d = await fresh2([MOCK(ADMIN), MOCK(ADMIN), MOCK(ADMIN), TEST1].join(';\n'))
+    if (want('positive: admin mock rows + TEST-1 removed, sequence untouched, language untouched')) { const d = await fresh2([MOCK(ADMIN), MOCK(ADMIN), MOCK(ADMIN), TEST1].join(';\n'))
       const before = await seq(d); const r = await run(d, file)
       o['positive: admin mock rows + TEST-1 removed, sequence untouched, language untouched'] =
         r.ok === true && await nleads(d) === 0 && await seq(d) === before && await lang(d) === 'Turkish'
       console.log(`    (positive-case sequence before ${before}, after ${await seq(d)})`) }
-    { const d = await fresh2(); const r = await run(d, file)
+    if (want('positive: no leads at all applies cleanly')) { const d = await fresh2(); const r = await run(d, file)
       o['positive: no leads at all applies cleanly'] = r.ok === true && await nleads(d) === 0 }
-    { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'sent'", sent_at: 'now()', attempts: '1' })].join(';\n'))
+    if (want('red: a sent row aborts; mock row and language untouched')) { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'sent'", sent_at: 'now()', attempts: '1' })].join(';\n'))
       const r = await run(d, file)
       o['red: a sent row aborts; mock row and language untouched'] = abortedWith(r, MSG_ROW) && await nleads(d, `status = 'mock'`) === 1 && await nleads(d) === 2 && await lang(d) === 'Turkish' }
-    { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'retry'", attempts: '1', next_attempt_at: 'now()' })].join(';\n'))
+    if (want('red: a retry row aborts')) { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'retry'", attempts: '1', next_attempt_at: 'now()' })].join(';\n'))
       const r = await run(d, file)
       o['red: a retry row aborts'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 }
-    { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'mock'", last_http_status: '200' })].join(';\n'))
+    if (want('red: a mock row with HTTP evidence aborts')) { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'mock'", last_http_status: '200' })].join(';\n'))
       const r = await run(d, file)
       o['red: a mock row with HTTP evidence aborts'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 }
-    { const d = await fresh2([MOCK(ADMIN), ins(null, { status: "'sent'", sent_at: 'now()', is_test: 'true', external_id: "'TEST-1'", project_id: 'NULL' })].join(';\n'))
+    if (want('red: a TEST-1 row that was sent aborts')) { const d = await fresh2([MOCK(ADMIN), ins(null, { status: "'sent'", sent_at: 'now()', is_test: 'true', external_id: "'TEST-1'", project_id: 'NULL' })].join(';\n'))
       const r = await run(d, file)
       o['red: a TEST-1 row that was sent aborts'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 }
-    { const d = await fresh2([MOCK(ADMIN), ins(null, { status: "'pending'", is_test: 'true', external_id: "'TEST-1'", project_id: 'NULL' })].join(';\n'))
+    if (want('red: a pending TEST-1 row (attempts 0) aborts, nothing changed')) { const d = await fresh2([MOCK(ADMIN), ins(null, { status: "'pending'", is_test: 'true', external_id: "'TEST-1'", project_id: 'NULL' })].join(';\n'))
       const r = await run(d, file)
       o['red: a pending TEST-1 row (attempts 0) aborts, nothing changed'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 && await nleads(d, `status = 'mock'`) === 1 && await lang(d) === 'Turkish' }
-    { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'mock'", next_attempt_at: 'now()' })].join(';\n'))
+    if (want('red: a mock row with next_attempt_at set aborts')) { const d = await fresh2([MOCK(ADMIN), ins(ADMIN, { status: "'mock'", next_attempt_at: 'now()' })].join(';\n'))
       const r = await run(d, file)
       o['red: a mock row with next_attempt_at set aborts'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 && await lang(d) === 'Turkish' }
-    { const d = await fresh2([MOCK(ADMIN), MOCK(CUSTOMER)].join(';\n'))
+    if (want('red: a mock row owned by a customer aborts, nothing deleted')) { const d = await fresh2([MOCK(ADMIN), MOCK(CUSTOMER)].join(';\n'))
       const r = await run(d, file)
       o['red: a mock row owned by a customer aborts, nothing deleted'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 && await lang(d) === 'Turkish' }
-    { const d = await fresh2([MOCK(ADMIN), MOCK(null)].join(';\n'))
+    if (want('red: a non-test mock row with no owner (deleted user) aborts')) { const d = await fresh2([MOCK(ADMIN), MOCK(null)].join(';\n'))
       const r = await run(d, file)
       o['red: a non-test mock row with no owner (deleted user) aborts'] = abortedWith(r, MSG_ROW) && await nleads(d) === 2 }
-    { const d = await fresh2([MOCK(ADMIN), MOCK(ADMIN2)].join(';\n'))
+    if (want('positive: two admins, each with a mock row: both removed, no profile changed')) { const d = await fresh2([MOCK(ADMIN), MOCK(ADMIN2)].join(';\n'))
       await d.exec(`UPDATE public.profiles SET role = 'admin' WHERE id = '${ADMIN2}'`)
       const r = await run(d, file)
       o['positive: two admins, each with a mock row: both removed, no profile changed'] = r.ok === true && await nleads(d) === 0 && await lang(d) === 'Turkish' }
-    { const d = await fresh2([MOCK(ADMIN)].join(';\n'))
+    if (want('file writes no profile')) { const d = await fresh2([MOCK(ADMIN)].join(';\n'))
       const r = await run(d, file)
       o['file writes no profile'] = r.ok === true && !/UPDATE\s+public\.profiles/i.test(readFileSync(file, 'utf8')) }
     return o
@@ -635,14 +636,15 @@ console.log('20261233 — mock-lead cleanup, on top of 20261229 + 20261231 (writ
     ['sequence reset added', `DELETE FROM public.dovec_leads WHERE status = 'mock' OR is_test;`, `DELETE FROM public.dovec_leads WHERE status = 'mock' OR is_test;\n  ALTER SEQUENCE public.dovec_lead_external_seq RESTART;`, 'positive: admin mock rows + TEST-1 removed, sequence untouched, language untouched'],
   ]) {
     const p = mut(CSQL, from, to); if (!p) continue
-    const got = (await scenarios(p))[scenario]
+    const got = (await scenarios(p, scenario))[scenario]
     t(`mutant "${name}": "${scenario}" goes red`, got, false)
   }
 }
 
-console.log('20261323 — mock-lead cleanup 3: the sent TEST-1 stays, on top of 20261229 + 20261231 (writes no profile)')
-{
-  const CLEAN3 = fileURLToPath(new URL('../supabase/migrations/20261323_dovec_mock_lead_cleanup_3.sql', import.meta.url))
+// Rounds 3 and 4 share every rule, so they share every scenario and mutant.
+for (const [num, fileName] of [['20261323', '20261323_dovec_mock_lead_cleanup_3.sql'], ['20261326', '20261326_dovec_mock_lead_cleanup_4.sql']]) {
+  console.log(`${num} — admin mock-lead cleanup: the sent TEST-1 stays, on top of 20261229 + 20261231 (writes no profile)`)
+  const CLEAN3 = fileURLToPath(new URL(`../supabase/migrations/${fileName}`, import.meta.url))
   const C3SQL = readFileSync(CLEAN3, 'utf8')
   const mut3 = (src, from, to) => {
     const ok = typeof from === 'string' ? src.includes(from) : from.test(src)
@@ -674,50 +676,54 @@ console.log('20261323 — mock-lead cleanup 3: the sent TEST-1 stays, on top of 
   const MSG3 = /neither the sent test row nor an unsent admin mock row: stop and ask Berke/
   const aborted3 = (r, re = MSG3) => r.ok === false && re.test(r.msg || '')
 
-  const scenarios3 = async (file) => {
+  const scenarios3 = async (file, only) => {
+    const want = name => !only || name === only
     const o = {}
-    { const d = await fresh3([MOCK(ADMIN), MOCK(ADMIN), MOCK(ADMIN), TEST_SENT].join(';\n'))
+    if (want('positive: admin mocks removed, sent TEST-1 kept untouched, sequence and profiles untouched')) { const d = await fresh3([MOCK(ADMIN), MOCK(ADMIN), MOCK(ADMIN), TEST_SENT].join(';\n'))
       const before = await testSnap(d), sq = await seq3(d), pr = await profSnap(d); const r = await run3(d, file)
       o['positive: admin mocks removed, sent TEST-1 kept untouched, sequence and profiles untouched'] =
         r.ok === true && await n3(d, `status = 'mock' AND NOT is_test`) === 0 && await n3(d) === 1 && await testSnap(d) === before
         && JSON.parse(JSON.parse(before)[0].j).status === 'sent' && await seq3(d) === sq && await profSnap(d) === pr
       console.log(`    (positive-case sequence before ${sq}, after ${await seq3(d)})`) }
-    { const d = await fresh3(TEST_SENT)
+    if (want('positive: a single admin mock removed, sent TEST-1 kept')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT].join(';\n'))
+      const before = await testSnap(d); const r = await run3(d, file)
+      o['positive: a single admin mock removed, sent TEST-1 kept'] = r.ok === true && await n3(d) === 1 && await testSnap(d) === before }
+    if (want('positive: sent TEST-1 and no mocks is a clean no-op')) { const d = await fresh3(TEST_SENT)
       const before = await testSnap(d); const r = await run3(d, file)
       o['positive: sent TEST-1 and no mocks is a clean no-op'] = r.ok === true && await n3(d) === 1 && await testSnap(d) === before }
-    { const d = await fresh3(); const r = await run3(d, file)
+    if (want('positive: no leads at all applies cleanly')) { const d = await fresh3(); const r = await run3(d, file)
       o['positive: no leads at all applies cleanly'] = r.ok === true && await n3(d) === 0 }
-    { const d = await fresh3([MOCK(ADMIN), MOCK(ADMIN)].join(';\n')); const r = await run3(d, file)
+    if (want('positive: admin mocks and no test row: all removed')) { const d = await fresh3([MOCK(ADMIN), MOCK(ADMIN)].join(';\n')); const r = await run3(d, file)
       o['positive: admin mocks and no test row: all removed'] = r.ok === true && await n3(d) === 0 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, MOCK(CUSTOMER)].join(';\n')); const r = await run3(d, file)
+    if (want('red: a mock row owned by a customer aborts, nothing deleted')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, MOCK(CUSTOMER)].join(';\n')); const r = await run3(d, file)
       o['red: a mock row owned by a customer aborts, nothing deleted'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, MOCK(null)].join(';\n')); const r = await run3(d, file)
+    if (want('red: a non-test mock row with no owner aborts, nothing deleted')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, MOCK(null)].join(';\n')); const r = await run3(d, file)
       o['red: a non-test mock row with no owner aborts, nothing deleted'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", last_http_status: '200' })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a mock row with HTTP evidence aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", last_http_status: '200' })].join(';\n')); const r = await run3(d, file)
       o['red: a mock row with HTTP evidence aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", next_attempt_at: 'now()' })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a mock row with next_attempt_at set aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", next_attempt_at: 'now()' })].join(';\n')); const r = await run3(d, file)
       o['red: a mock row with next_attempt_at set aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", attempts: '1' })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a mock row with attempts > 0 aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", attempts: '1' })].join(';\n')); const r = await run3(d, file)
       o['red: a mock row with attempts > 0 aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", sent_at: 'now()' })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a mock row with sent_at set aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'mock'", sent_at: 'now()' })].join(';\n')); const r = await run3(d, file)
       o['red: a mock row with sent_at set aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'sent'" })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a sent non-test row aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'sent'" })].join(';\n')); const r = await run3(d, file)
       o['red: a sent non-test row aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'retry'", attempts: '1', next_attempt_at: 'now()' })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a retry non-test row aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'retry'", attempts: '1', next_attempt_at: 'now()' })].join(';\n')); const r = await run3(d, file)
       o['red: a retry non-test row aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'pending'" })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a pending non-test row aborts')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT, ins(ADMIN, { status: "'pending'" })].join(';\n')); const r = await run3(d, file)
       o['red: a pending non-test row aborts'] = aborted3(r) && await n3(d) === 3 }
-    { const d = await fresh3([MOCK(ADMIN), TESTROW({ status: "'mock'" })].join(';\n')); const r = await run3(d, file)
+    if (want('red: an unsent (mock) TEST-1 aborts, nothing deleted')) { const d = await fresh3([MOCK(ADMIN), TESTROW({ status: "'mock'" })].join(';\n')); const r = await run3(d, file)
       o['red: an unsent (mock) TEST-1 aborts, nothing deleted'] = aborted3(r) && await n3(d) === 2 }
-    { const d = await fresh3([MOCK(ADMIN), TESTROW({ status: "'pending'" })].join(';\n')); const r = await run3(d, file)
+    if (want('red: a pending TEST-1 aborts, nothing deleted')) { const d = await fresh3([MOCK(ADMIN), TESTROW({ status: "'pending'" })].join(';\n')); const r = await run3(d, file)
       o['red: a pending TEST-1 aborts, nothing deleted'] = aborted3(r) && await n3(d) === 2 }
-    { const d = await fresh3([MOCK(ADMIN), TEST_SENT].join(';\n'))
+    if (want('file writes no profile and touches no sequence')) { const d = await fresh3([MOCK(ADMIN), TEST_SENT].join(';\n'))
       const r = await run3(d, file)
       o['file writes no profile and touches no sequence'] = r.ok === true && !/UPDATE\s+public\.profiles/i.test(C3SQL) && !/dovec_lead_external_seq/.test(C3SQL.replace(/^--.*$/gm, '')) }
     return o
   }
 
-  console.log('  real 20261323')
+  console.log(`  real ${num}`)
   const real3 = await scenarios3(CLEAN3)
   for (const [k, v] of Object.entries(real3)) t(k, v, true)
 
@@ -725,6 +731,22 @@ console.log('20261323 — mock-lead cleanup 3: the sent TEST-1 stays, on top of 
     const i = C3SQL.indexOf('LOCK TABLE public.dovec_leads IN SHARE ROW EXCLUSIVE MODE;')
     t('file text: LOCK TABLE ... SHARE ROW EXCLUSIVE MODE sits before the DO block, after lock_timeout',
       i > C3SQL.indexOf("SET LOCAL lock_timeout = '5s';") && C3SQL.indexOf("SET LOCAL lock_timeout = '5s';") > 0 && i < C3SQL.indexOf('DO $$'), true)
+  }
+
+  if (num === '20261326') {
+    const notices = async seed => {
+      const d = await fresh3(seed), out = []
+      await d.exec(C3SQL, { onNotice: n => out.push(n.message) })
+      return out
+    }
+    t('output: one or more admin mocks removed prints only "removed: yes"', await notices([MOCK(ADMIN), MOCK(ADMIN), TEST_SENT].join(';\n')), ['removed: yes'])
+    t('output: nothing to remove prints only "removed: no"', await notices(TEST_SENT), ['removed: no'])
+    const touched = mut3(C3SQL, `v_removed := FOUND;`, `v_removed := FOUND;\n  UPDATE public.dovec_leads SET phone = '+440000000000' WHERE is_test;`)
+    if (touched) {
+      const d = await fresh3([MOCK(ADMIN), TEST_SENT].join(';\n')), before = await testSnap(d)
+      const r = await run3(d, touched)
+      t('whole-row post-check: a changed TEST-1 contact aborts, nothing changed', r.ok === false && /sent test enquiry changed/.test(r.msg || '') && await n3(d) === 2 && await testSnap(d) === before, true)
+    }
   }
 
   console.log('  red-first: each mutant must turn the named scenario red (the scenario can fail)')
@@ -750,7 +772,7 @@ console.log('20261323 — mock-lead cleanup 3: the sent TEST-1 stays, on top of 
     ['profile write added', `DELETE FROM public.dovec_leads WHERE status = 'mock' AND NOT is_test;`, `DELETE FROM public.dovec_leads WHERE status = 'mock' AND NOT is_test;\n  UPDATE public.profiles SET role = 'customer' WHERE role = 'admin';`, POS],
   ]) {
     const p = mut3(C3SQL, from, to); if (!p) continue
-    const got = (await scenarios3(p))[scenario]
+    const got = (await scenarios3(p, scenario))[scenario]
     t(`mutant "${name}": "${scenario}" goes red`, got, false)
   }
   {
