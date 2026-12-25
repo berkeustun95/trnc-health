@@ -79,9 +79,16 @@ test('a 360pt phone at normal text size keeps them side by side; 320pt, large te
   }
 })
 
+test('each button alone is enough to stack them', () => {
+  expect(dutyActionsStacked({ width: 359, fontScale: 1, lang: 'Turkish' })).toBe(false)
+  expect(dutyActionsStacked({ width: 356, fontScale: 1, lang: 'Turkish' })).toBe(true)    // only the number does not fit
+  expect(dutyActionsStacked({ width: 384, fontScale: 1, lang: 'Spanish' })).toBe(true)    // only the label does not fit
+})
+
 test('the add-event pill drops to its own line only on a narrow screen', () => {
   expect(isNarrowLayout({ width: 360, fontScale: 1 })).toBe(false)
-  expect(isNarrowLayout({ width: 340, fontScale: 1 })).toBe(true)   // German overlapped the title here
+  expect(isNarrowLayout({ width: 375, fontScale: 1.1 })).toBe(true)
+  expect(isNarrowLayout({ width: 341, fontScale: 1 })).toBe(true)   // German overlapped the title here
   expect(isNarrowLayout({ width: 360, fontScale: 1.3 })).toBe(true)
 })
 
