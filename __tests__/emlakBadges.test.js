@@ -26,9 +26,14 @@ test.each(TYPES)('%s: white pill, teal text, its own teal icon, in every languag
     expect(flat(root).backgroundColor).toBe(colors.card)
     expect(root.props.pointerEvents).toBe('none')
     expect(flat(screen.getByText(t(key, lang))).color).toBe(colors.primaryDark)
-    expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:16`)).toBeTruthy()
+    expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:20`)).toBeTruthy()
     await screen.unmount()
   }
+})
+
+test.each(TYPES)('%s: the detail page tag shows the same icon as the list badge', async (intent, key, icon) => {
+  await render(<PropertyDetailScreen property={{ ...listing, intent, property_images: [] }} lang="Turkish" onBack={() => {}} />)
+  expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:16`)).toBeTruthy()
 })
 
 test('an unknown type shows no icon', async () => {

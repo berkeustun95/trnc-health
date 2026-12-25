@@ -11,7 +11,7 @@ import PageBackground from '../components/PageBackground'
 import AccommodationListTopSlot from '../components/ads/AccommodationListTopSlot'
 import AccommodationListInlineSlot from '../components/ads/AccommodationListInlineSlot'
 import AccommodationListBottomSlot from '../components/ads/AccommodationListBottomSlot'
-import PropertyDetailScreen from './PropertyDetailScreen'
+import PropertyDetailScreen, { INTENT_ICON } from './PropertyDetailScreen'
 import DormPartnerScreen from './DormPartnerScreen'
 import NorthHousesTab from './NorthHousesTab'
 import NorthHousesApartmentScreen from './NorthHousesApartmentScreen'
@@ -173,8 +173,6 @@ function intentLabel(intent, lang) {
   return intent
 }
 
-const INTENT_ICON = { sale: 'pricetag', rent: 'key', short_term: 'calendar' }
-
 export function IntentBadge({ intent, lang }) {
   if (!REDESIGN) {
     return (
@@ -188,7 +186,7 @@ export function IntentBadge({ intent, lang }) {
   const icon = INTENT_ICON[intent]
   return (
     <View pointerEvents="none" style={cs.intentBadge}>
-      {!!icon && <Ionicons name={icon} size={16} color={colors.primaryDark} />}
+      {!!icon && <Ionicons name={icon} size={20} color={colors.primaryDark} />}
       <Text style={cs.intentBadgeText} numberOfLines={1}>{intentLabel(intent, lang)}</Text>
     </View>
   )
@@ -1299,7 +1297,7 @@ const redesignCs = StyleSheet.create({
   // Solid white, so 7.58 holds over any photo.
   intentBadge:         { position: 'absolute', top: 12, left: 12, maxWidth: CARD_W - 24, flexDirection: 'row', alignItems: 'center', gap: 5,
                          paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.card },
-  intentBadgeText:     { ...type.meta, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
+  intentBadgeText:     { ...type.small, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },
