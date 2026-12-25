@@ -60,8 +60,8 @@ export async function readFeed({
           signal: AbortSignal.timeout(Math.min(ATTEMPT_MS, deadline - started)),
         })
         if (res.ok) text = await res.text()
-      } catch {
-        throw fail('novest_no_answer', `feed page ${page}: no answer`)
+      } catch (e) {
+        throw fail('novest_no_answer', `feed page ${page}: no answer (${e?.name ?? 'unknown'})`)
       }
 
       if (res.ok) {
