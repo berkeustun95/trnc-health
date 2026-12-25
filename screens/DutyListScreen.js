@@ -203,7 +203,7 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
     Animated.timing(fade, { toValue: dim ? DIM : 1, duration: motion.fast, useNativeDriver: true }).start()
   }, [dim, reduce, fade])
   return (
-    <View style={[r.pRow, top && r.panelTop, bottom && r.panelBottom]}>
+    <View style={[r.pRow, top ? r.panelTop : r.pJoin, bottom && r.panelBottom]}>
       {line ? <View style={r.line} /> : null}
       <Animated.View style={[r.pBody, { opacity: fade }]}>
       <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle}
@@ -841,6 +841,8 @@ const r = StyleSheet.create({
   regionHeadNone: { paddingBottom: space[16] },
   regionTitle:  { ...type.sectionHeading, color: C.textPrimary },
   pRow:         { backgroundColor: C.card },
+  // Rows can land on half pixels, which leaves a 1px gap with the photo in it: overlap the piece above.
+  pJoin:        { marginTop: -StyleSheet.hairlineWidth },
   pBody:        { padding: space[16] },
   pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: space[8] },
   pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
