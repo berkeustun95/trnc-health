@@ -330,7 +330,7 @@ function PropertyCard({ item, lang, onPress }) {
         <View pointerEvents="none" style={[cs.intentBadge,
           item.intent === 'sale' && cs.intentBadgeSale,
           item.intent === 'short_term' && cs.intentBadgeShort]}>
-          <Text style={cs.intentBadgeText}>{intentLabel(item.intent, lang)}</Text>
+          <Text style={[cs.intentBadgeText, REDESIGN && item.intent !== 'rent' && cs.intentBadgeTextTeal]}>{intentLabel(item.intent, lang)}</Text>
         </View>
 
         <View pointerEvents="none" style={cs.priceBadge}>
@@ -754,7 +754,7 @@ export default function AccommodationScreen({
           <TouchableOpacity style={cs.clearIcon} onPress={clearAll}
             hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             accessibilityRole="button" accessibilityLabel={t('accomClear', lang)}>
-            <Feather name="x" size={18} color={REDESIGN ? colors.dangerInk : colors.danger} />
+            <Feather name="x" size={18} color={REDESIGN ? colors.textSecondary : colors.danger} />
           </TouchableOpacity>
         )}
       </PillRow>
@@ -1276,7 +1276,12 @@ const redesignCs = StyleSheet.create({
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
-                         backgroundColor: colors.dangerLight },
+                         backgroundColor: colors.card },
+  // Teal only on the list: rent = white on teal, sale = teal on white, short term = teal on pale teal.
+  intentDot:           { ...legacyCs.intentDot, backgroundColor: colors.primary },
+  intentBadgeSale:     { backgroundColor: colors.card },
+  intentBadgeShort:    { backgroundColor: colors.primaryLight },
+  intentBadgeTextTeal: { color: colors.primaryDark },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },

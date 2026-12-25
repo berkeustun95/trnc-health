@@ -13,11 +13,10 @@ import { closingSoonRange, closingSoonCount } from '../../../constants/duyurular
 // read to published, unexpired rows) and hides at 0 — and on a failed read, rather than
 // showing a number it does not have.
 
-// Duyurular palette (Berke 2026-10-15): no theme token; contrast 10.78 / 6.90 / 5.98.
+// Duyurular palette (Berke 2026-10-15): no theme token; contrast: title 10.78, subtitle 6.90, white on the pill 7.22.
 const TEAL = '#0B4544'
 const TEAL_LIGHT = '#A9D8D3'
-const PEACH = '#FDE9DA'
-const PEACH_INK = '#9A3A08'
+const WHITE_WELL = 'rgba(255,255,255,0.14)'   // icon well and pill
 
 export default function DuyurularBanner({ lang, onPress }) {
   const [closing, setClosing] = useState(0)
@@ -61,12 +60,12 @@ export default function DuyurularBanner({ lang, onPress }) {
 const s = StyleSheet.create({
   card:     { flexDirection: 'row', alignItems: 'center', gap: space[12], backgroundColor: TEAL, borderRadius: radii.widget,
               paddingHorizontal: space[16], paddingVertical: space[16] },
-  icon:     { width: 48, height: 48, borderRadius: radii.tile, backgroundColor: 'rgba(255,255,255,0.14)',
+  icon:     { width: 48, height: 48, borderRadius: radii.tile, backgroundColor: WHITE_WELL,
               alignItems: 'center', justifyContent: 'center' },
   text:     { flex: 1, gap: 2 },
   title:    { ...type.sheetTitle, color: colors.onPrimary },
   sub:      { ...type.small, color: TEAL_LIGHT },
-  pill:     { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 6, backgroundColor: PEACH, borderRadius: radii.pill,
+  pill:     { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 6, backgroundColor: WHITE_WELL, borderRadius: radii.pill,
               paddingHorizontal: 8, paddingVertical: 3 },
-  pillText: { ...type.meta, fontFamily: font.bold, color: PEACH_INK },
+  pillText: { ...type.meta, fontFamily: font.bold, color: colors.onPrimary },
 })

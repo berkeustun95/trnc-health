@@ -22,23 +22,27 @@ function Group({ title, children }) {
   )
 }
 
-export function SettingsGroups({ lang, a, isGuest = false }) {
+// `calm` (guests and customers): Tercihler and Destek take ADA's teal instead of two group tints. Off by default, so
+// every provider role that reaches Profil keeps its colours.
+export function SettingsGroups({ lang, a, isGuest = false, calm = false }) {
+  const prefs = calm ? 'ada' : 'city'
+  const support = calm ? 'ada' : 'homeLife'
   const row = (icon, category, labelKey, onPress, extra = {}) => (
     <ListRow key={labelKey} leading={{ icon, category }} title={t(labelKey, lang)} onPress={onPress} divider {...extra} />
   )
   return (
     <View>
       <Group title={t('hrSetPrefs', lang)}>
-        {row('globe-outline', 'city', 'menuLanguage', a.onLanguage)}
-        {row('location-outline', 'city', 'cwMenuCityWelcome', a.onCityWelcome)}
-        {row('notifications-outline', 'city', 'notifications', a.onNotifications)}
+        {row('globe-outline', prefs, 'menuLanguage', a.onLanguage)}
+        {row('location-outline', prefs, 'cwMenuCityWelcome', a.onCityWelcome)}
+        {row('notifications-outline', prefs, 'notifications', a.onNotifications)}
       </Group>
       <Group title={t('hrSetSupport', lang)}>
-        {row('mail-outline', 'homeLife', 'hrRowContact', a.onContact)}
-        {row('star-outline', 'homeLife', 'hrRowRate', a.onRate)}
-        {row('share-social-outline', 'homeLife', 'hrRowShare', a.onShare)}
-        {row('compass-outline', 'homeLife', 'hrRowTutorial', a.onTutorial)}
-        {WORK_WITH_ADA_ROW && row('briefcase-outline', 'homeLife', 'hrRowWorkWithAda', a.onWorkWithAda)}
+        {row('mail-outline', support, 'hrRowContact', a.onContact)}
+        {row('star-outline', support, 'hrRowRate', a.onRate)}
+        {row('share-social-outline', support, 'hrRowShare', a.onShare)}
+        {row('compass-outline', support, 'hrRowTutorial', a.onTutorial)}
+        {WORK_WITH_ADA_ROW && row('briefcase-outline', support, 'hrRowWorkWithAda', a.onWorkWithAda)}
       </Group>
       <Group title={t('hrSetLegal', lang)}>
         {row('document-text-outline', 'explore', 'hrRowLegal', a.onLegal)}
@@ -70,12 +74,12 @@ export function GuestProfile({ lang, a, onCreateAccount }) {
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: pad + FADE_H + 8 }]} showsVerticalScrollIndicator={false}>
         <Text style={s.page} accessibilityRole="header">{t('tabProfile', lang)}</Text>
         <View style={[s.guestCard, elevation.card]}>
-          <CategoryIcon icon="person-add-outline" category="city" size={48} />
+          <CategoryIcon icon="person-add-outline" category="ada" size={48} />
           <Text style={s.guestTitle}>{t('hrGuestTitle', lang)}</Text>
           <Text style={s.guestBody}>{t('hrGuestBody', lang)}</Text>
           <Button title={t('hrGuestTitle', lang)} onPress={onCreateAccount} fullWidth style={{ marginTop: 12 }} />
         </View>
-        <SettingsGroups lang={lang} a={a} isGuest />
+        <SettingsGroups lang={lang} a={a} isGuest calm />
       </ScrollView>
     </SafeAreaView>
     </PageCanvas>
