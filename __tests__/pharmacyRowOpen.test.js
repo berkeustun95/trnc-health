@@ -88,7 +88,7 @@ test('a tap opens the full address in the same card and dims the others; a secon
   // Only the contents fade: a faded card let the page photo show through and muddied the text (test phone, 22 Dec).
   let shell = card('BETA').parent; while (shell && !(shell.type === 'View' || shell.type?.displayName === 'View') ) shell = shell.parent
   const { StyleSheet } = require('react-native')
-  expect(StyleSheet.flatten(shell.props.style).backgroundColor).toBe('#fff')
+  expect(StyleSheet.flatten(shell.props.style).backgroundColor).toBe(require('../constants/theme').colors.card)   // opaque: one panel in pieces
   expect(StyleSheet.flatten(shell.props.style).opacity).toBeUndefined()
   await act(async () => { info('BETA').props.onPress() })            // another card: the open one moves
   expect(address('ALFA').props.numberOfLines).toBe(1)

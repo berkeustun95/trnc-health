@@ -3797,7 +3797,7 @@ export default function App() {
             // its own scroll and lifts its Save button above the bar (no TabBarPad here).
             underTabBar={REDESIGN}
             settingsSlot={REDESIGN ? (({ onDeleteAccount }) => (
-              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} />
+              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} flat={profile?.role === 'customer'} />
             )) : null}
             session={session}
             lang={lang}

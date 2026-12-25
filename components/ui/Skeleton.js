@@ -19,10 +19,10 @@ export function CardSkeleton({ height = 120, style }) {
   )
 }
 
-// The duty card's shape: name + hours, district, address, the two buttons.
+// One duty row's shape: name + hours, district, address, the two buttons. The screen's panel draws the ground.
 export function DutyCardSkeleton({ style }) {
   return (
-    <View style={[s.card, s.onPhoto, elevation.card, style]}>
+    <View style={[s.dutyRow, style]}>
       <View style={s.between}>
         <Bone width="58%" height={16} />
         <Bone width={84} height={20} borderRadius={radii.pill} />
@@ -66,6 +66,7 @@ export function RowSkeleton({ count = 3 }) {
 
 const s = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: radii.card, padding: 16 },
+  dutyRow: { padding: 16 },
   onPhoto: { backgroundColor: CARD_BG },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   lead: { flexDirection: 'row', gap: 12 },

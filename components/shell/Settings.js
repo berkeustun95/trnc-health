@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import SplashStatusBar from '../SplashStatusBar'
 import { colors, type, radii, elevation } from '../../constants/theme'
 import { t } from '../../constants/i18n'
-import { ListRow, Button, CategoryIcon, useTabBarFootprint, PageCanvas } from '../ui'
+import { ListRow, Button, useTabBarFootprint, PageCanvas } from '../ui'
 import { FADE_H } from '../ui/FloatingTabBar'
 import { CAN_RESET_ONBOARDING } from '../../utils/previewTools'
 import { WORK_WITH_ADA_ROW } from '../../constants/redesign'
@@ -13,38 +13,40 @@ import { WORK_WITH_ADA_ROW } from '../../constants/redesign'
 // App.js handler, so a setting behaves the same wherever else it might be reached.
 // `a` = actions: { onLanguage, onCityWelcome, onNotifications, onContact, onRate, onShare,
 //                  onTutorial, onWorkWithAda, onLegal, onAbout, onSignOut, onDeleteAccount?, onResetOnboarding? }
-function Group({ title, children }) {
+// `flat` (guests and customers only): rows straight on the page. Every other role that reaches Profil keeps the white
+// cards, so provider accounts look exactly as before (Berke, 2026-12-25).
+function Group({ title, flat, children }) {
   return (
-    <View style={s.group}>
-      <Text style={s.groupTitle} accessibilityRole="header">{title}</Text>
-      <View style={[s.card, elevation.card]}>{children}</View>
+    <View style={[s.group, flat && s.groupFlat]}>
+      <Text style={[s.groupTitle, flat && s.groupTitleFlat]} accessibilityRole="header">{title}</Text>
+      <View style={!flat && [s.card, elevation.card]}>{children}</View>
     </View>
   )
 }
 
-export function SettingsGroups({ lang, a, isGuest = false }) {
+export function SettingsGroups({ lang, a, isGuest = false, flat = false }) {
   const row = (icon, category, labelKey, onPress, extra = {}) => (
-    <ListRow key={labelKey} leading={{ icon, category }} title={t(labelKey, lang)} onPress={onPress} divider {...extra} />
+    <ListRow key={labelKey} leading={{ icon, category }} title={t(labelKey, lang)} onPress={onPress} divider onPage={flat} {...extra} />
   )
   return (
     <View>
-      <Group title={t('hrSetPrefs', lang)}>
+      <Group flat={flat} title={t('hrSetPrefs', lang)}>
         {row('globe-outline', 'city', 'menuLanguage', a.onLanguage)}
         {row('location-outline', 'city', 'cwMenuCityWelcome', a.onCityWelcome)}
         {row('notifications-outline', 'city', 'notifications', a.onNotifications)}
       </Group>
-      <Group title={t('hrSetSupport', lang)}>
+      <Group flat={flat} title={t('hrSetSupport', lang)}>
         {row('mail-outline', 'homeLife', 'hrRowContact', a.onContact)}
         {row('star-outline', 'homeLife', 'hrRowRate', a.onRate)}
         {row('share-social-outline', 'homeLife', 'hrRowShare', a.onShare)}
         {row('compass-outline', 'homeLife', 'hrRowTutorial', a.onTutorial)}
         {WORK_WITH_ADA_ROW && row('briefcase-outline', 'homeLife', 'hrRowWorkWithAda', a.onWorkWithAda)}
       </Group>
-      <Group title={t('hrSetLegal', lang)}>
+      <Group flat={flat} title={t('hrSetLegal', lang)}>
         {row('document-text-outline', 'explore', 'hrRowLegal', a.onLegal)}
         {row('information-circle-outline', 'explore', 'menuAbout', a.onAbout)}
       </Group>
-      <Group title={t('hrSetAccount', lang)}>
+      <Group flat={flat} title={t('hrSetAccount', lang)}>
         {row('log-out-outline', 'health', 'signOut', a.onSignOut, { destructive: true, chevron: false })}
         {/* A guest has no account to delete — signing out IS the end of a guest account. */}
         {!isGuest && !!a.onDeleteAccount &&
@@ -69,13 +71,12 @@ export function GuestProfile({ lang, a, onCreateAccount }) {
       <SplashStatusBar style="dark" />
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: pad + FADE_H + 8 }]} showsVerticalScrollIndicator={false}>
         <Text style={s.page} accessibilityRole="header">{t('tabProfile', lang)}</Text>
-        <View style={[s.guestCard, elevation.card]}>
-          <CategoryIcon icon="person-add-outline" category="city" size={48} />
+        <View style={s.guestCard}>
           <Text style={s.guestTitle}>{t('hrGuestTitle', lang)}</Text>
           <Text style={s.guestBody}>{t('hrGuestBody', lang)}</Text>
           <Button title={t('hrGuestTitle', lang)} onPress={onCreateAccount} fullWidth style={{ marginTop: 12 }} />
         </View>
-        <SettingsGroups lang={lang} a={a} isGuest />
+        <SettingsGroups lang={lang} a={a} isGuest flat />
       </ScrollView>
     </SafeAreaView>
     </PageCanvas>
@@ -87,9 +88,11 @@ const s = StyleSheet.create({
   content:    { paddingHorizontal: 16, paddingTop: 8 },
   page:       { ...type.pageTitle, color: colors.textPrimary, marginBottom: 16 },
   group:      { marginTop: 20 },
+  groupFlat:  { marginTop: 24 },
+  groupTitleFlat: { marginBottom: 0, marginLeft: 0 },
   groupTitle: { ...type.meta, color: colors.textSecondaryOnPage, marginBottom: 8, marginLeft: 4 },   // on the ground
   card:       { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 14 },
   guestCard:  { backgroundColor: colors.card, borderRadius: radii.card, padding: 16, alignItems: 'flex-start' },
-  guestTitle: { ...type.sectionHeading, color: colors.textPrimary, marginTop: 12 },
+  guestTitle: { ...type.sectionHeading, color: colors.textPrimary },
   guestBody:  { ...type.body, color: colors.textSecondary, marginTop: 4 },
 })

@@ -67,6 +67,10 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   status bar at `HEADER_SCRIM` 0.5.
 - Cards on the photo are white at `CARD_ALPHA` 0.93 (`CARD_BG`), radius `radii.card` (20). `Card` and
   `ListCard` do this automatically through `useOnPhoto()`; never hand-roll it.
+- Fewer boxes (Berke, 2026-12-25; Nöbetçi, Etkinlik detail, Profil): cards are for things you tap. No shadow or border
+  where spacing or a hairline does the job. Nöbetçi is one SOLID white panel per region (`colors.card`, radius 20, no
+  shadow), rows split by hairlines; Etkinlik detail uses `InfoRow bare` and no description box ("Bilet al" stays put,
+  §8); Profil rows sit on the page (`SettingsGroups flat`) for guests and customers ONLY, other roles keep the cards.
 - Text straight on the photo is white and must sit on the header scrim or a dark pill (`PILL_ALPHA` 0.55,
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
 - Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may use dark-teal
