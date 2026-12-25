@@ -124,6 +124,7 @@ function parseFont(file) {
     tables[b.toString('ascii', o, o + 4)] = b.readUInt32BE(o + 8)
   }
   const points = new Set()
+  const glyphOf = {}
   for (let i = 0; i < b.readUInt16BE(tables.cmap + 2); i++) {
     const o = tables.cmap + b.readUInt32BE(tables.cmap + 8 + i * 8)
     const format = b.readUInt16BE(o)
@@ -137,7 +138,7 @@ function parseFont(file) {
         const range = b.readUInt16BE(at)
         for (let c = from; c <= end && c !== 0xFFFF; c++) {
           const g = range ? b.readUInt16BE(at + range + (c - from) * 2) : (c + delta) & 0xFFFF
-          if (g) points.add(c)
+          if (g) { points.add(c); glyphOf[c] = g }
         }
       }
     }
@@ -148,7 +149,12 @@ function parseFont(file) {
       }
     }
   }
-  return { points, tags: Object.keys(tables) }
+  const metrics = b.readUInt16BE(tables.hhea + 34)
+  const leftBearing = ch => {
+    const g = glyphOf[ch.codePointAt(0)]
+    return b.readInt16BE(tables.hmtx + (g < metrics ? g * 4 + 2 : metrics * 4 + (g - metrics) * 2))
+  }
+  return { points, tags: Object.keys(tables), leftBearing }
 }
 
 test('the vendored Literata is a static cut that covers every heading in the seven languages', () => {
@@ -178,6 +184,13 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     if (!points.has(ch.codePointAt(0))) missing.push(`district ${ch}`)
   }
   expect(missing).toEqual([])
+})
+
+// Android clips ink left of a line's start: "Όλες" lost its accent (test phone, 2026-12-25).
+test('no accented Greek capital starts left of its box', () => {
+  const { leftBearing } = parseFont('assets/fonts/Literata-SemiBold.ttf')
+  const clipped = [...'ΆΈΉΊΌΎΏ'].map(ch => [ch, leftBearing(ch)]).filter(([, lsb]) => !(lsb >= 0))
+  expect(clipped).toEqual([])
 })
 
 test('boot waits for the optional fonts, and Literata is not a font the app cannot start without', () => {
