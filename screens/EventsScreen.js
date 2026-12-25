@@ -43,6 +43,7 @@ import {
 } from '../components/ui'
 import { colors as C, category as CAT, type, scale, radii, elevation, listBottomPad } from '../constants/theme'
 import { headingFace } from '../utils/headingFace'
+import useNarrowLayout from '../utils/useNarrowLayout'
 import { withReadableTitle } from '../utils/readableTitle'
 import { feedAdsAllowed } from '../constants/ads'
 
@@ -616,6 +617,7 @@ function ListFrame({ children }) {
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
 export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false, onAddEvent = null }) {
+  const narrow = useNarrowLayout()
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -853,7 +855,7 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
           <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} adaHeading />
           {/* Events organiser (EVENTS_ORGANISER): a quiet text button, never a floating one. App passes null when this account must not see it. */}
           {!!onAddEvent && (
-            <TouchableOpacity style={find.addEvent} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
+            <TouchableOpacity style={[find.addEvent, narrow && find.addEventBelow]} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
               <Text style={find.addEventText} numberOfLines={2}>{t('evOrgAddEvent', lang)}</Text>
             </TouchableOpacity>
           )}
@@ -1002,6 +1004,8 @@ const find = StyleSheet.create({
   free:       { marginRight: 16 },
   // The header's frosted pill (IconButton 'frosted'): readable over a module photo scrim as well as on the canvas.
   addEvent:   { position: 'absolute', right: 12, top: 6, maxWidth: '32%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  // Beside the title there is no room for both on a narrow screen (German, 320dp): the pill takes the next line.
+  addEventBelow: { position: 'relative', right: 0, top: 0, maxWidth: '80%', alignSelf: 'flex-end', marginRight: 12, marginBottom: 4 },
   addEventText: { ...scale.chip, color: C.primaryDark, textAlign: 'center' },
   // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
@@ -1154,8 +1158,9 @@ const rd = StyleSheet.create({
   tagText:       { ...type.meta, fontFamily: 'Inter_700Bold', color: CAT.explore.ink },
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
-  descBlock:     { marginTop: 16, padding: 16, backgroundColor: C.soft, borderRadius: radii.tile },
-  descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 0 },
+  // 12 above + 4 under the title: the block is as tall as before, so "Bilet al" below it does not move.
+  descBlock:     { marginTop: 16, padding: 16, paddingTop: 12, backgroundColor: C.soft, borderRadius: radii.tile },
+  descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 4 },
   descText:      { ...type.body, color: C.textPrimary },
   buyBtn:        { marginTop: 20 },
   shareBtn:      { marginTop: 12 },

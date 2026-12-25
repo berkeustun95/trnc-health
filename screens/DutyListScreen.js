@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
@@ -20,6 +20,7 @@ import { CARD_BG, HEADER_BAND } from '../components/ui/ModuleScreen'
 import { headingFace } from '../utils/headingFace'
 import { colors as C, category, type, scale, radii, elevation, motion } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
+import { dutyActionsStacked, CALL_SHARE, BTN_PAD } from '../utils/dutyActions'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
 // office line; the page shows TODAY's list for every region.
@@ -183,8 +184,8 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // pharmacy. Row 1 name + hours pill · row 2 region chip + straight-line distance · row 3 address
 // (one line; the whole info block is one screen-reader stop) · row 4 the NUMBER on a solid teal
 // button + Yol Tarifi outlined, 44pt. Directions URL unchanged (name + address + country search).
-// Measured at 320dp (Inter Bold 14): the number needs 0.86 scale, "Cómo llegar" 0.78 — both above
-// their minimumFontScale; English uses the short "Directions" ("Get Directions" needed 0.66).
+// Side by side only where both texts fit at full size (360dp and up at normal text; Spanish from about 390dp).
+// On a smaller phone or with larger system text the two buttons stack (utils/dutyActions.js).
 //
 // Feel pass D (Berke, 2026-12-22, option A): a tap on the info block opens the full address in the same card and dims
 // the other cards slightly. No height animation; the dim fades (off with reduce motion). Only the card's contents fade:
@@ -197,6 +198,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
   const dist = item._dist != null ? `${item._dist.toFixed(1)} km ${t('dutyStraightLine', lang)}` : null
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
   const reduce = useReduceMotion()
+  const { width, fontScale } = useWindowDimensions()
+  const stacked = dutyActionsStacked({ width, fontScale, lang })
   const fade = useRef(new Animated.Value(dim ? DIM : 1)).current
   useEffect(() => {
     if (reduce) { fade.setValue(dim ? DIM : 1); return }
@@ -222,16 +225,16 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
         <Text style={r.pAddress} numberOfLines={open ? undefined : 1}>{item.address}</Text>
       ) : null}
       </TouchableOpacity>
-      <View style={r.pActions}>
+      <View style={[r.pActions, stacked && r.pActionsStacked]}>
         {item.phone ? (
-          <TouchableOpacity style={[r.pBtn, r.pCall]} activeOpacity={0.8}
+          <TouchableOpacity style={[r.pBtn, r.pCall, stacked && r.pBtnStacked]} activeOpacity={0.8}
             onPress={() => Linking.openURL(`tel:${item.phone.replace(/\s+/g, '')}`)}
             accessibilityRole="button" accessibilityLabel={`${t('call', lang)} ${item.phone}`}>
             <Ionicons name="call" size={15} color="#FFFFFF" />
             <Text style={r.pCallText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{item.phone}</Text>
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity style={[r.pBtn, r.pDir]} activeOpacity={0.8}
+        <TouchableOpacity style={[r.pBtn, r.pDir, stacked && r.pBtnStacked]} activeOpacity={0.8}
           onPress={() => Linking.openURL(
             `https://maps.google.com/?q=${encodeURIComponent(
               [item.name, item.address, 'Kuzey Kıbrıs'].filter(Boolean).join(', ')
@@ -818,9 +821,11 @@ const r = StyleSheet.create({
   pMetaText:    { ...scale.meta, color: C.textSecondary },
   pAddress:     { ...type.small, color: C.textSecondary, marginTop: 6 },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
-  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
+  pActionsStacked: { flexDirection: 'column' },
+  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: BTN_PAD,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  pCall:        { flex: 1.35, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi" (fits 320dp at ≥ 0.8 scale)
+  pBtnStacked:  { flex: 0, alignSelf: 'stretch' },
+  pCall:        { flex: CALL_SHARE, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi"
   pCallText:    { ...scale.name, color: '#FFFFFF', flexShrink: 1 },
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },

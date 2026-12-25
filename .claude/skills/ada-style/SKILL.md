@@ -104,7 +104,7 @@ once as "pending Berke", never as a fix.
 
 ## Type, radii, spacing, elevation, motion (theme.js)
 - Fonts: Inter (`font.regular/medium/semibold/bold`); `check-font-family.mjs` guards it.
-- Literata 600 is for ADA's OWN headings only (page, section, panel, sheet titles): at render
+- Literata 600 is for ADA's OWN headings only (page, section and panel titles; the shared `BottomSheet` title stays Inter): at render
   `style={[s.title, headingFace(lang)]}` (`utils/headingFace.js`), or the opt-in `adaHeading` prop on
   `ScreenHeader` / `SectionHeader` (with `lang`). Never for names, event or listing titles, prices, body,
   buttons, tabs, chips, or partner, provider, admin and organiser screens. Arabic and Persian, and a

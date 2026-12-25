@@ -106,13 +106,15 @@ test('the shared headers change only when adaHeading asks for it', async () => {
     .toMatchObject({ fontSize: 20, fontFamily: 'Inter_700Bold' })
 })
 
-test('the event detail heading keeps its 26pt row, so the ticket button does not move', () => {
-  const { scale, type } = require('../constants/theme')
-  const m = read('screens/EventsScreen.js')
-    .match(/^\s*descTitle:\s*\{ \.\.\.(scale|type)\.(\w+), color: C\.textPrimary, marginBottom: (\d+) \}/m)
-  expect(m).not.toBeNull()
-  const base = { scale, type }[m[1]][m[2]]
-  expect(base.lineHeight + Number(m[3])).toBe(26)
+test('the event detail heading keeps the space above the text, so the ticket button does not move', () => {
+  const { scale } = require('../constants/theme')
+  const src = read('screens/EventsScreen.js')
+  const title = src.match(/^\s*descTitle:\s*\{ \.\.\.scale\.(\w+), color: C\.textPrimary, marginBottom: (\d+) \}/m)
+  const block = src.match(/^\s*descBlock:.* padding: 16, paddingTop: (\d+),/m)
+  expect(title).not.toBeNull()
+  expect(block).not.toBeNull()
+  // Before Literata: 16 of padding + a 20 row + 6 under it.
+  expect(Number(block[1]) + scale[title[1]].lineHeight + Number(title[2])).toBe(42)
 })
 
 // Code points the font maps to a glyph (cmap formats 4 and 12), and its table tags.

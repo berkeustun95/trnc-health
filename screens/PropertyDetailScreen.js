@@ -539,7 +539,7 @@ function PropertyDetailRedesign({
           {!!prop.description && (
             <>
               <View style={rs.descHead}>
-                <Text style={[rs.section, { marginBottom: 0, flexShrink: 1 }, headingFace(lang)]}>{t('accomDescription', lang)}</Text>
+                <Text style={[rs.section, { marginTop: 0, marginBottom: 0, flexShrink: 1 }, headingFace(lang)]}>{t('accomDescription', lang)}</Text>
                 <TouchableOpacity style={rs.translateBtn} onPress={translateDescription} activeOpacity={0.7}
                   accessibilityRole="button">
                   <Ionicons name="language-outline" size={15} color={colors.primaryDark} />
