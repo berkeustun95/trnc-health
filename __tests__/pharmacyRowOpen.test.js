@@ -121,3 +121,10 @@ test('with reduce motion off the dim fades instead of jumping', async () => {
   await act(async () => { info('ALFA').props.onPress() })
   expect(timing.mock.calls.length).toBeGreaterThan(before)
 })
+
+test('a one-line row keeps a tap area of 62pt for opening the address', async () => {
+  await mount()
+  const slop = info('ALFA').props.hitSlop
+  // 20 name line + 4 gap + 18 address line, the smallest the row can be.
+  expect(42 + (slop?.top ?? 0) + (slop?.bottom ?? 0)).toBeGreaterThanOrEqual(62)
+})

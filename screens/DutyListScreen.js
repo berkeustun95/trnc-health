@@ -206,7 +206,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
     <View style={[r.pRow, top ? r.panelTop : r.pJoin, bottom && r.panelBottom]}>
       {line ? <View style={r.line} /> : null}
       <Animated.View style={[r.pBody, { opacity: fade }]}>
-      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle}
+      {/* The slop keeps a one-line row (42pt) as tall to tap as the two-line rows the old hours pill caused (62pt). */}
+      <TouchableOpacity activeOpacity={0.7} onPress={() => onToggle?.(item.id)} disabled={!onToggle} hitSlop={{ top: 12, bottom: 8 }}
         accessible accessibilityLabel={infoLabel} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <View style={r.pTop}>
         <Text style={r.pName} numberOfLines={2}>{item.name}</Text>
