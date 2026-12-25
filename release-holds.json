@@ -997,7 +997,7 @@
     },
     {
       "pr": 892,
-      "commit": "de95f028febb5cc69c77a82941246119782f3aa3",
+      "commit": "92a60dd3edef0827bc221d49dfc9b5eab12f513d",
       "what": "Home icons: ADA's own line set for the 25 modules, drawn from a bundled font",
       "since": "2026-12-25",
       "cleared": false,
