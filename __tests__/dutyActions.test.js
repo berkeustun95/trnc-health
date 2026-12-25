@@ -3,9 +3,11 @@ import React from 'react'
 import renderer, { act } from 'react-test-renderer'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { dutyActionsStacked, CALL_SHARE, BTN_PAD, NUMBER_W, LABEL_W } from '../utils/dutyActions'
+import { dutyActionsStacked, CALL_SHARE, BTN_PAD, numberWidth, LABEL_W } from '../utils/dutyActions'
 import { isNarrowLayout } from '../utils/useNarrowLayout'
 import { t } from '../constants/i18n'
+
+const PHONE = '(0544) 444 44 44'   // the standard format at its widest
 
 const mockRow = { id: 1, name: 'ALFA', address: 'Sokak', phone: '(0548) 888 88 88', open_from: '08:00', open_until: '00:00', region: 'Girne' }
 jest.mock('../lib/supabase', () => ({
@@ -65,24 +67,29 @@ function measurer() {
 
 test('the stored widths cover the real texts in the font', () => {
   const w = measurer()
-  for (const area of ['0392', '0533', '0542', '0548']) expect(w(`(${area}) 888 88 88`)).toBeLessThanOrEqual(NUMBER_W)
+  for (const n of ['(0392) 888 88 88', PHONE, '0444 444 44 44', '+90 (444) 444 44 44', '+90-444-444/44/44']) {
+    expect([n, w(n) <= numberWidth(n)]).toEqual([n, true])
+  }
   for (const lang of LATIN_ETC) expect([lang, w(t('dutyDirections', lang)) <= (LABEL_W[lang] || LABEL_W.default)]).toEqual([lang, true])
 })
 
 test('a 360pt phone at normal text size keeps them side by side; 320pt, large text and long Spanish stack', () => {
   for (const lang of [...LATIN_ETC, 'Arabic', 'Persian']) {
-    expect([lang, dutyActionsStacked({ width: 360, fontScale: 1, lang })]).toEqual([lang, lang === 'Spanish'])
-    expect(dutyActionsStacked({ width: 411, fontScale: 1, lang })).toBe(false)
-    expect(dutyActionsStacked({ width: 320, fontScale: 1, lang })).toBe(true)
-    expect(dutyActionsStacked({ width: 360, fontScale: 1.1, lang })).toBe(true)
-    expect(dutyActionsStacked({ width: 411, fontScale: 1.5, lang })).toBe(true)
+    expect([lang, dutyActionsStacked({ width: 360, fontScale: 1, lang, phone: PHONE })]).toEqual([lang, lang === 'Spanish'])
+    expect(dutyActionsStacked({ width: 411, fontScale: 1, lang, phone: PHONE })).toBe(false)
+    expect(dutyActionsStacked({ width: 320, fontScale: 1, lang, phone: PHONE })).toBe(true)
+    expect(dutyActionsStacked({ width: 360, fontScale: 1.1, lang, phone: PHONE })).toBe(true)
+    expect(dutyActionsStacked({ width: 411, fontScale: 1.5, lang, phone: PHONE })).toBe(true)
   }
 })
 
 test('each button alone is enough to stack them', () => {
-  expect(dutyActionsStacked({ width: 359, fontScale: 1, lang: 'Turkish' })).toBe(false)
-  expect(dutyActionsStacked({ width: 356, fontScale: 1, lang: 'Turkish' })).toBe(true)    // only the number does not fit
-  expect(dutyActionsStacked({ width: 384, fontScale: 1, lang: 'Spanish' })).toBe(true)    // only the label does not fit
+  expect(dutyActionsStacked({ width: 359, fontScale: 1, lang: 'Turkish', phone: PHONE })).toBe(false)
+  const long = '+90 (392) 444 44 44'
+  expect(dutyActionsStacked({ width: 390, fontScale: 1, lang: 'Turkish', phone: PHONE })).toBe(false)
+  expect(dutyActionsStacked({ width: 390, fontScale: 1, lang: 'Turkish', phone: long })).toBe(true)    // only the longer number does not fit
+  expect(dutyActionsStacked({ width: 411, fontScale: 1, lang: 'Turkish', phone: long })).toBe(false)
+  expect(dutyActionsStacked({ width: 384, fontScale: 1, lang: 'Spanish', phone: PHONE })).toBe(true)    // only the label does not fit
 })
 
 test('the add-event pill drops to its own line only on a narrow screen', () => {
@@ -96,18 +103,24 @@ const { StyleSheet, TouchableOpacity } = require('react-native')
 let tree
 beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 11, 21, 14, 5) }))
 afterEach(() => { act(() => tree?.unmount()); tree = null; jest.useRealTimers() })
-async function buttons(window) {
+async function buttons(window, number = '(0548)') {
   mockWindow = { height: 800, scale: 3, ...window }
   const Duty = require('../screens/DutyListScreen').default
   await act(async () => { tree = renderer.create(<Duty lang="Turkish" onBack={() => {}} userLocation={null} locationDenied={false} />) })
   for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
   const find = part => tree.root.findAll(n => n.type === TouchableOpacity && String(n.props.accessibilityLabel).includes(part))[0]
-  const call = find('(0548)'), dir = find(': ALFA')
+  const call = find(number), dir = find(': ALFA')
   let row = call.parent
   while (row && StyleSheet.flatten(row.props.style)?.marginTop !== 12) row = row.parent
   const flat = n => StyleSheet.flatten(n.props.style)
   return { row: flat(row), call: flat(call), dir: flat(dir) }
 }
+
+test('a longer number stacks its own card instead of shrinking', async () => {
+  const usual = mockRow.phone
+  mockRow.phone = '+90 (392) 444 44 44'
+  try { expect((await buttons({ width: 360, fontScale: 1 }, '(392)')).row.flexDirection).toBe('column') } finally { mockRow.phone = usual }
+})
 
 test('the card follows the rule, and both buttons stay at least 44 high', async () => {
   const side = await buttons({ width: 360, fontScale: 1 })

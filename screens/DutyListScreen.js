@@ -199,7 +199,7 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
   const reduce = useReduceMotion()
   const { width, fontScale } = useWindowDimensions()
-  const stacked = dutyActionsStacked({ width, fontScale, lang })
+  const stacked = dutyActionsStacked({ width, fontScale, lang, phone: item.phone })
   const fade = useRef(new Animated.Value(dim ? DIM : 1)).current
   useEffect(() => {
     if (reduce) { fade.setValue(dim ? DIM : 1); return }
