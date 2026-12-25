@@ -13,10 +13,10 @@ import { closingSoonRange, closingSoonCount } from '../../../constants/duyurular
 // read to published, unexpired rows) and hides at 0 — and on a failed read, rather than
 // showing a number it does not have.
 
-// Duyurular palette (Berke 2026-10-15): no theme token; contrast: title 10.78, subtitle 6.90, white on the pill 7.22.
+// Duyurular palette (Berke 2026-10-15): no theme token; contrast: title 10.78, subtitle 6.90, primaryDark on the white pill 7.58.
 const TEAL = '#0B4544'
 const TEAL_LIGHT = '#A9D8D3'
-const WHITE_WELL = 'rgba(255,255,255,0.14)'   // icon well and pill
+const WHITE_WELL = 'rgba(255,255,255,0.14)'   // icon well
 
 export default function DuyurularBanner({ lang, onPress }) {
   const [closing, setClosing] = useState(0)
@@ -65,7 +65,7 @@ const s = StyleSheet.create({
   text:     { flex: 1, gap: 2 },
   title:    { ...type.sheetTitle, color: colors.onPrimary },
   sub:      { ...type.small, color: TEAL_LIGHT },
-  pill:     { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 6, backgroundColor: WHITE_WELL, borderRadius: radii.pill,
+  pill:     { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 6, backgroundColor: colors.card, borderRadius: radii.pill,
               paddingHorizontal: 8, paddingVertical: 3 },
-  pillText: { ...type.meta, fontFamily: font.bold, color: colors.onPrimary },
+  pillText: { ...type.meta, fontFamily: font.bold, color: colors.primaryDark },
 })

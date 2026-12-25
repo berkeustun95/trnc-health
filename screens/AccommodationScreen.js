@@ -173,6 +173,27 @@ function intentLabel(intent, lang) {
   return intent
 }
 
+const INTENT_ICON = { sale: 'pricetag', rent: 'key', short_term: 'calendar' }
+
+export function IntentBadge({ intent, lang }) {
+  if (!REDESIGN) {
+    return (
+      <View pointerEvents="none" style={[cs.intentBadge,
+        intent === 'sale' && cs.intentBadgeSale,
+        intent === 'short_term' && cs.intentBadgeShort]}>
+        <Text style={cs.intentBadgeText}>{intentLabel(intent, lang)}</Text>
+      </View>
+    )
+  }
+  const icon = INTENT_ICON[intent]
+  return (
+    <View pointerEvents="none" style={cs.intentBadge}>
+      {!!icon && <Ionicons name={icon} size={16} color={colors.primaryDark} />}
+      <Text style={cs.intentBadgeText} numberOfLines={1}>{intentLabel(intent, lang)}</Text>
+    </View>
+  )
+}
+
 function tabLabel(tab, lang) {
   if (tab === 'dorm') return t('accomDorms', lang)
   if (tab === 'daily_rental') return t('nhTab', lang)
@@ -327,11 +348,7 @@ function PropertyCard({ item, lang, onPress }) {
             starts underneath it — the swipe would simply die wherever a badge happens to
             be. They were inert decoration before because the whole card was one press
             target; they are in the gesture path now. */}
-        <View pointerEvents="none" style={[cs.intentBadge,
-          item.intent === 'sale' && cs.intentBadgeSale,
-          item.intent === 'short_term' && cs.intentBadgeShort]}>
-          <Text style={[cs.intentBadgeText, REDESIGN && item.intent !== 'rent' && cs.intentBadgeTextTeal]}>{intentLabel(item.intent, lang)}</Text>
-        </View>
+        <IntentBadge intent={item.intent} lang={lang} />
 
         <View pointerEvents="none" style={cs.priceBadge}>
           <Text style={cs.priceBadgeText}>
@@ -1277,11 +1294,12 @@ const redesignCs = StyleSheet.create({
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
                          backgroundColor: colors.card },
-  // Teal only on the list: rent = white on teal, sale = teal on white, short term = teal on pale teal.
   intentDot:           { ...legacyCs.intentDot, backgroundColor: colors.primary },
-  intentBadgeSale:     { backgroundColor: colors.card },
-  intentBadgeShort:    { backgroundColor: colors.primaryLight },
-  intentBadgeTextTeal: { color: colors.primaryDark },
+  // One look for every type (Berke, 2026-12-25): the icon tells sale, rent and short term apart, not the colour.
+  // Solid white, so 7.58 holds over any photo.
+  intentBadge:         { position: 'absolute', top: 12, left: 12, maxWidth: CARD_W - 24, flexDirection: 'row', alignItems: 'center', gap: 5,
+                         paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.card },
+  intentBadgeText:     { ...type.meta, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },
