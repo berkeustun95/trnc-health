@@ -5,7 +5,8 @@ import fs from 'fs'
 import path from 'path'
 import { StyleSheet } from 'react-native'
 import { render, screen } from '@testing-library/react-native'
-import { SettingsGroups } from '../components/shell/Settings'
+import { SettingsGroups, GuestProfile } from '../components/shell/Settings'
+import ListRow from '../components/ui/ListRow'
 import { colors, category } from '../constants/theme'
 
 jest.mock('../utils/previewTools', () => ({ CAN_RESET_ONBOARDING: false }))
@@ -38,6 +39,30 @@ test('flat: no card and no icon well, the same rows', async () => {
   await render(<SettingsGroups lang="Turkish" a={a} />)
   expect(flatTexts.length).toBeGreaterThan(8)
   expect(flatTexts).toEqual(screen.getAllByText(/./).map(n => n.children.join('')))
+})
+
+const heights = node => {
+  if (!node || typeof node === 'string') return []
+  if (Array.isArray(node)) return node.flatMap(heights)
+  return [StyleSheet.flatten(node.props?.style)?.height, ...heights(node.children)]
+}
+
+test('a guest gets the flat rows; the only card is "Hesap oluştur"', async () => {
+  await render(<GuestProfile lang="Turkish" a={a} onCreateAccount={() => {}} />)
+  const g = grounds(screen.toJSON())
+  expect(g.filter(c => c === colors.card)).toHaveLength(1)
+  for (const c of Object.values(category)) expect(g).not.toContain(c.bg)
+})
+
+test('ListRow keeps its icon well unless onPage is asked for, and the row is as tall either way', async () => {
+  const lead = { icon: 'globe-outline', category: 'city' }
+  await render(<ListRow title="x" leading={lead} />)
+  expect(grounds(screen.toJSON())).toContain(category.city.bg)
+  expect(heights(screen.toJSON())).toContain(36)
+  await screen.unmount()
+  await render(<ListRow title="x" leading={lead} onPage />)
+  expect(grounds(screen.toJSON())).not.toContain(category.city.bg)
+  expect(heights(screen.toJSON())).toContain(36)
 })
 
 test('App passes flat only for the customer role', () => {

@@ -5,7 +5,7 @@ import { colors, category as CAT, type, press, TAP, withAlpha } from '../../cons
 import CategoryIcon from './CategoryIcon'
 
 // Leading icon well · title / subtitle · trailing value or chevron. 52pt minimum row.
-// `onPage`: the row sits straight on PageCanvas, not in a card: icon without its well, on-page inks, a hairline that shows there.
+// `onPage`: the row sits straight on PageCanvas, not in a card: icon without its well (same 36pt slot, so the row keeps its height), on-page inks, a hairline that shows there.
 // `leading` accepts either { icon, category } (rendered as a CategoryIcon) or any node.
 export default function ListRow({
   title, subtitle, leading, value, onPress, chevron = !!onPress, divider = false,
@@ -49,7 +49,7 @@ const s = StyleSheet.create({
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   pageDivider: { borderBottomColor: withAlpha(colors.textPrimary, 0.16) },
   pageInk: { color: colors.textSecondaryOnPage },
-  bareIcon:{ width: 24, alignItems: 'center' },
+  bareIcon:{ width: 24, height: 36, alignItems: 'center', justifyContent: 'center' },
   text:    { flex: 1 },
   title:   { ...type.rowTitle, color: colors.textPrimary },
   sub:     { ...type.small, color: colors.textSecondary, marginTop: 2 },

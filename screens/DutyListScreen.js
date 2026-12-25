@@ -835,7 +835,7 @@ const r = StyleSheet.create({
   panelPad:     { padding: space[16] },
   panelGap:     { marginTop: space[16] },
   line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.16), marginHorizontal: space[16] },
-  offer:        { paddingLeft: space[16] },
+  offer:        { paddingLeft: space[16], paddingRight: space[8] },
   noteTime:     { paddingHorizontal: space[16], paddingTop: space[12] },
   regionHead:   { paddingHorizontal: space[16], paddingTop: space[12] },
   regionHeadNone: { paddingBottom: space[16] },
@@ -848,7 +848,8 @@ const r = StyleSheet.create({
   pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
   pHours:       { ...type.small, lineHeight: 20, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 0 },
   pMeta:        { flexDirection: 'row', alignItems: 'center', gap: space[8], marginTop: space[8] },
-  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary, flexShrink: 0 },
+  // The padding keeps the old pill's height: this line is part of the tap area that opens the address.
+  pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary, flexShrink: 0, paddingVertical: 2 },
   pMetaText:    { ...type.meta, color: C.textSecondary },
   pAddress:     { ...type.small, color: C.textSecondary, marginTop: space[4] },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
