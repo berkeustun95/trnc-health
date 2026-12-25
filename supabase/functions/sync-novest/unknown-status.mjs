@@ -10,14 +10,16 @@ const PUSH_URL = 'https://exp.host/--/api/v2/push/send'
 // Partner text on its way to a public GitHub issue: slug characters only, no digit run long enough to be a phone number.
 const safe = slug => slug.toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/\d(?:-?\d){4,}/g, 'x').slice(0, 40) || 'unreadable'
 
-// The mapping reads a listing's FIRST status only: unknown there = hidden, unknown beside a known first one = still shown.
-export function unknownStatuses(feed, statusTerms) {
+// The mapping reads a listing's FIRST status only: unknown there = hidden, unknown beside a known first one = still shown,
+// unless the listing is left out for another reason (`present` = the external ids that were mapped).
+export function unknownStatuses(feed, statusTerms, present) {
   const hidden = { listings: 0, slugs: new Map() }, shown = { listings: 0, slugs: new Map() }
   for (const p of feed) {
     const slugs = (p.property_status || []).map(i => statusTerms.get(i)?.slug).filter(Boolean)
     const odd = [...new Set(slugs.filter(s => !Object.hasOwn(INTENT_BY_STATUS, s)).map(safe))]
     if (!odd.length) continue
     const group = Object.hasOwn(INTENT_BY_STATUS, slugs[0]) ? shown : hidden
+    if (group === shown && !present.has(`novest-${p.id}`)) continue
     group.listings++
     for (const s of odd) group.slugs.set(s, (group.slugs.get(s) ?? 0) + 1)
   }
@@ -32,7 +34,7 @@ const named = ({ slugs }) => {
 export function alertBody({ hidden, shown }, written) {
   const lines = []
   if (hidden.listings) lines.push(`${written ? 'Hidden in ADA' : 'Sync stopped, nothing changed. Affected'}: ${hidden.listings} listing(s) with a status ADA does not know: ${named(hidden)}.`)
-  if (shown.listings) lines.push(`Still shown: ${shown.listings} listing(s) with an unknown status after a known one: ${named(shown)}.`)
+  if (written && shown.listings) lines.push(`Still shown: ${shown.listings} listing(s) with an unknown status after a known one: ${named(shown)}.`)
   return lines.join('\n')
 }
 

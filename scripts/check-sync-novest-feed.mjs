@@ -337,6 +337,7 @@ const refused = async (name, list, cls, { status = 500, ...opts } = {}) => {
   for (const [name, opts] of [['notifications unreadable', { broken: ['select notifications'] }], ['admins unreadable', { broken: ['select profiles'] }],
     ['alert not writable', { broken: ['insert notifications'] }], ['push refused', { push: () => new Response('', { status: 500 }) }],
     ['push unreachable', { push: () => { throw new Error('boom') } }], ['no admin', { tables: {} }],
+    ['the push hangs', { push: signal => (signal ? Promise.reject(new Error('timed out')) : new Promise(() => {})) }],
     ['notifications hang', { hanging: ['select notifications'] }], ['admins hang', { hanging: ['select profiles'] }], ['the alert write hangs', { hanging: ['insert notifications'] }]]) {
     const x = await run([], opts)
     eq([x.status, property(x), recorded(x)], [200, golden.odd, WARNED], `the sync survives: ${name}`)
@@ -349,9 +350,19 @@ const refused = async (name, list, cls, { status = 500, ...opts } = {}) => {
     'too many at once: nothing written, and the alert says so')
   eq(stopped.writes[0]?.recordsBefore, 1, 'a stopped run is on record before its alert goes out')
 
+  // A feed cut short is the cause, not the odd status in what is left of it.
+  for (const [name, status] of [['hidden', ['devren']], ['beside a known one', ['satilik', 'firsat']]]) {
+    const cut = await sync([300, 301, 302].map((id, i) => listing(id, i ? BASIC : { ...BASIC, status })), { dbRows: TEN, tables: { profiles: admins } })
+    eq([cut.status, property(cut), recorded(cut), alerts(cut).length], [500, [], [['failed', 'delist_floor']], 0], `a short feed is not blamed on an unknown status (${name})`)
+  }
+  const both = alertBody({ hidden: { listings: 1, slugs: new Map([['devren', 1]]) }, shown: { listings: 1, slugs: new Map([['firsat', 1]]) } }, false)
+  check(both.startsWith('Sync stopped') && !both.includes('Still shown'), 'a stopped run never says a listing is shown')
+  const beside = present => unknownStatuses([{ id: 1, property_status: [1, 2] }], new Map([[1, { slug: 'satilik' }], [2, { slug: 'firsat' }]]), new Set(present))
+  eq([beside(['novest-1'])?.shown.listings, beside([])], [1, null], 'left out for another reason: not reported as shown')
+
   const clean = await sync(LISTINGS, { tables: { profiles: admins } })
   eq([alerts(clean).length, clean.pushes.length, record(clean)], [0, 0, [1, 'ok', null]], 'only known statuses: no alert')
-  const text = slug => alertBody(unknownStatuses([{ property_status: [1] }], new Map([[1, { slug }]])), true)
+  const text = slug => alertBody(unknownStatuses([{ property_status: [1] }], new Map([[1, { slug }]]), new Set()), true)
   eq(text('Tel-0533-123-45-67 @x').match(/"(.*)"/)[1], 'tel-xx', 'no phone number or mention reaches the alert')
   eq(text('%C5%9F'.repeat(20)).match(/"(.*)"/)[1].length, 40, 'a long slug is cut')
 }

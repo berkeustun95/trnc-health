@@ -135,7 +135,7 @@ async function run(caller: string, started: number): Promise<Response> {
 
     // ── Map ─────────────────────────────────────────────────────────────────
     const { rows, skipped, flagged } = await mapListings(feed, terms, say)
-    const unknown = unknownStatuses(feed, terms.S)
+    const unknown = unknownStatuses(feed, terms.S, new Set(rows.map(r => r.external_id)))
 
     // ── Diff ────────────────────────────────────────────────────────────────
     const { data: existing, error: readErr } = await readAllResult((a: number, b: number) => supabase
@@ -160,7 +160,9 @@ async function run(caller: string, started: number): Promise<Response> {
     if (activeBefore > 0 && presentIds.length < activeBefore * DELIST_FLOOR) {
       const abort = new Error(`ABORT: ${presentIds.length} usable listing(s) against ${activeBefore} active — ` +
         `below the ${Math.round(DELIST_FLOOR * 100)}% floor. Looks like a bad fetch. Nothing written.`)
-      throw unknown ? Object.assign(abort, {
+      // Blamed on an unknown status only when the listings it hides explain the shortfall; otherwise the feed itself is short.
+      const explained = unknown && presentIds.length + unknown.hidden.listings >= activeBefore * DELIST_FLOOR
+      throw explained ? Object.assign(abort, {
         errorClass: 'novest_unknown_status', alert: () => alertAdmins(supabase, alertBody(unknown, false), warn),
       }) : abort
     }

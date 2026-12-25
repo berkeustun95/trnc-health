@@ -110,7 +110,7 @@ export async function runSync({ indexPath, novest, dbRows = [], body = {}, idleM
     }
     if (url.host === 'exp.host') {
       pushes.push(JSON.parse(init.body))
-      return push ? push() : new Response('{}')
+      return push ? push(init.signal) : new Response('{}')
     }
     calls.push({ url: String(url), at: t - T0 })
     return novest(url, calls.length, init?.signal, send)
