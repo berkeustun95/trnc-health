@@ -381,7 +381,7 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
       <View style={st.handoffScrim}>
         <View style={st.handoffCard} accessibilityLiveRegion="polite">
           <EateryLogo partner={partner} width={48} height={48} radius={radii.pill} decorative />
-          <Text style={[st.handoffTitle, scale.heading]} accessibilityRole="header">{t('eateryHandoffTitle', lang).replace('{host}', () => host)}</Text>
+          <Text style={st.handoffTitle} accessibilityRole="header">{t('eateryHandoffTitle', lang).replace('{host}', () => host)}</Text>
           <View style={st.handoffLines}>
             {lines.map(l => (
               <View key={l.key} style={st.handoffLine}>

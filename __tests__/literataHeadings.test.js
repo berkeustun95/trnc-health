@@ -149,7 +149,7 @@ test('Profile section titles change for customer accounts only', () => {
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
   expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.heading, color: colors\.textPrimary \},/m)
-  expect(src).toContain("<Text style={elegant ? [sx.accordionTitle, scale.heading, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}")
+  expect(src).toContain("<Text style={elegant ? [sx.accordionTitle, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}")
   // The provider look is the base style, unchanged, and no section title reaches for it directly.
   expect(src).toMatch(/^ {2}sectionTitle: +\{ \.\.\.type\.meta, fontFamily: font\.semibold, color: colors\.textSecondaryOnPage, marginBottom: 14, marginTop: 4 \},$/m)
   expect(src).not.toMatch(/(style|titleStyle)=\{s\.sectionTitle\}/)
