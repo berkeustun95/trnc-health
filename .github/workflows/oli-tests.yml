@@ -39,6 +39,10 @@ jobs:
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sync-novest-feed.mjs
       - name: push functions caller gate (offline guard)
         run: node scripts/check-push-fn-auth.mjs
+      - name: event-only push address scope (offline guard)
+        run: |
+          node scripts/check-event-token-scope.mjs
+          node scripts/check-event-token-scope.mjs --self-test
 
   # Every database test (scripts/test-*-sql.mjs, PGlite, in memory) so a PR that breaks a migration, a verify_schema token or
   # a policy proof fails here at once. No secrets, no network beyond npm, no production access. Sharded only for speed.

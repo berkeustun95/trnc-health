@@ -22,6 +22,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { lastSignIns, pushOutcome, sendGroups, sharedTokenIds } from '../send-duty-notification/push.ts'
 import { famagustaToday } from '../_shared/nightlife-rules.ts'
 import { buildNoticeMessages, claimNotices, readNotices, reachableNotices, type Notice } from './cancel_queue.ts'
+import { overlayEventAddresses } from './event_address.ts'
 import { buildReminderMessages, filterSends, readRules, type OrganiserEventRow, type Recipient } from './organiser.ts'
 import {
   dayBeforeSlot, OFF_SALE_STALE_HOURS, plan, threeHoursStartRange,
@@ -173,6 +174,7 @@ serve(async (req) => {
       return new Response(JSON.stringify({ ok: false, caller, error: 'profiles read failed' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
     }
     for (const p of (data ?? []) as Profile[]) profiles.set(p.id, p)
+    for (const kind of (await overlayEventAddresses(supabase, ids, profiles)).errors) note(kind)   // event-only phones win over the general token; see event_address.ts
   }
   const filtered = filterSends(planned.sends, eventsById, profiles, rules)
   const reachable: Planned[] = filtered.sends.filter(s => profiles.get(s.userId)?.push_token)
