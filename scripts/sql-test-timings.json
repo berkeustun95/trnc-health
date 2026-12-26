@@ -53,6 +53,7 @@
  "test-eatery-partner-removal-sql.mjs": 4,
  "test-eatery-partners-banner-sql.mjs": 30,
  "test-event-jobs-sql.mjs": 48,
+ "test-event-maintenance-sql.mjs": 4,
  "test-events-gise-hide-bottega-sql.mjs": 75,
  "test-events-gise-hide-celik-sql.mjs": 72,
  "test-events-gise-hide-sql.mjs": 30,

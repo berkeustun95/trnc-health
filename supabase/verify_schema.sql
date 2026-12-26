@@ -1554,8 +1554,13 @@ WITH report AS (
     ('20261321_eatery_auto_orders','eatery_order_contact_check'),
     ('20261321_eatery_auto_orders','eatery_order_text'),
     ('20261321_eatery_auto_orders','ada_is_owner'),
-    ('20261321_eatery_auto_orders','eatery_auto_order_guard')
+    ('20261321_eatery_auto_orders','eatery_auto_order_guard'),
+    -- 20261330: the three read-only lists of the event photo clean-up job; red until applied.
+    ('20261330_event_maintenance','event_photo_unwanted'),
+    ('20261330_event_maintenance','event_photo_restore_due'),
+    ('20261330_event_maintenance','event_photo_orphans')
   ) e(m,o)
+  WHERE NOT (e.m = '20261330_event_maintenance' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql')))
 
   UNION ALL
   -- ── D. TRIGGERS (existence by name) ────────────────────────────────────────
@@ -4980,6 +4985,26 @@ WITH report AS (
          AND COALESCE((SELECT count(*) = 0 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'auto_order_enabled' AND NOT a.attisdropped), false)
          AND COALESCE((SELECT count(*) = 0 FROM public.data_jobs WHERE key IN ('eatery-order-send', 'purge-eatery-order-contacts')), false) END
   -- 1322-END
+  -- 1330-BEGIN
+  -- 20261330 event photo clean-up: red until applied, never an error. The job's paused state is an admin's switch and is not asserted. Filtered once 20261331 (the held undo) is recorded and 20261330 is not.
+  UNION ALL SELECT '20261330_event_maintenance','the three clean-up lists are read-only SECURITY DEFINER functions with a pinned search_path, executable by service_role only (no anon, authenticated or PUBLIC)',
+    COALESCE((SELECT count(*) = 3 FROM unnest(ARRAY['public.event_photo_unwanted(boolean,integer)', 'public.event_photo_restore_due(integer)', 'public.event_photo_orphans(integer)']) AS f(sig)
+               JOIN pg_proc p ON p.oid = to_regprocedure(f.sig)
+              WHERE p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public, pg_temp']
+                AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+                AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
+  UNION ALL SELECT '20261330_event_maintenance','data_jobs: exactly one row (event-maintenance, cron_http, maintenance, switchable, expected_every 1 hour, sort 69) covers both of its cron jobs',
+    COALESCE((SELECT count(*) = 1 FROM public.data_jobs WHERE cron_jobnames && ARRAY['event-maintenance', 'event-maintenance-sweep']), false)
+    AND COALESCE((SELECT runner = 'cron_http' AND kind = 'maintenance' AND switchable AND cron_jobnames = ARRAY['event-maintenance', 'event-maintenance-sweep'] AND schedule_note IS NULL AND expected_every = interval '1 hour' AND sort = 69
+                    FROM public.data_jobs WHERE key = 'event-maintenance'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
+  -- The clean-up job treats event-images as readable by anyone: that is why a file that must not be public has to leave the bucket.
+  UNION ALL SELECT '20261330_event_maintenance','storage policy "public read event images": permissive SELECT for public, bucket event-images only',
+    COALESCE((SELECT count(*) = 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'public read event images'
+                 AND permissive = 'PERMISSIVE' AND cmd = 'SELECT' AND roles = '{public}' AND qual = '(bucket_id = ''event-images''::text)' AND with_check IS NULL), false)
+  -- 1330-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -10742,13 +10767,17 @@ FROM (VALUES
   ('20261270_admin_users_audit_lock','purge-admin-audit'),
   -- Events organiser (20261290): admin review alerts every 5 minutes and the daily organiser draft heads-up at 07:00 UTC (10:00 Famagusta); exact schedule + command are the 20261290 rows below.
   ('20261290_events_organiser','event-review-alerts'),
-  ('20261290_events_organiser','event-draft-heads-up')
+  ('20261290_events_organiser','event-draft-heads-up'),
+  -- Event photo clean-up (20261330): every 5 minutes and the daily sweep; exact schedule + command are the 20261330 row below.
+  ('20261330_event_maintenance','event-maintenance'),
+  ('20261330_event_maintenance','event-maintenance-sweep')
   -- Live Scores (1072): the six live-scores-* jobs are PAUSED by 20261090 (API-Sports account
   -- suspended, Berke 2026-10-06), so they are not expected active here. Re-enabling them is a
   -- deliberate act: put the six rows back in the same commit.
 ) e(m,o)
 -- 20261291 (the undo of 20261290) removes the two organiser timers on purpose: their rows are not required while it is recorded and 20261290 is not.
 WHERE NOT (e.m = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
+  AND NOT (e.m = '20261330_event_maintenance' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql')))
 
 UNION ALL
 -- ─── 1052: the reporter must be able to report on NOTHING BUT its own job ───
@@ -11167,6 +11196,32 @@ SELECT '20261321_eatery_auto_orders', 'purge-eatery-order-contacts: exactly one 
               THEN 'OK'
             ELSE 'purge-eatery-order-contacts IS NOT THE ACTIVE 2-HOUR DELETE AT 3-58/5 * * * * ← FIX (20261321)' END
  WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+UNION ALL
+SELECT '20261330_event_maintenance', 'event-maintenance: exactly one job, active, schedule 2-57/5 * * * * (every 5 minutes), Vault key, apply body, 120 s timeout, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance' AND active
+                    AND schedule = '2-57/5 * * * *'
+                    AND command LIKE '%/functions/v1/event-maintenance''%'
+                    AND command LIKE '%''{"apply": true}''::jsonb%'
+                    AND command LIKE '%timeout_milliseconds := 120000%'
+                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-maintenance IS NOT THE ACTIVE JOB AT 2-57/5 * * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
+UNION ALL
+SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, active, schedule 37 1 * * * (daily sweep), Vault key, apply body, 120 s timeout, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep' AND active
+                    AND schedule = '37 1 * * *'
+                    AND command LIKE '%/functions/v1/event-maintenance''%'
+                    AND command LIKE '%''{"apply": true, "sweep": true}''::jsonb%'
+                    AND command LIKE '%timeout_milliseconds := 120000%'
+                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 37 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'));
 ORDER BY status ASC, migration;
 
 
