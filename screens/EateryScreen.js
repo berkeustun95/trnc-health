@@ -120,7 +120,7 @@ export default function EateryScreen({ lang, session, dateOfBirth = null, onRequ
       <View style={s.shown} {...(quizOpen === true ? { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true } : null)}>
       <ScreenHeader lang={lang} title={t('menuEatery', lang)} onBack={onBack} />
       {loading || (!!openSlug && !error) ? (
-        <View style={s.content}><CardSkeleton height={96} /></View>
+        <View style={s.content}><CardSkeleton height={124} /></View>
       ) : error ? (
         <ErrorState onRetry={retry} lang={lang} />
       ) : (
