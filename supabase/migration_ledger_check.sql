@@ -420,7 +420,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261327_eatery_partner_removal.sql', '0906b06a229ec6ea0083465e3039c9ff86c3b66dd4e9638e0d3dcf648de26687'),
   ('20261328_event_super_kupa_final_2026.sql', 'be14fef5e0c9371becebc8178bea09389e4b50065ac2b33c0fdd9c9d303cd91a'),
   ('20261329_order_testers_remove_a.sql', 'd8dfa819d499bf32d4358d60f450cdcb7ad1e2d83bd60fc79412d05e07fbf6e6'),
-  ('20261332_ada_owner_secret.sql', 'f4594a37eed0099d2d2ecc6a99945328e4e97182a344dc19ba595697da04f340')
+  ('20261332_ada_owner_secret.sql', 'f8a28691837ae938a75dda593ac942a0cef73147afb257843ea25bb0e4f4ab27')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

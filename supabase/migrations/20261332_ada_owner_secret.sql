@@ -1,23 +1,14 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 20261332 — the owner secret for automatic WhatsApp orders (Vault 'ada_owner_user_id')
+-- 20261332 — CHECK the owner secret for automatic WhatsApp orders (Vault 'ada_owner_user_id')
 -- ═══════════════════════════════════════════════════════════════════════════
 --
--- DATA ONLY: creates the ONE Vault secret that public.ada_is_owner() (20261321) reads. Its value is the user id of
--- Berke's account (A), the one account that may switch a restaurant's automatic orders ON or set its number
--- (Berke's decision B, 2026-12-23). Until this exists ada_is_owner() is false for everyone (fail closed).
--- No schema, policy or grant change; runs as postgres. Nothing is switched on: eatery-order-send stays paused and
--- every restaurant's auto_order_enabled stays false.
---
--- Chosen path (Berke, 2026-12-27, option B): through supabase-migrate and his production-db approval, never SQL from
--- a Mac. The account is located the way 20261133 and 20261329 locate it, by the e-mail hash ALREADY in those files;
--- the value is derived inside the database and never printed. No new identifier appears in this file or its log.
--- ASSERTED before: 20261321 applied (ada_is_owner exists); no secret named ada_owner_user_id exists yet (a second run
--- refuses); the e-mail hash matches exactly 1 non-anonymous auth.users row; that account's profile is an admin.
--- ASSERTED after: exactly 1 secret named ada_owner_user_id, whose value equals that account's id. Any mismatch aborts
--- with nothing changed. Only a fixed phrase is printed.
---
--- Undo (if ever needed): a later migration deleting the one vault.secrets row named 'ada_owner_user_id'; ada_is_owner()
--- is then false for everyone again. No undo file: like 20261329, a data step, not a schema change.
+-- CHECK ONLY: changes nothing. Berke creates the one Vault secret that public.ada_is_owner() (20261321) reads himself,
+-- in the Supabase dashboard SQL editor, with his admin account (Berke, 2026-12-27, option 1). This file then asserts
+-- that exactly ONE secret named ada_owner_user_id exists and that its value is the id of a non-guest ADMIN account,
+-- and records itself in the ledger. It names no account: no e-mail, hash or id appears here or in its log.
+-- (Rewritten before it was ever applied: the first version located the account by e-mail hash, and its only apply,
+-- run 52019930215, refused with nothing changed because that account is not an admin.)
+-- If the check fails, nothing is recorded and the run says which part failed (fixed phrases only, never the value).
 --
 -- Apply: gh workflow run supabase-migrate -f file=20261332_ada_owner_secret.sql (dry), then -f apply=true.
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -30,40 +21,31 @@ SET LOCAL lock_timeout = '5s';
 
 DO $$
 DECLARE
-  c_email_a constant text := 'e5c89d1732071519678ad760eee802f4eeb2e214aaed8e24e7aa7b956d0e0d0a';
-  v_n int; v_uid uuid; v_s int; v_ok boolean;
+  v_s int; v_admin int;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql')
      OR to_regprocedure('public.ada_is_owner()') IS NULL THEN
-    RAISE EXCEPTION '20261321 (ada_is_owner) is not applied. Nothing applied.';
+    RAISE EXCEPTION '20261321 (ada_is_owner) is not applied. Nothing recorded.';
   END IF;
-  IF to_regclass('vault.decrypted_secrets') IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = to_regnamespace('vault') AND proname = 'create_secret') THEN
-    RAISE EXCEPTION 'Supabase Vault is not available. Nothing applied.';
-  END IF;
-  IF EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id') THEN
-    RAISE EXCEPTION 'a secret named ada_owner_user_id already exists. Nothing applied.';
+  IF to_regclass('vault.decrypted_secrets') IS NULL THEN
+    RAISE EXCEPTION 'Supabase Vault is not available. Nothing recorded.';
   END IF;
 
-  SELECT count(*), min(u.id::text)::uuid INTO v_n, v_uid
-    FROM auth.users u
-   WHERE encode(pg_catalog.sha256(pg_catalog.convert_to(lower(u.email), 'UTF8')), 'hex') = c_email_a
-     AND NOT COALESCE(u.is_anonymous, false);
-  IF v_n IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'expected exactly 1 account for the e-mail hash, found %. Nothing applied.', v_n;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = v_uid AND p.role = 'admin') THEN
-    RAISE EXCEPTION 'that account is not an admin. Nothing applied.';
+  SELECT count(*) INTO v_s FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id';
+  IF v_s IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'expected exactly 1 secret named ada_owner_user_id, found %. Nothing recorded.', v_s;
   END IF;
 
-  PERFORM vault.create_secret(v_uid::text, 'ada_owner_user_id', 'ADA owner account, read by ada_is_owner() (20261332)');
-
-  SELECT count(*), bool_and(btrim(d.decrypted_secret) = v_uid::text) INTO v_s, v_ok
-    FROM vault.decrypted_secrets d WHERE d.name = 'ada_owner_user_id';
-  IF v_s IS DISTINCT FROM 1 OR v_ok IS DISTINCT FROM true THEN
-    RAISE EXCEPTION 'after create: expected exactly 1 matching owner secret. Nothing applied.';
+  SELECT count(*) INTO v_admin
+    FROM vault.decrypted_secrets d
+    JOIN auth.users u ON u.id::text = btrim(d.decrypted_secret)
+    JOIN public.profiles p ON p.id = u.id AND p.role = 'admin'
+   WHERE d.name = 'ada_owner_user_id' AND NOT COALESCE(u.is_anonymous, false);
+  IF v_admin IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'the owner secret does not point at a non-guest admin account. Nothing recorded.';
   END IF;
 
-  RAISE NOTICE 'owner secret: 1 created, points at an admin account';
+  RAISE NOTICE 'owner secret: exactly 1, points at an admin account';
 END $$;
 
 -- ─── ledger:stamp:begin ──────────────────────────────────────────────
@@ -77,7 +59,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261332_ada_owner_secret.sql', 'f4594a37eed0099d2d2ecc6a99945328e4e97182a344dc19ba595697da04f340')
+VALUES ('20261332_ada_owner_secret.sql', 'f8a28691837ae938a75dda593ac942a0cef73147afb257843ea25bb0e4f4ab27')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
@@ -86,7 +68,8 @@ RESET ROLE;
 
 -- ─── Verification after applying (read-only) ────────────────────────────────
 --   Run supabase/verify_schema.sql QUERY 1: the 20261332_ada_owner_secret row must read OK (exactly one owner secret,
---   account A's id, an admin). The apply job runs it.
+--   pointing at a non-guest admin). The apply job runs it.
 --
 -- ─── Rollback ──
---   A new stamped migration deleting the vault.secrets row named 'ada_owner_user_id' (ada_is_owner() is then false for all).
+--   Nothing to roll back here. To remove the owner: delete the vault.secrets row named 'ada_owner_user_id' (ada_is_owner()
+--   is then false for everyone; this file's check then reads red, as it should).
