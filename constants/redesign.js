@@ -1,5 +1,5 @@
 import Constants from 'expo-constants'
-import { REDESIGN_LIVE, DUYURU_SHARE_LIVE, EVENTS_SOCIAL_LIVE, EVENTS_FIND_LIVE, EVENTS_VIEWS_LIVE, EVENTS_ORGANISER_LIVE, MAP_NOW_LIVE, KTFF_FOLLOW_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
+import { REDESIGN_LIVE, DUYURU_SHARE_LIVE, EVENTS_SOCIAL_LIVE, EVENTS_FIND_LIVE, EVENTS_VIEWS_LIVE, EVENTS_ORGANISER_LIVE, EVENT_REMINDER_ASK_LIVE, MAP_NOW_LIVE, KTFF_FOLLOW_LIVE, MODULE_FLAGS, EATERY_LIVE, CRUNCHY_EXPRESS_LIVE, NORTH_HOUSES_LIVE, NORTH_HOUSES_FORM_LIVE, OLI_CHAT_LIVE, VELES_LIVE, AD_HOUSE_BANNER_LIVE, WORK_WITH_ADA_ROW_LIVE } from './flags'
 
 // The one switch every redesigned surface reads. On when:
 //   • REDESIGN_LIVE is flipped (go-live, both files in one commit — the flag guard), or
@@ -115,6 +115,9 @@ export const EVENTS_FIND = EVENTS_FIND_LIVE || (typeof __DEV__ !== 'undefined' &
 
 // Events organiser slice 1 (Etkinliklerim, admin settings card): production waits on EVENTS_ORGANISER_LIVE.
 export const EVENTS_ORGANISER = EVENTS_ORGANISER_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD
+
+// "Gidiyorum" asks for event reminders only (utils/eventAsk.js). Needs the social switch (the toggle). Production waits on EVENT_REMINDER_ASK_LIVE.
+export const EVENT_REMINDER_ASK = EVENTS_SOCIAL && (EVENT_REMINDER_ASK_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD)
 
 // Events 1B: Popüler + Yeni eklenenler views. Needs the 1A find switch as well. Production waits on EVENTS_VIEWS_LIVE.
 export const EVENTS_VIEWS = EVENTS_FIND && (EVENTS_VIEWS_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD)

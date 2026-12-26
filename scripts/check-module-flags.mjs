@@ -326,6 +326,9 @@ const EXPECTED_SCALARS = {
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,
+  // Gidiyorum asks for event reminders only (event_push_tokens). Merged dark: a flip changes what a LIVE button asks and starts saving a push address
+  // the live privacy policy does not describe yet. ADA Preview and dev see it through EVENT_REMINDER_ASK (constants/redesign.js) either way.
+  EVENT_REMINDER_ASK_LIVE: false,
 }
 
 const src = readFileSync(resolve(ROOT, FLAGS_FILE), 'utf8')

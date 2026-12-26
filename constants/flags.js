@@ -795,6 +795,12 @@ export const EVENTS_FIND_LIVE = true
 // renders exactly what it did before (the server switch my_event_access() is a second gate). NOT a MODULE_FLAGS key (the
 // EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA Preview show it through EVENTS_ORGANISER in constants/redesign.js.
 export const EVENTS_ORGANISER_LIVE = false
+// Events: "Gidiyorum" asks for EVENT REMINDERS ONLY (a separate push address, event_push_tokens 20261318; the daily pharmacy alert and the Friday
+// note stay off), ask twice at most per phone, never for an event starting within 3 hours, plus the "Bildirimler kapalı" message once. false = the
+// going toggle asks exactly what it did before (askPushAfterGoing). NOT a MODULE_FLAGS key (the EVENTS_SOCIAL_LIVE reasoning). Dev bundles and ADA
+// Preview show it through EVENT_REMINDER_ASK in constants/redesign.js. Goes live only after 20261318 is applied, the sender function is deployed and the
+// privacy line is published (release hold).
+export const EVENT_REMINDER_ASK_LIVE = false
 // Events slice 1B (the Popüler and Yeni eklenenler views above the filters in Etkinlikler). false = production renders exactly what
 // 1A does: no extra columns, no rpc call, no row. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it through
 // EVENTS_VIEWS in constants/redesign.js, and only where EVENTS_FIND is on too.
