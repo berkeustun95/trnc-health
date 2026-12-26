@@ -1080,7 +1080,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           <TouchableOpacity style={s.accordionHeader} onPress={() => toggleSection(setPersonalOpen)} activeOpacity={0.7}
             accessibilityRole="button" accessibilityState={{ expanded: personalOpen }} accessibilityLabel={t('personalInfo', lang)}>
-            <Text style={sx.accordionTitle}>{t('personalInfo', lang)}</Text>
+            <Text style={elegant ? [sx.accordionTitle, scale.heading, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}</Text>
             <Ionicons name={personalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
           </TouchableOpacity>
           {personalOpen && (

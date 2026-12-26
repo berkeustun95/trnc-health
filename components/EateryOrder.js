@@ -215,21 +215,21 @@ function SheetBody({ item, lang, initial, editing, onConfirm, mode }) {
         onScroll={e => setM({ offsetY: e.nativeEvent.contentOffset.y })}>
         {removals.length > 0 && (
           <View>
-            <Text style={[st.secHead, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptRemoveHint', lang)}</Text>
             {removals.map(o => <RemoveRow key={o.id} label={eateryOptionLabel(o, lang)} included={!removed.has(Number(o.id))} onToggle={() => toggle(Number(o.id))} lang={lang} />)}
           </View>
         )}
         {freeExtras.length > 0 && (
           <View>
-            <Text style={[st.secHead, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptFreeHint', lang)}</Text>
             {freeExtras.map(o => <FreeRow key={o.id} label={eateryOptionLabel(o, lang)} checked={(extraQty[o.id] || 0) > 0} onToggle={() => toggleFree(o.id)} />)}
           </View>
         )}
         {extras.length > 0 && (
           <View>
-            <Text style={[st.secHead, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
             {extras.map(o => (
               <ExtraRow key={o.id} label={eateryOptionLabel(o, lang)} priceText={Number(o.price) > 0 ? formatPrice(o.price, item.currency, lang) : ''} qty={extraQty[o.id] || 0}
                 max={Math.max(1, Number(o.max_qty) || 1)} onChange={q => setExtraQty(e => ({ ...e, [o.id]: q }))} lang={lang} />
@@ -381,7 +381,7 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
       <View style={st.handoffScrim}>
         <View style={st.handoffCard} accessibilityLiveRegion="polite">
           <EateryLogo partner={partner} width={48} height={48} radius={radii.pill} decorative />
-          <Text style={[st.handoffTitle, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryHandoffTitle', lang).replace('{host}', () => host)}</Text>
+          <Text style={[st.handoffTitle, scale.heading]} accessibilityRole="header">{t('eateryHandoffTitle', lang).replace('{host}', () => host)}</Text>
           <View style={st.handoffLines}>
             {lines.map(l => (
               <View key={l.key} style={st.handoffLine}>
