@@ -1,6 +1,6 @@
 // The organiser photo move code has ONE source (utils/, run by the admin screens). The event-maintenance edge function needs the same
-// code under Deno, so this writes byte copies into supabase/functions/_shared/; the only change is the import specifier (Deno needs the
-// file extension). Never edit the copies.
+// code under Deno, so this writes byte copies into supabase/functions/_shared/; the only changes are the import specifier (Deno needs the
+// file extension) and one guard comment. Never edit the copies.
 //   node scripts/sync-organiser-photos-shared.mjs          write the copies
 //   node scripts/sync-organiser-photos-shared.mjs --check  exit 1 when a copy differs (pre-push)
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -9,7 +9,12 @@ import { fileURLToPath } from 'node:url'
 const rel = p => fileURLToPath(new URL(`../${p}`, import.meta.url))
 const FILES = [
   { from: 'utils/eventVisibility.js', swaps: [] },
-  { from: 'utils/organiserReviewPhotos.js', swaps: [["from './eventVisibility'", "from './eventVisibility.js'"]] },
+  { from: 'utils/organiserReviewPhotos.js', swaps: [
+    ["from './eventVisibility'", "from './eventVisibility.js'"],
+    // a comment only: check-unpaged-reads scans supabase/functions, not utils/
+    ["      const { data, error } = await client.from('events').select('id, status')",
+      "      // unpaged-ok: .in() of at most 100 ids\n      const { data, error } = await client.from('events').select('id, status')"],
+  ] },
 ]
 
 const build = ({ from, swaps }) => {

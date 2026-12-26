@@ -340,6 +340,7 @@ async function sweepBody(client) {
   try {
     const evIds = [...new Set(approved.map(r => r.event_id))]
     for (let i = 0; i < evIds.length; i += 100) {
+      // unpaged-ok: .in() of at most 100 ids
       const { data, error } = await client.from('events').select('id, status').in('id', evIds.slice(i, i + 100))
       if (error) return { status: 'stuck' }
       for (const e of data ?? []) if (e.status === 'cancelled') cancelled.add(e.id)
