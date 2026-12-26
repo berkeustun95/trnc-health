@@ -996,6 +996,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-26",
       "clearedBy": "Berke, 2026-12-26: \"I checked #897 myself on ADA Preview ... All fine.\" and \"GO for #897\", for Preview ac9c8749 @ ce572cef, merged as 2157f476."
+    },
+    {
+      "pr": 883,
+      "commit": "82395d9f33484ea10bf2d827adf9246be7373b41",
+      "what": "Etkinliklerim: the Organizatör adın sheet lifts above the Android keyboard (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
