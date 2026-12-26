@@ -997,8 +997,8 @@
     },
     {
       "pr": 892,
-      "commit": "92a60dd3edef0827bc221d49dfc9b5eab12f513d",
-      "what": "Home icons: ADA's own line set for the 25 modules, drawn from a bundled font",
+      "commit": "df45a19e48b7037a62967f6d67bfcffa79907dc0",
+      "what": "Home icons: ADA's own line set for the 25 modules, one small picture each, today's icon as the fallback",
       "since": "2026-12-25",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
