@@ -10,6 +10,7 @@ import { colors, category as CAT, type, radii, elevation } from '../constants/th
 import { t } from '../constants/i18n'
 import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
+import CountBubble from './CountBubble'
 import EventThumbImage from './events/EventThumbImage'
 import { eventClusterSize, LIVE_LABEL_H, LIVE_LABEL_W } from '../utils/partnerClearance'
 import { opensAtStart, liveWhen } from '../utils/eventNow'
@@ -24,9 +25,9 @@ export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
-// fit (MAP_NOW, Android live pins): badge and selected ring stay inside the 36 dp disc box, because Android cuts a marker at 100 px.
+// fit (Android): badge and selected ring stay inside the 36 dp disc box, because Android cuts a marker at 100 px.
 // liveLabel (MAP_NOW): the "Şimdi" label of a live venue; undefined = the pin exactly as it was.
-export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fit = false }) {
+export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fit = Platform.OS === 'android' }) {
   const [tracks, setTracks] = useState(true)
   useEffect(() => {
     setTracks(true)
@@ -39,7 +40,7 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fi
       <View style={[m.pin, active && (fit ? m.pinFitActive : m.pinActive)]}>
         <Ionicons name={eventIcon(venue.events[0].category)} size={active ? 17 : 15} color="#fff" />
       </View>
-      {n > 1 && <View style={[m.badge, fit && m.badgeFit]}><Text style={m.badgeText}>{n}</Text></View>}
+      {n > 1 && <View style={[m.badge, fit && m.badgeFit]}><Text style={m.badgeText} allowFontScaling={Platform.OS !== 'android'}>{n}</Text></View>}
     </View>
   )
   return (
@@ -90,10 +91,8 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
     <Marker coordinate={drawAt ?? { latitude: lat, longitude: lng }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} {...(Platform.OS === 'ios' ? { zIndex: 1 } : null)} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(cluster, e) }}>
-      <View style={[m.bubble, { width: size, height: size, borderRadius: size / 2 }]} collapsable={false}>
-        <Ionicons name="calendar" size={12} color="#fff" />
-        <Text style={m.bubbleCount}>{count}</Text>
-      </View>
+      <CountBubble count={count} size={size} fontSize={14} style={m.bubble} textStyle={m.bubbleCount}
+        icon={<Ionicons name="calendar" size={12} color="#fff" />} />
     </Marker>
   )
 }

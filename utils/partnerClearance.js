@@ -12,6 +12,16 @@ const GAP = 4
 // Event bubble, shared with components/MapEvents.js EventClusterMarker (EVENTS_SOCIAL overlay).
 export const eventClusterSize = n => (n < 10 ? 40 : n < 100 ? 48 : 56)
 
+// Android draws a custom-child marker into a fixed 100 x 100 pixel bitmap (react-native-maps 1.20.1, new architecture), so a circle wider
+// than 100 / ratio dp loses its right and bottom edge. There the circle shrinks to fit, inside a box of exactly that bitmap so it stays
+// centred on its point; the number shrinks only when its digits would not fit. iOS (android = false): sizes as given, no box.
+export function countBubble(dp, count, fontSize, android, ratio) {
+  if (!android) return { box: null, size: dp, fontSize }
+  const box = 100 / ratio
+  const size = Math.min(dp, box - 1)
+  return { box, size, fontSize: Math.min(fontSize, (size - 5) / (String(count).length * 0.7)) }
+}
+
 // A live venue pin (MAP_NOW) carries a "Şimdi" label above the disc and an equal blank spacer below, so the marker's box stays
 // centred on its point. Shared with components/MapEvents.js EventVenueMarker.
 export const LIVE_LABEL_H = 18

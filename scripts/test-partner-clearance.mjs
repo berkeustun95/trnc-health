@@ -1,6 +1,7 @@
 // utils/partnerClearance.js: nothing a free pin or cluster draws may overlap a partner logo.
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { clearOfPartners, toScreen, markerBox, eventClusterSize, liveLabelScale, pointFrom, liveUnder, tapTarget } from '../utils/partnerClearance.js'
+import { clearOfPartners, toScreen, markerBox, eventClusterSize, countBubble, liveLabelScale, pointFrom, liveUnder, tapTarget } from '../utils/partnerClearance.js'
 
 const W = 400, H = 800
 // ~0.004° lat across 800 dp → 1 dp ≈ 0.000005°, a close old-city zoom.
@@ -142,5 +143,20 @@ assert.equal(clearOfPartners([liveAt(150, 0)], [partner], region, W, H)[0].drawA
 // No partners: identity.
 const cs = [pinAt(0, 30)]
 assert.equal(clearOfPartners(cs, [], region, W, H), cs)
+
+// Numbered circles: Android cuts a marker at 100 px, so every circle must fit there on every screen; iOS sizes never change.
+for (const ratio of [1.5, 2, 2.625, 2.8125, 3, 3.5, 4]) {
+  for (const [dp, font] of [[34, 13], [38, 14], [40, 14], [46, 14], [48, 14], [54, 14], [56, 14]]) {
+    for (const n of [2, 45, 128]) {
+      const a = countBubble(dp, n, font, true, ratio)
+      assert.ok(a.box * ratio <= 100.001 && a.size < a.box && a.size <= dp, `${dp} dp circle fits Android's 100 px at ${ratio}x: ${a.size * ratio} px`)
+      assert.ok(a.fontSize <= font && String(n).length * 0.7 * a.fontSize <= a.size - 5 + 0.001, `${n} fits its ${a.size} dp circle at ${ratio}x: ${a.fontSize}`)
+      assert.deepEqual(countBubble(dp, n, font, false, ratio), { box: null, size: dp, fontSize: font }, 'iOS circle unchanged')
+    }
+  }
+}
+for (const f of ['screens/ExploreMapScreen.js', 'components/MapEvents.js', 'components/MapHotels.js']) {
+  assert.match(readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /<CountBubble count=\{count\} size=/, `${f}: number circles go through CountBubble`)
+}
 
 console.log('partner clearance: OK (hide overlapping pins/discs, move clusters below, keep the rest)')
