@@ -26,6 +26,13 @@ export function oneLine(v: unknown): string {
   return String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
+// A shortened item line ends with this (Berke 2026-12-26): the kitchen sees the list is cut and opens the order for all of it.
+export const MORE = ' … tamamı için Siparişi aç'
+function cutItem(s: string, max: number): string {
+  const base = s.endsWith(MORE) ? s.slice(0, -MORE.length) : s
+  return [...base].slice(0, Math.max(1, max - [...MORE].length)).join('').trimEnd() + MORE
+}
+
 export function shorten(s: string, max: number): string {
   const cp = [...s]
   if (cp.length <= max) return s
@@ -144,7 +151,7 @@ export function buildParams(job: Job, bodyText: string): BuildResult {
     for (let i = 1; i <= n; i++) if (params[i].length > MIN_ITEM && (longest < 0 || params[i].length > params[longest].length)) longest = i
     if (longest < 0) break
     const cut = Math.min(excess, params[longest].length - MIN_ITEM)
-    params[longest] = shorten(params[longest], [...params[longest]].length - cut)
+    params[longest] = cutItem(params[longest], [...params[longest]].length - cut)
   }
   if (!fits(params)) {
     note = shorten(note, 20)

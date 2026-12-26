@@ -1,7 +1,7 @@
 // deno test --allow-read supabase/functions/eatery-order-send/template_test.ts
 import { assert, assertEquals } from 'https://deno.land/std@0.177.0/testing/asserts.ts'
 import { bodyText, DELIVERY, job } from './fixtures.ts'
-import { BODY_MAX, buildParams, deliveryVariants, fitItemLines, formatCustomerPhone, MAPS_LINK_FORMAT, money, oneLine, renderBody } from './template.ts'
+import { BODY_MAX, MORE, buildParams, deliveryVariants, fitItemLines, formatCustomerPhone, MAPS_LINK_FORMAT, money, oneLine, renderBody } from './template.ts'
 
 function built(j = job(2), n = 2) {
   const r = buildParams(j, bodyText(n))
@@ -96,7 +96,7 @@ Deno.test('still too long after the delivery line: item lines shrink (longest fi
   assert(renderBody(text, r.value.params).length <= BODY_MAX)
   const original = '1 × '.length + 300 + ' — 5,00 TL'.length
   assert(r.value.params[1].length < original || r.value.params[2].length < original, `${r.value.params[1].length} ${r.value.params[2].length}`)
-  assert(r.value.params[1].endsWith('…') || r.value.params[2].endsWith('…'))
+  assert(r.value.params[1].endsWith(MORE) || r.value.params[2].endsWith(MORE))
   assertEquals(r.value.params[0], 'K7QM-2XPA')
   assertEquals(r.value.params[r.value.params.length - 2], '+447700900123')
 })
@@ -120,4 +120,16 @@ Deno.test('money: the app format, TL for TRY / none, the code for anything else'
   assertEquals(money('12.5', 'TRY'), '12,50 TL')
   assertEquals(money(9.99, 'EUR'), '9,99 EUR')
   assertEquals(money('abc'), '—')
+})
+
+Deno.test('a cut item line ends with " … tamamı için Siparişi aç" exactly once (Berke 2026-12-26); total kept (red-first: fails without MORE)', () => {
+  assertEquals(MORE, ' … tamamı için Siparişi aç')
+  const lines = Array.from({ length: 12 }, (_, i) => ({ name: `Örnek Yemek ${i + 1}`, qty: 2, unit_price: 100 + i, detail: '+ekstra peynir, soğansız' }))
+  const r = buildParams(job(12, { lines, fulfilment: 'delivery', delivery: DELIVERY }), bodyText(5))
+  if ('reason' in r) throw new Error(r.reason)
+  assert(r.value.bodyLength <= BODY_MAX)
+  const cut = r.value.params.slice(1, 6).filter(p => p.endsWith(MORE))
+  assert(cut.length >= 1, 'no item line carries the Siparişi aç hint')
+  for (const p of r.value.params) assert(p.split('tamamı için Siparişi aç').length <= 2, p)
+  assertEquals(r.value.params[6], money(640, 'TRY'))
 })
