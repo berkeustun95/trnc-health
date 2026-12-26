@@ -74,6 +74,27 @@ test('a loaded font is used for the seven languages only, and the timer is clear
   for (const lang of ['Arabic', 'Persian', 'tr', undefined]) expect(env.headingFace(lang)).toBeNull()
 })
 
+test('a damaged file is not used, even when the phone loads it without an error', async () => {
+  const run = async info => {
+    jest.doMock('@react-native/assets-registry/registry', () => ({ getAssetByID: () => ({ fileHashes: ['abc'] }) }))
+    jest.doMock('expo', () => ({ requireOptionalNativeModule: () => ({ getInfoAsync: info }) }))
+    const env = fresh()
+    env.RN.Image.resolveAssetSource = () => ({ uri: 'file:///x.ttf' })
+    env.loadAsync.mockResolvedValue()
+    await env.rtl.renderHook(() => env.fonts.useOptionalFonts({ [LITERATA]: 1 }))
+    await tick(env, 0)
+    return env.headingFace('Turkish')
+  }
+  try {
+    expect(await run(async () => ({ exists: true, md5: 'abc' }))).toEqual({ fontFamily: LITERATA })
+    expect(await run(async () => ({ exists: true, md5: 'cut' }))).toBeNull()
+    expect(await run(async () => ({ exists: false }))).toBeNull()
+    expect(await run(() => Promise.reject(new Error('unreadable')))).toBeNull()
+  } finally {
+    jest.dontMock('expo'); jest.dontMock('@react-native/assets-registry/registry')
+  }
+})
+
 test('one failed font does not disqualify another', async () => {
   const env = await start({ Broken_400Regular: 1, [LITERATA]: 2 },
     map => (map.Broken_400Regular ? Promise.reject(new Error('x')) : Promise.resolve()))
