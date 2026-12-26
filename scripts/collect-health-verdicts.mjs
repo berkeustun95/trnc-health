@@ -38,6 +38,7 @@ export const STEP_CHECK = {
   'novest:health': 'novest_health',
   'novest:photos (live listings with no photo; fails above 10%)': 'novest_photos',
   'novest:text (no phone / e-mail / WhatsApp in stored listing text; any status)': 'novest_text',
+  'Novest unknown listing status (warning, not red)': null,
   'duty push sent recently': 'duty_push',
   'duty push send-once watch': 'duty_send_once',
   'notify:health': 'notify',

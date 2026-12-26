@@ -159,6 +159,12 @@ node scripts/check-sync-novest-auth.mjs || {
   exit 1
 }
 
+# sync-novest feed read: retries, completeness (fails closed) and database writes, offline.
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sync-novest-feed.mjs || {
+  echo "pre-push: sync-novest feed check failed — see above." >&2
+  exit 1
+}
+
 # send-duty-notification / send-weekend-digest: same gate, first in the handler, verify_jwt true; duty responses carry no user counts.
 node scripts/check-push-fn-auth.mjs || {
   echo "pre-push: push function caller check failed — see above." >&2
