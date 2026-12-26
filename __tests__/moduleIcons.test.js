@@ -24,6 +24,8 @@ jest.mock('../constants/moduleIconImages', () => {
   return { __esModule: true, default: Object.fromEntries(Object.keys(real).map(k => [k, { uri: k }])) }
 })
 
+let mockFiles = null
+jest.mock('expo', () => ({ requireOptionalNativeModule: () => mockFiles }))
 jest.mock('../components/ui', () => ({ Bone: () => null, IconButton: () => null, RemoteImage: () => null }))
 jest.mock('../lib/supabase', () => ({ supabase: {} }))
 jest.mock('../components/OliGuide', () => ({ CHIPS: [] }))
@@ -66,6 +68,7 @@ test('every module in Oli\'s search shows the icon of its tile', () => {
 
 // Module pictures only (the duty card also has a photo behind it).
 const pictures = () => screen.container.queryAll(e => e.type === 'Image' && Object.hasOwn(images, [e.props.source].flat()[0]?.uri))
+const drawnUris = () => screen.container.queryAll(e => e.type === 'Image').map(e => [e.props.source].flat()[0].uri)
 const nameOf = e => [e.props.source].flat()[0].uri
 const drawn = () => pictures().map(nameOf)
 const fail = name => fireEvent(pictures().find(e => nameOf(e) === name), 'error')
@@ -99,4 +102,32 @@ test('Home\'s two big cards draw the thicker version of their icons, and a missi
   await render(<DutyTile lang="Turkish" onPress={() => {}} height={128} summary={{ loaded: true, status: 'absent', count: 0 }} />)
   expect(screen.getByText('ion:alert-circle:15')).toBeTruthy()
   expect(drawn()).toEqual([])
+})
+
+test('only a complete picture file counts as intact', async () => {
+  const { pngComplete, pictureIntact } = require('../utils/pictureIntact')
+  for (const id of Object.keys(images)) {
+    const s = fs.readFileSync(path.join(DIR, `png/${id}.png`)).toString('latin1')
+    const flipped = s.slice(0, 200) + String.fromCharCode(s.charCodeAt(200) ^ 1) + s.slice(201)
+    expect({ id, whole: pngComplete(s), half: pngComplete(s.slice(0, s.length >> 1)), noEnd: pngComplete(s.slice(0, -1)), flipped: pngComplete(flipped) })
+      .toEqual({ id, whole: true, half: false, noEnd: false, flipped: false })
+  }
+  expect(pngComplete('')).toBe(false)
+  expect(pngComplete('this is not a real file')).toBe(false)
+  expect(await pictureIntact({ uri: 'http://dev/x.png' })).toBe(true)
+})
+
+test('a damaged file on the phone shows the icon the app had before, with no error from the picture', async () => {
+  const read = jest.fn(async uri => {
+    const b = fs.readFileSync(path.join(DIR, `png/${uri.slice(8)}.png`))
+    return (uri.endsWith('cars') ? b.subarray(0, b.length >> 1) : b).toString('base64')
+  })
+  mockFiles = { readAsStringAsync: read }
+  images.cars = { uri: 'file:///cars' }; images.towing = { uri: 'file:///towing' }
+  await render(<><ModuleIcon mod={moduleById('cars')} /><ModuleIcon mod={moduleById('towing')} /><ModuleIcon mod={moduleById('cars')} /></>)
+  await screen.findAllByText(`ion:${moduleById('cars').icon}:24`)
+  expect(screen.getAllByText(`ion:${moduleById('cars').icon}:24`)).toHaveLength(2)
+  expect(drawnUris()).toEqual(['file:///towing'])
+  expect(read).toHaveBeenCalledTimes(2)
+  mockFiles = null
 })
