@@ -70,6 +70,9 @@ const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql
 const between = (a, b) => { const i = VERIFY.indexOf(a), j = VERIFY.indexOf(b, i); if (i < 0 || j < 0) throw new Error(`verify_schema slice missing: ${a}`); return VERIFY.slice(i, j) }
 const Q1 = between('-- 1330-BEGIN', '-- 1330-END')
 const Q2 = between("UNION ALL\nSELECT '20261330_event_maintenance', 'event-maintenance: exactly", '\nORDER BY status')
+// The 1205 "no row is paused" token is global: a job inserted paused must be named there, or it reads red after its apply.
+const PAUSED_TOKEN = between("UNION ALL SELECT '20261205_data_jobs','data_jobs: no row is paused", '-- 1205-END')
+const noOtherPaused = async d => (await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::boolean AS v WHERE false\n${PAUSED_TOKEN}`))[0].v
 const tokens = async d => {
   const q1 = await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::boolean AS v WHERE false\n${Q1}`)
   const q2 = await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::text AS v WHERE false\n${Q2}`)
@@ -90,6 +93,11 @@ console.log('1. apply')
   eq('the gate answers paused', (await rows(d0, "SELECT public.data_job_gate('event-maintenance', 'edge') AS g"))[0].g, 'paused')
   for (const j of await rows(d0, "SELECT command FROM cron.job WHERE jobname LIKE 'event-maintenance%' ORDER BY jobname")) await d0.exec(j.command)
   eq('both commands run and send their own body', (await rows(d0, 'SELECT body FROM net.calls ORDER BY id')).map(x => x.body), [{ apply: true }, { apply: true, sweep: true }])
+  eq('verify_schema: the global "no row is paused" token stays OK with this job paused', await noOtherPaused(d0), true)
+  // The fixture holds few jobs, so the control adds its own paused one.
+  await d0.exec("INSERT INTO public.data_jobs (key, runner, kind, cron_jobnames, sort, switchable, paused) VALUES ('control-job', 'cron_http', 'maintenance', ARRAY['control-job'], 999, true, true)")
+  eq('and still reads red for any other paused job (control)', await noOtherPaused(d0), false)
+  await d0.exec("DELETE FROM public.data_jobs WHERE key = 'control-job'")
   eq('verify_schema: every new token reads OK after the apply', await tokens(d0), { q1: [true, true, true], q2: [true, true] })
   await d0.exec('DROP POLICY "public read event images" ON storage.objects')
   eq('and the storage-policy token goes false without that policy (control)', (await tokens(d0)).q1, [true, true, false])
