@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ─── Icon-only controls without a screen-reader name ────────────────────────
-// A TouchableOpacity / Pressable whose ONLY child is an icon (<Ionicons|Feather|MaterialIcons>)
+// A TouchableOpacity / Pressable whose ONLY child is an icon (<Ionicons|Feather|MaterialIcons|ModuleIcon|CategoryIcon>)
 // and that carries no accessibilityLabel is announced as "button" and nothing else. This finds
 // them in customer-facing screens/components (role screens allow-listed, as in check-font-family).
 //   node scripts/check-icon-labels.mjs [--report]
@@ -41,7 +41,7 @@ for (const f of files) {
     const close = src.indexOf(`</${tag}>`, i)
     if (close < 0) continue
     const inner = src.slice(i + 1, close).trim()
-    if (!/^<(Ionicons|Feather|MaterialIcons|MaterialCommunityIcons)\b[\s\S]*\/>$/.test(inner)) continue
+    if (!/^<(Ionicons|Feather|MaterialIcons|MaterialCommunityIcons|ModuleIcon|CategoryIcon)\b[\s\S]*\/>$/.test(inner)) continue
     if ((inner.match(/</g) || []).length !== 1) continue   // exactly one element: the icon
     if (/accessibilityLabel\s*=/.test(props)) continue
     out.push(`${rel}:${src.slice(0, m.index).split('\n').length}`)

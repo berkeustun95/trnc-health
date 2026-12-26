@@ -45,7 +45,7 @@ export function ServiceTile({ mod, cat, lang, onPress, width = TILE_WIDTH }) {
       accessibilityRole="button" accessibilityLabel={mod.soon ? `${spoken}, ${t('hrSoonBadge', lang)}` : spoken}>
       <View>
         {/* One neutral well for every tile; the group colour lives in the icon and the panel's dot. */}
-        <CategoryIcon icon={mod.icon} brand={{ bg: colors.soft, ink: CATEGORY[cat].ink }} size={52} />
+        <CategoryIcon mod={mod} brand={{ bg: colors.soft, ink: CATEGORY[cat].ink }} size={52} />
         {mod.soon && (
           <View style={s.soon}><Text style={s.soonText} numberOfLines={1} maxFontSizeMultiplier={cap}>{t('hrSoonBadge', lang)}</Text></View>
         )}

@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
-import { Ionicons } from '@expo/vector-icons'
 import { colors } from '../../constants/theme'
+import ModuleIcon from '../ui/ModuleIcon'
 import { t } from '../../constants/i18n'
 import { GRID_COLUMNS, GRID_LABEL_HEIGHT, GRID_LABEL_LINE_HEIGHT } from '../../constants/homeModules'
 import { TILE_FONT_MANROPE } from '../../constants/flags'
@@ -90,7 +90,7 @@ export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_C
       accessibilityLabel={subKey ? `${t(labelKey, lang)}, ${t(subKey, lang)}` : t(labelKey, lang)}
     >
       <View style={[s.icon, { backgroundColor: tint.bg }]}>
-        <Ionicons name={mod.icon} size={24} color={tint.fg} />
+        <ModuleIcon mod={mod} size={24} color={tint.fg} />
       </View>
       {/* The edit sheet's check/pin marker. A render prop rather than a boolean, so this
           file never learns what a pin is — it only knows something may sit on the icon. */}
