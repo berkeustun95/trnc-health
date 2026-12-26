@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { t } from '../constants/i18n'
 import { formatPrice, eateryListMode, eateryItemOptions } from '../constants/eatery'
 import { QUIZ_GENERAL, quizSteps, quizToggle, quizMatch, quizSideOrderable, quizBasketSummary, quizBarPartner } from '../constants/eateryQuiz'
-import { colors, font, type, radii, space, elevation, press, motion, TAP } from '../constants/theme'
+import { colors, font, type, scale, radii, space, elevation, press, motion, TAP } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { ScreenHeader, Card, Button, RemoteImage, haptic, PageCanvas } from './ui'
 import { EateryLogo, eateryImageUrl } from './EateryBits'
 import { QtyStepper, DishOptionsSheet, OrderBar } from './EateryOrder'
@@ -210,7 +211,7 @@ function ResultCard({ entry, lang, canOrder, phone, basket, reduce, scoped, onPr
       {sides.length > 0 && (
         <Expand open={showSides} reduce={reduce}>
           <View style={st.side}>
-            <Text style={st.sidesTitle} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
+            <Text style={[st.sidesTitle, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
             {sides.map((line, k) => (
               <SideRow key={sideItems[k].id} item={sideItems[k]} text={line} qty={dishQty(basket, sideItems[k].id)} orderable={sideOk[k]} hasOpts={eateryItemOptions(sideItems[k]).length > 0} lang={lang}
                 onToggle={() => toggleSide(sideItems[k])} phone={phone} />
@@ -313,7 +314,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
     <Animated.View collapsable={false} style={[StyleSheet.absoluteFill, { transform: [{ translateX: slide }] }]} accessibilityViewIsModal>
       <PageCanvas>
       <SafeAreaView style={st.page} edges={['top']}>
-        <ScreenHeader lang={lang} title={t('eateryQuizCardTitle', lang)} onBack={goBack} />
+        <ScreenHeader lang={lang} title={t('eateryQuizCardTitle', lang)} onBack={goBack} adaHeading />
         <View style={st.progress}>
           <Dots step={step} total={total} />
           {!!cur && (
@@ -327,7 +328,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
             <>
               <View style={st.qRow}>
                 <Image source={require('../assets/oli-button.png')} style={st.qMascot} resizeMode="contain" accessibilityIgnoresInvertColors />
-                <Text ref={headRef} style={st.question} accessibilityRole="header">{t(cur.q, lang)}</Text>
+                <Text ref={headRef} style={[st.question, headingFace(lang)]} accessibilityRole="header">{t(cur.q, lang)}</Text>
               </View>
               {!!cur.hint && (
                 <Text style={[st.hint, capHit && st.hintHit]} accessibilityLiveRegion="polite">{t(cur.hint, lang)}</Text>
@@ -349,7 +350,7 @@ export function QuizPage({ lang, open, rows, reduce, scoped = false, config = QU
             </>
           ) : (
             <>
-              <Text ref={headRef} style={[st.question, { flex: 0 }]} accessibilityRole="header">{t('eateryQuizResultTitle', lang)}</Text>
+              <Text ref={headRef} style={[st.question, { flex: 0 }, headingFace(lang)]} accessibilityRole="header">{t('eateryQuizResultTitle', lang)}</Text>
               {!!result && result.dishes.length === 0 ? (
                 <View style={st.empty}>
                   <Ionicons name="restaurant-outline" size={44} color={colors.textSecondary} />
