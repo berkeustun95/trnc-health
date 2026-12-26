@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { searchMatch } from '../utils/searchFold'
-import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
+import { HIDE_KINDS, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchOr, splitByDate } from '../utils/adminEventHide'
 import {
   View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator,
   Modal, TextInput, Switch, ScrollView, Alert, Linking, RefreshControl, Keyboard,
@@ -2563,7 +2563,6 @@ const EVENT_FILTERS = [
 const EVENT_COLS = 'id, title, description, organizer_name, start_date, end_date, location, location_url, images, category, status, rejection_reason, created_at, source'
 const UP_LIMIT = 300
 const PAST_LIMIT = 100
-const LIST_LIMIT = 300
 
 function eventWhen(iso) {
   const d = new Date(iso)
@@ -2738,25 +2737,22 @@ export function EventsTab({ openAt }) {
       return q
     }
     const nowIso = new Date().toISOString()
-    let rows = []
-    let total = 0
-    if (filter === 'approved') {
-      const [up, past] = await Promise.all([
-        base().eq('status', 'approved').gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
-        base().eq('status', 'approved').lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
-      ])
-      rows = [...(up.data ?? []), ...(past.data ?? [])]
-      total = (up.count ?? 0) + (past.count ?? 0)
-    } else {
-      let q = base().order('created_at', { ascending: false }).limit(LIST_LIMIT)
-      if (filter === 'hidden' || filter === 'rejected') q = q.eq('status', 'rejected')
-      else if (filter !== 'all') q = q.eq('status', filter)
-      const { data, count } = await q
-      rows = data ?? []
-      total = count ?? rows.length
+    const scoped = () => {
+      const q = base()
+      if (filter === 'hidden' || filter === 'rejected') return q.eq('status', 'rejected')
+      return filter === 'all' ? q : q.eq('status', filter)
     }
+    // Three reads: not started yet, started but still running, started. The last two overlap; each row is kept once.
+    const [up, running, past] = await Promise.all([
+      scoped().gte('start_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+      scoped().lt('start_date', nowIso).gte('end_date', nowIso).order('start_date', { ascending: true }).limit(UP_LIMIT),
+      scoped().lt('start_date', nowIso).order('start_date', { ascending: false }).limit(PAST_LIMIT),
+    ])
+    const seen = new Set()
+    let rows = [...(up.data ?? []), ...(running.data ?? []), ...(past.data ?? [])].filter(e => !seen.has(e.id) && seen.add(e.id))
+    const total = (up.count ?? 0) + (past.count ?? 0)
     const received = rows.length
-    if (filter === 'hidden') rows = sortHidden(rows.filter(isHiddenEvent))
+    if (filter === 'hidden') rows = rows.filter(isHiddenEvent)
     if (filter === 'rejected') rows = rows.filter(e => !isHiddenEvent(e))
     // The server wildcard is loose on Turkish letters; this keeps only real matches.
     if (term) rows = rows.filter(e => searchMatch([e.title, e.organizer_name, e.location].filter(Boolean).join(' '), term))
@@ -2847,14 +2843,11 @@ export function EventsTab({ openAt }) {
     ])
   }
 
-  let listData = events
-  if (filter === 'approved') {
-    const { up, past } = splitByDate(events, Date.now())
-    listData = [
-      ...(up.length ? [{ _h: `Upcoming (${up.length})` }, ...up] : []),
-      ...(past.length ? [{ _h: `Past (${past.length})` }, ...past] : []),
-    ]
-  }
+  const { up, past } = splitByDate(events, Date.now())
+  const listData = [
+    ...(up.length ? [{ _h: `Upcoming (${up.length})` }, ...up] : []),
+    ...(past.length ? [{ _h: `Past (${past.length})` }, ...past] : []),
+  ]
 
   return (
     <View style={{ flex: 1 }}>

@@ -994,6 +994,14 @@
       "since": "2026-12-26",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 901,
+      "commit": "36145de4652d4ab171de9d2318214beecee3db60",
+      "what": "Admin Events: every tab in event-date order; started-but-running events under Upcoming",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Not in the 4 Jan Döveç release; ships right after. Only after Berke has seen it on Preview (after 4 Jan) and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
