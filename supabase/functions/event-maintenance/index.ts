@@ -5,11 +5,11 @@
 //   POST { "apply": true, "sweep": true }  → the daily sweep: the same plus deleting files whose submission is gone
 //   headers: Authorization: Bearer <service_role key>
 //
-// Paused in Data jobs = a dry run. service_role callers only. verify_jwt = true. Logs and answers carry codes and counts only.
+// Paused in Data jobs = a dry run; a switch that cannot be read = nothing runs. service_role callers only. verify_jwt = true. Logs and answers carry codes and counts only.
 // supabase-js is pinned: the move between buckets needs storage-js's destinationBucket (proved by supabase_js_test.ts).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.106.2'
-import { run } from './run.ts'
-import { dataJobGate, recordDataJobRun } from '../_shared/data-jobs.mjs'
+import { gateAnswer, run } from './run.ts'
+import { recordDataJobRun } from '../_shared/data-jobs.mjs'
 
 const JOB = 'event-maintenance'
 const URL_ = Deno.env.get('SUPABASE_URL')!
@@ -27,7 +27,8 @@ Deno.serve(async req => {
   const cfg = { url: URL_, key: KEY, log }
   const r = await run(req.headers.get('Authorization'), KEY, body, {
     client: admin,
-    gate: () => dataJobGate(cfg, JOB) as Promise<'run' | 'paused'>,
+    gate: async () => gateAnswer(await admin.rpc('data_job_gate', { p_job: JOB, p_source: 'edge', p_run_ref: null })
+      .abortSignal(AbortSignal.timeout(5000))),
     now: () => Date.now(),
     log,
     record: (outcome, cls) => recordDataJobRun(cfg, JOB, outcome, cls, started),

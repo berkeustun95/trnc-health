@@ -26,7 +26,7 @@ const REASONS: Record<string, string> = { public_orphan: PUBLIC_BUCKET, private_
 export interface Deps {
   // deno-lint-ignore no-explicit-any
   client: any
-  gate(): Promise<'run' | 'paused'>
+  gate(): Promise<'run' | 'paused' | 'unknown'>
   now(): number
   log(code: string): void
   record?(outcome: 'ok' | 'failed' | 'warning', errorClass: string | null): Promise<unknown>
@@ -35,6 +35,10 @@ export interface Deps {
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>
 type Counts = Record<string, number>
+
+// This job deletes files, so its pause switch fails closed (the shared dataJobGate answers 'run' when it cannot ask).
+export const gateAnswer = (r: { data: unknown; error: unknown }) =>
+  !r.error && (r.data === 'run' || r.data === 'paused') ? r.data : 'unknown'
 
 export const isLiveRow = (ev: Row | null | undefined, now: Date) =>
   !!ev && ev.source === 'organizer' && ev.status === 'approved' && !ev.hidden_at && ev.removed_by_admin !== true && !isEventOver(ev, now)
@@ -86,7 +90,15 @@ export async function run(authorization: string | null, serviceKey: string, inpu
   // Dry unless asked. Paused in Data jobs = a dry run too; the gate itself records that skip.
   let apply = body.apply === true
   let paused = false
-  if (apply && await d.gate() === 'paused') { apply = false; paused = true }
+  if (apply) {
+    const gate = await d.gate().catch(() => 'unknown' as const)
+    if (gate === 'paused') { apply = false; paused = true }
+    else if (gate !== 'run') {
+      d.log('gate_failed')
+      try { await d.record?.('failed', 'gate_failed') } catch { d.log('record_failed') }
+      return { status: 500, body: { applied: false, paused: false, sweep, error: 'gate_failed' } }
+    }
+  }
 
   const started = d.now()
   const late = () => d.now() - started >= MOVE_BUDGET_MS

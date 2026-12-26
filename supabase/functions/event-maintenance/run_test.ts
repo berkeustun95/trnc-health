@@ -1,6 +1,6 @@
 // deno test supabase/functions/event-maintenance/run_test.ts
 // The client is a fake (buckets, tables, the three work RPCs); the move code under test is the real shared copy.
-import { run, isLiveRow, DELETE_CAP, FILE_CAP, MOVE_BUDGET_MS, PUBLIC_DELETE_BRAKE, type Deps } from './run.ts'
+import { run, gateAnswer, isLiveRow, DELETE_CAP, FILE_CAP, MOVE_BUDGET_MS, PUBLIC_DELETE_BRAKE, type Deps } from './run.ts'
 
 const token = (role: string) => `Bearer x.${btoa(JSON.stringify({ role })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`
 const SERVICE = token('service_role')
@@ -95,7 +95,7 @@ function rig(w: World, o: { paused?: boolean; failMove?: (from: string, to: stri
   }
   const has = (bucket: string, path: string) => files.has(`${bucket}|${path}`)
   const go = (input: unknown, auth: string = SERVICE) => run(auth, 'the-key', input, deps)
-  return { go, calls, has, files, tables }
+  return { go, calls, has, files, tables, deps }
 }
 
 // one cancelled event with a public poster and an open queue row
@@ -143,6 +143,18 @@ Deno.test('paused = dry run: nothing moves, deletes or closes, and the run does 
   const r = await t.go(SWEEP)
   assert(r.body.paused === true && r.body.applied === false && t.calls.gate === 1, 'not paused')
   assert(!t.calls.moves.length && !t.calls.removed.length && !t.calls.updates.length && !t.calls.records.length, 'a paused run changed something')
+})
+
+Deno.test('a pause switch that cannot be read stops the run before any change', async () => {
+  eq([gateAnswer({ data: 'run', error: null }), gateAnswer({ data: 'paused', error: null }), gateAnswer({ data: null, error: { message: 'x' } }),
+    gateAnswer({ data: null, error: null }), gateAnswer({ data: 'run', error: {} })], ['run', 'paused', 'unknown', 'unknown', 'unknown'], 'gate answers')
+  for (const gate of [() => Promise.resolve('unknown' as const), () => Promise.reject(new Error('x'))]) {
+    const t = rig({ events: [liveEvent(1, [url(1)], { status: 'cancelled' })], subs: [submission(1)], files: [[PUB, pub(1)]], unwanted: [{ name: pub(1), submission_id: SUB(1) }] })
+    const r = await run(SERVICE, SERVICE.slice(7), SWEEP, { ...t.deps, gate })
+    eq([r.status, r.body.applied, r.body.error], [500, false, 'gate_failed'], 'answer')
+    assert(!t.calls.moves.length && !t.calls.removed.length && !t.calls.updates.length, 'something changed')
+    eq(t.calls.records.length, 1, 'the failure is recorded')
+  }
 })
 
 Deno.test('old posters of an edited live event move; the current one stays', async () => {
