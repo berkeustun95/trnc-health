@@ -120,6 +120,7 @@
     "strip:slides": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-strip-slides.mjs",
     "eatery:images:test": "node scripts/test-eatery-images.mjs",
     "eatery:orphan-prune:test": "node scripts/test-eatery-orphan-prune.mjs",
+    "eatery:auto-orders:sql:test": "node scripts/test-eatery-auto-orders-sql.mjs",
     "eatery:hours:sql:test": "node scripts/test-eatery-hours-sql.mjs",
     "rental:sql:test": "node scripts/test-rental-sql.mjs",
     "rental:photos:test": "node scripts/test-rental-photos.mjs",
