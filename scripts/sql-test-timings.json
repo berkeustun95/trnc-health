@@ -90,6 +90,7 @@
  "test-onboarding-s1-sql.mjs": 69,
  "test-onboarding-start-choice-sql.mjs": 13,
  "test-onboarding-v2-weekly-sql.mjs": 5,
+ "test-order-testers-remove-a-sql.mjs": 7,
  "test-order-testers-sql.mjs": 11,
  "test-partner-booking-requests-retention-sql.mjs": 14,
  "test-partner-booking-requests-sql.mjs": 11,
