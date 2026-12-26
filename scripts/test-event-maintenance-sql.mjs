@@ -69,7 +69,7 @@ const as = async (d, role, sub, sql, anonymous = false) => {
 const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
 const between = (a, b) => { const i = VERIFY.indexOf(a), j = VERIFY.indexOf(b, i); if (i < 0 || j < 0) throw new Error(`verify_schema slice missing: ${a}`); return VERIFY.slice(i, j) }
 const Q1 = between('-- 1330-BEGIN', '-- 1330-END')
-const Q2 = between("UNION ALL\nSELECT '20261330_event_maintenance', 'event-maintenance: exactly", '\nORDER BY status')
+const Q2 = between('-- 1330-Q2-BEGIN', '-- 1330-Q2-END')
 // The 1205 "no row is paused" token is global: a job inserted paused must be named there, or it reads red after its apply.
 const PAUSED_TOKEN = between("UNION ALL SELECT '20261205_data_jobs','data_jobs: no row is paused", '-- 1205-END')
 const noOtherPaused = async d => (await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::boolean AS v WHERE false\n${PAUSED_TOKEN}`))[0].v

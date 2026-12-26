@@ -11026,6 +11026,35 @@ SELECT '20261270_admin_users_audit_lock', 'purge-admin-audit: schedule 47 3 * * 
             ELSE 'WRONG SCHEDULE OR COMMAND ← FIX' END
 -- 1205-Q2-END
 
+-- 1330-Q2-BEGIN
+UNION ALL
+SELECT '20261330_event_maintenance', 'event-maintenance: exactly one job, active, schedule 2-57/5 * * * * (every 5 minutes), Vault key, apply body, 120 s timeout, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance' AND active
+                    AND schedule = '2-57/5 * * * *'
+                    AND command LIKE '%/functions/v1/event-maintenance''%'
+                    AND command LIKE '%''{"apply": true}''::jsonb%'
+                    AND command LIKE '%timeout_milliseconds := 120000%'
+                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-maintenance IS NOT THE ACTIVE JOB AT 2-57/5 * * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
+UNION ALL
+SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, active, schedule 37 1 * * * (daily sweep), Vault key, apply body, 120 s timeout, no inline key',
+       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep') = 1
+             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep' AND active
+                    AND schedule = '37 1 * * *'
+                    AND command LIKE '%/functions/v1/event-maintenance''%'
+                    AND command LIKE '%''{"apply": true, "sweep": true}''::jsonb%'
+                    AND command LIKE '%timeout_milliseconds := 120000%'
+                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
+                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
+              THEN 'OK'
+            ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 37 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'));
+-- 1330-Q2-END
+
 UNION ALL
 -- ─── 1139: duty-push and google-places-refresh wait 60 s for pg_net's reply (the 5 s default logged a timeout 2026-10-26 15:00Z) ───
 -- The duty-push SCHEDULE is no longer this token's fact: 20261221 moved it to 27,57 and its own token below owns it (one count, one owner).
@@ -11197,32 +11226,6 @@ SELECT '20261321_eatery_auto_orders', 'purge-eatery-order-contacts: exactly one 
               THEN 'OK'
             ELSE 'purge-eatery-order-contacts IS NOT THE ACTIVE 2-HOUR DELETE AT 3-58/5 * * * * ← FIX (20261321)' END
  WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
-UNION ALL
-SELECT '20261330_event_maintenance', 'event-maintenance: exactly one job, active, schedule 2-57/5 * * * * (every 5 minutes), Vault key, apply body, 120 s timeout, no inline key',
-       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance') = 1
-             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance' AND active
-                    AND schedule = '2-57/5 * * * *'
-                    AND command LIKE '%/functions/v1/event-maintenance''%'
-                    AND command LIKE '%''{"apply": true}''::jsonb%'
-                    AND command LIKE '%timeout_milliseconds := 120000%'
-                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
-                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
-              THEN 'OK'
-            ELSE 'event-maintenance IS NOT THE ACTIVE JOB AT 2-57/5 * * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
- WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
-UNION ALL
-SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, active, schedule 37 1 * * * (daily sweep), Vault key, apply body, 120 s timeout, no inline key',
-       CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep') = 1
-             AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep' AND active
-                    AND schedule = '37 1 * * *'
-                    AND command LIKE '%/functions/v1/event-maintenance''%'
-                    AND command LIKE '%''{"apply": true, "sweep": true}''::jsonb%'
-                    AND command LIKE '%timeout_milliseconds := 120000%'
-                    AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
-                    AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
-              THEN 'OK'
-            ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 37 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
- WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'));
 ORDER BY status ASC, migration;
 
 
