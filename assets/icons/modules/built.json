@@ -1,0 +1,110 @@
+{
+  "accommodation": {
+    "svg": "7e40297fb08f7c3b0107bdce98066733d76940b9be598f4864b518b68748f433",
+    "png": "306a57c36bac186c3784498b337dfd6a6fb20a025eaa0321e57fb2305542be17"
+  },
+  "cars": {
+    "svg": "88cac13d6a3e43bc76d6466f227b7092e3c410da4fa28431f46b71c20723186e",
+    "png": "fac557568517836db36f8a94e0744e63cea888ee9e1e135955a769ef973579c3"
+  },
+  "duty": {
+    "svg": "77fca9eac4c3afff04d66d56631fcb0e8d564a3a44e33d1959bf84cc961acb28",
+    "png": "a5ec44161928bf1cbde0ba9a9bc7a765eb2761dca3a7818a0b01ad41507f6924"
+  },
+  "duty-bold": {
+    "svg": "5c467291c83be93474b6328327882149880ddfbc01eeaf36545182cfb52715a7",
+    "png": "92fcfd5438e8737e889b2341759a261e3209a9da0396368d1cc6b87aa35f90f2"
+  },
+  "eatery": {
+    "svg": "d69bfec7a24563cbba191c0a4f3b9e5fd86a715956af283bda26a205a6d2d548",
+    "png": "d99b949290f9e427fe5f57e21e88b3be010dda91452f715c9aa5adf915193144"
+  },
+  "ehliyet": {
+    "svg": "ddcaf9a04e3dbf9cc538209d5f8dac42c7309706937159854fcb86c16a043428",
+    "png": "940169cea0dc4dcabd4b22e4b314fc63076ce82188c869c585b2be3555a34e91"
+  },
+  "emergency": {
+    "svg": "d7597c3309059b9ef659f4c578472de87ab580b779c24a9900ef261ebefb4dcf",
+    "png": "2ba79e6d93e0c08ea8a380cfa18453a80a1c56ec88f9083efe6b90526d451b93"
+  },
+  "emergency-bold": {
+    "svg": "48766bf820eff204d4d837b5f83009878fffdbd7b055c37e11bca3d4ec6deff7",
+    "png": "b52338f900a5fe156d8652df783b6565a3403d3ba209e16b07348abb8648fea5"
+  },
+  "esim": {
+    "svg": "29de8a80e10e13ef92a414e1fde0a5383fd70a27c12fde13423ad65b00838033",
+    "png": "dc2cde4a866bf97d5c6ed7778a4bd5bca5f936a64ac1733c385dab8b805b3ea7"
+  },
+  "events": {
+    "svg": "2bcfe2829cb9d032b7481f280c945d87cdd6443220c1425908a0316aa88a80f4",
+    "png": "faf323354b43247be8aa442c62187bd6f17e001aa757132ab8ecad732e6a3eca"
+  },
+  "exchangeRates": {
+    "svg": "7c0d184ddecdf87ad73e7090dcf46a2f27fe6096045110fefb3af67a7b3331e4",
+    "png": "ecceed8330da5b88080cc3219d6bc5ff7caea723c82b80d2355bb79c9d2723d5"
+  },
+  "exploreTab": {
+    "svg": "145ead27eaca2968795bb482eba29e02f4bb6abc15ced3ddf722353bda8a3b8e",
+    "png": "bb76c06bc186e96bb9bf5afc2d29a6dc8e07254c1d840f8a60809d24d34256f6"
+  },
+  "games": {
+    "svg": "b3d2b0f1a6bda4b1eb9850bb6b75067ce17d4eae727e3e1c3772a51020333414",
+    "png": "5957b2b9b89e4318c49e227a55445c3abe72f85b27772ffde0ccda5881f035ec"
+  },
+  "health": {
+    "svg": "c51e2fd338d133aa157d9948215a817118400531c01c81f5eb782b7f9c5601ed",
+    "png": "74d956b60dfafcd25c26cb280d9ab2269076cd0af252757b69330d3f0a9f279d"
+  },
+  "homeServices": {
+    "svg": "90c020ecad8ebafb035ca8e081e9d88ca8f474187f08594e3aede330eded829d",
+    "png": "1c3a962b41f0a88c4129723337210e9289b1a58d0bf8ef9213de9cb4b60044e7"
+  },
+  "hotels": {
+    "svg": "4d24e18893a6cdcd36bf7e114dec4da95cf6f34bea6786e77451f2b996c85eca",
+    "png": "2e53dad8751f759d4abed7047e848cf2ff45e5588cac85ccea34fe3b3e54660f"
+  },
+  "insurance": {
+    "svg": "7f45fa56fea6915d8697de3a3ab7a66cfe9fcf8d4eb1ec2ccb2bf1a610a5db9e",
+    "png": "e4b18a198483c99cb10714d77f4e3b367bbdbb70d485cbf7a7f5e585829776a9"
+  },
+  "jobPostings": {
+    "svg": "a3fdb1d4e06be47535adcd544e634cd5c6225d3df61adf3e7f05bee458d720c3",
+    "png": "ca99542f9e262422b17e3c7ee708b30a39258069ac28d4d2e16d9db3e35d15c3"
+  },
+  "liveScores": {
+    "svg": "c5912f15623c52d7ce59d90c639f864cec3b5d2da677ce6211128715d45cf627",
+    "png": "eae31686be42ebd15b0c57764d3af22bb875a4f52f488d6d62bd3f9aca05c95c"
+  },
+  "marketplace": {
+    "svg": "d1f6882857dac355c8229a7d3b0000796de0d3b1cf279fd45969bf934f3a0adf",
+    "png": "90ada6e3040fd870e32edf4ffd084a8bb2bb8d58f932940352214f600c9b1854"
+  },
+  "municipal": {
+    "svg": "76ff27fe1516139f9375d3df5458b96809a36986aac3185e904e1cef038e3d04",
+    "png": "ac1010b596e35c99325a05ad7e5d66c3071ed6176951aaaaf0d1af8f0d181946"
+  },
+  "newcomerEssentials": {
+    "svg": "bea7d78e71476c501a0251695381f164d891c0faa618c19684609ef1a26d0e82",
+    "png": "04db6598c541e9ead0db95e5444078877fb1ed8624169551a81b1b8cac74213c"
+  },
+  "pets": {
+    "svg": "7f570ee3dc42aafb121ec24cd6cb4a8e9c72ef9d0d7b6ab0c548eb5d4613ac97",
+    "png": "83f76de1825194622e55b956425c64bd0db237056d8d87f923a96b775549aaae"
+  },
+  "studentHub": {
+    "svg": "1cdc19d2b4305b0932f580a62eccb1d8edf8a3e5d4e3ecf46e0ab0c46122e358",
+    "png": "956dd5d3e2c48b032ccd7c3bd0470fff3b282cc145974f51298a82e0388d353c"
+  },
+  "towing": {
+    "svg": "b42b4e93b890bbd55a102eb3458e4681e49a0de428266959533b0061dcec2278",
+    "png": "a67a323d492cbd48a012e2ec2f4aaaaf40b828499a570f9177acd2d6c61ede1b"
+  },
+  "transport": {
+    "svg": "d785fd747da60f7f2aabeabfa138c0e46398f76fee42c6be6072559a0adb3573",
+    "png": "9423a3d3cba8463bd69de6336e724a4bece95fb7560ef452ee04c942dc6fa8ed"
+  },
+  "walkingRoutes": {
+    "svg": "c39e24b7b56840ce01e84bfdc6e3d970bde7b6063592eb7413e8dde8b30f4306",
+    "png": "5dfc54b1d5b469b8dad54bae12f762f89b43538d7a1a648d3065ff1d4d654767"
+  }
+}

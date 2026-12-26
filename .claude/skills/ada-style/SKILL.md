@@ -45,9 +45,10 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
 
 ## 3. Home tiles: one neutral well, group colour in the icon, labels Medium
 - Module icons are ADA's own line set (elegance pass a, Berke 2026-12-25): one SVG per module in `assets/icons/modules/` (24 grid, stroke 1.7,
-  round ends, no fill), built into `assets/fonts/AdaModules.ttf` by `scripts/build-module-icons.py` and drawn by `ModuleIcon` /
-  `CategoryIcon mod={…}`. A font, not react-native-svg, so it needs no store build. A module with no drawing falls back to its Ionicon.
-  New module = new SVG + re-run the script; never edit the .ttf or `moduleIconGlyphs.json` by hand. `__tests__/moduleIcons.test.js` guards it.
+  round ends, no fill), built into one small picture each by `node scripts/build-module-icons.mjs` and drawn, tinted, by `ModuleIcon` /
+  `CategoryIcon mod={…}`. Pictures, not react-native-svg (store build) and not a font (a damaged font shows wrong characters). A module with
+  no drawing, or a picture that does not load, shows its Ionicon. New module = new SVG + re-run the script; never edit `png/`, `built.json`
+  or `moduleIconImages.js` by hand. `__tests__/moduleIcons.test.js` guards it.
 - Icon well: `CategoryIcon`, 52×52, radius `radii.tile` (16), background = `colors.soft` for every tile,
   icon = the category's ink (elegance pass d, Berke 2026-12-25; was the category's soft tint), icon size `round(size × 0.46)`.
 - Category tints (`category` in theme.js), bg / ink:
@@ -113,7 +114,7 @@ pin, restyle its placement or reorder around it without Berke's explicit go. Aud
 once as "pending Berke", never as a fix.
 
 ## Type, radii, spacing, elevation, motion (theme.js)
-- Fonts: Inter only for text (`font.regular/medium/semibold/bold`; `AdaModules` is the module icon font, §3); `check-font-family.mjs` guards it.
+- Fonts: Inter only for text (`font.regular/medium/semibold/bold`); `check-font-family.mjs` guards it.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·
   sheetTitle 17/22 B · sectionHeading 18/24 B · detailTitle 24/30 B · heroHeadline 26/32 B ·
   pageTitle 28/34 B · display 30/36 B.
