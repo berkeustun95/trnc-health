@@ -3924,7 +3924,8 @@ WITH report AS (
     -- (b) data_jobs_overview: EXECUTE held by nobody but the owner (record_data_job_run moved to the 1250 token when 20261250 replaced it with the seven-argument function);
     --     admin_data_jobs: authenticated yes, anon no; (c) the admin gate is the three-part shape and the overview reads cron's result ONLY for cron_sql
     --     (the stale / no_record arm order is the 1210 token's: 20261210 replaced the overview body);
-    -- (d) no row is paused (20261210 made seven rows switchable: the 1210 H token owns that set).
+    -- (d) no row is paused (20261210 made seven rows switchable: the 1210 H token owns that set). Except 'eatery-order-send': 20261321 inserts it
+    --     PAUSED on purpose (off until the owner switches the first restaurant on); its state is the admin's switch, asserted by no token.
     UNION ALL SELECT '20261205_data_jobs','data_jobs + data_job_runs: RLS on, 0 policies, no client privilege (table or column), service_role writes',
       COALESCE((SELECT bool_and(c.relrowsecurity) FROM pg_class c WHERE c.oid IN (to_regclass('public.data_jobs'), to_regclass('public.data_job_runs'))), false)
       AND to_regclass('public.data_jobs') IS NOT NULL AND to_regclass('public.data_job_runs') IS NOT NULL
@@ -3957,8 +3958,8 @@ WITH report AS (
                AND pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) NOT LIKE '%j.command%'
                AND pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) NOT LIKE '%net._http_response%'
                AND pg_get_functiondef(to_regprocedure('public.data_jobs_overview(timestamptz)')) LIKE '%''attention'', (j.state IN (''failed'', ''stale'') OR (j.state = ''inactive'' AND j.expected_every IS NOT NULL))%', false)
-    UNION ALL SELECT '20261205_data_jobs','data_jobs: no row is paused (a pause is an admin act; the switchable set is the 1210 H token)',
-      COALESCE((SELECT (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.data_jobs WHERE paused', false, true, '')))[1]::text = '0'
+    UNION ALL SELECT '20261205_data_jobs','data_jobs: no row is paused except eatery-order-send (a pause is an admin act; the switchable set is the 1210 H token)',
+      COALESCE((SELECT (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.data_jobs WHERE paused AND key IS DISTINCT FROM ''eatery-order-send''', false, true, '')))[1]::text = '0'
                  WHERE to_regclass('public.data_jobs') IS NOT NULL), false)
     -- 1205-END
     -- 1210-BEGIN
