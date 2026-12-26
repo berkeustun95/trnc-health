@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
 import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius, TAP, type, category as CATEGORY } from '../../constants/theme'
+import { colors, radius, TAP, type, scale, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { headingFace } from '../../utils/headingFace'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
@@ -117,7 +118,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.header}>
-            <Text style={s.title}>{t('favEditTitle', lang)}</Text>
+            <Text style={[s.title, scale.heading, headingFace(lang)]}>{t('favEditTitle', lang)}</Text>
             <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
