@@ -54,6 +54,7 @@ function moverClient(d: Deps, late: () => boolean, only?: { dir: string; names: 
     from: (t: string) => c.from(t),
     rpc: async (name: string, args: Row) => {
       if (name !== 'admin_event_flags') return c.rpc(name, args)
+      // unpaged-ok: the shared copy asks for at most 100 ids
       const { data, error } = await c.from('events').select('id, hidden_at, removed_by_admin').in('id', args.p_ids)
       if (error) return { data: null, error }
       return { data: (data ?? []).map((e: Row) => ({ event_id: e.id, hidden_at: e.hidden_at, removed_by_admin: e.removed_by_admin })), error: null }
