@@ -118,7 +118,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.header}>
-            <Text style={[s.title, scale.heading, headingFace(lang)]}>{t('favEditTitle', lang)}</Text>
+            {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
+            <Text style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.5}>{t('favEditTitle', lang)}</Text>
             <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>

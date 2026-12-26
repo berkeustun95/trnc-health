@@ -1495,7 +1495,8 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               {/* "Blocked reviewers" until 20261029 — this list now also holds people
                   blocked from a profile page or a conversation, so the heading had to
                   stop naming one of the two ways in. */}
-              <Text style={sectionTitle}>{t('blockedPeople', lang)}</Text>
+              {/* Russian "Заблокированные" is wider than the whole phone at the largest text size: cap its growth. */}
+              <Text style={sectionTitle} maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}</Text>
               {/* ► AN UNNAMED ROW SAYS WHY IT IS UNNAMED. A bare date reads as a bug —
                       three identical rows and no way to tell them apart. The reason is
                       real and the user will accept it once told: reviews carry no name,
