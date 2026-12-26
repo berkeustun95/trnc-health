@@ -6,7 +6,7 @@ import { t } from '../constants/i18n'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { EATERY_CATEGORY_KEY, eateryOpenStatus } from '../constants/eatery'
-import { colors, type, space, listBottomPad } from '../constants/theme'
+import { colors, font, type, space, listBottomPad } from '../constants/theme'
 import { ScreenHeader, ErrorState, Card, CardSkeleton, ModuleScreen } from '../components/ui'
 import { EateryLogo, PlaceholderTag, useReduceMotion } from '../components/EateryBits'
 import { QuizEntryCard, QuizPage } from '../components/EateryQuiz'
@@ -36,20 +36,18 @@ function PartnerCard({ partner, lang, onPress }) {
         <View style={s.text}>
           <Text style={s.name} numberOfLines={2}>{partner.name}</Text>
           <Text style={s.cat} numberOfLines={1}>{category}</Text>
-          <View style={s.meta}>
-            {!!regionKey && (
+          {!!regionKey && (
+            <View style={s.meta}>
               <View style={s.metaItem}>
                 <Ionicons name="location-outline" size={13} color={colors.textSecondary} />
                 <Text style={s.metaText} numberOfLines={1}>{t(regionKey, lang)}</Text>
               </View>
-            )}
-            {!!open && (
-              <Text style={[s.metaText, open.tone === 'ok' ? s.ok : open.tone === 'warn' ? s.warn : null]} numberOfLines={1}>{open.text}</Text>
-            )}
-          </View>
+            </View>
+          )}
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
       </View>
+      {!!open && <Text style={[s.open, open.tone === 'ok' ? s.ok : open.tone === 'warn' ? s.warn : null]}>{open.text}</Text>}
       {!!partner.placeholder && <PlaceholderTag lang={lang} style={s.tag} />}
       {partner.is_active === false && <PlaceholderTag lang={lang} labelKey="eateryUnpublishedTag" style={s.tag} />}
     </Card>
@@ -168,6 +166,7 @@ const s = StyleSheet.create({
   meta:     { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[12], rowGap: 2, marginTop: 6 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
   metaText: { ...type.meta, color: colors.textSecondary, flexShrink: 1 },
+  open:     { ...type.body, fontFamily: font.semibold, color: colors.textSecondary, marginTop: space[8] },
   ok:       { color: colors.primaryDark },
   warn:     { color: colors.dangerInk },
   tag:      { marginTop: space[12] },
