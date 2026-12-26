@@ -17,8 +17,8 @@ Deno.test('pickup, 2 items: template ada_siparis_2, {{1}} code, items, total, "G
   assertEquals(b.payload, 's:41')
 })
 
-Deno.test('the number of parameters is always n + 5 for n = 1..6', () => {
-  for (let n = 1; n <= 6; n++) assertEquals(built(job(n), n).params.length, n + 5, String(n))
+Deno.test('the number of parameters is always n + 5 for n = 1..5', () => {
+  for (let n = 1; n <= 5; n++) assertEquals(built(job(n), n).params.length, n + 5, String(n))
 })
 
 Deno.test('a +90 customer phone is spaced like the app, a foreign one is left as E.164', () => {
@@ -26,16 +26,17 @@ Deno.test('a +90 customer phone is spaced like the app, a foreign one is left as
   assertEquals(formatCustomerPhone('+447700900123'), '+447700900123')
 })
 
-Deno.test('7+ items: template 6, line 6 = "<6th> · +K ürün daha: <rest joined with · >" (red-first: the cases below break if the cap or K is wrong)', () => {
-  const b = built(job(9), 6)
-  assertEquals(b.template, 'ada_siparis_6')
-  assertEquals(b.params.length, 11)
-  const l6 = b.params[6]
-  assert(l6.startsWith('2 × Örnek Yemek 6 — 210,00 TL · +3 ürün daha: 2 × Örnek Yemek 7 — 212,00 TL · 2 × Örnek Yemek 8'), l6)
-  assert(l6.endsWith('2 × Örnek Yemek 9 — 216,00 TL'), l6)
-  assertEquals(fitItemLines(['a', 'b', 'c', 'd', 'e', 'f']).length, 6)
-  assertEquals(fitItemLines(['a', 'b', 'c', 'd', 'e', 'f', 'g']), ['a', 'b', 'c', 'd', 'e', 'f · +1 ürün daha: g'])
-  assertEquals(fitItemLines(Array.from({ length: 12 }, (_, i) => String(i)))[5], '5 · +6 ürün daha: 6 · 7 · 8 · 9 · 10 · 11')
+Deno.test('6+ items: template 5, line 5 = "<5th> · +K ürün daha: <rest joined with · >" (ada_siparis_6 was rejected by Meta; red-first: the cases below break if the cap or K is wrong)', () => {
+  const b = built(job(9), 5)
+  assertEquals(b.template, 'ada_siparis_5')
+  assertEquals(b.params.length, 10)
+  const l5 = b.params[5]
+  assert(l5.startsWith('2 × Örnek Yemek 5 — 208,00 TL · +4 ürün daha: 2 × Örnek Yemek 6 — 210,00 TL · 2 × Örnek Yemek 7'), l5)
+  assert(l5.endsWith('2 × Örnek Yemek 9 — 216,00 TL'), l5)
+  assertEquals(fitItemLines(['a', 'b', 'c', 'd', 'e']).length, 5)
+  assertEquals(fitItemLines(['a', 'b', 'c', 'd', 'e', 'f']), ['a', 'b', 'c', 'd', 'e · +1 ürün daha: f'])
+  assertEquals(fitItemLines(Array.from({ length: 12 }, (_, i) => String(i)))[4], '4 · +7 ürün daha: 5 · 6 · 7 · 8 · 9 · 10 · 11')
+  assertEquals(fitItemLines(Array.from({ length: 12 }, (_, i) => String(i))).length, 5)
 })
 
 Deno.test('values never carry a line break, a tab, or two spaces in a row; never empty', () => {

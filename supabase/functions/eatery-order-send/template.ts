@@ -4,7 +4,7 @@
 // row, an empty value, and a body over 1,024 characters. Ours: one line, any run of whitespace becomes one space, never empty, and the
 // body (the fetched template text with our values put in) is kept at or under 1,024 by shortening the delivery line first, then the
 // item lines, then the note. The code and the customer phone are never shortened.
-export const MAX_TEMPLATE_ITEMS = 6
+export const MAX_TEMPLATE_ITEMS = 5   // ada_siparis_6 was rejected by Meta (2026-12-26); Berke: template 5 carries the rest
 export const BODY_MAX = 1024
 export const TEMPLATE_LANG = 'tr'
 export const templateName = (n: number) => `ada_siparis_${n}`
@@ -51,7 +51,7 @@ export function itemLine(l: OrderLine, currency?: string | null): string | null 
   return `${qty} × ${name}${detail ? ` — ${detail}` : ''} — ${money(qty * price, currency)}`
 }
 
-// 7+ items: line 6 = "<6th item> · +K ürün daha: <the rest joined with ' · '>", K = how many are joined.
+// 6+ items: line 5 = "<5th item> · +K ürün daha: <the rest joined with ' · '>", K = how many are joined.
 export function fitItemLines(items: string[]): string[] {
   if (items.length <= MAX_TEMPLATE_ITEMS) return items
   const head = items.slice(0, MAX_TEMPLATE_ITEMS - 1)

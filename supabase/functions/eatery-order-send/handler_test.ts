@@ -171,17 +171,18 @@ Deno.test('a lost record is retried (the send is already out) and a persistent f
   assert(g.logs.includes('send 41: result not recorded'))
 })
 
-Deno.test('7+ items: ada_siparis_6, six body lines + 5 fixed parameters', async () => {
-  const { g } = await run({ claim: job(9), templates: { data: [template(6)] } })
+Deno.test('6+ items: ada_siparis_5, five body lines + 5 fixed parameters (ada_siparis_6 is never asked for)', async () => {
+  const { g } = await run({ claim: job(9), templates: { data: [template(5)] } })
   const p = g.graphPosts()[0].body
-  assertEquals(p.template.name, 'ada_siparis_6')
-  assertEquals(p.template.components[0].parameters.length, 11)
-  assert(p.template.components[0].parameters[6].text.includes('+3 ürün daha'))
+  assertEquals(p.template.name, 'ada_siparis_5')
+  assertEquals(p.template.components[0].parameters.length, 10)
+  assert(p.template.components[0].parameters[5].text.includes('+4 ürün daha'))
+  assert(!g.calls.some(c => c.url.includes('ada_siparis_6')))
   assertEquals(g.rpc('eatery_order_template_refused').length, 0)
 })
 
-Deno.test('the template asked for follows the item count (1..6), never 7 or 8', async () => {
-  for (const [items, want] of [[1, 1], [4, 4], [6, 6], [7, 6], [30, 6]] as const) {
+Deno.test('the template asked for follows the item count (1..5), never 6, 7 or 8', async () => {
+  for (const [items, want] of [[1, 1], [4, 4], [5, 5], [6, 5], [7, 5], [30, 5]] as const) {
     const { g } = await run({ claim: job(items), templates: { data: [template(want)] } })
     assert(g.calls.some(c => c.url.includes(`name=ada_siparis_${want}&`)), `items ${items}`)
     assertEquals(g.graphPosts()[0].body.template.name, `ada_siparis_${want}`)
