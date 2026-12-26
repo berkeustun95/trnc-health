@@ -833,6 +833,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // The type scale is for customer accounts only. Strict on purpose: a missing role keeps today's look.
   const elegant = profile?.role === 'customer'
   const sx = elegant ? customerStyles : s
+  const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle
   const missingRequired =
     !form.first_name.trim() || !form.last_name.trim() || !form.display_name.trim() ||
     (!isCustomer && (!form.dobY || !form.dobM || !form.dobD || !form.nationality.trim())) ||
@@ -1395,35 +1396,35 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {ROUTE_MEDALS_LIVE && (
             <OwnRouteBadges session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
           {EVENTS_SOCIAL && (
             <MyPlans session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={sx.fieldHint} onOpenEvent={onOpenEvent} />
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} onOpenEvent={onOpenEvent} />
           )}
 
           {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
           {!!onOpenMyEvents && isCustomer && (
-            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={s.sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
+            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
               ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
           )}
 
           {CHECKINS && (
             <MyCheckins session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (
             <MuseumPassport session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={sx.fieldHint} />
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} />
           )}
 
           {/* Bandabuliya: İlanlarım. App passes the handler only while MARKETPLACE is on (dev / Preview until go-live). */}
           {!!onOpenMyListings && !isGuest(session) && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuMarketplace', lang)}</Text>
+              <Text style={sectionTitle}>{t('menuMarketplace', lang)}</Text>
               <Text style={sx.fieldHint}>{t('mkTagline', lang)}</Text>
               <TouchableOpacity style={s.marketingRow} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
                 <Text style={sx.marketingLabel}>{t('mkMine', lang)}</Text>
@@ -1434,7 +1435,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {MODULE_FLAGS.studentHub && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuStudentHub', lang)}</Text>
+              <Text style={sectionTitle}>{t('menuStudentHub', lang)}</Text>
               <View style={s.marketingRow}>
                 <Text style={sx.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
                 <Switch
@@ -1494,7 +1495,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               {/* "Blocked reviewers" until 20261029 — this list now also holds people
                   blocked from a profile page or a conversation, so the heading had to
                   stop naming one of the two ways in. */}
-              <Text style={s.sectionTitle}>{t('blockedPeople', lang)}</Text>
+              <Text style={sectionTitle}>{t('blockedPeople', lang)}</Text>
               {/* ► AN UNNAMED ROW SAYS WHY IT IS UNNAMED. A bare date reads as a bug —
                       three identical rows and no way to tell them apart. The reason is
                       real and the user will accept it once told: reviews carry no name,
@@ -1539,7 +1540,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               wizard's hint already promises this row exists. */}
           {TERMS_CHECKBOX_LIVE && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('marketingSectionTitle', lang)}</Text>
+              <Text style={sectionTitle}>{t('marketingSectionTitle', lang)}</Text>
               <View style={s.marketingRow}>
                 <Text style={sx.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
                 <Switch
@@ -1891,6 +1892,7 @@ const s = StyleSheet.create({
 // Customer accounts: the same styles on the type scale (colour, margins and flex kept).
 const customerStyles = {
   ...s,
+  sectionTitle:   { ...s.sectionTitle, ...scale.heading, color: colors.textPrimary },
   accordionTitle: { ...s.accordionTitle, ...scale.name },
   sectionHint:    { ...s.sectionHint, ...scale.meta },
   fieldHint:      { ...s.fieldHint, ...scale.meta },
