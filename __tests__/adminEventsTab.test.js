@@ -20,6 +20,7 @@ jest.mock('../lib/supabase', () => {
             if (op === 'eq' && a === 'status') rows = rows.filter(r => r.status === b)
             if (op === 'gte' && a === 'start_date') rows = rows.filter(r => r.start_date >= b)
             if (op === 'lt' && a === 'start_date') rows = rows.filter(r => r.start_date < b)
+            if (op === 'gte' && a === 'end_date') rows = rows.filter(r => r.end_date != null && r.end_date >= b)
           }
           if (table === 'profiles') rows = [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', full_name: 'Berke Admin' }]
           return res({ data: rows, error: null, count: rows.length })
@@ -55,14 +56,15 @@ const ROWS = () => [
   ev('u1', 'SOON SHOW', 'approved', 1),
   ev('p1', 'OLD SHOW', 'approved', -10),
   ev('p2', 'RECENT PAST', 'approved', -1),
+  ev('run', 'RUNNING SHOW', 'approved', -20, { end_date: at(10) }),
   ev('org', 'ORGANISER EVENT', 'approved', 2, { source: 'organizer' }),
   ev('h1', 'HIDDEN NOW', 'rejected', 3, { rejection_reason: buildHideReason('ertelendi', new Date(Date.now() - 3600e3), 'aaaaaaaa-0000-4000-8000-000000000001') }),
   ev('h2', 'BOTTEGA', 'rejected', -2, { rejection_reason: 'Gişe page gone, hidden 17 Dec' }),
-  ev('h3', 'YUSUF', 'rejected', -1, { rejection_reason: 'Left Gişe feed, hidden 15 Dec' }),
+  ev('h3', 'YUSUF', 'rejected', -1.5, { rejection_reason: 'Left Gişe feed, hidden 15 Dec' }),
   ev('r1', 'TURNED DOWN', 'rejected', 4, { source: 'organizer_form', rejection_reason: 'Does not meet guidelines.' }),
 ]
 
-const titles = () => screen.queryAllByText(/SHOW|EVENT|HIDDEN|BOTTEGA|YUSUF|TURNED|PAST/).map(n => n.props.children)
+const titles = () => screen.queryAllByText(/SHOW|EVENT|HIDDEN|BOTTEGA|YUSUF|TURNED|PAST|WAITING/).map(n => n.props.children)
 const tab = async label => { await act(async () => { fireEvent.press(screen.getByText(label)) }); await waitFor(() => expect(screen.queryByText('No ' + label.toLowerCase() + ' events.')).toBeNull()) }
 
 beforeEach(() => { mockCalls.length = 0; mockRows.current = ROWS() })
@@ -76,8 +78,8 @@ test('Approved: upcoming soonest first, then past most recent first; the server 
   await render(<EventsTab />)
   await tab('Approved')
   await screen.findByText('SOON SHOW')
-  expect(titles()).toEqual(['SOON SHOW', 'ORGANISER EVENT', 'LATER SHOW', 'RECENT PAST', 'OLD SHOW'])
-  expect(screen.getByText('Upcoming (3)')).toBeTruthy()
+  expect(titles()).toEqual(['RUNNING SHOW', 'SOON SHOW', 'ORGANISER EVENT', 'LATER SHOW', 'RECENT PAST', 'OLD SHOW'])
+  expect(screen.getByText('Upcoming (4)')).toBeTruthy()
   expect(screen.getByText('Past (2)')).toBeTruthy()
   const ev = mockCalls.filter(c => c.table === 'events' && c.ops.some(o => o[0] === 'eq' && o[2] === 'approved'))
   expect(ev.some(c => c.ops.some(o => o[0] === 'order' && o[1] === 'start_date' && o[2].ascending === true))).toBe(true)
@@ -101,11 +103,11 @@ test('Gizle asks, stores the reason with time and admin, and only touches a stil
   expect(upd.ops).toEqual(expect.arrayContaining([['eq', 'id', 'u1'], ['eq', 'status', 'approved']]))
 })
 
-test('Gizlenen: newest hide first, the two old migration hides included, a turned-down event never; Rejected is the reverse', async () => {
+test('Gizlenen: by event date, the two old migration hides included, a turned-down event never; Rejected is the reverse', async () => {
   await render(<EventsTab />)
   await tab('Gizlenen')
   await screen.findByText('HIDDEN NOW')
-  expect(titles()).toEqual(['HIDDEN NOW', 'BOTTEGA', 'YUSUF'])
+  expect(titles()).toEqual(['HIDDEN NOW', 'YUSUF', 'BOTTEGA'])
   expect(screen.getByText(/Hidden: Ertelendi · .* · Berke Admin/)).toBeTruthy()
   expect(screen.getByText('Hidden: Gişe page gone · 17 Dec · database (migration)')).toBeTruthy()
   expect(screen.getByText('Hidden: Left Gişe feed · 15 Dec · database (migration)')).toBeTruthy()
@@ -144,4 +146,21 @@ test('search goes to the server on every tab (title, venue, town)', async () => 
     await act(async () => { fireEvent.changeText(screen.getByLabelText('Search events'), '') })
     await act(async () => { await new Promise(r => setTimeout(r, 400)) })
   }
+})
+
+test('Pending and All are in event-date order too, upcoming first, not in the order events were added', async () => {
+  mockRows.current = [
+    ...ROWS().filter(e => ['u1', 'p1', 'run'].includes(e.id)),
+    ev('w2', 'WAITING LATER', 'pending', 9, { created_at: at(-1) }),
+    ev('w0', 'WAITING PAST', 'pending', -3, { created_at: at(-2) }),
+    ev('w1', 'WAITING SOON', 'pending', 2.5, { created_at: at(-40) }),
+  ]
+  await render(<EventsTab />)
+  await screen.findByText('WAITING SOON')
+  expect(titles()).toEqual(['WAITING SOON', 'WAITING LATER', 'WAITING PAST'])
+  expect(screen.getByText('Upcoming (2)')).toBeTruthy()
+  expect(screen.getByText('Past (1)')).toBeTruthy()
+  await tab('All')
+  await screen.findByText('OLD SHOW')
+  expect(titles()).toEqual(['RUNNING SHOW', 'SOON SHOW', 'WAITING SOON', 'WAITING LATER', 'WAITING PAST', 'OLD SHOW'])
 })
