@@ -1,0 +1,40 @@
+# ─── One TEST of the "unknown Novest listing status" alert, to the admin accounts only ───
+#
+#   gh workflow run novest-test-alert                  # DRY: prints the text, sends nothing
+#   gh workflow run novest-test-alert -f apply=true    # one inbox row and one push per admin, marked TEST
+#
+# Do not run it while a real unknown-status alert is open: the next sync would send the real one again.
+# No listing is read or changed. Actions logs are public: fixed words only. Engine: scripts/novest-test-alert.mjs.
+
+name: novest-test-alert
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'true = send the TEST alert to the admins; anything else = dry'
+        type: boolean
+        required: false
+        default: false
+
+concurrency: { group: novest-test-alert, cancel-in-progress: false }
+
+jobs:
+  send:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Send the test alert
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          APPLY: ${{ inputs.apply }}
+        run: node scripts/novest-test-alert.mjs

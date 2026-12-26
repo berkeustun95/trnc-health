@@ -5,7 +5,7 @@ import Constants from 'expo-constants'
 import { t } from '../constants/i18n'
 import { signOutThisDevice } from './signOut'
 import {
-  KEY_ONBOARDED, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP,
+  KEY_ONBOARDED, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP, KEY_DIRECT,
 } from './onboardingState'
 import { KEY_HOME, KEY_ASKED } from './cityWelcomeRules'
 
@@ -19,7 +19,7 @@ export const IS_PREVIEW_INSTALL = CAN_RESET_ONBOARDING
 // Everything Onboarding v2 wrote on this phone except the language. KEY_ASKED goes with the home city:
 // Screen 2 writes both (setHomeCity).
 export const RESET_ONBOARDING_KEYS = [
-  KEY_ONBOARDED, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP, KEY_HOME, KEY_ASKED,
+  KEY_ONBOARDED, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP, KEY_DIRECT, KEY_HOME, KEY_ASKED,
 ]
 
 // Profil's "Başlangıcı sıfırla" row. Sign out first (the normal path: clears this device's push token, a

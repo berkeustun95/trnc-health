@@ -123,3 +123,14 @@ describe('adminPushRequest: Rental monthly close', () => {
     expect(load()({ screen: 'marketplace', tab: 'Rental' })).toBeNull()
   })
 })
+
+describe('adminPushRequest: organiser review alert', () => {
+  test("the server's {screen:'admin', tab:'events'} (20261290) opens the Events tab, with or without the Bandabuliya flag", () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', '20261290_events_organiser.sql'), 'utf8')
+    expect(sql).toContain("jsonb_build_object('screen', 'admin', 'tab', 'events')")
+    expect(load()({ screen: 'admin', tab: 'events' })).toEqual({ tab: 'Events' })
+    expect(load({ flag: false })({ screen: 'admin', tab: 'events' })).toEqual({ tab: 'Events' })
+    expect(load()({ screen: 'marketplace', tab: 'events' })).toBeNull()
+    expect(fs.readFileSync(path.join(__dirname, '..', 'screens', 'AdminScreen.js'), 'utf8')).toMatch(/const TABS = \[[^\]]*'Events'/)
+  })
+})

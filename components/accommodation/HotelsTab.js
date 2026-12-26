@@ -362,7 +362,7 @@ const legacyHs = StyleSheet.create({
   searchBox:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10, paddingHorizontal: 12,
                    minHeight: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg, flexShrink: 0 },
   searchInput:   { flex: 1, paddingVertical: 8, fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textPrimary },
-  // Same pill as Emlak's clear-all (AccommodationScreen clearPill).
+  // Hotels keeps its worded clear pill; Emlak's row clear is icon-only since #868 (its row holds more).
   clearPill:     { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: colors.dangerLight, backgroundColor: colors.dangerLight },
   clearPillText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.danger },
   listContent:   { paddingHorizontal: HOTEL_ACTIONS.listPadX, paddingBottom: 32 },

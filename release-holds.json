@@ -890,6 +890,102 @@
       "since": "2026-12-20",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 848,
+      "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
+      "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 852,
+      "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
+      "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
+    },
+    {
+      "pr": 858,
+      "commit": "54107fe85e590b27b8e59b2857274a0d58f25722",
+      "what": "Feel pass A1: Duyurular and duty pharmacies open on the last saved list, update line in 9 languages, new placeholders, reduce motion",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 854,
+      "commit": "feb1bcb7325816f7088e95ea0e24c91617614e53",
+      "what": "Android 13+: onboarding Screen 2 asks the phone's own notification question (direct_* counters), the note after a no in 9 languages, one second offer 24 h or more after a direct no, one shared notification request helper",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 857,
+      "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
+      "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
+      "since": "2026-12-21",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 863,
+      "commit": "1799727b80b80b586aeb01259475e0cdb798f593",
+      "what": "Feel pass tap areas: favourites sheet buttons (Bitti, Kutuyu temizle, Otomatik sırala) and dropdown pills take a 44 dp tap; looks unchanged",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 864,
+      "commit": "52e1766dff090e34ec6ade4ea91dce4b80266d04",
+      "what": "Feel pass: weekend picks row in Profile flips from its label (consent switches unchanged)",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 865,
+      "commit": "d850d88c47eeb1be9e61a2e80f308cc4958e7c1b",
+      "what": "Feel pass C: bounce + haptic (favourites pin, Canlı Skor team follow, Oli send) and icon crossfade (bell, star, mic, pin badge); off with reduce motion",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 866,
+      "commit": "4fa569726e04f59e8c4e2c7f0545b046d9f87493",
+      "what": "Feel pass D: Nöbetçi Eczaneler card opens its full address on tap, other cards dim; Ara/Yol tarifi unchanged",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 868,
+      "commit": "deebd35629bbde286fbb3c3aa40cd5857bb02f4b",
+      "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 872,
+      "commit": "ad86d9a100b1ca93170df4e4243dedac35a905c5",
+      "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, full values grouped per language",
+      "since": "2026-12-23",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 874,
+      "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
+      "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }

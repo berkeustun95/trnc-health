@@ -27,12 +27,18 @@
 // QUERY 1 of supabase/verify_schema.sql must return its PASS verdict — once, because
 // verify_schema describes the state after the whole release and is red in between.
 // (A red verdict after COMMITTED applies means the migrations are IN; the red is the alarm.)
+//
+// COMPANION COUNT (scripts/lib/migration-precount.mjs): a file with supabase/migration_precounts/<same name>.sql is counted
+// read-only first, in both modes, and again right before it is sent when it is not the first file. Anything but exactly one
+// match, any order, or any answer of another shape stops the run. `-- precount: required` in a file makes the companion
+// mandatory. Only integers under fixed labels are printed, never a response body.
 
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { prodWriteGuard } from './lib/prod-write-guard.mjs'
+import { PRECOUNT_REQUIRED, wrapPrecount, readPrecount, precountLine } from './lib/migration-precount.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -71,6 +77,18 @@ for (const f of files) {
   if (v.status !== 0) await fail(`REFUSED: ${f} is not safe to apply as one transaction (see above).`)
 }
 
+// Companions are read and checked before anything reaches the API.
+const precounts = new Map()
+for (const f of files) {
+  const companion = resolve(ROOT, 'supabase/migration_precounts', f)
+  if (!existsSync(companion)) {
+    if (PRECOUNT_REQUIRED.test(readFileSync(resolve(ROOT, 'supabase/migrations', f), 'utf8'))) await fail(`REFUSED: ${f} requires a companion count and supabase/migration_precounts/${f} is not in this commit. Nothing was sent.`)
+    continue
+  }
+  try { precounts.set(f, wrapPrecount(readFileSync(companion, 'utf8'))) }
+  catch (e) { await fail(`REFUSED: supabase/migration_precounts/${f}: ${e.message}. Nothing was sent.`) }
+}
+
 const token = process.env.SUPABASE_ACCESS_TOKEN?.trim()
 const ref = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(process.env.SUPABASE_URL ?? '')?.[1]
 if (!token) await fail('SUPABASE_ACCESS_TOKEN is not set (repository secret).')
@@ -84,6 +102,27 @@ async function sql(query) {
   const text = await r.text()
   if (!r.ok) return { error: `HTTP ${r.status}: ${text.slice(0, 2000)}` }
   try { return { rows: JSON.parse(text) } } catch { return { error: `unparseable response: ${text.slice(0, 500)}` } }
+}
+
+// Its own request and error handling: an error body can quote row data, so only the status is ever printed.
+async function precount(f, sofar) {
+  let counts, why
+  try {
+    const r = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: precounts.get(f) }),
+    })
+    if (!r.ok) why = `HTTP ${Number(r.status)}`
+    else {
+      let json
+      try { json = JSON.parse(await r.text()) } catch { why = 'unparseable response' }
+      if (!why) try { counts = readPrecount(json) } catch (e) { why = e.message }
+    }
+  } catch { why = 'the request failed' }
+  if (why) await fail(`✗ companion count for ${f}: ${why}. ${sofar}`)
+  if (counts.matches !== 1) await fail(`✗ companion count for ${f}: the signature does not match exactly one partner. ${sofar}`)
+  console.log(precountLine(counts))
+  if (counts.orders > 0) await fail(`✗ companion count for ${f}: there is at least one order. Stop and ask Berke. ${sofar}`)
 }
 
 // Every file name passed the regex above, so it is safe as a literal.
@@ -101,6 +140,8 @@ for (const f of files) {
   console.log(`ledger: ${f} is not recorded in production — it is pending.`)
 }
 
+for (const f of files) if (precounts.has(f)) await precount(f, 'Nothing was sent.')
+
 const texts = files.map(f => readFileSync(resolve(ROOT, 'supabase/migrations', f), 'utf8'))
 const stampSums = texts.map(t => /VALUES \('[^']+', '([0-9a-f]{64})'\)/.exec(t.slice(t.indexOf('-- ─── ledger:stamp:begin')))[1])
 
@@ -117,6 +158,7 @@ if (!apply) {
 const committed = []
 for (const [i, f] of files.entries()) {
   console.log(`\n── APPLY ${i + 1}/${files.length}: ${f} ──`)
+  if (i > 0 && precounts.has(f)) await precount(f, `Committed before it: ${committed.join(', ')}; never sent: ${files.slice(i).join(', ')}.`)
   const res = await sql(texts[i])
   if (res.error) await fail(`✗ APPLY FAILED for ${f} — its transaction rolled back, nothing of it was applied and no ledger row was written.`,
     `  ${res.error}`,

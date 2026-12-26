@@ -85,10 +85,12 @@ const { saveFollowPushToken } = require('../utils/signOut')
 const L = 'English'
 const session = { user: { id: 'me-uid' } }
 const lg = id => ({ league_id: id, name_tr: id === 1 ? 'Süper Lig' : '1. Lig', name_en: id === 1 ? 'Super League' : 'First League', logo_url: null, available_weeks: [1, 2, 3], current_week: 2, legend: [] })
+// Always a few days ahead of today: a fixed calendar date goes stale and turns every match into "already started".
+const DAY = new Date(Date.now() + 3 * 24 * 3600e3).toISOString().slice(0, 10)
 const fx = (match_id, league_id, week, home, away, ids, score) => ({
   match_id, league_id, week, home_team_tr: home, away_team_tr: away, home_team_id: ids[0], away_team_id: ids[1],
   home_score: score ? score[0] : null, away_score: score ? score[1] : null,
-  match_local: '2026-12-20 15:00', kickoff_at: '2026-12-20T13:00:00Z', home_logo_url: null, away_logo_url: null,
+  match_local: `${DAY} 15:00`, kickoff_at: `${DAY}T13:00:00Z`, home_logo_url: null, away_logo_url: null,
 })
 const row = (team_id, team_tr, rank) => ({ league_id: 1, team_id, team_tr, rank, points: 10, played: 5, won: 3, drawn: 1, lost: 1, goal_difference: 4, logo_url: null })
 const HINT_KEY = '@ada_ktff_follow_hint_dismissed'
@@ -240,7 +242,7 @@ describe('flag on', () => {
   })
 
   test('a 00:00 kick-off reads as "time to be confirmed" and the match can still be followed', async () => {
-    mockDb.fixtures[1] = { ...mockDb.fixtures[1], match_local: '2026-12-20 00:00' }
+    mockDb.fixtures[1] = { ...mockDb.fixtures[1], match_local: `${DAY} 00:00` }
     await mount()
     expect(screen.getAllByText(t('lsTimeTbd', L)).length).toBeGreaterThan(0)
     expect(screen.queryByText('00:00')).toBeNull()

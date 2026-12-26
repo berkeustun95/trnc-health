@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react'
 import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius } from '../../constants/theme'
+import { colors, radius, TAP, type, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { tileLabel } from '../../constants/homeModules'
-import { moduleById } from '../../constants/homeGroups'
+import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
+import Pulse from '../ui/Pulse'
+import { Swap } from '../ui/IconSwap'
+import { haptic } from '../ui/haptics'
 import { PAGE_INSET, PANEL_GUTTER, TILE_PAD, TILE_WIDTH, labelCap } from './redesign/ServicePanels'
 
 // Düzenle — pin or replace the eight favourite slots.
@@ -36,11 +39,11 @@ const SLOT_LINE_H = 13
 
 // Each slot is one Home "Sık kullandıkların" tile wide: the same PAGE_INSET + PANEL_GUTTER
 // row inset, the same TILE_WIDTH column and TILE_PAD, so the two cannot drift apart.
-function SlotBox({ mod, index, selected, lang, onPress }) {
+function SlotBox({ mod, index, selected, lang, onPress, bump }) {
   const cap = labelCap(useWindowDimensions().width)
   const px = (mod && SLOT_LABEL_FIT[lang]?.[mod.id]) || SLOT_LABEL_PX
   return (
-    <View style={s.slotCell}>
+    <Pulse trigger={bump} style={s.slotCell}>
       <TouchableOpacity
         style={[s.slot, selected && s.slotSelected]}
         onPress={() => onPress(index)}
@@ -60,12 +63,13 @@ function SlotBox({ mod, index, selected, lang, onPress }) {
           {mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}
         </Text>
       </TouchableOpacity>
-    </View>
+    </Pulse>
   )
 }
 
 export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, lang, onSave, onClose }) {
   const [draft, setDraft]       = useState(pins)
+  const [bump, setBump]         = useState({ slot: -1, n: 0 })   // the slot a module just landed in bounces
   const [selected, setSelected] = useState(0)
 
   // Re-seed from storage each time the sheet OPENS, not on every prop change: editing is
@@ -79,6 +83,12 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
   // outcome, auto-filled entries included, rather than showing eight holes.
   const resolved = resolveFavourites({ pins: draft, usage, visible: visibleIds })
   const options  = visibleIds.map(moduleById).filter(Boolean)
+  // Under the same four headings as Tüm hizmetler (feel pass, Berke 22 Dec). Built from visibleIds, never a fresh
+  // liveGroups(): the picker must offer exactly what Home can show. visibleIds is already in group order, so the
+  // filter keeps every module's place; only the headings are new.
+  const groups = HOME_GROUPS
+    .map(g => ({ key: g.key, titleKey: g.titleKey, mods: options.filter(m => categoryOf(m.id) === g.key) }))
+    .filter(g => g.mods.length > 0)
 
   function assign(mod) {
     const next = [...draft]
@@ -88,6 +98,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     for (let i = 0; i < FAVOURITE_SLOTS; i++) if (next[i] === mod.id) next[i] = null
     next[selected] = mod.id
     setDraft(next)
+    setBump(b => ({ slot: selected, n: b.n + 1 }))
+    haptic()
     setSelected(sel => (sel + 1) % FAVOURITE_SLOTS)
   }
 
@@ -106,11 +118,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <View style={s.sheet}>
           <View style={s.header}>
             <Text style={s.title}>{t('favEditTitle', lang)}</Text>
-            <TouchableOpacity
-              onPress={() => onSave(draft)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityRole="button"
-            >
+            <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
           </View>
@@ -126,6 +134,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 selected={selected === i}
                 lang={lang}
                 onPress={setSelected}
+                bump={bump.slot === i ? bump.n : 0}
               />
             ))}
           </View>
@@ -149,7 +158,12 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
               would be a way to put a Coming Soon tile on Home by hand — the one thing the
               resolver refuses to do on its own, so the editor must refuse it too. */}
           <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
-            {options.map(mod => (
+            {groups.map(g => [
+              <View key={`h-${g.key}`} style={s.groupHead}>
+                <View style={[s.groupDot, { backgroundColor: CATEGORY[g.key].ink }]} />
+                <Text style={s.groupTitle} accessibilityRole="header">{t(g.titleKey, lang)}</Text>
+              </View>,
+              ...g.mods.map(mod => (
               <ModuleTile
                 key={mod.id}
                 mod={mod}
@@ -159,11 +173,13 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 // The grid's own label (and, with the sheet inset matching the page's 16, the
                 // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.
                 labelOverride={tileLabel(mod, lang)}
-                trailing={draft.includes(mod.id)
-                  ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View>
-                  : null}
+                trailing={
+                  <Swap swapKey={draft.includes(mod.id)} style={s.pinSpot}>
+                    {draft.includes(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
+                  </Swap>}
               />
-            ))}
+              )),
+            ])}
           </ScrollView>
         </View>
       </View>
@@ -178,8 +194,14 @@ const s = StyleSheet.create({
   // sheet must not push its own Bitti button off the bottom.
   sheet:       { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
                  padding: 20, paddingHorizontal: PAGE_INSET, paddingBottom: 24, maxHeight: '78%' },
-  header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title:       { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  // The title shrinks and wraps, never Bitti: at 2x text in Spanish the title pushed Bitti off the screen edge.
+  header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title:       { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },
+  // 44 x 44 on the box itself: on Android a hitSlop does not reach past the header row, which is only as tall as the title.
+  // The negative margins keep the row and the sheet exactly as they were. The box reaches up into the sheet's padding
+  // and stops at the hint below: Android hands a tap on the hint text to the hint, not to Bitti (measured on the phone).
+  doneBtn:     { minWidth: TAP, minHeight: TAP, marginTop: -16, marginBottom: -6, marginRight: -8, paddingHorizontal: 8,
+                 alignItems: 'flex-end', justifyContent: 'center', flexShrink: 0 },
   done:        { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
   hint:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6, lineHeight: 18 },
   slots:       { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 12, paddingHorizontal: PANEL_GUTTER },
@@ -208,14 +230,24 @@ const s = StyleSheet.create({
   // German — sat within a few points of the edge on a 0.52em ESTIMATE, and an estimate
   // that close is a coin toss rather than a fit. Wrapping costs a line; overflowing a
   // row pushes a button off the sheet where it cannot be pressed at all.
-  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: 8, marginTop: 12, marginBottom: 4 },
-  action:      { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  // rowGap 26 = TAP - 18: when the two buttons wrap (2x text, long languages) their 44 dp boxes meet but never overlap.
+  actions:     { flexDirection: 'row', flexWrap: 'wrap', gap: 18, rowGap: TAP - 18, marginTop: 13, marginBottom: 4 },
+  // 44 tall to tap, 18 in the layout: the negative margin keeps the slots and the list where they were.
+  action:      { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, marginVertical: -13 },
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   list:        { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
+  // paddingBottom: the last row's second label line sat under Android's button bar at the end of the scroll
+  // ("Hoş Geldin Rehberi", test phone, 22 Dec). 48 = the 3-button bar.
+  listContent: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6, paddingBottom: 48 },
+  // Full width so each heading starts its own line in the wrapping grid; the dot and title match Tüm hizmetler.
+  groupHead:   { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: PANEL_GUTTER + 4,
+                 paddingTop: 12, paddingBottom: 2 },
+  groupDot:    { width: 8, height: 8, borderRadius: 4 },
+  groupTitle:  { flexShrink: 1, ...type.rowTitle, color: colors.textPrimary },
   // Sits on the icon's top-right corner. `pin`, not a check: a check reads as "selected"
   // and these are already-pinned modules the user may be about to move.
-  pinDot:      { position: 'absolute', top: 8, right: 12, width: 18, height: 18, borderRadius: 9,
+  pinSpot:     { position: 'absolute', top: 8, right: 12, width: 18, height: 18 },
+  pinDot:      { width: 18, height: 18, borderRadius: 9,
                  backgroundColor: colors.primary, justifyContent: 'center', alignItems: 'center',
                  borderWidth: 1.5, borderColor: colors.cardBg },
 })

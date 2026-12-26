@@ -15,7 +15,7 @@ import { supabase, isGuest } from '../lib/supabase'
 import { clearLocalEventDrafts } from '../utils/eventDraft'
 import { signOutThisDevice, signOutEverywhere } from '../utils/signOut'
 import { revokeGoogle, hasGoogleIdentity, revokeApple, revokeAppleWithPrompt, hasAppleIdentity } from '../utils/socialAuth'
-import { colors, shadow, radius, elevation, type, font, TAP } from '../constants/theme'
+import { colors, shadow, radius, elevation, type, font, TAP, press } from '../constants/theme'
 import { Button, ConfirmDialog, useTabBarFootprint, PageCanvas } from '../components/ui'
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { t, dateLocale } from '../constants/i18n'
@@ -1548,7 +1548,18 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                 />
               </View>
               {weekendOn !== null && (<>
-                <View style={s.marketingRow}>
+                {/* Whole row flips it, as in Android Settings (Berke, 22 Dec: weekend picks
+                    only). The consent and privacy switches stay switch-only on purpose: a
+                    stray tap on their label must not change a consent. */}
+                <TouchableOpacity
+                  style={s.marketingRow}
+                  onPress={() => toggleWeekend(!weekendOn)}
+                  disabled={weekendBusy}
+                  activeOpacity={press.small}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: weekendOn, disabled: weekendBusy }}
+                  accessibilityLabel={t('weekendDigestOptIn', lang)}
+                >
                   <Text style={s.marketingLabel}>{t('weekendDigestOptIn', lang)}</Text>
                   <Switch
                     value={weekendOn}
@@ -1556,9 +1567,10 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                     disabled={weekendBusy}
                     trackColor={{ true: colors.primary }}
                     thumbColor="#fff"
-                    accessibilityLabel={t('weekendDigestOptIn', lang)}
+                    importantForAccessibility="no-hide-descendants"
+                    accessibilityElementsHidden
                   />
-                </View>
+                </TouchableOpacity>
                 <Text style={s.fieldHint}>{t('weekendDigestHint', lang)}</Text>
               </>)}
             </View>

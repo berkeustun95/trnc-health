@@ -135,10 +135,13 @@ import StartScreen from './screens/StartScreen'
 import DutyAlertsScreen from './screens/DutyAlertsScreen'
 import DutyReofferSheet from './components/DutyReofferSheet'
 import {
-  KEY_ONBOARDED, KEY_LANG, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP,
+  KEY_ONBOARDED, KEY_LANG, KEY_POLICY_SEEN, KEY_PENDING, KEY_DUTY_OFFER, KEY_REOFFER, KEY_TOUR_CHIP, KEY_DIRECT,
+  asksDirectly, parseDirect,
   PENDING_SIGNUP, PENDING_DUTY, PENDING_SIGNIN, TOUR_CHIP_ON, OFFER_GRANTED, OFFER_LATER, REOFFER_SHOWN, REOFFER_EVENTS,
   decideOnboardingStep, shouldArmPending, pendingAfterWizard, launchMayRegisterPush, decideReoffer, reofferNoCity,
 } from './utils/onboardingState'
+import { createDirectPushAsk } from './utils/directPushAsk'
+import { requestNotifications, wasDeniedOnce, markDeniedOnce, KEY_NOTIF_DENIED_ONCE } from './utils/notifPermission'
 import { KEY_HOME as KEY_CITY_HOME } from './utils/cityWelcomeRules'
 import { logOnboardingEvent, isTestDeviceLink, markTestDevice } from './utils/onboardingEvents'
 import { loadWithRetry, isNetworkError } from './utils/profileLoad'
@@ -684,6 +687,9 @@ export default function App() {
   // This device's notification permission, read once per session while 'signin' is pending (null = not yet).
   // Never refreshed while Screen 2 is up: its own OS prompt would flip the decision under it.
   const [signinPerm, setSigninPerm] = useState(null)
+  // KEY_DIRECT parsed (Android 13+ asks the phone's own question on Screen 2): a started question keeps Screen 2 up after a kill.
+  const [dutyDirect, setDutyDirect] = useState(null)
+  const directAskRef = useRef(null)
   // profiles.region when it is a region: the weather fallback reads it from inside load()'s closure.
   const profileRegionRef = useRef(null)
   // Screen 2's stored outcome (KEY_DUTY_OFFER), read with KEY_PENDING and kept in step on every write: the
@@ -1153,12 +1159,12 @@ export default function App() {
     if (fromPush || reofferCheckingRef.current) return
     reofferCheckingRef.current = true
     try {
-      const [[, offer], [, reoffer], [, onboardedVal], [, homeCity]] = await AsyncStorage.multiGet([KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME])
+      const [[, offer], [, reoffer], [, onboardedVal], [, homeCity], [, directRaw], [, deniedOnceRaw]] = await AsyncStorage.multiGet([KEY_DUTY_OFFER, KEY_REOFFER, KEY_ONBOARDED, KEY_CITY_HOME, KEY_DIRECT, KEY_NOTIF_DENIED_ONCE])
       if (reoffer === REOFFER_SHOWN) return
       const perm = await Notifications.getPermissionsAsync()
       await new Promise(r => setTimeout(r, REOFFER_SETTLE_MS))
       const canRender = !reofferBlockedRef.current && AppState.currentState === 'active'
-      const variant = decideReoffer({ offer, reoffer, onboarded: onboardedVal, fromPush, canRender, perm })
+      const variant = decideReoffer({ offer, reoffer, onboarded: onboardedVal, fromPush, canRender, perm, direct: parseDirect(directRaw), now: Date.now(), deniedOnce: deniedOnceRaw === 'true' })
       if (!variant) return
       await AsyncStorage.setItem(KEY_REOFFER, REOFFER_SHOWN)
       reofferResolvedRef.current = false
@@ -1653,8 +1659,10 @@ export default function App() {
       AsyncStorage.getItem('@trnc_policy_seen'),
       AsyncStorage.getItem(KEY_PENDING),
       AsyncStorage.getItem(KEY_DUTY_OFFER),
-    ]).then(([onboardedVal, langVal, policySeenVal, pendingVal, dutyOfferVal]) => {
+      AsyncStorage.getItem(KEY_DIRECT),
+    ]).then(([onboardedVal, langVal, policySeenVal, pendingVal, dutyOfferVal, directVal]) => {
       rememberDutyOffer(dutyOfferVal)
+      setDutyDirect(parseDirect(directVal))
       if (langVal) setPendingLang(langVal)
       setOnboarded(onboardedVal === 'true')
       setReturningDevice(onboardedVal === 'true')
@@ -1731,22 +1739,18 @@ export default function App() {
     else if (mode === 'signup' && armPending()) setPending(PENDING_SIGNUP)
   }
 
-  // Screen 2 and the second offer's "Bildirimleri aç": the screen IS the explanation, so straight to the OS
-  // (no primer); already granted (Android <= 12 by default) skips the ask. Android channel first (Android
-  // 13 shows the prompt only once a channel exists). Resolves true when granted; a token or save failure
-  // never blocks Home (the next launch's silent registration retries).
-  async function enableDutyPush() {
+  // Android 13 shows the permission prompt only once a channel exists.
+  async function prepareDutyChannel() {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'default',
         importance: Notifications.AndroidImportance.MAX,
       }).catch(() => {})
     }
-    const current = await Notifications.getPermissionsAsync().catch(() => null)
-    const { status } = current?.status === 'granted' ? current : await Notifications.requestPermissionsAsync()
-    if (status !== 'granted') return false
-    // Time-boxed: on a poor connection the token fetch can hang, and Home must not wait on it. Whatever
-    // does not finish here is redone by the registration effect once pending clears.
+  }
+  // Time-boxed: on a poor connection the token fetch can hang, and Home must not wait on it. Whatever
+  // does not finish here is redone by the registration effect once pending clears.
+  async function registerDutyPush() {
     const register = (async () => {
       const sess = sessionRef.current
       if (!Device.isDevice || !sess) return
@@ -1757,7 +1761,36 @@ export default function App() {
     let timer
     await Promise.race([register, new Promise(r => { timer = setTimeout(r, DUTY_PUSH_WAIT_MS) })])
     clearTimeout(timer)
+  }
+  // Screen 2 and the second offer's "Bildirimleri aç": the screen IS the explanation, so straight to the OS
+  // (no primer); already granted (Android <= 12 by default) skips the ask. Android channel first. Resolves true
+  // when granted; a token or save failure never blocks Home (the next launch's silent registration retries).
+  async function enableDutyPush() {
+    await prepareDutyChannel()
+    const current = await Notifications.getPermissionsAsync().catch(() => null)
+    const { status } = current?.status === 'granted' ? current : await requestNotifications()
+    if (status !== 'granted') return false
+    await registerDutyPush()
     return true
+  }
+  // Screen 2 on Android 13+ (utils/directPushAsk.js): one asker per process, so a remount joins a running question.
+  function directAsker() {
+    if (!directAskRef.current) {
+      directAskRef.current = createDirectPushAsk({
+        storage: AsyncStorage,
+        getPerm: () => Notifications.getPermissionsAsync(),
+        prepare: prepareDutyChannel,
+        request: requestNotifications,
+        deniedOnce: wasDeniedOnce,
+        markDenied: markDeniedOnce,
+        register: registerDutyPush,
+        onMarker: setDutyDirect,
+        onOffer: rememberDutyOffer,
+        log: logOnboardingEvent,
+        now: Date.now,
+      })
+    }
+    return directAskRef.current
   }
   // A fix from Screen 2's "Konumumu kullan": Home picks it up without a relaunch.
   function dutyLocation({ canAskAgain, coords }) {
@@ -2057,7 +2090,7 @@ export default function App() {
           ? await Notifications.getPermissionsAsync()
           : REDESIGN
             ? await requestWithPrimer('notifications', { variant: primerVariant })
-            : await Notifications.requestPermissionsAsync()
+            : await requestNotifications()
         if (status !== 'granted') return
         if (pushRetry > 0 && dutyOfferRef.current !== OFFER_GRANTED) {
           // A tap that ends granted lifts a Screen 2 "later"/"denied", so later launches register again.
@@ -2525,6 +2558,7 @@ export default function App() {
     gateActive,
     profileLoaded: !!session && !!profile && profileUid === session.user.id,
     perm: signinPerm,
+    directStarted: dutyDirect != null,
   })
   const onbReady = session !== undefined && onboarded !== null && onbPending !== undefined
   const onbStep = onbReady ? onbDecision.step : null
@@ -2826,6 +2860,8 @@ export default function App() {
     // 'duty'), nor for any role but customer / guest. It sits above the gate block because check-profile-gate
     // pins that block's end to the admin branch.
     content = <DutyAlertsScreen lang={lang} onEnableNotifications={enableDutyPush} onResolve={resolveDutyOffer} onLocation={dutyLocation} hasLocation={!!userLocation}
+      direct={asksDirectly({ os: Platform.OS, version: Platform.Version }) ? directAsker() : undefined}
+      covered={splashUp}
       initialCity={REGIONS.includes(profile?.region) ? profile.region : null} />
   } else if (gateActive) {
     // ONE READABLE ALLOW-LIST of what a gated user may reach. This block renders the

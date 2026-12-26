@@ -504,3 +504,102 @@ export function safeRead(dir, name) {
   if (!real.startsWith(root + sep)) return { unsafe: 'resolves outside the partner folder' }
   return readFileSync(p)
 }
+
+// ─── orphan prune: a whole folder whose partner is gone ──────────────────────
+// Used by scripts/eatery-orphan-prune.mjs. An ORPHAN folder is one that NOTHING references: never "its name matches no
+// slug" (folder crunchy/ can belong to slug crunchy-express). Everything here errs towards keeping.
+import { createHmac } from 'node:crypto'
+
+// Read whole (select *). The four eatery tables hold the real references; the others are places where an image URL that
+// the app renders could be stored. `order` is the unique column the read is paged by. eatery_orders is left out:
+// customer data, and its `lines` snapshot holds item id, name, quantity and price only.
+export const ORPHAN_REF_TABLES = [
+  ...['eatery_partners', 'eatery_photos', 'eatery_menu_items', 'eatery_item_options', 'home_strip_pin', 'ad_banners', 'events',
+    'event_submissions', 'places', 'facilities', 'announcements', 'connectivity_operators', 'hotels', 'beaches', 'dovec_projects',
+    'towing_companies'].map(table => ({ table, order: 'id' })),
+  { table: 'app_public_config', order: 'key' },
+]
+export const ORPHAN_APP_ROOTS = ['App.js', 'constants', 'screens', 'components', 'utils', 'lib', 'supabase/functions', 'web']
+
+export function collectEateryRefs({ partners, photos, items }) {
+  const refs = []
+  const add = (path, partnerId) => { if (typeof path === 'string' && path !== '') refs.push({ path, partnerId }) }
+  for (const p of partners) { add(p.logo_path, p.id); add(p.banner_path, p.id) }
+  for (const r of photos) add(r.storage_path, r.partner_id)
+  for (const r of items) add(r.photo_path, r.partner_id)
+  return refs
+}
+
+// Any string anywhere in the value (keys included) containing `<folder>/`, or its URL-encoded form `<folder>%2F` in any case.
+export function mentionsFolder(value, folder) {
+  if (typeof value === 'string') return value.includes(`${folder}/`) || value.toLowerCase().includes(`${folder.toLowerCase()}%2f`)
+  if (value === null || typeof value !== 'object') return false
+  return Object.entries(value).some(([k, v]) => mentionsFolder(k, folder) || mentionsFolder(v, folder))
+}
+
+// root = the bucket root listing; listings = Map folder -> that folder's listing (an entry with a null id is a sub-folder).
+// Returns { problems, folders:[{name, objects, subfolders, referenced}], orphans } with orphans sorted by folder name.
+// Problems name no folder and no path: the log is public.
+export function planOrphans({ root, listings, rows, refs, partners, appTexts, dataFolders }) {
+  const problems = []
+  if (root.some(e => e.id)) problems.push('the bucket root holds a file outside any folder')
+  const names = root.filter(e => !e.id).map(e => String(e.name)).sort()
+  if (names.some(n => !SLUG_RE.test(n))) problems.push('a folder name in the bucket is not a safe slug')
+  if (problems.length) return { problems, folders: [], orphans: [] }
+  const folders = names.map(name => {
+    const entries = listings.get(name) ?? []
+    return {
+      name,
+      objects: entries.filter(e => e.id),
+      subfolders: entries.filter(e => !e.id).length,
+      referenced: refs.some(r => r.path.startsWith(`${name}/`)) || mentionsFolder(rows, name)
+        || appTexts.some(t => mentionsFolder(t, name)) || dataFolders.includes(name)
+        // A folder named as any partner's slug is kept. Never the reverse: "no slug matches" alone makes no orphan.
+        || partners.some(p => p.slug === name),
+    }
+  })
+  const listed = new Set(folders.flatMap(f => f.objects.map(o => `${f.name}/${o.name}`)))
+  const missing = new Set(refs.map(r => r.path).filter(p => !listed.has(p))).size
+  if (missing) problems.push(`${missing} referenced path(s) are missing from the storage listing: the listing or a row read is unreliable`)
+  const active = partners.filter(p => p.is_active === true)
+  if (!active.length) problems.push('positive control: no active partner was read')
+  active.forEach((p, i) => {
+    const shown = refs.some(r => r.partnerId === p.id && folders.some(f => f.referenced && f.objects.length > 0 && r.path.startsWith(`${f.name}/`)))
+    if (!shown) problems.push(`positive control: active partner #${i + 1} has no referenced folder that holds objects`)
+  })
+  return { problems, folders, orphans: folders.filter(f => !f.referenced) }
+}
+
+// The one folder a run may delete. index is 1-based into the sorted orphans; expected is the object count seen at dry.
+export function orphanTarget({ orphans, index, expected, now, graceDays = PRUNE_GRACE_DAYS }) {
+  const problems = []
+  if (orphans.length !== 1) problems.push(`${orphans.length} orphan folder(s): exactly one is needed, an index could shift between runs`)
+  const target = orphans[index - 1]
+  if (!target) problems.push(`there is no orphan folder #${index}`)
+  if (problems.length) return { problems, paths: [] }
+  if (target.subfolders) problems.push(`folder #${index} holds a sub-folder`)
+  if (target.objects.length !== expected) problems.push(`folder #${index} holds ${target.objects.length} object(s), expected ${expected}`)
+  const paths = target.objects.map(o => `${target.name}/${o.name}`).sort()
+  const unsafe = target.objects.filter(o => String(o.name).includes('/') || String(o.name).includes('..') || !PATH_RE.test(`${target.name}/${o.name}`)).length
+  if (unsafe) problems.push(`folder #${index}: ${unsafe} object name(s) are not safe paths`)
+  const cutoff = now.getTime() - graceDays * 86400000
+  const fresh = target.objects.filter(o => [o.created_at, o.updated_at].some(t => !(t && Date.parse(t) <= cutoff))).length
+  if (fresh) problems.push(`folder #${index}: ${fresh} object(s) are younger than ${graceDays} days or carry no usable date`)
+  return { problems, paths: problems.length ? [] : paths }
+}
+
+// Keyed: a plain hash of object paths in a public log would let anyone test a guessed folder name.
+export function orphanDigest(key, { folders, index, paths }) {
+  const shape = folders.map(f => [f.name, f.objects.map(o => [o.name, o.updated_at ?? null]).sort(), f.subfolders, f.referenced])
+  return createHmac('sha256', key).update(Buffer.from(JSON.stringify(['eatery-orphan-prune', index, paths, shape]))).digest('hex')
+}
+
+// After the delete: the target holds nothing and every other folder holds what it held. counts = Map folder -> n.
+export function afterPruneRefusal(before, after, target) {
+  const left = after.get(target) ?? 0
+  if (left) return `${left} object(s) are still listed in the pruned folder`
+  const names = new Set([...before.keys(), ...after.keys()])
+  names.delete(target)
+  const changed = [...names].filter(n => before.get(n) !== after.get(n)).length
+  return changed ? `${changed} other folder(s) changed their object count` : null
+}

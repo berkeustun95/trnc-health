@@ -33,6 +33,8 @@ export function adminPushRequest(data) {
   if (data.tab === 'datajobs') return { tab: 'DataJobs' }
   // The rental monthly close (20261257) pushes {screen:'admin', tab:'Rental'}: the Rental tab, where the monthly numbers sit.
   if (data.tab === 'Rental') return { tab: 'Rental' }
+  // The organiser review alert (20261290, event_review_alerts) pushes {screen:'admin', tab:'events'}: the Events tab, where the review list sits.
+  if (data.tab === 'events') return { tab: 'Events' }
   if (!MARKETPLACE || data.tab !== 'marketplace') return null
   return { tab: 'Bandabuliya', view: 'Photos' }
 }

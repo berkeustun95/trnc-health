@@ -287,8 +287,8 @@ export function eateryListMode(p, nums) {
 
 // Website partners (20261157): the ADA basket hands off to the partner's own site, opened in the in-app browser, as
 // ?cart=<their id>:<qty>,... (20261159 partner_item_id; Berke 2026-11-02). Every outbound link carries ADA's UTM tags so the
-// partner can count us too. Only cart + utm_* are ever added: pasatiempocy.com switches to a partner table menu on
-// ?partner= / ?venue= / ?table=.
+// partner can count us too. Only cart + utm_* are ever added: a partner's site may give ?partner= / ?venue= / ?table= a meaning
+// of its own.
 export const EATERY_UTM = 'utm_source=ada&utm_medium=app&utm_campaign=yeme-icme'
 export const eateryOrdersOnWebsite = p => p?.order_method === 'website' && !!https(p?.website_url)
 const PARTNER_ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -301,7 +301,7 @@ function siteUrl(p, query) {
   return base + (base.includes('?') ? '&' : '?') + query + frag
 }
 export const eaterySiteOrderUrl = p => siteUrl(p, EATERY_UTM)
-// The site's host for the order button ("Sipariş ver — pasatiempocy.com"); null when there is no site.
+// The site's host for the order button ("Sipariş ver — example.com"); null when there is no site.
 export const eaterySiteHost = p => (eateryOrdersOnWebsite(p) ? https(p.website_url).replace(/^https:\/\/(www\.)?/, '').split(/[/?#]/)[0] : null)
 // lines = basketLines(...) built from the VISIBLE menu (eateryMenuSections already drops 18+ items for a minor), so an item
 // the viewer cannot see can never be sent. Lines without a valid partner id are skipped; quantities of one id are summed.
@@ -323,7 +323,7 @@ export function eaterySiteCartUrl(p, lines) {
 }
 
 // The partner's own colour for the order-on-site button, or null (= ADA primary) when it is missing, malformed or too light
-// for white text (WCAG AA 4.5:1). #994b17 (Pasatiempo) is 6.2:1.
+// for white text (WCAG AA 4.5:1).
 export function eateryBrandInk(hex) {
   if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return null
   const lin = c => { const v = parseInt(hex.slice(c, c + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
