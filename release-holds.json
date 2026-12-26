@@ -954,6 +954,56 @@
       "since": "2026-12-22",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 866,
+      "commit": "4fa569726e04f59e8c4e2c7f0545b046d9f87493",
+      "what": "Feel pass D: Nöbetçi Eczaneler card opens its full address on tap, other cards dim; Ara/Yol tarifi unchanged",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 868,
+      "commit": "deebd35629bbde286fbb3c3aa40cd5857bb02f4b",
+      "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
+      "since": "2026-12-22",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 872,
+      "commit": "ad86d9a100b1ca93170df4e4243dedac35a905c5",
+      "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, full values grouped per language",
+      "since": "2026-12-23",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 874,
+      "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
+      "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 897,
+      "commit": "d996e2d990f36e3a5924b3628964217f95701280",
+      "what": "Nöbetçi: the 'turn on location' box scrolls with the list and its button wraps, so it can no longer hide the pharmacies (Sağlık Tesisleri uses the same row)",
+      "since": "2026-12-26",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-26",
+      "clearedBy": "Berke, 2026-12-26: \"I checked #897 myself on ADA Preview ... All fine.\" and \"GO for #897\", for Preview ac9c8749 @ ce572cef, merged as 2157f476."
+    },
+    {
+      "pr": 883,
+      "commit": "82395d9f33484ea10bf2d827adf9246be7373b41",
+      "what": "Etkinliklerim: the Organizatör adın sheet lifts above the Android keyboard (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }

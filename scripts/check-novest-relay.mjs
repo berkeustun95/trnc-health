@@ -684,11 +684,11 @@ else {
   for (const bad of ['yes', 'TRUE', '0', '1', 'no']) t(`NOVEST_RATE_COUNT_DOWNLOADS=${JSON.stringify(bad)} throws`, g({ NOVEST_RATE_COUNT_DOWNLOADS: bad }), 'THROWS')
 }
 
-console.log('fetch policy: retry rules, budget, waits, log')
+console.log('fetch policy: retry rules, ladder, limiter, stop state, log')
 if (P.loadError) t('novest-fetch-policy.mjs loads', P.loadError, 'loaded')
 else {
   const SECRET_URL = 'https://203.0.113.9:8443/'
-  const mkPolicy = (script, { route = 'relay', rate = null } = {}) => {
+  const mkPolicy = (script, { route = 'relay', rate = null, maxRunMs } = {}) => {
     const st = { calls: [], sleeps: [], logs: [], clock: Date.UTC(2026, 10, 21, 12, 0, 0) }
     let i = 0
     const base = async (url, init) => {
@@ -698,7 +698,7 @@ else {
       if (step instanceof Response) return step
       return new Response('x', { status: step })
     }
-    const f = P.createRetryingFetch({ fetch: base, route, rate, sleep: async ms => { st.sleeps.push(ms); st.clock += ms }, now: () => st.clock, log: l => st.logs.push(l) })
+    const f = P.createRetryingFetch({ fetch: base, route, rate, maxRunMs, sleep: async ms => { st.sleeps.push(ms); st.clock += ms }, now: () => st.clock, log: l => st.logs.push(l) })
     return { f, st }
   }
   const r429 = (h = {}) => new Response('x', { status: 429, headers: h })
@@ -723,65 +723,135 @@ else {
     const r = await outcome(x.f(PROPS, {}))
     t(`${name}: not retried, base called once, error passes through unchanged`, [typeof r === 'string' && r === step.message, x.st.calls.length, x.st.sleeps], [true, 1, []])
   }
-  for (const code of [500, 502, 503, 404, 401, 403]) {
+  for (const code of [500, 502, 503, 504, 520]) {
+    for (const route of ['relay', 'direct']) {
+      const x = mkPolicy([code, code, code, 200], { route })
+      t(`HTTP ${code} (${route}): retried 3 times with a growing wait, then 200`, [await outcome(x.f(MEDIA, {})), x.st.calls.length, x.st.sleeps], [200, 4, [60000, 240000, 600000]])
+      const down = mkPolicy([code], { route })
+      t(`HTTP ${code} (${route}) that stays: fails after 3 retries (run red)`, [await outcome(down.f(MEDIA, {})), down.st.calls.length],
+        [`Novest answered ${code} ${route === 'relay' ? 'via relay' : '(direct)'} on /wp-json/wp/v2/media (Retry-After: none); gave up after 3/3 retries`, 4])
+    }
+  }
+  {
+    const x = mkPolicy([new Response('x', { status: 503, headers: { 'retry-after': '7' } }), 429, 503, 503])
+    t('503 and 429 climb the same ladder; a short Retry-After never shortens a step', [(await outcome(x.f(MEDIA, {}))).startsWith?.('Novest answered 503 via relay'), x.st.calls.length, x.st.sleeps], [true, 4, [60000, 240000, 600000]])
+    t('  503 log line: code, path only, wait, retry', x.st.logs[0], 'novest 503 route=relay path=/wp-json/wp/v2/media Retry-After: 7 wait=60s retry 1/3')
+    t('  last log line says it stops', x.st.logs.at(-1), 'novest 503 route=relay path=/wp-json/wp/v2/media Retry-After: none stopping: gave up after 3/3 retries')
+    t('  summary counts server errors apart from 429s', x.f.summary().includes('429s: api 1, downloads 0, relay-busy 0 server-errors 3 retries 3'), true)
+    const paced = mkPolicy(n => (n === 4 ? 503 : 200), { rate: { calls: 4, windowMs: 65000, countDownloads: true } })
+    const t0 = paced.st.clock
+    for (const u of [PROPS, MEDIA, MEDIA, MEDIA, MEDIA]) await paced.f(u, {})
+    t('  a retry waits for a limiter slot like any call', paced.st.calls.map(c => (c.at - t0) / 1000), [0, 0, 0, 0, 65, 65])
+  }
+  {
+    // The real feed reader over the policy: a 503 on page 2 asks page 2 again, pages 1 and 3 are read once, nothing is lost.
+    const pages = []
+    let failed = false
+    const x = mkPolicy((n, u) => {
+      const page = Number(new URL(u).searchParams.get('page') ?? 1)
+      pages.push(page)
+      if (page === 2 && !failed) { failed = true; return 503 }
+      return new Response(JSON.stringify([{ id: page }]), { status: 200, headers: { 'content-type': 'application/json', 'x-wp-total': '3', 'x-wp-totalpages': '3' } })
+    })
+    setNovestFetch(x.f)
+    t('list read resumes at the refused page', [(await getAll('/properties')).map(r => r.id), pages], [[1, 2, 3], [1, 2, 2, 3]])
+  }
+  for (const code of [404, 401, 403]) {
     const x = mkPolicy([code, 200])
     t(`HTTP ${code} resolved: returned as is, base called once`, [await outcome(x.f(PROPS, {})), x.st.calls.length, x.st.sleeps], [code, 1, []])
   }
 
-  const bu = mkPolicy([429, 200, 429, 200, 429, 200, 429, 429])
+  const bu = mkPolicy([503, 200, 503, 200, 503, 200, 503, 503, 200])
   const res = []
-  for (const u of [PROPS, MEDIA, IMG]) res.push(await outcome(bu.f(u, {})))
-  t('budget: 3 retries succeed across 3 different requests', [res, bu.st.calls.length], [[200, 200, 200], 6])
-  t('  waits follow the shared count: 10 s, 20 s, 40 s', bu.st.sleeps, [10000, 20000, 40000])
-  const four = await outcome(bu.f(PROPS, {}))
-  t('4th 429 in the run fails with the budget message (relay)', four, 'Novest answered 429 via relay on /wp-json/wp/v2/properties (Retry-After: none); retry budget used 3/3')
-  t('  total base calls = 7, no sleep for the failing one', [bu.st.calls.length, bu.st.sleeps.length], [7, 3])
-  const after = await outcome(bu.f(IMG, {}))
-  t('  after exhaustion even a later 429 fails at once (no new budget)', after.startsWith?.('Novest answered 429 via relay on /wp-content/uploads/a.jpg'), true)
+  for (const u of [PROPS, MEDIA, IMG, PROPS]) res.push(await outcome(bu.f(u, {})))
+  t('each refused request starts its own ladder (no budget shared across the run)', [res, bu.st.calls.length, bu.st.sleeps], [[200, 200, 200, 200], 9, [60000, 60000, 60000, 60000, 240000]])
+  t('  nothing is stopped; summary counts every retry', [bu.f.stopped(), bu.f.summary().includes('retries 5 |')], [null, true])
 
-  const bd = mkPolicy([429, 429, 429, 429], { route: 'direct' })
-  t('direct route exhaustion names the source', await outcome(bd.f(MEDIA, {})), 'Novest answered 429 (direct) on /wp-json/wp/v2/media (Retry-After: none); retry budget used 3/3')
-  t('  one request used 4 calls and slept 10/20/40', [bd.st.calls.length, bd.st.sleeps], [4, [10000, 20000, 40000]])
-  const bb = mkPolicy([refusal('busy', 429, '2'), refusal('busy'), refusal('busy'), refusal('busy')])
-  t('busy exhaustion says relay refused: busy and the budget', await outcome(bb.f(PROPS, {})), 'relay refused: busy (429) on /wp-json/wp/v2/properties (Retry-After: none); retry budget used 3/3')
-  t('  busy waits: Retry-After 2 honoured, then 20 s and 40 s backoff by shared count', bb.st.sleeps, [2000, 20000, 40000])
+  const bd = mkPolicy([429], { route: 'direct' })
+  t('direct route: giving up names the source', await outcome(bd.f(MEDIA, {})), 'Novest answered 429 (direct) on /wp-json/wp/v2/media (Retry-After: none); gave up after 3/3 retries')
+  t('  one request used 4 calls and slept 60/240/600', [bd.st.calls.length, bd.st.sleeps], [4, [60000, 240000, 600000]])
+  const after = await bd.f(IMG, {}).then(() => null, e => e)
+  t('  once stopped, a later call never reaches the network and says so', [bd.st.calls.length, bd.st.sleeps.length, after?.notAttempted, after?.message], [4, 3, true, 'not sent: Novest calls stopped earlier in this run (novest-429) on /wp-content/uploads/a.jpg'])
+  const bb = mkPolicy([refusal('busy', 429, '2'), refusal('busy')])
+  t('busy that stays says relay refused: busy and the retries', await outcome(bb.f(PROPS, {})), 'relay refused: busy (429) on /wp-json/wp/v2/properties (Retry-After: none); gave up after 3/3 retries')
+  t('  busy climbs the same ladder', [bb.st.sleeps, bb.f.stopped()], [[60000, 240000, 600000], { kind: 'relay-busy', status: 429 }])
 
-  const conc = mkPolicy(n => (n <= 4 ? 429 : 200), { route: 'relay' })
+  const conc = mkPolicy(n => (n <= 4 ? 503 : 200), { route: 'relay' })
   const rs = await Promise.all([1, 2, 3, 4].map(i => outcome(conc.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {}))))
-  t('4 concurrent workers share one counter: at most 3 retries in total', [rs.filter(r => r === 200).length, rs.filter(r => typeof r === 'string' && r.includes('retry budget used 3/3')).length], [3, 1])
-  t('  concurrent retry sleeps used distinct counts 10/20/40', [...conc.st.sleeps].sort((x, y) => x - y), [10000, 20000, 40000])
+  t('4 concurrent callers in one refusing window: only the first request is asked, one ladder, the rest send nothing',
+    [conc.st.calls.length, conc.st.sleeps, new Set(conc.st.calls.map(c => c.url)).size, rs.filter(r => typeof r === 'string' && r.startsWith('not sent')).length], [4, [60000, 240000, 600000], 1, 3])
+  const recovers = mkPolicy(n => (n <= 2 ? 503 : 200))
+  await Promise.all([1, 2, 3, 4].map(i => recovers.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {})))
+  t('  a window that ends: the refused request keeps its place at the head', recovers.st.calls.map(c => c.url.slice(-5)), ['1.jpg', '1.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg'])
+  {
+    let open = 0, most = 0
+    const f = P.createRetryingFetch({ fetch: async () => { most = Math.max(most, ++open); await sleep(5); open--; return new Response('x') }, route: 'direct' })
+    await Promise.all([1, 2, 3, 4].map(() => f(IMG, {})))
+    t('direct route: never two calls in flight', most, 1)
+  }
 
   const clamp = async (h, route = 'relay') => { const x = mkPolicy([r429(h), 200], { route }); await x.f(PROPS, {}); return x.st.sleeps[0] }
-  t('Retry-After 0 -> clamped up to 1 s', await clamp({ 'retry-after': '0' }), 1000)
-  t('Retry-After 7 -> 7 s', await clamp({ 'retry-after': '7' }), 7000)
-  t('Retry-After 999 -> clamped to 60 s', await clamp({ 'retry-after': '999' }), 60000)
-  t('Retry-After HTTP-date 25 s ahead -> 25 s', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 12, 0, 25)).toUTCString() }), 25000)
-  t('Retry-After HTTP-date in the past -> 1 s', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 11, 0, 0)).toUTCString() }), 1000)
-  t('Retry-After HTTP-date far ahead -> 60 s', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 18, 0, 0)).toUTCString() }), 60000)
-  t('invalid Retry-After (soon) -> 10 s backoff', await clamp({ 'retry-after': 'soon' }), 10000)
-  t('unparseable HTTP-date Retry-After -> 10 s backoff', await clamp({ 'retry-after': 'Mon, 99 Jan 2026 99:99:99 GMT' }), 10000)
-  t('overlong Retry-After -> 10 s backoff', await clamp({ 'retry-after': '9999999' }), 10000)
-  t('direct route honours Retry-After too', await clamp({ 'retry-after': '5' }, 'direct'), 5000)
+  t('Retry-After 0 or 7 -> the 60 s step (never shorter)', [await clamp({ 'retry-after': '0' }), await clamp({ 'retry-after': '7' })], [60000, 60000])
+  t('Retry-After 300 -> 300 s (never retried early)', await clamp({ 'retry-after': '300' }), 300000)
+  t('Retry-After 600 -> 600 s', await clamp({ 'retry-after': '600' }), 600000)
+  t('Retry-After HTTP-date 90 s ahead -> 90 s', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 12, 1, 30)).toUTCString() }), 90000)
+  t('Retry-After HTTP-date in the past -> the 60 s step', await clamp({ 'retry-after': new Date(Date.UTC(2026, 10, 21, 11, 0, 0)).toUTCString() }), 60000)
+  t('invalid, unparseable or overlong Retry-After -> the 60 s step', [await clamp({ 'retry-after': 'soon' }), await clamp({ 'retry-after': 'Mon, 99 Jan 2026 99:99:99 GMT' }), await clamp({ 'retry-after': '9999999' })], [60000, 60000, 60000])
+  t('direct route honours a long Retry-After too', await clamp({ 'retry-after': '150' }, 'direct'), 150000)
+  for (const h of ['601', new Date(Date.UTC(2026, 10, 21, 18, 0, 0)).toUTCString()]) {
+    const x = mkPolicy([r429({ 'retry-after': h }), 200])
+    t(`Retry-After ${h.length > 4 ? 'date hours ahead' : h} -> stop at once, no early retry`, [await outcome(x.f(PROPS, {})), x.st.calls.length, x.st.sleeps, x.f.stopped()],
+      [`Novest answered 429 via relay on /wp-json/wp/v2/properties (Retry-After: ${h}); Retry-After is over 600s, not retried`, 1, [], { kind: 'novest-429', status: 429 }])
+  }
   const bk = mkPolicy([429, 429, 429, 200], { route: 'direct' })
   await bk.f(PROPS, {})
-  t('missing Retry-After backoff 10/20/40 s', bk.st.sleeps, [10000, 20000, 40000])
-  const mixed = mkPolicy([r429({ 'retry-after': '3' }), 429, 200])
-  await mixed.f(PROPS, {})
-  t('backoff index is the shared retry count, not the attempt without a header', mixed.st.sleeps, [3000, 20000])
+  t('missing Retry-After backoff 60/240/600 s', bk.st.sleeps, [60000, 240000, 600000])
 
-  const lg = mkPolicy([r429({ 'retry-after': '7', 'x-relay-source': 'upstream' }), 429, 200])
+  const kind = async (step, route = 'relay') => { const x = mkPolicy([step], { route }); await outcome(x.f(PROPS, {})); return x.f.stopped()?.kind }
+  const r503 = h => () => new Response('x', { status: 503, headers: h })
+  const always = (mk, route) => { const x = mkPolicy(() => mk(), { route }); return outcome(x.f(PROPS, {})).then(() => x.f.stopped()) }
+  t('stop kind: a 503 the relay passed on from Novest', await always(r503({ 'x-relay-source': 'upstream' }), 'relay'), { kind: 'novest-5xx', status: 503 })
+  t('stop kind: a relay-made or unmarked 5xx is not called Novest\'s', [await always(r503({ 'x-relay-source': 'relay' }), 'relay'), await kind(502)], [{ kind: 'relay-5xx', status: 503 }, 'relay-5xx'])
+  t('stop kind: direct route 5xx is Novest\'s', await kind(503, 'direct'), 'novest-5xx')
+  const thru = mkPolicy([refusal('daily_cap'), 200])
+  await outcome(thru.f(PROPS, {}))
+  t('an error that is not retried does not stop the run', [thru.f.stopped(), await outcome(thru.f(PROPS, {}))], [null, 200])
+
+  {
+    const x = mkPolicy(() => 200, { maxRunMs: 60000 })
+    await x.f(PROPS, {}); x.st.clock += 60001
+    const e = await x.f(MEDIA, {}).then(() => null, err => err)
+    t('deadline: no call starts after it', [x.st.calls.length, e?.notAttempted, x.f.stopped(), x.f.elapsedMs()], [1, true, { kind: 'deadline', status: null }, 60001])
+    const w = mkPolicy(() => 200, { maxRunMs: 20000, rate: { calls: 4, windowMs: 65000, countDownloads: true } })
+    for (let i = 0; i < 4; i++) await w.f(PROPS, {})
+    await outcome(w.f(PROPS, {}))
+    t('deadline: a limiter wait that would end after it is not begun', [w.st.calls.length, w.st.sleeps, w.f.stopped()?.kind], [4, [], 'deadline'])
+    const c = mkPolicy([new Response('x', { status: 503, headers: { 'x-relay-source': 'upstream' } })], { maxRunMs: 100000 })
+    const msg = await outcome(c.f(PROPS, {}))
+    t('deadline cuts a ladder short: the wait is not begun and the cause stays the refusal', [c.st.calls.length, c.st.sleeps, c.f.stopped(), msg.endsWith("the run's time limit ends before the next retry")], [2, [60000], { kind: 'novest-5xx', status: 503 }, true])
+    const d30 = mkPolicy(() => 200)
+    d30.st.clock += 30 * 60000
+    await d30.f(PROPS, {}); d30.st.clock += 1
+    await outcome(d30.f(PROPS, {}))
+    t('default deadline is 30 minutes', [d30.st.calls.length, d30.f.stopped()?.kind], [1, 'deadline'])
+    const early = (() => { let clock = 0; const at = []; const f = P.createRetryingFetch({ fetch: async () => { at.push(clock); return new Response('x') }, route: 'relay', rate: { calls: 4, windowMs: 65000, countDownloads: true }, sleep: async ms => { clock += Math.max(1, ms - 7) }, now: () => clock }); return { f, at } })()
+    for (let i = 0; i < 5; i++) await early.f(PROPS, {})
+    t('a timer that fires early never starts a call early', early.at, [0, 0, 0, 0, 65000])
+  }
+
+  const lg = mkPolicy([r429({ 'retry-after': '70', 'x-relay-source': 'upstream' }), 429, 200])
   await lg.f(MEDIA, {})
-  t('log line on each 429, before waiting: route, path only, Retry-After, wait, retries', lg.st.logs, [
-    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: 7 wait=7s retries 1/3',
-    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: none wait=20s retries 2/3'])
+  t('log line on each refusal, before waiting: route, path only, Retry-After, wait, retry', lg.st.logs, [
+    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: 70 wait=70s retry 1/3',
+    'novest 429 route=relay path=/wp-json/wp/v2/media Retry-After: none wait=240s retry 2/3'])
   const lb = mkPolicy([refusal('busy'), 200])
   await lb.f(PROPS, {})
-  t('log line for a relay busy refusal', lb.st.logs, ['novest relay refused busy route=relay path=/wp-json/wp/v2/properties Retry-After: none wait=10s retries 1/3'])
-  const all = [...lg.st.logs, ...lb.st.logs, ...bu.st.logs, ...four.split('\n')].join('\n')
+  t('log line for a relay busy refusal', lb.st.logs, ['novest relay refused busy route=relay path=/wp-json/wp/v2/properties Retry-After: none wait=60s retry 1/3'])
+  const all = [...lg.st.logs, ...lb.st.logs, ...bu.st.logs, ...bd.st.logs, after.message].join('\n')
   t('logs and errors carry no query string, relay URL, key or CA', [/[?&]include|_fields|per_page|203\.0\.113|8443|stub-key|BEGIN CERT/.test(all), all.includes(SECRET_URL)], [false, false])
   const ev = mkPolicy([r429(), 429, 429, 429])
   const ee = await ev.f(MEDIA, {}).then(() => null, e => e)
-  t('budget error carries no query either', [ee?.message.includes('include'), ee?.message.includes('?')], [false, false])
+  t('give-up error carries no query either', [ee?.message.includes('include'), ee?.message.includes('?')], [false, false])
 
   const R = { calls: 4, windowMs: 65000, countDownloads: true }
   const T0 = Date.UTC(2026, 10, 21, 12, 0, 0)
@@ -791,7 +861,7 @@ else {
   t('limiter: feed + 8 lookups -> 4 at once, then each slot only once 65 s have passed', at, [0, 0, 0, 0, 65, 65, 65, 65, 130])
   const maxIn = (xs, w) => Math.max(...xs.map(x => xs.filter(y => y >= x && y < x + w).length))
   t('limiter: never more than 4 calls in any rolling 65 s (and so never 5 in 60 s)', [maxIn(at, 65), maxIn(at, 60)], [4, 4])
-  t('limiter: summary counts calls and wall-clock wait', lm.f.summary(), 'novest calls: route=relay limiter=4/65s downloads counted calls=9 (api 9, downloads 0) limiter-wait=130s 429s: api 0, downloads 0, relay-busy 0 retries 0/3 | downloads: no downloads this run (no evidence)')
+  t('limiter: summary counts calls and wall-clock wait', lm.f.summary(), 'novest calls: route=relay limiter=4/65s downloads counted calls=9 (api 9, downloads 0) limiter-wait=130s 429s: api 0, downloads 0, relay-busy 0 server-errors 0 retries 0 | downloads: no downloads this run (no evidence)')
 
   const lc = mkPolicy(() => 200, { rate: R })
   await Promise.all(Array.from({ length: 10 }, (_, i) => lc.f(`https://coldwellbankernovest.com/wp-content/uploads/${i}.jpg`, {})))
@@ -804,7 +874,7 @@ else {
   for (const u of [PROPS, MEDIA, MEDIA, MEDIA]) await lr.f(u, {})
   const atr = lr.st.calls.map(c => (c.at - T0) / 1000)
   t('limiter: a retry is a call too and waits for a slot as well', [atr, lr.st.sleeps], [[0, 0, 60, 60, 65], [60000, 5000]])
-  t('  429 counted as api, retry used', lr.f.summary().includes('429s: api 1, downloads 0, relay-busy 0 retries 1/3'), true)
+  t('  429 counted as api, retry used', lr.f.summary().includes('429s: api 1, downloads 0, relay-busy 0 server-errors 0 retries 1 |'), true)
 
   const lu = mkPolicy(u => 200, { rate: { ...R, countDownloads: false } })
   for (const u of [PROPS, MEDIA, MEDIA, MEDIA, IMG, IMG, IMG, IMG, IMG, MEDIA]) await lu.f(u, {})
@@ -817,8 +887,52 @@ else {
 
   const ln = mkPolicy(() => 200, { route: 'direct' })
   for (let i = 0; i < 9; i++) await ln.f(MEDIA, {})
-  t('direct route: no limiter, no wait (unchanged)', [ln.st.sleeps, ln.f.summary().startsWith('novest calls: route=direct limiter=off calls=9 (api 9, downloads 0) limiter-wait=0s')], [[], true])
+  t('direct route: no limiter, no wait', [ln.st.sleeps, ln.f.summary().startsWith('novest calls: route=direct limiter=off calls=9 (api 9, downloads 0) limiter-wait=0s')], [[], true])
   t('summary carries no query string or relay address', /[?&]|203\.0\.113|8443/.test([lm, lc, lr, lu, ld, ln].map(x => x.f.summary()).join('\n')), false)
+
+  {
+    const mx = mkPolicy(n => (n % 7 === 0 ? 429 : 200), { rate: R, maxRunMs: 60 * 60000 })
+    await Promise.all(Array.from({ length: 40 }, (_, i) => mx.f(i % 3 ? IMG : MEDIA, {})))
+    const xs = mx.st.calls.map(c => (c.at - T0) / 1000)
+    t('limiter: long mixed run with retries and downloads never starts more than 4 in any 65 s; 4 at once is allowed', [maxIn(xs, 65), xs.slice(0, 4), xs.length > 40], [4, [0, 0, 0, 0], true])
+  }
+  {
+    // Calls take a second each, as real ones do: two full ladders are exactly 30 min of waiting.
+    let x
+    x = mkPolicy(n => { x.st.clock += 1000; return n <= 3 || n >= 5 ? 503 : 200 })
+    await x.f(PROPS, {})
+    await outcome(x.f(MEDIA, {}))
+    t('a second refused request gets only the steps that still fit before the deadline', [x.st.sleeps, x.st.calls.length, x.f.stopped()?.kind], [[60000, 240000, 600000, 60000, 240000], 7, 'relay-5xx'])
+  }
+  {
+    const IMG2 = 'https://coldwellbankernovest.com/wp-content/uploads/b.jpg'
+    const run = async (first, opts, url = IMG) => {
+      let n = 0
+      const x = mkPolicy((c, u) => (u === url ? (typeof first === 'function' ? first(++n) : first) : 200), opts)
+      const err = await outcome(x.f(url, {}))
+      const next = await outcome(x.f(IMG2, {}))
+      return { x, err, next, stopped: x.f.stopped()?.kind ?? null }
+    }
+    for (const code of [500, 502, 504, 520]) {
+      const r = await run(code)
+      t(`photo ${code} that stays: that photo fails after the ladder, the next call goes out`, [r.err, r.next, r.stopped, r.x.st.sleeps], [`Novest answered ${code} via relay on /wp-content/uploads/a.jpg (Retry-After: none); gave up after 3/3 retries`, 200, null, [60000, 240000, 600000]])
+      t('  its last log line says only the photo is given up', r.x.st.logs.at(-1).endsWith('giving up on this photo: gave up after 3/3 retries'), true)
+    }
+    const stops = async (name, got, kind) => t(`${name}: stops the run`, [got.stopped, got.next.startsWith?.('not sent')], [kind, true])
+    stops('photo 503', await run(503), 'relay-5xx')
+    stops('photo 429', await run(429), 'novest-429')
+    stops('photo, relay busy', await run(() => refusal('busy')), 'relay-busy')
+    stops('API 500', await run(500, {}, MEDIA), 'relay-5xx')
+    stops('photo 500 with Retry-After over the ceiling', await run(() => new Response('x', { status: 500, headers: { 'retry-after': '601' } })), 'relay-5xx')
+    stops('photo whose ladder ends on a 503', await run(n => (n < 4 ? 500 : 503)), 'relay-5xx')
+    const ends500 = await run(n => (n < 4 ? 503 : 500))
+    t('photo whose ladder ends on a 500: only that photo fails', [ends500.stopped, ends500.next], [null, 200])
+    const cut = await run(500, { maxRunMs: 100000 })
+    t('photo 500 with the deadline ending the ladder: not a stop; calls still go until the deadline', [cut.err.endsWith("the run's time limit ends before the next retry"), cut.stopped, cut.next], [true, null, 200])
+    const late = mkPolicy([500, 200], { maxRunMs: 80000, rate: { calls: 1, windowMs: 90000, countDownloads: true } })
+    await outcome(late.f(IMG, {}))
+    t('  a limiter wait past the deadline after a photo 500 is reported as the time limit, not as Novest', [late.f.stopped()?.kind, late.st.calls.length], ['deadline', 1])
+  }
 
   const wired = readFileSync(policyPath, 'utf8')
   t('policy lib uses Node built-ins only', /^\s*import\b(?![^\n]*node:)/m.test(wired), false)
@@ -842,11 +956,11 @@ console.log('client wiring in the sources')
 {
   const read = f => readFileSync(join(ROOT, f), 'utf8')
   const mirror = read('scripts/mirror-novest-images.mjs'), feedSrc = read('supabase/functions/_shared/novest-feed.mjs'), setup = read('ops/hermes/novest-relay/provision.sh')
-  t('mirror: empty-feed guard right after the feed read', /await getAll\('\/properties'[^\n]*\nif \(feed\.length === 0\) fail\('feed returned 0 listings: refusing to report clean'\)/.test(mirror), true)
+  t('mirror: empty-feed guard right after the feed read', /await getAll\('\/properties'[^\n]*\nif \(feed\.length === 0\) fail\(only \? `::error::--only: not in Novest's feed: \$\{only\.join\(', '\)\}` : 'feed returned 0 listings: refusing to report clean'\)/.test(mirror), true)
   t('mirror: route resolved, printed, relay installed and size line on exit', [/resolveNovestRoute\(process\.env\)/.test(mirror), mirror.includes('console.log(`route: ${route}`)'), mirror.includes('setNovestFetch(novestFetch)'), /process\.on\('exit'[^\n]*largest relay response: \$\{largestResponseBytes\(\)\} bytes \(cap \$\{RELAY_RESPONSE_CAP\}\)/.test(mirror)], [true, true, true, true])
   t('mirror: images use the routed fetch with the unchanged User-Agent', [mirror.includes(`const MIRROR_UA = '${UA2}'`), mirror.includes('await novestFetch(url, { headers: { \'User-Agent\': MIRROR_UA } })')], [true, true])
   t('mirror: ONE retrying instance over the route fetch serves feed, media and images; rate resolved after the route, printed, summary on exit',
-    [mirror.includes("const baseFetch = route === 'relay' ? relayFetch : (u, i) => fetch(u, i)"), (mirror.match(/createRetryingFetch\(/g) ?? []).length, /resolveNovestRoute\(process\.env\)[\s\S]*?resolveRateLimit\(process\.env, route\)/.test(mirror), mirror.includes('createRetryingFetch({ fetch: baseFetch, route, rate })'), /resolveRateLimit\(process\.env, route\)[^\n]*::error::/.test(mirror), mirror.includes("process.on('exit', () => console.log(novestFetch.summary()))"), /MediaGap|imageFetch/.test(mirror)],
+    [mirror.includes("const baseFetch = route === 'relay' ? relayFetch : (u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(DIRECT_TIMEOUT_MS) })") && mirror.includes('const DIRECT_TIMEOUT_MS = 90_000'), (mirror.match(/createRetryingFetch\(/g) ?? []).length, /resolveNovestRoute\(process\.env\)[\s\S]*?resolveRateLimit\(process\.env, route\)/.test(mirror), mirror.includes('createRetryingFetch({ fetch: baseFetch, route, rate })'), /resolveRateLimit\(process\.env, route\)[^\n]*::error::/.test(mirror), mirror.includes("process.on('exit', () => console.log(novestFetch.summary()))"), /MediaGap|imageFetch/.test(mirror)],
     [true, 1, true, true, true, true, false])
   const wf = read('.github/workflows/novest-images.yml')
   t('workflow passes the three rate settings from repo variables', ['NOVEST_RATE_CALLS', 'NOVEST_RATE_WINDOW_S', 'NOVEST_RATE_COUNT_DOWNLOADS'].map(v => wf.includes(`${v}: \${{ vars.${v} }}`)), [true, true, true])

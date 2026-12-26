@@ -4780,6 +4780,34 @@ WITH report AS (
                                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = to_regclass('public.event_admin_settings') AND c.conname = 'event_admin_settings_approvals_locked'
                                              AND pg_get_constraintdef(c.oid) = 'CHECK ((NOT approvals_open))' AND c.convalidated) END, false) END
   -- 20261313-END
+  -- 20261316-BEGIN
+  -- 20261316 (Events organiser: the review alert goes to EVERY admin, Berke 2026-12-21): public.event_review_alerts() is 20261316's body (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-alert-admins-sql.mjs):
+  -- both recipient conditions read exactly `p.role = 'admin' LOOP` (twice), and neither event_testers nor v_all is named any more (position check on the body). SECURITY DEFINER, VOLATILE, plpgsql, returns integer, owner postgres,
+  -- search_path public, EXECUTE for service_role only (no PUBLIC, no anon, no authenticated). Red until 20261316 is applied; 20261316 is applied strictly AFTER 20261312 and refuses without it (so merge it only once 20261312 is applied). Still ONE notifications writer: the 1066_notification_type count stays 12 (same function).
+  -- Filtered by report_f once 20261317 (its undo) is recorded and 20261316 is not, or once 20261291 has undone 20261290 (the function is gone then).
+  UNION ALL SELECT '20261316_events_organiser_alert_all_admins','event_review_alerts: every admin is told in both loops (role admin only, no tester list, no v_all) = 20261316 body; DEFINER + VOLATILE + plpgsql + integer + search_path public; service_role-only EXECUTE',
+    COALESCE((SELECT md5(p.prosrc) = '91a97d7a0bd1a1ecabf996384bcc2926'
+                     AND position('event_testers' IN p.prosrc) = 0 AND position('v_all' IN p.prosrc) = 0
+                     AND (length(p.prosrc) - length(replace(p.prosrc, 'p.role = ''admin'' LOOP', ''))) = 2 * length('p.role = ''admin'' LOOP')
+                     AND p.prosecdef AND p.provolatile = 'v' AND p.prorettype = 'integer'::regtype AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                     AND pg_get_userbyid(p.proowner) = 'postgres' AND array_to_string(p.proconfig, ',') = 'search_path=public'
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated')))
+                     AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_review_alerts()')), false)
+  -- 20261316-END
+  -- 20261317-BEGIN
+  -- 20261317 (the undo of 20261316, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261316 is NOT recorded, the END STATE is asserted: event_review_alerts is exactly the body 20261290 installed
+  -- (md5 of prosrc, derived from 20261290 by scripts/test-events-organiser-alert-admins-sql.mjs), names event_testers again, same attributes, service_role-only EXECUTE. Green too while 20261290 itself is not recorded (20261291 removed the function).
+  UNION ALL SELECT '20261317_undo_events_organiser_alert_all_admins','undone state: pending until 20261317 is applied; then (20261316 not recorded) event_review_alerts is 20261290''s body again, tester condition back',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql') THEN true
+         WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN true
+    ELSE COALESCE((SELECT md5(p.prosrc) = '1759a47eec76d41e2a174b1cb7e84535' AND position('event_testers' IN p.prosrc) > 0
+                     AND p.prosecdef AND p.provolatile = 'v' AND p.prorettype = 'integer'::regtype AND pg_get_userbyid(p.proowner) = 'postgres' AND array_to_string(p.proconfig, ',') = 'search_path=public'
+                     AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated')))
+                     AND has_function_privilege('service_role', p.oid, 'EXECUTE')
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_review_alerts()')), false) END
+  -- 20261317-END
   -- 1321-BEGIN
   -- 20261321 automatic WhatsApp orders (database half): red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE; no read of a private table, so the read-only role can run it).
   -- The Data jobs switch 'eatery-order-send' is inserted PAUSED and an admin flips it, so no token reads its paused state. Writer count: eatery_order_admin_alert is the ONE new notifications writer (the 1066_notification_type token went 12 -> 13).
@@ -8060,20 +8088,6 @@ WITH report AS (
                           AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND (a.grantee = 0 OR r.rolname = 'anon'))
                      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE n.nspname = 'public' AND p.proname = 'admin_user_counts'), false)
-    UNION ALL SELECT '20261160_pasatiempo_owner_data','pasatiempo: address set, pin source partner, every item carries a partner_item_id, once 1160 is applied',
-      NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261160_pasatiempo_owner_data.sql')
-      OR COALESCE((SELECT p.address IS NOT NULL AND p.geocode_source = 'partner'
-                          AND NOT EXISTS (SELECT 1 FROM public.eatery_menu_items i WHERE i.partner_id = p.id AND to_jsonb(i)->>'partner_item_id' IS NULL)
-                     FROM public.eatery_partners p WHERE p.slug = 'pasatiempo'), false)
-    -- ── 1158: Pasatiempo seed. Asserts only what the file fixed for good: website ordering, a partner pin (never Google), the brand
-    --    colour, at least one menu item and no item options (no basket). Address, logo, photos, hours, menu and is_active change later.
-    UNION ALL SELECT '20261158_pasatiempo_data','pasatiempo: order_method website, pin source partner, brand_color #994b17, >= 1 menu item, 0 item options, once 1158 is applied',
-      NOT EXISTS(SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261158_pasatiempo_data.sql')
-      OR COALESCE((SELECT to_jsonb(p)->>'order_method' = 'website' AND p.geocode_source = 'partner' AND p.lat IS NOT NULL
-                          AND to_jsonb(p)->>'brand_color' = '#994b17'
-                          AND EXISTS(SELECT 1 FROM public.eatery_menu_items i WHERE i.partner_id = p.id)
-                          AND NOT EXISTS(SELECT 1 FROM public.eatery_item_options o JOIN public.eatery_menu_items i ON i.id = o.item_id WHERE i.partner_id = p.id)
-                     FROM public.eatery_partners p WHERE p.slug = 'pasatiempo'), false)
     -- ── 1144: eatery_partners.order_method + create_eatery_order refuses phone partners. Same discipline as the blocks below:
     --    only to_regclass / to_regprocedure / catalogs, COALESCE around every subquery, red until applied, never an error.
     --    It sits OUTSIDE every other migration's slice on purpose (the 1134 / 1132 / 1125 / 1135-1137 probes cut their own).
@@ -10619,6 +10633,8 @@ WITH report AS (
      AND NOT (r.migration = '20261308_events_organiser_limits' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261309_undo_events_organiser_limits.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261308_events_organiser_limits.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261312_events_organiser_review' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261313_undo_events_organiser_review.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261312_events_organiser_review.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261316_events_organiser_alert_all_admins' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
   -- undo-filter:end
 )

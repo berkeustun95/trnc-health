@@ -1089,7 +1089,7 @@ const translations = {
     accomTranslateNote: 'Machine-translated by the source', accomContactTitle: 'Contact', accomCall: 'Call', accomDeposit: 'Deposit', accomMinTerm: 'Minimum term', accomBills: 'Bills', accomEnsuite: 'En-suite', accomMonths: 'months',
     accomPropPeriodWeekly: 'Weekly', accomPropPeriodYearly: 'Yearly', accomPerWeek: '/week', accomPerYear: '/year',
     accomFilterDistrict: 'District', accomFilterType: 'Type', accomFilterAgency: 'Agency', accomFilterSort: 'Sort',
-    accomFilterPrice: 'Price', accomFilterPriceRange: 'Price range',
+    accomFilterPrice: 'Price', accomFilterPriceRange: 'Price range', accomPriceAtLeast: 'at least {n}', accomNumThousand: '{n}K', accomNumMillion: '{n}M', accomDecimalSep: '.', accomPriceAtMost: 'at most {n}',
     accomPerMonth: '/mo', accomPerNight: '/night', accomTotal: 'total',
     accomBeds: 'beds', accomBaths: 'baths', accomFurnished: 'Furnished', accomUnfurnished: 'Unfurnished',
     accomIndependent: 'Independent agent', accomNoResults: 'No properties found', accomNoResultsSub: 'Try adjusting your filters',
@@ -1132,7 +1132,7 @@ const translations = {
     // Admin
     accomAdminProperties: 'Properties', accomAdminAgents: 'Agents & Agencies',
     accomAdminPendingProps: 'Pending listings', accomAdminPendingAgents: 'Pending agents',
-    accomClear: 'Clear', accomApply: 'Apply', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Clear', accomFilters: 'Filters', accomApply: 'Apply', accomMin: 'Min', accomMax: 'Max',
     favourites: 'Favourites', showAll: 'Show all', adaOnly: 'ADA only', allFacilities: 'All facilities', noFavourites: 'No favourites yet. Tap the ♥ on any facility to save it here.', hiddenFacilitiesHint: 'ADA registered',
     yourReview: 'Your Review', getDirections: 'Get Directions', call: 'Call', visitWebsite: 'Website', viewProfile: 'View Profile',
     noFacilitiesTitle: 'No facilities yet', noFacilitiesBody: 'Verified pharmacies, clinics, and hospitals will appear here as they join ADA.',
@@ -4986,7 +4986,7 @@ const translations = {
     accomTranslateNote: 'Kaynak tarafından makine çevirisi', accomContactTitle: 'İletişim', accomCall: 'Ara', accomDeposit: 'Depozito', accomMinTerm: 'Asgari süre', accomBills: 'Faturalar', accomEnsuite: 'Ebeveyn banyosu', accomMonths: 'ay',
     accomPropPeriodWeekly: 'Haftalık', accomPropPeriodYearly: 'Yıllık', accomPerWeek: '/hafta', accomPerYear: '/yıl',
     accomFilterDistrict: 'İlçe', accomFilterType: 'Tür', accomFilterAgency: 'Ajans', accomFilterSort: 'Sırala',
-    accomFilterPrice: 'Fiyat', accomFilterPriceRange: 'Fiyat aralığı',
+    accomFilterPrice: 'Fiyat', accomFilterPriceRange: 'Fiyat aralığı', accomPriceAtLeast: 'en az {n}', accomNumThousand: '{n}K', accomNumMillion: '{n}M', accomDecimalSep: ',', accomPriceAtMost: 'en çok {n}',
     accomPerMonth: '/ay', accomPerNight: '/gece', accomTotal: 'toplam',
     accomBeds: 'yatak', accomBaths: 'banyo', accomFurnished: 'Eşyalı', accomUnfurnished: 'Eşyasız',
     accomIndependent: 'Bağımsız ajan', accomNoResults: 'Mülk bulunamadı', accomNoResultsSub: 'Filtrelerini değiştirmeyi dene',
@@ -5023,7 +5023,7 @@ const translations = {
     agentSubActive: 'Abonelik {date} tarihine kadar geçerli',
     accomAdminProperties: 'Mülkler', accomAdminAgents: 'Ajanlar & Ajanslar',
     accomAdminPendingProps: 'Bekleyen ilanlar', accomAdminPendingAgents: 'Bekleyen ajanlar',
-    accomClear: 'Temizle', accomApply: 'Uygula', accomMin: 'Min', accomMax: 'Maks',
+    accomClear: 'Temizle', accomFilters: 'Filtreler', accomApply: 'Uygula', accomMin: 'Min', accomMax: 'Maks',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Ulaşım', trSubtitle: 'Taksi, araç kiralama, transfer ve otobüs hatları',
@@ -8115,7 +8115,7 @@ const translations = {
     accomTranslateNote: 'ترجمة آلية من المصدر', accomContactTitle: 'اتصال', accomCall: 'اتصل', accomDeposit: 'التأمين', accomMinTerm: 'أقل مدة', accomBills: 'الفواتير', accomEnsuite: 'حمام داخلي', accomMonths: 'أشهر',
     accomPropPeriodWeekly: 'أسبوعي', accomPropPeriodYearly: 'سنوي', accomPerWeek: '/أسبوع', accomPerYear: '/سنة',
     accomFilterDistrict: 'المنطقة', accomFilterType: 'النوع', accomFilterAgency: 'الوكالة', accomFilterSort: 'ترتيب',
-    accomFilterPrice: 'السعر', accomFilterPriceRange: 'نطاق السعر',
+    accomFilterPrice: 'السعر', accomFilterPriceRange: 'نطاق السعر', accomPriceAtLeast: 'على الأقل {n}', accomNumThousand: '{n} ألف', accomNumMillion: '{n} مليون', accomDecimalSep: '.', accomPriceAtMost: 'على الأكثر {n}',
     accomPerMonth: '/شهر', accomPerNight: '/ليلة', accomTotal: 'إجمالي',
     accomBeds: 'غرفة', accomBaths: 'حمام', accomFurnished: 'مفروش', accomUnfurnished: 'غير مفروش',
     accomIndependent: 'وكيل مستقل', accomNoResults: 'لا توجد عقارات', accomNoResultsSub: 'حاول تعديل الفلاتر',
@@ -8152,7 +8152,7 @@ const translations = {
     agentSubActive: 'الاشتراك ساري حتى {date}',
     accomAdminProperties: 'العقارات', accomAdminAgents: 'الوكلاء والوكالات',
     accomAdminPendingProps: 'الإعلانات المعلقة', accomAdminPendingAgents: 'الوكلاء المنتظرون',
-    accomClear: 'مسح', accomApply: 'تطبيق', accomMin: 'الحد الأدنى', accomMax: 'الحد الأقصى',
+    accomClear: 'مسح', accomFilters: 'الفلاتر', accomApply: 'تطبيق', accomMin: 'الحد الأدنى', accomMax: 'الحد الأقصى',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'المواصلات', trSubtitle: 'تاكسي وتأجير سيارات ونقل وخطوط حافلات',
@@ -11236,7 +11236,7 @@ const translations = {
     accomTranslateNote: 'Машинный перевод источника', accomContactTitle: 'Контакт', accomCall: 'Позвонить', accomDeposit: 'Депозит', accomMinTerm: 'Мин. срок', accomBills: 'Счета', accomEnsuite: 'Санузел в спальне', accomMonths: 'мес.',
     accomPropPeriodWeekly: 'Еженедельно', accomPropPeriodYearly: 'Ежегодно', accomPerWeek: '/нед.', accomPerYear: '/год',
     accomFilterDistrict: 'Район', accomFilterType: 'Тип', accomFilterAgency: 'Агентство', accomFilterSort: 'Сортировка',
-    accomFilterPrice: 'Цена', accomFilterPriceRange: 'Ценовой диапазон',
+    accomFilterPrice: 'Цена', accomFilterPriceRange: 'Ценовой диапазон', accomPriceAtLeast: 'от {n}', accomNumThousand: '{n} тыс.', accomNumMillion: '{n} млн', accomDecimalSep: ',', accomPriceAtMost: 'до {n}',
     accomPerMonth: '/мес', accomPerNight: '/ночь', accomTotal: 'итого',
     accomBeds: 'спален', accomBaths: 'ванных', accomFurnished: 'С мебелью', accomUnfurnished: 'Без мебели',
     accomIndependent: 'Независимый агент', accomNoResults: 'Объявлений не найдено', accomNoResultsSub: 'Попробуйте изменить фильтры',
@@ -11273,7 +11273,7 @@ const translations = {
     agentSubActive: 'Подписка активна до {date}',
     accomAdminProperties: 'Объекты', accomAdminAgents: 'Агенты и агентства',
     accomAdminPendingProps: 'Объявления на рассмотрении', accomAdminPendingAgents: 'Агенты на рассмотрении',
-    accomClear: 'Сбросить', accomApply: 'Применить', accomMin: 'Мин', accomMax: 'Макс',
+    accomClear: 'Сбросить', accomFilters: 'Фильтры', accomApply: 'Применить', accomMin: 'Мин', accomMax: 'Макс',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Транспорт', trSubtitle: 'Такси, аренда авто, трансферы и автобусные маршруты',
@@ -14347,7 +14347,7 @@ const translations = {
     accomTranslateNote: 'Αυτόματη μετάφραση από την πηγή', accomContactTitle: 'Επικοινωνία', accomCall: 'Κλήση', accomDeposit: 'Εγγύηση', accomMinTerm: 'Ελάχ. διάρκεια', accomBills: 'Λογαριασμοί', accomEnsuite: 'Ιδιωτικό μπάνιο', accomMonths: 'μήνες',
     accomPropPeriodWeekly: 'Εβδομαδιαία', accomPropPeriodYearly: 'Ετήσια', accomPerWeek: '/εβδ.', accomPerYear: '/έτος',
     accomFilterDistrict: 'Επαρχία', accomFilterType: 'Τύπος', accomFilterAgency: 'Πρακτορείο', accomFilterSort: 'Ταξινόμηση',
-    accomFilterPrice: 'Τιμή', accomFilterPriceRange: 'Εύρος τιμών',
+    accomFilterPrice: 'Τιμή', accomFilterPriceRange: 'Εύρος τιμών', accomPriceAtLeast: 'τουλάχιστον {n}', accomNumThousand: '{n} χιλ.', accomNumMillion: '{n} εκατ.', accomDecimalSep: ',', accomPriceAtMost: 'το πολύ {n}',
     accomPerMonth: '/μήνα', accomPerNight: '/νύχτα', accomTotal: 'σύνολο',
     accomBeds: 'κρεβ.', accomBaths: 'μπ.', accomFurnished: 'Επιπλωμένο', accomUnfurnished: 'Ανεπίπλωτο',
     accomIndependent: 'Ανεξάρτητος πράκτορας', accomNoResults: 'Δεν βρέθηκαν ακίνητα', accomNoResultsSub: 'Δοκιμάστε να προσαρμόσετε τα φίλτρα',
@@ -14384,7 +14384,7 @@ const translations = {
     agentSubActive: 'Η συνδρομή είναι ενεργή έως {date}',
     accomAdminProperties: 'Ακίνητα', accomAdminAgents: 'Πράκτορες & Γραφεία',
     accomAdminPendingProps: 'Αγγελίες σε αναμονή', accomAdminPendingAgents: 'Πράκτορες σε αναμονή',
-    accomClear: 'Καθαρισμός', accomApply: 'Εφαρμογή', accomMin: 'Ελάχ.', accomMax: 'Μέγ.',
+    accomClear: 'Καθαρισμός', accomFilters: 'Φίλτρα', accomApply: 'Εφαρμογή', accomMin: 'Ελάχ.', accomMax: 'Μέγ.',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Μεταφορές', trSubtitle: 'Ταξί, ενοικίαση αυτοκινήτων, μεταφορές & δρομολόγια λεωφορείων',
@@ -17449,7 +17449,7 @@ const translations = {
     accomTranslateNote: 'Traduction automatique de la source', accomContactTitle: 'Contact', accomCall: 'Appeler', accomDeposit: 'Caution', accomMinTerm: 'Durée minimale', accomBills: 'Charges', accomEnsuite: 'Salle de bain privative', accomMonths: 'mois',
     accomPropPeriodWeekly: 'Hebdomadaire', accomPropPeriodYearly: 'Annuel', accomPerWeek: '/semaine', accomPerYear: '/an',
     accomFilterDistrict: 'District', accomFilterType: 'Type', accomFilterAgency: 'Agence', accomFilterSort: 'Trier',
-    accomFilterPrice: 'Prix', accomFilterPriceRange: 'Fourchette de prix',
+    accomFilterPrice: 'Prix', accomFilterPriceRange: 'Fourchette de prix', accomPriceAtLeast: 'au moins {n}', accomNumThousand: '{n} k', accomNumMillion: '{n} M', accomDecimalSep: ',', accomPriceAtMost: 'au plus {n}',
     accomPerMonth: '/mois', accomPerNight: '/nuit', accomTotal: 'total',
     accomBeds: 'ch.', accomBaths: 'sdb', accomFurnished: 'Meublé', accomUnfurnished: 'Non meublé',
     accomIndependent: 'Agent indépendant', accomNoResults: 'Aucun bien trouvé', accomNoResultsSub: 'Essayez de modifier vos filtres',
@@ -17486,7 +17486,7 @@ const translations = {
     agentSubActive: "Abonnement actif jusqu'au {date}",
     accomAdminProperties: 'Biens', accomAdminAgents: 'Agents & Agences',
     accomAdminPendingProps: 'Annonces en attente', accomAdminPendingAgents: 'Agents en attente',
-    accomClear: 'Effacer', accomApply: 'Appliquer', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Effacer', accomFilters: 'Filtres', accomApply: 'Appliquer', accomMin: 'Min', accomMax: 'Max',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transport', trSubtitle: 'Taxis, location de voitures, transferts & lignes de bus',
@@ -20549,7 +20549,7 @@ const translations = {
     accomTranslateNote: 'Traducción automática del origen', accomContactTitle: 'Contacto', accomCall: 'Llamar', accomDeposit: 'Fianza', accomMinTerm: 'Plazo mínimo', accomBills: 'Suministros', accomEnsuite: 'Baño en suite', accomMonths: 'meses',
     accomPropPeriodWeekly: 'Semanal', accomPropPeriodYearly: 'Anual', accomPerWeek: '/semana', accomPerYear: '/año',
     accomFilterDistrict: 'Distrito', accomFilterType: 'Tipo', accomFilterAgency: 'Agencia', accomFilterSort: 'Ordenar',
-    accomFilterPrice: 'Precio', accomFilterPriceRange: 'Rango de precio',
+    accomFilterPrice: 'Precio', accomFilterPriceRange: 'Rango de precio', accomPriceAtLeast: 'al menos {n}', accomNumThousand: '{n} mil', accomNumMillion: '{n} M', accomDecimalSep: ',', accomPriceAtMost: 'como máximo {n}',
     accomPerMonth: '/mes', accomPerNight: '/noche', accomTotal: 'total',
     accomBeds: 'camas', accomBaths: 'baños', accomFurnished: 'Amueblado', accomUnfurnished: 'Sin amueblar',
     accomIndependent: 'Agente independiente', accomNoResults: 'No se encontraron propiedades', accomNoResultsSub: 'Intenta ajustar tus filtros',
@@ -20586,7 +20586,7 @@ const translations = {
     agentSubActive: 'Suscripción activa hasta el {date}',
     accomAdminProperties: 'Propiedades', accomAdminAgents: 'Agentes y Agencias',
     accomAdminPendingProps: 'Anuncios pendientes', accomAdminPendingAgents: 'Agentes pendientes',
-    accomClear: 'Limpiar', accomApply: 'Aplicar', accomMin: 'Mín', accomMax: 'Máx',
+    accomClear: 'Limpiar', accomFilters: 'Filtros', accomApply: 'Aplicar', accomMin: 'Mín', accomMax: 'Máx',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transporte', trSubtitle: 'Taxis, alquiler de coches, traslados y rutas de autobús',
@@ -23649,7 +23649,7 @@ const translations = {
     accomTranslateNote: 'Maschinell übersetzt', accomContactTitle: 'Kontakt', accomCall: 'Anrufen', accomDeposit: 'Kaution', accomMinTerm: 'Mindestlaufzeit', accomBills: 'Nebenkosten', accomEnsuite: 'Eigenes Bad', accomMonths: 'Monate',
     accomPropPeriodWeekly: 'Wöchentlich', accomPropPeriodYearly: 'Jährlich', accomPerWeek: '/Woche', accomPerYear: '/Jahr',
     accomFilterDistrict: 'Bezirk', accomFilterType: 'Typ', accomFilterAgency: 'Agentur', accomFilterSort: 'Sortieren',
-    accomFilterPrice: 'Preis', accomFilterPriceRange: 'Preisspanne',
+    accomFilterPrice: 'Preis', accomFilterPriceRange: 'Preisspanne', accomPriceAtLeast: 'mindestens {n}', accomNumThousand: '{n} Tsd.', accomNumMillion: '{n} Mio.', accomDecimalSep: ',', accomPriceAtMost: 'höchstens {n}',
     accomPerMonth: '/Monat', accomPerNight: '/Nacht', accomTotal: 'Gesamt',
     accomBeds: 'Betten', accomBaths: 'Bäder', accomFurnished: 'Möbliert', accomUnfurnished: 'Unmöbliert',
     accomIndependent: 'Unabhängiger Makler', accomNoResults: 'Keine Immobilien gefunden', accomNoResultsSub: 'Passen Sie Ihre Filter an',
@@ -23686,7 +23686,7 @@ const translations = {
     agentSubActive: 'Abonnement aktiv bis {date}',
     accomAdminProperties: 'Immobilien', accomAdminAgents: 'Makler & Büros',
     accomAdminPendingProps: 'Ausstehende Anzeigen', accomAdminPendingAgents: 'Ausstehende Makler',
-    accomClear: 'Löschen', accomApply: 'Anwenden', accomMin: 'Min', accomMax: 'Max',
+    accomClear: 'Löschen', accomFilters: 'Filter', accomApply: 'Anwenden', accomMin: 'Min', accomMax: 'Max',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'Transport', trSubtitle: 'Taxis, Mietwagen, Transfers & Buslinien',
@@ -26744,9 +26744,9 @@ const translations = {
     accomTranslateNote: 'ترجمه ماشینی از منبع', accomContactTitle: 'تماس', accomCall: 'تماس', accomDeposit: 'ودیعه', accomMinTerm: 'حداقل مدت', accomBills: 'قبوض', accomEnsuite: 'سرویس داخل اتاق', accomMonths: 'ماه',
     accomPropPeriodWeekly: 'هفتگی', accomPropPeriodYearly: 'سالانه', accomPerWeek: '/هفته', accomPerYear: '/سال',
     accomFilterDistrict: 'ناحیه', accomFilterType: 'نوع', accomFilterAgency: 'آژانس', accomFilterSort: 'مرتب‌سازی',
-    accomFilterPrice: 'قیمت', accomFilterPriceRange: 'بازه قیمتی',
+    accomFilterPrice: 'قیمت', accomFilterPriceRange: 'بازه قیمتی', accomPriceAtLeast: 'دست‌کم {n}', accomNumThousand: '{n} هزار', accomNumMillion: '{n} میلیون', accomDecimalSep: '.', accomPriceAtMost: 'حداکثر {n}',
     accomPerMonth: '/ماه', accomPerNight: '/شب', accomTotal: 'کل',
-    accomBeds: 'تخت', accomBaths: 'حمام', accomFurnished: 'مبله', accomUnfurnished: 'بدون مبل',
+    accomBeds: 'تخت', accomBaths: 'حمام', accomFurnished: 'مبله', accomUnfurnished: 'نامبله',
     accomIndependent: 'مشاور مستقل', accomNoResults: 'ملکی یافت نشد', accomNoResultsSub: 'فیلترها را تنظیم کنید',
     accomAddListing: 'افزودن آگهی', accomMyListings: 'آگهی‌های من',
     accomBecomeAgent: 'ملک خود را ثبت کنید', accomBecomeAgentSub: 'به عنوان مشاور ملکی ثبت‌نام کنید تا ملک خود را در ADA ثبت کنید',
@@ -26781,7 +26781,7 @@ const translations = {
     agentSubActive: 'اشتراک تا {date} فعال است',
     accomAdminProperties: 'ملک‌ها', accomAdminAgents: 'مشاوران و آژانس‌ها',
     accomAdminPendingProps: 'آگهی‌های در انتظار', accomAdminPendingAgents: 'مشاوران در انتظار',
-    accomClear: 'پاک کردن', accomApply: 'اعمال', accomMin: 'حداقل', accomMax: 'حداکثر',
+    accomClear: 'پاک کردن', accomFilters: 'فیلترها', accomApply: 'اعمال', accomMin: 'حداقل', accomMax: 'حداکثر',
 
     // ─── Transport module ─────────────────────────────────────────────────────
     trTitle: 'حمل‌ونقل', trSubtitle: 'تاکسی، اجاره خودرو، ترانسفر و مسیرهای اتوبوس',

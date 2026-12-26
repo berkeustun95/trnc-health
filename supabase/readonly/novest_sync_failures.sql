@@ -1,5 +1,5 @@
 -- What the sync-novest cron actually got back (read-only). cron.job_run_details says "succeeded" once the request is
--- queued, so only the response tells a failed sync. Results are sealed, so the body may be selected. pg_net keeps rows ~6 h:
+-- queued, so only the response tells a failed sync. Results are sealed, so the body may be selected. A 202 means the run went on past 50 s and its result is in data_job_runs. pg_net keeps rows ~6 h:
 -- run within 6 h of the 05:00 or 15:00 UTC cron. pg_net has no job column, so this takes every response from those minutes. Open with: node scripts/readonly-results.mjs <run-id>
 select json_build_object(
   'now_utc', to_char(now() at time zone 'utc', 'Dy YYYY-MM-DD HH24:MI'),
