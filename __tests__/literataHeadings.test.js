@@ -127,6 +127,34 @@ test('the shared headers change only when adaHeading asks for it', async () => {
     .toMatchObject({ fontSize: 20, fontFamily: 'Inter_700Bold' })
 })
 
+test('BottomSheet keeps its title unless adaHeading asks, and Arabic and Persian stay Inter', async () => {
+  const env = await start({ [LITERATA]: 1 }, () => Promise.resolve())
+  await tick(env, 0)
+  const BottomSheet = require('../components/ui/BottomSheet').default
+  const { type, scale, colors } = require('../constants/theme')
+  const styleOf = async props => {
+    const view = await env.rtl.render(env.React.createElement(BottomSheet, { visible: true, title: 'Title', ...props }))
+    return env.RN.StyleSheet.flatten(view.getByText('Title').props.style)
+  }
+  const today = { ...type.sheetTitle, color: colors.textPrimary, flex: 1 }
+  expect(await styleOf({ lang: 'Turkish' })).toEqual(today)
+  expect(await styleOf({ lang: 'Turkish', adaHeading: false })).toEqual(today)
+  expect(await styleOf({ lang: 'Turkish', adaHeading: true })).toEqual({ ...today, ...scale.heading, fontFamily: LITERATA })
+  for (const lang of ['Arabic', 'Persian']) expect(await styleOf({ lang, adaHeading: true })).toEqual({ ...today, ...scale.heading })
+})
+
+test('Profile section titles change for customer accounts only', () => {
+  const src = read('screens/ProfileScreen.js')
+  expect(src).toContain("const elegant = profile?.role === 'customer'")
+  expect(src).toContain('const sx = elegant ? customerStyles : s\n')
+  expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
+  expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.heading, color: colors\.textPrimary \},/m)
+  // The provider look is the base style, unchanged, and no section title reaches for it directly.
+  expect(src).toMatch(/^ {2}sectionTitle: +\{ \.\.\.type\.meta, fontFamily: font\.semibold, color: colors\.textSecondaryOnPage, marginBottom: 14, marginTop: 4 \},$/m)
+  expect(src).not.toMatch(/(style|titleStyle)=\{s\.sectionTitle\}/)
+  expect(src.match(/(<Text style|titleStyle)=\{sectionTitle\}/g)).toHaveLength(9)
+})
+
 test('the event detail heading keeps the space above the text, so the ticket button does not move', () => {
   const { scale } = require('../constants/theme')
   const src = read('screens/EventsScreen.js')
@@ -192,6 +220,12 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'accomFilterPriceRange', 'accomKeyFacts', 'accomDescription', 'accomFeatures', 'accomFilterArea',
     'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
     'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
+    'dutyRegionSheetTitle', 'accomFilters', 'badgesTitle', 'myPlans', 'evOrgEvents', 'checkinMineTitle', 'passportTitle',
+    'menuMarketplace', 'menuStudentHub', 'blockedPeople', 'marketingSectionTitle', 'eateryQuizCardTitle',
+    'eateryQuizQ1', 'eateryQuizQ2', 'eateryQuizQ3', 'eateryQuizQ4', 'eateryQuizBiddaQ1', 'eateryQuizBiddaQ2',
+    'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
+    'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',
+    'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
   const missing = []
