@@ -11052,7 +11052,7 @@ SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, 
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
             ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 37 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
- WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'));
+ WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
 -- 1330-Q2-END
 
 UNION ALL

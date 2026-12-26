@@ -1,6 +1,6 @@
 // deno test supabase/functions/event-maintenance/run_test.ts
 // The client is a fake (buckets, tables, the three work RPCs); the move code under test is the real shared copy.
-import { run, gateAnswer, isLiveRow, DELETE_CAP, FILE_CAP, MOVE_BUDGET_MS, PUBLIC_DELETE_BRAKE, type Deps } from './run.ts'
+import { run, gateAnswer, isLiveRow, DELETE_CAP, FILE_CAP, MOVE_BUDGET_MS, PRIVATE_DELETE_BRAKE, PUBLIC_DELETE_BRAKE, type Deps } from './run.ts'
 
 const token = (role: string) => `Bearer x.${btoa(JSON.stringify({ role })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`
 const SERVICE = token('service_role')
@@ -275,11 +275,30 @@ Deno.test('the brake: more than 30 public orphans deletes nothing at all', async
   assert(ok.calls.removed.length === PUBLIC_DELETE_BRAKE + 1, 'positive control: at the limit it deletes')
 })
 
+Deno.test('the brake: more than 50 private orphans and parked copies deletes nothing at all', async () => {
+  const world = (k: number): World => {
+    const orphans = Array.from({ length: k - 1 }, (_, i) => orphan(PRIV, priv(100 + i), 100 + i, 'private_orphan'))
+    orphans.push(orphan(PRIV, `superseded/${SUB(98)}/1-a.jpg`, 98, 'superseded'), orphan(PUB, pub(99), 99, 'public_orphan'))
+    return { orphans, files: orphans.map(o => [o.bucket, o.name]) }
+  }
+  const t = rig(world(PRIVATE_DELETE_BRAKE + 1))
+  const r = await t.go(SWEEP)
+  assert(!t.calls.removed.length && r.body.brake === 1, 'the brake did not hold')
+  eq(t.calls.records, [['warning', 'delete_brake']], 'record')
+  const ok = rig(world(PRIVATE_DELETE_BRAKE))
+  eq((await ok.go(SWEEP)).body.brake, 0, 'positive control: at the limit there is no brake')
+  assert(ok.calls.removed.length >= PRIVATE_DELETE_BRAKE, 'positive control: at the limit it deletes')
+})
+
 Deno.test('at most 100 deletes and 200 public files a run; the 5-minute run never deletes', async () => {
-  const many = Array.from({ length: DELETE_CAP + 20 }, (_, i) => orphan(PRIV, priv(100 + i), 100 + i, 'private_orphan'))
+  const many = [
+    ...Array.from({ length: PUBLIC_DELETE_BRAKE }, (_, i) => orphan(PUB, pub(100 + i), 100 + i, 'public_orphan')),
+    ...Array.from({ length: PRIVATE_DELETE_BRAKE }, (_, i) => orphan(PRIV, priv(200 + i), 200 + i, 'private_orphan')),
+  ]
   const t = rig({ orphans: many, files: many.map(o => [o.bucket, o.name]) })
   await t.go(SWEEP)
-  eq(t.calls.removed.length, DELETE_CAP, 'delete cap')
+  eq(t.calls.removed.length, PUBLIC_DELETE_BRAKE + PRIVATE_DELETE_BRAKE, 'both at their limit')
+  assert(t.calls.removed.length <= DELETE_CAP, 'delete cap')
   const five = rig({ orphans: many, files: many.map(o => [o.bucket, o.name]) })
   await five.go(APPLY)
   eq(five.calls.removed.length, 0, '5-minute run deleted')

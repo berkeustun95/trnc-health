@@ -17,6 +17,7 @@ export const QUEUE_CAP = 20
 export const FILE_CAP = 200
 export const DELETE_CAP = 100
 export const PUBLIC_DELETE_BRAKE = 30
+export const PRIVATE_DELETE_BRAKE = 50   // private orphans and parked duplicates together
 export const ORPHAN_SCAN = 500
 export const MOVE_BUDGET_MS = 60_000
 
@@ -211,7 +212,7 @@ export async function run(authorization: string | null, serviceKey: string, inpu
   } catch { fail('orphans_failed'); return finish(500) }
   n.orphans_found = orphans.length
   n.orphans_public = orphans.filter(o => o.bucket === PUBLIC_BUCKET).length
-  if (n.orphans_public > PUBLIC_DELETE_BRAKE) { n.brake = 1; d.log('delete_brake'); return finish() }
+  if (n.orphans_public > PUBLIC_DELETE_BRAKE || n.orphans_found - n.orphans_public > PRIVATE_DELETE_BRAKE) { n.brake = 1; d.log('delete_brake'); return finish() }
   if (!apply) return finish()
 
   const groups = new Map<string, { reason: string; sub: string; names: string[] }>()

@@ -79,6 +79,17 @@ const tokens = async d => {
   return { q1: q1.map(r => r.v), q2: q2.map(r => r.v === 'OK') }
 }
 
+// Every statement of verify_schema.sql must parse. Postgres parses a whole multi-statement string before running any of it, so a
+// stray ';' inside a UNION chain answers 42601 even on an empty database; missing tables (other codes) are expected there.
+{
+  const { PGlite } = await import('@electric-sql/pglite')
+  const empty = new PGlite()
+  let code = 'none'
+  try { await empty.exec(VERIFY) } catch (e) { code = e.code }
+  ok('verify_schema.sql parses as a whole (no syntax error in any statement)', code !== '42601', `got ${code}`)
+  await empty.close()
+}
+
 console.log('1. apply')
 {
   const d0 = await fresh(false)
