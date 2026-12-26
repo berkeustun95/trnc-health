@@ -267,7 +267,7 @@ function DutyChip({ text, active, chevron, onPress }) {
 // The nine KTEB regions; "Tümü" is the other chip, so the sheet has no reset row.
 function RegionSheet({ visible, selected, onPick, onClose, lang }) {
   return (
-    <BottomSheet visible={visible === true} onClose={onClose} title={t('dutyRegionSheetTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible === true} onClose={onClose} title={t('dutyRegionSheetTitle', lang)} lang={lang} adaHeading>
       <ScrollView>
         {DISTRICT_ORDER.map(name => {
           const on = name === selected

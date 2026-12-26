@@ -1032,7 +1032,7 @@ function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, ap
   const clear = () => setD(x => ({ ...x, area: null, propType: null, beds: null, plotMin: '', furnished: null, period: null, sort: sortDefault }))
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard>
+    <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard adaHeading>
       {/* liftForKeyboard is Android-only; on iOS the scroll view insets itself above the keyboard so Min. arsa can be
           scrolled into view, and a drag puts the keyboard away to reach Uygula. */}
       <ScrollView style={fs.scroll} contentContainerStyle={fs.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
