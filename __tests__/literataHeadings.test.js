@@ -222,7 +222,7 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
     'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
     'dutyRegionSheetTitle', 'accomFilters', 'badgesTitle', 'myPlans', 'evOrgEvents', 'checkinMineTitle', 'passportTitle',
-    'menuMarketplace', 'menuStudentHub', 'blockedPeople', 'marketingSectionTitle', 'eateryQuizCardTitle',
+    'personalInfo', 'menuMarketplace', 'menuStudentHub', 'blockedPeople', 'marketingSectionTitle', 'eateryQuizCardTitle',
     'eateryQuizQ1', 'eateryQuizQ2', 'eateryQuizQ3', 'eateryQuizQ4', 'eateryQuizBiddaQ1', 'eateryQuizBiddaQ2',
     'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
     'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',

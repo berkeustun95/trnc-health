@@ -1540,7 +1540,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               wizard's hint already promises this row exists. */}
           {TERMS_CHECKBOX_LIVE && (
             <View style={s.marketingSection}>
-              <Text style={sectionTitle}>{t('marketingSectionTitle', lang)}</Text>
+              <View style={elegant && sx.longWordTitle}><Text style={sectionTitle}>{t('marketingSectionTitle', lang)}</Text></View>
               <View style={s.marketingRow}>
                 <Text style={sx.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
                 <Switch
@@ -1893,6 +1893,8 @@ const s = StyleSheet.create({
 const customerStyles = {
   ...s,
   sectionTitle:   { ...s.sectionTitle, ...scale.heading, color: colors.textPrimary },
+  // "Bilgilendirmeler" at the largest text size is 5pt wider than a 360pt phone's column: borrow from the side margin.
+  longWordTitle:  { marginRight: -12 },
   accordionTitle: { ...s.accordionTitle, ...scale.heading, flexShrink: 1, marginRight: 8 },
   sectionHint:    { ...s.sectionHint, ...scale.meta },
   fieldHint:      { ...s.fieldHint, ...scale.meta },
