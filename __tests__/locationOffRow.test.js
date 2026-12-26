@@ -82,13 +82,17 @@ test('the location offer is the first row of the scrolling list, never a fixed b
   expect(inside(lists[0], LocationOffRow)).toHaveLength(1)
 })
 
-test('the same in the nearest-first list', async () => {
-  await mount({ userLocation: { latitude: 35.33, longitude: 33.32 } })
-  const outer = tree.root.findAll(n => n.type === LocationOffRow)
-  expect(outer).toHaveLength(1)
-  const list = tree.root.findAll(n => (n.type === FlatList || n.type === SectionList) && n.props.ListHeaderComponent)
-  expect(list.length).toBeGreaterThan(0)
-  expect(inside(list[0], LocationOffRow)).toHaveLength(1)
+test('the same in the nearest-first list, when location is switched off after it was sorted', async () => {
+  const userLocation = { latitude: 35.33, longitude: 33.32 }
+  await mount({ userLocation, locationDenied: false })
+  const Duty = require('../screens/DutyListScreen').default
+  await act(async () => { tree.update(<Duty lang="Russian" onBack={() => {}} userLocation={userLocation} locationDenied onEnableLocation={() => {}} />) })
+  await flush()
+  expect(tree.root.findAll(n => n.type === SectionList)).toHaveLength(0)
+  const lists = tree.root.findAll(n => n.type === FlatList)
+  expect(lists).toHaveLength(1)
+  expect(tree.root.findAll(n => n.type === LocationOffRow)).toHaveLength(1)
+  expect(inside(lists[0], LocationOffRow)).toHaveLength(1)
 })
 
 test('no offer when location is allowed, and none on the error card, whose KTEB buttons need the space', async () => {
