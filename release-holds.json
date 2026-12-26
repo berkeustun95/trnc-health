@@ -992,8 +992,10 @@
       "commit": "d996e2d990f36e3a5924b3628964217f95701280",
       "what": "Nöbetçi: the 'turn on location' box scrolls with the list and its button wraps, so it can no longer hide the pharmacies (Sağlık Tesisleri uses the same row)",
       "since": "2026-12-26",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-26",
+      "clearedBy": "Berke, 2026-12-26: \"I checked #897 myself on ADA Preview ... All fine.\" and \"GO for #897\", for Preview ac9c8749 @ ce572cef, merged as 2157f476."
     },
     {
       "pr": 883,
