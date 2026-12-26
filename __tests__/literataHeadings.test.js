@@ -259,3 +259,10 @@ test('boot waits for the optional fonts, and Literata is not a font the app cann
   expect(required).not.toContain('Literata')
   expect(app).toMatch(/useOptionalFonts\(\{ Literata_600SemiBold: require\('\.\/assets\/fonts\/Literata-SemiBold\.ttf'\) \}\)/)
 })
+
+// Measured at the largest text size on a 360pt phone: these words are wider than their column at 2x (2026-12-26).
+test('headings whose longest word would break inside have a growth cap', () => {
+  expect(read('screens/ProfileScreen.js')).toContain("maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}")
+  expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
+  expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.5\}>\{t\('favEditTitle', lang\)\}/)
+})

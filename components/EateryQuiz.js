@@ -211,7 +211,8 @@ function ResultCard({ entry, lang, canOrder, phone, basket, reduce, scoped, onPr
       {sides.length > 0 && (
         <Expand open={showSides} reduce={reduce}>
           <View style={st.side}>
-            <Text style={[st.sidesTitle, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
+            {/* French "accompagnement" must stay whole at the largest text size. */}
+            <Text style={[st.sidesTitle, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.6} accessibilityRole="header">{t('eateryQuizSidesTitle', lang)}</Text>
             {sides.map((line, k) => (
               <SideRow key={sideItems[k].id} item={sideItems[k]} text={line} qty={dishQty(basket, sideItems[k].id)} orderable={sideOk[k]} hasOpts={eateryItemOptions(sideItems[k]).length > 0} lang={lang}
                 onToggle={() => toggleSide(sideItems[k])} phone={phone} />
