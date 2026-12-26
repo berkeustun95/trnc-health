@@ -1,10 +1,11 @@
 {
-  "_note": "Per-function deploy settings for .github/workflows/supabase-functions-deploy.yml. verify_jwt was READ FROM PRODUCTION on 2026-10-01 (supabase functions list), not assumed. The workflow refuses to deploy a function whose live verify_jwt differs from this file, and asserts it is unchanged after the deploy. A new function must be added here first: deciding verify_jwt is part of shipping it. apple-token, walk-leg and weather are false on purpose (their callers send the publishable key, which is not a JWT) — see each index.ts.",
+  "_note": "Per-function deploy settings for .github/workflows/supabase-functions-deploy.yml. verify_jwt was READ FROM PRODUCTION on 2026-10-01 (supabase functions list), not assumed. The workflow refuses to deploy a function whose live verify_jwt differs from this file, and asserts it is unchanged after the deploy. A new function must be added here first: deciding verify_jwt is part of shipping it. apple-token, walk-leg and weather are false on purpose (their callers send the publishable key, which is not a JWT) — see each index.ts. whatsapp-webhook is false on purpose too: Meta sends no JWT at all, so the gateway cannot check one; the gate is the HMAC (X-Hub-Signature-256 over the raw body with the app secret, constant time, refused with 401 before the body is parsed) and the GET verify token, both inside index.ts / handler.ts. eatery-order-send stays true: only the database (Vault key) calls it.",
   "functions": {
     "admin-push":            { "verify_jwt": true },
     "apple-token":            { "verify_jwt": false },
     "dovec-lead":             { "verify_jwt": true },
     "duty-push-receipts":     { "verify_jwt": true },
+    "eatery-order-send":      { "verify_jwt": true },
     "google-places":          { "verify_jwt": true },
     "ktff-follow-push":       { "verify_jwt": true },
     "ktff-follow-receipts":   { "verify_jwt": true },
@@ -21,6 +22,7 @@
     "sync-novest":            { "verify_jwt": true },
     "vehicle-photo":          { "verify_jwt": true },
     "walk-leg":               { "verify_jwt": false },
+    "whatsapp-webhook":       { "verify_jwt": false },
     "weather":                { "verify_jwt": false, "smoke": { "body": { "lat": 35.185, "lon": 33.382 }, "expect_key": "current" } }
   }
 }
