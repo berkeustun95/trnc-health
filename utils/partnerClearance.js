@@ -22,6 +22,12 @@ export function countBubble(dp, count, fontSize, android, ratio) {
   return { box, size, fontSize: Math.min(fontSize, (size - 5) / (String(count).length * 0.7)) }
 }
 
+// The same limit for the event venue pin: its whole box (disc, and the count badge in the corner) is never wider than the bitmap.
+export function venuePinFit(ratio) {
+  const box = Math.min(36, 100 / ratio)
+  return { box, disc: Math.min(32, box - 3) }
+}
+
 // A live venue pin (MAP_NOW) carries a "Şimdi" label above the disc and an equal blank spacer below, so the marker's box stays
 // centred on its point. Shared with components/MapEvents.js EventVenueMarker.
 export const LIVE_LABEL_H = 18

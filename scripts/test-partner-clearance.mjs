@@ -1,7 +1,7 @@
 // utils/partnerClearance.js: nothing a free pin or cluster draws may overlap a partner logo.
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { clearOfPartners, toScreen, markerBox, eventClusterSize, countBubble, liveLabelScale, pointFrom, liveUnder, tapTarget } from '../utils/partnerClearance.js'
+import { clearOfPartners, toScreen, markerBox, eventClusterSize, countBubble, venuePinFit, liveLabelScale, pointFrom, liveUnder, tapTarget } from '../utils/partnerClearance.js'
 
 const W = 400, H = 800
 // ~0.004° lat across 800 dp → 1 dp ≈ 0.000005°, a close old-city zoom.
@@ -157,6 +157,13 @@ for (const ratio of [1.5, 2, 2.625, 2.8125, 3, 3.5, 4]) {
 }
 for (const f of ['screens/ExploreMapScreen.js', 'components/MapEvents.js', 'components/MapHotels.js']) {
   assert.match(readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /<CountBubble count=\{count\} size=/, `${f}: number circles go through CountBubble`)
+}
+
+// The Android venue pin (disc + corner badge) fits the 100 px bitmap at every screen ratio.
+for (const ratio of [1, 2, 2.625, 2.75, 2.8125, 3, 3.5, 4]) {
+  const { box, disc } = venuePinFit(ratio)
+  assert.ok(box * ratio <= 100 + 1e-9 && disc < box, `venue pin cut at ${ratio}x`)
+  assert.ok(box >= 22, `a 2-digit badge no longer fits at ${ratio}x`)
 }
 
 console.log('partner clearance: OK (hide overlapping pins/discs, move clusters below, keep the rest)')
