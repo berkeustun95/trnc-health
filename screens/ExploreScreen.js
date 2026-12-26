@@ -37,7 +37,7 @@ import {
   CategoryIcon, IconButton, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
-import { colors as C, type, elevation, press } from '../constants/theme'
+import { colors as C, type, scale, elevation, press } from '../constants/theme'
 
 // name_i18n[lang] if present, else fall through to the plain `name` column (never '').
 function extractI18n(obj, lang) {
@@ -558,7 +558,7 @@ export default function ExploreScreen({ lang, onBack, onSelectPlace, onSelectEve
     body = (
       <ModuleScreen topic="explore">
       <SafeAreaView style={s.safe} edges={['top']}>
-        <KitHeader onBack={() => setShowSaved(false)} title={t('exploreSavedTitle', lang)} lang={lang} />
+        <KitHeader onBack={() => setShowSaved(false)} title={t('exploreSavedTitle', lang)} lang={lang} adaHeading />
         <FlatList
           data={saved}
           keyExtractor={item => item.id}
@@ -625,6 +625,7 @@ export default function ExploreScreen({ lang, onBack, onSelectPlace, onSelectEve
     <SafeAreaView style={s.safe} edges={['top']}>
       {REDESIGN ? (
         <KitHeader
+          adaHeading
           onBack={activeGroup && !rooted ? leaveGroup : onBack}
           title={rooted ? categoryLabel(initialCategory, lang) : (activeGroup ? groupLabel(activeGroup, lang) : t('exploreTitle', lang))}
           lang={lang}
@@ -926,8 +927,9 @@ const r = StyleSheet.create({
   cardFootLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   tilesWrap:    { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16 },
   tile:         { width: '47%', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, padding: 16, gap: 10, ...elevation.card },
-  tileLabel:    { ...type.rowTitle, color: C.textPrimary },
-  tileCount:    { ...type.meta, color: C.textSecondary, marginTop: -6 },
+  // -6: "Dienstleistungen" (131pt at 16) is wider than the tile's 122pt text box and would break mid-word.
+  tileLabel:    { ...scale.name, color: C.textPrimary, marginHorizontal: -6 },
+  tileCount:    { ...scale.meta, color: C.textSecondary, marginTop: -6 },
   fab:          { position: 'absolute', bottom: 24, right: 16, width: 56, height: 56, borderRadius: 28,
                   backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center', ...elevation.floating },
 })

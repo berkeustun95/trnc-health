@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import LocationOffRow from '../components/LocationOffRow'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Linking, SectionList, FlatList, ScrollView, Animated, useWindowDimensions } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
@@ -16,9 +16,11 @@ import { withTimeout } from '../utils/withTimeout'
 import { buildFacilityIndex, buildCoordsIndex, dutyRowCoords } from '../utils/dutyFacilityMatch'
 import { REDESIGN } from '../constants/redesign'
 import { ScreenHeader as KitHeader, InfoBanner, InlineAlert, ContactBar, Button, DutyCardSkeleton, UpdatedLabel, ModuleScreen, SectionHeader, BottomSheet, EmptyState, FilterBar } from '../components/ui'
-import { CARD_BG } from '../components/ui/ModuleScreen'
-import { colors as C, category, type, radii, elevation, motion } from '../constants/theme'
+import { CARD_BG, HEADER_BAND } from '../components/ui/ModuleScreen'
+import { headingFace } from '../utils/headingFace'
+import { colors as C, category, type, scale, radii, elevation, motion } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
+import { dutyActionsStacked, CALL_SHARE, BTN_PAD } from '../utils/dutyActions'
 
 // KTEB publish the roster and are the fallback we send people to. Their number is the
 // office line; the page shows TODAY's list for every region.
@@ -182,8 +184,8 @@ function PharmacyCard({ item, showRegionBadge, lang }) {
 // pharmacy. Row 1 name + hours pill · row 2 region chip + straight-line distance · row 3 address
 // (one line; the whole info block is one screen-reader stop) · row 4 the NUMBER on a solid teal
 // button + Yol Tarifi outlined, 44pt. Directions URL unchanged (name + address + country search).
-// Measured at 320dp (Inter Bold 14): the number needs 0.86 scale, "Cómo llegar" 0.78 — both above
-// their minimumFontScale; English uses the short "Directions" ("Get Directions" needed 0.66).
+// Side by side only where both texts fit at full size (360dp and up at normal text; Spanish from about 390dp).
+// On a smaller phone or with larger system text the two buttons stack (utils/dutyActions.js).
 //
 // Feel pass D (Berke, 2026-12-22, option A): a tap on the info block opens the full address in the same card and dims
 // the other cards slightly. No height animation; the dim fades (off with reduce motion). Only the card's contents fade:
@@ -196,6 +198,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
   const dist = item._dist != null ? `${item._dist.toFixed(1)} km ${t('dutyStraightLine', lang)}` : null
   const infoLabel = [item.name, `${item.open_from}–${item.open_until}`, region, dist, item.address].filter(Boolean).join(', ')
   const reduce = useReduceMotion()
+  const { width, fontScale } = useWindowDimensions()
+  const stacked = dutyActionsStacked({ width, fontScale, lang, phone: item.phone })
   const fade = useRef(new Animated.Value(dim ? DIM : 1)).current
   useEffect(() => {
     if (reduce) { fade.setValue(dim ? DIM : 1); return }
@@ -221,16 +225,16 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
         <Text style={r.pAddress} numberOfLines={open ? undefined : 1}>{item.address}</Text>
       ) : null}
       </TouchableOpacity>
-      <View style={r.pActions}>
+      <View style={[r.pActions, stacked && r.pActionsStacked]}>
         {item.phone ? (
-          <TouchableOpacity style={[r.pBtn, r.pCall]} activeOpacity={0.8}
+          <TouchableOpacity style={[r.pBtn, r.pCall, stacked && r.pBtnStacked]} activeOpacity={0.8}
             onPress={() => Linking.openURL(`tel:${item.phone.replace(/\s+/g, '')}`)}
             accessibilityRole="button" accessibilityLabel={`${t('call', lang)} ${item.phone}`}>
             <Ionicons name="call" size={15} color="#FFFFFF" />
             <Text style={r.pCallText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{item.phone}</Text>
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity style={[r.pBtn, r.pDir]} activeOpacity={0.8}
+        <TouchableOpacity style={[r.pBtn, r.pDir, stacked && r.pBtnStacked]} activeOpacity={0.8}
           onPress={() => Linking.openURL(
             `https://maps.google.com/?q=${encodeURIComponent(
               [item.name, item.address, 'Kuzey Kıbrıs'].filter(Boolean).join(', ')
@@ -303,6 +307,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
   const [refresh, setRefresh] = useState('updating')         // 'updating' | 'updated' | 'failed', with rows on screen
   const [updatedAt, setUpdatedAt] = useState(first?.at ?? null)
   const [scrolled, setScrolled] = useState(false)
+  const [headerH, setHeaderH] = useState(0)
   const shownRef = useRef(!!first)                           // today's rows are on screen: a failed or empty read keeps them
   const loadSeq = useRef(0)
   // 'fresh' | 'stale' | 'absent' — see utils/dutyStatus.js. Only 'fresh' is a good state.
@@ -521,9 +526,12 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
     return (
-      <ModuleScreen topic="duty">
+      <ModuleScreen topic="duty" headerBand={Math.max(HEADER_BAND, headerH)}>
       <SafeAreaView style={r.safe} edges={['top']}>
-        <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} />
+        {/* A two-line title plus the date is taller than the default scrim band: the band follows the header. */}
+        <View onLayout={e => setHeaderH(e.nativeEvent.layout.height)}>
+          <KitHeader onBack={onBack} title={t('dutyPharmacies', lang)} subtitle={dateLabel} lang={lang} adaHeading />
+        </View>
         {loading || !empty ? (
           <FilterBar>
             <DutyChip text={t('filterAll', lang)} active={region == null} onPress={() => setRegion(null)} />
@@ -560,7 +568,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 <View style={r.errorIcon}>
                   <Ionicons name="alert-circle-outline" size={30} color={C.dangerInk} />
                 </View>
-                <Text style={r.errorTitle}>{t('dutyUnavailableTitle', lang)}</Text>
+                <Text style={[r.errorTitle, headingFace(lang)]}>{t('dutyUnavailableTitle', lang)}</Text>
                 <Text style={r.errorBody}>{t('dutyUnavailableBody', lang)}</Text>
                 <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 18, alignSelf: 'stretch' }} />
                 {fetchError ? <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} style={{ marginTop: 6 }} /> : null}
@@ -596,7 +604,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               contentContainerStyle={r.listContent}
               stickySectionHeadersEnabled={false}
               renderSectionHeader={({ section }) => (
-                <SectionHeader style={r.regionHeader}
+                <SectionHeader style={r.regionHeader} adaHeading lang={lang}
                   title={section.data.length > 0 ? `${regionLabel(section.title, lang)} · ${section.data.length}` : regionLabel(section.title, lang)} />
               )}
               renderSectionFooter={({ section }) => (
@@ -804,31 +812,33 @@ const r = StyleSheet.create({
   card:         { marginBottom: 10 },
   pCard:        { backgroundColor: CARD_BG, borderRadius: radii.card, padding: 16, marginBottom: 10, ...elevation.card },
   pTop:         { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  pName:        { ...type.rowTitle, fontFamily: 'Inter_700Bold', color: C.textPrimary, flex: 1 },
+  pName:        { ...scale.name, color: C.textPrimary, flex: 1 },
   pHours:       { backgroundColor: C.primaryLight, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3, flexShrink: 0 },
-  pHoursText:   { ...type.caption, fontFamily: 'Inter_700Bold', color: C.primaryDark },
+  pHoursText:   { ...type.caption, fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
   pMeta:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   pRegion:      { backgroundColor: C.soft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, flexShrink: 0 },
   pRegionText:  { ...type.meta, fontFamily: 'Inter_600SemiBold', color: C.textPrimary },
-  pMetaText:    { ...type.meta, color: C.textSecondary },
+  pMetaText:    { ...scale.meta, color: C.textSecondary },
   pAddress:     { ...type.small, color: C.textSecondary, marginTop: 6 },
   pActions:     { flexDirection: 'row', gap: 8, marginTop: 12 },
-  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: 10,
+  pActionsStacked: { flexDirection: 'column' },
+  pBtn:         { flex: 1, minHeight: 44, borderRadius: radii.md, paddingHorizontal: BTN_PAD, paddingVertical: 8,
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  pCall:        { flex: 1.35, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi" (fits 320dp at ≥ 0.8 scale)
-  pCallText:    { ...type.body, fontFamily: 'Inter_700Bold', color: '#FFFFFF', flexShrink: 1 },
+  pBtnStacked:  { flex: 0, alignSelf: 'stretch' },
+  pCall:        { flex: CALL_SHARE, backgroundColor: C.primary },   // the number is longer than "Yol Tarifi"
+  pCallText:    { ...scale.name, color: '#FFFFFF', flexShrink: 1 },
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
-  pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
+  pDirText:     { ...scale.name, color: C.primaryDark, flexShrink: 1 },
   note:         { marginBottom: 10 },
   updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
   regionHeader: { marginTop: 16, marginBottom: 8 },
   errorCard:    { backgroundColor: CARD_BG, borderRadius: 20, padding: 20, alignItems: 'center', ...elevation.card },
   errorIcon:    { width: 56, height: 56, borderRadius: radii.tile, backgroundColor: category.health.bg, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
-  errorTitle:   { ...type.sheetTitle, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
-  errorBody:    { ...type.body, color: C.textSecondary, textAlign: 'center' },
-  attribution:  { ...type.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
+  errorTitle:   { ...scale.heading, color: C.textPrimary, textAlign: 'center', marginBottom: 6 },
+  errorBody:    { ...scale.body, color: C.textSecondary, textAlign: 'center' },
+  attribution:  { ...scale.meta, color: C.textSecondary, textAlign: 'center', marginTop: 12 },
   regionEmpty:  { marginHorizontal: 0, marginTop: 4 },
   // Same pill as FilterDropdown's trigger; text on primaryLight is primaryDark (contrast).
   chip:         { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 14,
@@ -838,6 +848,6 @@ const r = StyleSheet.create({
   chipTextOn:   { color: C.primaryDark },
   sheetRow:     { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth,
                   borderBottomColor: C.border },
-  sheetRowText: { ...type.body, color: C.textPrimary, flex: 1 },
-  sheetRowTextOn: { fontFamily: 'Inter_700Bold', color: C.primaryDark },
+  sheetRowText: { ...scale.body, color: C.textPrimary, flex: 1 },
+  sheetRowTextOn: { fontFamily: 'Inter_600SemiBold', color: C.primaryDark },
 })

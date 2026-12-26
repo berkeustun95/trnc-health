@@ -1049,7 +1049,7 @@ export default function HomeScreen({
   function renderAllServices() {
     return (
       <>
-        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} />
+        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} adaHeading />
         <ScrollView key="all" {...allMem} showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAGE_INSET, paddingTop: 8, paddingBottom: tabFootprint + FADE_H + 8 }}>
           <ServicePanels lang={lang} onPress={openModule} unlocked={homeUnlocked} />

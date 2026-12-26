@@ -6,7 +6,8 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, shadow, category as CAT, type, radii, elevation, TAP } from '../constants/theme'
+import { colors, shadow, category as CAT, type, scale, radii, elevation, TAP } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { REDESIGN } from '../constants/redesign'
 import { IconButton, InfoRow, ContactBar, Button, RemoteImage, PageCanvas } from '../components/ui'
 import { useCoveredTopBar, CoveredBand } from '../components/ui/DetailScaffold'
@@ -523,7 +524,7 @@ function PropertyDetailRedesign({
 
           {facts.length > 0 && (
             <>
-              <Text style={rs.section}>{t('accomKeyFacts', lang)}</Text>
+              <Text style={[rs.section, headingFace(lang)]}>{t('accomKeyFacts', lang)}</Text>
               <View style={rs.factGrid}>
                 {facts.map(([label, value]) => (
                   <View key={label} style={rs.fact}>
@@ -538,7 +539,7 @@ function PropertyDetailRedesign({
           {!!prop.description && (
             <>
               <View style={rs.descHead}>
-                <Text style={[rs.section, { marginBottom: 0 }]}>{t('accomDescription', lang)}</Text>
+                <Text style={[rs.section, { marginTop: 0, marginBottom: 0, flexShrink: 1 }, headingFace(lang)]}>{t('accomDescription', lang)}</Text>
                 <TouchableOpacity style={rs.translateBtn} onPress={translateDescription} activeOpacity={0.7}
                   accessibilityRole="button">
                   <Ionicons name="language-outline" size={15} color={colors.primaryDark} />
@@ -552,7 +553,7 @@ function PropertyDetailRedesign({
 
           {Array.isArray(prop.amenities) && prop.amenities.length > 0 && (
             <>
-              <Text style={rs.section}>{t('accomFeatures', lang)}</Text>
+              <Text style={[rs.section, headingFace(lang)]}>{t('accomFeatures', lang)}</Text>
               <View style={rs.amenityWrap}>
                 {prop.amenities.map(a => (
                   <View key={a} style={rs.amenityChip}>
@@ -567,7 +568,7 @@ function PropertyDetailRedesign({
           {/* Map honesty — the same three states as the legacy body. */}
           {hasCoords ? (
             <>
-              <Text style={rs.section}>{t('accomFilterArea', lang)}</Text>
+              <Text style={[rs.section, headingFace(lang)]}>{t('accomFilterArea', lang)}</Text>
               {prop.location_precision === 'area' && (
                 <View style={rs.approxBox}>
                   <Ionicons name="information-circle-outline" size={18} color={c.ink} />
@@ -582,7 +583,7 @@ function PropertyDetailRedesign({
             </>
           ) : !!place && (
             <>
-              <Text style={rs.section}>{t('accomFilterArea', lang)}</Text>
+              <Text style={[rs.section, headingFace(lang)]}>{t('accomFilterArea', lang)}</Text>
               <View style={rs.approxBox}>
                 <Ionicons name="information-circle-outline" size={18} color={c.ink} />
                 <View style={{ flex: 1 }}>
@@ -625,33 +626,33 @@ const rs = StyleSheet.create({
   ground:      { width: W, height: GALLERY_H, alignItems: 'center', justifyContent: 'center' },
   counter:     { position: 'absolute', bottom: 40, right: 14, flexDirection: 'row', alignItems: 'center', gap: 4,
                  paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.pill, backgroundColor: 'rgba(0,0,0,0.6)' },
-  counterText: { ...type.meta, fontFamily: 'Inter_700Bold', color: '#fff' },
+  counterText: { ...type.meta, fontFamily: 'Inter_600SemiBold', color: '#fff' },
   sheet:       { marginTop: -28, backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
                  paddingHorizontal: 20, paddingTop: 20, minHeight: 300 },
   tagRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   tag:         { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  tagText:     { ...type.meta, fontFamily: 'Inter_700Bold' },
+  tagText:     { ...type.meta, fontFamily: 'Inter_600SemiBold' },
   title:       { ...type.detailTitle, color: colors.textPrimary },
   price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: 6 },
   rows:        { marginTop: 12 },
-  section:     { ...type.sectionHeading, color: colors.textPrimary, marginTop: 24, marginBottom: 10 },
+  section:     { ...scale.heading, color: colors.textPrimary, marginTop: 24, marginBottom: 10 },
   factGrid:    { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.soft, borderRadius: radii.tile, padding: 6 },
   fact:        { width: '50%', paddingVertical: 8, paddingHorizontal: 8 },
-  factLabel:   { ...type.meta, color: colors.textSecondary },
-  factValue:   { ...type.rowTitle, color: colors.textPrimary, marginTop: 2 },
-  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 10 },
+  factLabel:   { ...scale.meta, color: colors.textSecondary },
+  factValue:   { ...scale.name, color: colors.textPrimary, marginTop: 2 },
+  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 24, marginBottom: 10 },
   translateBtn:{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.pill,
                  backgroundColor: colors.primaryLight },
-  translateText:{ ...type.small, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
-  description: { ...type.body, fontSize: 15, lineHeight: 23, color: colors.textPrimary },
-  note:        { ...type.meta, color: colors.textSecondary, marginTop: 10, fontStyle: 'italic' },
+  translateText:{ ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
+  description: { ...scale.body, color: colors.textPrimary },
+  note:        { ...scale.meta, color: colors.textSecondary, marginTop: 10, fontStyle: 'italic' },
   amenityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   amenityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.pill,
                  backgroundColor: colors.soft },
   amenityText: { ...type.small, color: colors.textPrimary },
   approxBox:   { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: radii.tile, backgroundColor: CAT.homeLife.bg },
-  approxTitle: { ...type.body, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
-  approxSub:   { ...type.meta, color: colors.textSecondary, marginTop: 2 },
+  approxTitle: { ...scale.name, color: colors.textPrimary },
+  approxSub:   { ...scale.meta, color: colors.textSecondary, marginTop: 2 },
   topBar:      { position: 'absolute', top: 8, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   sticky:      { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.card, paddingHorizontal: 16, paddingTop: 10,
                  gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider, ...elevation.floating },

@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../../lib/supabase'
 import { t, tCount } from '../../../constants/i18n'
-import { press, colors, radii, space, type, font } from '../../../constants/theme'
+import { press, colors, radii, space, type, font, scale } from '../../../constants/theme'
 import { closingSoonRange, closingSoonCount } from '../../../constants/duyurular'
 
 // ─── Home: Duyurular banner (Berke 2026-10-11) ──────────────────────────────
@@ -47,7 +47,7 @@ export default function DuyurularBanner({ lang, onPress }) {
         <Text style={s.sub} numberOfLines={2}>{t('duyBannerSub', lang)}</Text>
         {!!pill && (
           <View style={s.pill}>
-            {/* Measured 2026-10-11 (Inter Bold 12): Turkish needs 161pt and has 150 at 320dp, so
+            {/* Measured 2026-10-11 (Inter Bold 12; SemiBold since, which is narrower): Turkish needs 161pt and has 150 at 320dp, so
                 the text may shrink to 88% rather than truncate — an ellipsis would cut the number. */}
             <Text style={s.pillText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.88}>{pill}</Text>
           </View>
@@ -64,9 +64,9 @@ const s = StyleSheet.create({
   icon:     { width: 48, height: 48, borderRadius: radii.tile, backgroundColor: 'rgba(255,255,255,0.14)',
               alignItems: 'center', justifyContent: 'center' },
   text:     { flex: 1, gap: 2 },
-  title:    { ...type.sheetTitle, color: colors.onPrimary },
+  title:    { ...scale.name, color: colors.onPrimary },
   sub:      { ...type.small, color: TEAL_LIGHT },
   pill:     { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 6, backgroundColor: PEACH, borderRadius: radii.pill,
               paddingHorizontal: 8, paddingVertical: 3 },
-  pillText: { ...type.meta, fontFamily: font.bold, color: PEACH_INK },
+  pillText: { ...type.meta, fontFamily: font.semibold, color: PEACH_INK },
 })

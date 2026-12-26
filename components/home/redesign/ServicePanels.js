@@ -1,9 +1,10 @@
 import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
-import { colors, category as CATEGORY, type, radii, elevation, press } from '../../../constants/theme'
+import { colors, category as CATEGORY, scale, radii, elevation, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { GRID_LABEL_HEIGHT, GRID_LABEL_LINE_HEIGHT, tileLabel } from '../../../constants/homeModules'
 import { panelGroups, categoryOf } from '../../../constants/homeGroups'
 import { CategoryIcon } from '../../ui'
+import { headingFace } from '../../../utils/headingFace'
 
 // ─── WIDTH BUDGET — WHY THE PANEL HAS A 4pt INNER GUTTER ───────────────────
 // The Ev Hizmetleri tile carries the partner-signed phrase "Tadilat · Bakım · Onarım" at
@@ -71,7 +72,7 @@ export default function ServicePanels({ lang, onPress, unlocked }) {
         <View key={g.key} style={[s.panel, elevation.card]}>
           <View style={s.head}>
             <View style={[s.dot, { backgroundColor: CATEGORY[g.key].ink }]} />
-            <Text style={s.title} accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={cap}>{t(g.titleKey, lang)}</Text>
+            <Text style={[s.title, headingFace(lang)]} accessibilityRole="header" numberOfLines={2} maxFontSizeMultiplier={cap}>{t(g.titleKey, lang)}</Text>
           </View>
           <View style={s.grid}>
             {g.modules.map(mod => (
@@ -101,7 +102,7 @@ const s = StyleSheet.create({
   panel:    { backgroundColor: colors.card, borderRadius: radii.card, paddingVertical: 12, paddingHorizontal: PANEL_GUTTER },
   head:     { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, marginBottom: 4 },
   dot:      { width: 8, height: 8, borderRadius: 4 },
-  title:    { ...type.rowTitle, color: colors.textPrimary },
+  title:    { ...scale.heading, color: colors.textPrimary, flexShrink: 1 },
   grid:     { flexDirection: 'row', flexWrap: 'wrap' },
   tile:     { alignItems: 'center', paddingVertical: 8, paddingHorizontal: TILE_PAD },
   labelBox: { height: LABEL_BOX, alignSelf: 'stretch', marginTop: 8, overflow: 'hidden' },

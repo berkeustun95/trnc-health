@@ -45,10 +45,10 @@ function Tile({ photo, thumb, icon, iconInk, title, meta, metaInk, onPress }) {
   )
 }
 
-function Row({ title, action, children }) {
+function Row({ title, action, lang, children }) {
   return (
     <View>
-      <View style={s.headPad}><SectionHeader title={title} action={action} /></View>
+      <View style={s.headPad}><SectionHeader title={title} action={action} adaHeading lang={lang} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>{children}</ScrollView>
     </View>
   )
@@ -103,7 +103,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
   return (
     <ScrollView {...mem} contentContainerStyle={s.wrap} showsVerticalScrollIndicator={false}>
       {week.length > 0 && (
-        <Row title={t('dateThisWeek', lang)} action={onOpenMapEvents ? { label: t('exploreViewMap', lang), onPress: onOpenMapEvents } : undefined}>
+        <Row lang={lang} title={t('dateThisWeek', lang)} action={onOpenMapEvents ? { label: t('exploreViewMap', lang), onPress: onOpenMapEvents } : undefined}>
           {week.map(e => {
             const st = new Date(e.start_date)
             return (
@@ -114,7 +114,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
         </Row>
       )}
       {near.length > 0 && (
-        <Row title={t('exploreSecNear', lang)}>
+        <Row lang={lang} title={t('exploreSecNear', lang)}>
           {near.map(({ p, d }) => (
             <Tile key={p.id} photo={photoOf(p)} icon={iconOf(p)} title={placeName(p, lang)}
               meta={`${km(d, lang)} · ${categoryLabel(p.category, lang)}`} onPress={() => onSelectPlace(p)} />
@@ -122,7 +122,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
         </Row>
       )}
       {museums.length > 0 && (
-        <Row title={t('exploreSecMuseums', lang)} action={onOpenOfficial ? seeAll(onOpenOfficial) : undefined}>
+        <Row lang={lang} title={t('exploreSecMuseums', lang)} action={onOpenOfficial ? seeAll(onOpenOfficial) : undefined}>
           {museums.map(p => {
             const fee = officialVisitView(p.official_visit)?.fee
             const feeText = fee ? (fee.full === 0 && fee.student === 0 ? t('ovFree', lang) : `${fee.full} TL`) : categoryLabel(p.category, lang)
@@ -131,7 +131,7 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
         </Row>
       )}
       {beaches.length > 0 && (
-        <Row title={t('blFilterBeaches', lang)} action={onOpenGroup ? seeAll(() => onOpenGroup('nature')) : undefined}>
+        <Row lang={lang} title={t('blFilterBeaches', lang)} action={onOpenGroup ? seeAll(() => onOpenGroup('nature')) : undefined}>
           {beaches.map(p => (
             <Tile key={p.id} photo={photoOf(p)} icon={iconOf(p)} title={placeName(p, lang)}
               meta={p.blue_flag ? t('blBlueFlagLabel', lang) : categoryLabel(p.category, lang)} onPress={() => onSelectPlace(p)} />
@@ -139,14 +139,14 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
         </Row>
       )}
       {routes.length > 0 && (
-        <Row title={t('routesChip', lang)} action={{ label: t('exploreViewMap', lang), onPress: () => onOpenRoutes() }}>
+        <Row lang={lang} title={t('routesChip', lang)} action={{ label: t('exploreViewMap', lang), onPress: () => onOpenRoutes() }}>
           {routes.map(r => (
             <Tile key={r.id} icon="walk" iconInk={colors.primaryDark} title={routeName(r, lang)}
               meta={t('exploreRouteStops', lang).replace('{n}', r.walking_route_stops?.length ?? 0)} onPress={() => onOpenRoutes()} />
           ))}
         </Row>
       )}
-      <View style={s.headPad}><SectionHeader title={t('exploreSecCategories', lang)} /></View>
+      <View style={s.headPad}><SectionHeader title={t('exploreSecCategories', lang)} adaHeading lang={lang} /></View>
       {children}
     </ScrollView>
   )

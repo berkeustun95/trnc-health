@@ -267,7 +267,7 @@ export const pageCanvas = {
   gradient: { midAt: 260, endAt: 640 },
 }
 
-// Inter only, and only the four registered weights. Every role carries its family, so a
+// Inter, and only the four registered weights (ADA's own headings add Literata: utils/headingFace.js). Every role carries its family, so a
 // weight can never be set without one (a bare fontWeight renders in the system font on
 // Android — 109 such styles found by the 2026-09 audit).
 export const font = {
@@ -289,6 +289,18 @@ export const type = {
   heroHeadline:   { fontSize: 26, lineHeight: 32, fontFamily: font.bold },
   pageTitle:      { fontSize: 28, lineHeight: 34, fontFamily: font.bold },
   display:        { fontSize: 30, lineHeight: 36, fontFamily: font.bold },
+}
+
+// The elegance-pass scale, beside `type` (whose values stay as they are). page/heading carry
+// font.bold as the fallback face; Literata comes from headingFace() at render.
+export const scale = {
+  page:    { fontSize: 28, lineHeight: 34, fontFamily: font.bold },
+  heading: { fontSize: 20, lineHeight: 26, fontFamily: font.bold },
+  name:    { fontSize: 16, lineHeight: 22, fontFamily: font.semibold },
+  body:    { fontSize: 15, lineHeight: 22, fontFamily: font.regular },
+  small:   { fontSize: 13, lineHeight: 18, fontFamily: font.regular },
+  chip:    { fontSize: 13, lineHeight: 18, fontFamily: font.semibold },
+  meta:    { fontSize: 12, lineHeight: 16, fontFamily: font.regular },
 }
 
 export const radii = {
