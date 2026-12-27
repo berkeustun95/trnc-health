@@ -25,6 +25,33 @@ export const autoOrderHidden = code => hidden.has(code)
 export function clearAutoOrders() {
   copies.clear()
   hidden.clear()
+  attempts.clear()
+  lostAnswers.clear()
+}
+
+// An attempt the server has not answered, kept here because the basket outlives the restaurant page. Per account and restaurant,
+// for as long as the server holds an unconfirmed order open (unconfirmed_open, 20261321).
+const UNANSWERED_MS = 30 * 60 * 1000
+const attempts = new Map()      // { key, id, at }: the same order sent again keeps its request id
+const lostAnswers = new Map()   // { at }: the last attempt ended without an answer
+const who = (userId, partnerId) => `${userId}:${partnerId}`
+const fresh = (map, k, now) => {
+  const v = map.get(k)
+  return v && now - v.at < UNANSWERED_MS ? v : null
+}
+export function autoRequestId(userId, partnerId, key, newId, now = Date.now()) {
+  const k = who(userId, partnerId)
+  const last = fresh(attempts, k, now)
+  const id = last?.key === key ? last.id : newId()
+  attempts.set(k, { key, id, at: now })
+  return id
+}
+export const autoAnswerWasLost = (userId, partnerId, now = Date.now()) => !!fresh(lostAnswers, who(userId, partnerId), now)
+// answered = the reply carried data. A thrown refusal is raised before the server looks for a waiting order: it clears nothing.
+export function settleAutoAttempt(userId, partnerId, answered, kind, now = Date.now()) {
+  const k = who(userId, partnerId)
+  if (answered) { attempts.delete(k); lostAnswers.delete(k) }
+  else if (kind === 'generic') lostAnswers.set(k, { at: now })
 }
 
 // Just-sent orders the server list does not have yet (slow or lost connection), in its row shape.

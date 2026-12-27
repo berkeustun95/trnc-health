@@ -20,7 +20,7 @@ import { loadBook, setLastUsed } from '../utils/eateryAddress'
 import { QtyStepper, DishAddButton, DishOptionsSheet, OrderBar, BasketPage, SiteHandoff } from '../components/EateryOrder'
 import AddressEditor from '../components/AddressEditor'
 import EateryOrderStatusList from '../components/EateryOrderStatus'
-import { rememberAutoOrder, hideAutoOrder } from '../utils/eateryAutoOrders'
+import { rememberAutoOrder, hideAutoOrder, autoRequestId, autoAnswerWasLost, settleAutoAttempt } from '../utils/eateryAutoOrders'
 import { QuizPage, PartnerQuizBanner } from '../components/EateryQuiz'
 import { quizHasMains, partnerQuizConfig } from '../constants/eateryQuiz'
 import { haptic } from '../components/ui'
@@ -284,8 +284,6 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   // Signed-in customers of an automatic partner: ADA sends the order itself (20261321). Everyone else: WhatsApp, as before.
   const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true
   const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: the chosen (or last used) address's number. Never stored.
-  const attemptRef = useRef(null)   // { key, id }: the same order sent again after a lost answer keeps its request id
-  const lostRef = useRef(false)     // the last automatic attempt here ended without an answer
   // Teslimat: mode is null until chosen (required). The address is one entry of this phone's address book (utils/eateryAddress.js):
   // the last used one is selected on open; components/AddressEditor.js adds, edits and deletes. coords = its optional map pin.
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
@@ -505,25 +503,26 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     const mode = orderMode(delivery)   // 'pickup' | 'delivery' only for create_eatery_order: there the address stays in the WhatsApp text
     const contact = own ? { phone: own.value, note, delivery } : null
     const expected = own ? orderExpected(sent) : null
+    const userId = session?.user?.id
     let requestId = null
     if (own) {
       const key = JSON.stringify(placeOrderArgs(partner.id, sent, mode, null, expected, contact))
-      if (attemptRef.current?.key !== key) attemptRef.current = { key, id: newId() }
-      requestId = attemptRef.current.id
+      requestId = autoRequestId(userId, partner.id, key, newId)
     }
-    let res = null, kind = null
+    let res = null, kind = null, answered = false
     try {
       const { data, error } = own
         ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
         : await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
       if (error || !data) kind = orderErrorKind(error)
-      else if (autoOrderBlocked(own, data, lostRef.current)) { kind = 'waiting'; hideAutoOrder(data.code) }
-      // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
-      else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
+      else {
+        answered = true
+        if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; hideAutoOrder(data.code) }
+        // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
+        else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
+      }
     } catch { kind = 'generic' }
-    if (kind !== 'generic') attemptRef.current = null
-    if (kind !== 'generic') lostRef.current = false
-    else if (own) lostRef.current = true
+    if (own) settleAutoAttempt(userId, partner.id, answered, kind)
     sendingRef.current = false
     setSending(false)
     if (!res) {
@@ -536,7 +535,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       return
     }
     if (res.auto === true) {
-      rememberAutoOrder({ code: res.code, userId: session?.user?.id, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
+      rememberAutoOrder({ code: res.code, userId, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
         sentAt: res.replay === true ? null : Date.now() })
       clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)
