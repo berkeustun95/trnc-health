@@ -164,21 +164,82 @@ describe('one unconfirmed automatic order at a time', () => {
   test('a deliberate second order takes the WhatsApp path', () => {
     expect(E.autoOrderBlocked({ ok: true }, data, false)).toBe(false)
   })
-  test('the screen remembers a lost answer until the server answers again', () => {
+  test('the screen keeps no per-mount copy: id and lost flag come from the module store, per user and restaurant', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    expect(screen).toContain('const lostRef = useRef(false)')
-    expect(screen).toContain("if (kind !== 'generic') lostRef.current = false")
-    expect(screen).toContain('else if (own) lostRef.current = true')
+    expect(screen).not.toMatch(/lostRef|attemptRef/)
+    expect(screen).toContain('requestId = autoRequestId(userId, partner.id, key, newId)')
+    expect(screen).toContain('if (own) settleAutoAttempt(userId, partner.id, answered, kind)')
+    expect(screen).toContain('if (error || !data) kind = orderErrorKind(error)')
+    expect(screen.split('answered = true').length - 1).toBe(1)
     // read for the decision before this reply resets it
-    expect(screen.indexOf('autoOrderBlocked(own, data, lostRef.current)')).toBeLessThan(screen.indexOf("if (kind !== 'generic') lostRef.current = false"))
+    const read = screen.indexOf('autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))')
+    expect(read).toBeGreaterThan(-1)
+    expect(read).toBeLessThan(screen.indexOf('settleAutoAttempt(userId, partner.id'))
   })
   test('the screen stops before WhatsApp and hides the order that never went out', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    const at = screen.indexOf("else if (autoOrderBlocked(own, data, lostRef.current)) { kind = 'waiting'; hideAutoOrder(data.code) }")
+    const at = screen.indexOf("if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; hideAutoOrder(data.code) }")
     expect(at).toBeGreaterThan(-1)
     const stop = screen.indexOf('if (!res) {', at)
     expect(stop).toBeGreaterThan(at)
     expect(screen.indexOf("go('order_whatsapp'", at)).toBeGreaterThan(screen.indexOf('return', stop))
+  })
+})
+
+describe('a lost answer outlives the restaurant page', () => {
+  const MIN = 60 * 1000
+  const T = 1000000
+  let n = 0
+  const id = () => `rid${++n}`
+  const send = (key = 'k', now = T, user = 'u1', partner = 'p') => store.autoRequestId(user, partner, key, id, now)
+  const lost = (now = T, user = 'u1', partner = 'p') => store.autoAnswerWasLost(user, partner, now)
+  beforeEach(() => { store.clearAutoOrders(); n = 0 })
+
+  test('the same order for the same person and restaurant reuses its request id; anything else gets a new one', () => {
+    expect([send(), send('k', T + MIN)]).toEqual(['rid1', 'rid1'])
+    expect(send('other', T)).toBe('rid2')
+    expect(send('other', T, 'u2')).toBe('rid3')
+    expect(send('other', T, 'u1', 'p2')).toBe('rid4')
+    expect(send('other', T)).toBe('rid2')
+  })
+  test('a lost answer is remembered for that person and restaurant only', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    expect([lost(), lost(T, 'u2'), lost(T, 'u1', 'p2')]).toEqual([true, false, false])
+  })
+  test('both expire after 30 minutes', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    expect(lost(T + 30 * MIN - 1)).toBe(true)
+    expect(lost(T + 30 * MIN)).toBe(false)
+    expect(send('k', T + 30 * MIN)).toBe('rid2')
+  })
+  test('a thrown refusal clears neither', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    for (const kind of ['prices', 'items', 'rate', 'closed', 'account', 'adult']) store.settleAutoAttempt('u1', 'p', false, kind, T)
+    expect(lost()).toBe(true)
+    expect(send()).toBe('rid1')
+  })
+  test('a refusal alone is not a lost answer', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'prices', T)
+    expect(lost()).toBe(false)
+  })
+  test('an answer with data clears both, whatever it says', () => {
+    for (const kind of [null, 'waiting', 'prices']) {
+      const first = send()
+      store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+      store.settleAutoAttempt('u1', 'p', true, kind, T)
+      expect(lost()).toBe(false)
+      expect(send()).not.toBe(first)
+      store.clearAutoOrders()
+    }
+  })
+  test('clearAutoOrders (sign-out) wipes both', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    store.clearAutoOrders()
+    expect(lost()).toBe(false)
+    expect(send()).toBe('rid2')
   })
 })
 
