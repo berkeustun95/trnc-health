@@ -561,4 +561,11 @@ describe('3g. Previews & developer', () => {
     await goMore()
     expect(head().props.accessibilityState).toEqual({ expanded: false })
   })
+  test('picking another tool closes it', async () => {
+    await mount(props())
+    await goMore()
+    await fireEvent.press(head())
+    await fireEvent.press(screen.getByText('Moderation'))
+    expect(head().props.accessibilityState).toEqual({ expanded: false })
+  })
 })

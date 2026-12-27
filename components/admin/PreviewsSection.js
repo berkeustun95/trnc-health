@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, radii, elevation, press } from '../../constants/theme'
 
 // The one home of the preview and developer shortcuts, last in the admin More tab: closed until tapped, and closed again on
-// every visit (More unmounts). Open, it takes at most half of More and scrolls inside, so the tool above stays usable.
+// every visit (More unmounts) and when another tool is picked (keyed by tool). Open, it takes at most half of More and scrolls inside, so the tool above stays usable.
 // hidden: the keyboard is up, and a form in the tool above needs the room; the open state is kept.
 export default function PreviewsSection({ hidden = false, children }) {
   const [open, setOpen] = useState(false)
