@@ -746,6 +746,41 @@ const probes = {
   },
 }
 
+// 20261335: an unconfirmed_open answer creates NOTHING. Not in `probes`: those run on the 20261321 database too, which still makes the plain order.
+// Values are reduced to null / 'present' so a failure prints no code, total or time.
+const shapeOf = (r) => r && Object.fromEntries(Object.entries(r).sort().map(([k, v]) => [k, v === null || typeof v === 'boolean' || k === 'reason' ? v : 'present']))
+const BLOCKED = shapeOf({ code: null, lines: null, total: null, currency: null, expires_at: null, auto: false, reason: 'unconfirmed_open', send_state: null, replay: false })
+const written = async (d) => Object.values((await q(d, `SELECT (SELECT count(*)::int FROM public.eatery_orders) o, (SELECT count(*)::int FROM public.eatery_order_contacts) c,
+  (SELECT count(*)::int FROM public.eatery_order_sends) s, (SELECT count(*)::int FROM net.calls) n`))[0])
+const ghost = async (d) => {
+  const out = []
+  const open = await place(d, 'user:40', PID.a, { req: REQ(4000) })
+  out.push(['positive control: the first order goes automatic', [open.ok, open.r?.auto], [true, true]])
+  const before = await written(d)
+  const tap = await place(d, 'user:40', PID.a, { req: REQ(4001) })
+  out.push(['a second order while the first is unconfirmed: the exact code-less answer', shapeOf(tap.r), BLOCKED])
+  out.push(['it writes NOTHING: no order, contact or send row, no wake call', await written(d), before])
+  for (let i = 2; i <= 6; i++) await place(d, 'user:40', PID.a, { req: REQ(4000 + i) })
+  out.push(['five more blocked taps still write nothing', await written(d), before])
+  const again = await place(d, 'user:40', PID.a, { req: REQ(4000) })
+  out.push(['the request-id replay of the FIRST order still answers it while it is unconfirmed', [again.r?.replay, again.r?.auto, again.r?.code === open.r?.code], [true, true, true]])
+  await confirmCall(d, (await orderRow(d, open.r.code)).send_id)
+  const next = await place(d, 'user:40', PID.a, { req: REQ(4010) })
+  out.push(['blocked taps do not count toward the 5-an-hour cap: the next real order is accepted and automatic', [next.ok, next.msg ?? null, next.r?.auto], [true, null, true]])
+  const b1 = await place(d, 'user:41', PID.a, { req: REQ(4100) })
+  await place(d, 'user:41', PID.a, { req: REQ(4101) })
+  await confirmCall(d, (await orderRow(d, b1.r.code)).send_id)
+  const b2 = await place(d, 'user:41', PID.a, { req: REQ(4101) })
+  out.push(['a blocked request id is not remembered: the same id is decided afresh once the first is confirmed', [b2.r?.auto, b2.r?.replay], [true, false]])
+  const c1 = await place(d, 'user:42', PID.a, { req: REQ(4200) })
+  const it = await itemOf(d, PID.a)
+  const plainFallback = await as(d, 'user:42', `SELECT public.create_eatery_order('${PID.a}', '[{"item_id":${it.id},"qty":1}]'::jsonb)`)
+  out.push(['the app\'s deliberate second order (create_eatery_order) is still accepted with one open', [c1.r?.auto, plainFallback.ok, await ordersOf(d, 42)], [true, true, 2]])
+  const off = await place(d, 'user:43', PID.c, { req: REQ(4300) }), off2 = await place(d, 'user:43', PID.c, { req: REQ(4300) })
+  out.push(['a plain order (partner_off) is still inserted, and replays', [off.r?.auto, off.r?.reason, off2.r?.replay, off2.r?.code === off.r?.code, await ordersOf(d, 43)], [false, 'partner_off', true, true, 1]])
+  return out
+}
+
 // ───────────────────────────────────────────────────────────── run ──
 let bad = 0
 const report = (probe, rows, quiet = false) => {
@@ -821,6 +856,9 @@ console.log('— the held undo (20261322)')
   const again = await apply(u, F21)
   bad += report('undo', [['20261321 applies AGAIN after the undo (ledger row removed)', [again.ok, again.msg], [true, null]]])
 }
+
+console.log('— 20261335: unconfirmed_open creates nothing')
+bad += report('ghost', await ghost(await green()))
 
 // verify_schema.sql
 console.log('— verify_schema.sql: the 1321 tokens, the 1322 token, the Q2 rows, the registrations')
