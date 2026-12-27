@@ -11054,17 +11054,17 @@ SELECT '20261330_event_maintenance', 'event-maintenance: exactly one job, active
             ELSE 'event-maintenance IS NOT THE ACTIVE JOB AT 2-57/5 * * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
  WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
 UNION ALL
-SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, active, schedule 37 1 * * * (daily sweep), Vault key, apply body, 120 s timeout, no inline key',
+SELECT '20261330_event_maintenance', 'event-maintenance-sweep: exactly one job, active, schedule 39 1 * * * (daily sweep), Vault key, apply body, 120 s timeout, no inline key',
        CASE WHEN (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep') = 1
              AND (SELECT count(*) FROM cron.job WHERE jobname = 'event-maintenance-sweep' AND active
-                    AND schedule = '37 1 * * *'
+                    AND schedule = '39 1 * * *'
                     AND command LIKE '%/functions/v1/event-maintenance''%'
                     AND command LIKE '%''{"apply": true, "sweep": true}''::jsonb%'
                     AND command LIKE '%timeout_milliseconds := 120000%'
                     AND command LIKE '%vault.decrypted_secrets%novest_sync_key%'
                     AND command NOT LIKE '%eyJ%' AND command NOT LIKE '%sb_secret%') = 1
               THEN 'OK'
-            ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 37 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
+            ELSE 'event-maintenance-sweep IS NOT THE ACTIVE JOB AT 39 1 * * * WITH THE VAULT LOOKUP, THE APPLY BODY AND THE 120 s TIMEOUT ← FIX (20261330)' END
  WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
 -- 1330-Q2-END
 

@@ -11,7 +11,7 @@
 --   2. event_photo_restore_due(limit): open "to_public" rows of event_photo_moves, with whether the event is live now.
 --   3. event_photo_orphans(limit): files the daily sweep may delete: public files with no submission and named by no event;
 --      private files with no submission, older than 24 hours; parked superseded/ copies equal (same eTag) to the file kept.
---   4. Cron 'event-maintenance' every 5 minutes and 'event-maintenance-sweep' daily 01:37 UTC (pg_net, Vault key
+--   4. Cron 'event-maintenance' every 5 minutes and 'event-maintenance-sweep' daily 01:39 UTC (pg_net, Vault key
 --      'novest_sync_key'); one data_jobs row 'event-maintenance' covering both.
 --
 -- WHO CAN READ / WRITE WHAT (plain English)
@@ -192,7 +192,7 @@ SELECT cron.schedule('event-maintenance', '2-57/5 * * * *', $job$
 $job$);
 
 SELECT cron.unschedule('event-maintenance-sweep') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'event-maintenance-sweep');
-SELECT cron.schedule('event-maintenance-sweep', '37 1 * * *', $job$
+SELECT cron.schedule('event-maintenance-sweep', '39 1 * * *', $job$
   SELECT net.http_post(
     url     := 'https://jeihxnwqytnxtytgkzgf.supabase.co/functions/v1/event-maintenance',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' ||
@@ -232,7 +232,7 @@ BEGIN
   PERFORM count(*) FROM public.event_photo_restore_due(1);
   PERFORM count(*) FROM public.event_photo_orphans(1);
 
-  FOR f, s IN VALUES ('event-maintenance', '2-57/5 * * * *'), ('event-maintenance-sweep', '37 1 * * *') LOOP
+  FOR f, s IN VALUES ('event-maintenance', '2-57/5 * * * *'), ('event-maintenance-sweep', '39 1 * * *') LOOP
     IF (SELECT count(*) FROM cron.job WHERE jobname = f) IS DISTINCT FROM 1
        OR (SELECT count(*) FROM cron.job WHERE jobname = f AND active AND schedule = s
              AND command LIKE '%/functions/v1/event-maintenance''%' AND command LIKE '%name = ''novest_sync_key''%'
@@ -265,7 +265,7 @@ END $v$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261330_event_maintenance.sql', 'f386bc044ec9bfbec67e73750476a7e1a1ca97ab7eba4a4b5a9f28ed38b22fb5')
+VALUES ('20261330_event_maintenance.sql', '7eefd176ed778210f37a9e3ff15c41a139d8e3713947c5efc296431608452d2f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

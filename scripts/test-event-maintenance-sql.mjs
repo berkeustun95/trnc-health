@@ -101,6 +101,8 @@ console.log('1. apply')
   eq('two cron jobs, one data_jobs row covering both, PAUSED and switchable', (await rows(d0, "SELECT key, cron_jobnames, paused, switchable FROM public.data_jobs WHERE cron_jobnames && ARRAY['event-maintenance','event-maintenance-sweep']")),
     [{ key: 'event-maintenance', cron_jobnames: ['event-maintenance', 'event-maintenance-sweep'], paused: true, switchable: true }])
   eq('every cron job has exactly one data_jobs row', await count(d0, 'cron.job j WHERE (SELECT count(*) FROM public.data_jobs d WHERE j.jobname = ANY (d.cron_jobnames)) <> 1'), 0)
+  eq('the sweep starts at 39 past 1 UTC, a minute the 5-minute job (2-57/5) never uses', (await rows(d0, "SELECT jobname, schedule FROM cron.job WHERE jobname LIKE 'event-maintenance%' ORDER BY jobname")).map(j => `${j.jobname} ${j.schedule}`),
+    ['event-maintenance 2-57/5 * * * *', 'event-maintenance-sweep 39 1 * * *'])
   eq('the gate answers paused', (await rows(d0, "SELECT public.data_job_gate('event-maintenance', 'edge') AS g"))[0].g, 'paused')
   for (const j of await rows(d0, "SELECT command FROM cron.job WHERE jobname LIKE 'event-maintenance%' ORDER BY jobname")) await d0.exec(j.command)
   eq('both commands run and send their own body', (await rows(d0, 'SELECT body FROM net.calls ORDER BY id')).map(x => x.body), [{ apply: true }, { apply: true, sweep: true }])
@@ -253,7 +255,6 @@ console.log('\n6. preflight and undo')
   ok('paused: the undo applies, run records included', r.ok, r.msg)
   eq('no job, row, function or ledger row is left', [await count(d, "cron.job WHERE jobname LIKE 'event-maintenance%'"), await count(d, "public.data_jobs WHERE key = 'event-maintenance'"),
     await count(d, "pg_proc WHERE proname IN ('event_photo_unwanted','event_photo_restore_due','event_photo_orphans')"), await count(d, `public.schema_migrations_applied WHERE filename = '${FILE}'`)], [0, 0, 0, 0])
-  await d.exec(`INSERT INTO public.schema_migrations_applied (filename, checksum) VALUES ('${UNDO}', 'x')`)
   eq('verify_schema: the rows of an undone state are filtered out (the policy row stays)', await tokens(d), { q1: [true], q2: [] })
   refused('a second undo refuses', await applyFile(d, dir(UNDO)), 'nothing to undo')
   const back = await applyFile(d, PATH)

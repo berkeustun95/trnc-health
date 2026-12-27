@@ -420,7 +420,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261327_eatery_partner_removal.sql', '0906b06a229ec6ea0083465e3039c9ff86c3b66dd4e9638e0d3dcf648de26687'),
   ('20261328_event_super_kupa_final_2026.sql', 'be14fef5e0c9371becebc8178bea09389e4b50065ac2b33c0fdd9c9d303cd91a'),
   ('20261329_order_testers_remove_a.sql', 'd8dfa819d499bf32d4358d60f450cdcb7ad1e2d83bd60fc79412d05e07fbf6e6'),
-  ('20261330_event_maintenance.sql', 'f386bc044ec9bfbec67e73750476a7e1a1ca97ab7eba4a4b5a9f28ed38b22fb5'),
+  ('20261330_event_maintenance.sql', '7eefd176ed778210f37a9e3ff15c41a139d8e3713947c5efc296431608452d2f'),
   ('20261331_undo_event_maintenance.sql', '29de9a96fe9017df20e9c6fa962d6ed73cf9a8a352778fdb04fcde91ded78ffe'),
   ('20261332_ada_owner_secret.sql', 'f8a28691837ae938a75dda593ac942a0cef73147afb257843ea25bb0e4f4ab27')
 )
