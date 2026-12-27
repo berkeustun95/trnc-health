@@ -16,6 +16,12 @@ export async function openEaterySite(partner, lines = []) {
   const url = eaterySiteCartUrl(partner, lines)
   if (!url) return false
   for (const c of eaterySiteCartLines(lines)) if (CONTACT_LOGGING && !partner.placeholder && partner.is_active !== false) logContactEvent('eatery', partner.id, 'order_website', null, null, c.itemId)
+  return openPartnerPage(url, eateryBrandInk(partner.brand_color))
+}
+
+// A partner's https page in the in-app browser. Also the gift wheel's door (utils/partnerOffers.js).
+// Answers false when nothing could open it.
+export async function openPartnerPage(url, toolbarColor) {
   let WebBrowser = null
   try { WebBrowser = require('expo-web-browser') } catch { WebBrowser = null }
   // The system browser only when the native module is missing (an OTA on an older binary). A refused presentation (a browser
@@ -25,7 +31,7 @@ export async function openEaterySite(partner, lines = []) {
   }
   try {
     await openWithFallback({ platform: Platform.OS, appState: AppState, openSystem: u => Linking.openURL(u), url, open: () => WebBrowser.openBrowserAsync(url, {
-      toolbarColor: eateryBrandInk(partner.brand_color) || colors.primary,   // the bar: Custom Tabs, SFSafariViewController
+      toolbarColor: toolbarColor || colors.primary,   // the bar: Custom Tabs, SFSafariViewController
       controlsColor: colors.onPrimary,                                         // iOS buttons on that bar (never brand on brand)
       dismissButtonStyle: 'close',
       enableBarCollapsing: true,

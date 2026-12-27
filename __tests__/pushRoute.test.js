@@ -13,6 +13,12 @@ describe('pushRoute', () => {
     expect(pushRoute({ screen }, on)).toBe(kind)
   })
 
+  test('the gift wheel push routes on route + key, and nothing else does', () => {
+    expect(pushRoute({ route: 'partner_promo', key: 'crunchy-wheel' })).toBe('partner_promo')
+    expect(pushRoute({ route: 'partner_promo', key: 'other' })).toBeNull()
+    expect(pushRoute({ route: 'partner_promo' })).toBeNull()
+  })
+
   test('conversation is null unless studentHub is true', () => {
     expect(pushRoute({ screen: 'conversation' }, { studentHub: false })).toBeNull()
     expect(pushRoute({ screen: 'conversation' }, {})).toBeNull()

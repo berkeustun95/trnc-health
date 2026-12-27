@@ -13,6 +13,7 @@ import { QuizEntryCard, QuizPage } from '../components/EateryQuiz'
 import { quizHasMains, quizSteps, QUIZ_GENERAL } from '../constants/eateryQuiz'
 import EateryPartnerScreen from './EateryPartnerScreen'
 import EateryOrderStatusList, { fetchMyOrders } from '../components/EateryOrderStatus'
+import { fetchWheelPromo } from '../utils/partnerOffers'
 
 // ─── Yeme-İçme: the partner list ────────────────────────────────────────────
 // Rows come from public.eatery_partners with their menu items and photos embedded; RLS returns
@@ -60,7 +61,7 @@ function PartnerCard({ partner, lang, onPress }) {
 // once the full rows are in, the matching partner opens and onOpenSlugDone clears the slug.
 // orderTap: a status push tap ({ code, at }; push data { screen: 'eatery_order' }): once the rows are in, the order's restaurant
 // opens (its page carries the "Siparişin" card). An order this account cannot see (or a restaurant not listed) stays on the list.
-export default function EateryScreen({ lang, session, dateOfBirth = null, onRequireAccount, partner, onOpenPartner, onClosePartner, partnerBackRef, onBack, openSlug, onOpenSlugDone, listBackRef = null, orderTap = null }) {
+export default function EateryScreen({ lang, session, dateOfBirth = null, onRequireAccount, partner, onOpenPartner, onClosePartner, partnerBackRef, onBack, openSlug, onOpenSlugDone, listBackRef = null, orderTap = null, promoTap = null, onPromoTapDone }) {
   const insets = useSafeAreaInsets()
   const [rows, setRows]       = useState([])
   const [loading, setLoading] = useState(true)
@@ -96,6 +97,18 @@ export default function EateryScreen({ lang, session, dateOfBirth = null, onRequ
     })
     return () => { alive = false }
   }, [orderTap?.at, rows.length > 0])
+  // A gift wheel push tap: the server names the partner (nothing for an ineligible account or a switched-off promo: the list stays).
+  useEffect(() => {
+    if (!promoTap || rows.length === 0) return
+    let alive = true
+    fetchWheelPromo().then(promo => {
+      if (!alive) return
+      const row = promo && rows.find(r => String(r.id) === String(promo.eatery_id))
+      if (row) { setFocus(null); onOpenPartner(row) }
+      onPromoTapDone?.()
+    })
+    return () => { alive = false }
+  }, [promoTap?.at, rows.length > 0])
   const retry = useCallback(() => { setError(false); setLoading(true); setAttempt(a => a + 1) }, [])
 
   useEffect(() => {

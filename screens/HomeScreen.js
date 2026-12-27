@@ -56,6 +56,9 @@ import VelesBanner, { VELES_BANNER_BLOCK_H, VELES_BANNER_GAP } from '../componen
 import { openVeles } from '../utils/velesLink'
 import { usePartnerSwitches } from '../utils/partnerSwitches'
 import TourChip from '../components/home/redesign/TourChip'
+import CrunchyWheelCard from '../components/CrunchyWheelCard'
+import { useWheelPromo, openWheel } from '../utils/partnerOffers'
+import { isWheelHomeDay } from '../utils/partnerPromo'
 import { useTabBarFootprint, RemoteImage, PageCanvas, ScreenHeader } from '../components/ui'
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById, ON_HOME_TOP } from '../constants/homeGroups'
@@ -296,8 +299,10 @@ export default function HomeScreen({
   tourChipArmed = false,  // @trnc_tour_chip is set (even while the chip waits behind another prompt)
   onStartTour,
   onDismissTourChip,
+  offersUserId = null,    // signed-in non-guest account, for the partner gift wheel card; null = never ask the server
 }) {
   const tabFootprint = useTabBarFootprint()
+  const wheel = useWheelPromo(offersUserId, !hideHeaderActions && !forceFacilityList && isWheelHomeDay())
   const insets = useSafeAreaInsets()
   const frame = useSafeAreaFrame()
   // Status bar over the redesigned hero: LIGHT icons on the photo, then a solid pageTop strip
@@ -1139,6 +1144,10 @@ export default function HomeScreen({
             <ServicesHeader lang={lang} onEdit={() => setFavEditOpen(true)} onSeeAll={() => setAllServicesOpen(true)} />
             <FavouritePanel ids={favIds} modules={byId} lang={lang} onPress={openModule} />
             <AllServicesButton lang={lang} count={visibleIds.filter(id => !ON_HOME_TOP.has(id)).length} onPress={() => setAllServicesOpen(true)} />
+
+            {/* Partner gift wheel, Monday to Wednesday: below ADA's own content and outside the live strip. */}
+            {!!wheel && <CrunchyWheelCard compact lang={lang} style={{ marginTop: WIDGET_GAP }}
+              onPress={() => openWheel({ url: wheel.url, surface: 'home', userId: offersUserId, lang })} />}
 
             {/* The Home footer slot (list_bottom, home): moved here from renderHubV2 at go-live
                 (1.3.0). check-ad-placement.mjs pins it inside renderHubRedesign, after the AllServicesButton. */}

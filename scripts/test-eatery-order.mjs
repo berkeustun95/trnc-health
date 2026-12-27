@@ -891,7 +891,8 @@ eq('NEL does not survive in an address field', sanitizeAddressField('x\u0085y'),
   const router = cut('const routePush = data => {', '\n  }\n')
   const { pushRoute } = await import('../utils/pushRoute.js')
   eq('push tap: warm, cold AND parked taps reach routePush, which routes eatery_order', [warm.includes("takePushResponse(response, 'warm')"), cold.includes("takePushResponse(r, 'cold')"), cold.includes("takePushResponse(parked, 'parked')"), take.includes('routePush(data)'), router.includes("case 'eatery_order': openEateryOrderPush(data)"), pushRoute({ screen: 'eatery_order' })], [true, true, true, true, true, 'eatery_order'])
-  const opener = cut('const openEateryOrderPush = data => {', '\n  }\n')
+  // showEateryForPush is the shared reset-and-open step (the gift wheel push uses it too).
+  const opener = cut('const showEateryForPush = () => {', '\n  }\n') + cut('const openEateryOrderPush = data => {', '\n  }\n')
   eq('push tap: gated on EATERY, validated code, reset-then-open via oliNavigate(\'eatery\')', ['if (!EATERY || !code) return false', 'orderPushCode(data)', "('eatery')", 'setEateryOrderTap({ code, at: Date.now() })'].map(x => opener.includes(x)), [true, true, true, true])
   // Every selector branch ABOVE Yeme-İçme that a customer can be on must be closed by the tap (oliNavigate's resets + the extras).
   const oli = cut('const oliNavigate = (target) => {', "case 'eatery':")

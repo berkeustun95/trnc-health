@@ -7,13 +7,15 @@ import { t } from '../constants/i18n'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import {
   EATERY_CATEGORY_KEY, eateryContacts, eateryMenuUrl, eateryMenuSections, eateryPhotos, eateryWeek,
-  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, autoErrorKind, autoOrderBlocked, autoOrderUnplaced, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
+  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, autoErrorKind, autoOrderBlocked, autoOrderUnplaced, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn, eateryBrandInk,
 } from '../constants/eatery'
 import { colors, font, type, radii, space, motion, listBottomPad, withAlpha, press } from '../constants/theme'
 import { ScreenHeader, Card, Button, RemoteImage, PageCanvas } from '../components/ui'
 import { EateryLogo, PlaceholderTag, PlaceholderFrame, PhotoPager, OpenChip, eateryImageUrl, useReduceMotion } from '../components/EateryBits'
 import { logContactEvent, newId } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
+import CrunchyWheelCard from '../components/CrunchyWheelCard'
+import { useWheelPromo, openWheel } from '../utils/partnerOffers'
 import { supabase, isGuest } from '../lib/supabase'
 import { IS_PREVIEW, EATERY_DEMO, CONTACT_LOGGING, partnerContactNumbers, effectiveWhatsapp, useBasket, changeQty, setLine, lineKey, dishQty, dishUsesSheet, clearAll, undo, dropSnapshot } from '../utils/eateryBasket'
 import { loadBook, setLastUsed } from '../utils/eateryAddress'
@@ -354,7 +356,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
 
   // Section tabs: tab row pins (sticky) above the menu; scroll position picks the active section.
   const showTabs = sections.length >= 2
-  const tabsIndex = 2 + (showQuizBanner ? 1 : 0) + (gallery.length > 0 ? 1 : 0)   // children of the ScrollView: head Card, order status (always a child, may draw nothing), [pager], [quiz banner], tabs
+  const offersUserId = session?.user && !isGuest(session) ? session.user.id : null
+  const wheel = useWheelPromo(offersUserId)
+  const showWheel = !!wheel && String(wheel.eatery_id) === String(partner.id)
+  const tabsIndex = 2 + (showQuizBanner ? 1 : 0) + (gallery.length > 0 ? 1 : 0) + (showWheel ? 1 : 0)   // children of the ScrollView: head Card, order status (always a child, may draw nothing), [gift wheel], [pager], [quiz banner], tabs
   const scrollRef = useRef(null)
   const secRefs = useRef([])
   const tops = useRef([])          // section tops in scroll-content coordinates, refreshed by measureTops()
@@ -599,6 +604,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         <EateryOrderStatusList lang={lang} partnerId={partner.id} active={basketOpen !== true && quizOpen !== true} refreshKey={statusTick}
           auto={{ orderDigits, onWhatsApp: url => go('order_whatsapp', url), onCall: callUrl ? () => go('call', callUrl) : null }}
           onReveal={() => scrollRef.current?.scrollTo({ y: 0, animated: !reduce })} />
+
+        {/* Under the name; a live order's status, when there is one, stays above it. */}
+        {showWheel && <CrunchyWheelCard lang={lang}
+          onPress={() => openWheel({ url: wheel.url, surface: 'eatery', userId: offersUserId, lang, toolbarColor: eateryBrandInk(partner.brand_color) })} />}
 
         {gallery.length > 0 && <PhotoPager photos={gallery} width={W} ratio={4 / 3} fit="contain" lang={lang} />}
 

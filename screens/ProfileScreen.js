@@ -42,6 +42,7 @@ import {
   useCountryInstitutions, countryOptions, countryLabel, institutionLabel, OTHER_INSTITUTION_ID,
 } from '../utils/institutions'
 import LegalScreen from './LegalScreen'
+import { fetchPartnerOffers, setPartnerOffers } from '../utils/partnerOffers'
 import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
@@ -202,6 +203,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // screen works in either order with the migration.
   const [weekendOn, setWeekendOn]               = useState(null)
   const [weekendBusy, setWeekendBusy]           = useState(false)
+  // Partner offers (20261337): null (hidden) for guests, anyone the server finds ineligible, and until it answers.
+  const [partnerOn, setPartnerOn]               = useState(null)
+  const [partnerBusy, setPartnerBusy]           = useState(false)
   // Same shape as marketing, for the same reason: being LISTED is a visibility choice, and
   // switching it off must not wait for a Save tap somebody may never make.
   const [listingOn, setListingOn]               = useState(false)
@@ -357,6 +361,21 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
     supabase.from('profiles').select('weekend_digest').eq('id', session.user.id).single()
       .then(({ data, error }) => { if (!error && typeof data?.weekend_digest === 'boolean') setWeekendOn(data.weekend_digest) })
   }, [session?.user?.id])
+
+  useEffect(() => {
+    if (!session?.user?.id || isGuest(session)) return
+    let alive = true
+    fetchPartnerOffers().then(o => { if (alive) setPartnerOn(o?.eligible === true ? o.opted_in === true : null) })
+    return () => { alive = false }
+  }, [session?.user?.id])
+
+  async function togglePartnerOffers(next) {
+    if (partnerBusy) return
+    setPartnerBusy(true)
+    setPartnerOn(next)
+    try { await setPartnerOffers(next) } catch { setPartnerOn(!next) }
+    setPartnerBusy(false)
+  }
 
   // Same read-back rule as the marketing switch below: the switch shows what the database holds.
   async function toggleWeekend(next) {
@@ -1573,6 +1592,21 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                 </TouchableOpacity>
                 <Text style={s.fieldHint}>{t('weekendDigestHint', lang)}</Text>
               </>)}
+              {partnerOn !== null && (<>
+                <View style={[s.marketingRow, s.partnerRow]}>
+                  <Text style={s.marketingLabel}>{t('partnerOffersLabel', lang)}</Text>
+                  <Switch
+                    value={partnerOn}
+                    onValueChange={togglePartnerOffers}
+                    disabled={partnerBusy}
+                    trackColor={{ true: colors.primary }}
+                    thumbColor="#fff"
+                    accessibilityLabel={t('partnerOffersLabel', lang)}
+                    accessibilityHint={t('partnerOffersHint', lang)}
+                  />
+                </View>
+                <Text style={s.fieldHint}>{t('partnerOffersHint', lang)}</Text>
+              </>)}
             </View>
           )}
 
@@ -1817,6 +1851,7 @@ const s = StyleSheet.create({
   errorText:        { fontFamily: 'Inter_400Regular', color: colors.dangerInkOnPage, fontSize: 13, marginBottom: 12 },
   marketingSection: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16, marginTop: 8, marginBottom: 16 },
   marketingRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
+  partnerRow:       { marginTop: 12 },
   marketingLabel:   { flex: 1, fontSize: 13.5, fontFamily: 'Inter_400Regular', color: colors.textPrimary, lineHeight: 19 },
   legalRow:         { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginBottom: 16 },
   legalLink:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondaryOnPage, textDecorationLine: 'underline' },

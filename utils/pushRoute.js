@@ -5,6 +5,8 @@
 // Which screen a push asks for, or null. Precedence is the order of the branches.
 export function pushRoute(data, { studentHub, ktffFollow } = {}) {
   if (!data || typeof data !== 'object') return null
+  // The gift wheel reminder carries `route` + `key`, not `screen`. It opens the partner's page in ADA, never a URL.
+  if (data.route === 'partner_promo') return data.key === 'crunchy-wheel' ? 'partner_promo' : null
   const screen = data.screen
   if (screen === 'duty') return 'duty'
   if (screen === 'weekend') return 'weekend'

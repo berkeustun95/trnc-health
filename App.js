@@ -25,6 +25,7 @@ import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import * as Haptics from 'expo-haptics'
 import Constants from 'expo-constants'
 import { supabase, isGuest } from './lib/supabase'
+import { recordWheelTap } from './utils/partnerOffers'
 import { fetchNotifications, notificationRoute, marketplaceListingTarget, createListingTap, adminPushRequest } from './utils/notificationRoute'
 import { pushRoute, pushIntake } from './utils/pushRoute'
 import { PENDING_GOING_KEY, parsePendingGoing, holdGoingReads } from './utils/eventGoing'
@@ -864,7 +865,8 @@ export default function App() {
   // An order-status push tap (20261194: data { screen: 'eatery_order', code }) opens the order's restaurant page and its card.
   const [eateryOrderTap, setEateryOrderTap] = useState(null)   // { code, at }: `at` makes a second tap for the same order re-read
   const oliNavigateRef = useRef(null)   // set beside oliNavigate (defined further down); read only from a push tap
-  useEffect(() => { if (!showEatery) { setEateryOpenSlug(null); setEateryFromMap(false); setEateryOrderTap(null) } }, [showEatery])
+  const [eateryPromoTap, setEateryPromoTap] = useState(null)   // { at }: a partner gift wheel push waiting for the rows
+  useEffect(() => { if (!showEatery) { setEateryOpenSlug(null); setEateryFromMap(false); setEateryOrderTap(null); setEateryPromoTap(null) } }, [showEatery])
   const closeEateryPartner = () => { if (eateryFromMap) setShowEatery(false); setEateryPartner(null) }
   const [showStudentHub, setShowStudentHub] = useState(false)
   // The conversation a push asked for, held until StudentHubScreen has opened it. Cleared
@@ -2128,15 +2130,26 @@ export default function App() {
   // above Yeme-İçme in the selector), then EateryScreen opens the order's restaurant, whose page carries the card.
   // Dark bundle: the tap does nothing. oliNavigate is read through its ref (set on every render beside its definition), so a
   // cold-start tap can never reach an unset binding; without it the module still opens.
-  const openEateryOrderPush = data => {
-    const code = orderPushCode(data)
-    if (!EATERY || !code) return false
+  const showEateryForPush = () => {
     setShowGames(false); setGamesSubScreen(null); setShowLegal(false); setShowGrooming(false); setShowGarages(false)
     setSelectedFacility(null); setUnclaimedFacility(null)
     if (oliNavigateRef.current) oliNavigateRef.current('eatery')
     else { setEateryPartner(null); setShowEatery(true) }
     setEateryFromMap(false)
+  }
+  const openEateryOrderPush = data => {
+    const code = orderPushCode(data)
+    if (!EATERY || !code) return false
+    showEateryForPush()
     setEateryOrderTap({ code, at: Date.now() })
+    return true
+  }
+  // The gift wheel reminder: opens the partner's page in ADA (EateryScreen asks the server which one), never the URL.
+  const openWheelPush = () => {
+    if (!EATERY) return false
+    recordWheelTap('push')
+    showEateryForPush()
+    setEateryPromoTap({ at: Date.now() })
     return true
   }
   // A Canlı Skor follow push (reminder or result): close the layers that sit above Live Scores in the content selector and the
@@ -2172,6 +2185,7 @@ export default function App() {
       case 'notifications': setShowNotifs(true); break
       case 'conversation': setPendingConvId(data.conversation_id ?? null); setShowStudentHub(true); break
       case 'eatery_order': openEateryOrderPush(data); break
+      case 'partner_promo': openWheelPush(); break
       case 'live_scores': openLiveScoresPush(data); break
       case 'admin': openAdminPush(data); break
       case 'marketplace': openMarketplacePush(data); break
@@ -3543,7 +3557,8 @@ export default function App() {
     // Dark section: no ComingSoon fallback (no waitlist). EATERY is true only when live or on dev / ADA Preview.
     content = <EateryScreen lang={lang} session={session} dateOfBirth={profile?.date_of_birth ?? null} onRequireAccount={requireAccount} partner={eateryPartner} onOpenPartner={setEateryPartner}
       onClosePartner={closeEateryPartner} partnerBackRef={eateryPartnerBackRef} listBackRef={eateryListBackRef} onBack={() => setShowEatery(false)}
-      openSlug={eateryOpenSlug} onOpenSlugDone={opened => { setEateryOpenSlug(null); if (!opened) setEateryFromMap(false) }} orderTap={eateryOrderTap} />
+      openSlug={eateryOpenSlug} onOpenSlugDone={opened => { setEateryOpenSlug(null); if (!opened) setEateryFromMap(false) }} orderTap={eateryOrderTap}
+      promoTap={eateryPromoTap} onPromoTapDone={() => setEateryPromoTap(null)} />
   } else if (showStudentHub) {
     // eSIM and the Welcome Guide open ON TOP of the hub rather than closing it: both render
     // earlier in this chain, so Back returns here.
@@ -3612,6 +3627,7 @@ export default function App() {
 
         {activeTab === 'home' && (
           <HomeScreen
+            offersUserId={session?.user && !isGuest(session) ? session.user.id : null}
             retryCount={retryCount}
             dutyWindows={dutyWindows}
             backRef={homeBackRef}
