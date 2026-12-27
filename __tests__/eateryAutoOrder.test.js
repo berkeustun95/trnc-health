@@ -178,11 +178,41 @@ describe('one unconfirmed automatic order at a time', () => {
   })
   test('the screen stops before WhatsApp and hides the order that never went out', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    const at = screen.indexOf("if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; hideAutoOrder(data.code) }")
+    const at = screen.indexOf("if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; if (data.code) hideAutoOrder(data.code) }")
     expect(at).toBeGreaterThan(-1)
     const stop = screen.indexOf('if (!res) {', at)
     expect(stop).toBeGreaterThan(at)
     expect(screen.indexOf("go('order_whatsapp'", at)).toBeGreaterThan(screen.indexOf('return', stop))
+  })
+})
+
+describe('a second order the server did not create (unconfirmed_open without a code)', () => {
+  const older = { auto: false, reason: 'unconfirmed_open', code: 'AB23CD45', lines: [{}], total: 1 }
+  const newer = { code: null, lines: null, total: null, currency: null, expires_at: null, auto: false, reason: 'unconfirmed_open', send_state: null, replay: false }
+  test('only the code-less answer needs a plain order, and only on the automatic path', () => {
+    expect(E.autoOrderUnplaced({ ok: true }, newer)).toBe(true)
+    expect(E.autoOrderUnplaced({ ok: true }, older)).toBe(false)
+    expect(E.autoOrderUnplaced(null, newer)).toBe(false)
+    expect(E.autoOrderUnplaced({ ok: true }, { ...newer, reason: 'auto_limit' })).toBe(false)
+    expect(E.autoOrderUnplaced({ ok: true }, { ...newer, auto: true })).toBe(false)
+  })
+  test('after a lost answer both server shapes are stopped before any second call', () => {
+    for (const data of [older, newer]) expect(E.autoOrderBlocked({ ok: true }, data, true)).toBe(true)
+  })
+  test('the screen then places the plain order, after the stop, and reads that answer like the WhatsApp path', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain("const plainOrder = () => supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))")
+    const stop = screen.indexOf('if (autoOrderBlocked(own, data,')
+    const again = screen.indexOf('if (autoOrderUnplaced(own, data)) ({ data, error } = await plainOrder())', stop)
+    expect(again).toBeGreaterThan(stop)
+    const failed = screen.indexOf('if (error || !data) kind = orderErrorKind(error)', again)
+    expect(failed).toBeGreaterThan(again)
+    expect(screen.indexOf('orderCheck(sent, data)', failed)).toBeGreaterThan(failed)
+  })
+  test('that plain call failing is not a lost automatic order: the automatic call had answered', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen.indexOf('answered = true')).toBeLessThan(screen.indexOf('await plainOrder())'))
+    expect(screen).toContain("} catch { kind = own && !answered ? 'lost' : 'generic' }")
   })
 })
 
