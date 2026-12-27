@@ -68,14 +68,14 @@ const deps = (store, { mode = undefined, live = undefined, fetchImpl = stub(), a
 const post = (body, store, d, caller = USER) => handleLead({ caller, body, deps: d ?? deps(store) })
 
 console.log('the two locks')
-t('LEADS_LIVE_ALLOWED ships false', LEADS_LIVE_ALLOWED, false)
+t('LEADS_LIVE_ALLOWED ships true (go-live); lock 2, the secret, now decides alone', LEADS_LIVE_ALLOWED, true)
 for (const [label, allowed, mode, want] of [['code false, secret unset', false, undefined, false], ['code false, secret live', false, 'live', false],
   ['code true, secret unset', true, undefined, false], ['code true, secret "mock"', true, 'mock', false], ['code true, secret "LIVE"', true, 'LIVE', false], ['code true, secret live', true, 'live', true]]) {
   t(`isLive: ${label}`, isLive(mode, allowed), want)
 }
 {
   const f = stub(); const store = makeStore()
-  const r = await post(BODY, store, deps(store, { mode: 'live', fetchImpl: f }))   // code constant still false
+  const r = await post(BODY, store, deps(store, { mode: 'live', live: false, fetchImpl: f }))   // code constant false (explicit: it ships true since go-live)
   t('secret live but the code constant is false: no fetch, status mock', [f.calls.length, r.body.status, r.body.ok], [0, 'mock', true])
 }
 {
@@ -364,7 +364,7 @@ console.log('the test enquiry: its own locks')
 const TP = '+441234567899'
 const SVC = { kind: 'service' }
 const tl = (store, o = {}, body = { mode: 'test_lead', dry: false }) => handleLead({ caller: SVC, body, deps: deps(store, { mode: 'test_once', testAllowed: true, testPhone: TP, ...o }) })
-t('TEST_LEAD_ALLOWED is closed again after the one agreed test (sent 2026-11-27); LEADS_LIVE_ALLOWED stays false', [TEST_LEAD_ALLOWED, LEADS_LIVE_ALLOWED], [false, false])
+t('TEST_LEAD_ALLOWED is closed again after the one agreed test (sent 2026-11-27); LEADS_LIVE_ALLOWED is open for go-live', [TEST_LEAD_ALLOWED, LEADS_LIVE_ALLOWED], [false, true])
 t('the test project is the D-Point seed', TEST_PROJECT_SEED, 'D-Point')
 for (const [label, allowed, mode, want] of [['code false, secret test_once', false, 'test_once', false], ['code true, secret unset', true, undefined, false],
   ['code true, secret live', true, 'live', false], ['code true, secret TEST_ONCE', true, 'TEST_ONCE', false], ['code true, secret test_once', true, 'test_once', true]]) {
@@ -677,26 +677,32 @@ console.log('slice 3: the timing line and the Server-Timing header carry no pers
   t('index.ts passes the auth and body ms and sets Server-Timing', [src.includes('timing: { auth: authMs, body: bodyMs }'), src.includes("'Server-Timing': res.serverTiming")], [true, true])
 }
 
-console.log('T9: lead locks as shipped')
+console.log('T9: lead locks as shipped (LEADS_LIVE_ALLOWED true): the secret alone keeps every lead mock until it says live')
 {
-  t('LEADS_LIVE_ALLOWED is false (imported constant)', LEADS_LIVE_ALLOWED, false)
-  const store = makeStore(); const f = stub()
-  const lead = { id: 1, external_id: 'ADA-1', status: 'pending', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 0 }
-  store.leads.push(lead)
-  const st = await deliver(lead, { store, env: { mode: 'live', apiKey: 'k' }, fetchImpl: f, now: () => T0, log: () => {} })   // no liveAllowed override
-  t('deliver with env live + a key and NO override: mock, 0 fetch calls', [st, f.calls.length], ['mock', 0])
-  const store2 = makeStore(); const f2 = stub()
-  store2.leads.push({ id: 1, external_id: 'ADA-1', status: 'retry', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 1, next_attempt_at: '2026-11-23T09:00:00.000Z' })
-  const rr = await retryDue({ store: store2, env: { mode: 'live', apiKey: 'k' }, fetchImpl: f2, now: () => T0, log: () => {} })
-  t('retryDue with env live + a key and NO override: 0 fetch calls, retry lead untouched', [f2.calls.length, rr.body.processed, store2.leads[0].status], [0, 0, 'retry'])
+  t('LEADS_LIVE_ALLOWED is true (imported constant)', LEADS_LIVE_ALLOWED, true)
+  for (const mode of [undefined, 'test_once', 'LIVE', 'mock']) {
+    const store = makeStore(); const f = stub()
+    const lead = { id: 1, external_id: 'ADA-1', status: 'pending', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 0 }
+    store.leads.push(lead)
+    const st = await deliver(lead, { store, env: { mode, apiKey: 'k' }, fetchImpl: f, now: () => T0, log: () => {} })   // no liveAllowed override
+    t(`deliver, shipped constant, secret ${mode ?? 'unset'}: mock, 0 fetch calls`, [st, f.calls.length], ['mock', 0])
+    const store2 = makeStore(); const f2 = stub()
+    store2.leads.push({ id: 1, external_id: 'ADA-1', status: 'retry', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 1, next_attempt_at: '2026-11-23T09:00:00.000Z' })
+    const rr = await retryDue({ store: store2, env: { mode, apiKey: 'k' }, fetchImpl: f2, now: () => T0, log: () => {} })
+    t(`retryDue, shipped constant, secret ${mode ?? 'unset'}: 0 fetch calls, retry lead untouched`, [f2.calls.length, rr.body.processed, store2.leads[0].status], [0, 0, 'retry'])
+    const st4 = makeStore(); const f4 = stub()
+    const r4 = await post(BODY, st4, { store: st4, env: { mode, apiKey: 'k', testPhone: '+441234567899' }, fetchImpl: f4, now: () => T0, log: () => {} })
+    t(`a user lead, shipped constant, secret ${mode ?? 'unset'}: mock, 0 fetch calls`, [r4.body.status, st4.leads[0].status, f4.calls.length], ['mock', 'mock', 0])
+  }
+  // positive control: the same shipped constant with the secret 'live' does reach the one fixed host
+  const store5 = makeStore(); const f5 = stub()
+  const lead5 = { id: 1, external_id: 'ADA-1', status: 'pending', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 0 }
+  store5.leads.push(lead5)
+  await deliver(lead5, { store: store5, env: { mode: 'live', apiKey: 'k' }, fetchImpl: f5, now: () => T0, log: () => {} })
+  t('control: shipped constant + secret live sends exactly once, only to the fixed host', [f5.calls.length, String(f5.calls[0]?.u).startsWith(DEFAULT_BASE_URL + '/')], [1, true])
   const store3 = makeStore(); const f3 = stub()
   const ap = await handleTestLead({ body: { mode: 'test_lead', dry: false }, deps: { store: store3, env: { mode: undefined, apiKey: 'k', testPhone: '+441234567899' }, fetchImpl: f3, now: () => T0, log: () => {} } })
   t('handleTestLead apply with the shipped constants and the secret unset: 403 locked, nothing written or sent', [ap.status, ap.body.error, store3.leads.length, f3.calls.length], [403, 'locked', 0, 0])
-  for (const mode of ['test_once', 'live']) {
-    const st4 = makeStore(); const f4 = stub()
-    const r4 = await post(BODY, st4, { store: st4, env: { mode, apiKey: 'k', testPhone: '+441234567899' }, fetchImpl: f4, now: () => T0, log: () => {} })
-    t(`a user lead with the SHIPPED constants and the secret ${mode}: mock, 0 fetch calls`, [r4.body.status, st4.leads[0].status, f4.calls.length], ['mock', 'mock', 0])
-  }
 }
 
 console.log('T10: who may call which mode')
