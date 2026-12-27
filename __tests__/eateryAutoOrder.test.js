@@ -186,6 +186,25 @@ describe('one unconfirmed automatic order at a time', () => {
   })
 })
 
+describe('a blocked second order offers the call', () => {
+  test('only while waiting, and only where the restaurant has a phone', () => {
+    expect(E.orderCallOffered('waiting', true)).toBe(true)
+    expect(E.orderCallOffered('waiting', false)).toBe(false)
+    expect(E.orderCallOffered('waiting', undefined)).toBe(false)
+    for (const kind of ['lost', 'generic', 'prices', 'account', null]) expect(E.orderCallOffered(kind, true)).toBe(false)
+  })
+  test('Sepetim draws the call button under the message, on the screen\'s own call path', () => {
+    const basket = src('components/EateryOrder.js')
+    const message = basket.indexOf('<Text style={[st.errText, tone')
+    expect(message).toBeGreaterThan(-1)
+    expect(basket.indexOf('{orderCallOffered(orderError, canCall) && (', message)).toBeGreaterThan(message)
+    expect(basket).toContain("<Button fullWidth wrap icon=\"call-outline\" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />")
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain('canCall={!!callUrl}')
+    expect(screen).toContain("onCall={() => { if (callUrl) go('call', callUrl) }}")
+  })
+})
+
 describe('a lost answer outlives the restaurant page', () => {
   const MIN = 60 * 1000
   const T = 1000000
