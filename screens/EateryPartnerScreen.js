@@ -7,12 +7,12 @@ import { t } from '../constants/i18n'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import {
   EATERY_CATEGORY_KEY, eateryContacts, eateryMenuUrl, eateryMenuSections, eateryPhotos, eateryWeek,
-  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
+  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
 } from '../constants/eatery'
 import { colors, font, type, radii, space, motion, listBottomPad, withAlpha, press } from '../constants/theme'
 import { ScreenHeader, Card, Button, RemoteImage, PageCanvas } from '../components/ui'
 import { EateryLogo, PlaceholderTag, PlaceholderFrame, PhotoPager, OpenChip, eateryImageUrl, useReduceMotion } from '../components/EateryBits'
-import { logContactEvent } from '../utils/logContactEvent'
+import { logContactEvent, newId } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
 import { supabase, isGuest } from '../lib/supabase'
 import { IS_PREVIEW, EATERY_DEMO, CONTACT_LOGGING, partnerContactNumbers, effectiveWhatsapp, useBasket, changeQty, setLine, lineKey, dishQty, dishUsesSheet, clearAll, undo, dropSnapshot } from '../utils/eateryBasket'
@@ -20,6 +20,7 @@ import { loadBook, setLastUsed } from '../utils/eateryAddress'
 import { QtyStepper, DishAddButton, DishOptionsSheet, OrderBar, BasketPage, SiteHandoff } from '../components/EateryOrder'
 import AddressEditor from '../components/AddressEditor'
 import EateryOrderStatusList from '../components/EateryOrderStatus'
+import { rememberAutoOrder } from '../utils/eateryAutoOrders'
 import { QuizPage, PartnerQuizBanner } from '../components/EateryQuiz'
 import { quizHasMains, partnerQuizConfig } from '../constants/eateryQuiz'
 import { haptic } from '../components/ui'
@@ -280,6 +281,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [focusReq, setFocusReq] = useState(null)   // { id, n }: a dish picked on the quiz results; n lets the same dish be picked twice
   const focusId = focusReq ? focusReq.id : focusItemId
   const [note, setNote] = useState('')
+  // Signed-in customers of an automatic partner: ADA sends the order itself (20261321). Everyone else: WhatsApp, as before.
+  const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true
+  const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: the chosen (or last used) address's number. Never stored.
+  const attemptRef = useRef(null)   // { key, id }: the same order sent again after a lost answer keeps its request id
   // Teslimat: mode is null until chosen (required). The address is one entry of this phone's address book (utils/eateryAddress.js):
   // the last used one is selected on open; components/AddressEditor.js adds, edits and deletes. coords = its optional map pin.
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
@@ -480,10 +485,14 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
   const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
+  const phoneText = typedPhone ?? formatPhone(delivery.callPhone)
+  const onTypedPhone = v => { setOrderError(null); setTypedPhone(v) }
   // 18+ partners: guests, accounts without a date of birth and under-18 accounts browse and fill the basket but cannot send.
   const ageGate = orderAgeGate({ adultOnly: partner.adult_only, guest: isGuest(session), dob: dateOfBirth })
   const sendOrder = async () => {
     if (!whatsappOrdering || lines.length === 0 || sendingRef.current || ageGate || !deliveryReady(delivery) || lines.some(l => l.stale)) return
+    const own = autoOrder ? normalizeOrderPhone(phoneText) : null
+    if (own && !own.ok) return
     const at = new Date()
     setNow(at)
     if (eateryOrderClosed(partner, at)) { setOrderError('closed'); return }   // closed since the page was opened: nothing is sent, the basket stays
@@ -492,19 +501,41 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     setSending(true)
     setOrderError(null)
     const sent = lines
-    const mode = orderMode(delivery)   // 'pickup' | 'delivery' only: the address stays in the WhatsApp text
+    const mode = orderMode(delivery)   // 'pickup' | 'delivery' only for create_eatery_order: there the address stays in the WhatsApp text
+    const contact = own ? { phone: own.value, note, delivery } : null
+    const expected = own ? orderExpected(sent) : null
+    let requestId = null
+    if (own) {
+      const key = JSON.stringify(placeOrderArgs(partner.id, sent, mode, null, expected, contact))
+      if (attemptRef.current?.key !== key) attemptRef.current = { key, id: newId() }
+      requestId = attemptRef.current.id
+    }
     let res = null, kind = null
     try {
-      const { data, error } = await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
+      const { data, error } = own
+        ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
+        : await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
       if (error || !data) kind = orderErrorKind(error)
-      else { kind = orderCheck(sent, data); if (!kind) res = data }
+      // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
+      else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
     } catch { kind = 'generic' }
+    if (kind !== 'generic') attemptRef.current = null
     sendingRef.current = false
     setSending(false)
     if (!res) {
       setOrderError(kind)
       if (kind === 'closed') setNow(new Date())   // the server read the clock first: show the closed state
       if (kind === 'prices' || kind === 'items') onRefresh?.()   // reload the menu rows so Sepetim shows the new prices
+      return
+    }
+    if (res.auto === true) {
+      rememberAutoOrder({ code: res.code, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
+        sentAt: res.replay === true ? null : Date.now() })
+      clearBasket()   // already sent: there is no return from WhatsApp to clear it on
+      setBasketOpen(false)
+      if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)
+      setDelivery(d => ({ ...d, mode: null }))
+      setStatusTick(n => n + 1)   // read "Siparişin" and scroll up to it
       return
     }
     armedRef.current = { left: false }
@@ -556,6 +587,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         </Card>}
 
         <EateryOrderStatusList lang={lang} partnerId={partner.id} active={basketOpen !== true && quizOpen !== true} refreshKey={statusTick}
+          auto={{ orderDigits, onWhatsApp: url => go('order_whatsapp', url), onCall: callUrl ? () => go('call', callUrl) : null }}
           onReveal={() => scrollRef.current?.scrollTo({ y: 0, animated: !reduce })} />
 
         {gallery.length > 0 && <PhotoPager photos={gallery} width={W} ratio={4 / 3} fit="contain" lang={lang} />}
@@ -629,11 +661,12 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       </View>
       {ordering && basketShown === true && (
         <BasketPage partner={partner} lang={lang} mode={listMode} onCall={() => { if (callUrl) go('call', callUrl) }} onSiteOrder={siteOrder} open={basketOpen === true} onClosed={() => setBasketShown(false)} lines={lines} onQty={onQty} onEditLine={editLine} formatMoney={formatMoney} totalText={orderTotalText}
-          note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} closed={orderClosed} opensText={opensText} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce} />
+          note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} closed={orderClosed} opensText={opensText} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce}
+          auto={autoOrder ? { value: phoneText, onChange: onTypedPhone } : null} />
       )}
       <SiteHandoff visible={handoff === true} partner={partner} lines={lines} totalText={orderTotalText} lang={lang} />
       {whatsappOrdering && editor.shown === true && (
-        <AddressEditor key={editor.key} lang={lang} open={editor.open === true} step={editor.step} pickerOpen={editor.picker === true} seed={editor.seed} reduce={reduce}
+        <AddressEditor key={editor.key} lang={lang} auto={autoOrder} open={editor.open === true} step={editor.step} pickerOpen={editor.picker === true} seed={editor.seed} reduce={reduce}
           onStep={n => setEditor(e => ({ ...e, step: n }))} onPicker={v => setEditor(e => ({ ...e, picker: v }))}
           onBack={() => editorBackTo(eateryPartnerBack({ editorOpen: true, editorStep: editor.step, pickerOpen: editor.picker === true }))}
           onClosed={() => setEditor(e => (e.open ? e : { ...e, shown: false }))} onSaved={onAddressSaved} onDeleted={onAddressDeleted} />

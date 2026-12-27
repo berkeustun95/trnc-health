@@ -1004,6 +1004,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 915,
+      "commit": "9070b688ae35e32a1057c216626b35c188504ba3",
+      "what": "Automatic WhatsApp orders, app part: Sepetim send through ADA for signed-in customers of switched-on restaurants, status rows + WhatsApp fallback, admin Automatic orders tab, privacy 2026-12-28 (placeholder date) + notice",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview (incl. the admin tab and the Supabase logs check) and says go in chat. LEGAL_VERSION must be set to the real ship day first."
     }
   ]
 }

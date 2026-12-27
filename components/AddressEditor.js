@@ -71,7 +71,7 @@ function Field({ label, value, onChange, max, reg, onFocusField, onBlurField, er
   )
 }
 
-export default function AddressEditor({ lang, open, step, pickerOpen, seed, reduce, onStep, onPicker, onBack, onClosed, onSaved, onDeleted }) {
+export default function AddressEditor({ lang, auto = false, open, step, pickerOpen, seed, reduce, onStep, onPicker, onBack, onClosed, onSaved, onDeleted }) {
   const insets = useSafeAreaInsets()
   const { width: winW } = useWindowDimensions()
   const kbTop = useKeyboardTop()
@@ -320,7 +320,7 @@ export default function AddressEditor({ lang, open, step, pickerOpen, seed, redu
                       <Button variant="text" title={t('eateryDeliveryLocRemove', lang)} onPress={() => set({ coords: null })} accessibilityLabel={t('eateryDeliveryLocRemoveA11y', lang)} />
                     </View>
                   ) : <Text style={s.note}>{t('eateryDeliveryLocateNote', lang)}</Text>}
-                  <Text style={s.note}>{t('eateryDeliveryPrivacy', lang)}</Text>
+                  <Text style={s.note}>{t(auto ? 'eateryAutoPrivacy' : 'eateryDeliveryPrivacy', lang)}</Text>
                 </>
               )}
               {step === 3 && (
