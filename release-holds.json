@@ -848,144 +848,180 @@
       "commit": "d8662c6b7e8c3481ff74195c52a1531c6e183cc7",
       "what": "Events organiser slice 2: the add/edit form (poster crop, venue, price, photos, autosave, age sheets, genre and artists rows; switched off by EVENTS_ORGANISER_LIVE)",
       "since": "2026-12-18",
-      "cleared": false,
-      "clear": "Only after Berke has seen slice 2 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #830's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen slice 2 on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #830's code head before its hold commit (update it if review fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 833,
       "commit": "d5f6f58dac5fbe8bd8f9a98b6f91e959511f6da0",
       "what": "Events organiser slice 2 polish: genre sheet picks on tap, artist Tamam beside the field, Preview-only E1/E2 test buttons in Hakkında, C1 tester warning removed, text-field sheets lift above the Android keyboard (switched off by EVENTS_ORGANISER_LIVE; E1/E2 buttons gated on IS_PREVIEW_BUILD)",
       "since": "2026-12-19",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 835,
       "commit": "90e83a2bbf006ab7c553e0ee5aa9885226692647",
       "what": "Events organiser slice 3: send for review, Gonderildi and Duzeltme istendi screens, brake and no-spots sentences, edit a live event, cancel, Kopyala, row status lines, Preview-only state switches in Hakkinda (the screens are switched off by EVENTS_ORGANISER_LIVE; the state switches are gated on IS_PREVIEW_BUILD, not on EVENTS_ORGANISER_LIVE)",
       "since": "2026-12-19",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 837,
       "commit": "8d64a4b39c32eb1ea3a96deca1a175d87e32eac7",
       "what": "Events 2A: admin Events search on every tab, Approved by date (upcoming then past), Gizlenen tab, Gizle/Göster switch (admin only, no schema change, no push)",
       "since": "2026-12-20",
-      "cleared": false,
-      "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+      "cleared": true,
+      "clear": "Only after Berke has seen 2A on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 841,
       "commit": "fb070fae293cdfa22977f912acea37a6655a35f9",
       "what": "Events organiser slice 3 follow-up: the cancel confirm shows Etkinliği iptal et in full (stacked full-width buttons, dismiss \"Vazgeç\"), and the Hakkında sheet scrolls so every Preview-only test switch sits above the Android navigation bar (screens switched off by EVENTS_ORGANISER_LIVE; About sheet scroll applies to every build)",
       "since": "2026-12-20",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 846,
       "commit": "cd12d11e4672a36495973cf2216888c7b7b4362a",
       "what": "Events organiser slice 4: admin review screens (dark: organiser flag off)",
       "since": "2026-12-20",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 848,
       "commit": "a6cf3e8d8612f54800de6b39b3106673fdbf07c4",
       "what": "Events organiser slice 4 follow-up: review alert opens the list, admin Home row, small fixes (dark: organiser flag off)",
       "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 852,
       "commit": "5c4436e1ced79637b6ff0e257ba2508b4d0d8b1e",
       "what": "Privacy policy 2026-12-21: the welcome-screen and notification counts and the app update pop-up counts (in-app text EN/TR) and the policy-updated note in 9 languages",
       "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it."
+      "cleared": true,
+      "clear": "Only after 20261315 is applied, getadaapp.com/privacy is published, Berke has seen the note on Preview and gives his go for the production release that carries it.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 858,
       "commit": "54107fe85e590b27b8e59b2857274a0d58f25722",
       "what": "Feel pass A1: Duyurular and duty pharmacies open on the last saved list, update line in 9 languages, new placeholders, reduce motion",
       "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #858's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 854,
       "commit": "feb1bcb7325816f7088e95ea0e24c91617614e53",
       "what": "Android 13+: onboarding Screen 2 asks the phone's own notification question (direct_* counters), the note after a no in 9 languages, one second offer 24 h or more after a direct no, one shared notification request helper",
       "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = #854's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 857,
       "commit": "f771c42e78cc0f2cab86e7f05fce5ba4a54028d4",
       "what": "Events organiser: dark status bar icons on the form, fix request and sent screens (dark: organiser flag off)",
       "since": "2026-12-21",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 863,
       "commit": "1799727b80b80b586aeb01259475e0cdb798f593",
       "what": "Feel pass tap areas: favourites sheet buttons (Bitti, Kutuyu temizle, Otomatik sırala) and dropdown pills take a 44 dp tap; looks unchanged",
       "since": "2026-12-22",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 864,
       "commit": "52e1766dff090e34ec6ade4ea91dce4b80266d04",
       "what": "Feel pass: weekend picks row in Profile flips from its label (consent switches unchanged)",
       "since": "2026-12-22",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 865,
       "commit": "d850d88c47eeb1be9e61a2e80f308cc4958e7c1b",
       "what": "Feel pass C: bounce + haptic (favourites pin, Canlı Skor team follow, Oli send) and icon crossfade (bell, star, mic, pin badge); off with reduce motion",
       "since": "2026-12-22",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 866,
       "commit": "4fa569726e04f59e8c4e2c7f0545b046d9f87493",
       "what": "Feel pass D: Nöbetçi Eczaneler card opens its full address on tap, other cards dim; Ara/Yol tarifi unchanged",
       "since": "2026-12-22",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 868,
       "commit": "deebd35629bbde286fbb3c3aa40cd5857bb02f4b",
       "what": "Feel pass audit fixes: Emlak filters in a Filtreler sheet (applies on Uygula), favourites picker grouped under the Tüm hizmetler headings",
       "since": "2026-12-22",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and on video and gives his go for a production release that carries it, on the named commit. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 872,
       "commit": "ad86d9a100b1ca93170df4e4243dedac35a905c5",
       "what": "Feel pass Fiyat fixes: ar/fa range dash, price sheet at large text, £1.25M, full values grouped per language",
       "since": "2026-12-23",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 874,
       "commit": "441c01291b30fc0f7e29dd7e1d826e94410e032c",
       "what": "Admin Partners tab: Döveç gets its on/off switch once DOVEC_PARTNER_LIVE is true (no visible change while dark)",
       "since": "2026-12-24",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 897,
@@ -1002,32 +1038,40 @@
       "commit": "82395d9f33484ea10bf2d827adf9246be7373b41",
       "what": "Etkinliklerim: the Organizatör adın sheet lifts above the Android keyboard (organiser screens, EVENTS_ORGANISER_LIVE off)",
       "since": "2026-12-24",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 877,
       "commit": "63b08a6c675b22ff21803914e35396b349856d8a",
       "what": "Policy-updated notice: body scrolls so the buttons stay reachable at large text",
       "since": "2026-12-24",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 878,
       "commit": "24f3ff31aea4efe56cf6be7aa5b91bcf54934eab",
       "what": "Döveç go-live: DOVEC_PARTNER_LIVE on (flag flip, both files, tests for the live state)",
       "since": "2026-12-24",
-      "cleared": false,
-      "clear": "Only on Berke's go-live go for Döveç, after his Preview check and the store forms."
+      "cleared": true,
+      "clear": "Only on Berke's go-live go for Döveç, after his Preview check and the store forms.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     },
     {
       "pr": 929,
       "commit": "da988e97fe503660cba9066fb76f0c3dc43c068e",
       "what": "Privacy policy: enquiries to Döveç Group + one combined policy-updated notice, LEGAL_VERSION 2026-12-28",
       "since": "2026-12-27",
-      "cleared": false,
-      "clear": "Döveç launch day only: after Berke's go on the policy text and the notice. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Döveç launch day only: after Berke's go on the policy text and the notice. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-27",
+      "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
     }
   ]
 }
