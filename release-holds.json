@@ -1006,6 +1006,22 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
+      "pr": 877,
+      "commit": "63b08a6c675b22ff21803914e35396b349856d8a",
+      "what": "Policy-updated notice: body scrolls so the buttons stay reachable at large text",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 878,
+      "commit": "24f3ff31aea4efe56cf6be7aa5b91bcf54934eab",
+      "what": "Döveç go-live: DOVEC_PARTNER_LIVE on (flag flip, both files, tests for the live state)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only on Berke's go-live go for Döveç, after his Preview check and the store forms."
+    },
+    {
       "pr": 929,
       "commit": "da988e97fe503660cba9066fb76f0c3dc43c068e",
       "what": "Privacy policy: enquiries to Döveç Group + one combined policy-updated notice, LEGAL_VERSION 2026-12-28",
