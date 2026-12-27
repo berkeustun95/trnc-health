@@ -891,3 +891,26 @@ export function sheetFadeVisible({ contentH, viewH, offsetY } = {}) {
   if (![contentH, viewH, offsetY].every(Number.isFinite) || viewH <= 0 || contentH <= viewH) return false
   return offsetY < contentH - viewH - SHEET_FADE_TOL
 }
+
+// Admin "Automatic orders" (20261321 admin_set_eatery_auto_order). The server decides; these only mirror it so a control
+// that would be refused is greyed out. Switching off needs no owner: it is the safety action.
+const AUTO_ORDER_ERROR_KEY = {
+  owner_only: 'adminAutoOrderErrOwner', BAD_NUMBER: 'adminAutoOrderErrBadNumber', NO_RECIPIENT: 'adminAutoOrderErrNoRecipient',
+  NOT_ADMIN: 'adminAutoOrderErrNotAdmin', NOT_FOUND: 'adminAutoOrderErrNotFound', BAD_ARGS: 'adminAutoOrderErrBadArgs',
+}
+export const autoOrderErrorKey = e => (Object.prototype.hasOwnProperty.call(AUTO_ORDER_ERROR_KEY, e?.message) ? AUTO_ORDER_ERROR_KEY[e.message] : 'adminAutoOrderErrGeneric')
+const bareAutoOrderNumber = text => String(text ?? '').replace(/[\s().-]/g, '')
+export const autoOrderNumberValid = text => /^\+[1-9][0-9]{7,14}$/.test(bareAutoOrderNumber(text))
+// Same shape as the server's wa_masked, for a number that was typed and not saved yet.
+export const maskAutoOrderNumber = text => { const n = bareAutoOrderNumber(text); return `${n.slice(0, 3)} ••• •• ${n.slice(-2)}` }
+export function autoOrderRowView(row, typedNumberValid) {
+  const on = row?.enabled === true
+  const owner = row?.can_switch_on === true
+  const hasNumber = row?.has_recipient === true || typedNumberValid === true
+  return {
+    canOn: !on && owner && hasNumber,
+    canOff: on,
+    canEditNumber: owner,
+    reasonKey: !owner ? 'adminAutoOrderOwnerOnly' : !on && !hasNumber ? 'adminAutoOrderNeedNumber' : null,
+  }
+}
