@@ -3,7 +3,7 @@ import { View, Text, Pressable, ScrollView, TextInput, AccessibilityInfo, Animat
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { t, tCount } from '../constants/i18n'
-import { ORDER_NOTE_MAX, PHONE_INPUT_MAX, normalizeOrderPhone, deliveryReady, cardState, shortAddress, deliveryFromEntry, eateryItemOptions, sheetFadeVisible, eateryOptionLabel, resolveLineOptions, isFreeExtra, optionDetail, formatPrice, eaterySiteHost } from '../constants/eatery'
+import { ORDER_NOTE_MAX, PHONE_INPUT_MAX, normalizeOrderPhone, deliveryReady, cardState, shortAddress, deliveryFromEntry, orderCallOffered, eateryItemOptions, sheetFadeVisible, eateryOptionLabel, resolveLineOptions, isFreeExtra, optionDetail, formatPrice, eaterySiteHost } from '../constants/eatery'
 import MapView from 'react-native-maps'
 import { MAP_PROVIDER } from '../utils/googleMap'
 import { loadBook, setLastUsed } from '../utils/eateryAddress'
@@ -403,7 +403,7 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
 // keeps it mounted until onClosed, so Android back / the iOS edge swipe (EateryPartnerScreen's backRef flips `open`)
 // animate out too. The scroll area holds everything but the footer, which stays pinned above the nav bar / keyboard.
-export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
+export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, canCall = false, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
   const insets = useSafeAreaInsets()
   const { width: winW } = useWindowDimensions()
   const kbTop = useKeyboardTop()
@@ -555,6 +555,9 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
             <View accessibilityLiveRegion="polite">
               {!!msgKey && msgKey !== 'eateryOrderErrAccount' && <Text style={[st.errText, tone === 'bad' ? st.errBad : ageGate ? st.errCalm : st.errInfo]}>{t(msgKey, lang)}</Text>}
             </View>
+            {orderCallOffered(orderError, canCall) && (
+              <Button fullWidth wrap icon="call-outline" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />
+            )}
             {showSignIn && (
               <Button variant="secondary" fullWidth title={t('eateryOrderErrAccount', lang)} onPress={onSignIn} style={st.errBtn} />
             )}

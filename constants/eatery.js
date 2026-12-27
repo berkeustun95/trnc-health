@@ -590,6 +590,8 @@ export const autoSendView = (order, nowMs) => {
 // 'unconfirmed_open' normally goes to WhatsApp (a deliberate second order). Only after a lost answer is that unconfirmed order
 // probably this same one: then nothing is sent and WhatsApp is not opened.
 export const autoOrderBlocked = (own, data, lost) => !!own && !!lost && data?.auto === false && data.reason === 'unconfirmed_open'
+// Sepetim's call button under the 'waiting' message: that text alone would be a dead end. 'lost' has its own way on (tap again).
+export const orderCallOffered = (orderError, canCall) => orderError === 'waiting' && canCall === true
 // 'opened' = the person was handed to WhatsApp; whether they pressed send is unknown, so it is neither sent nor failed.
 export const autoCardPhase = (view, copy) => (copy?.whatsappOpenedAt && view.phase !== 'reached' && view.phase !== 'confirmed' ? 'opened' : view.phase)
 const AUTO_CALL_KEY = {
