@@ -537,17 +537,21 @@ describe('WhatsApp orders on Home', () => {
     const month = `${today.slice(0, 7)}-01`
     mockRpc.admin_eatery_auto_orders = { data: [], error: null }
     mockRpc.admin_eatery_auto_order_summary = { data: { month, today, months: [month], days: [], rate: null }, error: null }
+    const chip = require('../utils/autoOrderSummary').monthLabel(month, 'English')
+    const listBeforeMonths = () => { expect(text()).toContain(chip); return text().indexOf('STK222') < text().indexOf(chip) }
     const listBeforeCost = () => text().indexOf('STK222') < text().indexOf('Estimated')
     people([order('STK222', 'fell_back', 12)])
     await mount()
     await fireEvent.press(screen.getByLabelText(/STK222/))
     await waitFor(() => expect(text()).toContain('Estimated'))
     expect(listBeforeCost()).toBe(true)
+    expect(listBeforeMonths()).toBe(true)
     await fireEvent.press(screen.getByText('Moderation'))
     await fireEvent.press(screen.getByText('Orders'))
     await fireEvent.press(screen.getByRole('button', { name: 'Order summary' }))
     await waitFor(() => expect(text()).toContain('Estimated'))
     expect(text()).toContain('STK222')
     expect(listBeforeCost()).toBe(false)
+    expect(listBeforeMonths()).toBe(false)
   })
 })

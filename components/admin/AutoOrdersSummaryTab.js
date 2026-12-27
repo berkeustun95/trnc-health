@@ -203,7 +203,8 @@ function PeopleList({ people, lang }) {
   )
 }
 
-// peopleFirst: opened for a waiting order, so the list of orders comes before the totals.
+// peopleFirst: opened for a waiting order, so the list of orders comes first. The months pick the totals
+// only, so they sit under it.
 export default function AutoOrdersSummaryTab({ lang, peopleFirst = false }) {
   const [month, setMonth] = useState(null)      // null = the server's current month
   const [data, setData] = useState(null)        // { summary, people }
@@ -249,13 +250,13 @@ export default function AutoOrdersSummaryTab({ lang, peopleFirst = false }) {
   return (
     <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} colors={[colors.primary]} />}>
+      {peopleFirst && !!summary && !nothing && <PeopleList people={data.people} lang={lang} />}
       {!!summary && !nothing && <MonthPicker months={monthOptions(summary.months, summary.today)} selected={selected} lang={lang} onPick={pick} />}
       {loadError && <ErrorState lang={lang} onRetry={() => load(month)} />}
       {!shown && !loadError && <ActivityIndicator color={colors.primary} style={s.spinner} accessibilityLabel={t('adminAutoSummaryLoading', lang)} />}
       {nothing && <EmptyState icon="receipt-outline" title={t('adminAutoSummaryEmpty', lang)} />}
       {!!shown && !nothing && (
         <>
-          {peopleFirst && <PeopleList people={data.people} lang={lang} />}
           {shown.days.length === 0
             ? <Text style={[s.sub, s.none]}>{t(isCurrentMonth(shown.month, shown.today) ? 'adminAutoSummaryNoneThisMonth' : 'adminAutoSummaryNoneMonth', lang)}</Text>
             : partnerTotals(shown.days, shown.month, shown.today).map(p => <PartnerCard key={p.partnerId} partner={p} month={shown.month} lang={lang} />)}
