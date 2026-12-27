@@ -40,6 +40,17 @@ jobs:
       - name: push functions caller gate (offline guard)
         run: node scripts/check-push-fn-auth.mjs
 
+  # event-maintenance's Deno tests (fake client; supabase_js_test.ts fetches the pinned supabase-js from esm.sh). No secrets.
+  deno-event-maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.8
+      - run: deno test --no-prompt --allow-read --allow-env --allow-net supabase/functions/event-maintenance/
+
   # Every database test (scripts/test-*-sql.mjs, PGlite, in memory) so a PR that breaks a migration, a verify_schema token or
   # a policy proof fails here at once. No secrets, no network beyond npm, no production access. Sharded only for speed.
   sql-tests:
