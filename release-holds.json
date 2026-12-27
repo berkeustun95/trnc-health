@@ -1004,6 +1004,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 923,
+      "commit": "cb4e493af92d0d16d711e183f20b3f7e00b5392d",
+      "what": "Admin More: preview and developer shortcuts in one closed section at the bottom (admin only)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
