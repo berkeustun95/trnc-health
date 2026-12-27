@@ -139,14 +139,17 @@ AS $fn$
     SELECT f.*, split_part(f.name, '/', 2) AS sub FROM f WHERE f.place IS NOT NULL
   ),
   found AS (
-    -- a public file with no submission row; one an event still names is left alone
+    -- a public file with no submission row; one a LIVE event still names is left alone (any source). A place event keeps its row
+    -- after its author's account and submissions are gone, so an ended one must not keep its poster public.
     SELECT g.bucket_id, g.name, g.sub, 'public_orphan' AS why, g.created_at
       FROM g
      WHERE g.place = 'public'
        AND NOT EXISTS (SELECT 1 FROM public.event_submissions s WHERE s.id::text = g.sub)
        AND NOT EXISTS (
          SELECT 1 FROM public.events e CROSS JOIN LATERAL unnest(e.images) AS i(url)
-          WHERE right(split_part(split_part(i.url, '?', 1), '#', 1), length('/event-images/' || g.name)) = '/event-images/' || g.name)
+          WHERE e.status = 'approved' AND e.hidden_at IS NULL AND e.removed_by_admin IS NOT TRUE
+            AND public.event_listed_until(e) > now()
+            AND right(split_part(split_part(i.url, '?', 1), '#', 1), length('/event-images/' || g.name)) = '/event-images/' || g.name)
     UNION ALL
     SELECT g.bucket_id, g.name, g.sub, 'private_orphan', g.created_at
       FROM g
@@ -175,7 +178,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.event_photo_orphans(int) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.event_photo_orphans(int) TO service_role;
 COMMENT ON FUNCTION public.event_photo_orphans(int) IS
-  'Organiser photo files the daily sweep may delete: public_orphan, private_orphan (older than 24 h), superseded (equal eTag to the kept file). Public first. Read-only; service_role only. 20261330.';
+  'Organiser photo files the daily sweep may delete: public_orphan (no submission and no live event names it), private_orphan (older than 24 h), superseded (equal eTag to the kept file). Public first. Read-only; service_role only. 20261330.';
 
 -- ─── (4) cron + registry ────────────────────────────────────────────────────
 SELECT cron.unschedule('event-maintenance') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'event-maintenance');
@@ -262,7 +265,7 @@ END $v$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261330_event_maintenance.sql', '1a514d400cad364dd52b179ef781188b740fe1b7e2a6c708465803e549ac1259')
+VALUES ('20261330_event_maintenance.sql', 'f386bc044ec9bfbec67e73750476a7e1a1ca97ab7eba4a4b5a9f28ed38b22fb5')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

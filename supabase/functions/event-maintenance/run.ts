@@ -2,7 +2,8 @@
 //
 // THE RULE: a file under organiser/… in the public bucket stays only while it is a picture of an organiser event that is live now
 // (approved, not hidden, not removed, not over). Everything else goes back to the private bucket. A file whose submission exists is
-// only ever MOVED. The daily sweep also deletes files whose submission is gone, and parked duplicates that equal the kept file.
+// only ever MOVED. The daily sweep also deletes files whose submission is gone (a public one only if no
+// live event of any source names it), and parked duplicates that equal the kept file.
 //
 // The moves are the admin screens' own code (_shared/organiserReviewPhotos.js, a checked copy of utils/): this file only narrows
 // which files that code may see and when it may still start a move. Logs and responses carry fixed codes and counts, never an id
@@ -41,8 +42,8 @@ type Counts = Record<string, number>
 export const gateAnswer = (r: { data: unknown; error: unknown }) =>
   !r.error && (r.data === 'run' || r.data === 'paused') ? r.data : 'unknown'
 
-export const isLiveRow = (ev: Row | null | undefined, now: Date) =>
-  !!ev && ev.source === 'organizer' && ev.status === 'approved' && !ev.hidden_at && ev.removed_by_admin !== true && !isEventOver(ev, now)
+const isShowing = (ev: Row, now: Date) => ev.status === 'approved' && !ev.hidden_at && ev.removed_by_admin !== true && !isEventOver(ev, now)
+export const isLiveRow = (ev: Row | null | undefined, now: Date) => !!ev && ev.source === 'organizer' && isShowing(ev, now)
 
 const must = async (query: PromiseLike<{ data: unknown; error: unknown }>) => {
   const { data, error } = await query
@@ -231,7 +232,14 @@ export async function run(authorization: string | null, serviceKey: string, inpu
       let names = g.names
       if (g.reason === 'superseded') names = await equalToKept(d, g.sub, g.names)
       // read again, right before the remove: a file whose submission exists is never an orphan
-      else if ((await must(d.client.from('event_submissions').select('id').eq('id', g.sub).limit(1))).length) names = []
+      else {
+        // a public file also needs: no live event names it (the list is not trusted for this either)
+        if (g.reason === 'public_orphan') {
+          const shown = await liveImagePaths(d)
+          names = names.filter(name => !shown.some(path => path.endsWith(`/${PUBLIC_BUCKET}/${name}`)))
+        }
+        if ((await must(d.client.from('event_submissions').select('id').eq('id', g.sub).limit(1))).length) names = []
+      }
       n.delete_kept += g.names.length - names.length
       if (!names.length) continue
       const { error } = await d.client.storage.from(REASONS[g.reason]).remove(names)
@@ -239,6 +247,20 @@ export async function run(authorization: string | null, serviceKey: string, inpu
     } catch { n.delete_failed += g.names.length; fail('remove_failed') }
   }
   return finish()
+}
+
+// Every picture URL of every event that is live now, without query or fragment. Read by id pages until an empty one, so a
+// server row cap cannot hide a live event.
+async function liveImagePaths(d: Deps): Promise<string[]> {
+  const out: string[] = []
+  const now = new Date(d.now())
+  for (let after = '00000000-0000-0000-0000-000000000000';;) {
+    const page = await must(d.client.from('events').select(EVENT_COLS).eq('status', 'approved').is('hidden_at', null)
+      .gt('id', after).order('id', { ascending: true }).limit(1000))
+    if (!page.length) return out
+    after = page[page.length - 1].id
+    for (const ev of page) if (isShowing(ev, now)) for (const url of ev.images ?? []) out.push(String(url).split('?')[0].split('#')[0])
+  }
 }
 
 // The parked copies that are byte-equal (same eTag, listed now) to the file kept at the submission's normal private path.

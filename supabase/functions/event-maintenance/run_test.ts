@@ -26,7 +26,7 @@ const submission = (s: number, over: Row = {}): Row =>
   ({ id: SUB(s), author_id: AUTHOR, owner_place_id: null, event_id: EV(s), kind: 'new', state: 'approved', version: 1, photos: [priv(s)], ...over })
 
 interface World { events?: Row[]; subs?: Row[]; moves?: Row[]; files?: [string, string, string?][]; unwanted?: Row[]; restores?: Row[]; orphans?: Row[] }
-function rig(w: World, o: { paused?: boolean; failMove?: (from: string, to: string) => boolean; msPerMove?: number; brokenRpc?: string } = {}) {
+function rig(w: World, o: { paused?: boolean; failMove?: (from: string, to: string) => boolean; msPerMove?: number; brokenRpc?: string; brokenTable?: string } = {}) {
   const tables: Record<string, Row[]> = { events: w.events ?? [], event_submissions: w.subs ?? [], event_photo_moves: w.moves ?? [] }
   const files = new Map<string, string>((w.files ?? []).map(([b, p, tag]) => [`${b}|${p}`, tag ?? `tag-of-${p}`]))
   const calls = { moves: [] as string[], removed: [] as string[], updates: [] as number[], logs: [] as string[], records: [] as unknown[], gate: 0 }
@@ -40,12 +40,13 @@ function rig(w: World, o: { paused?: boolean; failMove?: (from: string, to: stri
       in: (k: string, v: unknown[]) => { rows = rows.filter(r => v.includes(r[k])); return q },
       is: (k: string, v: unknown) => { rows = rows.filter(r => (r[k] ?? null) === v); return q },
       order: (_k: string, _o: unknown) => q,
+      gt: (k: string, v: string) => { rows = rows.filter(r => r[k] > v); return q },
       limit: (n: number) => { rows = rows.slice(0, n); return q },
       update: (p: Row) => { patch = p; return q },
       maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
       then: (ok: (v: unknown) => unknown) => {
         if (patch) for (const r of rows) { Object.assign(r, patch); calls.updates.push(r.id) }
-        return Promise.resolve({ data: rows, error: null }).then(ok)
+        return Promise.resolve(name === o.brokenTable ? { data: null, error: { message: 'x' } } : { data: rows, error: null }).then(ok)
       },
     }
     return q
@@ -238,6 +239,37 @@ Deno.test('a file whose submission exists is never deleted, even if the work lis
   assert(t.has(PUB, pub(1)) && t.has(PRIV, priv(1)), 'DELETED a file of an existing submission')
   assert(!t.has(PUB, pub(2)) && !t.has(PRIV, priv(2)), 'positive control: the orphan stayed')
   eq([r.body.deleted, r.body.delete_kept], [2, 2], 'counts')
+})
+
+Deno.test('a file a live event names is never deleted, even if the work list calls it an orphan', async () => {
+  const names = [1, 2, 3, 4].map(s => pub(s))
+  const t = rig({
+    // 1 live (organiser row left with no submission), 2 live and not an organiser event with a query string, 3 ended, 4 hidden
+    events: [liveEvent(1, [url(1)]), liveEvent(2, [`${url(2)}?v=1`], { source: 'admin' }),
+             liveEvent(3, [url(3)], { start_date: '2027-01-01T18:00:00Z' }), liveEvent(4, [url(4)], { hidden_at: '2027-01-09T00:00:00Z' })],
+    files: names.map(n => [PUB, n]), orphans: names.map((n, i) => orphan(PUB, n, i + 1, 'public_orphan')),
+  })
+  const r = await t.go(SWEEP)
+  assert(t.has(PUB, pub(1)) && t.has(PUB, pub(2)), 'DELETED a file of a live event')
+  assert(!t.has(PUB, pub(3)) && !t.has(PUB, pub(4)), 'positive control: the ended and hidden ones stayed')
+  eq([r.body.deleted, r.body.delete_kept], [2, 2], 'counts')
+})
+
+Deno.test('an ended event with its submission: the file is moved to private, never deleted', async () => {
+  const t = rig({
+    events: [liveEvent(1, [url(1)], { start_date: '2027-01-01T18:00:00Z' })], subs: [submission(1)], files: [[PUB, pub(1)]],
+    unwanted: [{ name: pub(1), submission_id: SUB(1) }], orphans: [orphan(PUB, pub(1), 1, 'public_orphan')],
+  })
+  const r = await t.go(SWEEP)
+  assert(t.has(PRIV, priv(1)) && !t.has(PUB, pub(1)), 'not moved')
+  eq([t.calls.removed.length, r.body.moved, r.body.deleted], [0, 1, 0], 'counts')
+})
+
+Deno.test('the live events cannot be read: no public file is deleted', async () => {
+  const t = rig({ files: [[PUB, pub(1)]], orphans: [orphan(PUB, pub(1), 1, 'public_orphan')] }, { brokenTable: 'events' })
+  const r = await t.go(SWEEP)
+  assert(t.has(PUB, pub(1)), 'DELETED without knowing what is live')
+  eq([r.body.delete_failed, r.body.error], [1, 'remove_failed'], 'counts')
 })
 
 Deno.test('a row whose bucket, path and reason disagree deletes nothing', async () => {

@@ -183,7 +183,7 @@ console.log('\n4. orphans (event_photo_orphans)')
   const got = await orphans(d)
   const of = n => got.filter(o => o.submission_id === SUBM(n)).map(o => `${o.reason}:${o.name}`).sort()
   eq('a public file with no submission is a public orphan', of(20), [`public_orphan:${pub(20)}`])
-  eq('one an event still names is left alone', of(21), [])
+  eq('one a live event still names is left alone', of(21), [])
   eq('a deleted account: its private and parked files are private orphans', of(22), [`private_orphan:${priv(uid('d', 1), 22)}`, `private_orphan:${parked(22)}`])
   eq('under 24 hours is left alone', of(23), [])
   eq('a file with a submission is left alone', of(24), [])
@@ -194,6 +194,32 @@ console.log('\n4. orphans (event_photo_orphans)')
   eq('no eTag on both: left alone', of(29), [])
   eq('nothing else is listed, public first', [got.length, got[0]?.reason], [5, 'public_orphan'])
   eq('the limit is honoured', (await orphans(d, 2)).length, 2)
+}
+
+console.log('\n4b. a public file is protected only by a LIVE event (place events keep their row when the ex-member deletes the account)')
+{
+  const d = await fresh()
+  const ex = uid('d', 2), place = uid('c', 1)
+  await d.query('INSERT INTO auth.users (id, is_anonymous) VALUES ($1, false)', [ex])
+  await d.query("INSERT INTO public.places (id, name, status) VALUES ($1, 'Fabricated place', 'active')", [place])
+  // 40 ended, 41 live: both the place's events, both with a submission by the member who then leaves and deletes the account
+  for (const [n, o] of [[40, { start: '-3 days', end: '-1 day' }], [41, {}]]) {
+    await event(d, n, o)
+    await d.query('UPDATE public.events SET owner_place_id = $2 WHERE id = $1', [EV(n), place])
+    await submission(d, n, { author: ex, event: EV(n) })
+    await obj(d, 'event-images', pub(n))
+  }
+  await d.query('SELECT private.release_place_events($1)', [place])
+  eq('before the account goes: nothing is an orphan, the ended file is for the move path', [(await orphans(d)).length, await unwanted(d)], [0, [pub(40)]])
+  await d.query('DELETE FROM auth.users WHERE id = $1', [ex])
+  eq('both event rows stay with no organiser, both submissions are gone', [await count(d, 'public.events WHERE organizer_id IS NULL'), await count(d, 'public.event_submissions')], [2, 0])
+  eq('the ended one is now an orphan, the live one is not', (await orphans(d)).map(o => `${o.reason}:${o.name}`), [`public_orphan:${pub(40)}`])
+  // the other ways of not being live, none with a submission
+  for (const [n, o] of [[42, { hidden: true }], [43, { removed: true }], [44, { status: 'cancelled' }]]) { await event(d, n, o); await obj(d, 'event-images', pub(n)) }
+  // ended, submission still there: never an orphan, it goes back to the private bucket
+  await event(d, 45, { start: '-3 days', end: '-1 day' }); await submission(d, 45, { event: EV(45) }); await obj(d, 'event-images', pub(45))
+  eq('hidden, removed and cancelled count as not live; one with a submission is not listed', (await orphans(d)).map(o => o.name).sort(), [40, 42, 43, 44].map(n => pub(n)))
+  eq('that one is listed for the move instead', await unwanted(d), [pub(45)])
 }
 
 console.log('\n5. who can call')
