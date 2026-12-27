@@ -82,6 +82,7 @@ function GreyBox({ text }) {
 }
 
 function EventRow({ row, lang, posterUri, onOpen }) {
+  const [badUri, setBadUri] = useState(null)   // a link that failed to load (a moved public photo): the icon, never an empty box
   const raw = row.raw
   const status = statusOf(row, lang)
   const dated = !!row.startIso
@@ -105,8 +106,8 @@ function EventRow({ row, lang, posterUri, onOpen }) {
           {dated && <Text style={s.dayWeek} numberOfLines={1}>{weekdayShort(row.startIso, lang)}</Text>}
         </View>
         <View style={s.poster}>
-          {posterUri
-            ? <RemoteImage source={{ uri: posterUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          {posterUri && posterUri !== badUri
+            ? <RemoteImage source={{ uri: posterUri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID="org-row-poster" onError={() => setBadUri(posterUri)} />
             : <Ionicons name="image-outline" size={22} color={colors.textSecondary} />}
         </View>
         <View style={s.rowBody}>

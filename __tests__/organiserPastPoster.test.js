@@ -1,6 +1,6 @@
 // Etkinliklerim → Geçmiş: an organiser event that is no longer live shows its poster from the private copy (<uid>/<submission>/<file>) once it has left
 // the public folder, and the public one until it has moved. Live events keep the public poster.
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
+jest.mock('@expo/vector-icons', () => ({ Ionicons: ({ name }) => require('react').createElement(require('react-native').Text, null, `icon:${name}`) }))
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 
 const UID = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -78,5 +78,16 @@ describe('Geçmiş rows show the poster', () => {
     await fireEvent.press(screen.getByText(t('evOrgTabPast', 'Turkish')))
     await waitFor(() => expect(mockSigned).toHaveLength(1))
     expect(uris()).toEqual([pubUrl(1)])
+  })
+
+  test('a link that fails to load (public photo already moved, no private copy readable) shows the picture icon, not an empty box', async () => {
+    await render(<OrganiserEventList rows={[ev(1, 'KALDIRILAN', 'removed', -3)]} now={NOW} lang="Turkish" uid={UID} />)
+    await fireEvent.press(screen.getByText(t('evOrgTabPast', 'Turkish')))
+    await waitFor(() => expect(mockSigned).toHaveLength(1))
+    expect(uris()).toEqual([pubUrl(1)])
+    expect(screen.queryByText('icon:image-outline')).toBeNull()
+    await fireEvent(screen.getByTestId('org-row-poster'), 'error', { nativeEvent: { error: 'not found' } })
+    expect(uris()).toEqual([])
+    expect(screen.getByText('icon:image-outline')).toBeTruthy()
   })
 })

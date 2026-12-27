@@ -204,7 +204,7 @@ export const firstPhoto = raw => (Array.isArray(raw?.photos) && raw.photos.lengt
 
 // An organiser event's public poster organiser/<submission>/<file> has its private copy at <author>/<submission>/<file> (privateOf in
 // utils/organiserReviewPhotos.js). The row does not name the author, so the signed-in account's own path is used, as Kopyala does: a place event
-// another member added keeps the placeholder.
+// another member added falls back to the public link, and to the placeholder once that has moved.
 export function eventPrivatePoster(raw, uid) {
   const url = Array.isArray(raw?.images) ? raw.images[0] : null
   if (!uid || typeof url !== 'string') return null
