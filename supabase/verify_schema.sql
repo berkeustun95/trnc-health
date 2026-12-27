@@ -221,7 +221,11 @@ WITH report AS (
     ('20261321_eatery_auto_orders','eatery_order_sends'),
     -- 20261333: admin summary of automatic orders (counts only) + the message price; red until it runs.
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily'),
-    ('20261333_eatery_auto_order_stats','wa_rate_card')
+    ('20261333_eatery_auto_order_stats','wa_rate_card'),
+    -- 20261337: partner promo, consent and tap counts; red until it runs (filtered once 20261338 undoes it).
+    ('20261337_partner_promos','partner_promos'),
+    ('20261337_partner_promos','partner_offer_consents'),
+    ('20261337_partner_promos','partner_promo_taps')
   ) e(m,o)
 
   UNION ALL
@@ -1153,7 +1157,19 @@ WITH report AS (
     ('20261333_eatery_auto_order_stats','wa_rate_card','category'),
     ('20261333_eatery_auto_order_stats','wa_rate_card','usd_per_message'),
     ('20261333_eatery_auto_order_stats','wa_rate_card','source_url'),
-    ('20261333_eatery_auto_order_stats','wa_rate_card','checked_on')
+    ('20261333_eatery_auto_order_stats','wa_rate_card','checked_on'),
+    -- 20261337: every column of the three tables; red until it runs.
+    ('20261337_partner_promos','partner_promos','key'),
+    ('20261337_partner_promos','partner_promos','eatery_id'),
+    ('20261337_partner_promos','partner_promos','url'),
+    ('20261337_partner_promos','partner_promos','is_active'),
+    ('20261337_partner_promos','partner_offer_consents','user_id'),
+    ('20261337_partner_promos','partner_offer_consents','opted_in_at'),
+    ('20261337_partner_promos','partner_offer_consents','asked_at'),
+    ('20261337_partner_promos','partner_promo_taps','promo_key'),
+    ('20261337_partner_promos','partner_promo_taps','day'),
+    ('20261337_partner_promos','partner_promo_taps','surface'),
+    ('20261337_partner_promos','partner_promo_taps','taps')
   ) e(m,t,c)
 
   UNION ALL
@@ -1580,7 +1596,13 @@ WITH report AS (
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily_merged'),
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily_refresh'),
     ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_summary'),
-    ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_people')
+    ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_people'),
+    -- 20261337: the five partner-offer RPCs (the three private helpers are in the H token); red until it runs.
+    ('20261337_partner_promos','partner_promo_for_me'),
+    ('20261337_partner_promos','my_partner_offers'),
+    ('20261337_partner_promos','set_partner_offers'),
+    ('20261337_partner_promos','mark_partner_offers_asked'),
+    ('20261337_partner_promos','record_partner_promo_tap')
   ) e(m,o)
 
   UNION ALL
@@ -2510,7 +2532,16 @@ WITH report AS (
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily_pkey'),
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily_counts_check'),
     ('20261333_eatery_auto_order_stats','wa_rate_card_pkey'),
-    ('20261333_eatery_auto_order_stats','wa_rate_card_usd_check')
+    ('20261333_eatery_auto_order_stats','wa_rate_card_usd_check'),
+    -- 20261337: red until it runs.
+    ('20261337_partner_promos','partner_promos_pkey'),
+    ('20261337_partner_promos','partner_promos_eatery_id_fkey'),
+    ('20261337_partner_promos','partner_promos_url_check'),
+    ('20261337_partner_promos','partner_offer_consents_pkey'),
+    ('20261337_partner_promos','partner_offer_consents_user_id_fkey'),
+    ('20261337_partner_promos','partner_promo_taps_pkey'),
+    ('20261337_partner_promos','partner_promo_taps_surface_check'),
+    ('20261337_partner_promos','partner_promo_taps_taps_check')
   ) e(m,o)
 
   UNION ALL
@@ -2730,7 +2761,11 @@ WITH report AS (
     ('20261321_eatery_auto_orders','eatery_order_sends_open_idx'),
     -- 20261333: red until it runs.
     ('20261333_eatery_auto_order_stats','eatery_auto_order_daily_pkey'),
-    ('20261333_eatery_auto_order_stats','wa_rate_card_pkey')
+    ('20261333_eatery_auto_order_stats','wa_rate_card_pkey'),
+    -- 20261337: red until it runs.
+    ('20261337_partner_promos','partner_promos_pkey'),
+    ('20261337_partner_promos','partner_offer_consents_pkey'),
+    ('20261337_partner_promos','partner_promo_taps_pkey')
   ) e(m,o)
 
   UNION ALL
@@ -2965,7 +3000,13 @@ WITH report AS (
     ('20261321_eatery_auto_orders','admin_eatery_auto_orders'),
     -- 20261333: the two admin reads; the H token asserts nobody else holds EXECUTE; red until it runs.
     ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_summary'),
-    ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_people')
+    ('20261333_eatery_auto_order_stats','admin_eatery_auto_order_people'),
+    -- 20261337: the five RPCs; the H token asserts nobody else holds EXECUTE; red until it runs.
+    ('20261337_partner_promos','partner_promo_for_me'),
+    ('20261337_partner_promos','my_partner_offers'),
+    ('20261337_partner_promos','set_partner_offers'),
+    ('20261337_partner_promos','mark_partner_offers_asked'),
+    ('20261337_partner_promos','record_partner_promo_tap')
   ) e(m,o)
 
   UNION ALL
@@ -5103,6 +5144,55 @@ WITH report AS (
     ELSE COALESCE((SELECT p.prosrc NOT LIKE '%IF v_result = ''unconfirmed_open'' THEN%' AND p.prosrc LIKE '%v_result := ''unconfirmed_open'';%INSERT INTO public.eatery_orders%'
                      FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false) END
   -- 1336-END
+  -- 1337-BEGIN
+  -- 20261337 partner promo (gift wheel): red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE; the seeded row is read through query_to_xml).
+  -- is_active is deliberately NOT pinned: switching the promo on or off is a normal operation. No notifications writer, no cron, no data_jobs row.
+  UNION ALL SELECT '20261337_partner_promos','partner_promos / partner_offer_consents / partner_promo_taps: RLS on, ZERO policies, no privilege for PUBLIC / anon / authenticated / service_role (table or column)',
+    COALESCE((SELECT count(*) = 3 AND bool_and(c.relrowsecurity
+                     AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_table_privilege(r, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+                     AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0))
+                FROM pg_class c WHERE c.oid IN (to_regclass('public.partner_promos'), to_regclass('public.partner_offer_consents'), to_regclass('public.partner_promo_taps'))), false)
+    AND COALESCE((SELECT count(*) = 0 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('partner_promos', 'partner_offer_consents', 'partner_promo_taps')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql'))
+  UNION ALL SELECT '20261337_partner_promos','a promo is OFF by default with an https link only; consent has exactly one FK, to auth.users ON DELETE CASCADE; the tap counts have none (no person) and accept eatery / home / push',
+    COALESCE((SELECT pg_get_expr(d.adbin, d.adrelid) = 'false' FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = to_regclass('public.partner_promos') AND a.attname = 'is_active'), false)
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%^https://%' FROM pg_constraint WHERE conrelid = to_regclass('public.partner_promos') AND conname = 'partner_promos_url_check'), false)
+    AND COALESCE((SELECT count(*) = 1 AND bool_and(c.confrelid = to_regclass('auth.users') AND c.confdeltype = 'c') FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = to_regclass('public.partner_offer_consents')), false)
+    AND to_regclass('public.partner_promo_taps') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = to_regclass('public.partner_promo_taps'))
+    AND COALESCE((SELECT pg_get_constraintdef(oid) LIKE '%''eatery''%''home''%''push''%' FROM pg_constraint WHERE conrelid = to_regclass('public.partner_promo_taps') AND conname = 'partner_promo_taps_surface_check'), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql'))
+  UNION ALL SELECT '20261337_partner_promos','exactly one crunchy-wheel row, pointing at the crunchy-express eatery, with the campaign link (seed)',
+    CASE WHEN to_regclass('public.partner_promos') IS NULL THEN false ELSE
+      (xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM public.partner_promos pp JOIN public.eatery_partners e ON e.id = pp.eatery_id WHERE pp.key = ''crunchy-wheel'' AND e.slug = ''crunchy-express'' AND pp.url LIKE ''https://crunchyexpress.com/sans-carki/%''', false, true, '')))[1]::text = '1' END
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql'))
+  UNION ALL SELECT '20261337_partner_promos','five RPCs: DEFINER, search_path pinned, EXECUTE for authenticated only; three private helpers: DEFINER, no API role and no PUBLIC',
+    COALESCE((SELECT count(*) = 5 AND bool_and(p.prosecdef AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                     AND has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+                     AND array_to_string(p.proconfig, ',') LIKE '%search_path=public, pg_temp%')
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.partner_promo_for_me(text)'), to_regprocedure('public.my_partner_offers()'), to_regprocedure('public.set_partner_offers(boolean)'), to_regprocedure('public.mark_partner_offers_asked()'), to_regprocedure('public.record_partner_promo_tap(text,text)'))), false)
+    AND COALESCE((SELECT count(*) = 3 AND bool_and(p.prosecdef AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                     AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE'))
+                FROM pg_proc p WHERE p.oid IN (to_regprocedure('private.partner_offer_eligible(uuid)'), to_regprocedure('private.partner_offer_caller_eligible()'), to_regprocedure('private.partner_promo_live(text)'))), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql'))
+  UNION ALL SELECT '20261337_partner_promos','eligibility is one rule (not a guest account, 18+ by date of birth on the Famagusta date); the caller check also refuses a guest session; set / mark refuse before writing; the tap checks live and eligible first; the link needs both',
+    COALESCE((SELECT strpos(d, 'u.is_anonymous IS NOT TRUE') > 0 AND strpos(d, 'private.is_adult_on(p.date_of_birth, (now() AT TIME ZONE ''Asia/Famagusta'')::date)') > 0 FROM (SELECT (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.partner_offer_eligible(uuid)')) AS d) f), false)
+    AND COALESCE((SELECT strpos(d, 'NOT public.is_anonymous_session()') > 0 AND strpos(d, 'private.partner_offer_eligible(auth.uid())') > 0 FROM (SELECT (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.partner_offer_caller_eligible()')) AS d) f), false)
+    AND COALESCE((SELECT bool_and(strpos(d, 'IF NOT private.partner_offer_caller_eligible() THEN RAISE EXCEPTION ''PARTNER_OFFERS_NOT_ELIGIBLE''') > 0 AND strpos(d, 'IF NOT private.partner_offer_caller_eligible()') < strpos(d, 'INSERT INTO'))
+                    FROM (VALUES ((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.set_partner_offers(boolean)'))), ((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.mark_partner_offers_asked()')))) s(d)), false)
+    AND COALESCE((SELECT strpos(d, 'IF NOT private.partner_promo_live(p_key) OR NOT private.partner_offer_caller_eligible() THEN RETURN; END IF;') > 0 FROM (SELECT (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.record_partner_promo_tap(text,text)')) AS d) f), false)
+    AND COALESCE((SELECT strpos(d, 'IF v_live AND v_ok THEN') > 0 FROM (SELECT (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.partner_promo_for_me(text)')) AS d) f), false)
+    AND COALESCE((SELECT strpos(d, 'pp.is_active AND e.is_active') > 0 FROM (SELECT (SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.partner_promo_live(text)')) AS d) f), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql'))
+  -- 1337-END
+  -- 1338-BEGIN
+  -- 20261338 (the undo of 20261337, HELD): PENDING BY DESIGN: green while its ledger row is absent, or while 20261337 is recorded (again). Otherwise the END STATE: nothing of 20261337 is left.
+  UNION ALL SELECT '20261338_undo_partner_promos','undone state: pending until 20261338 is applied; then (20261337 not recorded) no partner promo table or function is left',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql') THEN true
+    ELSE to_regclass('public.partner_promos') IS NULL AND to_regclass('public.partner_offer_consents') IS NULL AND to_regclass('public.partner_promo_taps') IS NULL
+         AND to_regprocedure('private.partner_offer_eligible(uuid)') IS NULL AND to_regprocedure('public.partner_promo_for_me(text)') IS NULL END
+  -- 1338-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -10790,6 +10880,7 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261316_events_organiser_alert_all_admins' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261337_partner_promos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261338_undo_partner_promos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261337_partner_promos.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────

@@ -122,6 +122,7 @@
     "eatery:orphan-prune:test": "node scripts/test-eatery-orphan-prune.mjs",
     "eatery:auto-orders:sql:test": "node scripts/test-eatery-auto-orders-sql.mjs",
     "eatery:auto-order-stats:sql:test": "node scripts/test-eatery-auto-order-stats-sql.mjs",
+    "partner-promos:sql:test": "node scripts/test-partner-promos-sql.mjs",
     "eatery:hours:sql:test": "node scripts/test-eatery-hours-sql.mjs",
     "rental:sql:test": "node scripts/test-rental-sql.mjs",
     "rental:photos:test": "node scripts/test-rental-photos.mjs",
