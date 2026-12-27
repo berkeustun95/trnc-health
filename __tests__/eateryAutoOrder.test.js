@@ -253,21 +253,30 @@ describe('a server refusal is an answer, not a lost one', () => {
 })
 
 describe('a blocked second order offers the call', () => {
-  test('only while waiting, and only where the restaurant has a phone', () => {
-    expect(E.orderCallOffered('waiting', true)).toBe(true)
-    expect(E.orderCallOffered('waiting', false)).toBe(false)
-    expect(E.orderCallOffered('waiting', undefined)).toBe(false)
-    for (const kind of ['lost', 'generic', 'prices', 'account', null]) expect(E.orderCallOffered(kind, true)).toBe(false)
+  test('only under the waiting message, and only where the restaurant has a phone', () => {
+    expect(E.orderCallOffered('eateryAutoWaiting', true)).toBe(true)
+    expect(E.orderCallOffered('eateryAutoWaiting', false)).toBe(false)
+    expect(E.orderCallOffered('eateryAutoWaiting', undefined)).toBe(false)
+    // a stale line or the age gate takes the message's place: no call button under those
+    for (const key of ['eateryOptStaleBlock', 'eateryOrderAdultOnly', 'eateryAutoErrLost', 'eateryOrderErrGeneric', null]) expect(E.orderCallOffered(key, true)).toBe(false)
+  })
+  test('not while the keyboard is open', () => {
+    expect(E.orderCallOffered('eateryAutoWaiting', true, true)).toBe(false)
+    expect(E.orderCallOffered('eateryAutoWaiting', true, false)).toBe(true)
   })
   test('Sepetim draws the call button under the message, on the screen\'s own call path', () => {
     const basket = src('components/EateryOrder.js')
     const message = basket.indexOf('<Text style={[st.errText, tone')
     expect(message).toBeGreaterThan(-1)
-    expect(basket.indexOf('{orderCallOffered(orderError, canCall) && (', message)).toBeGreaterThan(message)
+    expect(basket).toContain('const callShown = orderCallOffered(msgKey, canCall, kbTop != null)')
+    expect(basket.indexOf('{callShown && (', message)).toBeGreaterThan(message)
     expect(basket).toContain("<Button fullWidth wrap icon=\"call-outline\" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />")
     const screen = src('screens/EateryPartnerScreen.js')
     expect(screen).toContain('canCall={!!callUrl}')
     expect(screen).toContain("onCall={() => { if (callUrl) go('call', callUrl) }}")
+  })
+  test('the send button steps down to outline while the call button shows', () => {
+    expect(src('components/EateryOrder.js')).toContain("<Button fullWidth variant={callShown ? 'outline' : 'primary'} icon={auto ? 'send' : 'logo-whatsapp'}")
   })
 })
 
