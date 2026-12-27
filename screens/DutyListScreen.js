@@ -520,6 +520,11 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     // row is not: Mesarya on weekdays is normal, elsewhere it gets a short state + KTEB.
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
+    // Nearest-first needs location: offer it once, quietly (App.js enableLocation). It is the list's own first row,
+    // so it scrolls away and can never take the pharmacies' space, whatever the language or text size.
+    const locationOffer = locationDenied && !!onEnableLocation
+      ? <LocationOffRow lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.partial} />
+      : null
     return (
       <ModuleScreen topic="duty">
       <SafeAreaView style={r.safe} edges={['top']}>
@@ -541,10 +546,6 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               <InlineAlert message={t('dutyIncompleteNotice', lang)} />
               <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: 10 }} />
             </View>
-          ) : null}
-          {/* Nearest-first needs location: offer it once, quietly (App.js enableLocation). */}
-          {!loading && locationDenied && !!onEnableLocation ? (
-            <LocationOffRow lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.partial} />
           ) : null}
 
           {loading ? (
@@ -582,6 +583,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={r.listContent}
+              ListHeaderComponent={locationOffer}
               extraData={openId}
               renderItem={({ item }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
@@ -594,6 +596,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               onScrollBeginDrag={() => setScrolled(true)}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={r.listContent}
+              ListHeaderComponent={locationOffer}
               stickySectionHeadersEnabled={false}
               renderSectionHeader={({ section }) => (
                 <SectionHeader style={r.regionHeader}

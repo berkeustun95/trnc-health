@@ -275,7 +275,30 @@ const t = (name, got, want) => {
   const hasSteps = (name) => steps.filter(x => x.name === name)
   t('the dispatch-only self-tests and relay-photo skip a timer slot', [hasSteps('Prune planner self-test (offline)')[0]?.if, hasSteps('Relay self-test (offline)')[0]?.if, /inputs\.timer_slot == false/.test(doc.jobs['relay-photo'].if)], ["${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}", "${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}", true])
   const refuse = steps[0]
-  t('first step refuses a timer slot carrying apply / limit / prune', [refuse.name, refuse.if, /exit 1/.test(refuse.run)], ['Timer slot runs take the defaults only', "${{ inputs.timer_slot == true && (inputs.apply == true || inputs.limit != '' || inputs.prune == true) }}", true])
+  t('first step refuses a timer slot carrying apply / limit / prune', [refuse.name, refuse.if, /exit 1/.test(refuse.run)], ['Timer slot runs take the defaults only', "${{ inputs.timer_slot == true && (inputs.apply == true || inputs.limit != '' || inputs.prune == true || inputs.only != '') }}", true])
+
+  // ── `only`: the value reaches node as ONE argument or the run stops; it is never read as shell. ──
+  t('job env passes IN_ONLY from the input, default empty; no step interpolates it into bash', [doc.jobs.run.env.IN_ONLY, doc.on.workflow_dispatch.inputs.only.default, doc.on.workflow_dispatch.inputs.only.type, steps.some(x => /inputs\.only/.test(x.run ?? ''))], ['${{ inputs.only }}', '', 'string', false])
+  const inputsStep = hasSteps('Secrets and inputs')[0]
+  // The names the step insists on, read from the step itself.
+  const required = /for v in (SUPABASE[A-Z_ ]+); do/.exec(inputsStep.run)[1].split(' ')
+  const bash = (script, over) => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+    cwd: dir, encoding: 'utf8',
+    env: { PATH: `${dir}:${process.env.PATH}`, ...Object.fromEntries(Object.keys(inputsStep.env ?? {}).map(k => [k, 'x'])), ...Object.fromEntries(required.map(k => [k, 'x'])), NOVEST_ROUTE: 'direct', GITHUB_EVENT_NAME: 'workflow_dispatch', IN_PRUNE: 'false', IN_APPLY: 'false', IN_LIMIT: '', IN_ONLY: '', TIMER_SLOT: 'false', WRITE: 'false', ...over },
+  })
+  const accepted = over => bash(inputsStep.run, over).status === 0
+  const ten = Array.from({ length: 10 }, (_, i) => `novest-${i + 1}`).join(',')
+  t('inputs step accepts an empty only, one id, two, ten', ['', 'novest-1', 'novest-1,novest-22', ten].map(v => accepted({ IN_ONLY: v })), [true, true, true, true])
+  const hostile = ['novest-1;id', '$(id)', 'novest-1$(id)', '`id`', 'novest-1\nnovest-2', 'novest-1\n', ' novest-1', 'novest-1 ', 'novest-1, novest-2', 'novest-1,', ',novest-1', 'novest-0', 'novest-01', 'novest-1234567890', 'NOVEST-1', '1', '--prune', 'novest-1 --prune', `${ten},novest-11`]
+  t('inputs step refuses every malformed or hostile value', hostile.filter(v => accepted({ IN_ONLY: v })), [])
+  t('inputs step refuses only with prune or limit', [accepted({ IN_ONLY: 'novest-1', IN_PRUNE: 'true' }), accepted({ IN_ONLY: 'novest-1', IN_LIMIT: '5' }), accepted({ IN_PRUNE: 'true' }), accepted({ IN_LIMIT: '5' })], [false, false, true, true])
+  writeFileSync(resolve(dir, 'node'), '#!/bin/bash\nfor a in "$@"; do printf \'[%s]\' "$a"; done\n')
+  const argsFor = (only, extra = {}) => bash(run, { IN_ONLY: only, IN_APPLY: 'true', WRITE: 'true', ...extra }).stdout
+  t('Mirror step: empty only adds nothing', argsFor(''), '[scripts/mirror-novest-images.mjs]')
+  t('Mirror step: only is passed as --only and one argument', argsFor('novest-1,novest-2'), '[scripts/mirror-novest-images.mjs][--only][novest-1,novest-2]')
+  t('Mirror step: a hostile value stays one unexpanded argument', ['$(id)', 'novest-1;id', 'a b'].map(v => argsFor(v)), ['$(id)', 'novest-1;id', 'a b'].map(v => `[scripts/mirror-novest-images.mjs][--only][${v}]`))
+  t('record step and REAL_RUN leave out an only run; relay-photo is skipped', [steps.at(-1).if, steps.at(-1).env.REAL_RUN, doc.jobs['relay-photo'].if.includes("inputs.only == '' && (vars.NOVEST_ROUTE")], ["${{ always() && env.WRITE == 'true' && !inputs.limit && !inputs.only }}", "${{ env.WRITE == 'true' && !inputs.limit && !inputs.only }}", true])
+  t('the mirror self-test is dispatch-only', hasSteps('Mirror self-test (offline)')[0]?.if, "${{ github.event_name == 'workflow_dispatch' && inputs.timer_slot == false }}")
 }
 
 console.log(bad ? `\n${bad} check(s) FAILED` : '\nall checks passed')

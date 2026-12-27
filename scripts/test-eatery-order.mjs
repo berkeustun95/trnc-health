@@ -687,9 +687,9 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
 }
 
 // Website partners (20261157 / 20261159): the ADA basket, handed off to the partner's own site as ?cart=<their id>:<qty> plus
-// ADA's UTM tags and nothing else (pasatiempocy.com reads partner / venue / table).
+// ADA's UTM tags and nothing else (a partner's site may read partner / venue / table itself).
 {
-  const web = { id: 'p', order_method: 'website', website_url: 'https://pasatiempocy.com', phone: '+90 539 112 72 72', brand_color: '#994b17', is_active: true }
+  const web = { id: 'p', order_method: 'website', website_url: 'https://shop.example.com', phone: '+90 500 000 00 00', brand_color: '#1b5e20', is_active: true }
   eq('website: list mode "website" (a basket), whatever numbers exist; never a WhatsApp send', [
     eateryListMode(web, eateryContactNumbers(web, {})), eateryListMode(web, eateryContactNumbers(web, { isPreview: true, testNumber: '+90 533 111 22 33' })), eateryOrdersByWhatsapp(web),
     eateryListMode({ ...web, website_url: null }, eateryContactNumbers(web, {}))], ['website', 'website', false, null])
@@ -697,17 +697,17 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('website: the UTM string', EATERY_UTM, 'utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
   eq('website: UTM appended (bare host gets a slash, with a query, with a fragment, trailing slash)', [
     eaterySiteOrderUrl(web), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/m?lang=en' }), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/#menu' }), eaterySiteOrderUrl({ ...web, website_url: 'https://x.com/' })],
-    ['https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://x.com/m?lang=en&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme',
+    ['https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://x.com/m?lang=en&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme',
      'https://x.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme#menu', 'https://x.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme'])
   const L = (pid, qty, id = 1) => ({ id, qty, item: { partner_item_id: pid } })
-  eq('cart: Berke\'s exact shape, their ids, quantities summed per id, unknown / unsafe ids and qty 0 skipped', eaterySiteCartUrl(web, [L('imu48g3e10d4im', 2), L('imu48g6xqa19y1', 1), L('imu48g3e10d4im', 1), L(null, 3), L('a,b', 1), L('imu6xr5v4id0ky', 0)]),
-    'https://pasatiempocy.com/?cart=imu48g3e10d4im:3,imu48g6xqa19y1:1&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
+  eq('cart: Berke\'s exact shape, their ids, quantities summed per id, unknown / unsafe ids and qty 0 skipped', eaterySiteCartUrl(web, [L('item-aaa', 2), L('item-bbb', 1), L('item-aaa', 1), L(null, 3), L('a,b', 1), L('item-ccc', 0)]),
+    'https://shop.example.com/?cart=item-aaa:3,item-bbb:1&utm_source=ada&utm_medium=app&utm_campaign=yeme-icme')
   eq('cart: no mappable line -> the site with UTM only; not a website partner -> null', [eaterySiteCartUrl(web, []), eaterySiteCartUrl(web, [L(null, 1)]), eaterySiteCartUrl({ ...web, order_method: 'whatsapp' }, [L('x', 1)])],
-    ['https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://pasatiempocy.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', null])
+    ['https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', 'https://shop.example.com/?utm_source=ada&utm_medium=app&utm_campaign=yeme-icme', null])
   const keys = [...new URL(eaterySiteCartUrl(web, [L('abc', 1)])).searchParams.keys()]
   eq('cart: only cart + utm_* keys go out (never partner / venue / table)', keys.every(k => k === 'cart' || k.startsWith('utm_')) && !keys.some(k => ['partner', 'venue', 'table'].includes(k)), true)
-  eq('host for the button', [eaterySiteHost(web), eaterySiteHost({ ...web, website_url: 'https://www.x.com/m?a=1' }), eaterySiteHost({ ...web, order_method: 'phone' })], ['pasatiempocy.com', 'x.com', null])
-  eq('brand ink: #994b17 passes AA on white text; light / malformed / missing -> null (ADA primary)', [eateryBrandInk('#994b17'), eateryBrandInk('#ffcc00'), eateryBrandInk('brown'), eateryBrandInk(null), eateryBrandInk('#994b1')], ['#994b17', null, null, null, null])
+  eq('host for the button', [eaterySiteHost(web), eaterySiteHost({ ...web, website_url: 'https://www.x.com/m?a=1' }), eaterySiteHost({ ...web, order_method: 'phone' })], ['shop.example.com', 'x.com', null])
+  eq('brand ink: #1b5e20 passes AA on white text; light / malformed / missing -> null (ADA primary)', [eateryBrandInk('#1b5e20'), eateryBrandInk('#ffcc00'), eateryBrandInk('brown'), eateryBrandInk(null), eateryBrandInk('#1b5e2')], ['#1b5e20', null, null, null, null])
   const ps = fs.readFileSync(new URL('../screens/EateryPartnerScreen.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
   const qz = fs.readFileSync(new URL('../components/EateryQuiz.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
   const es = fs.readFileSync(new URL('../utils/eaterySite.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')
@@ -723,8 +723,8 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('wiring: demo hand-off only under EATERY_DEMO (Preview build + EXPO_PUBLIC_EATERY_DEMO=1)', /if \(!EATERY_DEMO\) \{ open\(\); return \}/.test(ps) && /if \(openingRef\.current \|\|/.test(ps), true)
   eq('wiring: quiz has no site pill (website dishes use the basket: Sepete ekle)', /openEaterySite|site && !canOrder/.test(qz), false)
   eq('i18n: website keys in all 9 languages', ['en', 'tr', 'ar', 'ru', 'el', 'fr', 'es', 'de', 'fa'].every(l => ['eateryOrderOnSite', 'eateryOrderOnSiteHint', 'eateryHandoffTitle', 'eateryDemoLabel'].every(k => t(k, ({ en: 'English', tr: 'Turkish', ar: 'Arabic', ru: 'Russian', el: 'Greek', fr: 'French', es: 'Spanish', de: 'German', fa: 'Persian' })[l]) !== k)), true)
-  eq('i18n: Turkish texts', [t('eateryOrderOnSite', 'Turkish').replace('{host}', 'pasatiempocy.com'), t('eateryHandoffTitle', 'Turkish').replace('{host}', 'pasatiempocy.com'), t('eateryQuizAddToBasket', 'Turkish')],
-    ['Sipariş ver — pasatiempocy.com', 'Sepetin pasatiempocy.com sitesine aktarılıyor', 'Sepete ekle'])
+  eq('i18n: Turkish texts', [t('eateryOrderOnSite', 'Turkish').replace('{host}', 'shop.example.com'), t('eateryHandoffTitle', 'Turkish').replace('{host}', 'shop.example.com'), t('eateryQuizAddToBasket', 'Turkish')],
+    ['Sipariş ver — shop.example.com', 'Sepetin shop.example.com sitesine aktarılıyor', 'Sepete ekle'])
 }
 
 // 18+ menu items (eatery_menu_items.adult_only, 20261157; Berke 2026-11-02): adults see them, guests / no DOB / under-18 do not.

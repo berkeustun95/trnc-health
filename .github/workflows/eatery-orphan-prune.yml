@@ -1,0 +1,128 @@
+# ─── Delete the images of a partner that no longer exists ────────────────────────
+#
+# Engine and every refusal rule: scripts/eatery-orphan-prune.mjs + scripts/lib/eatery-images-lib.mjs. An orphan folder is
+# one NOTHING references (rows of every partner, inactive included, the app source, data/eatery/), never "no slug matches".
+#
+#   gh workflow run eatery-orphan-prune                                                       # dry: folder numbers + counts
+#   gh workflow run eatery-orphan-prune -f orphan_index=1 -f expected_count=N                 # dry: check that folder
+#   gh workflow run eatery-orphan-prune -f orphan_index=1 -f expected_count=N -f apply=true   # delete
+#
+# apply=true: `dry` checks the folder and hands on a keyed digest of the plan, `approve` waits for Berke in
+# `production-db` (no secret there), `apply` re-reads everything, refuses on any difference and deletes. Main only.
+# Secrets: `production-storage`, as in eatery-images. Same concurrency group, so an upload cannot run beside this (an
+# upload dispatched while this waits for approval queues behind it). Public log: counts and "folder #N" only; no artifact.
+
+name: eatery-orphan-prune
+
+on:
+  workflow_dispatch:
+    inputs:
+      orphan_index:
+        description: 'Folder number from a dry run (empty = list only)'
+        type: string
+        required: false
+      expected_count:
+        description: 'Object count that dry run showed for the folder'
+        type: string
+        required: false
+      apply:
+        description: 'DELETE the folder (otherwise a dry run)'
+        type: boolean
+        default: false
+
+concurrency: { group: prod-eatery-images, cancel-in-progress: false }
+
+jobs:
+  dry:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+    environment: production-storage
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      IN_INDEX: ${{ inputs.orphan_index }}
+      IN_EXPECTED: ${{ inputs.expected_count }}
+      IN_APPLY: ${{ inputs.apply }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Secrets and inputs
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+          for v in IN_INDEX IN_EXPECTED; do
+            [[ -z "${!v}" || "${!v}" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "::error::$v must be a positive integer"; exit 1; }
+          done
+          [ "$IN_APPLY" != "true" ] || [[ -n "$IN_INDEX" && -n "$IN_EXPECTED" ]] || { echo "::error::apply needs orphan_index and expected_count"; exit 1; }
+      - name: Offline proofs
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ''
+          EXPO_PUBLIC_SUPABASE_URL: ''
+        run: node scripts/test-eatery-orphan-prune.mjs
+      - name: Orphan prune (dry)
+        id: plan
+        run: |
+          if [ -n "$IN_INDEX$IN_EXPECTED" ]; then
+            node scripts/eatery-orphan-prune.mjs "--index=$IN_INDEX" "--expected=$IN_EXPECTED"
+          else
+            node scripts/eatery-orphan-prune.mjs
+          fi
+
+  approve:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') && (inputs.apply) }}
+    needs: dry
+    runs-on: ubuntu-24.04
+    environment: production-db
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      IN_INDEX: ${{ inputs.orphan_index }}
+      IN_EXPECTED: ${{ inputs.expected_count }}
+    steps:
+      - name: What is being approved
+        run: |
+          echo "::warning::PERMANENTLY DELETES every object of one public image folder that nothing references"
+          echo "folder #$IN_INDEX, $IN_EXPECTED object(s)"
+
+  apply:
+    if: ${{ !(github.actor == 'ada-dispatcher[bot]' || github.actor_id == '357529844' || github.triggering_actor == 'ada-dispatcher[bot]') && (inputs.apply && needs.dry.result == 'success' && needs.approve.result == 'success') }}
+    needs: [dry, approve]
+    runs-on: ubuntu-24.04
+    environment: production-storage
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      IN_INDEX: ${{ inputs.orphan_index }}
+      IN_EXPECTED: ${{ inputs.expected_count }}
+      PRUNE_DIGEST: ${{ needs.dry.outputs.digest }}
+      APPROVED: ${{ needs.approve.result }}
+    steps:
+      - name: Main only, and only when approved
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::apply runs from main only"; exit 1; }
+          [ "$APPROVED" = "success" ] || { echo "::error::the delete needs the production-db approval"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Secrets and inputs
+        run: |
+          for v in SUPABASE_SERVICE_ROLE_KEY EXPO_PUBLIC_SUPABASE_URL; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
+          for v in IN_INDEX IN_EXPECTED; do
+            [[ "${!v}" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "::error::$v must be a positive integer"; exit 1; }
+          done
+      - name: Orphan prune (apply)
+        run: node scripts/eatery-orphan-prune.mjs "--index=$IN_INDEX" "--expected=$IN_EXPECTED" --apply
