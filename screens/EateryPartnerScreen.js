@@ -531,6 +531,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     if (res.auto === true) {
       rememberAutoOrder({ code: res.code, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
         sentAt: res.replay === true ? null : Date.now() })
+      clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)
       if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)
       setDelivery(d => ({ ...d, mode: null }))
