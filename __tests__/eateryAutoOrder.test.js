@@ -3,6 +3,7 @@ const path = require('path')
 const E = require('../constants/eatery')
 
 const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+const store = require('../utils/eateryAutoOrders')
 
 describe('normalizeOrderPhone', () => {
   const ok = value => ({ ok: true, value })
@@ -99,12 +100,16 @@ describe('order arguments', () => {
     expect(args.p_items).toEqual(E.orderRpcArgs('p', lines).p_items)
     expect(Object.keys(args.p_contact)).toEqual(['phone', 'note', 'delivery'])
     expect(args.p_contact.note).toBe('no onion')
-    expect(args.p_contact.delivery).toEqual({ kind: 'home', name: '', street: 'Atatürk Cd.', building: '4', district: 'Karakol', floor: '', flat: '', directions: 'blue door', call_phone: '+905331234567', lat: 35.1, lng: 33.3 })
+    expect(args.p_contact.delivery).toEqual({ kind: 'home', name: '', street: 'Atatürk Cd.', building: '4', district: 'Karakol', floor: '', flat: '', directions: 'blue door', call_phone: '', lat: 35.1, lng: 33.3 })
   })
   test('pick-up carries no delivery; an empty note is left out; half a pin or a bad courier number is dropped', () => {
     expect(E.placeOrderArgs('p', lines, 'pickup', 'r', expected, { phone: '+905330000000', note: ' ', delivery }).p_contact).toEqual({ phone: '+905330000000' })
     const d = E.placeOrderArgs('p', lines, 'delivery', 'r', expected, { phone: '+905330000000', delivery: { ...delivery, coords: { lat: 35.1 }, callPhone: 'x' } }).p_contact.delivery
     expect([d.lat, d.lng, d.call_phone]).toEqual([undefined, undefined, ''])
+  })
+  test('the address courier number never leaves the phone on the automatic path (only the number typed at sending)', () => {
+    expect(JSON.stringify(args.p_contact)).not.toContain('905331234567')
+    expect(args.p_contact.phone).toBe('+905330000000')
   })
   test('server length limits', () => {
     const long = 'a'.repeat(300)
@@ -145,5 +150,273 @@ describe('call sites', () => {
     expect(card).toContain("supabase.rpc('eatery_order_fallback', { p_code: order.code })")
     expect(card).toMatch(/status === 'fallback'/)
     expect(card).not.toMatch(/AsyncStorage/)
+  })
+})
+
+describe('one unconfirmed automatic order at a time', () => {
+  const data = { auto: false, reason: 'unconfirmed_open' }
+  test('after a lost answer on this screen: stopped, only on the automatic path and only for that reason', () => {
+    expect(E.autoOrderBlocked({ ok: true }, data, true)).toBe(true)
+    expect(E.autoOrderBlocked(null, data, true)).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: false, reason: 'auto_limit' }, true)).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: true, reason: null }, true)).toBe(false)
+  })
+  test('a deliberate second order takes the WhatsApp path', () => {
+    expect(E.autoOrderBlocked({ ok: true }, data, false)).toBe(false)
+  })
+  test('the screen keeps no per-mount copy: id and lost flag come from the module store, per user and restaurant', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).not.toMatch(/lostRef|attemptRef/)
+    expect(screen).toContain('requestId = autoRequestId(userId, partner.id, key, newId)')
+    expect(screen).toContain('if (own) settleAutoAttempt(userId, partner.id, answered, kind)')
+    expect(screen).toContain('if (error || !data) kind = own ? autoErrorKind(error) : orderErrorKind(error)')
+    expect(screen.split('answered = true').length - 1).toBe(1)
+    // read for the decision before this reply resets it
+    const read = screen.indexOf('autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))')
+    expect(read).toBeGreaterThan(-1)
+    expect(read).toBeLessThan(screen.indexOf('settleAutoAttempt(userId, partner.id'))
+  })
+  test('the screen stops before WhatsApp and hides the order that never went out', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    const at = screen.indexOf("if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; if (data.code) hideAutoOrder(data.code) }")
+    expect(at).toBeGreaterThan(-1)
+    const stop = screen.indexOf('if (!res) {', at)
+    expect(stop).toBeGreaterThan(at)
+    expect(screen.indexOf("go('order_whatsapp'", at)).toBeGreaterThan(screen.indexOf('return', stop))
+  })
+})
+
+describe('a second order the server did not create (unconfirmed_open without a code)', () => {
+  const older = { auto: false, reason: 'unconfirmed_open', code: 'AB23CD45', lines: [{}], total: 1 }
+  const newer = { code: null, lines: null, total: null, currency: null, expires_at: null, auto: false, reason: 'unconfirmed_open', send_state: null, replay: false }
+  test('only the code-less answer needs a plain order, and only on the automatic path', () => {
+    expect(E.autoOrderUnplaced({ ok: true }, newer)).toBe(true)
+    expect(E.autoOrderUnplaced({ ok: true }, older)).toBe(false)
+    expect(E.autoOrderUnplaced(null, newer)).toBe(false)
+    expect(E.autoOrderUnplaced({ ok: true }, { ...newer, reason: 'auto_limit' })).toBe(false)
+    expect(E.autoOrderUnplaced({ ok: true }, { ...newer, auto: true })).toBe(false)
+  })
+  test('after a lost answer both server shapes are stopped before any second call', () => {
+    for (const data of [older, newer]) expect(E.autoOrderBlocked({ ok: true }, data, true)).toBe(true)
+  })
+  test('the screen then places the plain order, after the stop, and reads that answer like the WhatsApp path', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain("const plainOrder = () => supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))")
+    const stop = screen.indexOf('if (autoOrderBlocked(own, data,')
+    const again = screen.indexOf('if (autoOrderUnplaced(own, data)) ({ data, error } = await plainOrder())', stop)
+    expect(again).toBeGreaterThan(stop)
+    const failed = screen.indexOf('if (error || !data) kind = orderErrorKind(error)', again)
+    expect(failed).toBeGreaterThan(again)
+    expect(screen.indexOf('orderCheck(sent, data)', failed)).toBeGreaterThan(failed)
+  })
+  test('that plain call failing is not a lost automatic order: the automatic call had answered', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen.indexOf('answered = true')).toBeLessThan(screen.indexOf('await plainOrder())'))
+    expect(screen).toContain("} catch { kind = own && !answered ? 'lost' : 'generic' }")
+  })
+})
+
+describe('a server refusal is an answer, not a lost one', () => {
+  const refusal = message => ({ code: 'P0001', message })
+  test('place_eatery_order\'s refusals keep their own text, never \'lost\'', () => {
+    for (const message of ['partner_unavailable', 'order_not_supported', 'invalid_mode', 'invalid_expected', 'invalid_request_id', 'code_generation_failed', 'not_authenticated']) {
+      expect(E.autoErrorKind(refusal(message))).toBe('generic')
+    }
+    expect(E.autoErrorKind(refusal('prices_changed'))).toBe('prices')
+    expect(E.autoErrorKind(refusal('eatery_closed'))).toBe('closed')
+    expect(E.autoErrorKind(refusal('rate_limited'))).toBe('rate')
+  })
+  test('no answer is \'lost\': network, nothing at all, or an error the function did not raise', () => {
+    for (const err of [{ message: 'TypeError: Network request failed', code: '' }, null, undefined, { code: '57014', message: 'canceling statement due to statement timeout' }, { message: 'Bad gateway' }]) {
+      expect(E.autoErrorKind(err)).toBe('lost')
+    }
+  })
+  test('a refusal neither sets the lost flag nor clears one; a lost answer sets it', () => {
+    store.clearAutoOrders()
+    const settle = err => store.settleAutoAttempt('u1', 'p', false, E.autoErrorKind(err), 1000)
+    const lost = () => store.autoAnswerWasLost('u1', 'p', 1000)
+    settle(refusal('partner_unavailable'))
+    expect(lost()).toBe(false)
+    settle({ message: 'TypeError: Network request failed' })
+    expect(lost()).toBe(true)
+    settle(refusal('partner_unavailable'))
+    expect(lost()).toBe(true)
+    store.clearAutoOrders()
+  })
+  test('the screen reads it on the automatic path only, a throw included', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain('if (error || !data) kind = own ? autoErrorKind(error) : orderErrorKind(error)')
+    expect(screen).toContain("} catch { kind = own && !answered ? 'lost' : 'generic' }")
+    expect(screen).toContain('setOrderError(kind)')
+    expect(screen).toContain("if (kind === 'lost' || kind === 'waiting') setStatusTick(n => n + 1)")
+  })
+})
+
+describe('a blocked second order offers the call', () => {
+  test('only while waiting, and only where the restaurant has a phone', () => {
+    expect(E.orderCallOffered('waiting', true)).toBe(true)
+    expect(E.orderCallOffered('waiting', false)).toBe(false)
+    expect(E.orderCallOffered('waiting', undefined)).toBe(false)
+    for (const kind of ['lost', 'generic', 'prices', 'account', null]) expect(E.orderCallOffered(kind, true)).toBe(false)
+  })
+  test('Sepetim draws the call button under the message, on the screen\'s own call path', () => {
+    const basket = src('components/EateryOrder.js')
+    const message = basket.indexOf('<Text style={[st.errText, tone')
+    expect(message).toBeGreaterThan(-1)
+    expect(basket.indexOf('{orderCallOffered(orderError, canCall) && (', message)).toBeGreaterThan(message)
+    expect(basket).toContain("<Button fullWidth wrap icon=\"call-outline\" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />")
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain('canCall={!!callUrl}')
+    expect(screen).toContain("onCall={() => { if (callUrl) go('call', callUrl) }}")
+  })
+})
+
+describe('a lost answer outlives the restaurant page', () => {
+  const MIN = 60 * 1000
+  const T = 1000000
+  let n = 0
+  const id = () => `rid${++n}`
+  const send = (key = 'k', now = T, user = 'u1', partner = 'p') => store.autoRequestId(user, partner, key, id, now)
+  const lost = (now = T, user = 'u1', partner = 'p') => store.autoAnswerWasLost(user, partner, now)
+  beforeEach(() => { store.clearAutoOrders(); n = 0 })
+
+  test('the same order for the same person and restaurant reuses its request id; anything else gets a new one', () => {
+    expect([send(), send('k', T + MIN)]).toEqual(['rid1', 'rid1'])
+    expect(send('other', T)).toBe('rid2')
+    expect(send('other', T, 'u2')).toBe('rid3')
+    expect(send('other', T, 'u1', 'p2')).toBe('rid4')
+    expect(send('other', T)).toBe('rid2')
+  })
+  test('a lost answer is remembered for that person and restaurant only', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    expect([lost(), lost(T, 'u2'), lost(T, 'u1', 'p2')]).toEqual([true, false, false])
+  })
+  test('both expire after 30 minutes', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    expect(lost(T + 30 * MIN - 1)).toBe(true)
+    expect(lost(T + 30 * MIN)).toBe(false)
+    expect(send('k', T + 30 * MIN)).toBe('rid2')
+  })
+  test('a thrown refusal clears neither', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    for (const kind of ['generic', 'prices', 'items', 'rate', 'closed', 'account', 'adult']) store.settleAutoAttempt('u1', 'p', false, kind, T)
+    expect(lost()).toBe(true)
+    expect(send()).toBe('rid1')
+  })
+  test('a refusal alone is not a lost answer', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'prices', T)
+    expect(lost()).toBe(false)
+  })
+  test('a reply that was not blocked clears both, whatever else it says', () => {
+    for (const kind of [null, 'prices']) {
+      const first = send()
+      store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+      store.settleAutoAttempt('u1', 'p', true, kind, T)
+      expect(lost()).toBe(false)
+      expect(send()).not.toBe(first)
+      store.clearAutoOrders()
+    }
+  })
+  // One tap as the screen runs it: decide on the reply, then settle. null kind = auto:true or a plain reply that goes on.
+  const reply = (data, now) => {
+    const blocked = E.autoOrderBlocked({ ok: true }, data, lost(now))
+    store.settleAutoAttempt('u1', 'p', true, blocked ? 'waiting' : null, now)
+    return blocked
+  }
+  const waiting = { auto: false, reason: 'unconfirmed_open' }
+  test('a blocked reply keeps the flag: the next tap is blocked too', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    expect([reply(waiting, T + MIN), reply(waiting, T + 2 * MIN)]).toEqual([true, true])
+    expect(lost(T + 2 * MIN)).toBe(true)
+  })
+  test('a blocked reply does not extend the 30 minutes', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    expect(reply(waiting, T + 29 * MIN)).toBe(true)
+    expect(reply(waiting, T + 30 * MIN)).toBe(false)
+  })
+  test('an automatic reply clears the flag', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    expect(reply(waiting, T + MIN)).toBe(true)
+    expect(reply({ auto: true, reason: null }, T + 2 * MIN)).toBe(false)
+    expect(lost(T + 2 * MIN)).toBe(false)
+    expect(reply(waiting, T + 3 * MIN)).toBe(false)
+  })
+  test('clearAutoOrders (sign-out) wipes both', () => {
+    send()
+    store.settleAutoAttempt('u1', 'p', false, 'lost', T)
+    store.clearAutoOrders()
+    expect(lost()).toBe(false)
+    expect(send()).toBe('rid2')
+  })
+})
+
+describe('order copies never cross accounts', () => {
+  const copy = x => ({ code: 'AB23CD45', userId: 'u1', partnerId: 'p', partnerName: 'P', lines: [], fulfilment: 'pickup', sentAt: 1000, ...x })
+  beforeEach(() => store.clearAutoOrders())
+
+  test('read back and listed only for the account that sent it', () => {
+    store.rememberAutoOrder(copy())
+    expect(store.autoOrderCopy('AB23CD45', 'u1')?.code).toBe('AB23CD45')
+    expect(store.pendingAutoOrders([], 'p', 2000, 'u1')).toHaveLength(1)
+    for (const other of ['u2', null, undefined]) {
+      expect(store.autoOrderCopy('AB23CD45', other)).toBeNull()
+      expect(store.pendingAutoOrders([], 'p', 2000, other)).toEqual([])
+    }
+  })
+  test('a copy without an account is nobody\'s', () => {
+    store.rememberAutoOrder(copy({ userId: undefined }))
+    expect(store.autoOrderCopy('AB23CD45', undefined)).toBeNull()
+  })
+  test('clearAutoOrders forgets copies and hidden codes', () => {
+    store.rememberAutoOrder(copy())
+    store.hideAutoOrder('ZZ23CD45')
+    expect(store.autoOrderHidden('ZZ23CD45')).toBe(true)
+    store.clearAutoOrders()
+    expect(store.autoOrderCopy('AB23CD45', 'u1')).toBeNull()
+    expect(store.autoOrderHidden('ZZ23CD45')).toBe(false)
+  })
+  test('sign-out clears them once the session has ended', () => {
+    const signOut = src('utils/signOut.js')
+    const finish = signOut.slice(signOut.indexOf('async function finish('), signOut.indexOf('export async function signOutThisDevice'))
+    expect(finish).toMatch(/if \(!result\?\.error\) \{[^}]*clearAutoOrders\(\)/)
+  })
+  test('WhatsApp opened is remembered on the copy, for its own account only', () => {
+    store.rememberAutoOrder(copy())
+    store.markWhatsAppOpened('AB23CD45', 'u2')
+    expect(store.autoOrderCopy('AB23CD45', 'u1').whatsappOpenedAt).toBeUndefined()
+    store.markWhatsAppOpened('AB23CD45', 'u1')
+    expect(store.autoOrderCopy('AB23CD45', 'u1').whatsappOpenedAt).toBeGreaterThan(0)
+  })
+})
+
+describe('what the automatic order card says', () => {
+  const view = x => ({ phase: 'sending', offerSend: false, call: null, ...x })
+  const key = (v, x) => E.autoBodyKey(v, { phase: v.phase, canSend: false, canCall: false, ...x })
+
+  test('after WhatsApp was opened: calm, and nothing is claimed; the restaurant\'s own news still wins', () => {
+    const opened = { whatsappOpenedAt: 1 }
+    expect(E.autoCardPhase(view({ phase: 'fallback' }), opened)).toBe('opened')
+    expect(E.autoCardPhase(view(), opened)).toBe('opened')
+    expect(E.autoCardPhase(view({ phase: 'reached' }), opened)).toBe('reached')
+    expect(E.autoCardPhase(view({ phase: 'confirmed' }), opened)).toBe('confirmed')
+    expect(E.autoCardPhase(view({ phase: 'fallback' }), null)).toBe('fallback')
+    expect(E.autoBodyKey(view({ phase: 'fallback', offerSend: true }), { phase: 'opened', canSend: true, canCall: true })).toBe('eateryAutoWaOpenedBody')
+  })
+  test('never tells the person to tap a button that is not there', () => {
+    expect(key(view({ phase: 'fallback', offerSend: true }), { canSend: true })).toBe('eateryAutoFallbackBody')
+    expect(key(view({ phase: 'fallback' }))).toBe('eateryAutoFailedBody')
+    expect(key(view({ offerSend: true }), { canCall: true })).toBe('eateryAutoNoCopy')
+    expect(key(view({ offerSend: true }))).toBe('eateryAutoNoCopyNoCall')
+    expect(key(view({ call: 'not_delivered' }), { canCall: true })).toBe('eateryAutoCallFirst')
+    expect(key(view({ call: 'not_delivered' }))).toBe('eateryAutoCallFirstNoCall')
+    expect(key(view({ phase: 'reached', call: 'not_confirmed' }), { canCall: true })).toBe('eateryAutoCallConfirm')
+    expect(key(view({ phase: 'reached', call: 'not_confirmed' }))).toBe('eateryAutoCallConfirmNoCall')
+  })
+  test('reached shows the next step; a quiet first minute says nothing', () => {
+    expect(key(view({ phase: 'reached' }))).toBe('eateryAutoReachedNext')
+    expect(key(view())).toBeNull()
+    expect(key(view({ offerSend: true }), { canSend: true })).toBe('eateryAutoSlow')
   })
 })

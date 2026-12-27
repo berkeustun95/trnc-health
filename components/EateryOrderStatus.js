@@ -12,8 +12,8 @@ import { REDESIGN } from '../constants/redesign'
 import { requestWithPrimer } from '../utils/permissionPrimer'
 import { requestNotifications } from '../utils/notifPermission'
 import { orderStatusShown, orderTimeline, formatOrderCode, shouldPollOrders, orderPushCovered, orderNotifyView, ORDER_POLL_MS,
-  orderTimelineShown, autoSendView, autoFastPoll, AUTO_POLL_MS, buildOrderMessage, serverOrderLines, orderWhatsAppUrl } from '../constants/eatery'
-import { autoOrderCopy, pendingAutoOrders } from '../utils/eateryAutoOrders'
+  orderTimelineShown, autoSendView, autoCardPhase, autoBodyKey, autoFastPoll, AUTO_POLL_MS, buildOrderMessage, serverOrderLines, orderWhatsAppUrl } from '../constants/eatery'
+import { autoOrderCopy, pendingAutoOrders, markWhatsAppOpened, autoOrderHidden } from '../utils/eateryAutoOrders'
 
 // ─── Yeme-İçme: "Siparişin" — where the customer's recent orders stand (20261193/94) ──────────────────────
 // Approved mock-up (dev page v27, item 6): a "Siparişin" card on the restaurant page for 24 h after sending, and a one-line strip
@@ -165,8 +165,8 @@ const stepLabel = (order, lang) => {
 
 // The clock an order is measured against: for one sent from this app run, its own start plus the time passed here (the
 // phone's clock may be off); else the phone's clock.
-const nowFor = order => {
-  const sentAt = autoOrderCopy(order.code)?.sentAt
+const nowFor = (order, userId) => {
+  const sentAt = autoOrderCopy(order.code, userId)?.sentAt
   return sentAt ? Date.parse(order.created_at) + (Date.now() - sentAt) : Date.now()
 }
 
@@ -175,19 +175,22 @@ const AUTO_PHASE = {
   reached:   { title: 'eateryAutoReached', icon: 'phone-portrait-outline' },
   confirmed: { title: 'eateryAutoConfirmed', icon: 'checkmark-circle' },
   fallback:  { title: 'eateryAutoFailed', icon: 'alert-circle-outline' },
+  opened:    { title: 'eateryAutoWaOpened', icon: 'logo-whatsapp' },
 }
-const CALL_KEY = { not_delivered: 'eateryAutoCallFirst', not_confirmed: 'eateryAutoCallConfirm' }
 
 // An automatic order until the restaurant's own status takes over: how the sending went and what to do if it is slow.
-// actions = { orderDigits, onWhatsApp(url), onCall | null }.
-function AutoRow({ order, view, lang, actions, onChanged }) {
+// actions = { orderDigits, onWhatsApp(url) -> Promise<opened>, onCall | null }.
+function AutoRow({ order, view, lang, userId, actions, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)   // null | 'eateryAutoTooLate' | 'eateryAutoErr'
+  const [, redraw] = useState(0)   // the copy is not state
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
-  const copy = autoOrderCopy(order.code)
+  const copy = autoOrderCopy(order.code, userId)
+  const phase = autoCardPhase(view, copy)
+  const opened = phase === 'opened'
   const canSend = view.offerSend && !!copy && !!actions?.orderDigits
-  const lost = view.offerSend && !canSend
+  const lost = view.offerSend && !canSend && !opened
   // The server is asked FIRST: it cancels the automatic send, so the restaurant never gets the order twice.
   const sendByWhatsApp = async () => {
     if (busy) return
@@ -200,32 +203,37 @@ function AutoRow({ order, view, lang, actions, onChanged }) {
     } catch { /* status stays null: an error text, no WhatsApp */ }
     if (!mounted.current) return
     setBusy(false)
-    if (status === 'fallback') actions.onWhatsApp(orderWhatsAppUrl(actions.orderDigits, buildOrderMessage(serverOrderLines(copy), copy.note, order.code, copy.delivery)))
-    else setProblem(status === 'too_late' ? 'eateryAutoTooLate' : 'eateryAutoErr')
+    if (status === 'fallback') {
+      actions.onWhatsApp(orderWhatsAppUrl(actions.orderDigits, buildOrderMessage(serverOrderLines(copy), copy.note, order.code, copy.delivery))).then(ok => {
+        if (!ok) return
+        markWhatsAppOpened(order.code, userId)
+        if (mounted.current) redraw(n => n + 1)
+      })
+    } else setProblem(status === 'too_late' ? 'eateryAutoTooLate' : 'eateryAutoErr')
     onChanged()
   }
-  const call = (view.call || lost) && actions?.onCall
-  const body = lost ? 'eateryAutoNoCopy' : view.call ? CALL_KEY[view.call] : view.phase === 'fallback' ? 'eateryAutoFallbackBody' : view.offerSend ? 'eateryAutoSlow' : null
-  const bad = view.phase === 'fallback'
+  const call = !opened && (view.call || lost) && !!actions?.onCall
+  const body = autoBodyKey(view, { phase, canSend, canCall: !!actions?.onCall })
+  const bad = phase === 'fallback'
   return (
     <View style={s.auto}>
       <View style={s.autoHead} accessibilityLiveRegion="polite">
-        <Ionicons name={AUTO_PHASE[view.phase].icon} size={20} color={bad ? colors.dangerInk : colors.primaryDark} />
-        <Text style={[s.autoTitle, bad && s.autoBad]}>{t(AUTO_PHASE[view.phase].title, lang)}</Text>
+        <Ionicons name={AUTO_PHASE[phase].icon} size={20} color={bad ? colors.dangerInk : colors.primaryDark} />
+        <Text style={[s.autoTitle, bad && s.autoBad]}>{t(AUTO_PHASE[phase].title, lang)}</Text>
       </View>
       {!!body && <Text style={s.autoBody} accessibilityLiveRegion="polite">{t(body, lang)}</Text>}
-      {!!call && <Button fullWidth icon="call-outline" title={t('eateryAutoCall', lang)} onPress={actions.onCall} />}
-      {canSend && <Button fullWidth variant={call ? 'secondary' : 'primary'} icon="logo-whatsapp" title={t('eateryOrderSend', lang)} onPress={sendByWhatsApp} loading={busy} />}
+      {!!call && <Button fullWidth wrap icon="call-outline" title={t('eateryAutoCall', lang)} onPress={actions.onCall} />}
+      {canSend && <Button fullWidth wrap variant={call || opened ? 'secondary' : 'primary'} icon="logo-whatsapp" title={t(opened ? 'eateryAutoWaAgain' : 'eateryOrderSend', lang)} onPress={sendByWhatsApp} loading={busy} />}
       {!!problem && <Text style={s.autoBody} accessibilityLiveRegion="polite">{t(problem, lang)}</Text>}
     </View>
   )
 }
 
 // The restaurant page's card: "Siparişin" + the code, the timeline (or the cancel reason), the hint and the notify row.
-export function OrderStatusCard({ order, lang, onChanged, pushCovered = false, stale = false, actions = null }) {
+export function OrderStatusCard({ order, lang, userId = null, onChanged, pushCovered = false, stale = false, actions = null }) {
   const tl = orderTimeline(order)
   const code = formatOrderCode(order.code)
-  const view = autoSendView(order, nowFor(order))
+  const view = autoSendView(order, nowFor(order, userId))
   // The restaurant's own timeline (and its notify row) once it has confirmed, where status is in use.
   const auto = !!view && !(view.phase === 'confirmed' && orderTimelineShown(order))
   const notify = orderNotifyView(order, pushCovered)
@@ -238,7 +246,7 @@ export function OrderStatusCard({ order, lang, onChanged, pushCovered = false, s
         {!!code && <View style={s.code} accessible accessibilityLabel={t('eateryOsCode', lang).replace('{code}', () => code)}><Text style={s.codeText}>{code}</Text></View>}
       </View>
       {auto ? (
-        <AutoRow order={order} view={view} lang={lang} actions={actions} onChanged={onChanged} />
+        <AutoRow order={order} view={view} lang={lang} userId={userId} actions={actions} onChanged={onChanged} />
       ) : tl.cancelled ? (
         <View style={s.cancel}>
           <Text accessibilityLiveRegion="polite">
@@ -270,19 +278,28 @@ export function OrderStatusCard({ order, lang, onChanged, pushCovered = false, s
 
 // The list's one-line strip: <restaurant> (shrinks first) · [TEST] · <status> (never pushed off) -> that restaurant's page, where
 // the card is. "Siparişin" is spoken, not shown.
-function OrderStrip({ order, lang, onOpen }) {
-  const view = autoSendView(order, nowFor(order))
+// An automatic order stacks the name over the status (both are long); a real failure is red.
+function OrderStrip({ order, lang, userId, onOpen }) {
+  const view = autoSendView(order, nowFor(order, userId))
   const auto = !!view && !(view.phase === 'confirmed' && orderTimelineShown(order))
-  const status = auto ? t(AUTO_PHASE[view.phase].title, lang) : stepLabel(order, lang)
+  const phase = auto ? autoCardPhase(view, autoOrderCopy(order.code, userId)) : null
+  const status = auto ? t(AUTO_PHASE[phase].title, lang) : stepLabel(order, lang)
+  const bad = phase === 'fallback'
+  const ink = bad ? colors.dangerInk : colors.primaryDark
   const label = [t('eateryOsTitle', lang), order.partner_name, order.is_test === true && t('eateryOsTest', lang), status].filter(Boolean).join(', ')
   return (
     <Pressable onPress={() => onOpen(order)} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => [s.strip, pressed && { opacity: press.small }]}>
-      <Ionicons name="receipt-outline" size={18} color={colors.primaryDark} />
-      <Text style={s.stripName} numberOfLines={1}>{order.partner_name}</Text>
-      {order.is_test === true && <View style={s.testSm}><Text style={s.testText}>{t('eateryOsTest', lang)}</Text></View>}
-      <Text style={s.stripStatus} numberOfLines={auto ? 2 : 1}>{status}</Text>
-      <Ionicons name="chevron-forward" size={18} color={colors.primaryDark} />
+      style={({ pressed }) => [s.strip, bad && s.stripBad, pressed && { opacity: press.small }]}>
+      <Ionicons name="receipt-outline" size={18} color={ink} />
+      {auto ? (
+        <View style={s.stripStack}>
+          <Text style={[s.stripNameStacked, { color: ink }]} numberOfLines={1}>{order.partner_name}</Text>
+          <Text style={[s.stripStatusStacked, { color: ink }]} numberOfLines={2}>{status}</Text>
+        </View>
+      ) : <Text style={s.stripName} numberOfLines={1}>{order.partner_name}</Text>}
+      {order.is_test === true && <View style={[s.testSm, bad && s.testOnBad]}><Text style={s.testText}>{t('eateryOsTest', lang)}</Text></View>}
+      {!auto && <Text style={s.stripStatus} numberOfLines={1}>{status}</Text>}
+      <Ionicons name="chevron-forward" size={18} color={ink} />
     </Pressable>
   )
 }
@@ -292,6 +309,7 @@ function OrderStrip({ order, lang, onOpen }) {
 // a push tap); onReveal runs once per bump when that read has a card to show (the restaurant page scrolls up to it).
 export default function EateryOrderStatusList({ lang, active = true, partnerId = null, refreshKey = 0, onReveal = null, onOpen = null, auto = null }) {
   const [orders, setOrders] = useState([])
+  const [userId, setUserId] = useState(null)   // order copies are read only for the account that sent them
   const [appActive, setAppActive] = useState(AppState.currentState === 'active')
   const alive = useRef(true)
   const loadedKey = useRef(0)   // the refreshKey the rows on screen were read for
@@ -302,6 +320,9 @@ export default function EateryOrderStatusList({ lang, active = true, partnerId =
   const [stale, setStale] = useState(false)   // the last read failed: what is on screen may be old
   const load = useCallback(async () => {
     const key = keyRef.current
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!alive.current) return
+    setUserId(session?.user?.id ?? null)
     const data = await fetchMyOrders()
     if (!alive.current) return
     if (!data) { setStale(true); return }   // offline: keep what is on screen, and say so
@@ -322,8 +343,8 @@ export default function EateryOrderStatusList({ lang, active = true, partnerId =
   useEffect(() => { if (active && appActive) load() }, [active, appActive, refreshKey, load])
 
   const [, setTick] = useState(0)
-  const pending = pendingAutoOrders(orders, partnerId, Date.now())   // just sent, not in the server's list yet
-  const shown = [...pending, ...orders].filter(o => orderStatusShown(o) && (!partnerId || o.partner_id === partnerId))
+  const pending = pendingAutoOrders(orders, partnerId, Date.now(), userId)   // just sent, not in the server's list yet
+  const shown = [...pending, ...orders].filter(o => orderStatusShown(o) && !autoOrderHidden(o.code) && (!partnerId || o.partner_id === partnerId))
   const poll = shouldPollOrders({ active, appActive, orders: shown })
   const revealed = useRef(0)
   useEffect(() => {
@@ -338,7 +359,7 @@ export default function EateryOrderStatusList({ lang, active = true, partnerId =
   }, [poll, load])
 
   // The first five minutes of an automatic order: read every few seconds, and re-render so the timed prompts appear.
-  const fast = active && appActive && shown.some(o => autoFastPoll(o, nowFor(o)))
+  const fast = active && appActive && shown.some(o => autoFastPoll(o, nowFor(o, userId)))
   useEffect(() => {
     if (!fast) return
     const id = setInterval(() => { setTick(n => n + 1); load() }, AUTO_POLL_MS)
@@ -349,8 +370,8 @@ export default function EateryOrderStatusList({ lang, active = true, partnerId =
   return (
     <View style={s.list}>
       {shown.map(o => (partnerId
-        ? <OrderStatusCard key={o.code} order={o} lang={lang} onChanged={load} pushCovered={pushCovered} stale={stale} actions={auto} />
-        : <OrderStrip key={o.code} order={o} lang={lang} onOpen={onOpen} />))}
+        ? <OrderStatusCard key={o.code} order={o} lang={lang} userId={userId} onChanged={load} pushCovered={pushCovered} stale={stale} actions={auto} />
+        : <OrderStrip key={o.code} order={o} lang={lang} userId={userId} onOpen={onOpen} />))}
     </View>
   )
 }
@@ -363,6 +384,7 @@ const s = StyleSheet.create({
   title:       { ...type.sectionHeading, color: colors.textPrimary, flex: 1 },
   test:        { borderRadius: radii.pill, backgroundColor: colors.dangerLight, paddingHorizontal: space[8], paddingVertical: 2 },
   testSm:      { borderRadius: radii.pill, backgroundColor: colors.dangerLight, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },
+  testOnBad:   { backgroundColor: colors.surface },
   testText:    { ...type.meta, fontFamily: font.semibold, color: colors.dangerInk },
   code:        { borderRadius: radii.pill, backgroundColor: colors.soft, paddingHorizontal: space[8], paddingVertical: 2, flexShrink: 0 },
   codeText:    { ...type.meta, fontFamily: font.semibold, color: colors.textPrimary, fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
@@ -370,6 +392,10 @@ const s = StyleSheet.create({
   strip:       { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space[8], borderRadius: radii.md, backgroundColor: colors.primaryLight, paddingHorizontal: space[12], paddingVertical: space[8] },
   stripName:   { ...type.body, fontFamily: font.semibold, color: colors.primaryDark, flex: 1, minWidth: 0 },
   stripStatus: { ...type.small, fontFamily: font.semibold, color: colors.primaryDark, flexShrink: 0, maxWidth: '60%' },
+  stripBad:    { backgroundColor: colors.dangerLight },
+  stripStack:  { flex: 1, minWidth: 0 },
+  stripNameStacked:   { ...type.body, fontFamily: font.semibold },
+  stripStatusStacked: { ...type.small },
   steps:       { marginTop: space[12] },
   auto:        { marginTop: space[12], gap: space[8] },
   autoHead:    { flexDirection: 'row', alignItems: 'center', gap: space[8] },
