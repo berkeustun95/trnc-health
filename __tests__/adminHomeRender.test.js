@@ -469,3 +469,58 @@ describe('Home follows the live Reports count', () => {
     await done()
   })
 })
+
+describe('WhatsApp orders on Home', () => {
+  const order = (code, outcome, min, more = {}) => ({ code, created_at: new Date(Date.now() - min * 60e3 - 1000).toISOString(), partner_name: 'Test Diner', outcome, is_test: false,
+    display_name: 'Private Person', email_masked: 'p***@e***.com', ...more })
+  const people = rows => { mockRpc.admin_eatery_auto_order_people = { data: { total: rows.length, rows }, error: null } }
+
+  test('stuck and new orders: rows, headline, tile; never the customer', async () => {
+    people([order('NEW111', 'in_progress', 1), order('STK222', 'delivered', 12, { is_test: true }), order('OK3333', 'confirmed', 5)])
+    await mount()
+    expect(headline()).toBe('2 things need you')
+    expect(text()).toContain('2 orders')
+    expect(text()).toContain('Test Diner \u00B7 STK222 \u00B7 12 min ago \u00B7 Test')
+    expect(text()).toContain('Test Diner \u00B7 NEW111 \u00B7 1 min ago')
+    expect(text()).not.toContain('OK3333')
+    expect(text()).not.toMatch(/Private Person|p\*\*\*@/)
+    expect(text().indexOf('STK222')).toBeLessThan(text().indexOf('NEW111'))
+    expect(tile('Orders').props.accessibilityLabel).toBe('Orders, 1 stuck \u00B7 1 new')
+    expect(screen.getByLabelText('Stuck: not confirmed, Test Diner, STK222, 12 min ago, Test')).toBeTruthy()
+  })
+  test('more than five orders: five rows, then "and N more orders"', async () => {
+    people(Array.from({ length: 7 }, (_, i) => order(`C${i}`, 'fell_back', 30)))
+    await mount()
+    expect(text().match(/Stuck: automatic send failed/g)).toHaveLength(5)
+    expect(text()).toContain('and 2 more orders')
+    expect(headline()).toBe('7 things need you')
+  })
+  test('read fails: said on Home, never clear; not deployed yet: quiet', async () => {
+    mockRpc.admin_eatery_auto_order_people = { data: null, error: { code: '42501', message: 'NOT_ADMIN' } }
+    await mount()
+    expect(headline()).toBe('Some checks could not be read')
+    expect(text()).toContain('WhatsApp orders could not be checked')
+    await screen.unmount()
+    delete mockRpc.admin_eatery_auto_order_people
+    await mount()
+    expect(headline()).toBe('All clear')
+    expect(tile('Orders').props.accessibilityLabel).toBe('Orders, Not available yet')
+  })
+  test('the tile opens Orders on Automatic orders; an order row opens it on Order summary; both halves switch', async () => {
+    mockRpc.admin_eatery_auto_orders = { data: [], error: null }
+    people([order('STK222', 'fell_back', 12)])
+    const selected = label => screen.getByRole('button', { name: label }).props.accessibilityState.selected
+    await mount()
+    await fireEvent.press(tile('Orders'))
+    await waitFor(() => expect(selectedTab()).toEqual(['More']))
+    expect(selected('Automatic orders')).toBe(true)
+    expect(selected('Order summary')).toBe(false)
+    await fireEvent.press(screen.getByRole('button', { name: 'Order summary' }))
+    expect(selected('Order summary')).toBe(true)
+    await fireEvent.press(tab('Home'))
+    await waitFor(() => expect(text()).toContain('STK222'))
+    await fireEvent.press(screen.getByLabelText(/STK222/))
+    await waitFor(() => expect(selectedTab()).toEqual(['More']))
+    expect(selected('Order summary')).toBe(true)
+  })
+})

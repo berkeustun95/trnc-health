@@ -91,6 +91,7 @@ beforeEach(() => {
   mockNever.current = false
   mockProfilesUpdate = { data: [{ id: 'u1' }], error: null }
   mockRpc.admin_data_jobs = { data: [okJob('job_ok')], error: null }
+  mockRpc.admin_eatery_auto_order_people = { data: { total: 0, rows: [] }, error: null }
   mockRpc.admin_partner_directory = DIR_OK
   mockRpc.admin_user_counts = { data: { total: 1, new_today: 0, new_week: 0, new_month: 0, daily: [{ day: '2026-11-16', n: 1 }, { day: '2026-11-17', n: 2 }], accounts: 1, guests: 0, platform_ios: 0, platform_android: 0, platform_unknown: 1 }, error: null }
   mockTables.content_reports = { count: 0 }

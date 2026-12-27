@@ -101,7 +101,8 @@ describe('source pins', () => {
   })
   test('the tab is registered beside the other restaurant tools', () => {
     const admin = src('screens/AdminScreen.js')
-    expect(admin).toContain("<RestaurantAutoOrdersTab lang={adminLang} onBusyChange={setPinBusy} />")
-    expect(require('../utils/adminPartners').GROUPS.find(g => g.key === 'eatery').tools.map(x => x.tab)).toContain('RestaurantAutoOrders')
+    expect(admin).toMatch(/<OrdersTab [^>]*lang=\{adminLang\}[^>]*busy=\{pinBusy\} onBusyChange=\{setPinBusy\} \/>/)
+    expect(src('components/admin/OrdersTab.js')).toContain('<RestaurantAutoOrdersTab lang={lang} onBusyChange={onBusyChange} />')
+    expect(require('../utils/adminPartners').GROUPS.find(g => g.key === 'eatery').tools.map(x => x.tab)).toContain('Orders')
   })
 })
