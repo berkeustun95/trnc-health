@@ -4866,6 +4866,8 @@ WITH report AS (
                        'eatery_order_send_claim', 'eatery_order_send_result', 'eatery_order_template_refused', 'eatery_order_confirm', 'eatery_order_admin_alert', 'eatery_order_send_due', 'eatery_order_send_due_ids',
                        'eatery_order_send_sweep', 'eatery_order_send_wake', 'eatery_order_contact_check', 'eatery_order_text', 'ada_is_owner', 'eatery_auto_order_guard')), false)
     WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  -- Shared by the 20261321 and 20261335 bodies on purpose: every shape below is in both (20261335 only adds an early return between the decision and the order insert). Whether an
+  -- unconfirmed_open call writes an order is NOT asserted here: the 20261335 token owns it, and the 20261336 token the undone state.
   UNION ALL SELECT '20261321_eatery_auto_orders','place_eatery_order body: request id first, the replay answer before the partner read, the price check (prices_changed) BEFORE the first order INSERT, the same advisory locks and 5-per-hour cap as create_eatery_order, the guest / switch / global-switch / contact / limit decisions, contact and send rows written only for auto; create_eatery_order carries NONE of it',
     COALESCE((SELECT position('invalid_request_id' IN p.prosrc) > 0
                      AND position('invalid_request_id' IN p.prosrc) < position('v_prev.code' IN p.prosrc) AND position('v_prev.code' IN p.prosrc) < position('partner_unavailable' IN p.prosrc)
@@ -4981,6 +4983,30 @@ WITH report AS (
          AND COALESCE((SELECT count(*) = 0 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.eatery_partners') AND a.attname = 'auto_order_enabled' AND NOT a.attisdropped), false)
          AND COALESCE((SELECT count(*) = 0 FROM public.data_jobs WHERE key IN ('eatery-order-send', 'purge-eatery-order-contacts')), false) END
   -- 1322-END
+  -- 1335-BEGIN
+  -- 20261335: an unconfirmed_open answer creates nothing. Red until applied, never an error (to_regprocedure / catalogs / COALESCE). Filtered once 20261336 (its held undo) is
+  -- recorded and 20261335 is not, or once 20261322 has taken the whole feature out.
+  UNION ALL SELECT '20261335_eatery_auto_order_no_ghost','place_eatery_order: unconfirmed_open returns the code-less answer between the decision and the order insert, so no order, contact or send row is written; every other decision still inserts; the comment says so',
+    COALESCE((SELECT p.prosrc ~ 'IF v_result = ''unconfirmed_open'' THEN\s+RETURN jsonb_build_object\(''code'', NULL, ''lines'', NULL, ''total'', NULL, ''currency'', NULL, ''expires_at'', NULL,\s+''auto'', false, ''reason'', ''unconfirmed_open'', ''send_state'', NULL, ''replay'', false\);\s+END IF;'
+                     AND position('v_result := ''unconfirmed_open'';' IN p.prosrc) > 0
+                     AND position('v_result := ''unconfirmed_open'';' IN p.prosrc) < position('IF v_result = ''unconfirmed_open'' THEN' IN p.prosrc)
+                     AND position('IF v_result = ''unconfirmed_open'' THEN' IN p.prosrc) < position('INSERT INTO public.eatery_orders' IN p.prosrc)
+                     AND p.prosrc LIKE '%v_result := ''auto'';%INSERT INTO public.eatery_orders%INSERT INTO public.eatery_order_contacts%INSERT INTO public.eatery_order_sends%'
+                     AND obj_description(p.oid, 'pg_proc') LIKE '%unconfirmed_open (20261335) creates NOTHING%'
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261336_undo_eatery_auto_order_no_ghost.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261335_eatery_auto_order_no_ghost.sql'))
+      AND NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+  -- 1335-END
+  -- 1336-BEGIN
+  -- 20261336 (the undo of 20261335, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261335 is NOT recorded, the END STATE is asserted:
+  -- the decision is still made and the order is inserted again with no early return (or the function is gone, when 20261322 followed).
+  UNION ALL SELECT '20261336_undo_eatery_auto_order_no_ghost','undone state: pending until 20261336 is applied; then (20261335 not recorded) place_eatery_order has no unconfirmed_open early return and inserts the plain order again',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261336_undo_eatery_auto_order_no_ghost.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261335_eatery_auto_order_no_ghost.sql') THEN true
+         WHEN to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)') IS NULL THEN (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261322_undo_eatery_auto_orders.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'))
+    ELSE COALESCE((SELECT p.prosrc NOT LIKE '%IF v_result = ''unconfirmed_open'' THEN%' AND p.prosrc LIKE '%v_result := ''unconfirmed_open'';%INSERT INTO public.eatery_orders%'
+                     FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false) END
+  -- 1336-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
