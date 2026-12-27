@@ -154,16 +154,27 @@ describe('call sites', () => {
 })
 
 describe('one unconfirmed automatic order at a time', () => {
-  test('only the automatic path with that reason is stopped', () => {
-    const data = { auto: false, reason: 'unconfirmed_open' }
-    expect(E.autoOrderBlocked({ ok: true }, data)).toBe(true)
-    expect(E.autoOrderBlocked(null, data)).toBe(false)
-    expect(E.autoOrderBlocked({ ok: true }, { auto: false, reason: 'auto_limit' })).toBe(false)
-    expect(E.autoOrderBlocked({ ok: true }, { auto: true, reason: null })).toBe(false)
+  const data = { auto: false, reason: 'unconfirmed_open' }
+  test('after a lost answer on this screen: stopped, only on the automatic path and only for that reason', () => {
+    expect(E.autoOrderBlocked({ ok: true }, data, true)).toBe(true)
+    expect(E.autoOrderBlocked(null, data, true)).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: false, reason: 'auto_limit' }, true)).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: true, reason: null }, true)).toBe(false)
+  })
+  test('a deliberate second order takes the WhatsApp path', () => {
+    expect(E.autoOrderBlocked({ ok: true }, data, false)).toBe(false)
+  })
+  test('the screen remembers a lost answer until the server answers again', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    expect(screen).toContain('const lostRef = useRef(false)')
+    expect(screen).toContain("if (kind !== 'generic') lostRef.current = false")
+    expect(screen).toContain('else if (own) lostRef.current = true')
+    // read for the decision before this reply resets it
+    expect(screen.indexOf('autoOrderBlocked(own, data, lostRef.current)')).toBeLessThan(screen.indexOf("if (kind !== 'generic') lostRef.current = false"))
   })
   test('the screen stops before WhatsApp and hides the order that never went out', () => {
     const screen = src('screens/EateryPartnerScreen.js')
-    const at = screen.indexOf("else if (autoOrderBlocked(own, data)) { kind = 'waiting'; hideAutoOrder(data.code) }")
+    const at = screen.indexOf("else if (autoOrderBlocked(own, data, lostRef.current)) { kind = 'waiting'; hideAutoOrder(data.code) }")
     expect(at).toBeGreaterThan(-1)
     const stop = screen.indexOf('if (!res) {', at)
     expect(stop).toBeGreaterThan(at)
