@@ -7,7 +7,7 @@ import { t } from '../constants/i18n'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import {
   EATERY_CATEGORY_KEY, eateryContacts, eateryMenuUrl, eateryMenuSections, eateryPhotos, eateryWeek,
-  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, autoOrderBlocked, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
+  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, autoErrorKind, autoOrderBlocked, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
 } from '../constants/eatery'
 import { colors, font, type, radii, space, motion, listBottomPad, withAlpha, press } from '../constants/theme'
 import { ScreenHeader, Card, Button, RemoteImage, PageCanvas } from '../components/ui'
@@ -514,22 +514,21 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       const { data, error } = own
         ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
         : await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
-      if (error || !data) kind = orderErrorKind(error)
+      if (error || !data) kind = own ? autoErrorKind(error) : orderErrorKind(error)
       else {
         answered = true
         if (autoOrderBlocked(own, data, autoAnswerWasLost(userId, partner.id))) { kind = 'waiting'; hideAutoOrder(data.code) }
         // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
         else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
       }
-    } catch { kind = 'generic' }
+    } catch { kind = own && !answered ? 'lost' : 'generic' }
     if (own) settleAutoAttempt(userId, partner.id, answered, kind)
     sendingRef.current = false
     setSending(false)
     if (!res) {
-      // Automatic path, no usable answer: the order may have landed. The same tap again reuses its request id.
-      const lost = kind === 'generic' && !!own
-      setOrderError(lost ? 'lost' : kind)
-      if (lost || kind === 'waiting') setStatusTick(n => n + 1)   // "Siparişin" shows what did land
+      // 'lost': the order may have landed. The same tap again reuses its request id.
+      setOrderError(kind)
+      if (kind === 'lost' || kind === 'waiting') setStatusTick(n => n + 1)   // "Siparişin" shows what did land
       if (kind === 'closed') setNow(new Date())   // the server read the clock first: show the closed state
       if (kind === 'prices' || kind === 'items') onRefresh?.()   // reload the menu rows so Sepetim shows the new prices
       return

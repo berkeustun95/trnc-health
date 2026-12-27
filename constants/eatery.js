@@ -511,6 +511,13 @@ export function orderErrorKind(err) {
   return 'generic'
 }
 
+// Automatic path: 'lost' = no answer came back (network, or an error place_eatery_order did not raise itself), so the order may
+// have landed. Its own refusals are P0001 (20261321): an answer, with the usual text.
+export function autoErrorKind(err) {
+  const kind = orderErrorKind(err)
+  return kind === 'generic' && err?.code !== 'P0001' ? 'lost' : kind
+}
+
 // The ONLY arguments create_eatery_order receives: ids and quantities (and, for a line with options, their ids and quantities),
 // plus p_mode = the order TYPE alone, 'pickup' | 'delivery' (20261193; Berke 2026-11-12), so the restaurant can show the right status.
 // Anything else as mode (an address object, a typo) sends no p_mode at all. Delivery details (address, phone, location) travel in the
