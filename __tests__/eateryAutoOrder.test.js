@@ -3,6 +3,7 @@ const path = require('path')
 const E = require('../constants/eatery')
 
 const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+const store = require('../utils/eateryAutoOrders')
 
 describe('normalizeOrderPhone', () => {
   const ok = value => ({ ok: true, value })
@@ -99,12 +100,16 @@ describe('order arguments', () => {
     expect(args.p_items).toEqual(E.orderRpcArgs('p', lines).p_items)
     expect(Object.keys(args.p_contact)).toEqual(['phone', 'note', 'delivery'])
     expect(args.p_contact.note).toBe('no onion')
-    expect(args.p_contact.delivery).toEqual({ kind: 'home', name: '', street: 'Atatürk Cd.', building: '4', district: 'Karakol', floor: '', flat: '', directions: 'blue door', call_phone: '+905331234567', lat: 35.1, lng: 33.3 })
+    expect(args.p_contact.delivery).toEqual({ kind: 'home', name: '', street: 'Atatürk Cd.', building: '4', district: 'Karakol', floor: '', flat: '', directions: 'blue door', call_phone: '', lat: 35.1, lng: 33.3 })
   })
   test('pick-up carries no delivery; an empty note is left out; half a pin or a bad courier number is dropped', () => {
     expect(E.placeOrderArgs('p', lines, 'pickup', 'r', expected, { phone: '+905330000000', note: ' ', delivery }).p_contact).toEqual({ phone: '+905330000000' })
     const d = E.placeOrderArgs('p', lines, 'delivery', 'r', expected, { phone: '+905330000000', delivery: { ...delivery, coords: { lat: 35.1 }, callPhone: 'x' } }).p_contact.delivery
     expect([d.lat, d.lng, d.call_phone]).toEqual([undefined, undefined, ''])
+  })
+  test('the address courier number never leaves the phone on the automatic path (only the number typed at sending)', () => {
+    expect(JSON.stringify(args.p_contact)).not.toContain('905331234567')
+    expect(args.p_contact.phone).toBe('+905330000000')
   })
   test('server length limits', () => {
     const long = 'a'.repeat(300)
@@ -145,5 +150,92 @@ describe('call sites', () => {
     expect(card).toContain("supabase.rpc('eatery_order_fallback', { p_code: order.code })")
     expect(card).toMatch(/status === 'fallback'/)
     expect(card).not.toMatch(/AsyncStorage/)
+  })
+})
+
+describe('one unconfirmed automatic order at a time', () => {
+  test('only the automatic path with that reason is stopped', () => {
+    const data = { auto: false, reason: 'unconfirmed_open' }
+    expect(E.autoOrderBlocked({ ok: true }, data)).toBe(true)
+    expect(E.autoOrderBlocked(null, data)).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: false, reason: 'auto_limit' })).toBe(false)
+    expect(E.autoOrderBlocked({ ok: true }, { auto: true, reason: null })).toBe(false)
+  })
+  test('the screen stops before WhatsApp and hides the order that never went out', () => {
+    const screen = src('screens/EateryPartnerScreen.js')
+    const at = screen.indexOf("else if (autoOrderBlocked(own, data)) { kind = 'waiting'; hideAutoOrder(data.code) }")
+    expect(at).toBeGreaterThan(-1)
+    const stop = screen.indexOf('if (!res) {', at)
+    expect(stop).toBeGreaterThan(at)
+    expect(screen.indexOf("go('order_whatsapp'", at)).toBeGreaterThan(screen.indexOf('return', stop))
+  })
+})
+
+describe('order copies never cross accounts', () => {
+  const copy = x => ({ code: 'AB23CD45', userId: 'u1', partnerId: 'p', partnerName: 'P', lines: [], fulfilment: 'pickup', sentAt: 1000, ...x })
+  beforeEach(() => store.clearAutoOrders())
+
+  test('read back and listed only for the account that sent it', () => {
+    store.rememberAutoOrder(copy())
+    expect(store.autoOrderCopy('AB23CD45', 'u1')?.code).toBe('AB23CD45')
+    expect(store.pendingAutoOrders([], 'p', 2000, 'u1')).toHaveLength(1)
+    for (const other of ['u2', null, undefined]) {
+      expect(store.autoOrderCopy('AB23CD45', other)).toBeNull()
+      expect(store.pendingAutoOrders([], 'p', 2000, other)).toEqual([])
+    }
+  })
+  test('a copy without an account is nobody\'s', () => {
+    store.rememberAutoOrder(copy({ userId: undefined }))
+    expect(store.autoOrderCopy('AB23CD45', undefined)).toBeNull()
+  })
+  test('clearAutoOrders forgets copies and hidden codes', () => {
+    store.rememberAutoOrder(copy())
+    store.hideAutoOrder('ZZ23CD45')
+    expect(store.autoOrderHidden('ZZ23CD45')).toBe(true)
+    store.clearAutoOrders()
+    expect(store.autoOrderCopy('AB23CD45', 'u1')).toBeNull()
+    expect(store.autoOrderHidden('ZZ23CD45')).toBe(false)
+  })
+  test('sign-out clears them once the session has ended', () => {
+    const signOut = src('utils/signOut.js')
+    const finish = signOut.slice(signOut.indexOf('async function finish('), signOut.indexOf('export async function signOutThisDevice'))
+    expect(finish).toMatch(/if \(!result\?\.error\) \{[^}]*clearAutoOrders\(\)/)
+  })
+  test('WhatsApp opened is remembered on the copy, for its own account only', () => {
+    store.rememberAutoOrder(copy())
+    store.markWhatsAppOpened('AB23CD45', 'u2')
+    expect(store.autoOrderCopy('AB23CD45', 'u1').whatsappOpenedAt).toBeUndefined()
+    store.markWhatsAppOpened('AB23CD45', 'u1')
+    expect(store.autoOrderCopy('AB23CD45', 'u1').whatsappOpenedAt).toBeGreaterThan(0)
+  })
+})
+
+describe('what the automatic order card says', () => {
+  const view = x => ({ phase: 'sending', offerSend: false, call: null, ...x })
+  const key = (v, x) => E.autoBodyKey(v, { phase: v.phase, canSend: false, canCall: false, ...x })
+
+  test('after WhatsApp was opened: calm, and nothing is claimed; the restaurant\'s own news still wins', () => {
+    const opened = { whatsappOpenedAt: 1 }
+    expect(E.autoCardPhase(view({ phase: 'fallback' }), opened)).toBe('opened')
+    expect(E.autoCardPhase(view(), opened)).toBe('opened')
+    expect(E.autoCardPhase(view({ phase: 'reached' }), opened)).toBe('reached')
+    expect(E.autoCardPhase(view({ phase: 'confirmed' }), opened)).toBe('confirmed')
+    expect(E.autoCardPhase(view({ phase: 'fallback' }), null)).toBe('fallback')
+    expect(E.autoBodyKey(view({ phase: 'fallback', offerSend: true }), { phase: 'opened', canSend: true, canCall: true })).toBe('eateryAutoWaOpenedBody')
+  })
+  test('never tells the person to tap a button that is not there', () => {
+    expect(key(view({ phase: 'fallback', offerSend: true }), { canSend: true })).toBe('eateryAutoFallbackBody')
+    expect(key(view({ phase: 'fallback' }))).toBe('eateryAutoFailedBody')
+    expect(key(view({ offerSend: true }), { canCall: true })).toBe('eateryAutoNoCopy')
+    expect(key(view({ offerSend: true }))).toBe('eateryAutoNoCopyNoCall')
+    expect(key(view({ call: 'not_delivered' }), { canCall: true })).toBe('eateryAutoCallFirst')
+    expect(key(view({ call: 'not_delivered' }))).toBe('eateryAutoCallFirstNoCall')
+    expect(key(view({ phase: 'reached', call: 'not_confirmed' }), { canCall: true })).toBe('eateryAutoCallConfirm')
+    expect(key(view({ phase: 'reached', call: 'not_confirmed' }))).toBe('eateryAutoCallConfirmNoCall')
+  })
+  test('reached shows the next step; a quiet first minute says nothing', () => {
+    expect(key(view({ phase: 'reached' }))).toBe('eateryAutoReachedNext')
+    expect(key(view())).toBeNull()
+    expect(key(view({ offerSend: true }), { canSend: true })).toBe('eateryAutoSlow')
   })
 })
