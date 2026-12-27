@@ -1019,7 +1019,7 @@
       "what": "Admin Order summary tab for automatic WhatsApp orders (stacked on PR 915; needs migration 20261333 applied and the wa-cost function deployed).",
       "since": "2026-12-27",
       "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "clear": "Only after Berke has seen it on Preview and says go in chat. The privacy line W7 (admins see which account sent each automatic order: name, masked email, restaurant, time; 30 days) must be published BEFORE migration 20261333 is applied: the admin read works without the app."
     }
   ]
 }
