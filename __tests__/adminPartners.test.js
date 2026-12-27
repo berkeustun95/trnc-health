@@ -112,7 +112,7 @@ describe('groups, summary, pills, search', () => {
     const hidden = P.buildSections(rows, { pill: 'hidden', flags: DARK, nowMs: NOW })
     expect(hidden[0].data.map(r => r.name)).toEqual(['B'])
     expect(hidden[0].summary).toBe('1 of 2 live')
-    expect(P.GROUPS.find(g => g.key === 'eatery').tools.map(t => t.tab)).toEqual(['RestaurantPins', 'RestaurantHours'])
+    expect(P.GROUPS.find(g => g.key === 'eatery').tools.map(t => t.tab)).toEqual(['RestaurantPins', 'RestaurantHours', 'RestaurantAutoOrders'])
     expect(P.GROUPS.find(g => g.key === 'cars').tools.map(t => t.tab)).toEqual(['Rental', 'Cars'])
   })
   test('home count = off === true only', () => {

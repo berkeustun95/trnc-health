@@ -133,6 +133,13 @@ describe('call sites', () => {
     expect(screen).toContain('const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true')
     expect(src('screens/EateryScreen.js').match(/const COLS = [^\n]*/)[0]).toContain('auto_order_enabled')
   })
+  test('an automatic order empties the basket as soon as the server answers', () => {
+    const start = screen.indexOf('if (res.auto === true) {')
+    const branch = screen.slice(start, screen.indexOf('armedRef.current = { left: false }', start))
+    expect(branch).toContain('rememberAutoOrder(')
+    expect(branch).toContain('clearBasket()')
+    expect(branch.indexOf('rememberAutoOrder(')).toBeLessThan(branch.indexOf('clearBasket()'))
+  })
   test('the fallback asks the server before WhatsApp', () => {
     const card = src('components/EateryOrderStatus.js')
     expect(card).toContain("supabase.rpc('eatery_order_fallback', { p_code: order.code })")
