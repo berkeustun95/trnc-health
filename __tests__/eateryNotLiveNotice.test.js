@@ -48,8 +48,21 @@ describe('eatery-not-live-notice', () => {
 
 // The whole check with a stubbed network: only the exit code decides whether daily-health is red.
 describe('check-eatery-partner-ids: red or warning', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'scripts/check-eatery-partner-ids.mjs'), 'utf8')
-  const slug = /const SITE_READERS = \{\s*([a-z0-9-]+): \{/.exec(src)[1]
+  // The real script may list no website partner, so a temporary copy gets a fake reader as the first entry of the map.
+  const slug = 'fixture-site'
+  let copy, script
+  beforeAll(() => {
+    const src = fs.readFileSync(path.join(ROOT, 'scripts/check-eatery-partner-ids.mjs'), 'utf8')
+    const anchor = 'const SITE_READERS = {'
+    const found = src.split(anchor).length - 1
+    if (found !== 1) throw new Error(`expected "${anchor}" exactly once in check-eatery-partner-ids.mjs, found ${found}: no fixture reader planted`)
+    copy = fs.mkdtempSync(path.join(os.tmpdir(), 'enl-copy-'))
+    fs.mkdirSync(path.join(copy, 'scripts'))
+    for (const d of ['scripts/lib', 'constants', 'utils']) fs.symlinkSync(path.join(ROOT, d), path.join(copy, d))
+    script = path.join(copy, 'scripts/check-eatery-partner-ids.mjs')
+    fs.writeFileSync(script, src.replace(anchor, `${anchor} '${slug}': { kind: 'firestore', project: 'fixture-project', collection: 'fixture-items', webKey: 'fixture-web-key' }, `))
+  })
+  afterAll(() => { if (copy) fs.rmSync(copy, { recursive: true, force: true }) })
   const run = ({ active, status = 429, ids = ['a'], stored = ['a'], dbStatus = 200 }) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enl-'))
     const out = path.join(dir, 'state.json')
@@ -67,7 +80,7 @@ describe('check-eatery-partner-ids: red or warning', () => {
         if (u.startsWith('https://firestore.googleapis.com/')) return new Response(JSON.stringify({ documents: ${JSON.stringify(ids.map(name => ({ name })))} }), { status: ${status} })
         throw new Error('unexpected request')
       }`)
-    const r = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--import', pathToFileURL(pre).href, path.join(ROOT, 'scripts/check-eatery-partner-ids.mjs'), '--not-live-out', out], {
+    const r = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--import', pathToFileURL(pre).href, script, '--not-live-out', out], {
       cwd: ROOT, encoding: 'utf8',
       env: { ...process.env, HEALTH_VERDICT_DIR: dir, EXPO_PUBLIC_SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'x', EXPO_PUBLIC_SUPABASE_ANON_KEY: 'y' },
     })
