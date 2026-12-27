@@ -133,9 +133,17 @@ export default function RestaurantAutoOrdersTab({ lang, onBusyChange }) {
     const text = typed[row.partner_id] ?? ''
     const wa = autoOrderNumberValid(text) ? text : null
     if (!autoOrderRowView(row, wa !== null).canOn) return
-    setConfirm({ row, wa, shown: wa === null ? row.wa_masked : maskAutoOrderNumber(wa) })
+    setConfirm({ kind: 'on', row, wa, shown: wa === null ? row.wa_masked : maskAutoOrderNumber(wa) })
   }
-  const onConfirm = () => { const c = confirm; setConfirm(null); if (c) run('on', c.row, c.wa) }
+  // A new number on a restaurant that is ON redirects live orders, so it asks first. A number the server would refuse
+  // goes straight to it: nothing changes and the row says why.
+  const save = row => {
+    if (inFlight.current) return
+    const text = typed[row.partner_id] ?? ''
+    if (row.enabled !== true || !autoOrderNumberValid(text)) { run('number', row, text); return }
+    setConfirm({ kind: 'number', row, wa: text, shown: maskAutoOrderNumber(text) })
+  }
+  const onConfirm = () => { const c = confirm; setConfirm(null); if (c) run(c.kind, c.row, c.wa) }
 
   return (
     <KeyboardAwareForm>
@@ -154,15 +162,15 @@ export default function RestaurantAutoOrdersTab({ lang, onBusyChange }) {
             : rows.map(row => (
               <AutoOrderRow key={row.partner_id} row={row} lang={lang} typed={typed[row.partner_id] ?? ''}
                 onType={v => setNumber(row.partner_id, v)} onToggle={next => toggle(row, next)}
-                onSave={() => run('number', row, typed[row.partner_id] ?? '')}
+                onSave={() => save(row)}
                 busy={!!busy} saving={busy === row.partner_id}
                 feedback={feedback?.id === row.partner_id ? feedback : null} />
             ))}
       </ScrollView>
       <ConfirmDialog visible={!!confirm} lang={lang}
-        title={t('adminAutoOrderConfirmTitle', lang)}
-        message={confirm ? fill('adminAutoOrderConfirmBody', lang, { name: confirm.row.name, number: confirm.shown }) : ''}
-        confirmLabel={t('adminAutoOrderConfirmBtn', lang)}
+        title={t(confirm?.kind === 'number' ? 'adminAutoOrderNumberConfirmTitle' : 'adminAutoOrderConfirmTitle', lang)}
+        message={confirm ? fill(confirm.kind === 'number' ? 'adminAutoOrderNumberConfirmBody' : 'adminAutoOrderConfirmBody', lang, { name: confirm.row.name, number: confirm.shown }) : ''}
+        confirmLabel={t(confirm?.kind === 'number' ? 'adminAutoOrderSave' : 'adminAutoOrderConfirmBtn', lang)}
         onConfirm={onConfirm} onCancel={() => setConfirm(null)} />
     </KeyboardAwareForm>
   )
