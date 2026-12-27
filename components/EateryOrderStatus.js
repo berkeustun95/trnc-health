@@ -222,8 +222,8 @@ function AutoRow({ order, view, lang, userId, actions, onChanged }) {
         <Text style={[s.autoTitle, bad && s.autoBad]}>{t(AUTO_PHASE[phase].title, lang)}</Text>
       </View>
       {!!body && <Text style={s.autoBody} accessibilityLiveRegion="polite">{t(body, lang)}</Text>}
-      {!!call && <Button fullWidth icon="call-outline" title={t('eateryAutoCall', lang)} onPress={actions.onCall} />}
-      {canSend && <Button fullWidth variant={call || opened ? 'secondary' : 'primary'} icon="logo-whatsapp" title={t(opened ? 'eateryAutoWaAgain' : 'eateryOrderSend', lang)} onPress={sendByWhatsApp} loading={busy} />}
+      {!!call && <Button fullWidth wrap icon="call-outline" title={t('eateryAutoCall', lang)} onPress={actions.onCall} />}
+      {canSend && <Button fullWidth wrap variant={call || opened ? 'secondary' : 'primary'} icon="logo-whatsapp" title={t(opened ? 'eateryAutoWaAgain' : 'eateryOrderSend', lang)} onPress={sendByWhatsApp} loading={busy} />}
       {!!problem && <Text style={s.autoBody} accessibilityLiveRegion="polite">{t(problem, lang)}</Text>}
     </View>
   )
@@ -297,7 +297,7 @@ function OrderStrip({ order, lang, userId, onOpen }) {
           <Text style={[s.stripStatusStacked, { color: ink }]} numberOfLines={2}>{status}</Text>
         </View>
       ) : <Text style={s.stripName} numberOfLines={1}>{order.partner_name}</Text>}
-      {order.is_test === true && <View style={s.testSm}><Text style={s.testText}>{t('eateryOsTest', lang)}</Text></View>}
+      {order.is_test === true && <View style={[s.testSm, bad && s.testOnBad]}><Text style={s.testText}>{t('eateryOsTest', lang)}</Text></View>}
       {!auto && <Text style={s.stripStatus} numberOfLines={1}>{status}</Text>}
       <Ionicons name="chevron-forward" size={18} color={ink} />
     </Pressable>
@@ -384,6 +384,7 @@ const s = StyleSheet.create({
   title:       { ...type.sectionHeading, color: colors.textPrimary, flex: 1 },
   test:        { borderRadius: radii.pill, backgroundColor: colors.dangerLight, paddingHorizontal: space[8], paddingVertical: 2 },
   testSm:      { borderRadius: radii.pill, backgroundColor: colors.dangerLight, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },
+  testOnBad:   { backgroundColor: colors.surface },
   testText:    { ...type.meta, fontFamily: font.semibold, color: colors.dangerInk },
   code:        { borderRadius: radii.pill, backgroundColor: colors.soft, paddingHorizontal: space[8], paddingVertical: 2, flexShrink: 0 },
   codeText:    { ...type.meta, fontFamily: font.semibold, color: colors.textPrimary, fontVariant: ['tabular-nums'], letterSpacing: 0.5 },

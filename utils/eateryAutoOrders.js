@@ -5,7 +5,7 @@ import { AUTO_SEND_CONFIRM_MS } from '../constants/eatery'
 // Each copy belongs to the account that sent it; sign-out forgets them all (utils/signOut.js).
 const MAX = 10
 const copies = new Map()
-const hidden = new Set()   // orders the server made but nobody sent (unconfirmed_open): no card for them
+const hidden = new Set()   // orders the server made but nobody sent (autoOrderBlocked): no card for them
 
 export function rememberAutoOrder(copy) {
   copies.set(copy.code, copy)

@@ -285,6 +285,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true
   const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: the chosen (or last used) address's number. Never stored.
   const attemptRef = useRef(null)   // { key, id }: the same order sent again after a lost answer keeps its request id
+  const lostRef = useRef(false)     // the last automatic attempt here ended without an answer
   // Teslimat: mode is null until chosen (required). The address is one entry of this phone's address book (utils/eateryAddress.js):
   // the last used one is selected on open; components/AddressEditor.js adds, edits and deletes. coords = its optional map pin.
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
@@ -516,11 +517,13 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
         : await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
       if (error || !data) kind = orderErrorKind(error)
-      else if (autoOrderBlocked(own, data)) { kind = 'waiting'; hideAutoOrder(data.code) }
+      else if (autoOrderBlocked(own, data, lostRef.current)) { kind = 'waiting'; hideAutoOrder(data.code) }
       // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
       else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
     } catch { kind = 'generic' }
     if (kind !== 'generic') attemptRef.current = null
+    if (kind !== 'generic') lostRef.current = false
+    else if (own) lostRef.current = true
     sendingRef.current = false
     setSending(false)
     if (!res) {
