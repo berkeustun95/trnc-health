@@ -224,8 +224,8 @@ describe('a lost answer outlives the restaurant page', () => {
     store.settleAutoAttempt('u1', 'p', false, 'prices', T)
     expect(lost()).toBe(false)
   })
-  test('an answer with data clears both, whatever it says', () => {
-    for (const kind of [null, 'waiting', 'prices']) {
+  test('a reply that was not blocked clears both, whatever else it says', () => {
+    for (const kind of [null, 'prices']) {
       const first = send()
       store.settleAutoAttempt('u1', 'p', false, 'generic', T)
       store.settleAutoAttempt('u1', 'p', true, kind, T)
@@ -233,6 +233,30 @@ describe('a lost answer outlives the restaurant page', () => {
       expect(send()).not.toBe(first)
       store.clearAutoOrders()
     }
+  })
+  // One tap as the screen runs it: decide on the reply, then settle. null kind = auto:true or a plain reply that goes on.
+  const reply = (data, now) => {
+    const blocked = E.autoOrderBlocked({ ok: true }, data, lost(now))
+    store.settleAutoAttempt('u1', 'p', true, blocked ? 'waiting' : null, now)
+    return blocked
+  }
+  const waiting = { auto: false, reason: 'unconfirmed_open' }
+  test('a blocked reply keeps the flag: the next tap is blocked too', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    expect([reply(waiting, T + MIN), reply(waiting, T + 2 * MIN)]).toEqual([true, true])
+    expect(lost(T + 2 * MIN)).toBe(true)
+  })
+  test('a blocked reply does not extend the 30 minutes', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    expect(reply(waiting, T + 29 * MIN)).toBe(true)
+    expect(reply(waiting, T + 30 * MIN)).toBe(false)
+  })
+  test('an automatic reply clears the flag', () => {
+    store.settleAutoAttempt('u1', 'p', false, 'generic', T)
+    expect(reply(waiting, T + MIN)).toBe(true)
+    expect(reply({ auto: true, reason: null }, T + 2 * MIN)).toBe(false)
+    expect(lost(T + 2 * MIN)).toBe(false)
+    expect(reply(waiting, T + 3 * MIN)).toBe(false)
   })
   test('clearAutoOrders (sign-out) wipes both', () => {
     send()
