@@ -370,5 +370,3 @@ Deno.test('logs and answers carry no id and no path', async () => {
   assert(text.includes('move_failed') && text.includes('orphan_row_refused'), 'positive control: the failing runs did log')
   assert(!/[0-9a-f]{8}-[0-9a-f]{4}-|organiser\/|superseded\/|\.jpg|supabase\.co/i.test(text), 'an id or a path leaked')
 })
-
-Deno.test('PLANTED red-first break (removed in the next commit)', () => { throw new Error('planted') })
