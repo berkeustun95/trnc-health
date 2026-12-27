@@ -1004,6 +1004,14 @@
       "since": "2026-12-24",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 929,
+      "commit": "da988e97fe503660cba9066fb76f0c3dc43c068e",
+      "what": "Privacy policy: enquiries to Döveç Group + one combined policy-updated notice, LEGAL_VERSION 2026-12-28",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Döveç launch day only: after Berke's go on the policy text and the notice. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
