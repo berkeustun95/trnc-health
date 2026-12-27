@@ -8476,6 +8476,19 @@ WITH report AS (
               THEN 1 ELSE 0 END AS n
             $q$, false, true, '')))[1]::text::int = 1, false)
          END
+    -- 1332: the owner secret (Vault ada_owner_user_id) exists exactly once and points at a non-guest admin account. Names no account.
+    --       Red until applied, never an error (query_to_xml behind to_regclass). Prints a boolean only, never the value.
+    UNION ALL SELECT '20261332_ada_owner_secret','Vault holds exactly one ada_owner_user_id secret and it points at a non-guest admin account',
+      EXISTS(SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261332_ada_owner_secret.sql')
+      AND CASE WHEN to_regclass('vault.decrypted_secrets') IS NULL THEN false ELSE
+           COALESCE((xpath('/row/n/text()', query_to_xml($q$
+              SELECT CASE WHEN (SELECT count(*) FROM vault.decrypted_secrets WHERE name = 'ada_owner_user_id') = 1
+                AND (SELECT count(*) FROM vault.decrypted_secrets d JOIN auth.users u ON u.id::text = btrim(d.decrypted_secret)
+                       JOIN public.profiles p ON p.id = u.id AND p.role = 'admin'
+                      WHERE d.name = 'ada_owner_user_id' AND NOT COALESCE(u.is_anonymous, false)) = 1
+              THEN 1 ELSE 0 END AS n
+            $q$, false, true, '')))[1]::text::int = 1, false)
+         END
     -- ── 1113: connectivity_links (the eSIM landing's tile + support URLs) ──────────
     -- (1) Pre-launch DEFAULT: a reverted DEFAULT creates no named object.
     UNION ALL SELECT '1113_connectivity_links','connectivity_links.is_active DEFAULT false',
