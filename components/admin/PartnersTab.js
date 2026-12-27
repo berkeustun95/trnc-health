@@ -6,7 +6,7 @@ import ConfirmDialog from '../ui/ConfirmDialog'
 import { nextReadSeq } from '../../utils/adminReports'
 import {
   MODULE_LIVE, LISTING_CAP, partnerStatus, pillCounts, buildSections, homeSwitchedOff, refusalCode, refusalMessage, confirmBody,
-  listingLine, loadDirectory, loadListings, setPartnerOff, undoPartnerOff, confirmedRow, rowKey, isDovecKind,
+  listingLine, loadDirectory, loadListings, setPartnerOff, undoPartnerOff, confirmedRow, rowKey, isDovecLocked,
   mutationEpoch, mutationBusy, beginMutation, endMutation, whenIdle,
 } from '../../utils/adminPartners'
 
@@ -85,7 +85,7 @@ function Expanded({ row, off, listing }) {
 }
 
 function PartnerRow({ row, st, busy, expanded, listing, onToggle, onHide, onUndo }) {
-  const canExpand = st.control !== 'locked' && st.control !== 'onhold' && !isDovecKind(row.kind)
+  const canExpand = st.control !== 'locked' && st.control !== 'onhold'
   const initial = String(row.name ?? '?').trim().charAt(0).toUpperCase() || '?'
   const text = (
     <>
@@ -242,7 +242,7 @@ export default function PartnersTab({ onOpenMore, onPartnersOff, initialQuery })
 
   const toggle = async row => {
     const key = rowKey(row)
-    if (isDovecKind(row.kind) || row.locked === true) return
+    if (isDovecLocked(row.kind) || row.locked === true) return
     if (open[key]) { setOpen(o => ({ ...o, [key]: false })); return }
     setOpen(o => ({ ...o, [key]: true }))
     setListings(l => ({ ...l, [key]: { state: 'loading' } }))

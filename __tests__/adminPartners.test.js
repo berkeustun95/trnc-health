@@ -8,6 +8,7 @@ const F = require('../constants/flags')
 const NOW = Date.parse('2026-12-10T12:00:00Z')
 const ON = Object.fromEntries(Object.keys(P.MODULE_LIVE).map(k => [k, true]))
 const row = (kind, o = {}) => ({ kind, ref: kind === 'eatery' || kind === 'dealer' ? 'id-1' : kind, name: `${kind} name`, live: true, locked: false, off: false, off_since: null, can_undo: false, undo_until: null, ...o })
+const DARK = { ...ON, dovec: false }
 const st = (r, flags = ON, now = NOW) => P.partnerStatus(r, flags, now)
 
 beforeEach(() => mockRpc.mockClear())
@@ -30,11 +31,18 @@ describe('partnerStatus matrix', () => {
   test('locked: no switch', () => {
     expect(st(row('home_services', { locked: true, ref: null }))).toMatchObject({ status: 'Locked · live', control: 'locked' })
     expect(st(row('pets', { locked: true, ref: null, live: false }))).toMatchObject({ status: 'Locked · hidden', visible: false })
-    expect(st(row(' Dovec '))).toMatchObject({ control: 'onhold' })
   })
-  test('dovec: on hold, no switch, whatever else the row says', () => {
-    expect(st(row('dovec'))).toMatchObject({ status: 'On hold', control: 'onhold', visible: false })
-    expect(st(row('dovec', { off: true, can_undo: true, undo_until: new Date(NOW + 60000).toISOString() }))).toMatchObject({ control: 'onhold' })
+  test('dovec while dark: on hold, no switch, whatever else the row says', () => {
+    expect(st(row('dovec'), DARK)).toMatchObject({ status: 'On hold', control: 'onhold', visible: false })
+    expect(st(row(' Dovec '), DARK)).toMatchObject({ control: 'onhold' })
+    expect(st(row('dovec', { off: true, can_undo: true, undo_until: new Date(NOW + 60000).toISOString() }), DARK)).toMatchObject({ control: 'onhold' })
+  })
+  test('dovec once live: the same matrix as every other partner, with no next-update note', () => {
+    expect(st(row('dovec'))).toEqual({ status: 'Visible in app', visible: true, control: 'switch-on', note: undefined })
+    expect(st(row('dovec', { live: false }))).toMatchObject({ status: 'Hidden', control: 'none-notlaunched', visible: false })
+    const off = { off: true, off_since: new Date(NOW).toISOString(), can_undo: true, undo_until: new Date(NOW + 300000).toISOString() }
+    expect(st(row('dovec', off))).toMatchObject({ control: 'switch-undo', visible: false, note: undefined })
+    expect(st(row('dovec', off), ON, NOW + 300000)).toMatchObject({ control: 'golive' })
   })
   test('dealer active on the server while the cars flag is dark: Hidden, Preview only', () => {
     expect(st(row('dealer'), { ...ON, dealer: false })).toMatchObject({ status: 'Hidden — Preview only', control: 'none-notlaunched', visible: false })
@@ -91,17 +99,17 @@ describe('groups, summary, pills, search', () => {
     row('dovec', { name: 'D' }), row('home_services', { name: 'HS', locked: true, ref: null, live: true }),
   ]
   test('"n of n live" counts what is visible in the app', () => {
-    expect(P.groupSummary(rows.slice(0, 2), ON, NOW)).toBe('1 of 2 live')
-    expect(P.groupSummary([rows[3]], ON, NOW)).toBe('0 of 1 live')
+    expect(P.groupSummary(rows.slice(0, 2), DARK, NOW)).toBe('1 of 2 live')
+    expect(P.groupSummary([rows[3]], DARK, NOW)).toBe('0 of 1 live')
   })
   test('pill counts: Visible + Hidden = All; off, not launched, on hold all count as Hidden', () => {
-    expect(P.pillCounts(rows, ON, NOW)).toEqual({ all: 6, visible: 3, hidden: 3 })   // visible: A, Tow, locked-live HS
+    expect(P.pillCounts(rows, DARK, NOW)).toEqual({ all: 6, visible: 3, hidden: 3 })   // visible: A, Tow, locked-live HS
   })
   test('sections follow the fixed order and drop empty groups; pill and search narrow rows only', () => {
-    const all = P.buildSections(rows, { flags: ON, nowMs: NOW })
+    const all = P.buildSections(rows, { flags: DARK, nowMs: NOW })
     expect(all.map(s => s.title)).toEqual(['Eateries', 'Towing', 'Property & stay', 'Hotels', 'Locked'])
     expect(all[0].summary).toBe('1 of 2 live')
-    const hidden = P.buildSections(rows, { pill: 'hidden', flags: ON, nowMs: NOW })
+    const hidden = P.buildSections(rows, { pill: 'hidden', flags: DARK, nowMs: NOW })
     expect(hidden[0].data.map(r => r.name)).toEqual(['B'])
     expect(hidden[0].summary).toBe('1 of 2 live')
     expect(P.GROUPS.find(g => g.key === 'eatery').tools.map(t => t.tab)).toEqual(['RestaurantPins', 'RestaurantHours'])
@@ -145,6 +153,7 @@ describe('refusals and confirm text', () => {
     expect(P.confirmBody(row('estate_agency'))).toMatch(/^All its listings disappear/)
     expect(P.confirmBody(row('driving_school'))).toMatch(/^All its branches disappear/)
     expect(P.confirmBody(row('hotel'))).toMatch(/^This hotel disappears/)
+    expect(P.confirmBody(row('dovec'))).toBe('All its projects disappear from the app for everyone now. You can switch it back on here for 5 minutes.')
     for (const k of ['eatery', 'dealer', 'towing', 'hotel', 'velesbit', 'alasia_dorm', 'north_houses']) {
       expect(P.confirmBody(row(k))).toMatch(/You can switch it back on here for 5 minutes\.$/)
     }
@@ -153,7 +162,7 @@ describe('refusals and confirm text', () => {
   })
 })
 
-describe('Doveç never reaches the network', () => {
+describe('Doveç never reaches the network while dark', () => {
   test.each([['dovec'], ['Dovec'], [' DOVEC ']])('set / undo / listings refuse %p before any rpc', async kind => {
     for (const fn of [P.setPartnerOff, P.undoPartnerOff, P.loadListings]) {
       const res = await fn(kind, 'dovec')
@@ -169,6 +178,26 @@ describe('Doveç never reaches the network', () => {
       ['admin_set_partner_off', { p_kind: 'towing', p_ref: 'x' }],
       ['admin_undo_partner_off', { p_kind: 'towing', p_ref: 'x' }],
       ['admin_partner_listings', { p_kind: 'dealer', p_ref: 'x' }],
+    ])
+  })
+})
+
+describe('Doveç once DOVEC_PARTNER_LIVE is true', () => {
+  afterEach(() => jest.dontMock('../constants/flags'))
+  test('set / undo / listings take the same rpc path as every other partner', async () => {
+    let Live
+    jest.isolateModules(() => {
+      jest.doMock('../constants/flags', () => ({ ...jest.requireActual('../constants/flags'), DOVEC_PARTNER_LIVE: true }))
+      Live = require('../utils/adminPartners')
+    })
+    expect(Live.MODULE_LIVE.dovec).toBe(true)
+    await Live.setPartnerOff('dovec', 'dovec')
+    await Live.undoPartnerOff('dovec', 'dovec')
+    await Live.loadListings('dovec', 'dovec')
+    expect(mockRpc.mock.calls).toEqual([
+      ['admin_set_partner_off', { p_kind: 'dovec', p_ref: 'dovec' }],
+      ['admin_undo_partner_off', { p_kind: 'dovec', p_ref: 'dovec' }],
+      ['admin_partner_listings', { p_kind: 'dovec', p_ref: 'dovec' }],
     ])
   })
 })
