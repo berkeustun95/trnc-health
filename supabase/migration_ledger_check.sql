@@ -421,7 +421,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261328_event_super_kupa_final_2026.sql', 'be14fef5e0c9371becebc8178bea09389e4b50065ac2b33c0fdd9c9d303cd91a'),
   ('20261329_order_testers_remove_a.sql', 'd8dfa819d499bf32d4358d60f450cdcb7ad1e2d83bd60fc79412d05e07fbf6e6'),
   ('20261332_ada_owner_secret.sql', 'f8a28691837ae938a75dda593ac942a0cef73147afb257843ea25bb0e4f4ab27'),
-  ('20261333_eatery_auto_order_stats.sql', '6efb5042508cfb02c917428cb3de6232c3969eac38408d9e63a25188d3b2901d'),
+  ('20261333_eatery_auto_order_stats.sql', 'a4130229d7cb8a7cac2f1f840a47ae37dd932fe668aa2c7be3d5499bea148dbb'),
   ('20261334_undo_eatery_auto_order_stats.sql', '6f0166502adf86e04eaef687d26f9ba805361dffcfa2af1f205597886a762baa')
 )
 SELECT * FROM (

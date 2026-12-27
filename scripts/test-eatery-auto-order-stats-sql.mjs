@@ -163,7 +163,7 @@ const probes = {
     const states = (await q(d, 'SELECT state FROM public.eatery_order_sends ORDER BY id')).map(r => r.state)
     const s = counts(await allDays(d))
     const p = await people(d)
-    const outcome = (o) => p.find(x => x.code === o.code)?.outcome
+    const outcome = (o) => p.rows.find(x => x.code === o.code)?.outcome
     return [['the fixture really holds every state', states, ['sending', 'unknown', 'accepted', 'sent', 'delivered', 'read', 'failed', 'fallback', 'expired', 'delivered']],
       ['ten orders: 3 delivered (delivered, read, tapped), 1 confirmed, 3 fell back, 4 in progress', bucketOf(s), B(10, 3, 1, 3, 4)],
       ['every order is in exactly one of delivered / fell back / in progress', s.delivered + s.fell_back + s.in_progress, s.total],
@@ -259,40 +259,45 @@ const probes = {
       ['month and today are Famagusta dates; NULL = current month', [s.today, s.month, s.months], [today, `${today.slice(0, 7)}-01`, [`${today.slice(0, 7)}-01`]]],
       ['day row keys', keys(s.days[0]), ['confirmed', 'day', 'delivered', 'est_usd', 'fell_back', 'in_progress', 'partner_id', 'partner_name', 'test_delivered', 'test_total', 'total']],
       ['same day: ordered by partner name', s.days.map(r => r.partner_name), ['Harness zz-a', 'Harness zz-e']],
-      ['person keys', keys(p[0]), ['code', 'created_at', 'display_name', 'email_masked', 'is_test', 'outcome', 'partner_name']],
-      ['newest first', [p.length, p[1].code], [2, x.code]],
+      ['people keys; under the cap total = rows', [keys(p), p.total, p.rows.length], [['rows', 'total'], 2, 2]],
+      ['person keys', keys(p.rows[0]), ['code', 'created_at', 'display_name', 'email_masked', 'is_test', 'outcome', 'partner_name']],
+      ['newest first', [p.rows.length, p.rows[1].code], [2, x.code]],
       ['an empty month is empty arrays, not null', (await summary(d, '2025-01-01')).days, []]]
   },
   async private(d) {
     await order(d, 1); await order(d, 2)
     const p = await people(d), s = await summary(d), text = JSON.stringify([p, s]).toLowerCase()
-    const mine = p.find(x => x.display_name === NAME)
+    const mine = p.rows.find(x => x.display_name === NAME)
     const leaks = [EMAIL, 'zzsecretlocal', 'zsecretlocal', 'zzsecretdomain', 'secretdomain', UID(1), UID(2), CUST, CUST.slice(1), WA_DIGITS].filter(t => text.includes(t.toLowerCase()))
-    const noEmail = p.find(x => x.display_name !== NAME)
+    const noEmail = p.rows.find(x => x.display_name !== NAME)
     await d.exec(`DELETE FROM public.profiles WHERE id = '${UID(1)}'; DELETE FROM auth.users WHERE id = '${UID(1)}'`)
     const gone = await people(d)
     return [['the list shows the masked address and the display name', [mine?.email_masked, mine?.display_name], ['z***@z***.example', NAME]],
       ['no full e-mail, local part, domain, user id or phone anywhere in either answer', leaks, []],
       ['control: the same search does find what IS returned', [text.includes('z***@z***.example'), text.includes(NAME.toLowerCase())], [true, true]],
       ['a user with no e-mail: null', noEmail?.email_masked, null],
-      ['account deleted: the order stays listed with no name and no e-mail', gone.filter(x => x.display_name === null && x.email_masked === null).length, 2]]
+      ['account deleted: the order stays listed with no name and no e-mail', gone.rows.filter(x => x.display_name === null && x.email_masked === null).length, 2]]
   },
   async window(d) {
     const x = await order(d, 2), y = await order(d, 3, { ago: `now() - interval '30 days 1 hour'` })
     const p = await people(d)
-    await d.exec(`INSERT INTO public.eatery_orders SELECT (jsonb_populate_record(o, jsonb_build_object('id', gen_random_uuid(), 'code', 'ZZZZ' || translate(lpad(g::text, 4, '0'), '0123456789', 'ABCDEFGHJK'), 'request_id', NULL, 'auto_result', NULL))).* FROM public.eatery_orders o, generate_series(1, 210) g WHERE o.id = '${x.id}';
+    await d.exec(`INSERT INTO public.eatery_orders SELECT (jsonb_populate_record(o, jsonb_build_object('id', gen_random_uuid(), 'code', 'ZZZZ' || translate(lpad(g::text, 4, '0'), '0123456789', 'ABCDEFGHJK'), 'request_id', NULL, 'auto_result', NULL))).* FROM public.eatery_orders o, generate_series(1, 200) g WHERE o.id = '${x.id}';
       INSERT INTO public.eatery_order_sends (order_id, state) SELECT id, 'sending' FROM public.eatery_orders WHERE code LIKE 'ZZZZ%';
       INSERT INTO public.eatery_orders SELECT (jsonb_populate_record(o, jsonb_build_object('id', gen_random_uuid(), 'code', 'PPPPPPPP', 'request_id', NULL, 'auto_result', NULL))).* FROM public.eatery_orders o WHERE o.id = '${x.id}'`)
     const many = await people(d)
-    return [['older than 30 days is not listed', [p.map(r => r.code).includes(y.code), p.length], [false, 1]],
-      ['at most 200', many.length, 200],
-      ['an order with no send row (the WhatsApp button) is not an automatic order', [many.some(r => r.code === 'PPPPPPPP'), counts(await allDays(d)).total], [false, 212]]]
+    return [['older than 30 days is neither listed nor counted', [p.rows.map(r => r.code).includes(y.code), p.rows.length, p.total], [false, 1, 1]],
+      ['201 in the window: rows cut at 200, total says 201', [many.total, many.rows.length], [201, 200]],
+      ['an order with no send row (the WhatsApp button) is not an automatic order', [many.rows.some(r => r.code === 'PPPPPPPP'), counts(await allDays(d)).total], [false, 202]]]
+  },
+  async noPeople(d) {
+    const p = await people(d)
+    return [['nothing to list: total 0 and an empty array, not null', [p.total, p.rows], [0, []]]]
   },
   async mask(d) {
-    const cases = [['berke@gmail.com', 'b***@g***.com'], ['x.y@mail.co.uk', 'x***@m***.uk'], ['Berke@Gmail.COM', 'B***@G***.COM'],
-      ['çağrı@örnek.com', 'ç***@ö***.com'], ['john+ada@gmail.com', 'j***@g***.com'], ['k7xq2m9p@privaterelay.appleid.com', 'k***@p***.com'],
+    const cases = [['sample@example.com', 's***@e***.com'], ['x.y@example.co.uk', 'x***@e***.uk'], ['Sample@Example.COM', 'S***@E***.COM'],
+      ['çağrı@örnek.example', 'ç***@ö***.example'], ['user+tag@example.com', 'u***@e***.com'], ['k7xq2m9p@privaterelay.appleid.com', 'k***@p***.com'],
       ['a@b.co', 'a***@b***.co'], ['abcdefghijklmnop@bcdefghijklmnop.co', 'a***@b***.co'], [null, null], ['', null],
-      ['nodomain', '***'], ['@gmail.com', '***'], ['a@localhost', '***'], ['a@', '***'], ['a@.com', '***'], ['a@b.com.', '***'], ['a@b@c.com', '***']]
+      ['nodomain', '***'], ['@example.com', '***'], ['a@localhost', '***'], ['a@', '***'], ['a@.com', '***'], ['a@b.com.', '***'], ['a@b@c.com', '***']]
     const out = []
     for (const [input, want] of cases) out.push([`mask(${JSON.stringify(input)})`, (await d.query('SELECT public.eatery_mask_email($1) m', [input])).rows[0].m, want])
     const fns = await q(d, `SELECT proname, prosrc FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'auth\\.users'
@@ -373,6 +378,7 @@ const q2 = async (d) => (await d.query(`SELECT * FROM (SELECT ''::text AS migrat
   await redAfter('a policy on the rate card', 'CREATE POLICY zz_leak ON public.wa_rate_card FOR SELECT TO authenticated USING (true)')
   await redAfter('authenticated may execute the mask', 'GRANT EXECUTE ON FUNCTION public.eatery_mask_email(text) TO authenticated')
   await redAfter('the people read returns the raw address', (await one(g, `SELECT replace(pg_get_functiondef('public.admin_eatery_auto_order_people()'::regprocedure), 'public.eatery_mask_email(u.email)', 'u.email') d`)).d)
+  await redAfter('the people total is the capped number', (await one(g, `SELECT replace(pg_get_functiondef('public.admin_eatery_auto_order_people()'::regprocedure), 'count(*) OVER () AS total', '200 AS total') d`)).d)
   await redAfter('a changed price', 'UPDATE public.wa_rate_card SET usd_per_message = 0.001')
   await redAfter('a paused data job', `UPDATE public.data_jobs SET switchable = true, kind = 'push' WHERE key = 'eatery-auto-order-stats'`)
   const u = await clone(blob); await apply(u, F34)
@@ -409,6 +415,7 @@ const refused = async (name, pairs, msg) => {
 const GATE = 'IF NOT public.is_admin() OR public.is_anonymous_session() THEN'
 await red('gate without the guest check', [[GATE, 'IF NOT public.is_admin() THEN', 2]], 'gate')
 await red('gate removed', [[GATE, 'IF false THEN', 2]], 'gate')
+await red('people total counts only the rows kept', [["'total', COALESCE(max(x.total), 0),", "'total', LEAST(COALESCE(max(x.total), 0), 200),"]], 'window')
 await red('a late tap is not a delivery', [['(s.delivered_at IS NOT NULL OR s.confirmed_at IS NOT NULL) AS arrived', '(s.delivered_at IS NOT NULL) AS arrived']], 'lateTap')
 await red('fell back judged by state only', [[" AND s.delivered_at IS NULL AND s.confirmed_at IS NULL) AS back", ') AS back']], 'lateTap')
 await red('fell back merged with GREATEST only', [['CASE WHEN l.total >= COALESCE(s.total, 0) THEN l.fell_back ELSE GREATEST(s.fell_back, l.fell_back) END AS back', 'GREATEST(s.fell_back, l.fell_back) AS back'],

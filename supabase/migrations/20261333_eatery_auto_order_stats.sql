@@ -33,6 +33,7 @@
 --     with NOT_ADMIN unless the caller is an admin with a real (non-guest) session. anon has no EXECUTE.
 --   admin_eatery_auto_order_people returns a customer's display name and MASKED e-mail for automatic orders of the last 30 days.
 --     It never returns a user id, a phone, an address or the full e-mail. eatery_mask_email is owner only.
+--     Shape {total, rows}: rows = newest first, max 200; total = every automatic order of the window, so total > rows means cut.
 --   eatery_auto_order_daily_live / _merged / _refresh, eatery_mask_email: owner only (no API role).
 --
 -- Public logs: no user totals, ids, numbers or names are printed; every RAISE text is a fixed phrase.
@@ -259,8 +260,11 @@ DECLARE
 BEGIN
   IF NOT public.is_admin() OR public.is_anonymous_session() THEN RAISE EXCEPTION 'NOT_ADMIN' USING ERRCODE = '42501'; END IF;
 
-  SELECT COALESCE(jsonb_agg(x.j ORDER BY x.created_at DESC, x.code), '[]'::jsonb) INTO v_res
-    FROM (SELECT o.created_at, o.code,
+  -- count(*) OVER () runs before LIMIT: total is the whole window, over the same joins as the rows.
+  SELECT jsonb_build_object(
+           'total', COALESCE(max(x.total), 0),
+           'rows',  COALESCE(jsonb_agg(x.j ORDER BY x.created_at DESC, x.code), '[]'::jsonb)) INTO v_res
+    FROM (SELECT o.created_at, o.code, count(*) OVER () AS total,
                  jsonb_build_object(
                    'code',         o.code,
                    'created_at',   o.created_at,
@@ -303,7 +307,7 @@ COMMENT ON TABLE public.wa_rate_card IS
 COMMENT ON FUNCTION public.admin_eatery_auto_order_summary(date) IS
   'Admin only: one month of automatic-order counts per day and restaurant, with the estimated message cost. 20261333.';
 COMMENT ON FUNCTION public.admin_eatery_auto_order_people() IS
-  'Admin only: automatic orders of the last 30 days (max 200) with display name and MASKED e-mail. Never an id, phone, address or full e-mail. 20261333.';
+  'Admin only: automatic orders of the last 30 days as {total, rows (newest max 200)} with display name and MASKED e-mail. Never an id, phone, address or full e-mail. 20261333.';
 
 -- ─── Cron + registry ────────────────────────────────────────────────────────
 -- Minute 36: no other hourly or sub-hourly job in this repo uses it, and it runs before the :40 order delete (20261132).
@@ -401,7 +405,7 @@ END $$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261333_eatery_auto_order_stats.sql', '6efb5042508cfb02c917428cb3de6232c3969eac38408d9e63a25188d3b2901d')
+VALUES ('20261333_eatery_auto_order_stats.sql', 'a4130229d7cb8a7cac2f1f840a47ae37dd932fe668aa2c7be3d5499bea148dbb')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────
