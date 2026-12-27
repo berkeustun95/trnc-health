@@ -601,7 +601,8 @@ export const autoOrderBlocked = (own, data, lost) => !!own && !!lost && data?.au
 // An older one (20261321) has already created it and answers with its code.
 export const autoOrderUnplaced = (own, data) => !!own && data?.auto === false && data.reason === 'unconfirmed_open' && !data.code
 // Sepetim's call button under the 'waiting' message: that text alone would be a dead end. 'lost' has its own way on (tap again).
-export const orderCallOffered = (orderError, canCall) => orderError === 'waiting' && canCall === true
+// Keyed to the message on screen, so it never sits under another one; gone while the keyboard is open.
+export const orderCallOffered = (msgKey, canCall, keyboardOpen) => msgKey === 'eateryAutoWaiting' && canCall === true && !keyboardOpen
 // 'opened' = the person was handed to WhatsApp; whether they pressed send is unknown, so it is neither sent nor failed.
 export const autoCardPhase = (view, copy) => (copy?.whatsappOpenedAt && view.phase !== 'reached' && view.phase !== 'confirmed' ? 'opened' : view.phase)
 const AUTO_CALL_KEY = {

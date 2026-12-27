@@ -473,6 +473,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
   const phoneOk = !auto || normalizeOrderPhone(auto.value).ok
   const phoneBad = !phoneOk && !!auto.value.trim() && !typing
   const deliveryKey = !ready ? (delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose') : phoneOk || phoneBad ? null : 'eateryAutoPhoneNeed'
+  const callShown = orderCallOffered(msgKey, canCall, kbTop != null)   // while it shows, the send steps down
   const showSignIn = !phone && (ageGate === 'guest' || (!ageGate && orderError === 'account'))
   useEffect(() => {
     if (msgKey) AccessibilityInfo.announceForAccessibility?.(t(msgKey, lang))   // iOS does not always speak a live region
@@ -549,13 +550,13 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
               <Button fullWidth icon="open-outline" title={t('eateryOrderOnSite', lang).replace('{host}', () => eaterySiteHost(partner) || '')} onPress={onSiteOrder} disabled={stale} />
             ) : <>
               {shut && <Text accessibilityLiveRegion="polite" style={[st.errText, st.errInfo, st.closedNote]}>{t('eateryClosedNoOrder', lang)}{opensText ? ` · ${opensText}` : ''}</Text>}
-              <Button fullWidth icon={auto ? 'send' : 'logo-whatsapp'} title={t(auto ? 'eateryAutoSend' : 'eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
+              <Button fullWidth variant={callShown ? 'outline' : 'primary'} icon={auto ? 'send' : 'logo-whatsapp'} title={t(auto ? 'eateryAutoSend' : 'eateryOrderSend', lang)} loadingTitle={t('eateryOrderSending', lang)} onPress={onSend} loading={sending}
               disabled={!ready || !phoneOk || stale || shut} disabledHint={!shut && !orderError && !stale && deliveryKey && kbTop == null ? t(deliveryKey, lang) : undefined} />
             </>}
             <View accessibilityLiveRegion="polite">
               {!!msgKey && msgKey !== 'eateryOrderErrAccount' && <Text style={[st.errText, tone === 'bad' ? st.errBad : ageGate ? st.errCalm : st.errInfo]}>{t(msgKey, lang)}</Text>}
             </View>
-            {orderCallOffered(orderError, canCall) && (
+            {callShown && (
               <Button fullWidth wrap icon="call-outline" title={t('eateryAutoCall', lang)} onPress={onCall} style={st.errBtn} />
             )}
             {showSignIn && (
