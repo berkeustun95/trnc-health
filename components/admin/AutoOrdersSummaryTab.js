@@ -186,7 +186,25 @@ function PersonRow({ person, lang }) {
   )
 }
 
-export default function AutoOrdersSummaryTab({ lang }) {
+function PeopleList({ people, lang }) {
+  return (
+    <>
+      <Text style={s.section} accessibilityRole="header">{t('adminAutoSummaryPeopleTitle', lang)}</Text>
+      <Text style={s.peopleNote}>{t('adminAutoSummaryPeopleNote', lang)}</Text>
+      {people.cut && <Text style={s.peopleNote}>{fill('adminAutoSummaryPeopleCapped', lang, { shown: people.rows.length, total: people.total })}</Text>}
+      {people.rows.length === 0
+        ? <Text style={[s.sub, s.none]}>{t('adminAutoSummaryPeopleEmpty', lang)}</Text>
+        : (
+          <View style={s.list}>
+            {people.rows.map((p, i) => <PersonRow key={`${p.code}-${i}`} person={p} lang={lang} />)}
+          </View>
+        )}
+    </>
+  )
+}
+
+// peopleFirst: opened for a waiting order, so the list of orders comes before the totals.
+export default function AutoOrdersSummaryTab({ lang, peopleFirst = false }) {
   const [month, setMonth] = useState(null)      // null = the server's current month
   const [data, setData] = useState(null)        // { summary, people }
   const [cost, setCost] = useState(null)        // null = still reading
@@ -237,6 +255,7 @@ export default function AutoOrdersSummaryTab({ lang }) {
       {nothing && <EmptyState icon="receipt-outline" title={t('adminAutoSummaryEmpty', lang)} />}
       {!!shown && !nothing && (
         <>
+          {peopleFirst && <PeopleList people={data.people} lang={lang} />}
           {shown.days.length === 0
             ? <Text style={[s.sub, s.none]}>{t(isCurrentMonth(shown.month, shown.today) ? 'adminAutoSummaryNoneThisMonth' : 'adminAutoSummaryNoneMonth', lang)}</Text>
             : partnerTotals(shown.days, shown.month, shown.today).map(p => <PartnerCard key={p.partnerId} partner={p} month={shown.month} lang={lang} />)}
@@ -249,16 +268,7 @@ export default function AutoOrdersSummaryTab({ lang }) {
               </View>
             </>
           )}
-          <Text style={s.section} accessibilityRole="header">{t('adminAutoSummaryPeopleTitle', lang)}</Text>
-          <Text style={s.peopleNote}>{t('adminAutoSummaryPeopleNote', lang)}</Text>
-          {data.people.cut && <Text style={s.peopleNote}>{fill('adminAutoSummaryPeopleCapped', lang, { shown: data.people.rows.length, total: data.people.total })}</Text>}
-          {data.people.rows.length === 0
-            ? <Text style={[s.sub, s.none]}>{t('adminAutoSummaryPeopleEmpty', lang)}</Text>
-            : (
-              <View style={s.list}>
-                {data.people.rows.map((p, i) => <PersonRow key={`${p.code}-${i}`} person={p} lang={lang} />)}
-              </View>
-            )}
+          {!peopleFirst && <PeopleList people={data.people} lang={lang} />}
           <Legend lang={lang} />
         </>
       )}

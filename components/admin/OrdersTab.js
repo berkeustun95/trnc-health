@@ -9,6 +9,7 @@ const VIEWS = [{ key: 'auto', label: 'adminAutoOrderTab' }, { key: 'summary', la
 
 // Admin "Orders": the WhatsApp order switches and the order summary in one tool. busy = a switch or number is being saved;
 // changing view then would lose the answer, so the switch locks with the rest of the shell.
+// initialView 'summary' = Home sent the admin here for a waiting order, so the summary starts with the order list.
 export default function OrdersTab({ lang, initialView = 'auto', busy, onBusyChange }) {
   const [view, setView] = useState(initialView)
   return (
@@ -27,7 +28,7 @@ export default function OrdersTab({ lang, initialView = 'auto', busy, onBusyChan
       <View style={s.body}>
         {view === 'auto'
           ? <RestaurantAutoOrdersTab lang={lang} onBusyChange={onBusyChange} />
-          : <AutoOrdersSummaryTab lang={lang} />}
+          : <AutoOrdersSummaryTab lang={lang} peopleFirst={initialView === 'summary'} />}
       </View>
     </View>
   )
@@ -35,11 +36,11 @@ export default function OrdersTab({ lang, initialView = 'auto', busy, onBusyChan
 
 const s = StyleSheet.create({
   root:   { flex: 1 },
-  row:    { flexDirection: 'row', gap: 8, marginBottom: 12, flexShrink: 0 },
-  btn:    { flex: 1, minHeight: TAP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: colors.cardBg, borderWidth: 1, borderColor: colors.border },
-  btnOn:  { backgroundColor: colors.primaryLight, borderColor: colors.primaryDark },
+  row:    { flexDirection: 'row', padding: 4, borderRadius: 16, backgroundColor: colors.border, marginBottom: 12, flexShrink: 0 },
+  btn:    { flex: 1, minHeight: TAP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, paddingVertical: 8, borderRadius: 12 },
+  btnOn:  { backgroundColor: colors.primaryDark },
   locked: { opacity: 0.45 },
-  text:   { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
-  textOn: { fontFamily: 'Inter_700Bold', color: colors.primaryDark },
+  text:   { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary, textAlign: 'center' },
+  textOn: { fontFamily: 'Inter_700Bold', color: '#fff' },
   body:   { flex: 1 },
 })

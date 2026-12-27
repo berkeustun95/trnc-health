@@ -5915,7 +5915,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           contentContainerStyle={s.tabBarContent}
         >
           {TABS.map(k => (
-            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} onPress={() => setTab(k)} disabled={pinBusy}>
+            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} onPress={() => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }} disabled={pinBusy}>
               <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
             </TouchableOpacity>
           ))}

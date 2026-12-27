@@ -168,7 +168,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
       eventsOldestAt: eventsRes?.data?.[0]?.submitted_at ?? null,
       jobs,
       partners,
-      orders: !ordersRes ? null : ordersRes.error ? (isMissingRpc(ordersRes.error) ? undefined : null) : waitingOrders(ordersRes.data?.rows),
+      orders: !ordersRes ? null : ordersRes.error ? (isMissingRpc(ordersRes.error) ? undefined : null) : waitingOrders(ordersRes.data),
       at: Date.now(),
     }
     setData(next)
@@ -213,7 +213,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
   const shownOrders = data.orders ? data.orders.slice(0, MAX_ORDER_ROWS) : []
   const moreOrders = data.orders ? data.orders.length - shownOrders.length : 0
   const tiles = jumpTiles({ reports, partners, jobs: data.jobs, orders: data.orders })
-  const go = { reports: onOpenReports, partners: onOpenPartners, users: onOpenUsers, jobs: () => onOpenMore('DataJobs'), orders: () => onOpenOrders('auto') }
+  const go = { reports: onOpenReports, partners: onOpenPartners, users: onOpenUsers, jobs: () => onOpenMore('DataJobs'), orders: () => onOpenOrders(data.orders?.length ? 'summary' : 'auto') }
 
   return (
     <View style={s.root}>
@@ -240,7 +240,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
         )}
         {data.orders === null && <NeedRow title="WhatsApp orders could not be checked" danger onPress={() => onOpenOrders('summary')} />}
         {shownOrders.map(o => <OrderRow key={`${o.code}-${o.createdAt}`} order={o} onPress={() => onOpenOrders('summary')} />)}
-        {moreOrders > 0 && <NeedRow title={`and ${moreOrders} more ${moreOrders === 1 ? 'order' : 'orders'}`} onPress={() => onOpenOrders('summary')} />}
+        {moreOrders > 0 && <NeedRow title={`and ${moreOrders} more ${moreOrders === 1 ? 'order' : 'orders'}`} danger={data.orders[MAX_ORDER_ROWS].stuck} onPress={() => onOpenOrders('summary')} />}
         {partners.failed && <NeedRow title="Partner list could not be checked" danger onPress={onOpenPartners} />}
         {data.cars === null && <NeedRow title="Car listings queue could not be checked" danger onPress={() => onOpenMore('Cars')} />}
         {data.cars > 0 && <NeedRow title="Car listings to approve" count={data.cars} danger onPress={() => onOpenMore('Cars')} />}

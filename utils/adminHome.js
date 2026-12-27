@@ -73,11 +73,15 @@ const ORDER_LEAVES_MS = 24 * 60 * MIN
 const NOT_DELIVERED_MS = 5 * MIN      // same limits as the server's own admin alerts
 const NOT_CONFIRMED_MS = 10 * MIN
 
-// WhatsApp orders that belong in "Needs you", from the rows of admin_eatery_auto_order_people (newest first, max 200).
+// WhatsApp orders that belong in "Needs you", from admin_eatery_auto_order_people ({ total, rows }: newest first, max 200).
 // Stuck ones first, newest first inside each group; an order leaves when the restaurant confirms or after 24 hours.
-// null = the answer is not readable. The customer's name and e-mail in the rows are never copied out.
-export function waitingOrders(rows, nowMs = Date.now()) {
-  if (!Array.isArray(rows)) return null
+// null = the answer is not readable, or it was cut off inside the 24 hours (an older stuck order could be missing).
+// The customer's name and e-mail in the rows are never copied out.
+export function waitingOrders(people, nowMs = Date.now()) {
+  const rows = people?.rows
+  if (!Array.isArray(rows) || typeof people.total !== 'number') return null
+  const cut = people.total > rows.length
+  if (cut && !rows.some(r => nowMs - Date.parse(r?.created_at) >= ORDER_LEAVES_MS)) return null
   const out = []
   for (const r of rows) {
     const at = Date.parse(r?.created_at)

@@ -172,11 +172,12 @@ describe('quietFooter', () => {
 })
 
 describe('waitingOrders', () => {
+  const people = (rows, total = rows.length) => ({ total, rows })
   const NOW = Date.UTC(2026, 11, 27, 12, 0)
   const S = 1000
   const row = (outcome, ageSec, more = {}) => ({ code: 'ABC123', created_at: new Date(NOW - ageSec * S).toISOString(), partner_name: 'Test Diner', outcome, is_test: false,
     display_name: 'Private Person', email_masked: 'p***@e***.com', ...more })
-  const status = (outcome, ageSec) => waitingOrders([row(outcome, ageSec)], NOW)[0]?.status
+  const status = (outcome, ageSec) => waitingOrders(people([row(outcome, ageSec)]), NOW)[0]?.status
   test('not delivered: new until 5 minutes, then stuck', () => {
     expect(status('in_progress', 299)).toBe('New order')
     expect(status('in_progress', 300)).toBe('Stuck: not delivered')
@@ -195,17 +196,25 @@ describe('waitingOrders', () => {
   })
   test('stuck first, newest first inside each group', () => {
     const rows = [row('in_progress', 10, { code: 'N1' }), row('delivered', 20, { code: 'N2' }), row('fell_back', 30, { code: 'S1' }), row('delivered', 900, { code: 'S2' })]
-    expect(waitingOrders(rows, NOW).map(o => o.code)).toEqual(['S1', 'S2', 'N1', 'N2'])
+    expect(waitingOrders(people(rows), NOW).map(o => o.code)).toEqual(['S1', 'S2', 'N1', 'N2'])
   })
   test('never carries who ordered', () => {
-    const out = JSON.stringify(waitingOrders([row('fell_back', 60, { is_test: true })], NOW))
+    const out = JSON.stringify(waitingOrders(people([row('fell_back', 60, { is_test: true })]), NOW))
     expect(out).toContain('"test":true')
     expect(out).not.toMatch(/Private|@/)
   })
   test('an unreadable answer is null, never an empty list', () => {
     expect(waitingOrders(undefined, NOW)).toBeNull()
-    expect(waitingOrders([row('delivered', 5, { created_at: null })], NOW)).toBeNull()
-    expect(waitingOrders([], NOW)).toEqual([])
+    expect(waitingOrders(people([row('delivered', 5, { created_at: null })]), NOW)).toBeNull()
+    expect(waitingOrders(people([]), NOW)).toEqual([])
+    expect(waitingOrders({ rows: [] }, NOW)).toBeNull()
+  })
+  test('a list cut off inside the 24 hours is unreadable, never clear; cut off after them is fine', () => {
+    const DAY = 24 * 3600
+    const recent = [row('confirmed', 60), row('confirmed', 3600)]
+    expect(waitingOrders(people(recent, 3), NOW)).toBeNull()
+    expect(waitingOrders(people(recent), NOW)).toEqual([])
+    expect(waitingOrders(people([...recent, row('fell_back', DAY)], 9), NOW)).toEqual([])
   })
   test('headline and summary count each order; unreadable is never clear', () => {
     expect(homeHeadline({ ...ok, orders: 2, reports: 4 })).toEqual({ kind: 'needs', count: 3 })
