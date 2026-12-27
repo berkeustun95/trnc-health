@@ -545,7 +545,7 @@ const wireDelivery = d => {
     floor: wireText(d.floor, ADDRESS_UNIT_MAX),
     flat: wireText(d.flat, ADDRESS_UNIT_MAX),
     directions: wireText(d.directions, ADDRESS_DIRECTIONS_MAX),
-    call_phone: normalizePhone(d.callPhone).value || '',
+    call_phone: '',   // the address's courier number stays on the phone: the privacy text lists only the number typed at sending
     ...(pin ? { lat, lng } : null),
   }
 }
@@ -586,6 +586,23 @@ export const autoSendView = (order, nowMs) => {
     offerSend: open && age >= AUTO_SEND_SLOW_MS && (state === 'sending' || state === 'unknown'),
     call: open && age >= AUTO_SEND_CALL_MS ? 'not_delivered' : null,
   }
+}
+// Another automatic order is still unconfirmed: the server made a plain order, nothing is sent and WhatsApp is not opened.
+export const autoOrderBlocked = (own, data) => !!own && data?.auto === false && data.reason === 'unconfirmed_open'
+// 'opened' = the person was handed to WhatsApp; whether they pressed send is unknown, so it is neither sent nor failed.
+export const autoCardPhase = (view, copy) => (copy?.whatsappOpenedAt && view.phase !== 'reached' && view.phase !== 'confirmed' ? 'opened' : view.phase)
+const AUTO_CALL_KEY = {
+  not_delivered: ['eateryAutoCallFirst', 'eateryAutoCallFirstNoCall'],
+  not_confirmed: ['eateryAutoCallConfirm', 'eateryAutoCallConfirmNoCall'],
+}
+// The line under the card's title. A text that asks for a tap is used only where that button is shown.
+export const autoBodyKey = (view, { phase, canSend, canCall }) => {
+  if (phase === 'opened') return 'eateryAutoWaOpenedBody'
+  if (view.offerSend && !canSend) return canCall ? 'eateryAutoNoCopy' : 'eateryAutoNoCopyNoCall'
+  if (view.call) return AUTO_CALL_KEY[view.call][canCall ? 0 : 1]
+  if (phase === 'fallback') return canSend ? 'eateryAutoFallbackBody' : 'eateryAutoFailedBody'
+  if (view.offerSend) return 'eateryAutoSlow'
+  return phase === 'reached' ? 'eateryAutoReachedNext' : null
 }
 export const autoFastPoll = (order, nowMs) => {
   const phase = autoSendView(order, nowMs)?.phase

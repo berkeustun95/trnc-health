@@ -19,7 +19,7 @@ import { EateryLogo, eateryImageUrl } from './EateryBits'
 
 const MAX_QTY = 99
 // What the Sepetim footer says under the send button (null = nothing). Set by EateryPartnerScreen's sendOrder.
-const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems', closed: 'eateryOrderErrClosed' }
+const ORDER_ERR_KEY = { adult: 'eateryOrderAdultOnly', generic: 'eateryOrderErrGeneric', lost: 'eateryAutoErrLost', waiting: 'eateryAutoWaiting', rate: 'eateryOrderErrRate', account: 'eateryOrderErrAccount', prices: 'eateryOrderErrPrices', items: 'eateryOrderErrItems', closed: 'eateryOrderErrClosed' }
 
 // 0 = a single "Ekle" pill; 1+ = [−] n [+]. Every target is 44pt.
 // min / max: the options sheet's own bounds. Without min (every menu and basket row) nothing changes: the pill at 0 and the bin at 1.
@@ -468,11 +468,11 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
   const stale = lines.some(l => l.stale)   // an option that no longer exists: nothing is sent until that line is edited or removed
   const shut = closed === true && !phone && !site   // a closed WhatsApp partner: the basket stays, only the send is off
   const msgKey = phone ? (stale ? 'eateryListStaleBlock' : null) : ageGate ? 'eateryOrderAdultOnly' : stale ? 'eateryOptStaleBlock' : orderError && !(shut && orderError === 'closed') ? ORDER_ERR_KEY[orderError] : null
-  const tone = !ageGate && (stale || ['generic', 'rate', 'account'].includes(orderError)) ? 'bad' : 'calm'   // a state or a refreshed basket is not an alarm
+  const tone = !ageGate && (stale || ['generic', 'lost', 'rate', 'account'].includes(orderError)) ? 'bad' : 'calm'   // a state or a refreshed basket is not an alarm
   const ready = deliveryReady(delivery)
   const phoneOk = !auto || normalizeOrderPhone(auto.value).ok
   const phoneBad = !phoneOk && !!auto.value.trim() && !typing
-  const deliveryKey = !ready ? (delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose') : phoneOk ? null : 'eateryAutoPhoneNeed'
+  const deliveryKey = !ready ? (delivery.mode === 'delivery' ? 'eateryDeliveryNeedAddress' : 'eateryDeliveryNeedChoose') : phoneOk || phoneBad ? null : 'eateryAutoPhoneNeed'
   const showSignIn = !phone && (ageGate === 'guest' || (!ageGate && orderError === 'account'))
   useEffect(() => {
     if (msgKey) AccessibilityInfo.announceForAccessibility?.(t(msgKey, lang))   // iOS does not always speak a live region
@@ -512,7 +512,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, onS
                   <Card>
                     <Text style={st.noteLabel}>{t('eateryAutoPhoneLabel', lang)}</Text>
                     <TextInput ref={phoneInput} style={[st.phoneInput, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
-                      keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="0533 123 45 67" placeholderTextColor={colors.textSecondary}
+                      keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
                       accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
                       onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
                     <Text style={[st.hint, phoneBad && st.errBad]} accessibilityLiveRegion="polite">{t(phoneBad ? 'eateryAutoPhoneError' : 'eateryAutoPhoneHint', lang)}</Text>

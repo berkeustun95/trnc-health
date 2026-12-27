@@ -7,7 +7,7 @@ import { t } from '../constants/i18n'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import {
   EATERY_CATEGORY_KEY, eateryContacts, eateryMenuUrl, eateryMenuSections, eateryPhotos, eateryWeek,
-  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
+  eateryOpenStatus, eateryOpenState, eateryReopenText, eateryOrderClosed, formatPrice, eateryOrderable, eateryOrderDigits, eateryOrdersByWhatsapp, eateryListMode, buildOrderMessage, orderWhatsAppUrl, orderTotal, serverOrderLines, orderCheck, orderErrorKind, autoOrderBlocked, orderAgeGate, eateryAdultItemsOk, orderRpcArgs, placeOrderArgs, orderExpected, normalizeOrderPhone, formatPhone, orderMode, basketLines, eateryItemOptions, deliveryReady, eateryPartnerBack, editorStartStep, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, BANNER_BAR_ROW, bannerContentPad, eateryBannerOn,
 } from '../constants/eatery'
 import { colors, font, type, radii, space, motion, listBottomPad, withAlpha, press } from '../constants/theme'
 import { ScreenHeader, Card, Button, RemoteImage, PageCanvas } from '../components/ui'
@@ -20,7 +20,7 @@ import { loadBook, setLastUsed } from '../utils/eateryAddress'
 import { QtyStepper, DishAddButton, DishOptionsSheet, OrderBar, BasketPage, SiteHandoff } from '../components/EateryOrder'
 import AddressEditor from '../components/AddressEditor'
 import EateryOrderStatusList from '../components/EateryOrderStatus'
-import { rememberAutoOrder } from '../utils/eateryAutoOrders'
+import { rememberAutoOrder, hideAutoOrder } from '../utils/eateryAutoOrders'
 import { QuizPage, PartnerQuizBanner } from '../components/EateryQuiz'
 import { quizHasMains, partnerQuizConfig } from '../constants/eateryQuiz'
 import { haptic } from '../components/ui'
@@ -477,14 +477,14 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   // a placeholder partner has no real id and an inactive (previewer-only) row is not live: both log nothing.
   const go = (action, url, onFail) => {
     if (CONTACT_LOGGING && !partner.placeholder && partner.is_active !== false) logContactEvent('eatery', partner.id, action)
-    Linking.openURL(url).catch(() => { onFail?.() })
+    return Linking.openURL(url).then(() => true, () => { onFail?.(); return false })
   }
   // Closes the basket page and opens WhatsApp. Only the tap is logged (action 'order_whatsapp'): never the basket or the note.
   // The server records the order FIRST (create_eatery_order, 20261125) and the WhatsApp text is built from its answer
   // (database prices + a verifiable code). Any refusal, a changed price or a network failure sends nothing.
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
-  const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
+  const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'lost' | 'waiting' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
   const phoneText = typedPhone ?? formatPhone(delivery.callPhone)
   const onTypedPhone = v => { setOrderError(null); setTypedPhone(v) }
   // 18+ partners: guests, accounts without a date of birth and under-18 accounts browse and fill the basket but cannot send.
@@ -516,6 +516,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
         ? await supabase.rpc('place_eatery_order', placeOrderArgs(partner.id, sent, mode, requestId, expected, contact))
         : await supabase.rpc('create_eatery_order', orderRpcArgs(partner.id, sent, mode))
       if (error || !data) kind = orderErrorKind(error)
+      else if (autoOrderBlocked(own, data)) { kind = 'waiting'; hideAutoOrder(data.code) }
       // auto: the server already matched the prices and is sending, so it is placed whatever the client check says.
       else { kind = data.auto === true ? null : orderCheck(sent, data); if (!kind) res = data }
     } catch { kind = 'generic' }
@@ -523,13 +524,16 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     sendingRef.current = false
     setSending(false)
     if (!res) {
-      setOrderError(kind)
+      // Automatic path, no usable answer: the order may have landed. The same tap again reuses its request id.
+      const lost = kind === 'generic' && !!own
+      setOrderError(lost ? 'lost' : kind)
+      if (lost || kind === 'waiting') setStatusTick(n => n + 1)   // "Siparişin" shows what did land
       if (kind === 'closed') setNow(new Date())   // the server read the clock first: show the closed state
       if (kind === 'prices' || kind === 'items') onRefresh?.()   // reload the menu rows so Sepetim shows the new prices
       return
     }
     if (res.auto === true) {
-      rememberAutoOrder({ code: res.code, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
+      rememberAutoOrder({ code: res.code, userId: session?.user?.id, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
         sentAt: res.replay === true ? null : Date.now() })
       clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)

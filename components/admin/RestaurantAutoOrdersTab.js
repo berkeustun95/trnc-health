@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, ScrollView, TextInput, Switch, ActivityIndicator, StyleSheet } from 'react-native'
+import { View, Text, Pressable, Keyboard, ScrollView, TextInput, Switch, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { colors, shadow, TAP } from '../../constants/theme'
@@ -25,7 +25,8 @@ function AutoOrderRow({ row, lang, typed, onType, onToggle, onSave, busy, saving
   const switchDisabled = busy || !(on ? view.canOff : view.canOn)
   return (
     <View style={s.card}>
-      <View style={s.head}>
+      {/* The whole header is the switch's larger target; the Switch stays the one screen readers reach. */}
+      <Pressable style={s.head} onPress={() => onToggle(!on)} disabled={switchDisabled} accessible={false}>
         <View style={{ flex: 1 }}>
           <Text style={s.name}>{row.name}</Text>
           {row.is_active !== true && <Text style={s.marker}>{t('adminAutoOrderInactive', lang)}</Text>}
@@ -35,7 +36,8 @@ function AutoOrderRow({ row, lang, typed, onType, onToggle, onSave, busy, saving
         <Text style={s.state}>{t(on ? 'adminAutoOrderOn' : 'adminAutoOrderOff', lang)}</Text>
         <Switch value={on} onValueChange={onToggle} disabled={switchDisabled} trackColor={{ true: colors.primary }}
           accessibilityLabel={fill('adminAutoOrderSwitchLabel', lang, { name: row.name })} />
-      </View>
+      </Pressable>
+      {!!view.reasonKey && <Text style={s.reason}>{t(view.reasonKey, lang)}</Text>}
 
       <Text style={s.sub}>{row.wa_masked ? fill('adminAutoOrderNumber', lang, { number: row.wa_masked }) : t('adminAutoOrderNoNumber', lang)}</Text>
       {row.fail_streak > 0 && (
@@ -53,7 +55,6 @@ function AutoOrderRow({ row, lang, typed, onType, onToggle, onSave, busy, saving
       {view.canEditNumber && (
         <Button variant="secondary" title={t('adminAutoOrderSave', lang)} onPress={onSave} disabled={busy || !typed.trim()} fullWidth style={{ marginTop: 10 }} />
       )}
-      {!!view.reasonKey && <Text style={s.reason}>{t(view.reasonKey, lang)}</Text>}
 
       {!!feedback && (
         <View style={[s.feedback, { backgroundColor: feedback.ok ? colors.primaryLight : colors.dangerLight }]}
@@ -139,6 +140,7 @@ export default function RestaurantAutoOrdersTab({ lang, onBusyChange }) {
   // goes straight to it: nothing changes and the row says why.
   const save = row => {
     if (inFlight.current) return
+    Keyboard.dismiss()   // the answer shows under the field
     const text = typed[row.partner_id] ?? ''
     if (row.enabled !== true || !autoOrderNumberValid(text)) { run('number', row, text); return }
     setConfirm({ kind: 'number', row, wa: text, shown: maskAutoOrderNumber(text) })
@@ -170,7 +172,7 @@ export default function RestaurantAutoOrdersTab({ lang, onBusyChange }) {
       <ConfirmDialog visible={!!confirm} lang={lang}
         title={t(confirm?.kind === 'number' ? 'adminAutoOrderNumberConfirmTitle' : 'adminAutoOrderConfirmTitle', lang)}
         message={confirm ? fill(confirm.kind === 'number' ? 'adminAutoOrderNumberConfirmBody' : 'adminAutoOrderConfirmBody', lang, { name: confirm.row.name, number: confirm.shown }) : ''}
-        confirmLabel={t(confirm?.kind === 'number' ? 'adminAutoOrderSave' : 'adminAutoOrderConfirmBtn', lang)}
+        confirmLabel={t(confirm?.kind === 'number' ? 'adminAutoOrderChange' : 'adminAutoOrderConfirmBtn', lang)}
         onConfirm={onConfirm} onCancel={() => setConfirm(null)} />
     </KeyboardAwareForm>
   )
@@ -191,7 +193,7 @@ const s = StyleSheet.create({
   input:        { borderWidth: 1.5, borderColor: colors.border, borderRadius: 12, padding: 13, fontSize: 15, fontFamily: 'Inter_400Regular', backgroundColor: colors.surface, color: colors.textPrimary, writingDirection: 'ltr' },
   inputOff:     { opacity: 0.45 },
   hint:         { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 4 },
-  reason:       { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 10 },
+  reason:       { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'right', marginBottom: 6 },
   feedback:     { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, padding: 12, marginTop: 12 },
   feedbackText: { flex: 1, fontSize: 13, fontFamily: 'Inter_700Bold' },
 })
