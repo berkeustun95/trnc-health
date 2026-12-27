@@ -48,10 +48,13 @@ export function autoRequestId(userId, partnerId, key, newId, now = Date.now()) {
 }
 export const autoAnswerWasLost = (userId, partnerId, now = Date.now()) => !!fresh(lostAnswers, who(userId, partnerId), now)
 // answered = the reply carried data. A thrown refusal is raised before the server looks for a waiting order: it clears nothing.
+// A blocked reply ('waiting') keeps the lost flag until it expires: the next tap must not reach WhatsApp either.
 export function settleAutoAttempt(userId, partnerId, answered, kind, now = Date.now()) {
   const k = who(userId, partnerId)
-  if (answered) { attempts.delete(k); lostAnswers.delete(k) }
-  else if (kind === 'generic') lostAnswers.set(k, { at: now })
+  if (answered) {
+    attempts.delete(k)
+    if (kind !== 'waiting') lostAnswers.delete(k)
+  } else if (kind === 'generic') lostAnswers.set(k, { at: now })
 }
 
 // Just-sent orders the server list does not have yet (slow or lost connection), in its row shape.
