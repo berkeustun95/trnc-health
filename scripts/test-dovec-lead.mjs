@@ -70,7 +70,7 @@ const post = (body, store, d, caller = USER) => handleLead({ caller, body, deps:
 console.log('the two locks')
 t('LEADS_LIVE_ALLOWED ships true (go-live); lock 2, the secret, now decides alone', LEADS_LIVE_ALLOWED, true)
 for (const [label, allowed, mode, want] of [['code false, secret unset', false, undefined, false], ['code false, secret live', false, 'live', false],
-  ['code true, secret unset', true, undefined, false], ['code true, secret "mock"', true, 'mock', false], ['code true, secret "LIVE"', true, 'LIVE', false], ['code true, secret live', true, 'live', true]]) {
+  ['code true, secret unset', true, undefined, false], ['code true, secret "mock"', true, 'mock', false], ['code true, secret "LIVE"', true, 'LIVE', false], ['code true, secret " live"', true, ' live', false], ['code true, secret "live\\n"', true, 'live\n', false], ['code true, secret live', true, 'live', true]]) {
   t(`isLive: ${label}`, isLive(mode, allowed), want)
 }
 {
@@ -680,7 +680,7 @@ console.log('slice 3: the timing line and the Server-Timing header carry no pers
 console.log('T9: lead locks as shipped (LEADS_LIVE_ALLOWED true): the secret alone keeps every lead mock until it says live')
 {
   t('LEADS_LIVE_ALLOWED is true (imported constant)', LEADS_LIVE_ALLOWED, true)
-  for (const mode of [undefined, 'test_once', 'LIVE', 'mock']) {
+  for (const mode of [undefined, 'test_once', 'LIVE', 'mock', ' live', 'live\n', 'Live']) {
     const store = makeStore(); const f = stub()
     const lead = { id: 1, external_id: 'ADA-1', status: 'pending', name: 'A', phone: '+441234567890', consent: true, language_code: 'en', attempts: 0 }
     store.leads.push(lead)
