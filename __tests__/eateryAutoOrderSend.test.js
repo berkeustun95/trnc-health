@@ -1,0 +1,107 @@
+// Runs the screen's own sendOrder (cut out of EateryPartnerScreen.js) against a stubbed server, with the real helpers and store.
+const fs = require('fs')
+const path = require('path')
+const E = require('../constants/eatery')
+const store = require('../utils/eateryAutoOrders')
+
+const screen = fs.readFileSync(path.join(__dirname, '..', 'screens/EateryPartnerScreen.js'), 'utf8')
+const from = screen.indexOf('  const sendOrder = async () => {')
+const to = screen.indexOf('  const openBasket', from)
+const body = screen.slice(from, to)
+
+const lines = [{ key: 'a', id: 'item-1', name: 'Dish', qty: 1, price: 100 }]
+const plain = { code: 'AB23CD45', lines: [{ item_id: 'item-1', name: 'Dish', qty: 1, unit_price: 100 }], total: 100 }
+const older = { ...plain, auto: false, reason: 'unconfirmed_open', replay: false }
+const newer = { code: null, lines: null, total: null, currency: null, expires_at: null, auto: false, reason: 'unconfirmed_open', send_state: null, replay: false }
+const refusal = message => ({ data: null, error: { code: 'P0001', message } })
+const noAnswer = { data: null, error: { code: '', message: 'TypeError: Network request failed' } }
+const ok = data => ({ data, error: null })
+
+let n = 0
+// replies: what the server answers, in call order; an Error instance is thrown.
+async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true } = {}) {
+  const calls = [], seen = { error: [], whatsapp: [], tick: 0, hidden: [], cleared: 0, remembered: 0 }
+  const env = {
+    ...E, ...store,
+    whatsappOrdering: true, lines, sendingRef: { current: false }, ageGate: null, delivery: { mode: 'pickup' }, autoOrder: auto,
+    phoneText: phone, note: '', partner: { id: 'p1', name: 'P' }, session: { user: { id: user } }, orderDigits: '900000000000',
+    armedRef: { current: null }, newId: () => `rid${++n}`, eateryOrderClosed: () => false, isGuest: () => false,
+    supabase: { rpc: async (name, args) => { calls.push({ name, args }); const r = replies[calls.length - 1]; if (r instanceof Error) throw r; return r } },
+    hideAutoOrder: code => seen.hidden.push(code), rememberAutoOrder: () => { seen.remembered++ },
+    setNow: () => {}, setSending: () => {}, setOrderError: e => seen.error.push(e), setStatusTick: () => { seen.tick++ },
+    onRefresh: () => {}, clearBasket: () => { seen.cleared++ }, setBasketOpen: () => {}, setLastUsed: () => {}, setDelivery: () => {},
+    go: (_action, url) => seen.whatsapp.push(url),
+  }
+  await new Function(...Object.keys(env), `${body}\nreturn sendOrder`)(...Object.values(env))()
+  return { calls: calls.map(c => c.name), args: calls.map(c => c.args), shown: seen.error[seen.error.length - 1], lost: store.autoAnswerWasLost(user, 'p1'), ...seen }
+}
+const PLACE = 'place_eatery_order', CREATE = 'create_eatery_order'
+
+beforeEach(() => store.clearAutoOrders())
+
+test('the slice is the whole send function', () => {
+  expect(from).toBeGreaterThan(-1)
+  expect(to).toBeGreaterThan(from)
+  for (const part of [PLACE, CREATE, 'settleAutoAttempt', "go('order_whatsapp'"]) expect(body).toContain(part)
+})
+
+test.each([
+  ['partner_unavailable', 'generic'], ['order_not_supported', 'generic'], ['code_generation_failed', 'generic'],
+  ['eatery_closed', 'closed'], ['rate_limited', 'rate'], ['prices_changed', 'prices'], ['item_unavailable', 'items'],
+  ['order_requires_account', 'account'], ['adult_only', 'adult'],
+])('refusal %s shows %s, sends nothing and marks nothing lost', async (message, kind) => {
+  const r = await send([refusal(message)])
+  expect([r.shown, r.lost, r.calls, r.whatsapp]).toEqual([kind, false, [PLACE], []])
+})
+
+test.each([
+  ['a network error', noAnswer], ['an empty reply', { data: null, error: null }], ['a thrown request', new Error('offline')],
+  ['a statement timeout', { data: null, error: { code: '57014', message: 'canceling statement' } }],
+])('%s is lost: no WhatsApp, and the same tap reuses the request id', async (_label, reply) => {
+  const first = await send([reply])
+  expect([first.shown, first.lost, first.calls, first.whatsapp, first.tick]).toEqual(['lost', true, [PLACE], [], 1])
+  const again = await send([refusal('partner_unavailable')])
+  expect(again.args[0].p_request_id).toBe(first.args[0].p_request_id)
+  expect([again.shown, again.lost]).toEqual(['generic', true])
+})
+
+test.each([['older', older], ['newer', newer]])('%s server: after a lost answer it waits, with no second call', async (label, data) => {
+  await send([noAnswer])
+  for (let tap = 0; tap < 2; tap++) {
+    const r = await send([ok(data)])
+    expect([r.shown, r.lost, r.calls, r.whatsapp, r.tick]).toEqual(['waiting', true, [PLACE], [], 1])
+    expect(r.hidden).toEqual(label === 'older' ? ['AB23CD45'] : [])
+  }
+})
+
+test('older server, nothing lost: its own order goes to WhatsApp, one call', async () => {
+  const r = await send([ok(older)])
+  expect([r.calls, r.whatsapp.length, r.lost]).toEqual([[PLACE], 1, false])
+})
+
+test('newer server, nothing lost: the plain order, without contact details, then WhatsApp', async () => {
+  const r = await send([ok(newer), ok(plain)])
+  expect([r.calls, r.whatsapp.length, r.lost, r.remembered]).toEqual([[PLACE, CREATE], 1, false, 0])
+  expect(Object.keys(r.args[1]).sort()).toEqual(Object.keys(E.orderRpcArgs('p1', lines, 'pickup')).sort())
+  expect(JSON.stringify(r.args[1])).not.toContain('5331234567')
+  expect(decodeURIComponent(r.whatsapp[0])).toContain('AB23-CD45')
+})
+
+test.each([
+  ['a network error', noAnswer, 'generic'], ['a throw', new Error('offline'), 'generic'], ['an empty reply', { data: null, error: null }, 'generic'],
+  ['a rate refusal', refusal('rate_limited'), 'rate'], ['a closed refusal', refusal('eatery_closed'), 'closed'],
+  ['changed prices', ok({ ...plain, total: 120, lines: [{ ...plain.lines[0], unit_price: 120 }] }), 'prices'],
+])('newer server, the plain order ends in %s: shown, never lost, no WhatsApp', async (_label, reply, kind) => {
+  const r = await send([ok(newer), reply])
+  expect([r.shown, r.lost, r.calls, r.whatsapp]).toEqual([kind, false, [PLACE, CREATE], []])
+})
+
+test('an automatic reply is done in one call and clears the basket', async () => {
+  const r = await send([ok({ ...plain, auto: true, reason: null })])
+  expect([r.calls, r.whatsapp, r.cleared, r.remembered]).toEqual([[PLACE], [], 1, 1])
+})
+
+test('the WhatsApp path (no automatic order) never touches the lost flag', async () => {
+  const r = await send([noAnswer], { auto: false })
+  expect([r.shown, r.lost, r.calls]).toEqual(['generic', false, [CREATE]])
+})
