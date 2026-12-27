@@ -509,3 +509,56 @@ describe('3f. back listener', () => {
     })
   })
 })
+
+describe('3g. Previews & developer', () => {
+  const PREVIEWS = {
+    onShowExplore: 'Open Explore (preview)', onShowExploreReview: 'Keşfet map (review mode)',
+    onShowStudentHub: 'Open Student Hub (preview)', onShowDovec: 'Open Döveç projects (preview)',
+  }
+  const props = () => ({ ...Object.fromEntries(Object.keys(PREVIEWS).map(k => [k, jest.fn()])), dovecPreviewLang: null, onDovecPreviewLang: jest.fn() })
+  const goMore = () => fireEvent.press(screen.getAllByRole('tab').find(n => n.props.accessibilityLabel === 'More'))
+  const head = () => screen.getByRole('button', { name: 'Previews & developer' })
+  const LABELS = [...Object.values(PREVIEWS), 'Follow app language']
+
+  test('no shortcut on Home; closed in More; open shows each one exactly once', async () => {
+    await mount(props())
+    expect([...LABELS, 'Previews & developer'].filter(l => screen.queryByText(l))).toEqual([])
+    await goMore()
+    expect(head().props.accessibilityState).toEqual({ expanded: false })
+    expect(LABELS.filter(l => screen.queryByText(l))).toEqual([])
+    await fireEvent.press(head())
+    expect(head().props.accessibilityState).toEqual({ expanded: true })
+    expect(LABELS.map(l => screen.queryAllByText(l).length)).toEqual(LABELS.map(() => 1))
+  })
+  test('every shortcut still calls its own handler', async () => {
+    const p = props()
+    await mount(p)
+    await goMore()
+    await fireEvent.press(head())
+    for (const [k, label] of Object.entries(PREVIEWS)) {
+      await fireEvent.press(screen.getByText(label))
+      expect([k, Object.keys(PREVIEWS).map(x => p[x].mock.calls.length)]).toEqual([k, Object.keys(PREVIEWS).map(x => (x === k ? 1 : 0))])
+      p[k].mockClear()
+    }
+    await fireEvent.press(screen.getByText('Türkçe'))
+    await fireEvent.press(screen.getByText('Follow app language'))
+    expect(p.onDovecPreviewLang.mock.calls).toEqual([['Turkish'], [null]])
+  })
+  test('a release build has no map review item', async () => {
+    await mount({ ...props(), onShowExploreReview: undefined })
+    await goMore()
+    await fireEvent.press(head())
+    expect(screen.queryByText(PREVIEWS.onShowExploreReview)).toBeNull()
+    expect(screen.queryByText(PREVIEWS.onShowExplore)).not.toBeNull()
+  })
+  test('last thing in More, below the tool; closed again after leaving More', async () => {
+    await mount(props())
+    await goMore()
+    const all = text()
+    expect(all.indexOf('Previews & developer')).toBeGreaterThan(all.lastIndexOf('Moderation'))
+    await fireEvent.press(head())
+    await fireEvent.press(screen.getAllByRole('tab').find(n => n.props.accessibilityLabel === 'Home'))
+    await goMore()
+    expect(head().props.accessibilityState).toEqual({ expanded: false })
+  })
+})
