@@ -84,7 +84,7 @@ function PartnerCard({ partner, month, lang }) {
       <Text style={s.name} accessibilityRole="header">{partner.name}</Text>
       <View style={[s.statRow, s.headRow]}>
         <View style={s.statLabel} />
-        {current && <Text style={s.colHead} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t('adminAutoSummaryToday', lang)}</Text>}
+        {current && <Text style={s.colHead} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{t('adminAutoSummaryToday', lang)}</Text>}
         <Text style={s.colHead}>{monthHead}</Text>
       </View>
       {stats.map(({ field, key }) => {

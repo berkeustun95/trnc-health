@@ -28371,7 +28371,7 @@ const translations = {
     adminAutoSummaryPeopleTitle: "چه کسانی سفارش دادند (۳۰ روز اخیر)",
     adminAutoSummaryPeopleNote: "سابقه سفارش‌ها پس از ۳۰ روز حذف می‌شود. فقط ایمیل پوشیده‌شده نمایش داده می‌شود.",
     adminAutoSummaryPeopleEmpty: "در ۳۰ روز اخیر سفارش خودکاری نبوده است.",
-    adminAutoSummaryPeopleCapped: "نمایش {shown} مورد تازه‌تر از مجموع {total}",
+    adminAutoSummaryPeopleCapped: "نمایش {shown} مورد از تازه‌ترین‌ها از مجموع {total}",
     adminAutoSummaryLoading: "در حال بارگذاری…",
     adminAutoSummaryDeleted: "حساب حذف‌شده",
     adminAutoSummaryNoName: "بدون نام",
