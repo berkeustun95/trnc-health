@@ -202,6 +202,16 @@ export function initialsOf(name) {
 // First private path of a submission's photos, or null.
 export const firstPhoto = raw => (Array.isArray(raw?.photos) && raw.photos.length ? raw.photos[0] : null)
 
+// An organiser event's public poster organiser/<submission>/<file> has its private copy at <author>/<submission>/<file> (privateOf in
+// utils/organiserReviewPhotos.js). The row does not name the author, so the signed-in account's own path is used, as Kopyala does: a place event
+// another member added keeps the placeholder.
+export function eventPrivatePoster(raw, uid) {
+  const url = Array.isArray(raw?.images) ? raw.images[0] : null
+  if (!uid || typeof url !== 'string') return null
+  const m = url.split('?')[0].match(/\/event-images\/organiser\/([0-9a-f-]{36}\/[^/]+)$/i)
+  return m ? `${uid}/${m[1]}` : null
+}
+
 // What a row can do besides open: the actions its sheet offers (events organiser slice 3). A live event: edit (start_event_edit), cancel, copy; a past
 // one: copy. Rows of a draft, a waiting or a fix-requested submission open their own screen instead (no sheet), and a live event with an edit
 // waiting opens that edit. Hidden, removed and cancelled rows are not tappable (Berke, 19 Dec). Sample rows of the Preview switches (raw.preview) never have actions.
