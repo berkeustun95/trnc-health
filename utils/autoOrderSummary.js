@@ -78,6 +78,12 @@ const OUTCOME_KEY = {
 }
 export const outcomeKey = outcome => OUTCOME_KEY[outcome] ?? 'adminAutoSummaryUnknown'
 
+// { total, rows } from admin_eatery_auto_order_people; null = not that shape. The server caps rows, total counts them all.
+export function peopleView(data) {
+  if (!Array.isArray(data?.rows) || typeof data.total !== 'number') return null
+  return { total: data.total, rows: data.rows, cut: data.total > data.rows.length }
+}
+
 // display_name is nullable on a live account too, so only "no name AND no e-mail" means the account is gone.
 export function customerNameView(person) {
   if (person?.display_name) return { key: null, name: person.display_name }
@@ -98,3 +104,4 @@ function calendar(date, lang, options) {
 }
 export const monthLabel = (month, lang) => calendar(month, lang, { month: 'short', year: 'numeric' })
 export const dayLabel = (day, lang) => calendar(day, lang, { day: 'numeric', month: 'short' })
+export const dateLabel = (day, lang) => calendar(day, lang, { day: 'numeric', month: 'short', year: 'numeric' })

@@ -4,8 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { colors, shadow, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import {
-  customerNameView, dayLabel, estimateUsd, isCurrentMonth, metaCost, moneyView, monthLabel, monthOptions, orderTime,
-  outcomeKey, partnerTotals,
+  customerNameView, dateLabel, dayLabel, estimateUsd, isCurrentMonth, metaCost, moneyView, monthLabel, monthOptions,
+  orderTime, outcomeKey, partnerTotals, peopleView,
 } from '../../utils/autoOrderSummary'
 import { EmptyState, ErrorState } from '../ui'
 
@@ -20,8 +20,9 @@ async function loadSummary(month) {
 
 async function loadPeople() {
   const { data, error } = await supabase.rpc('admin_eatery_auto_order_people')
-  if (error || !Array.isArray(data)) throw error || new Error('admin_eatery_auto_order_people returned no list')
-  return data
+  const view = peopleView(data)
+  if (error || !view) throw error || new Error('admin_eatery_auto_order_people returned no list')
+  return view
 }
 
 // Never throws: without Meta's figure the rest of the screen still stands.
@@ -74,23 +75,23 @@ function MonthPicker({ months, selected, lang, onPick }) {
   )
 }
 
-function PartnerCard({ partner, lang }) {
+function PartnerCard({ partner, month, lang }) {
   const current = !!partner.today
-  const monthHead = t(current ? 'adminAutoSummaryThisMonth' : 'adminAutoSummaryMonth', lang)
+  const monthHead = current ? t('adminAutoSummaryThisMonth', lang) : monthLabel(month, lang)
   const stats = current ? [...STATS, IN_PROGRESS] : STATS
   return (
     <View style={s.card}>
-      <Text style={s.name}>{partner.name}</Text>
-      <View style={s.statRow}>
+      <Text style={s.name} accessibilityRole="header">{partner.name}</Text>
+      <View style={[s.statRow, s.headRow]}>
         <View style={s.statLabel} />
-        {current && <Text style={s.colHead}>{t('adminAutoSummaryToday', lang)}</Text>}
+        {current && <Text style={s.colHead} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t('adminAutoSummaryToday', lang)}</Text>}
         <Text style={s.colHead}>{monthHead}</Text>
       </View>
       {stats.map(({ field, key }) => {
-        const monthValue = field === 'in_progress' ? '—' : partner.month[field]
+        const monthValue = partner.month[field]
         const label = t(key, lang)
         const spoken = [label, current && `${t('adminAutoSummaryToday', lang)} ${partner.today[field]}`,
-          field !== 'in_progress' && `${monthHead} ${monthValue}`].filter(Boolean).join(', ')
+          `${monthHead} ${monthValue}`].filter(Boolean).join(', ')
         return (
           <View key={field} style={[s.statRow, s.statLine]} accessible accessibilityLabel={spoken}>
             <Text style={s.statLabel}>{label}</Text>
@@ -100,10 +101,10 @@ function PartnerCard({ partner, lang }) {
         )
       })}
       {current && partner.today.test_total > 0 && (
-        <Text style={s.tests}>{`${t('adminAutoSummaryToday', lang)}. ${fill('adminAutoSummaryTestOrders', lang, { n: partner.today.test_total })}`}</Text>
+        <Text style={s.tests}>{fill('adminAutoSummaryTestOrdersIn', lang, { period: t('adminAutoSummaryToday', lang), n: partner.today.test_total })}</Text>
       )}
       {partner.month.test_total > 0 && (
-        <Text style={s.tests}>{`${monthHead}. ${fill('adminAutoSummaryTestOrders', lang, { n: partner.month.test_total })}`}</Text>
+        <Text style={s.tests}>{fill('adminAutoSummaryTestOrdersIn', lang, { period: monthHead, n: partner.month.test_total })}</Text>
       )}
     </View>
   )
@@ -114,17 +115,18 @@ function Legend({ lang }) {
     <View style={s.legend}>
       <Text style={s.legendTitle} accessibilityRole="header">{t('adminAutoSummaryLegendTitle', lang)}</Text>
       {LEGEND.map(([name, text]) => (
-        <Text key={name} style={s.legendText}><Text style={s.legendName}>{t(name, lang)}: </Text>{t(text, lang)}</Text>
+        <Text key={name} style={s.legendText}><Text style={s.legendName}>{fill('adminAutoSummaryLegendName', lang, { name: t(name, lang) })}</Text>{t(text, lang)}</Text>
       ))}
     </View>
   )
 }
 
-function CostCard({ days, rate, cost, lang }) {
+function CostCard({ days, month, current, rate, cost, lang }) {
   const meta = cost && !cost.failed ? cost : null
+  const title = t('adminAutoSummaryCostTitle', lang)
   return (
     <View style={s.card}>
-      <Text style={s.name} accessibilityRole="header">{t('adminAutoSummaryCostTitle', lang)}</Text>
+      <Text style={s.name} accessibilityRole="header">{current ? title : `${title} · ${monthLabel(month, lang)}`}</Text>
       <View style={s.costRow}>
         <View style={s.costBox}>
           <Text style={s.costLabel}>{t('adminAutoSummaryEstimated', lang)}</Text>
@@ -141,13 +143,13 @@ function CostCard({ days, rate, cost, lang }) {
       {!!cost?.failed && <Text style={s.sub}>{t('adminAutoSummaryMetaUnavailable', lang)}</Text>}
       {!!meta && (
         <>
-          <Text style={s.body}>{fill('adminAutoSummaryMetaTotal', lang, { amount: money(meta.total, meta.currency, lang) })}</Text>
+          <Text style={s.body}>{fill('adminAutoSummaryMetaTotal', lang, { month: monthLabel(month, lang), amount: money(meta.total, meta.currency, lang) })}</Text>
           {!!meta.fetchedAt && <Text style={s.sub}>{fill('adminAutoSummaryMetaRead', lang, { time: orderTime(meta.fetchedAt, lang) })}</Text>}
         </>
       )}
       <Text style={s.sub}>
         {rate
-          ? fill('adminAutoSummaryRate', lang, { rate: rate.usd_per_message, country: rate.country_code, from: rate.effective_from, checked: rate.checked_on })
+          ? fill('adminAutoSummaryRate', lang, { rate: rate.usd_per_message, country: rate.country_code, from: dateLabel(rate.effective_from, lang), checked: dateLabel(rate.checked_on, lang) })
           : t('adminAutoSummaryNoRate', lang)}
       </Text>
       <Text style={s.sub}>{t('adminAutoSummaryNote', lang)}</Text>
@@ -158,12 +160,12 @@ function CostCard({ days, rate, cost, lang }) {
 function DayRow({ row, lang }) {
   const stats = row.in_progress > 0 ? [...STATS, IN_PROGRESS] : STATS
   return (
-    <View style={s.line}>
+    <View style={s.line} accessible>
       <View style={s.lineHead}>
         <Text style={s.lineTitle}>{`${dayLabel(row.day, lang)} · ${row.partner_name}`}</Text>
         <Text style={s.lineSide}>{fill('adminAutoSummaryEstCost', lang, { amount: money(row.est_usd, 'USD', lang) })}</Text>
       </View>
-      <Text style={s.sub}>{stats.map(x => `${t(x.key, lang)} ${row[x.field]}`).join(' · ')}</Text>
+      <Text style={s.sub}>{stats.map(x => `${t(x.key, lang)}\u00a0${row[x.field]}`).join(' · ')}</Text>
       {row.test_total > 0 && <Text style={s.tests}>{fill('adminAutoSummaryTestOrders', lang, { n: row.test_total })}</Text>}
     </View>
   )
@@ -172,13 +174,13 @@ function DayRow({ row, lang }) {
 function PersonRow({ person, lang }) {
   const who = customerNameView(person)
   return (
-    <View style={s.line}>
+    <View style={s.line} accessible>
       <View style={s.lineHead}>
-        <Text style={s.lineTitle}>{`${orderTime(person.created_at, lang)} · ${person.partner_name}`}</Text>
+        <Text style={s.lineTitle}>{who.key ? t(who.key, lang) : who.name}</Text>
         {person.is_test === true && <Text style={s.testTag}>{t('adminAutoSummaryTestTag', lang)}</Text>}
       </View>
-      <Text style={s.sub}>{`${person.code} · ${t(outcomeKey(person.outcome), lang)}`}</Text>
-      <Text style={s.body}>{who.key ? t(who.key, lang) : who.name}</Text>
+      <Text style={s.sub}>{`${orderTime(person.created_at, lang)} · ${person.partner_name} · ${person.code}`}</Text>
+      <Text style={s.sub}>{t(outcomeKey(person.outcome), lang)}</Text>
       {!!person.email_masked && <Text style={[s.sub, s.ltr]}>{person.email_masked}</Text>}
     </View>
   )
@@ -224,22 +226,21 @@ export default function AutoOrdersSummaryTab({ lang }) {
   const summary = data?.summary
   const selected = month ?? summary?.month
   const shown = summary && summary.month === selected ? summary : null
-  const nothing = !!shown && shown.days.length === 0 && (shown.months?.length ?? 0) === 0 && data.people.length === 0
+  const nothing = !!shown && shown.days.length === 0 && (shown.months?.length ?? 0) === 0 && data.people.total === 0
 
   return (
     <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} colors={[colors.primary]} />}>
       {!!summary && !nothing && <MonthPicker months={monthOptions(summary.months, summary.today)} selected={selected} lang={lang} onPick={pick} />}
       {loadError && <ErrorState lang={lang} onRetry={() => load(month)} />}
-      {!shown && !loadError && <ActivityIndicator color={colors.primary} style={s.spinner} />}
+      {!shown && !loadError && <ActivityIndicator color={colors.primary} style={s.spinner} accessibilityLabel={t('adminAutoSummaryLoading', lang)} />}
       {nothing && <EmptyState icon="receipt-outline" title={t('adminAutoSummaryEmpty', lang)} />}
       {!!shown && !nothing && (
         <>
           {shown.days.length === 0
             ? <Text style={[s.sub, s.none]}>{t(isCurrentMonth(shown.month, shown.today) ? 'adminAutoSummaryNoneThisMonth' : 'adminAutoSummaryNoneMonth', lang)}</Text>
-            : partnerTotals(shown.days, shown.month, shown.today).map(p => <PartnerCard key={p.partnerId} partner={p} lang={lang} />)}
-          <Legend lang={lang} />
-          <CostCard days={shown.days} rate={shown.rate} cost={cost} lang={lang} />
+            : partnerTotals(shown.days, shown.month, shown.today).map(p => <PartnerCard key={p.partnerId} partner={p} month={shown.month} lang={lang} />)}
+          <CostCard days={shown.days} month={shown.month} current={isCurrentMonth(shown.month, shown.today)} rate={shown.rate} cost={cost} lang={lang} />
           {shown.days.length > 0 && (
             <>
               <Text style={s.section} accessibilityRole="header">{t('adminAutoSummaryDaysTitle', lang)}</Text>
@@ -250,13 +251,15 @@ export default function AutoOrdersSummaryTab({ lang }) {
           )}
           <Text style={s.section} accessibilityRole="header">{t('adminAutoSummaryPeopleTitle', lang)}</Text>
           <Text style={s.peopleNote}>{t('adminAutoSummaryPeopleNote', lang)}</Text>
-          {data.people.length === 0
-            ? <Text style={s.sub}>{t('adminAutoSummaryPeopleEmpty', lang)}</Text>
+          {data.people.cut && <Text style={s.peopleNote}>{fill('adminAutoSummaryPeopleCapped', lang, { shown: data.people.rows.length, total: data.people.total })}</Text>}
+          {data.people.rows.length === 0
+            ? <Text style={[s.sub, s.none]}>{t('adminAutoSummaryPeopleEmpty', lang)}</Text>
             : (
               <View style={s.list}>
-                {data.people.map((p, i) => <PersonRow key={`${p.code}-${i}`} person={p} lang={lang} />)}
+                {data.people.rows.map((p, i) => <PersonRow key={`${p.code}-${i}`} person={p} lang={lang} />)}
               </View>
             )}
+          <Legend lang={lang} />
         </>
       )}
     </ScrollView>
@@ -276,10 +279,11 @@ const s = StyleSheet.create({
   card:          { backgroundColor: colors.cardBg, borderRadius: 16, padding: 14, marginBottom: 10, ...shadow },
   name:          { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.textPrimary, marginBottom: 8 },
   statRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headRow:       { alignItems: 'flex-end' },
   statLine:      { paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.divider },
   statLabel:     { flex: 1, fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
-  colHead:       { width: 72, textAlign: 'right', fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textSecondary, paddingBottom: 4 },
-  statValue:     { width: 72, textAlign: 'right', fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
+  colHead:       { width: 56, textAlign: 'right', fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textSecondary, paddingBottom: 4 },
+  statValue:     { width: 56, textAlign: 'right', fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   tests:         { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary, marginTop: 6 },
   legend:        { backgroundColor: colors.soft, borderRadius: 12, padding: 12, marginBottom: 10, gap: 4 },
   legendTitle:   { fontSize: 12, fontFamily: 'Inter_700Bold', color: colors.textPrimary },

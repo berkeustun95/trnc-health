@@ -1,5 +1,5 @@
 import {
-  customerNameView, estimateUsd, formatAmount, isCurrentMonth, metaCost, moneyView, monthOptions, orderTime, outcomeKey, partnerTotals,
+  customerNameView, estimateUsd, formatAmount, isCurrentMonth, metaCost, moneyView, monthOptions, orderTime, outcomeKey, partnerTotals, peopleView,
 } from '../utils/autoOrderSummary'
 import { hasOwnTranslation } from '../constants/i18n'
 
@@ -73,11 +73,20 @@ describe('cost', () => {
 })
 
 describe('people rows', () => {
+  test('the server answer is { total, rows }, and a cut list is flagged', () => {
+    const rows = [{ code: 'A1' }, { code: 'A2' }]
+    expect(peopleView({ total: 2, rows })).toEqual({ total: 2, rows, cut: false })
+    expect(peopleView({ total: 250, rows })).toEqual({ total: 250, rows, cut: true })
+    expect(peopleView({ total: 0, rows: [] })).toEqual({ total: 0, rows: [], cut: false })
+    for (const bad of [null, undefined, 'x', 3, [], rows, {}, { rows }, { total: 2 }, { total: '2', rows }, { total: 2, rows: {} }]) {
+      expect(peopleView(bad)).toBeNull()
+    }
+  })
   test('each outcome has its own label key, in every language', () => {
     const keys = ['confirmed', 'delivered', 'fell_back', 'in_progress'].map(outcomeKey)
     expect(keys).toEqual(['adminAutoSummaryConfirmed', 'adminAutoSummaryDelivered', 'adminAutoSummaryFellBack', 'adminAutoSummaryInProgress'])
     for (const lang of ['English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']) {
-      for (const k of [...keys, 'adminAutoSummaryTab', 'adminAutoSummaryDeleted', 'adminAutoSummaryRate']) expect(hasOwnTranslation(k, lang)).toBe(true)
+      for (const k of [...keys, 'adminAutoSummaryTab', 'adminAutoSummaryDeleted', 'adminAutoSummaryRate', 'adminAutoSummaryMetaTotal', 'adminAutoSummaryPeopleCapped', 'adminAutoSummaryTestOrdersIn', 'adminAutoSummaryLegendName', 'adminAutoSummaryLoading']) expect(hasOwnTranslation(k, lang)).toBe(true)
     }
     expect(outcomeKey('something_new')).toBe('adminAutoSummaryUnknown')
   })
