@@ -1014,9 +1014,9 @@
       "clear": "Only after Berke has seen it on Preview (incl. the admin tab and the Supabase logs check) and says go in chat. LEGAL_VERSION must be set to the real ship day first."
     },
     {
-      "pr": 0,
+      "pr": 916,
       "commit": "5590c161e7b3c9542d0292d86fbd5fec5c6e91fe",
-      "what": "Admin Order summary tab for automatic WhatsApp orders (stacked on PR 915; needs migration 20261333 applied and the wa-cost function deployed). TODO: replace pr 0 with the PR number once opened",
+      "what": "Admin Order summary tab for automatic WhatsApp orders (stacked on PR 915; needs migration 20261333 applied and the wa-cost function deployed).",
       "since": "2026-12-27",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
