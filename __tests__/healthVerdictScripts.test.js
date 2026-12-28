@@ -72,7 +72,7 @@ describe('check-eatery-partners --offline', () => {
 
 const MD = "import * as m from './scripts/duyurular/lib/healthverdict.mjs'\n"
 const md = body => runEsm(`${MD}const out = await (async () => { ${body} })(); console.log(JSON.stringify(out))`)
-const ROWS = `const rows = (n, err = '[not a feed] x') => Array.from({length:n}, (_, i) => ({ last_ok_at: '2026-11-0' + (i + 1) + 'T00:00:00Z', last_error: err }))
+const ROWS = `const rows = (n, err = '[not a feed] x') => Array.from({length:n}, (_, i) => ({ key: 'k' + i, url: 'https://s' + i + '.example/', last_ok_at: '2026-11-0' + (i + 1) + 'T00:00:00Z', last_error: err }))
 const base = { failingRows: rows(7), active: 60, fetchOk: true, changed: false, thr: { min: 5, share: 0.2 }, todayStr: '2026-11-29' }`
 
 describe('manyDownItem', () => {
@@ -81,7 +81,7 @@ describe('manyDownItem', () => {
   })
   it('each of (a), (b), (c) broken alone -> ada', () => {
     expect(md(`${ROWS}; return m.manyDownItem({ ...base, fetchOk: false }).kind`)).toBe('ada')
-    expect(md(`${ROWS}; return m.manyDownItem({ ...base, failingRows: [...rows(6), { last_ok_at: '2026-11-01T00:00:00Z', last_error: 'insert: 23505 x' }] }).kind`)).toBe('ada')
+    expect(md(`${ROWS}; return m.manyDownItem({ ...base, failingRows: [...rows(6), { key: 'k6', url: 'https://s6.example/', last_ok_at: '2026-11-01T00:00:00Z', last_error: 'insert: 23505 x' }] }).kind`)).toBe('ada')
     expect(md(`${ROWS}; return m.manyDownItem({ ...base, changed: true }).kind`)).toBe('ada')
   })
   it('unknown fetcher state (API error / no token) -> ada', () => {
