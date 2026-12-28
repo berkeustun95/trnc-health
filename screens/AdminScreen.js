@@ -29,6 +29,7 @@ import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
 import RestaurantAutoOrdersTab from '../components/admin/RestaurantAutoOrdersTab'
 import AdminHome from '../components/admin/AdminHome'
+import PreviewsSection from '../components/admin/PreviewsSection'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
 import { loadPendingItems, nextReadSeq, countApplier, decideFromReport } from '../utils/adminReports'
@@ -5856,55 +5857,6 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           </TouchableOpacity>
         </View>
 
-        {/* TEMPORARY (Slice 2) — admins never reach HomeScreen / the customer module
-            chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
-            the real customer tile ships (gated on MODULE_FLAGS.explore). */}
-        {onShowExplore && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExplore} activeOpacity={0.85}>
-            <Ionicons name="map-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
-            which a release bundle folds to false. */}
-        {onShowExploreReview && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExploreReview} activeOpacity={0.85}>
-            <Ionicons name="walk-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Same reason as Explore above: admins never reach the customer module chain, so
-            the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
-        {onShowStudentHub && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowStudentHub} activeOpacity={0.85}>
-            <Ionicons name="school-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Döveç projects (partner, dark until Döveç approves): the customer feed -> project -> enquiry screens, for an admin only. */}
-        {onShowDovec && !!onDovecPreviewLang && (
-          <View style={s.dovecLangRow}>
-            {[{ key: null, label: 'Follow app language' }, ...LANGUAGES].map(l => {
-              const on = (dovecPreviewLang ?? null) === l.key
-              return (
-                <TouchableOpacity key={l.key ?? 'follow'} style={[s.dovecLangChip, on && s.dovecLangChipOn]} onPress={() => onDovecPreviewLang(l.key)}
-                  activeOpacity={0.85} accessibilityRole="button" accessibilityState={{ selected: on }}>
-                  <Text style={[s.dovecLangText, on && s.dovecLangTextOn]}>{l.label}</Text>
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-        )}
-        {onShowDovec && (
-          <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowDovec} activeOpacity={0.85}>
-            <Ionicons name="business-outline" size={16} color={colors.primary} />
-            <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
-          </TouchableOpacity>
-        )}
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -5951,6 +5903,60 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>
+
+        <PreviewsSection key={tab} hidden={kb}>
+          {/* TEMPORARY (Slice 2) — admins never reach HomeScreen / the customer module
+              chain, so the Explore module is previewed from here. REMOVE at Slice 5 when
+              the real customer tile ships (gated on MODULE_FLAGS.explore). */}
+          {onShowExplore && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExplore} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="map-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Explore (preview)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Dev-only (utils/exploreReview.js): App.js passes this only when EXPLORE_REVIEW,
+              which a release bundle folds to false. */}
+          {onShowExploreReview && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowExploreReview} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="walk-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Keşfet map (review mode)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Same reason as Explore above: admins never reach the customer module chain, so
+              the dark Student Hub (MODULE_FLAGS.studentHub) is previewed from here. */}
+          {onShowStudentHub && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowStudentHub} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="school-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Student Hub (preview)</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Döveç projects (partner, dark until Döveç approves): the customer feed -> project -> enquiry screens, for an admin only. */}
+          {onShowDovec && !!onDovecPreviewLang && (
+            <Text style={s.previewLangLabel}>Project preview language</Text>
+          )}
+          {onShowDovec && !!onDovecPreviewLang && (
+            <View style={s.dovecLangRow}>
+              {[{ key: null, label: 'Follow app language' }, ...LANGUAGES].map(l => {
+                const on = (dovecPreviewLang ?? null) === l.key
+                return (
+                  <TouchableOpacity key={l.key ?? 'follow'} style={[s.dovecLangChip, on && s.dovecLangChipOn]} onPress={() => onDovecPreviewLang(l.key)}
+                    activeOpacity={0.85} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                    <Text style={[s.dovecLangText, on && s.dovecLangTextOn]}>{l.label}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          )}
+          {onShowDovec && (
+            <TouchableOpacity style={s.explorePreviewBtn} onPress={onShowDovec} activeOpacity={0.85} accessibilityRole="button">
+              <Ionicons name="business-outline" size={16} color={colors.primaryDark} />
+              <Text style={s.explorePreviewText}>Open Döveç projects (preview)</Text>
+            </TouchableOpacity>
+          )}
+        </PreviewsSection>
       </View>
         )}
       </View>
@@ -5977,12 +5983,13 @@ const s = StyleSheet.create({
                         marginHorizontal: 16, marginTop: 10, paddingVertical: 12, borderRadius: 12,
                         borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primary,
                         backgroundColor: colors.primaryLight },
+  previewLangLabel:   { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary, marginHorizontal: 16, marginTop: 14, marginBottom: 6 },
   dovecLangRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6, marginHorizontal: 16 },
-  dovecLangChip:      { minHeight: TAP, paddingHorizontal: 12, borderRadius: TAP / 2, borderWidth: 1, borderColor: colors.border, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  dovecLangChip:      { minHeight: TAP, paddingHorizontal: 12, borderRadius: TAP / 2, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   dovecLangChipOn:    { backgroundColor: colors.primaryLight, borderColor: colors.primary },
   dovecLangText:      { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   dovecLangTextOn:    { color: colors.primaryDark },
-  explorePreviewText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primary },
+  explorePreviewText: { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
 
   tabBar:             { flexGrow: 0, marginBottom: 16 },
   tabBarContent:      { gap: 8, paddingRight: 4 },
