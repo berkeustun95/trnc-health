@@ -1075,7 +1075,7 @@
     },
     {
       "pr": 931,
-      "commit": "a62fd891a9606ebd2a6dbfd3271c2ee240a2125a",
+      "commit": "29635dcf5d6279b6a096883d760f3093fb354ec8",
       "what": "Döveç Emlak entry row: the Döveç logo in place of the generic building icon (title and subtitle unchanged)",
       "since": "2026-12-28",
       "cleared": false,
