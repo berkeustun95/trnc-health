@@ -1130,6 +1130,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. The privacy line W7 (admins see which account sent each automatic order: name, masked email, restaurant, time; 30 days) must be published BEFORE migration 20261333 is applied: the admin read works without the app.",
       "clearedOn": "2026-12-28",
       "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 924,
+      "commit": "822732f41211c3a8077fec217f91d0b1623c5834",
+      "what": "Admin Orders: one Orders tool in More, a Home tile, new and stuck WhatsApp orders in Needs you (admin only)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
