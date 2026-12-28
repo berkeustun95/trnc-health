@@ -28,6 +28,7 @@ import { ConfirmDialog } from '../components/ui'
 import DataJobsTab, { loadDataJobs } from '../components/AdminDataJobs'
 import RentalFirmsTab from '../components/AdminRentalFirms'
 import OrdersTab from '../components/admin/OrdersTab'
+import ToolTabs from '../components/admin/ToolTabs'
 import AdminHome from '../components/admin/AdminHome'
 import { REASON_LABELS, CONTENT_TABLE, AUTHOR_COL, AUTHOR_VIA_RPC, TEXT_COL, EXTRA_COLS, READ_ONLY_REPORT_TYPES } from '../utils/reportContent'
 import { sendPushNotification, recordNotification } from '../utils/adminNotify'
@@ -5908,18 +5909,18 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           </TouchableOpacity>
         )}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
+        <ToolTabs
+          tools={TABS}
+          active={tab}
+          onSelect={k => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }}
           style={s.tabBar}
           contentContainerStyle={s.tabBarContent}
-        >
-          {TABS.map(k => (
-            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} onPress={() => { if (k !== 'Orders') setOrdersOpen(null); setTab(k) }} disabled={pinBusy}>
+          renderTool={(k, handlers) => (
+            <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} {...handlers} disabled={pinBusy}>
               <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
             </TouchableOpacity>
-          ))}
-        </ScrollView>
+          )}
+        />
 
         <View style={{ flex: 1 }}>
           {tab === 'Dashboard'   && <DashboardTab onNavigate={navigateTo} />}
