@@ -1082,6 +1082,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-28",
       "clearedBy": "Berke, 2026-12-28: \"Logo looks good on 01a2bb6f. Go: merge #931 once every check is green, and clear its hold in a PR.\""
+    },
+    {
+      "pr": 923,
+      "commit": "cb4e493af92d0d16d711e183f20b3f7e00b5392d",
+      "what": "Admin More: preview and developer shortcuts in one closed section at the bottom (admin only)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
