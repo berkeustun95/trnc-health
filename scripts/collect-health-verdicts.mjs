@@ -38,6 +38,7 @@ export const STEP_CHECK = {
   'novest:health': 'novest_health',
   'novest:photos (live listings with no photo; fails above 10%)': 'novest_photos',
   'novest:text (no phone / e-mail / WhatsApp in stored listing text; any status)': 'novest_text',
+  'Novest unknown listing status (warning, not red)': null,
   'duty push sent recently': 'duty_push',
   'duty push send-once watch': 'duty_send_once',
   'notify:health': 'notify',
@@ -52,6 +53,8 @@ export const STEP_CHECK = {
   'eatery:menu-staleness': 'eatery_menu',
   'eatery:partner-ids': 'eatery_partner_ids',
   'Eatery site unreadable, partner not live (warning, not red)': null,
+  // no verdict codes: a new CHECK_KEYS key needs the SQL spec migration (check-health-codes-sql); this step still shows in "Failing checks" by name
+  'eatery:auto-orders (contact rows erased on time; sends needing a look)': null,
   'ktff:scores (kicked off 6+ h ago, no score)': 'ktff_scores',
   'feeds:freshness (every feed synced in 48 h)': 'feeds_freshness',
   'data-jobs watchdog ran in the last 3 h': 'watchdog',

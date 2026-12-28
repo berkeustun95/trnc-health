@@ -170,6 +170,7 @@ adds `environment: production`. Check a secret's identity with `key-fingerprint`
 - Eatery images: `eatery-images -f slug=<slug>` (dry), `-f apply=true` applies with NO approval once the dry is
   clean (adds objects / repoints rows only); `-f prune=true -f apply=true` deletes and waits for `production-db`.
 - Novest: `novest-import`, `novest-images` (metadata also syncs on cron via the sync-novest function).
+  Photos of chosen listings only (by hand, max 10): `novest-images -f only=novest-<id>,novest-<id>` (dry), `-f apply=true` writes.
   `novest-images` also runs on schedule at 05:20 / 15:20 UTC and APPLIES (approved 2026-10-11): add-only,
   a no-op when nothing is due, red on any failed image. Until it runs, a new listing stays hidden.
 - Apple user deletion: `revoke-apple-token -f user_id=<uuid>` BEFORE deleting the user.
