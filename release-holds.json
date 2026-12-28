@@ -1092,6 +1092,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
+      "pr": 921,
+      "commit": "6313b2ae63ff0bff4edbab79708905d6e6a24705",
+      "what": "Etkinliklerim Geçmiş: past, cancelled, removed and hidden organiser events show their poster (private copy, else public) (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
       "pr": 915,
       "commit": "9070b688ae35e32a1057c216626b35c188504ba3",
       "what": "Automatic WhatsApp orders, app part: Sepetim send through ADA for signed-in customers of switched-on restaurants, status rows + WhatsApp fallback, admin Automatic orders tab, privacy 2026-12-29 (placeholder date; 2026-12-28 is Döveç's live version) + notice",

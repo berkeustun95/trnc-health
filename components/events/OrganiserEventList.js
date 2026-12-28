@@ -10,7 +10,7 @@ import { t, tCount, localDigits, hasOwnTranslation } from '../../constants/i18n'
 import { sortFixItems, fixReasonText, removeReasonText } from '../../utils/orgSend'
 import {
   buildLists, groupByMonth, repeatCandidate, missingCount, draftDeleteInfo, fixItems, fixSource, metaLine,
-  firstPhoto, dayNumber, weekdayShort, monthTitle, rowTap, rowActions,
+  firstPhoto, eventPrivatePoster, dayNumber, weekdayShort, monthTitle, rowTap, rowActions,
 } from '../../utils/myEvents'
 import OrganiserRowActions from './OrganiserRowActions'
 
@@ -82,6 +82,7 @@ function GreyBox({ text }) {
 }
 
 function EventRow({ row, lang, posterUri, onOpen }) {
+  const [badUri, setBadUri] = useState(null)   // a link that failed to load (a moved public photo): the icon, never an empty box
   const raw = row.raw
   const status = statusOf(row, lang)
   const dated = !!row.startIso
@@ -105,8 +106,8 @@ function EventRow({ row, lang, posterUri, onOpen }) {
           {dated && <Text style={s.dayWeek} numberOfLines={1}>{weekdayShort(row.startIso, lang)}</Text>}
         </View>
         <View style={s.poster}>
-          {posterUri
-            ? <RemoteImage source={{ uri: posterUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          {posterUri && posterUri !== badUri
+            ? <RemoteImage source={{ uri: posterUri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID="org-row-poster" onError={() => setBadUri(posterUri)} />
             : <Ionicons name="image-outline" size={22} color={colors.textSecondary} />}
         </View>
         <View style={s.rowBody}>
@@ -175,9 +176,11 @@ export default function OrganiserEventList({ rows, now, lang, uid, onOpenDraft, 
   const [posters, setPosters] = useState({})   // private path → signed url
   const lists = useMemo(() => buildLists(rows, now), [rows, now])
 
-  // Submission photos are private paths: one batch of signed links. A failure just leaves the neutral placeholder.
+  // Submission photos are private paths, and so are the photos of an event that is no longer live once they leave the public folder: one batch of
+  // signed links. A failure just leaves the neutral placeholder.
   useEffect(() => {
     const paths = rows.filter(r => r?.type === 'submission' && r.kind !== 'edit').map(firstPhoto).filter(p => typeof p === 'string' && p && !/^https?:/i.test(p))
+    rows.forEach(r => { if (r?.type === 'event' && r.status !== 'live') { const p = eventPrivatePoster(r, uid); if (p) paths.push(p) } })
     if (!paths.length) return
     let gone = false
     ;(async () => {
@@ -190,12 +193,15 @@ export default function OrganiserEventList({ rows, now, lang, uid, onOpenDraft, 
       } catch { /* placeholders stay */ }
     })()
     return () => { gone = true }
-  }, [rows])
+  }, [rows, uid])
 
   function posterOf(row) {
     if (row.type === 'event') {
-      // Public photos leave the public folder once an event ends, is cancelled, hidden or removed: only a live event has one to show.
-      return row.kind === 'live' && Array.isArray(row.raw.images) && /^https?:/i.test(row.raw.images[0] ?? '') ? row.raw.images[0] : null
+      // Photos leave the public folder once an event ends, is cancelled, hidden or removed: the private copy, else the public one until it has moved.
+      const pub = Array.isArray(row.raw.images) && /^https?:/i.test(row.raw.images[0] ?? '') ? row.raw.images[0] : null
+      if (row.kind === 'live') return pub
+      const p = eventPrivatePoster(row.raw, uid)
+      return (p && posters[p]) || pub
     }
     const p = firstPhoto(row.raw)
     if (typeof p !== 'string' || !p) return null
