@@ -111,6 +111,13 @@ test('a refused name: the reason is shown when field and reason do not fit toget
   expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 460, animated: true })
 })
 
+test('a name still too short keeps the field in view', () => {
+  mockName = { status: 'short' }
+  const m = measured()
+  act(() => { m.input().props.onFocus(); m.sv().props.onLayout(layout(0, 120)) })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 404, animated: true })
+})
+
 test('no connection at confirm: the error scrolls, only the button is under it, and typing or closing clears it', async () => {
   mockName = { status: 'available' }
   mockSave = { error: { message: 'x' }, status: 0 }
@@ -122,12 +129,17 @@ test('no connection at confirm: the error scrolls, only the button is under it, 
   expect(err().props.accessibilityLiveRegion).toBe('polite')
   act(() => { m.sv().props.onContentSizeChange(0, 700); err().props.onLayout(layout(620)) })
   expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 400, animated: true })
+  act(() => { m.input().props.onFocus(); m.sv().props.onLayout(layout(0, 120)) })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 404, animated: true })
   act(() => m.input().props.onChangeText('b'))
   expect(err()).toBeUndefined()
   await press()
   expect(err()).toBeTruthy()
   const props = r.root.findByType(CheckinNoticeSheet).props
+  const late = r.root.findAllByType(Button).find(b => b.props.title === t('checkinNoticeConfirm', L)).props.onPress
+  const press2 = () => act(async () => { await late() })   // a save that fails after the sheet was closed
   act(() => r.update(<CheckinNoticeSheet {...props} visible={false} />))
+  await press2()
   act(() => r.update(<CheckinNoticeSheet {...props} visible />))
   expect(err()).toBeUndefined()
 })

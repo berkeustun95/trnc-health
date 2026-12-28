@@ -61,12 +61,12 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
   const scrollRef = useRef(null)
   const typing = useRef(false)
   const at = useRef({ block: 0, input: 0, feedback: 0, error: 0, view: 0, content: 0, flashed: false }).current
-  const refused = !!nameState && !['checking', 'available'].includes(nameState.status)
+  const refused = !!nameState && !['checking', 'available', 'short', 'long'].includes(nameState.status)
   // The notice is long. When the keyboard shrinks the sheet, or a message appears, bring what matters into view: an error,
   // else while typing the field, or the reason a name is refused when the two do not fit together.
-  function reveal() {
+  function reveal(shrank) {
     let y
-    if (error) y = at.error
+    if (error && !(shrank && typing.current)) y = at.error
     else if (typing.current) {
       const field = at.block + at.input
       y = refused && at.content - field > at.view ? at.block + at.feedback : field
@@ -84,10 +84,9 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
     const shrank = height < at.view
     at.view = height
     hintScroll()
-    if (shrank) reveal()
+    if (shrank) reveal(true)
   }
   useEffect(() => {
-    if (visible) return
     typing.current = false; at.view = 0; at.content = 0; at.flashed = false
     setError(null)
   }, [visible])
