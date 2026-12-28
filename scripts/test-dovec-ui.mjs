@@ -231,11 +231,11 @@ check('all 9 languages carry the three labels, non-empty', ['English', 'Turkish'
   check('Server-Timing: no total, missing, garbage -> null', parse('auth;dur=12') === null && parse(null) === null && parse(undefined) === null && parse('total;dur=abc') === null && parse('') === null && parse('subtotal;dur=5') === null)
 }
 
-console.log(bad ? `\n${bad} FAILED` : '\nall passed')
 {
   const entry = read('components/dovec/DovecEntryCard.js')
   check('Emlak entry row shows the Döveç logo (navy, DOVEC_LOGO_HEIGHT_ENTRY), not a generic icon',
     entry.includes('<DovecLogo variant="navy" height={DOVEC_LOGO_HEIGHT_ENTRY} />') && !entry.includes('business-outline'), entry.match(/<(DovecLogo|Ionicons)[^>]*>/g))
   check('Emlak entry row keeps its title and subtitle keys', entry.includes("t('dovecEntryTitle', lang)") && entry.includes("t('dovecEntrySub', lang)"))
 }
+console.log(bad ? `\n${bad} FAILED` : '\nall passed')
 process.exit(bad ? 1 : 0)

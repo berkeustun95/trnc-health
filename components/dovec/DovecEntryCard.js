@@ -14,7 +14,7 @@ export default function DovecEntryCard({ lang, onPress }) {
         <View style={s.logo}><DovecLogo variant="navy" height={DOVEC_LOGO_HEIGHT_ENTRY} /></View>
         <View style={s.text}>
           <Text style={s.title} numberOfLines={2}>{t('dovecEntryTitle', lang)}</Text>
-          <Text style={s.sub} numberOfLines={2}>{t('dovecEntrySub', lang)}</Text>
+          <Text style={s.sub} numberOfLines={3}>{t('dovecEntrySub', lang)}</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
       </View>
