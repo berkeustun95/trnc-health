@@ -19,14 +19,32 @@ export const classOf = lastError => (/^\[([^\]]+)\]/.exec(lastError || '') || []
 // Failing rows sorted by when they went down (last_ok_at ascending, null oldest).
 export const byWentDown = rows => [...rows].sort((a, b) => (a.last_ok_at ? Date.parse(a.last_ok_at) : -Infinity) - (b.last_ok_at ? Date.parse(b.last_ok_at) : -Infinity))
 
-// k = the failing count that makes sourcesDown() red (the smaller of the two rules).
+// A source's SITE (2026-12-28): lowercase host, no leading www., registrable domain = last 2 labels,
+// or 3 under a known second-level suffix, or 4 under gov.ct.tr (each ministry is its own site).
+// An unparseable URL is its own site (the key), never merged with another.
+const SLD3 = new Set(['edu.tr', 'gov.tr', 'com.tr', 'org.tr'])
+export function siteOf(url, key = url) {
+  let host
+  try { host = new URL(url).hostname.toLowerCase().replace(/^www\./, '') } catch { return `key:${key}` }
+  if (!host) return `key:${key}`
+  const l = host.split('.')
+  const last2 = l.slice(-2).join('.')
+  const keep = last2 === 'ct.tr' && l.length >= 3 && l[l.length - 3] === 'gov' ? 4 : SLD3.has(last2) ? 3 : 2
+  return l.slice(-keep).join('.')
+}
+export const siteCount = rows => new Set(rows.map(r => siteOf(r.url, r.key))).size
+
+// k = the failing SITE count that makes sourcesDown() red (the smaller of the two rules).
 export function thresholdCount(active, { min, share }) {
   const byShare = active > 0 ? Math.ceil(active * share - 1e-9) : Infinity
   return Math.max(1, Math.min(min, byShare))
 }
 export function thresholdAnchor(failingRows, active, thr) {
   const k = thresholdCount(active, thr)
-  return failingRows.length >= k ? byWentDown(failingRows)[k - 1].last_ok_at ?? null : null
+  // a site went down when its first source did: one row per site, oldest first
+  const seen = new Set()
+  const sites = byWentDown(failingRows).filter(r => { const s = siteOf(r.url, r.key); return seen.has(s) ? false : (seen.add(s), true) })
+  return sites.length >= k ? sites[k - 1].last_ok_at ?? null : null
 }
 
 // true = a commit touched the fetcher since `anchorIso`, false = none, null = could not tell.
@@ -49,9 +67,11 @@ export async function fetcherChangedSince(anchorIso, { token, repo, fetchImpl = 
 // failingRows: [{ last_ok_at, last_error }] (consecutive_failures >= FAILING_RUNS), active: active sources,
 // fetchOk: question 1 passes, changed: fetcherChangedSince() result (true|false|null), thr: { min, share }.
 // Returns ONE item, or null when the many-down rule is not red.
+// `active` = distinct ACTIVE sites; the threshold compares distinct failing sites, `n` stays the source count.
 export function manyDownItem({ failingRows, active, fetchOk, changed, thr, todayStr }) {
   const n = failingRows.length
-  if (!n || !(n >= thr.min || (active > 0 && n / active >= thr.share))) return null
+  const sites = siteCount(failingRows)
+  if (!n || !(sites >= thr.min || (active > 0 && sites / active >= thr.share))) return null
   const n999 = Math.min(n, 999)
   const anchor = thresholdAnchor(failingRows, active, thr)
   const siteSide = failingRows.every(r => SITE_SIDE.test(classOf(r.last_error) ?? ''))

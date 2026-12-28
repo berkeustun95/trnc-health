@@ -9,7 +9,9 @@
 //   2. no source failing 3+ runs in a row      consecutive_failures >= 3 — a WARNING for a few
 //                                              sources (their site, not our pipeline), RED only when
 //                                              MANY_DOWN_MIN+ or MANY_DOWN_SHARE of active sources fail
-//                                              at once (2026-11-14: three dead sites kept daily-health
+//                                              at once, counted as distinct SITES (2026-12-28: 7 mebnet.net
+//                                              sources of one ministry down turned daily-health red)
+//                                              (2026-11-14: three dead sites kept daily-health
 //                                              red for 16 days and hid the next real failure)
 //   3. a new item in the last 3 days           max(announcements.created_at)
 //   4. the Home banner count is readable       the banner's own query, AS ANON (the role the
@@ -30,7 +32,7 @@ import { serviceRoleKey } from './lib/prod-write-guard.mjs'
 import { closingSoonRange } from '../constants/duyurular.js'
 import { CERT_CLASS } from './duyurular/lib/runhealth.mjs'
 import { writeVerdict, today, dateOf, addMs, isOutsideError, validateItem } from './lib/health-verdict.mjs'
-import { manyDownItem, fetcherChangedSince, thresholdAnchor } from './duyurular/lib/healthverdict.mjs'
+import { manyDownItem, fetcherChangedSince, thresholdAnchor, siteOf, siteCount } from './duyurular/lib/healthverdict.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const MAX_FETCH_GAP_H = 2
@@ -44,10 +46,11 @@ export const MANY_DOWN_SHARE = 0.2
 // Question 2 split in two. A few sources failing = those sites are down: a warning, listed in
 // its own issue by daily-health. Many at once = something on OUR side (network, certificates,
 // the fetcher): red.
-export function sourcesDown(failing, active) {
+// 2026-12-28: the rule counts distinct SITES (`sites` = { failing, active }, default = source counts).
+export function sourcesDown(failing, active, sites = { failing: failing.length, active }) {
   if (!failing.length) return {}
-  const many = failing.length >= MANY_DOWN_MIN || (active > 0 && failing.length / active >= MANY_DOWN_SHARE)
-  const line = `${failing.length} of ${active} source(s) failing ${FAILING_RUNS}+ runs in a row: ${failing.join(', ')}`
+  const many = sites.failing >= MANY_DOWN_MIN || (sites.active > 0 && sites.failing / sites.active >= MANY_DOWN_SHARE)
+  const line = `${failing.length} of ${active} source(s) (${sites.failing} site(s)) failing ${FAILING_RUNS}+ runs in a row: ${failing.join(', ')}`
   return many ? { problem: `${line} — too many at once to be their sites` } : { warning: line }
 }
 
@@ -97,10 +100,10 @@ export function runVerdict(seq = []) {
   return { red }
 }
 
-export function verdict({ lastOk, failing, active = 60, newest, banner, runs = { red: [] }, certs = [] }, now = Date.now()) {
+export function verdict({ lastOk, failing, active = 60, sites, newest, banner, runs = { red: [] }, certs = [] }, now = Date.now()) {
   const problems = [...certs]
   if (!lastOk || now - Date.parse(lastOk) > MAX_FETCH_GAP_H * H) problems.push(`no successful fetch in ${MAX_FETCH_GAP_H}+ h (last ${lastOk ?? 'never'})`)
-  const down = sourcesDown(failing, active)
+  const down = sourcesDown(failing, active, sites)
   if (down.problem) problems.push(down.problem)
   if (!newest || now - Date.parse(newest) > MAX_NO_NEW_DAYS * D) problems.push(`no new item in ${MAX_NO_NEW_DAYS}+ days (newest ${newest ?? 'none'})`)
   if (banner.error) problems.push(`banner count unreadable as anon: ${banner.error}`)
@@ -112,7 +115,7 @@ export function verdict({ lastOk, failing, active = 60, newest, banner, runs = {
 // The same red states as verdict(), as named items for the daily-health issue (scripts/lib/health-verdict.mjs).
 // Additive: verdict() still decides red/green. `failingRows` = the rows behind `failing`, `certRows` =
 // certGroupRows(...), `changed` = fetcherChangedSince() (only asked when the outside rule could hold).
-export function healthItems({ lastOk, failingRows = [], active = 60, newest, banner, runs = { red: [] }, certRows = [], changed = null }, now = Date.now()) {
+export function healthItems({ lastOk, failingRows = [], active = 60, activeSites = active, newest, banner, runs = { red: [] }, certRows = [], changed = null }, now = Date.now()) {
   const items = [], todayStr = today(now)
   const fetchOk = !!lastOk && now - Date.parse(lastOk) <= MAX_FETCH_GAP_H * H
   if (certRows.length) {
@@ -120,7 +123,7 @@ export function healthItems({ lastOk, failingRows = [], active = 60, newest, ban
     items.push({ code: 'duyurular_cert', kind: 'outside', since: ok.length ? dateOf(ok[0]) : todayStr })
   }
   if (!fetchOk) items.push({ code: 'duyurular_fetch_gap', kind: 'ada' })
-  const md = manyDownItem({ failingRows, active, fetchOk, changed, thr: { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }, todayStr })
+  const md = manyDownItem({ failingRows, active: activeSites, fetchOk, changed, thr: { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }, todayStr })
   if (md) items.push(md)
   if (!newest || now - Date.parse(newest) > MAX_NO_NEW_DAYS * D) items.push({ code: fetchOk ? 'duyurular_no_new_fetch_ok' : 'duyurular_no_new', kind: 'ada', ...(newest ? { at: dateOf(newest) } : {}) })
   if (banner.error) items.push({ code: 'duyurular_banner', kind: 'ada' })
@@ -186,6 +189,16 @@ if (process.argv.includes('--self')) {
   t('4 of 58 down → still a warning ', verdict({ ...ok, failing: ['a(3)', 'b(3)', 'c(3)', 'd(3)'], active: 58 }, now).length, 0)
   t('5 of 58 down → red             ', verdict({ ...ok, failing: ['a(3)', 'b(3)', 'c(3)', 'd(3)', 'e(3)'], active: 58 }, now).length, 1)
   t('2 of 10 down (20%) → red       ', verdict({ ...ok, failing: ['a(3)', 'b(3)'], active: 10 }, now).length, 1)
+  // 2026-12-28: sites, not sources, are counted
+  const mebRows = ['www', 'yobis', 'iod', 'mtod', 'x1', 'x2', 'x3'].map((h, i) => ({ key: `meb-${i}`, url: `https://${h}.mebnet.net/`, last_ok_at: '2026-12-20T00:00:00Z', last_error: '[HTTP 500] x', consecutive_failures: 3 }))
+  const sitesOf = rows => ({ failing: siteCount(rows), active: 58 })
+  t('(a) 7 mebnet.net sources of 58 → warning, not red', JSON.stringify([verdict({ ...ok, failing: mebRows.map(r => `${r.key}(3)`), active: 58, sites: sitesOf(mebRows) }, now).length, sourcesDown(mebRows.map(r => r.key), 58, sitesOf(mebRows)).warning?.includes('(1 site(s))')]), '[0,true]')
+  const five = [1, 2, 3, 4, 5].map(i => ({ key: `k${i}`, url: `https://s${i}.example/`, consecutive_failures: 3 }))
+  t('(b) 5 sources on 5 sites → still red', verdict({ ...ok, failing: five.map(r => `${r.key}(3)`), active: 58, sites: sitesOf(five) }, now).length, 1)
+  t('(c) 3 x.gov.ct.tr ministries → 3 sites', siteCount(['a', 'b', 'www.c'].map(h => ({ url: `https://${h}.gov.ct.tr/p` }))), 3)
+  t('(d) kktc.itu.edu.tr + oim.kktc.itu.edu.tr → 1 site', siteCount([{ url: 'https://kktc.itu.edu.tr/' }, { url: 'https://oim.kktc.itu.edu.tr/x' }]), 1)
+  t('unparseable url → its own site', siteCount([{ key: 'a', url: 'nope' }, { key: 'b', url: 'nope' }]), 2)
+  t('(a) healthItems: 7 mebnet.net → no many_down item', healthItems({ ...ok, failingRows: mebRows, active: 58, activeSites: 50, newest: ok.newest }, now).filter(i => i.code === 'duyurular_many_down').length, 0)
   t('no source down → no warning    ', JSON.stringify(sourcesDown([], 58)), '{}')
   t('newest item 2d23h old          ', verdict({ ...ok, newest: '2026-10-08T13:00:00Z' }, now).length, 0)
   t('newest item 3d1h old           ', verdict({ ...ok, newest: '2026-10-08T11:00:00Z' }, now).length, 1)
@@ -255,7 +268,7 @@ if (process.argv.includes('--self')) {
   t('(b) broken: no class prefix → ada', md({ failingRows: [...rowsOf(6), { ...rowsOf(1)[0], last_error: 'fetch failed' }] }, { changed: false }).kind, 'ada')
   t('(c) broken: fetcher changed → ada', md({ failingRows: seven }, { changed: true }).kind, 'ada')
   t('(c) unknown (API error / no token) → ada', md({ failingRows: seven }, { changed: null }).kind, 'ada')
-  t('HTTP 404 / timeout / ENOTFOUND are site-side', md({ failingRows: ['[HTTP 404] x', '[timeout] x', '[ENOTFOUND] x', '[ECONNRESET] x', '[parsed 0 items] x'].map((e, i) => ({ ...rowsOf(1)[0], key: 'k' + i, last_error: e })) }, { changed: false }).kind, 'outside')
+  t('HTTP 404 / timeout / ENOTFOUND are site-side', md({ failingRows: ['[HTTP 404] x', '[timeout] x', '[ENOTFOUND] x', '[ECONNRESET] x', '[parsed 0 items] x'].map((e, i) => ({ ...rowsOf(1)[0], key: 'k' + i, url: `https://k${i}.example/`, last_error: e })) }, { changed: false }).kind, 'outside')
   t('cert error class is NOT site-side → ada', md({ failingRows: rowsOf(5, '[UNABLE_TO_VERIFY_LEAF_SIGNATURE] x') }, { changed: false }).kind, 'ada')
   t('never-ok anchor → ada (unclear)', md({ failingRows: rowsOf(5).map(r => ({ ...r, last_ok_at: null })) }, { changed: false }).kind, 'ada')
   t('n is a source count, capped for the schema', md({ failingRows: rowsOf(7) }, { changed: false }).n, 7)
@@ -388,9 +401,11 @@ const newest = top?.[0]?.created_at ?? null
 const banner = e3 || bannerCount == null ? { error: e3 ? `${e3.code} ${e3.message}` : 'no count returned' } : { count: bannerCount }
 const certs = certGroups(srcs.filter(s => s.consecutive_failures >= FAILING_RUNS))
 const certRows = certGroupRows(srcs.filter(s => s.consecutive_failures >= FAILING_RUNS))
-const problems = verdict({ lastOk, failing, active: srcs.length, newest, banner, runs, certs })
 const failingRows = srcs.filter(s => s.consecutive_failures >= FAILING_RUNS)
-const down = sourcesDown(failing, srcs.length)
+const activeSites = siteCount(srcs)
+const sites = { failing: siteCount(failingRows), active: activeSites }
+const problems = verdict({ lastOk, failing, active: srcs.length, sites, newest, banner, runs, certs })
+const down = sourcesDown(failing, srcs.length, sites)
 // --down-out <file>: one "key(failures)" per line for daily-health's "sources down" issue, written
 // whenever any source is failing (warning OR red), so the issue never closes while they are down.
 // Empty file = none down. Keys and counts only: this log and that issue are public.
@@ -422,10 +437,10 @@ console.log(`  verdict             : ${problems.length ? 'FAIL\n    - ' + proble
 if (process.env.HEALTH_VERDICT_DIR) {
   try {
     const thr = { min: MANY_DOWN_MIN, share: MANY_DOWN_SHARE }
-    const inp = { lastOk, failingRows, active: srcs.length, newest, banner, runs, certRows }
+    const inp = { lastOk, failingRows, active: srcs.length, activeSites, newest, banner, runs, certRows }
     let changed = false
-    if (manyDownItem({ failingRows, active: srcs.length, fetchOk: !!lastOk && Date.now() - Date.parse(lastOk) <= MAX_FETCH_GAP_H * H, changed, thr })?.kind === 'outside')
-      changed = await fetcherChangedSince(thresholdAnchor(failingRows, srcs.length, thr), { token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY })
+    if (manyDownItem({ failingRows, active: activeSites, fetchOk: !!lastOk && Date.now() - Date.parse(lastOk) <= MAX_FETCH_GAP_H * H, changed, thr })?.kind === 'outside')
+      changed = await fetcherChangedSince(thresholdAnchor(failingRows, activeSites, thr), { token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPOSITORY })
     writeVerdict('duyurular_health', healthItems({ ...inp, changed }))
   } catch { console.log('::warning title=health verdict::duyurular_health verdict not written') }
 }
