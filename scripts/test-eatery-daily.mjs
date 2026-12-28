@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { parseSiteMenu, compareSiteMenu, menuUsesDataFile, menuShowsPlainPrice, SITE_MENUS, MAX_SITE_BYTES } from './lib/eatery-site-menu.mjs'
+import { parseSiteMenu, compareSiteMenu, parseSiteHours, compareSiteHours, hoursFileIsUsed, menuUsesDataFile, menuShowsPlainPrice, SITE_MENUS, MAX_SITE_BYTES } from './lib/eatery-site-menu.mjs'
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'check-eatery-partners.mjs')
 const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
@@ -23,10 +23,15 @@ const seen = []
 const PRICE_JS = "  const price=element('strong','menu-card-price',money(product.price))"
 const MENU_JS = `import {products,categories,menuUpdatedAt} from './data.js';\n${PRICE_JS};\n`
 const SITE_DOWN = { replies: [{ status: 404 }], items: [] }
+const HOURS_USER_JS = "import {fetchOrderStatus,availabilityMessage} from './order-availability.js';\n"
+const hoursJs = (said = 'her gün 11:30–00:30.') => `export function availabilityMessage(state){\n let text=state.reason==='closed_hours'?'Şu anda kapalıyız. Online sipariş saatlerimiz ${said}':pausedOrderMessage;\n return text;\n}\n`
+const week = (open = '11:30', close = '00:30') => Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => [d, { open, close }]))
 let site = SITE_DOWN
 const srv = createServer((req, res) => {
   seen.push(req.url)
   if (req.url === '/js/menu.js') { res.writeHead(200); res.end(site.menuJs ?? MENU_JS); return }
+  if (req.url === '/js/order-pause-notice.js') { if (site.hoursJs === undefined) { res.writeHead(404); res.end(); return } res.writeHead(200); res.end(site.hoursUserJs ?? HOURS_USER_JS); return }
+  if (req.url === '/js/order-availability.js') { res.writeHead(200); res.end(site.hoursJs); return }
   if (req.url === '/js/moved.js') { res.writeHead(200); res.end(file(siteRows)); return }
   if (req.url === '/js/data.js') {
     const s = site.replies.length > 1 ? site.replies.shift() : site.replies[0]
@@ -121,7 +126,7 @@ const file = (rows, between = BETWEEN, products = PRODUCTS) => `const imagePaths
 const edit = (rows, id, col, v) => rows.map(r => { if (r[0] !== id) return r; const c = [...r]; c[col] = v; return c })
 const verdictOf = dir => readdirSync(dir).map(f => readFileSync(resolve(dir, f), 'utf8')).join('\n')
 const siteCase = async (label, { body = file(siteRows), replies, items = adaRows, age = 40, slugRow = {}, codes, ...rest }, want, out, not) => {
-  reply = { status: 200, range: null, rows: [{ id: 'p1', slug: 'crunchy-express', name: 'Crunchy Express', is_active: true, menu_verified_on: age === null ? null : day(age), ...slugRow }] }
+  reply = { status: 200, range: null, rows: [{ id: 'p1', slug: 'crunchy-express', name: 'Crunchy Express', is_active: true, menu_verified_on: age === null ? null : day(age), opening_hours: week(), ...slugRow }] }
   site = { replies: replies ?? [{ status: 200, body }], items, ...rest }
   const dir = mkdtempSync(resolve(tmpdir(), 'eatery-daily-'))
   const r = await run({ HEALTH_VERDICT_DIR: dir })
@@ -163,6 +168,29 @@ await siteCase('a dish twice in ADA -> RED even if one copy matches', { items: [
 await siteCase('the menu page stopped using data.js -> warning, never "same"', { menuJs: "import {products} from './menu-2027.js';\n", age: 3 }, 'green', /no longer reads data\.js/, SAME)
 await siteCase('the differences say who fixes it', { body: file(siteRows.slice(1)), age: 0 }, 'red', /NEEDED from Berke/)
 
+// ── the website's opening hours vs ADA (2026-12-27) ──
+const HOURS_SAME = /ADA's opening hours match the website/
+const HOURS_DOWN = /::warning title=Eatery hours::crunchy-express: website hours not readable/
+const hoursCase = (label, { said, week: w = week(), ...o }, want, out, not) => siteCase(label, { age: 0, hoursJs: hoursJs(said), slugRow: { opening_hours: w }, ...o }, want, out, not)
+await hoursCase('hours: website = ADA, past midnight on both -> green', {}, 'green', HOURS_SAME, HOURS_DOWN)
+await hoursCase('hours: a plain hyphen reads the same', { said: 'her gün 11:30-00:30.' }, 'green', HOURS_SAME)
+for (const d of Object.keys(week())) {
+  await hoursCase(`hours: ${d} differs -> RED, that day only`, { week: { ...week(), [d]: { open: '15:30', close: '23:59' } }, codes: ['eatery_menu_old'] }, 'red',
+    new RegExp(`crunchy-express: ${d}: ADA 15:30–23:59, site 11:30–00:30[^]*NEEDED from Berke|NEEDED from Berke[^]*crunchy-express: ${d}: ADA 15:30–23:59, site 11:30–00:30`),
+    new RegExp(`: (?!${d}:)(mon|tue|wed|thu|fri|sat|sun): ADA`))
+}
+await hoursCase('hours: a closed day -> RED', { week: { ...week(), tue: null } }, 'red', /tue: ADA closed, site 11:30–00:30/)
+await hoursCase('hours: ADA has none -> RED', { week: null }, 'red', /sun: ADA no hours/)
+await hoursCase('hours: junk in ADA never reaches the log', { week: { ...week(), mon: { open: '::error::hi', close: '00:30' } } }, 'red', /mon: ADA unreadable/, /::error|\bhi\b/)
+for (const [name, said] of [['per-day wording', 'hafta içi 11:30–00:30.'], ['a second day after the window', 'her gün 11:30–00:30. Pazar 12:00–23:00.'],
+  ['a bad time', 'her gün 11:30–24:30.'], ['no times', 'her gün açık.'], ['two sentences', 'her gün 11:30–00:30.\';x=\'Online sipariş saatlerimiz her gün 12:00–01:00.']]) {
+  await hoursCase(`hours: ${name} -> warning, never "same"`, { said }, 'green', HOURS_DOWN, HOURS_SAME)
+}
+await hoursCase('hours: the file is no longer used -> warning', { hoursUserJs: "import {x} from './y.js';\n" }, 'green', HOURS_DOWN, HOURS_SAME)
+await siteCase('hours: website file missing -> warning, green', { age: 0 }, 'green', HOURS_DOWN, HOURS_SAME)
+await hoursCase('hours are checked even when the menu file is unreadable', { replies: [{ status: 503 }], age: 3, week: week('11:30', '23:59') }, 'red', /mon: ADA 11:30–23:59/)
+await hoursCase('hours: a partner that is not public is counted, never named', { week: week('11:30', '23:59'), slugRow: { is_active: false, opening_hours: week('11:30', '23:59') } }, 'red', /partner #1: opening hours differ from its website on 7 day\(s\)/, /crunchy|NEEDED|23:59/i)
+
 const eq = (label, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`  ✗ ${label}: got ${JSON.stringify(got)}`) } else console.log(`  ✓ ${label}`) }
 const refuses = (label, text) => { n++; let r = 'parsed'; try { parseSiteMenu(text) } catch (e) { r = e.message } if (r === 'parsed') { bad++; console.log(`  ✗ ${label}: parsed`) } else console.log(`  ✓ ${label}: ${r}`) }
 eq('parser: the good file reads every dish (positive control)', parseSiteMenu(file(siteRows)).dishes.length, ids.length)
@@ -199,6 +227,16 @@ refuses('parser: a price of 0', file(edit(siteRows, ids[0], 3, 0)))
 refuses('parser: two dishes with one id', file([...siteRows, siteRows[0]]))
 refuses('parser: a nearly empty list', file(siteRows.slice(0, 3)))
 eq('compare: an id named like an object method is new, not matched', compareSiteMenu({ dishes: [...parseSiteMenu(file(siteRows)).dishes, { id: 'constructor', name: 'C', price: 1, description: 'd', pork: false }] }, BASE, adaRows).length, 1)
+
+eq('hours parser: the good file (positive control)', parseSiteHours(hoursJs()), { open: '11:30', close: '00:30' })
+eq('hours compare: same window every day (positive control)', compareSiteHours({ open: '11:30', close: '00:30' }, week()), [])
+const refusesHours = (label, text) => { n++; let r = 'parsed'; try { parseSiteHours(text) } catch (e) { r = e.message } if (r === 'parsed') { bad++; console.log(`  ✗ ${label}: parsed`) } else console.log(`  ✓ ${label}: ${r}`) }
+refusesHours('hours parser: no match', 'export const x = 1\n')
+refusesHours('hours parser: the sentence twice', hoursJs() + hoursJs())
+refusesHours('hours parser: a bad hour', hoursJs('her gün 25:00–00:30.'))
+refusesHours('hours parser: per-day wording', hoursJs('pazartesi 11:30–00:30.'))
+refusesHours('hours parser: a file over the size limit', hoursJs() + ' '.repeat(MAX_SITE_BYTES))
+eq('hours link: the real import counts, a comment or another file does not', [HOURS_USER_JS, `// ${HOURS_USER_JS}`, "import {availabilityMessage} from './x.js'"].map(j => hoursFileIsUsed(j, 'order-availability.js')), [true, false, false])
 
 // flags are ignored: both are false in flags.js and the mock is still asked
 seen.length = 0

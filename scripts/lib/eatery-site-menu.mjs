@@ -12,8 +12,13 @@
 // The baseline (data/eatery/<slug>/site-menu.json) is what ADA was last matched to: site id → ADA dish name + the site's wording.
 // Prices are not in it: they are compared with the live rows. Accepting a site change = editing the baseline in the migration's PR.
 
+// `hours` (2026-12-27): the site states its opening hours only inside its closed message, in `file` (read from `base`);
+// `usedBy` is the script its menu page loads to show that message, so a file the site left behind is not believed.
 export const SITE_MENUS = {
-  'crunchy-express': { page: 'https://crunchyexpress.com/menu', base: 'https://crunchyexpress.com/js/', baseline: 'data/eatery/crunchy-express/site-menu.json' },
+  'crunchy-express': {
+    page: 'https://crunchyexpress.com/menu', base: 'https://crunchyexpress.com/js/', baseline: 'data/eatery/crunchy-express/site-menu.json',
+    hours: { file: 'order-availability.js', usedBy: 'order-pause-notice.js' },
+  },
 }
 export const MAX_SITE_BYTES = 300_000
 export const MAX_DIFF_LINES = 20
@@ -93,4 +98,39 @@ export function compareSiteMenu(site, baseline, ada) {
   }
   for (const name of shown.keys()) if (!onSite.has(name)) out.push(`shown in ADA but not on the site: "${name}"`)
   return out
+}
+
+// ─── opening hours ───
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const HOURS_PHRASE = /Online sipariş saatlerimiz/g
+// "her gün" (every day) and the end of the message are both required: per-day or extra wording must not read as one daily window.
+const HOURS_LINE = /Online sipariş saatlerimiz her gün (\d{2}:\d{2})[–-](\d{2}:\d{2})\.['"`]/
+
+export function hoursFileIsUsed(js, file) {
+  return [...String(js).matchAll(/^import ?\{([^}]{0,500})\} ?from ?['"]\.\/([a-z0-9-]+\.js)['"]/gm)].some(m => m[2] === file && /\bavailabilityMessage\b/.test(m[1]))
+}
+
+// Returns { open, close } for every day, or throws with a short reason (never the site's text).
+export function parseSiteHours(text) {
+  if (typeof text !== 'string' || !text || text.length > MAX_SITE_BYTES) throw new Error('the file is empty or too large')
+  const said = (text.match(HOURS_PHRASE) || []).length
+  if (said !== 1) throw new Error(`the hours sentence is there ${said} times, expected once`)
+  const m = text.match(HOURS_LINE)
+  if (!m) throw new Error('the hours are no longer stated as one window for every day')
+  const [, open, close] = m
+  if (!HHMM.test(open) || !HHMM.test(close)) throw new Error('the hours are not valid times')
+  return { open, close }
+}
+
+// ada = eatery_partners.opening_hours as anon reads it (20261247): { mon..sun: { open, close } | null }, close <= open = past midnight.
+// One line per day that differs; [] = the same. Only checked HH:MM values and fixed words are printed.
+export function compareSiteHours(site, ada) {
+  return DAYS.flatMap(day => {
+    const w = ada?.[day]
+    const ok = HHMM.test(w?.open) && HHMM.test(w?.close)
+    if (ok && w.open === site.open && w.close === site.close) return []
+    const shown = ok ? `${w.open}–${w.close}` : !ada ? 'no hours' : w ? 'unreadable' : 'closed'
+    return [`${day}: ADA ${shown}, site ${site.open}–${site.close}`]
+  })
 }
