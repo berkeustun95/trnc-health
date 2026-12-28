@@ -5,7 +5,11 @@
 -- WHAT THIS IS. The daily sweep deletes a public organiser file whose submission row is gone and that no LIVE event names. A
 -- report-hidden organiser event is not live, but an admin can restore it (restore_hidden_event), and a deleted poster cannot come
 -- back. Such a file is now left alone while the event is approved, not removed by an admin and not past event_listed_until().
--- Only event_photo_orphans(int) changes, in that one condition. What may BE public (the two other lists) does not change.
+-- Only event_photo_orphans(int) changes, in that one condition. Which files may be made public (the two other lists) does not change.
+-- NOT COVERED: this is only about a file still in the public bucket. A poster already moved to the private bucket whose submission
+-- is then deleted is still a private_orphan.
+-- CONSEQUENCE: such a hidden event's poster stays reachable by its public link until the event is over, restored, cancelled or
+-- removed by an admin.
 --
 -- WHO CAN READ / WRITE WHAT (plain English)
 --   Unchanged: event_photo_orphans is SECURITY DEFINER, read-only, EXECUTE for service_role only (the edge function). anon,
@@ -133,7 +137,7 @@ BEGIN
   END IF;
   -- runs against the real schema (nothing is printed: paths carry ids)
   PERFORM count(*) FROM public.event_photo_orphans(1);
-  RAISE NOTICE 'event_photo_orphans: a hidden organiser event keeps its poster while it can be restored';
+  RAISE NOTICE 'event_photo_orphans: a public poster is not listed for deletion while its hidden organiser event can be restored';
 END $v$;
 
 -- ─── ledger:stamp:begin ──────────────────────────────────────────────
@@ -147,7 +151,7 @@ END $v$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261339_event_poster_protection.sql', '1ba1c50370dd5fedb09c63bb86e0b404ff97bc897c92ccbff9787be710707bb5')
+VALUES ('20261339_event_poster_protection.sql', '0a54a03857fed5feda8b182ac80309c4ec13711949895801c2feec37a4641098')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

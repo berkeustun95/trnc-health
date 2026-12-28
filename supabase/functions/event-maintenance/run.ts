@@ -1,8 +1,8 @@
 // One organiser photo clean-up run, free of remote imports so it is testable offline (index.ts wires Supabase in).
 //
 // THE RULE: a file under organiser/… in the public bucket stays only while it is a picture of an organiser event that is live now
-// (approved, not hidden, not removed, not over). Everything else goes back to the private bucket. A file whose submission exists is
-// only ever MOVED. The daily sweep also deletes files whose submission is gone, and parked duplicates that
+// (approved, not hidden, not removed, not over). Everything else goes back to the private bucket while its submission exists: such a file
+// is only ever MOVED. The daily sweep also deletes files whose submission is gone, and parked duplicates that
 // equal the kept file. A public one is deleted only if no event that is approved, not removed and not over names it while being shown
 // (any source) or being a hidden organiser event: an admin can restore that one, and a deleted poster cannot come back.
 //

@@ -8,9 +8,12 @@
 -- WHAT IT DOES: puts event_photo_orphans(int) back to the 20261330 body and comment and deletes the ledger row of 20261339. After
 -- it the daily sweep may again delete the poster of a report-hidden organiser event whose submission is gone. No file is moved or
 -- deleted by this file.
+-- THE FUNCTION: the deployed event-maintenance re-reads the events with the same rule, so after this undo alone it still keeps the
+-- file; the old behaviour fully returns only with the older function deployed too.
 -- WHO CAN DO WHAT AFTER IT: unchanged (service_role only).
 -- ORDER: if 20261330 is to be undone too, this file runs BEFORE 20261331, which drops the function: afterwards there is no body
--- here to restore and this file refuses, leaving the 20261339 ledger row behind.
+-- here to restore and this file refuses, leaving the 20261339 ledger row behind. supabase-migrate refuses to apply a recorded file
+-- again, so the protection could then only come back through a new migration file.
 -- IT REFUSES (nothing applied) unless 20261339 is in the ledger, the live body is 20261339's and the Data jobs switch
 -- event-maintenance is PAUSED.
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -126,7 +129,7 @@ END $v$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261340_undo_event_poster_protection.sql', '162ec797a237a229a082222e18d07d83fb2e9ff1c3b940b82a840625ae4e8f2a')
+VALUES ('20261340_undo_event_poster_protection.sql', 'd41fd88d31ca767880bfc91c9330df4211605c73e55dd9f9da648f2ad2bd8918')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

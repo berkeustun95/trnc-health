@@ -429,8 +429,8 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261334_undo_eatery_auto_order_stats.sql', '6f0166502adf86e04eaef687d26f9ba805361dffcfa2af1f205597886a762baa'),
   ('20261335_eatery_auto_order_no_ghost.sql', '218d07bc24e12ad3bd5880776873acc018702ef9fed3cd430a74bbbd0d465ea4'),
   ('20261336_undo_eatery_auto_order_no_ghost.sql', 'ceead40d123e388595da6588ffc23275a8fa798456321114a3fa5da1fec9b2db'),
-  ('20261339_event_poster_protection.sql', '1ba1c50370dd5fedb09c63bb86e0b404ff97bc897c92ccbff9787be710707bb5'),
-  ('20261340_undo_event_poster_protection.sql', '162ec797a237a229a082222e18d07d83fb2e9ff1c3b940b82a840625ae4e8f2a')
+  ('20261339_event_poster_protection.sql', '0a54a03857fed5feda8b182ac80309c4ec13711949895801c2feec37a4641098'),
+  ('20261340_undo_event_poster_protection.sql', 'd41fd88d31ca767880bfc91c9330df4211605c73e55dd9f9da648f2ad2bd8918')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.
