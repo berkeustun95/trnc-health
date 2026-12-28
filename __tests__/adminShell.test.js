@@ -45,7 +45,7 @@ jest.mock('../lib/supabase', () => {
   }
 })
 
-import { Alert, StyleSheet } from 'react-native'
+import { Alert, ScrollView, StyleSheet } from 'react-native'
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react-native'
 const AdminScreen = require('../screens/AdminScreen').default
 jest.setTimeout(30000)
@@ -91,6 +91,7 @@ beforeEach(() => {
   mockNever.current = false
   mockProfilesUpdate = { data: [{ id: 'u1' }], error: null }
   mockRpc.admin_data_jobs = { data: [okJob('job_ok')], error: null }
+  mockRpc.admin_eatery_auto_order_people = { data: { total: 0, rows: [] }, error: null }
   mockRpc.admin_partner_directory = DIR_OK
   mockRpc.admin_user_counts = { data: { total: 1, new_today: 0, new_week: 0, new_month: 0, daily: [{ day: '2026-11-16', n: 1 }, { day: '2026-11-17', n: 2 }], accounts: 1, guests: 0, platform_ios: 0, platform_android: 0, platform_unknown: 1 }, error: null }
   mockTables.content_reports = { count: 0 }
@@ -265,6 +266,23 @@ describe('3e. openRequest routing', () => {
     mockNever.release()
     await waitFor(() => expect(handled).toHaveBeenCalledTimes(1))
     expect(activeToolTab('Data jobs')).toBe(true)
+  })
+})
+
+describe('3e2. the More tool bar shows the tool opened from Home', () => {
+  test('Orders, last but one in the bar, is scrolled to', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {})
+    scrollTo.mockClear()
+    await mount()
+    await fireEvent.press(screen.getAllByRole('button').find(n => /^Orders/.test(n.props.accessibilityLabel ?? '')))
+    await waitFor(() => expect(activeToolTab('Orders')).toBe(true))
+    let bar = screen.getAllByText('Orders')[0]
+    const chip = bar.parent
+    while (bar && !bar.props.horizontal) bar = bar.parent
+    await fireEvent(chip, 'layout', { nativeEvent: { layout: { x: 2500, y: 0, width: 80, height: 36 } } })
+    await fireEvent(bar, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 380, height: 40 } } })
+    await fireEvent(bar, 'contentSizeChange', 2900, 40)
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 2350, animated: false })
   })
 })
 

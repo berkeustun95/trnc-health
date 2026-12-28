@@ -4,9 +4,10 @@ import { formatFamagusta } from './dataJobs'
 // What the headline says. Inputs are the needs-you reads: a number, or null = could not be read. mkPhotos is undefined when
 // Bandabuliya is off (not counted, not failed); events (organiser events waiting for review) works the same way. jobsAttention is the number of data jobs that need attention (null = unreadable).
 // A failed read is never "clear". count = number of things (one per non-empty queue, one per job), not the sum of items.
-export function homeHeadline({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed }) {
-  if (partnersFailed === true || reports == null || cars == null || mkPhotos === null || events === null || jobsAttention == null) return { kind: 'error', count: 0 }
-  const count = (reports > 0 ? 1 : 0) + (cars > 0 ? 1 : 0) + ((mkPhotos ?? 0) > 0 ? 1 : 0) + ((events ?? 0) > 0 ? 1 : 0) + jobsAttention
+// orders = WhatsApp orders waiting (undefined = not available yet); each one is its own thing, like a job.
+export function homeHeadline({ reports, cars, mkPhotos, events, orders, jobsAttention, partnersFailed }) {
+  if (partnersFailed === true || reports == null || cars == null || mkPhotos === null || events === null || orders === null || jobsAttention == null) return { kind: 'error', count: 0 }
+  const count = (reports > 0 ? 1 : 0) + (cars > 0 ? 1 : 0) + ((mkPhotos ?? 0) > 0 ? 1 : 0) + ((events ?? 0) > 0 ? 1 : 0) + (orders ?? 0) + jobsAttention
   return count > 0 ? { kind: 'needs', count } : { kind: 'clear', count: 0 }
 }
 
@@ -24,8 +25,8 @@ export function timeFamagusta(ms) {
 
 // The one line under the Home headline. Same inputs as homeHeadline, plus nowMs for the "checked" time.
 // error: nothing to count; needs: the non-zero queues (items, not things); clear: when it was checked.
-export function homeSummary({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed, nowMs = Date.now() }) {
-  const h = homeHeadline({ reports, cars, mkPhotos, events, jobsAttention, partnersFailed })
+export function homeSummary({ reports, cars, mkPhotos, events, orders, jobsAttention, partnersFailed, nowMs = Date.now() }) {
+  const h = homeHeadline({ reports, cars, mkPhotos, events, orders, jobsAttention, partnersFailed })
   if (h.kind === 'error') return 'Pull down to try again'
   if (h.kind === 'clear') {
     const at = timeFamagusta(nowMs)
@@ -36,13 +37,15 @@ export function homeSummary({ reports, cars, mkPhotos, events, jobsAttention, pa
   if (cars > 0) parts.push(plural(cars, 'car listing', 'car listings'))
   if ((mkPhotos ?? 0) > 0) parts.push(plural(mkPhotos, 'Bandabuliya photo', 'Bandabuliya photos'))
   if ((events ?? 0) > 0) parts.push(plural(events, 'organiser event', 'organiser events'))
+  if ((orders ?? 0) > 0) parts.push(plural(orders, 'order', 'orders'))
   if (jobsAttention > 0) parts.push(plural(jobsAttention, 'data job', 'data jobs'))
   return parts.join(' \u00B7 ')
 }
 
-// The 2x2 "Jump to" tiles. data: { reports: number|null, partners: { off } | { missing } | { failed }, jobs: array|null }.
+// The "Jump to" tiles: 2x2, then Orders full width.
+// data: { reports: number|null, partners: { off } | { missing } | { failed }, jobs: array|null, orders: waitingOrders()|null|undefined }.
 // danger = the status reports a problem (danger ink); a missing RPC is plain grey, a failed read is danger.
-export function jumpTiles({ reports, partners, jobs }) {
+export function jumpTiles({ reports, partners, jobs, orders }) {
   return [
     { key: 'reports', title: 'Reports', icon: 'flag-outline', danger: reports === null || reports > 0,
       status: reports === null ? 'Could not be checked' : reports > 0 ? `${reports} waiting` : 'Nothing waiting' },
@@ -50,7 +53,47 @@ export function jumpTiles({ reports, partners, jobs }) {
       status: partners?.failed ? 'Could not be read' : partners?.missing ? 'Not available yet' : partners?.off > 0 ? `${partners.off} switched off` : 'All shown' },
     { key: 'users', title: 'Users', icon: 'people-outline', danger: false, status: 'Find, role, block' },
     { key: 'jobs', title: 'Data jobs', icon: 'sync-outline', ...jobsTile(jobs) },
+    { key: 'orders', title: 'Orders', icon: 'receipt-outline', ...ordersTile(orders) },
   ]
+}
+
+export function ordersTile(orders) {
+  if (orders === undefined) return { danger: false, status: 'Not available yet' }
+  if (orders === null) return { danger: true, status: 'Could not be checked' }
+  const stuck = orders.filter(o => o.stuck).length
+  const fresh = orders.length - stuck
+  const parts = []
+  if (stuck) parts.push(`${stuck} stuck`)
+  if (fresh) parts.push(`${fresh} new`)
+  return { danger: stuck > 0, status: parts.length ? parts.join(' \u00B7 ') : 'Nothing waiting' }
+}
+
+const MIN = 60000
+const ORDER_LEAVES_MS = 24 * 60 * MIN
+const NOT_DELIVERED_MS = 5 * MIN      // same limits as the server's own admin alerts
+const NOT_CONFIRMED_MS = 10 * MIN
+
+// WhatsApp orders that belong in "Needs you", from admin_eatery_auto_order_people ({ total, rows }: newest first, max 200).
+// Stuck ones first, newest first inside each group; an order leaves when the restaurant confirms or after 24 hours.
+// null = the answer is not readable, or it was cut off inside the 24 hours (an older stuck order could be missing).
+// The customer's name and e-mail in the rows are never copied out.
+export function waitingOrders(people, nowMs = Date.now()) {
+  const rows = people?.rows
+  if (!Array.isArray(rows) || typeof people.total !== 'number') return null
+  const cut = people.total > rows.length
+  if (cut && !rows.some(r => nowMs - Date.parse(r?.created_at) >= ORDER_LEAVES_MS)) return null
+  const out = []
+  for (const r of rows) {
+    const at = Date.parse(r?.created_at)
+    if (!Number.isFinite(at)) return null
+    const age = nowMs - at
+    if (r.outcome === 'confirmed' || age >= ORDER_LEAVES_MS) continue
+    const status = r.outcome === 'fell_back' ? 'Stuck: automatic send failed'
+      : r.outcome === 'delivered' ? (age >= NOT_CONFIRMED_MS ? 'Stuck: not confirmed' : 'New order')
+      : age >= NOT_DELIVERED_MS ? 'Stuck: not delivered' : 'New order'
+    out.push({ code: r.code, restaurant: r.partner_name, createdAt: r.created_at, test: r.is_test === true, status, stuck: status !== 'New order' })
+  }
+  return [...out.filter(o => o.stuck), ...out.filter(o => !o.stuck)]
 }
 
 // "All running" only when every job has a fresh good run: paused/off and never-reported jobs are named, not hidden.
