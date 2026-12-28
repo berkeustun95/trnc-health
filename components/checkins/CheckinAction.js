@@ -74,7 +74,7 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
   }
 
   return (
-    <BottomSheet visible={visible === true} onClose={onClose} title={t('checkinNoticeTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible === true} onClose={onClose} title={t('checkinNoticeTitle', lang)} lang={lang} liftForKeyboard>
       <View style={s.sheet}>
         <View style={s.noticeRow}>
           <Ionicons name="eye-outline" size={20} color={colors.primaryDark} />
