@@ -1101,7 +1101,7 @@
     },
     {
       "pr": 924,
-      "commit": "62c3bc8fb29b940010617ae7c1db229371f813af",
+      "commit": "822732f41211c3a8077fec217f91d0b1623c5834",
       "what": "Admin Orders: one Orders tool in More, a Home tile, new and stuck WhatsApp orders in Needs you (admin only)",
       "since": "2026-12-27",
       "cleared": false,
