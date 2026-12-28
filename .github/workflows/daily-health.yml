@@ -319,9 +319,10 @@ jobs:
       # Fails closed on any HTTP/network error. The ota chain only warns (a hotfix OTA is never blocked).
       # Crunchy Express (2026-12-16): also compared with crunchyexpress.com/menu on every run. The same menu = no 30-day limit; a
       # difference = red, listing it; website unreadable = a warning and the 30-day limit. Read-only (scripts/lib/eatery-site-menu.mjs).
+      # Its stated opening hours are compared too (2026-12-27): a different day = red (fix: Admin → Restaurant hours); unreadable = warning.
       - name: eatery:menu-staleness
         if: success() || failure()
-        timeout-minutes: 3   # a stuck third-party file must not eat the job's time
+        timeout-minutes: 4   # a stuck third-party file must not eat the job's time
         env:
           SUPABASE_SERVICE_ROLE_KEY: ''   # this step reads a third party's website: anon key only
         run: |
