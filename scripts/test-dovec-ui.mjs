@@ -232,4 +232,10 @@ check('all 9 languages carry the three labels, non-empty', ['English', 'Turkish'
 }
 
 console.log(bad ? `\n${bad} FAILED` : '\nall passed')
+{
+  const entry = read('components/dovec/DovecEntryCard.js')
+  check('Emlak entry row shows the Döveç logo (navy, DOVEC_LOGO_HEIGHT_ENTRY), not a generic icon',
+    entry.includes('<DovecLogo variant="navy" height={DOVEC_LOGO_HEIGHT_ENTRY} />') && !entry.includes('business-outline'), entry.match(/<(DovecLogo|Ionicons)[^>]*>/g))
+  check('Emlak entry row keeps its title and subtitle keys', entry.includes("t('dovecEntryTitle', lang)") && entry.includes("t('dovecEntrySub', lang)"))
+}
 process.exit(bad ? 1 : 0)
