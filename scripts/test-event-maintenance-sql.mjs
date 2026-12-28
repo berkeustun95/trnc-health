@@ -1,9 +1,10 @@
-// 20261330 (event-maintenance: three work lists, two cron jobs, one Data jobs row) and its held undo 20261331 against the PGlite harness
+// 20261330 (event-maintenance: three work lists, two cron jobs, one Data jobs row), 20261339 (a hidden organiser event keeps its poster)
+// and their held undos 20261331 / 20261340 against the PGlite harness
 // (PostgreSQL 18; prod is 17.6). Fixture: scripts/lib/events-organiser-fixture.mjs (fabricated accounts only).
 //
 // THE QUESTION: which storage files do the lists name, and which do they leave alone? Ended, cancelled, hidden, removed and replaced posters
 // are named; live and (in 5-minute mode) pending ones are not; orphans are named only when nothing needs the file. Only service_role can call.
-// MAINT_FILE=<path> runs the harness against another copy of 20261330 (used for the red-first runs against a broken scratch copy).
+// MAINT_FILE=<path> / POSTER_FILE=<path> run the harness against another copy of 20261330 / 20261339 (red-first runs against a broken scratch copy).
 // NOT evidence of: the Storage API, pg_cron / pg_net / Vault behaviour (stubs), PostgREST, the edge function (its Deno tests), PG 17.
 // Run by hand: node scripts/test-event-maintenance-sql.mjs
 import { readFileSync } from 'node:fs'
@@ -13,6 +14,8 @@ import { FIXTURE, dir, cutFn, SOC1, SOC2, P1, PC, MIG, CUST, ADMIN, U5, U6, U7 }
 
 const FILE = '20261330_event_maintenance.sql', UNDO = '20261331_undo_event_maintenance.sql'
 const PATH = process.env.MAINT_FILE || dir(FILE)
+const PROT = '20261339_event_poster_protection.sql', PROT_UNDO = '20261340_undo_event_poster_protection.sql'
+const PPATH = process.env.POSTER_FILE || dir(PROT)
 let bad = 0, nOk = 0
 const ok = (name, cond, detail = '') => { if (cond) nOk++; else bad++; console.log(`  ${cond ? 'ok ' : 'BAD'} ${name}${cond || !detail ? '' : `  -- ${detail}`}`) }
 const eq = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
@@ -44,6 +47,8 @@ const fresh = async (apply = true) => {
   return d
 }
 
+const protect = async d => { const r = await applyFile(d, PPATH); if (!r.ok) throw new Error(`${PROT}: ${r.msg}`) }
+
 const uid = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const EV = n => uid('e', n), SUBM = n => uid('5', n)
 const pub = (n, file = 'a.jpg') => `organiser/${SUBM(n)}/${file}`
@@ -70,6 +75,8 @@ const VERIFY = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql
 const between = (a, b) => { const i = VERIFY.indexOf(a), j = VERIFY.indexOf(b, i); if (i < 0 || j < 0) throw new Error(`verify_schema slice missing: ${a}`); return VERIFY.slice(i, j) }
 const Q1 = between('-- 1330-BEGIN', '-- 1330-END')
 const Q2 = between('-- 1330-Q2-BEGIN', '-- 1330-Q2-END')
+const Q3 = between('-- 1339-BEGIN', '-- 1339-END')
+const posterToken = async d => (await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::boolean AS v WHERE false\n${Q3}`)).map(r => r.v)
 // The 1205 "no row is paused" token is global: a job inserted paused must be named there, or it reads red after its apply.
 const PAUSED_TOKEN = between("UNION ALL SELECT '20261205_data_jobs','data_jobs: no row is paused", '-- 1205-END')
 const noOtherPaused = async d => (await rows(d, `SELECT NULL::text AS m, NULL::text AS d, NULL::boolean AS v WHERE false\n${PAUSED_TOKEN}`))[0].v
@@ -198,9 +205,10 @@ console.log('\n4. orphans (event_photo_orphans)')
   eq('the limit is honoured', (await orphans(d, 2)).length, 2)
 }
 
-console.log('\n4b. a public file is protected only by a LIVE event (place events keep their row when the ex-member deletes the account)')
+console.log('\n4b. a public file is protected only by a live event or a hidden organiser event that can be restored (place events keep their row when the ex-member deletes the account)')
 {
   const d = await fresh()
+  await protect(d)
   const ex = uid('d', 2), place = uid('c', 1)
   await d.query('INSERT INTO auth.users (id, is_anonymous) VALUES ($1, false)', [ex])
   await d.query("INSERT INTO public.places (id, name, status) VALUES ($1, 'Fabricated place', 'active')", [place])
@@ -216,12 +224,17 @@ console.log('\n4b. a public file is protected only by a LIVE event (place events
   await d.query('DELETE FROM auth.users WHERE id = $1', [ex])
   eq('both event rows stay with no organiser, both submissions are gone', [await count(d, 'public.events WHERE organizer_id IS NULL'), await count(d, 'public.event_submissions')], [2, 0])
   eq('the ended one is now an orphan, the live one is not', (await orphans(d)).map(o => `${o.reason}:${o.name}`), [`public_orphan:${pub(40)}`])
-  // the other ways of not being live, none with a submission
-  for (const [n, o] of [[42, { hidden: true }], [43, { removed: true }], [44, { status: 'cancelled' }]]) { await event(d, n, o); await obj(d, 'event-images', pub(n)) }
+  // no submission: 42 is hidden but restorable, the rest can never be shown again (46-49 each break one part of that rule)
+  const gone = [[42, { hidden: true }], [43, { removed: true }], [44, { status: 'cancelled' }], [46, { hidden: true, removed: true }],
+    [47, { hidden: true, status: 'cancelled' }], [48, { hidden: true, start: '-3 days', end: '-1 day' }], [49, { hidden: true }]]
+  for (const [n, o] of gone) { await event(d, n, o); await obj(d, 'event-images', pub(n)) }
+  await d.query("UPDATE public.events SET source = 'manual' WHERE id = $1", [EV(49)])
   // ended, submission still there: never an orphan, it goes back to the private bucket
   await event(d, 45, { start: '-3 days', end: '-1 day' }); await submission(d, 45, { event: EV(45) }); await obj(d, 'event-images', pub(45))
-  eq('hidden, removed and cancelled count as not live; one with a submission is not listed', (await orphans(d)).map(o => o.name).sort(), [40, 42, 43, 44].map(n => pub(n)))
-  eq('that one is listed for the move instead', await unwanted(d), [pub(45)])
+  // hidden with its submission: still listed for the move (what may BE public did not change)
+  await event(d, 50, { hidden: true }); await submission(d, 50, { event: EV(50) }); await obj(d, 'event-images', pub(50))
+  eq('a hidden organiser event keeps its poster; removed, cancelled, ended and hidden non-organiser ones do not', (await orphans(d)).map(o => o.name).sort(), [40, 43, 44, 46, 47, 48, 49].map(n => pub(n)))
+  eq('the files with a submission are listed for the move instead, the hidden one included', await unwanted(d), [pub(45), pub(50)])
 }
 
 console.log('\n5. who can call')
@@ -259,6 +272,89 @@ console.log('\n6. preflight and undo')
   refused('a second undo refuses', await applyFile(d, dir(UNDO)), 'nothing to undo')
   const back = await applyFile(d, PATH)
   ok('20261330 applies again after the undo', back.ok, back.msg)
+}
+
+console.log('\n7. 20261339: apply, restore, preflight, undo')
+const ORPHANS_OID = "to_regprocedure('public.event_photo_orphans(integer)')"
+const shape = async d => (await rows(d, `SELECT md5(prosrc) AS md5, obj_description(oid, 'pg_proc') AS comment FROM pg_proc WHERE oid = ${ORPHANS_OID}`))[0]
+const listed = async d => (await orphans(d)).map(o => o.name)
+// a report-hidden organiser event whose submission is gone
+const hiddenWorld = async d => { await d.exec(bucketSql); await event(d, 42, { hidden: true }); await obj(d, 'event-images', pub(42)) }
+{
+  eq('verify_schema on a database without 20261330: false, not an error', await posterToken(await fresh(false)), [false])
+  const d = await fresh()
+  await hiddenWorld(d)
+  const before = await shape(d)
+  eq('before 20261339 (control): the hidden event\'s poster is listed for deletion', await listed(d), [pub(42)])
+  eq('before 20261339: the verify token is false', await posterToken(d), [false])
+  const r = await applyFile(d, PPATH)
+  ok('20261339 applies', r.ok, r.msg)
+  const again = await applyFile(d, PPATH)
+  ok('and applies a second time', again.ok, again.msg)
+  eq('the poster is no longer listed', await listed(d), [])
+  eq('the verify token reads OK', await posterToken(d), [true])
+  for (const role of [['anon', null], ['authenticated', U5], ['authenticated', U6, true], ['authenticated', ADMIN]]) {
+    const res = await as(d, role[0], role[1], 'SELECT * FROM public.event_photo_orphans(1)', role[2])
+    ok(`after 20261339: ${role[0]} ${role[1] ?? ''} is refused`, res.includes('permission denied for function'), res)
+  }
+  eq('after 20261339: service_role can (positive control)', await as(d, 'service_role', null, 'SELECT * FROM public.event_photo_orphans(1)'), 'ok')
+
+  eq('an admin restores the event', await as(d, 'authenticated', ADMIN, `SELECT public.restore_hidden_event('${EV(42)}')`), 'ok')
+  eq('it is shown again and its poster is still not listed', [await count(d, `public.events WHERE id = '${EV(42)}' AND hidden_at IS NULL`), (await listed(d)).length], [1, 0])
+  eq('with its restore queued as live', (await rows(d, 'SELECT event_id, live FROM public.event_photo_restore_due(20)')), [{ event_id: EV(42), live: true }])
+  await d.query('UPDATE public.events SET hidden_at = now() WHERE id = $1', [EV(42)])
+
+  await d.exec("UPDATE public.data_jobs SET paused = false WHERE key = 'event-maintenance'")
+  refused('the undo refuses while the job is on', await applyFile(d, dir(PROT_UNDO)), 'not paused')
+  eq('and changed nothing', [(await shape(d)).md5 === before.md5, await posterToken(d)], [false, [true]])
+  await d.exec("UPDATE public.data_jobs SET paused = true WHERE key = 'event-maintenance'")
+  const u = await applyFile(d, dir(PROT_UNDO))
+  ok('paused: the undo applies', u.ok, u.msg)
+  eq('the 20261330 body and comment are back exactly', await shape(d), before)
+  eq('and the old behaviour', await listed(d), [pub(42)])
+  eq('its ledger row is gone, 20261330\'s stays', (await rows(d, "SELECT filename FROM public.schema_migrations_applied WHERE filename IN ($1, $2)", [FILE, PROT])).map(x => x.filename), [FILE])
+  eq('after the undo the 20261339 token is filtered out, the 20261330 ones stay OK', [await posterToken(d), (await tokens(d)).q1], [[], [true, true, true]])
+  eq('after the undo: an app role is still refused', (await as(d, 'authenticated', U5, 'SELECT * FROM public.event_photo_orphans(1)')).includes('permission denied for function'), true)
+  refused('a second undo refuses', await applyFile(d, dir(PROT_UNDO)), 'nothing to undo')
+  const back = await applyFile(d, PPATH)
+  ok('20261339 applies again after its undo', back.ok, back.msg)
+  eq('and protects again', [await listed(d), await posterToken(d)], [[], [true]])
+
+  const u1 = await applyFile(d, dir(PROT_UNDO)), u2 = await applyFile(d, dir(UNDO))
+  ok('20261340 then 20261331 both apply', u1.ok && u2.ok, `${u1.msg ?? ''} ${u2.msg ?? ''}`)
+  eq('no list function is left and the token is filtered out', [await count(d, "pg_proc WHERE proname LIKE 'event\\_photo\\_orphans'"), await posterToken(d)], [0, []])
+}
+{
+  const d = await fresh()
+  await protect(d)
+  const u = await applyFile(d, dir(UNDO))
+  ok('20261331 alone after 20261339 applies', u.ok, u.msg)
+  eq('the function is gone, the 20261339 ledger row stays, its token is filtered out',
+    [await count(d, `pg_proc WHERE proname = 'event_photo_orphans'`), await count(d, `public.schema_migrations_applied WHERE filename = '${PROT}'`), await posterToken(d)], [0, 1, []])
+  refused('20261340 then refuses (nothing to restore)', await applyFile(d, dir(PROT_UNDO)), 'missing or is not the body')
+  const back = await applyFile(d, PATH)
+  ok('20261330 applies again', back.ok, back.msg)
+  eq('with the old body the token is red although 20261339 is recorded', await posterToken(d), [false])
+  const p = await applyFile(d, PPATH)
+  ok('and 20261339 applies over it', p.ok, p.msg)
+  eq('token OK again', await posterToken(d), [true])
+}
+{
+  refused('without 20261330: refused', await applyFile(await fresh(false), PPATH), '20261330')
+  const broken = async (name, sql, part) => {
+    const d = await fresh()
+    await d.exec(sql)
+    const was = await shape(d)
+    refused(name, await applyFile(d, PPATH), part)
+    eq(`${name}: nothing changed or recorded`, [await shape(d), await count(d, `public.schema_migrations_applied WHERE filename = '${PROT}'`)], [was, 0])
+  }
+  const orphansStub = `CREATE OR REPLACE FUNCTION public.event_photo_orphans(p_limit int DEFAULT 500) RETURNS TABLE (bucket text, name text, submission_id text, reason text)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$ SELECT ''::text, ''::text, ''::text, ''::text WHERE false $fn$;`
+  await broken('another orphans body: refused', orphansStub, 'event_photo_orphans')
+  await broken('no orphans function: refused', 'DROP FUNCTION public.event_photo_orphans(int)', 'event_photo_orphans')
+  await broken('a changed event_listed_until(): refused', 'CREATE OR REPLACE FUNCTION public.event_listed_until(e public.events) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = public, pg_temp AS $fn$ SELECT e.end_date $fn$;', 'event_listed_until')
+  await broken('no restore_hidden_event: refused', 'DROP FUNCTION public.restore_hidden_event(uuid)', 'restore_hidden_event')
+  await broken('a restore with another guard: refused', 'DROP FUNCTION public.restore_hidden_event(uuid); CREATE FUNCTION public.restore_hidden_event(p_event_id uuid) RETURNS jsonb LANGUAGE sql AS $fn$ SELECT NULL::jsonb $fn$;', 'restore_hidden_event')
 }
 
 console.log(`\n${bad ? 'FAILED' : 'PASSED'}: ${nOk} ok, ${bad} bad`)

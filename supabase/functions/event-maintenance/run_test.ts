@@ -241,18 +241,51 @@ Deno.test('a file whose submission exists is never deleted, even if the work lis
   eq([r.body.deleted, r.body.delete_kept], [2, 2], 'counts')
 })
 
-Deno.test('a file a live event names is never deleted, even if the work list calls it an orphan', async () => {
-  const names = [1, 2, 3, 4].map(s => pub(s))
+Deno.test('a file a live or restorable hidden event names is never deleted, even if the work list calls it an orphan', async () => {
+  const names = [1, 2, 3, 4, 5, 6, 7, 8].map(s => pub(s))
+  const hidden = { hidden_at: '2027-01-09T00:00:00Z' }, over = { start_date: '2027-01-01T18:00:00Z' }
   const t = rig({
-    // 1 live (organiser row left with no submission), 2 live and not an organiser event with a query string, 3 ended, 4 hidden
-    events: [liveEvent(1, [url(1)]), liveEvent(2, [`${url(2)}?v=1`], { source: 'admin' }),
-             liveEvent(3, [url(3)], { start_date: '2027-01-01T18:00:00Z' }), liveEvent(4, [url(4)], { hidden_at: '2027-01-09T00:00:00Z' })],
+    // 1 live (organiser row left with no submission), 2 live and not an organiser event with a query string, 3 ended, 4 hidden;
+    // 5-8 are hidden and can never be shown again: removed, cancelled, ended, not an organiser event
+    events: [liveEvent(1, [url(1)]), liveEvent(2, [`${url(2)}?v=1`], { source: 'admin' }), liveEvent(3, [url(3)], over),
+             liveEvent(4, [url(4)], hidden), liveEvent(5, [url(5)], { ...hidden, removed_by_admin: true }),
+             liveEvent(6, [url(6)], { ...hidden, status: 'cancelled' }), liveEvent(7, [url(7)], { ...hidden, ...over }),
+             liveEvent(8, [url(8)], { ...hidden, source: 'admin' })],
     files: names.map(n => [PUB, n]), orphans: names.map((n, i) => orphan(PUB, n, i + 1, 'public_orphan')),
   })
   const r = await t.go(SWEEP)
   assert(t.has(PUB, pub(1)) && t.has(PUB, pub(2)), 'DELETED a file of a live event')
-  assert(!t.has(PUB, pub(3)) && !t.has(PUB, pub(4)), 'positive control: the ended and hidden ones stayed')
-  eq([r.body.deleted, r.body.delete_kept], [2, 2], 'counts')
+  assert(t.has(PUB, pub(4)), 'DELETED the poster of a hidden event that can be restored')
+  eq(names.filter(n => !t.has(PUB, n)), [3, 5, 6, 7, 8].map(s => pub(s)), 'positive control: what goes')
+  eq([r.body.deleted, r.body.delete_kept], [5, 3], 'counts')
+})
+
+Deno.test('a hidden event whose submission is gone: poster kept and hide row open until it is over', async () => {
+  const world = (): World => ({
+    events: [liveEvent(1, [url(1)], { hidden_at: '2027-01-09T00:00:00Z' })], files: [[PUB, pub(1)]],
+    moves: [{ id: 7, event_id: EV(1), direction: 'to_private', done_at: null, queued_at: 'a' }],
+    orphans: [orphan(PUB, pub(1), 1, 'public_orphan')],
+  })
+  const t = rig(world())
+  const r = await t.go(SWEEP)
+  assert(t.has(PUB, pub(1)) && !t.calls.moves.length, 'the restorable poster is gone')
+  eq([r.body.queue_done, t.tables.event_photo_moves[0].done_at, r.body.error], [0, null, undefined], 'the row waits')
+  // over: the sweep deletes (after the hides loop), so the next run finds nothing public and closes the row
+  t.tables.events[0].start_date = '2027-01-08T18:00:00Z'
+  await t.go(SWEEP)
+  assert(!t.has(PUB, pub(1)), 'the poster of an over event stayed')
+  eq(t.tables.event_photo_moves[0].done_at, null, 'closed before the file went')
+  await t.go(APPLY)
+  assert(t.tables.event_photo_moves[0].done_at !== null, 'the row stayed open')
+
+  const w = world()
+  w.events![0].hidden_at = null                                  // an admin restored it
+  w.moves!.push({ id: 8, event_id: EV(1), direction: 'to_public', done_at: null, queued_at: 'b' })
+  w.restores = [{ queue_id: 8, event_id: EV(1), live: true }]
+  const restored = rig(w)
+  const g = await restored.go(SWEEP)
+  assert(restored.has(PUB, pub(1)) && !restored.calls.removed.length, 'the restored poster is gone')
+  eq([g.body.queue_done, g.body.restore_missing, restored.tables.event_photo_moves.map(m => m.done_at !== null)], [2, 0, [true, true]], 'both rows close')
 })
 
 Deno.test('an ended event with its submission: the file is moved to private, never deleted', async () => {
