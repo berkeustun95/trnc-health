@@ -93,7 +93,12 @@ import TERMS_TR   from './terms.tr.js'
 // answers 180, 20261315). Own notice text. Terms unchanged.
 // Bumped 2026-12-21 -> 2026-12-28 for enquiries to a real-estate partner (what is stored, what is passed on, the partner as an
 // independent controller, 90-day deletion of the personal fields). Own notice text. Terms unchanged.
-export const LEGAL_VERSION = '2026-12-28'
+// Bumped 2026-12-28 -> 2026-12-28.2 (shipped the same day as Döveç's 2026-12-28; the .2 keeps the notice key distinct, so phones that
+// dismissed the Döveç notice today are still told) for automatic WhatsApp orders:
+// contact details sent to the restaurant via Meta, held ≤ 2 h; send/delivery/confirm times; admins see which account
+// sent an automatic order (W1–W8). Own notice text. Terms unchanged. Must sort after every LEGAL_VERSION already
+// shipped: 2026-12-28 is the live Döveç version.
+export const LEGAL_VERSION = '2026-12-28.2'
 
 // Which i18n key the policy-updated notice shows for each LEGAL_VERSION. A version with no entry falls back
 // to 'policyUpdatedBody' in components/PolicyUpdateNotice.js.
@@ -104,6 +109,7 @@ export const POLICY_NOTICE_BODY_KEY = {
   '2026-12-15': 'policyUpdatedBodyV20261215',
   '2026-12-21': 'policyUpdatedBodyV20261221',
   '2026-12-28': 'policyUpdatedBodyV20261228',
+  '2026-12-28.2': 'policyUpdatedBodyV20261229',
 }
 // Student Hub's terms came in with 2026-09-20 (profiles, affiliation, messaging). A signed-in,
 // non-guest account whose recorded terms_version is older — or NULL, i.e. never recorded — is
