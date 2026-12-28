@@ -23,7 +23,12 @@ jest.mock('../lib/supabase', () => {
             if (op === 'gte' && a === 'end_date') rows = rows.filter(r => r.end_date != null && r.end_date >= b)
           }
           if (table === 'profiles') rows = [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', full_name: 'Berke Admin' }]
-          return res({ data: rows, error: null, count: rows.length })
+          const count = rows.length
+          for (const [op, a, b] of call.ops) {
+            if (op === 'order' && a === 'start_date') rows = [...rows].sort((x, y) => (b.ascending ? 1 : -1) * (Date.parse(x.start_date) - Date.parse(y.start_date)))
+            if (op === 'limit') rows = rows.slice(0, a)
+          }
+          return res({ data: rows, error: null, count })
         }
         return (...args) => { call.ops.push([k, ...args]); return c }
       },
@@ -163,4 +168,16 @@ test('Pending and All are in event-date order too, upcoming first, not in the or
   await tab('All')
   await screen.findByText('OLD SHOW')
   expect(titles()).toEqual(['RUNNING SHOW', 'SOON SHOW', 'WAITING SOON', 'WAITING LATER', 'WAITING PAST', 'OLD SHOW'])
+})
+
+test('an event still running is listed even when more than 100 newer ones have started since', async () => {
+  mockRows.current = [
+    ev('run', 'RUNNING SHOW', 'approved', -200, { end_date: at(10) }),
+    ...Array.from({ length: 101 }, (_, i) => ev('p' + i, 'Gone ' + i, 'approved', -1 - i)),
+  ]
+  await render(<EventsTab />)
+  await tab('Approved')
+  await screen.findByText('RUNNING SHOW')
+  expect(screen.getByText('Upcoming (1)')).toBeTruthy()
+  expect(screen.getByText('Past (100)')).toBeTruthy()
 })
