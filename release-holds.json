@@ -1114,6 +1114,14 @@
       "since": "2026-12-27",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 921,
+      "commit": "6313b2ae63ff0bff4edbab79708905d6e6a24705",
+      "what": "Etkinliklerim Geçmiş: past, cancelled, removed and hidden organiser events show their poster (private copy, else public) (organiser screens, EVENTS_ORGANISER_LIVE off)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
