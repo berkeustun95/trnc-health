@@ -5044,6 +5044,17 @@ WITH report AS (
     COALESCE((SELECT count(*) = 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'public read event images'
                  AND permissive = 'PERMISSIVE' AND cmd = 'SELECT' AND roles = '{public}' AND qual = '(bucket_id = ''event-images''::text)' AND with_check IS NULL), false)
   -- 1330-END
+  -- 1339-BEGIN
+  -- 20261339: the daily sweep keeps the poster of a hidden organiser event that can be restored. Red until applied, never an error. Filtered in both undone states:
+  -- 20261340 recorded and 20261339 not, or 20261331 (which drops the function) recorded and 20261330 not.
+  UNION ALL SELECT '20261339_event_poster_protection','event_photo_orphans: a public file is left alone while a hidden ORGANISER event that names it can still be restored (approved, not admin-removed, not over)',
+    COALESCE((SELECT strpos(p.prosrc, $v$WHERE e.status = 'approved' AND (e.hidden_at IS NULL OR e.source = 'organizer') AND e.removed_by_admin IS NOT TRUE
+            AND public.event_listed_until(e) > now()$v$) > 0
+                 AND strpos(p.prosrc, $v$WHERE e.status = 'approved' AND e.hidden_at IS NULL AND e.removed_by_admin IS NOT TRUE$v$) = 0
+                FROM pg_proc p WHERE p.oid = to_regprocedure('public.event_photo_orphans(integer)')), false)
+    WHERE NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261340_undo_event_poster_protection.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261339_event_poster_protection.sql'))
+      AND NOT (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql'))
+  -- 1339-END
   -- 1333-BEGIN
   -- 20261333 admin summary of automatic WhatsApp orders: red until applied, never an error (to_regclass / to_regprocedure / catalogs / COALESCE; the seeded row is read through query_to_xml).
   -- Filtered once 20261334 (the held undo) is recorded and 20261333 is not. No notifications writer: the 1066_notification_type writer count is NOT changed.
