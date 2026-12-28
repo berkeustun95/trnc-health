@@ -6,6 +6,7 @@
     "dovec-lead":             { "verify_jwt": true },
     "duty-push-receipts":     { "verify_jwt": true },
     "eatery-order-send":      { "verify_jwt": true },
+    "event-maintenance":      { "verify_jwt": true },
     "google-places":          { "verify_jwt": true },
     "ktff-follow-push":       { "verify_jwt": true },
     "ktff-follow-receipts":   { "verify_jwt": true },
