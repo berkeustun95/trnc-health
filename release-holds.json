@@ -1084,6 +1084,14 @@
       "clearedBy": "Berke, 2026-12-28: \"Logo looks good on 01a2bb6f. Go: merge #931 once every check is green, and clear its hold in a PR.\""
     },
     {
+      "pr": 923,
+      "commit": "cb4e493af92d0d16d711e183f20b3f7e00b5392d",
+      "what": "Admin More: preview and developer shortcuts in one closed section at the bottom (admin only)",
+      "since": "2026-12-27",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
       "pr": 915,
       "commit": "9070b688ae35e32a1057c216626b35c188504ba3",
       "what": "Automatic WhatsApp orders, app part: Sepetim send through ADA for signed-in customers of switched-on restaurants, status rows + WhatsApp fallback, admin Automatic orders tab, privacy 2026-12-29 (placeholder date; 2026-12-28 is Döveç's live version) + notice",
