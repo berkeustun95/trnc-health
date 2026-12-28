@@ -3,7 +3,8 @@
 jest.mock('@expo/vector-icons', () => new Proxy({}, { get: () => () => null }))
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 20, bottom: 0, left: 0, right: 0 }) }))
 jest.mock('expo-location', () => ({ Accuracy: { Highest: 6 } }))
-jest.mock('../lib/supabase', () => ({ supabase: {} }))
+let mockSave = { error: null }
+jest.mock('../lib/supabase', () => ({ supabase: { from: () => ({ update: () => ({ eq: async () => mockSave }) }) } }))
 jest.mock('../utils/locationServices', () => ({ askedFix: jest.fn() }))
 jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: jest.fn() }))
 jest.mock('../utils/checkins', () => ({ CHECKIN_ACCURACY_M: 50 }))
@@ -20,6 +21,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { CheckinNoticeSheet } from '../components/checkins/CheckinAction'
 import BottomSheet from '../components/ui/BottomSheet'
 import Button from '../components/ui/Button'
+import { NameFeedback } from '../components/DisplayNameCheck'
 import { t, LANGUAGES } from '../constants/i18n'
 
 const L = 'Turkish'
@@ -29,7 +31,7 @@ const mount = el => { act(() => { r = TestRenderer.create(el) }); return r }
 const sheet = (over = {}) => mount(<CheckinNoticeSheet visible uid="u" currentName={null} lang={L} onClose={() => {}} onAccepted={() => {}} {...over} />)
 const inside = (node, Type) => { for (let p = node.parent; p; p = p.parent) if (p.type === Type) return true; return false }
 beforeEach(() => {
-  mockName = null; heard = {}
+  mockName = null; mockSave = { error: null }; heard = {}
   jest.spyOn(Keyboard, 'addListener').mockImplementation((ev, fn) => { heard[ev] = fn; return { remove() {} } })
 })
 afterEach(() => { act(() => r?.unmount()); r = null; Platform.OS = realOS; jest.restoreAllMocks() })
@@ -65,22 +67,69 @@ test('a sheet with the plain liftForKeyboard still does nothing on iPhone', () =
   expect(heard).toEqual({})
 })
 
-test('while typing, a shrinking sheet or new feedback scrolls to the field; otherwise it leaves the scroll alone', () => {
-  sheet()
-  const sv = r.root.findByType(ScrollView), input = r.root.findByType(TextInput)
-  const block = r.root.findAll(n => n.type === View && n.props.onLayout && n.findAllByType(TextInput).length === 1 && inside(n, ScrollView) && !n.findAllByType(ScrollView).length).pop()
-  const scrollTo = jest.fn()
-  const ref = sv._fiber.ref ?? sv._fiber.memoizedProps.ref
+const layout = (y, height = 0) => ({ nativeEvent: { layout: { y, height } } })
+// Fakes one measured sheet: view 300 high, content 600 high, name block at 380, input 24 into it, feedback at 80.
+function measured(over) {
+  sheet(over)
+  const sv = () => r.root.findByType(ScrollView), input = () => r.root.findByType(TextInput)
+  const calls = { scrollTo: jest.fn(), flashScrollIndicators: jest.fn() }
+  const ref = sv()._fiber.ref ?? sv()._fiber.memoizedProps.ref
   expect(ref).toBeTruthy()
-  ref.current = { scrollTo }
-  act(() => { block.props.onLayout({ nativeEvent: { layout: { y: 300 } } }); input.props.onLayout({ nativeEvent: { layout: { y: 24 } } }) })
-  act(() => { sv.props.onLayout() })
-  expect(scrollTo).not.toHaveBeenCalled()
-  act(() => { input.props.onFocus(); sv.props.onLayout(); sv.props.onContentSizeChange() })
-  expect(scrollTo).toHaveBeenCalledTimes(2)
-  expect(scrollTo.mock.calls[0][0].y).toBe(324)
-  act(() => { input.props.onBlur(); sv.props.onContentSizeChange() })
-  expect(scrollTo).toHaveBeenCalledTimes(2)
+  ref.current = calls
+  const wrap = node => { let p = node.parent; while (!(p.type === View && p.props.onLayout)) p = p.parent; return p }
+  act(() => {
+    wrap(input()).props.onLayout(layout(380)); input().props.onLayout(layout(24))
+    wrap(r.root.findByType(NameFeedback)).props.onLayout(layout(80))
+    sv().props.onLayout(layout(0, 300)); sv().props.onContentSizeChange(0, 600)
+  })
+  return { sv, input, ...calls }
+}
+
+test('opening flashes the scroll bar once and does not scroll', () => {
+  const m = measured()
+  act(() => m.sv().props.onContentSizeChange(0, 610))
+  expect(m.flashScrollIndicators).toHaveBeenCalledTimes(1)
+  expect(m.scrollTo).not.toHaveBeenCalled()
+})
+
+test('while typing: a shrinking sheet scrolls to the field, never past the end; a growing one is left alone', () => {
+  const m = measured()
+  act(() => { m.input().props.onFocus(); m.sv().props.onLayout(layout(0, 120)) })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 404, animated: true })
+  act(() => m.sv().props.onLayout(layout(0, 300)))
+  expect(m.scrollTo).toHaveBeenCalledTimes(1)
+  act(() => m.sv().props.onContentSizeChange(0, 610))
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 310, animated: true })
+  act(() => { m.input().props.onBlur(); m.sv().props.onContentSizeChange(0, 620) })
+  expect(m.scrollTo).toHaveBeenCalledTimes(2)
+})
+
+test('a refused name: the reason is shown when field and reason do not fit together', () => {
+  mockName = { status: 'taken', suggestions: [] }
+  const m = measured()
+  act(() => { m.input().props.onFocus(); m.sv().props.onLayout(layout(0, 120)) })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 460, animated: true })
+})
+
+test('no connection at confirm: the error scrolls, only the button is under it, and typing or closing clears it', async () => {
+  mockName = { status: 'available' }
+  mockSave = { error: { message: 'x' }, status: 0 }
+  const m = measured()
+  const err = () => r.root.findAll(n => n.type === Text && n.props.children === t('checkinOffline', L))[0]
+  const press = () => act(async () => { await r.root.findAllByType(Button).find(b => b.props.title === t('checkinNoticeConfirm', L)).props.onPress() })
+  await press()
+  expect(inside(err(), ScrollView)).toBe(true)
+  expect(err().props.accessibilityLiveRegion).toBe('polite')
+  act(() => { m.sv().props.onContentSizeChange(0, 700); err().props.onLayout(layout(620)) })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 400, animated: true })
+  act(() => m.input().props.onChangeText('b'))
+  expect(err()).toBeUndefined()
+  await press()
+  expect(err()).toBeTruthy()
+  const props = r.root.findByType(CheckinNoticeSheet).props
+  act(() => r.update(<CheckinNoticeSheet {...props} visible={false} />))
+  act(() => r.update(<CheckinNoticeSheet {...props} visible />))
+  expect(err()).toBeUndefined()
 })
 
 test('large text: title and button are capped, the button may take two lines, the notice is not capped', () => {
