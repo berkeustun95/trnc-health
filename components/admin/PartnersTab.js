@@ -333,7 +333,7 @@ const s = StyleSheet.create({
   list:      { paddingBottom: 96 },
   sectionHead:{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', minHeight: 44, marginTop: 8 },
   sectionTitle:{ flexShrink: 1, fontSize: 15, lineHeight: 20, fontFamily: 'Inter_700Bold', color: colors.textPrimary, paddingVertical: 8 },
-  tools:     { flexDirection: 'row', gap: 8 },
+  tools:     { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, columnGap: 8, rowGap: 8 },
   tool:      { minHeight: 44, minWidth: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   toolText:  { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   rowCard:   { backgroundColor: colors.card, borderRadius: radii.tile, marginBottom: 8, ...elevation.card },

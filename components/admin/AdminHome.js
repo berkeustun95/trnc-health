@@ -8,9 +8,10 @@ import { adminPendingPhotoSummary, photoWait } from '../../utils/marketplaceApi'
 import { loadDataJobs } from '../AdminDataJobs'
 import { ageParts } from '../../utils/dataJobs'
 import { loadPendingItems, nextReadSeq } from '../../utils/adminReports'
-import { homeHeadline, homeSummary, jumpTiles, quietFooter, isMissingRpc, githubWorkflowUrl, errorClassWords, nextRunText } from '../../utils/adminHome'
+import { homeHeadline, homeSummary, jumpTiles, quietFooter, waitingOrders, isMissingRpc, githubWorkflowUrl, errorClassWords, nextRunText } from '../../utils/adminHome'
 
 const MAX_JOB_ROWS = 5
+const MAX_ORDER_ROWS = 5
 const JOB_STATE_WORDS = { failed: 'Failed', stale: 'Overdue, no recent run', inactive: 'Switched off' }
 
 const safe = async fn => { try { return await fn() } catch { return null } }
@@ -25,10 +26,11 @@ function waitingText(iso) {
 }
 
 // One tappable row of the "Needs you" list. children render under the title/sub (inside the tap target).
-function NeedRow({ title, sub, count, danger = false, flat = false, onPress, children }) {
+// label = what a screen reader says when the title alone does not tell two rows apart.
+function NeedRow({ title, sub, label, count, danger = false, flat = false, onPress, children }) {
   return (
     <TouchableOpacity style={flat ? s.rowFlat : s.row} onPress={onPress} activeOpacity={press.card} accessibilityRole="button"
-      accessibilityLabel={`${title}${count != null ? `, ${count}` : ''}`}>
+      accessibilityLabel={label ?? `${title}${count != null ? `, ${count}` : ''}`}>
       <View style={[s.dot, { backgroundColor: danger ? colors.dangerInkOnPage : colors.textSecondary }]} />
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle}>{title}</Text>
@@ -41,6 +43,13 @@ function NeedRow({ title, sub, count, danger = false, flat = false, onPress, chi
       <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
     </TouchableOpacity>
   )
+}
+
+// Restaurant, code and age only: never who ordered.
+function OrderRow({ order, onPress }) {
+  const age = waitingText(order.createdAt)
+  const sub = [order.restaurant, order.code, age && `${age} ago`, order.test && 'Test'].filter(Boolean).join(' \u00B7 ')
+  return <NeedRow title={order.status} sub={sub} label={`${order.status}, ${sub.split(' \u00B7 ').join(', ')}`} danger={order.stuck} onPress={onPress} />
 }
 
 function JobRow({ job, onPress }) {
@@ -117,10 +126,10 @@ function SummaryCard({ title, sub, onPress, tone }) {
 }
 
 // Admin Home. Every read keeps null = could not be read: a silent zero would hide a queue.
-// onOpenMore(tab) opens the More tab on a tool; onReportsCount(n|null) feeds the tab-bar badge. reportsCount = the shell's live
+// onOpenMore(tab) opens the More tab on a tool; onOpenOrders(view) opens its Orders tool on 'auto' or 'summary'; onReportsCount(n|null) feeds the tab-bar badge. reportsCount = the shell's live
 // badge count (undefined = not read yet): Home's Reports figures follow it, so a decision made on the tab shows here at once.
 // partnersOff works the same way for the Partners tile: the shell's ticketed count (a switch made on the Partners tab) beats the cache.
-export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, onOpenMore, onOpenPartners, onOpenUsers, onReportsCount, reportsCount, onPartnersOff, partnersOff, cached, onLoaded }) {
+export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, onOpenMore, onOpenOrders, onOpenPartners, onOpenUsers, onReportsCount, reportsCount, onPartnersOff, partnersOff, cached, onLoaded }) {
   // cached = the last read, kept by the shell: coming back shows it at once and refreshes quietly underneath.
   const [data, setData] = useState(cached ?? null)
   const [refreshing, setRefreshing] = useState(false)
@@ -133,7 +142,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
 
   const load = useCallback(async () => {
     const seq = nextReadSeq()
-    const [pendingRes, carsRes, mk, eventsRes, jobs, partnersRes] = await Promise.all([
+    const [pendingRes, carsRes, mk, eventsRes, jobs, partnersRes, ordersRes] = await Promise.all([
       loadPendingItems(),
       safe(() => supabase.from('vehicles').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
       MARKETPLACE ? safe(() => adminPendingPhotoSummary()) : Promise.resolve(undefined),
@@ -141,6 +150,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
         .order('submitted_at', { ascending: true }).limit(1)) : Promise.resolve(undefined),
       safe(() => loadDataJobs()),
       safe(() => supabase.rpc('admin_partner_directory')),
+      safe(() => supabase.rpc('admin_eatery_auto_order_people')),
     ])
     const reports = pendingRes ? pendingRes.count : null
     const cars = !carsRes || carsRes.error ? null : carsRes.count
@@ -158,6 +168,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
       eventsOldestAt: eventsRes?.data?.[0]?.submitted_at ?? null,
       jobs,
       partners,
+      orders: !ordersRes ? null : ordersRes.error ? (isMissingRpc(ordersRes.error) ? undefined : null) : waitingOrders(ordersRes.data),
       at: Date.now(),
     }
     setData(next)
@@ -188,7 +199,7 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
   const partners = partnersOff === null ? { failed: true } : typeof partnersOff === 'number' ? { off: partnersOff } : data.partners
   const jobsAttention = data.jobs ? data.jobs.filter(j => j.attention === true) : null
   const inputs = {
-    reports, cars: data.cars, mkPhotos: data.mkPhotos, events: data.events,
+    reports, cars: data.cars, mkPhotos: data.mkPhotos, events: data.events, orders: data.orders ? data.orders.length : data.orders,
     jobsAttention: jobsAttention ? jobsAttention.length : null, partnersFailed: !!partners.failed,
   }
   const headline = homeHeadline(inputs)
@@ -199,8 +210,10 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
   const eventsWait = data.events > 0 ? waitingText(data.eventsOldestAt) : null
   const shownJobs = jobsAttention ? jobsAttention.slice(0, MAX_JOB_ROWS) : []
   const moreJobs = jobsAttention ? jobsAttention.length - shownJobs.length : 0
-  const tiles = jumpTiles({ reports, partners, jobs: data.jobs })
-  const go = { reports: onOpenReports, partners: onOpenPartners, users: onOpenUsers, jobs: () => onOpenMore('DataJobs') }
+  const shownOrders = data.orders ? data.orders.slice(0, MAX_ORDER_ROWS) : []
+  const moreOrders = data.orders ? data.orders.length - shownOrders.length : 0
+  const tiles = jumpTiles({ reports, partners, jobs: data.jobs, orders: data.orders })
+  const go = { reports: onOpenReports, partners: onOpenPartners, users: onOpenUsers, jobs: () => onOpenMore('DataJobs'), orders: () => onOpenOrders(data.orders?.length ? 'summary' : 'auto') }
 
   return (
     <View style={s.root}>
@@ -225,6 +238,9 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
           <NeedRow title="Reported content" count={reports} danger onPress={onOpenReports}
             sub={`${wait ? `Oldest waiting ${wait} · ` : ''}24h SLA`} />
         )}
+        {data.orders === null && <NeedRow title="WhatsApp orders could not be checked" danger onPress={() => onOpenOrders('summary')} />}
+        {shownOrders.map(o => <OrderRow key={`${o.code}-${o.createdAt}`} order={o} onPress={() => onOpenOrders('summary')} />)}
+        {moreOrders > 0 && <NeedRow title={`and ${moreOrders} more ${moreOrders === 1 ? 'order' : 'orders'}`} danger={data.orders[MAX_ORDER_ROWS].stuck} onPress={() => onOpenOrders('summary')} />}
         {partners.failed && <NeedRow title="Partner list could not be checked" danger onPress={onOpenPartners} />}
         {data.cars === null && <NeedRow title="Car listings queue could not be checked" danger onPress={() => onOpenMore('Cars')} />}
         {data.cars > 0 && <NeedRow title="Car listings to approve" count={data.cars} danger onPress={() => onOpenMore('Cars')} />}
@@ -245,7 +261,8 @@ export default function AdminHome({ onOpenSearch, onOpenStats, onOpenReports, on
         <Text style={[s.section, { marginTop: 16 }]}>Jump to</Text>
         <View style={s.grid}>
           <View style={s.gridRow}>{tiles.slice(0, 2).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
-          <View style={s.gridRow}>{tiles.slice(2).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
+          <View style={s.gridRow}>{tiles.slice(2, 4).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
+          <View style={s.gridRow}>{tiles.slice(4).map(t => <JumpTile key={t.key} tile={t} onPress={go[t.key]} />)}</View>
         </View>
 
         {quietFooter({ ...data, partners, reports, headlineKind: headline.kind }) && <Text style={s.footer}>Partners and users: nothing waiting</Text>}
