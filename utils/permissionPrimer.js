@@ -30,6 +30,7 @@ function update() { snapshot = { request, top: hosts[hosts.length - 1] ?? null }
 export const primerStore = {
   subscribe: f => { subs.add(f); return () => subs.delete(f) },
   get: () => snapshot,
+  isUp: () => request !== null,
 }
 let hostWaiters = []
 export function registerHost(id) {
@@ -78,6 +79,12 @@ async function recordLater(kind) {
     all[kind] = { later, until: Date.now() + SNOOZE_DAYS * 864e5 }
     await AsyncStorage.setItem(KEY, JSON.stringify(all))
   } catch {}
+}
+
+// Only ADA's explanation, no OS request (the event ask asks the phone itself afterwards, after its own safety steps): 'continue' | 'later' | 'nohost'
+// (nothing mounted to draw it: unlike requestWithPrimer, no host means no question). Shown even when the permission is already granted.
+export function askPrimer(kind, variant) {
+  return queued(async () => (await waitForHost()) ? new Promise(resolve => { request = { kind, variant, resolve }; update() }) : 'nohost')
 }
 
 // One flow at a time: app start (location) and sign-in (notifications) can fire together.

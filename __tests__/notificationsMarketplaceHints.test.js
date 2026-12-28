@@ -2,6 +2,7 @@
 // listing, an untied one İlanlarım, a Bandabuliya chat row the chat; a Student Hub message row is inert and shows nothing.
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
 jest.mock('expo-notifications', () => ({ getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })) }))
 jest.mock('../constants/redesign', () => ({ MARKETPLACE: true, REDESIGN: true }))
 jest.mock('../components/PageBackground', () => () => null)

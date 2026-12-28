@@ -1,11 +1,11 @@
 // Keşfet map (EVENTS_SOCIAL overlay): one event, opened from a venue pin or a strip card. Poster, when, the
 // Gidiyorum toggle, the ticket button (utils/events.js, URL unchanged) and a link to the full EventDetailScreen.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { BottomSheet, Button, RemoteImage } from '../ui'
 import PermissionPrimer from '../PermissionPrimer'
-import { dismissPrimer } from '../../utils/permissionPrimer'
+import { dismissPrimer, primerStore } from '../../utils/permissionPrimer'
 import { REDESIGN } from '../../constants/redesign'
 import GoingToggle from './GoingToggle'
 import { EVENT_INK, venueLabel } from '../MapEvents'
@@ -24,6 +24,7 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
   if (event) last.current = event
   const e = event || last.current
   const open = !!event
+  const primerUp = useSyncExternalStore(primerStore.subscribe, primerStore.isUp, primerStore.isUp)
 
   // iOS edge swipe skips the Modal's onRequestClose: close through the back stack as every layer does.
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function EventMapSheet({ event, lang, session, onRequireAccount, 
 
   return (
     <BottomSheet visible={open} onClose={onClose} lang={lang}
+      covered={primerUp}
       overlay={REDESIGN ? <PermissionPrimer lang={lang} /> : null}
       onBackFirst={REDESIGN ? dismissPrimer : undefined}>
       {!!e && (
