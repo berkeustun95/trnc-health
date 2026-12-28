@@ -1072,6 +1072,14 @@
       "clear": "Döveç launch day only: after Berke's go on the policy text and the notice. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
       "clearedOn": "2026-12-27",
       "clearedBy": "Berke, 2026-12-27: \"Hold-clear PR: go to clear all 21 holds plus #929 once it's merged. I've checked them on Preview or seen videos.\" (Döveç launch, option b)"
+    },
+    {
+      "pr": 931,
+      "commit": "a62fd891a9606ebd2a6dbfd3271c2ee240a2125a",
+      "what": "Döveç Emlak entry row: the Döveç logo in place of the generic building icon (title and subtitle unchanged)",
+      "since": "2026-12-28",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
