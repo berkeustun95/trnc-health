@@ -162,15 +162,22 @@ describe('refusals and confirm text', () => {
   })
 })
 
-describe('Doveç never reaches the network while dark', () => {
-  test.each([['dovec'], ['Dovec'], [' DOVEC ']])('set / undo / listings refuse %p before any rpc', async kind => {
+const DOVEC_RPCS = kind => [
+  ['admin_set_partner_off', { p_kind: kind, p_ref: 'dovec' }],
+  ['admin_undo_partner_off', { p_kind: kind, p_ref: 'dovec' }],
+  ['admin_partner_listings', { p_kind: kind, p_ref: 'dovec' }],
+]
+
+describe('Doveç is live: the same rpc path as every other partner', () => {
+  test.each([['dovec'], ['Dovec'], [' DOVEC ']])('set / undo / listings send %p through', async kind => {
+    expect(P.MODULE_LIVE.dovec).toBe(true)
     for (const fn of [P.setPartnerOff, P.undoPartnerOff, P.loadListings]) {
       const res = await fn(kind, 'dovec')
-      expect(res.error.message).toBe('LOCKED_KIND')
+      expect(res.error).toBeNull()
     }
-    expect(mockRpc).not.toHaveBeenCalled()
+    expect(mockRpc.mock.calls).toEqual(DOVEC_RPCS(kind))
   })
-  test('positive control: another kind does call the rpc with the server parameter names', async () => {
+  test('another kind calls the rpc with the server parameter names', async () => {
     await P.setPartnerOff('towing', 'x')
     await P.undoPartnerOff('towing', 'x')
     await P.loadListings('dealer', 'x')
@@ -182,23 +189,22 @@ describe('Doveç never reaches the network while dark', () => {
   })
 })
 
-describe('Doveç once DOVEC_PARTNER_LIVE is true', () => {
+describe('Doveç if DOVEC_PARTNER_LIVE is set back to false', () => {
   afterEach(() => jest.dontMock('../constants/flags'))
-  test('set / undo / listings take the same rpc path as every other partner', async () => {
-    let Live
+  test('set / undo / listings are refused before any rpc', async () => {
+    let Dark
     jest.isolateModules(() => {
-      jest.doMock('../constants/flags', () => ({ ...jest.requireActual('../constants/flags'), DOVEC_PARTNER_LIVE: true }))
-      Live = require('../utils/adminPartners')
+      jest.doMock('../constants/flags', () => ({ ...jest.requireActual('../constants/flags'), DOVEC_PARTNER_LIVE: false }))
+      Dark = require('../utils/adminPartners')
     })
-    expect(Live.MODULE_LIVE.dovec).toBe(true)
-    await Live.setPartnerOff('dovec', 'dovec')
-    await Live.undoPartnerOff('dovec', 'dovec')
-    await Live.loadListings('dovec', 'dovec')
-    expect(mockRpc.mock.calls).toEqual([
-      ['admin_set_partner_off', { p_kind: 'dovec', p_ref: 'dovec' }],
-      ['admin_undo_partner_off', { p_kind: 'dovec', p_ref: 'dovec' }],
-      ['admin_partner_listings', { p_kind: 'dovec', p_ref: 'dovec' }],
-    ])
+    expect(Dark.MODULE_LIVE.dovec).toBe(false)
+    for (const kind of ['dovec', 'Dovec', ' DOVEC ']) {
+      for (const fn of [Dark.setPartnerOff, Dark.undoPartnerOff, Dark.loadListings]) {
+        const res = await fn(kind, 'dovec')
+        expect(res.error.message).toBe('LOCKED_KIND')
+      }
+    }
+    expect(mockRpc).not.toHaveBeenCalled()
   })
 })
 

@@ -1,4 +1,4 @@
-// 20261321_eatery_auto_orders.sql (+ the held undo 20261322) against the PGlite harness (PostgreSQL 18; prod is older, see supabase/CLAUDE.md).
+// 20261321_eatery_auto_orders.sql (+ the held undo 20261322) and 20261335_eatery_auto_order_no_ghost.sql (+ the held undo 20261336) against the PGlite harness (PostgreSQL 18; prod is older, see supabase/CLAUDE.md).
 // Fixture = the hours test's (sibling eatery fixture + REAL 1125/1132/1134/1144/1193/1194/1198/1247/1249 files + preview-key policies + stubs), plus the
 // real data_jobs / data_job_runs CREATEs of 20261205, a stand-in for private.admin_audit, notifications, a Vault stub and a recording pg_net stub.
 // Covers: price check before any insert, idempotency per caller, guest / switch / global-switch / contact / limit decisions (each with a positive control),
@@ -20,7 +20,9 @@ const F1125 = M('20261125_eatery_orders.sql'), F1132 = M('20261132_eatery_orders
 const FA = M('20261193_eatery_order_status.sql'), FB = M('20261194_eatery_order_status_partner.sql'), F98 = M('20261198_eatery_order_status_slice3.sql')
 const F47 = M('20261247_eatery_hours.sql'), F49 = M('20261249_eatery_order_hours_gate.sql')
 const F21 = M('20261321_eatery_auto_orders.sql'), F22 = M('20261322_undo_eatery_auto_orders.sql')
+const F35 = M('20261335_eatery_auto_order_no_ghost.sql'), F36 = M('20261336_undo_eatery_auto_order_no_ghost.sql')
 const SRC21 = readFileSync(F21, 'utf8')
+const SRC35 = readFileSync(F35, 'utf8')
 const PRIOR = readFileSync(M('20261115_eatery_partners.sql'), 'utf8')
 const a = PRIOR.indexOf('CREATE TABLE IF NOT EXISTS public.eatery_partners'), b = PRIOR.indexOf('-- ─── Storage bucket')
 const s0 = PRIOR.indexOf('-- ─── Seed: Crunchy Express, INACTIVE'), s1 = PRIOR.indexOf('-- ─── contact_events: module')
@@ -206,6 +208,7 @@ const probes = {
     const out = [['same caller + same request id: both answer, one code', [r1.ok, r2.ok, r1.r?.code === r2.r?.code], [true, true, true]],
       ['the first answer is not a replay, the second is', [r1.r?.replay, r2.r?.replay], [false, true]],
       ['exactly ONE order, one contact row, one send row', [await ordersOf(d, 2), (await orderRow(d, r1.r.code)).contacts, (await orderRow(d, r1.r.code)).sends], [1, 1, 1]]]
+    await confirmCall(d, (await orderRow(d, r1.r.code)).send_id)
     const r3 = await place(d, 'user:2', PID.a, { req: REQ(3) })
     out.push(['a NEW request id makes a NEW order (control)', [r3.ok, r3.r?.code !== r1.r?.code, await ordersOf(d, 2)], [true, true, 2]])
     const other = await place(d, 'user:4', PID.a, { req: REQ(2) })
@@ -253,7 +256,9 @@ const probes = {
     out.push(['3 automatic orders (each confirmed so none is open) are all automatic', codes, [true, true, true]])
     out.push(['the 4th automatic order in the hour: auto false auto_limit, a plain order still made, no contact', [fourth.r?.auto, fourth.r?.reason, (await orderRow(d, fourth.r.code)).contacts, await ordersOf(d, 17)], [false, 'auto_limit', 0, 4]])
     const f1 = await place(d, 'user:18', PID.a, { req: REQ(1800) }), f2 = await place(d, 'user:18', PID.a, { req: REQ(1801) })
-    out.push(['a second order while the first is UNCONFIRMED: unconfirmed_open, plain order, no contact', [f1.r?.auto, f2.r?.auto, f2.r?.reason, (await orderRow(d, f2.r.code)).contacts], [true, false, 'unconfirmed_open', 0]])
+    out.push(d.noGhost
+      ? ['a second order while the first is UNCONFIRMED: unconfirmed_open, no order at all (20261335)', [f1.r?.auto, f2.r?.auto, f2.r?.reason, f2.r?.code, await ordersOf(d, 18)], [true, false, 'unconfirmed_open', null, 1]]
+      : ['a second order while the first is UNCONFIRMED: unconfirmed_open, plain order, no contact', [f1.r?.auto, f2.r?.auto, f2.r?.reason, (await orderRow(d, f2.r.code)).contacts], [true, false, 'unconfirmed_open', 0]])
     await confirmCall(d, (await orderRow(d, f1.r.code)).send_id)
     const f3 = await place(d, 'user:18', PID.a, { req: REQ(1802) })
     out.push(['positive control: once the first is confirmed the next one is automatic again', [f3.r?.auto], [true]])
@@ -746,6 +751,41 @@ const probes = {
   },
 }
 
+// 20261335: an unconfirmed_open answer creates NOTHING. Not in `probes`: those run on the 20261321 database too, which still makes the plain order.
+// Values are reduced to null / 'present' so a failure prints no code, total or time.
+const shapeOf = (r) => r && Object.fromEntries(Object.entries(r).sort().map(([k, v]) => [k, v === null || typeof v === 'boolean' || k === 'reason' ? v : 'present']))
+const BLOCKED = shapeOf({ code: null, lines: null, total: null, currency: null, expires_at: null, auto: false, reason: 'unconfirmed_open', send_state: null, replay: false })
+const written = async (d) => Object.values((await q(d, `SELECT (SELECT count(*)::int FROM public.eatery_orders) o, (SELECT count(*)::int FROM public.eatery_order_contacts) c,
+  (SELECT count(*)::int FROM public.eatery_order_sends) s, (SELECT count(*)::int FROM net.calls) n`))[0])
+const ghost = async (d) => {
+  const out = []
+  const open = await place(d, 'user:40', PID.a, { req: REQ(4000) })
+  out.push(['positive control: the first order goes automatic', [open.ok, open.r?.auto], [true, true]])
+  const before = await written(d)
+  const tap = await place(d, 'user:40', PID.a, { req: REQ(4001) })
+  out.push(['a second order while the first is unconfirmed: the exact code-less answer', shapeOf(tap.r), BLOCKED])
+  out.push(['it writes NOTHING: no order, contact or send row, no wake call', await written(d), before])
+  for (let i = 2; i <= 6; i++) await place(d, 'user:40', PID.a, { req: REQ(4000 + i) })
+  out.push(['five more blocked taps still write nothing', await written(d), before])
+  const again = await place(d, 'user:40', PID.a, { req: REQ(4000) })
+  out.push(['the request-id replay of the FIRST order still answers it while it is unconfirmed', [again.r?.replay, again.r?.auto, again.r?.code === open.r?.code], [true, true, true]])
+  await confirmCall(d, (await orderRow(d, open.r.code)).send_id)
+  const next = await place(d, 'user:40', PID.a, { req: REQ(4010) })
+  out.push(['blocked taps do not count toward the 5-an-hour cap: the next real order is accepted and automatic', [next.ok, next.msg ?? null, next.r?.auto], [true, null, true]])
+  const b1 = await place(d, 'user:41', PID.a, { req: REQ(4100) })
+  await place(d, 'user:41', PID.a, { req: REQ(4101) })
+  await confirmCall(d, (await orderRow(d, b1.r.code)).send_id)
+  const b2 = await place(d, 'user:41', PID.a, { req: REQ(4101) })
+  out.push(['a blocked request id is not remembered: the same id is decided afresh once the first is confirmed', [b2.r?.auto, b2.r?.replay], [true, false]])
+  const c1 = await place(d, 'user:42', PID.a, { req: REQ(4200) })
+  const it = await itemOf(d, PID.a)
+  const plainFallback = await as(d, 'user:42', `SELECT public.create_eatery_order('${PID.a}', '[{"item_id":${it.id},"qty":1}]'::jsonb)`)
+  out.push(['the app\'s deliberate second order (create_eatery_order) is still accepted with one open', [c1.r?.auto, plainFallback.ok, await ordersOf(d, 42)], [true, true, 2]])
+  const off = await place(d, 'user:43', PID.c, { req: REQ(4300) }), off2 = await place(d, 'user:43', PID.c, { req: REQ(4300) })
+  out.push(['a plain order (partner_off) is still inserted, and replays', [off.r?.auto, off.r?.reason, off2.r?.replay, off2.r?.code === off.r?.code, await ordersOf(d, 43)], [false, 'partner_off', true, true, 1]])
+  return out
+}
+
 // ───────────────────────────────────────────────────────────── run ──
 let bad = 0
 const report = (probe, rows, quiet = false) => {
@@ -820,6 +860,96 @@ console.log('— the held undo (20261322)')
     ['no new tables left behind: table count equals the pre-state', (await q(u, `SELECT count(*)::int n FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`))[0].n, tablesPre]])
   const again = await apply(u, F21)
   bad += report('undo', [['20261321 applies AGAIN after the undo (ledger row removed)', [again.ok, again.msg], [true, null]]])
+}
+
+console.log('— 20261335: unconfirmed_open creates nothing')
+{
+  const red = await green()
+  const reds = (await ghost(red)).filter(([, got, want]) => JSON.stringify(got) !== JSON.stringify(want))
+  bad += report('ghost', [['RED-FIRST: on the 20261321 body alone the ghost probe notices the never-sent order', reds.length >= 4, true]])
+
+  const fnState = async (d) => (await q(d, `SELECT md5(p.prosrc) src, pg_get_userbyid(p.proowner) own, p.proacl::text acl, p.prosecdef def, p.proconfig::text cfg, obj_description(p.oid, 'pg_proc') com
+    FROM pg_proc p WHERE p.proname = 'place_eatery_order'`))[0]
+  const d = await green(), was = await fnState(d)
+  const r35 = await apply(d, F35)
+  bad += report('35', [['applies on 20261321 (its own assertions green)', [r35.ok, r35.msg], [true, null]]])
+  const now = await fnState(d)
+  bad += report('35', [['the body changed; owner, grants, DEFINER and search_path did not', [now.src !== was.src, now.own, now.acl, now.def, now.cfg], [true, was.own, was.acl, was.def, was.cfg]],
+    ['create_eatery_order unchanged', (await q(d, `SELECT pg_get_functiondef('public.create_eatery_order(uuid,jsonb,text,text)'::regprocedure) d`))[0].d === defPre, true]])
+  const re = await apply(d, F35)
+  bad += report('35', [['runs again safely: same function, one ledger row', [re.ok, (await fnState(d)).src === now.src, (await q(d, `SELECT count(*)::int n FROM public.schema_migrations_applied WHERE filename = '20261335_eatery_auto_order_no_ghost.sql'`))[0].n], [true, true, 1]]])
+  bad += report('35', await ghost(d))
+
+  console.log('— the whole 20261321 behaviour suite again, on the 20261335 body')
+  const all = await green(); all.noGhost = true
+  const ra = await apply(all, F35)
+  if (!ra.ok) throw new Error('20261335 did not apply: ' + ra.msg)
+  bad += await runAll(all, Object.keys(probes), true)
+
+  const noRow = await green(); await noRow.exec(`DELETE FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql'`)
+  const r1 = await apply(noRow, F35)
+  bad += report('35', [['REFUSES without the 20261321 ledger row, function untouched', [r1.ok, /20261321/.test(r1.msg || ''), (await fnState(noRow)).src === was.src], [false, true, true]]])
+  const changed = await green()
+  await changed.exec(SRC21.slice(SRC21.indexOf('CREATE OR REPLACE FUNCTION public.place_eatery_order('), SRC21.indexOf('-- ─── (3c)')).replace('IF v_user_n >= 5 THEN', 'IF v_user_n >= 6 THEN'))
+  const other = (await fnState(changed)).src
+  const r2 = await apply(changed, F35)
+  bad += report('35', [['REFUSES over a body that is not 20261321\'s (a later change is never overwritten)', [other !== was.src, r2.ok, /not the 20261321 body/.test(r2.msg || ''), (await fnState(changed)).src === other], [true, false, true, true]]])
+
+  const mutant = async (name, pairs, want) => {
+    let text = SRC35
+    for (const [from, to] of pairs) {
+      const at = text.indexOf('CREATE OR REPLACE FUNCTION'), head = text.slice(0, at), tail = text.slice(at)
+      if (tail.indexOf(from) < 0) { console.log(`  ✗ ${name}: ANCHOR missing`); bad++; return }
+      text = head + tail.replace(from, to)
+    }
+    const p = join(dir, name.replace(/\W+/g, '_') + '.sql'); writeFileSync(p, text)
+    const m = await green(), r = await apply(m, p)
+    bad += report('35', [[`${name}: the file's own assertion refuses`, [r.ok, (r.msg || '').includes(want), (await fnState(m)).src === was.src], [false, true, true]]])
+  }
+  const FN35 = SRC35.slice(SRC35.indexOf('CREATE OR REPLACE FUNCTION'))
+  const BLOCK = FN35.slice(FN35.indexOf('  -- 20261335: the one exception'), FN35.indexOf('  WHILE NOT v_done'))
+  await mutant('the early return removed', [[BLOCK, '']], 'not between the decision')
+  await mutant('the early return moved after the order insert', [[BLOCK, ''], ["  IF v_result = 'auto' THEN\n    INSERT", BLOCK + "  IF v_result = 'auto' THEN\n    INSERT"]], 'not between the decision')
+  await mutant('a second change smuggled in (cap 6)', [['IF v_user_n >= 5 THEN', 'IF v_user_n >= 6 THEN']], 'something besides')
+  await mutant('grants widened', [['-- ═══ VERIFICATION', 'GRANT EXECUTE ON FUNCTION public.place_eatery_order(uuid, jsonb, text, uuid, jsonb, jsonb) TO anon;\n-- ═══ VERIFICATION']], 'authenticated only')
+
+  console.log('— the held undo (20261336)')
+  const early = await apply(await green(), F36)
+  bad += report('36', [['REFUSES while 20261335 is not recorded', [early.ok, /nothing to undo/.test(early.msg || '')], [false, true]]])
+  const drift = await green(); await apply(drift, F35)
+  await drift.exec(SRC21.slice(SRC21.indexOf('CREATE OR REPLACE FUNCTION public.place_eatery_order('), SRC21.indexOf('-- ─── (3c)')))
+  const r3 = await apply(drift, F36)
+  bad += report('36', [['REFUSES when the function is no longer the 20261335 body', [r3.ok, /not the 20261335 body/.test(r3.msg || '')], [false, true]]])
+
+  const vs = readFileSync(fileURLToPath(new URL('../supabase/verify_schema.sql', import.meta.url)), 'utf8')
+  const tok = async (db, id) => {
+    const a = vs.indexOf(`  -- ${id}-BEGIN`), b = vs.indexOf(`  -- ${id}-END`)
+    if (!(a > 0 && b > a)) throw new Error(`verify_schema ${id} markers missing`)
+    return (await db.query(`SELECT * FROM (SELECT ''::text AS m, ''::text AS o, true AS ok WHERE false ${vs.slice(a, b)}) t`)).rows.map(r => r.ok)
+  }
+  const allTrue = async (db) => (await tok(db, '1321')).every(x => x === true)
+  const g21 = await green()
+  bad += report('vs', [['before 20261335: its token is RED, the undo token pending, the 1321 tokens green', [await tok(g21, '1335'), await tok(g21, '1336'), await allTrue(g21)], [[false], [true], true]],
+    ['never an error on a database without the feature', await tok(await buildPre(), '1335'), [false]],
+    ['after 20261335: its token and every 1321 token are green', [await tok(d, '1335'), await tok(d, '1336'), await allTrue(d)], [[true], [true], true]]])
+
+  const u = await green(); await apply(u, F35)
+  const r36 = await apply(u, F36)
+  const back = await fnState(u)
+  bad += report('36', [['applies (its own assertions green)', [r36.ok, r36.msg], [true, null]],
+    ['the 20261321 body, comment, owner and grants are back', back, was],
+    ['the 20261335 ledger row is gone, its own is written', (await q(u, `SELECT string_agg(filename, ',' ORDER BY filename) f FROM public.schema_migrations_applied WHERE filename LIKE '2026133%'`))[0].f, '20261336_undo_eatery_auto_order_no_ghost.sql']])
+  const f1 = await place(u, 'user:44', PID.a, { req: REQ(4400) }), f2 = await place(u, 'user:44', PID.a, { req: REQ(4401) })
+  bad += report('36', [['the old behaviour: unconfirmed_open makes the plain order again', [f1.r?.auto, f2.r?.reason, typeof f2.r?.code, await ordersOf(u, 44)], [true, 'unconfirmed_open', 'string', 2]]])
+  bad += report('vs', [['after the undo: 1335 token filtered out, 1336 green, 1321 green', [await tok(u, '1335'), await tok(u, '1336'), await allTrue(u)], [[], [true], true]]])
+  await u.exec(SRC35.slice(SRC35.indexOf('CREATE OR REPLACE FUNCTION public.place_eatery_order('), SRC35.indexOf('-- ═══ VERIFICATION')))
+  bad += report('vs', [['RED: the early return back while 20261336 is the recorded state turns its token false', await tok(u, '1336'), [false]]])
+  const again = await apply(u, F35)
+  bad += report('36', [['20261335 applies again after the undo', [again.ok, again.msg], [true, null]]])
+
+  await d.exec(`UPDATE public.data_jobs SET paused = true WHERE key = 'eatery-order-send'; UPDATE public.eatery_order_sends SET state = 'delivered'`)
+  const whole = await apply(d, F22)
+  bad += report('vs', [['20261322 (the whole feature out) still applies on top of 20261335, and the 1335 token is filtered', [whole.ok, whole.msg, await tok(d, '1335'), await tok(d, '1336')], [true, null, [], [true]]]])
 }
 
 // verify_schema.sql
