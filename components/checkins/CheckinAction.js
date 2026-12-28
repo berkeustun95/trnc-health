@@ -60,14 +60,14 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
   const needsName = !currentName
   const scrollRef = useRef(null)
   const typing = useRef(false)
-  const at = useRef({ block: 0, input: 0, feedback: 0, error: 0, view: 0, content: 0, flashed: false }).current
+  const at = useRef({ block: 0, input: 0, feedback: 0, error: 0, view: 0, content: 0, flashed: false, refusedAtSave: false }).current
   const refused = !!nameState && !['checking', 'available', 'short', 'long'].includes(nameState.status)
   // The notice is long. When the keyboard shrinks the sheet, or a message appears, bring what matters into view: an error,
-  // else while typing the field, or the reason a name is refused when the two do not fit together.
+  // else while typing, or when the save itself refused the name, the field, or the reason when the two do not fit together.
   function reveal(shrank) {
     let y
     if (error && !(shrank && typing.current)) y = at.error
-    else if (typing.current) {
+    else if (typing.current || (refused && at.refusedAtSave)) {
       const field = at.block + at.input
       y = refused && at.content - field > at.view ? at.block + at.feedback : field
     } else return
@@ -87,9 +87,11 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
     if (shrank) reveal(true)
   }
   useEffect(() => {
-    typing.current = false; at.view = 0; at.content = 0; at.flashed = false
+    typing.current = false; at.view = 0; at.content = 0; at.flashed = false; at.refusedAtSave = false
     setError(null)
   }, [visible])
+  useEffect(() => { if (at.refusedAtSave) reveal() }, [nameState])
+  function changeName(v) { at.refusedAtSave = false; setName(v); setError(null) }
   const canGo = !busy && (!needsName || nameState?.status === 'available')
 
   async function confirm() {
@@ -98,7 +100,7 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
       const { error: err, status } = await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', uid)
       if (err) {
         const nameErr = await displayNameSaveError(err, name.trim())
-        if (nameErr) setNameState(nameErr); else setError(status === 0 ? t('checkinOffline', lang) : t('checkinFailed', lang))
+        if (nameErr) { at.refusedAtSave = true; setNameState(nameErr) } else setError(status === 0 ? t('checkinOffline', lang) : t('checkinFailed', lang))
         setBusy(false); return
       }
     }
@@ -121,11 +123,11 @@ export function CheckinNoticeSheet({ visible, uid, currentName, lang, onClose, o
           <View onLayout={e => { at.block = e.nativeEvent.layout.y }}>
             <Text style={s.label}>{t('checkinNameLabel', lang)}</Text>
             <TextInput style={s.input} onLayout={e => { at.input = e.nativeEvent.layout.y }}
-              onFocus={() => { typing.current = true }} onBlur={() => { typing.current = false }} value={name} onChangeText={v => { setName(v); setError(null) }} autoCapitalize="none" autoCorrect={false}
+              onFocus={() => { typing.current = true }} onBlur={() => { typing.current = false }} value={name} onChangeText={changeName} autoCapitalize="none" autoCorrect={false}
               placeholder={t('checkinNamePlaceholder', lang)} placeholderTextColor={colors.textSecondary}
               accessibilityLabel={t('checkinNameLabel', lang)} />
             <View onLayout={e => { at.feedback = e.nativeEvent.layout.y; reveal() }}>
-              <NameFeedback state={nameState} lang={lang} onPick={v => { setName(v); setError(null) }} />
+              <NameFeedback state={nameState} lang={lang} onPick={changeName} />
             </View>
           </View>
         ) : (

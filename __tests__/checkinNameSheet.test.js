@@ -9,7 +9,7 @@ jest.mock('../utils/locationServices', () => ({ askedFix: jest.fn() }))
 jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: jest.fn() }))
 jest.mock('../utils/checkins', () => ({ CHECKIN_ACCURACY_M: 50 }))
 let mockName = null
-jest.mock('../components/DisplayNameCheck', () => ({ useDisplayNameCheck: () => [mockName, () => {}], displayNameSaveError: jest.fn(), NameFeedback: () => null }))
+jest.mock('../components/DisplayNameCheck', () => ({ useDisplayNameCheck: () => { const [saved, set] = require('react').useState(null); return [saved ?? mockName, set] }, displayNameSaveError: jest.fn(), NameFeedback: () => null }))
 jest.mock('../components/ui', () => ({ Button: require('../components/ui/Button').default, BottomSheet: require('../components/ui/BottomSheet').default }))
 jest.mock('../components/ui/haptics', () => ({ haptic: () => {} }))
 
@@ -21,7 +21,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { CheckinNoticeSheet } from '../components/checkins/CheckinAction'
 import BottomSheet from '../components/ui/BottomSheet'
 import Button from '../components/ui/Button'
-import { NameFeedback } from '../components/DisplayNameCheck'
+import { NameFeedback, displayNameSaveError } from '../components/DisplayNameCheck'
 import { t, LANGUAGES } from '../constants/i18n'
 
 const L = 'Turkish'
@@ -140,8 +140,44 @@ test('no connection at confirm: the error scrolls, only the button is under it, 
   const press2 = () => act(async () => { await late() })   // a save that fails after the sheet was closed
   act(() => r.update(<CheckinNoticeSheet {...props} visible={false} />))
   await press2()
+  await act(async () => { await new Promise(res => setTimeout(res, 600)) })   // the sheet has finished closing
   act(() => r.update(<CheckinNoticeSheet {...props} visible />))
+  expect(r.root.findAllByType(TextInput).length).toBe(1)
   expect(err()).toBeUndefined()
+})
+
+test('picking a suggested name clears the error', async () => {
+  mockName = { status: 'available' }
+  mockSave = { error: { message: 'x' }, status: 0 }
+  sheet()
+  const err = () => r.root.findAll(n => n.type === Text && n.props.children === t('checkinOffline', L))[0]
+  await act(async () => { await r.root.findAllByType(Button).find(b => b.props.title === t('checkinNoticeConfirm', L)).props.onPress() })
+  expect(err()).toBeTruthy()
+  act(() => r.root.findByType(NameFeedback).props.onPick('ada_2'))
+  expect(err()).toBeUndefined()
+  expect(r.root.findByType(TextInput).props.value).toBe('ada_2')
+})
+
+test('a name taken at the very moment of saving, keyboard closed: the reason comes into view, until the name changes', async () => {
+  mockName = { status: 'available' }
+  mockSave = { error: { code: '23505' }, status: 409 }
+  displayNameSaveError.mockImplementation(async () => ({ status: 'race', suggestions: [] }))
+  const m = measured()
+  act(() => m.sv().props.onLayout(layout(0, 120)))
+  expect(m.scrollTo).not.toHaveBeenCalled()
+  await act(async () => { await r.root.findAllByType(Button).find(b => b.props.title === t('checkinNoticeConfirm', L)).props.onPress() })
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 460, animated: true })
+  act(() => m.sv().props.onContentSizeChange(0, 640))
+  expect(m.scrollTo).toHaveBeenLastCalledWith({ y: 460, animated: true })
+  m.scrollTo.mockClear()
+  act(() => { m.input().props.onChangeText('b'); m.sv().props.onContentSizeChange(0, 610) })
+  expect(m.scrollTo).not.toHaveBeenCalled()
+})
+
+test('the button row is never squeezed by the scroll area', () => {
+  sheet()
+  const btn = r.root.findAllByType(Button).find(b => b.props.title === t('checkinNoticeConfirm', L))
+  expect(StyleSheet.flatten(btn.parent.props.style).flexShrink ?? 0).toBe(0)
 })
 
 test('large text: title and button are capped, the button may take two lines, the notice is not capped', () => {
