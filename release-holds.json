@@ -1078,8 +1078,10 @@
       "commit": "29635dcf5d6279b6a096883d760f3093fb354ec8",
       "what": "Döveç Emlak entry row: the Döveç logo in place of the generic building icon (title and subtitle unchanged)",
       "since": "2026-12-28",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, 2026-12-28: \"Logo looks good on 01a2bb6f. Go: merge #931 once every check is green, and clear its hold in a PR.\""
     }
   ]
 }
