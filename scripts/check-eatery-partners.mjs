@@ -7,6 +7,8 @@
 //     No env/network/HTTP success = fail closed. Needs EXPO_PUBLIC_SUPABASE_URL + _ANON_KEY (no service key).
 //     A partner in SITE_MENUS (lib/eatery-site-menu.mjs) is also compared with its own website's menu: the same = no age limit,
 //     a difference = red, website unreadable = a warning and the 30-day limit applies. Read-only: the fix is a migration.
+//     With `hours` there, the website's stated opening hours are compared with opening_hours too: a different day = red
+//     (the fix is Admin → Restaurant hours), unreadable = a warning only. Read-only.
 //   --strict-staleness: menu_verified_on older than 30 days FAILS in the full DB half; default = warning only
 //   npm run eatery:check               full: offline half + DB half (only when a flag is true)
 //   node scripts/check-eatery-partners.mjs --offline    offline half only (pre-push; no .env, no network)
@@ -29,7 +31,7 @@ import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeVerdict, validateItem, writeNames, isDate } from './lib/health-verdict.mjs'
 import { stripComments, parseFlags, parseGates, FLAG_KEYS, publicPartners, holdProblems, shippedProblems, partnerLabel, NAME_HOLD, NAME_SHIPPED } from './lib/eatery-public.mjs'
-import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, menuShowsPlainPrice, parseSiteMenu, compareSiteMenu } from './lib/eatery-site-menu.mjs'
+import { SITE_MENUS, MAX_SITE_BYTES, MAX_DIFF_LINES, menuUsesDataFile, menuShowsPlainPrice, parseSiteMenu, compareSiteMenu, hoursFileIsUsed, parseSiteHours, compareSiteHours } from './lib/eatery-site-menu.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OFFLINE = process.argv.includes('--offline')
@@ -327,7 +329,7 @@ const SLUG_OK = /^[a-z0-9-]{1,64}$/
 function pubForDaily(problems, rows, files) {
   return problems.some(p => p.startsWith('CONTROL')) ? new Map() : publicPartners(rows, files)
 }
-// `siteDiff` = a partner's website shows another menu: the generic item too (nothing is N days old, so no item + at).
+// `siteDiff` = a partner's website shows another menu or other hours: the generic item too (nothing is N days old, so no item + at).
 function dailyItems(rows, todayISO, read = false, pub = new Map(), paused = MENU_AGE_PAUSED, siteDiff = false) {
   const items = read ? [{ code: 'eatery_db_read', kind: 'ada' }] : []
   let generic = siteDiff
@@ -361,11 +363,25 @@ async function fetchSiteFile(url) {
   return { error }
 }
 const SITE_RETRY_MS = Number(process.env.EATERY_SITE_RETRY_MS ?? 3000)
+function siteFrom(siteBase) {
+  const mock = process.env.EATERY_SITE_MENU_URL   // the test's mock server, this machine only
+  return /^http:\/\/127\.0\.0\.1:\d+\//.test(mock ?? '') ? mock : siteBase
+}
+// { diffs: [...] } | { unreadable: reason }
+async function siteHoursVsAda(row) {
+  const { base: siteBase, hours } = SITE_MENUS[row.slug]
+  const from = siteFrom(siteBase)
+  const user = await fetchSiteFile(`${from}${hours.usedBy}`)
+  if (user.error) return { unreadable: user.error }
+  if (!hoursFileIsUsed(user.text, hours.file)) return { unreadable: `the menu page no longer shows the message from ${hours.file}` }
+  const got = await fetchSiteFile(`${from}${hours.file}`)
+  if (got.error) return { unreadable: got.error }
+  try { return { diffs: compareSiteHours(parseSiteHours(got.text), row.opening_hours) } } catch (e) { return { unreadable: e.message } }
+}
 // { diffs: [...] } | { unreadable: reason } | { dbError: reason }
 async function siteVsAda(base, key, row) {
   const { base: siteBase, baseline } = SITE_MENUS[row.slug]
-  const mock = process.env.EATERY_SITE_MENU_URL   // the test's mock server, this machine only
-  const from = /^http:\/\/127\.0\.0\.1:\d+\//.test(mock ?? '') ? mock : siteBase
+  const from = siteFrom(siteBase)
   const page = await fetchSiteFile(`${from}menu.js`)
   if (page.error) return { unreadable: page.error }
   if (!menuUsesDataFile(page.text)) return { unreadable: 'the menu page no longer reads data.js' }
@@ -456,7 +472,7 @@ async function dailyMain() {
   let rows = []
   let dbRead = problems.some(p => p.includes('not found (environment or .env)'))
   if (base && key) {
-    const r = await rest(base, key, 'eatery_partners?select=id,slug,name,is_active,menu_verified_on&order=slug')
+    const r = await rest(base, key, 'eatery_partners?select=id,slug,name,is_active,menu_verified_on,opening_hours&order=slug')
     if (r.error) { problems.push(`eatery_partners query failed: ${r.error}`); dbRead = true }
     else if (!Array.isArray(r.body)) { problems.push('eatery_partners query returned a non-array body — failing closed'); dbRead = true }
     else {
@@ -496,6 +512,19 @@ async function dailyMain() {
       } else {
         noAgeLimit = { ...noAgeLimit, [r.slug]: today }
         console.log(`${label(r.slug)}: ADA matches the website today (${s.dishes} dishes, website menu dated ${s.updatedAt ?? 'unknown'})`)
+      }
+    }
+    for (const r of rows.filter(x => SITE_MENUS[x.slug]?.hours)) {
+      const h = await siteHoursVsAda(r)
+      if (h.unreadable) console.log(`::warning title=Eatery hours::${label(r.slug)}: website hours not readable (${h.unreadable}); ADA's hours were not checked`)
+      else if (!h.diffs.length) console.log(`${label(r.slug)}: ADA's opening hours match the website`)
+      else {
+        siteDiff = true
+        if (pub.has(r.slug)) {
+          for (const d of h.diffs) problems.push(`${label(r.slug)}: ${d}`)
+          console.log('NEEDED from Berke: the website states other opening hours than ADA. The fix is Admin → Restaurant hours (admin_set_eatery_hours); this check writes nothing.')
+        }
+        else problems.push(`${label(r.slug)}: opening hours differ from its website on ${h.diffs.length} day(s)`)
       }
     }
     for (const p of dailyProblems(rows, today, label, noAgeLimit)) problems.push(p)
