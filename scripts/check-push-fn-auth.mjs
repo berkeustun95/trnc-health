@@ -50,6 +50,8 @@ function stringifyArgs(src) {
 }
 
 const cfg = JSON.parse(readFileSync(new URL('../supabase/functions/deploy-config.json', import.meta.url), 'utf8'))
+// event-maintenance moves and deletes files; its serviceCaller call (run.ts) has the same "role" branch. Its deno test holds the caller check.
+check(cfg.functions?.['event-maintenance']?.verify_jwt === true, 'deploy-config.json: event-maintenance verify_jwt must be true')
 for (const fn of FNS) {
   const n = fn.name
   check(cfg.functions?.[n]?.verify_jwt === true,
