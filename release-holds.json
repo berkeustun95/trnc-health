@@ -1088,24 +1088,40 @@
       "commit": "cb4e493af92d0d16d711e183f20b3f7e00b5392d",
       "what": "Admin More: preview and developer shortcuts in one closed section at the bottom (admin only)",
       "since": "2026-12-27",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
     },
     {
       "pr": 921,
       "commit": "6313b2ae63ff0bff4edbab79708905d6e6a24705",
       "what": "Etkinliklerim Geçmiş: past, cancelled, removed and hidden organiser events show their poster (private copy, else public) (organiser screens, EVENTS_ORGANISER_LIVE off)",
       "since": "2026-12-27",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
     },
     {
       "pr": 915,
       "commit": "9070b688ae35e32a1057c216626b35c188504ba3",
       "what": "Automatic WhatsApp orders, app part: Sepetim send through ADA for signed-in customers of switched-on restaurants, status rows + WhatsApp fallback, admin Automatic orders tab, privacy 2026-12-29 (placeholder date; 2026-12-28 is Döveç's live version) + notice",
       "since": "2026-12-27",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview (incl. the admin tab and the Supabase logs check) and says go in chat. LEGAL_VERSION must be set to the real ship day first."
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview (incl. the admin tab and the Supabase logs check) and says go in chat. LEGAL_VERSION must be set to the real ship day first.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
+    },
+    {
+      "pr": 916,
+      "commit": "5590c161e7b3c9542d0292d86fbd5fec5c6e91fe",
+      "what": "Admin Order summary tab for automatic WhatsApp orders (stacked on PR 915; needs migration 20261333 applied and the wa-cost function deployed).",
+      "since": "2026-12-27",
+      "cleared": true,
+      "clear": "Only after Berke has seen it on Preview and says go in chat. The privacy line W7 (admins see which account sent each automatic order: name, masked email, restaurant, time; 30 days) must be published BEFORE migration 20261333 is applied: the admin read works without the app.",
+      "clearedOn": "2026-12-28",
+      "clearedBy": "Berke, in chat 28 Dec 2026: release today = #923, #921, #915, #916 (not #885, #911, #924); published from this branch's commit to keep #885 out"
     }
   ]
 }
