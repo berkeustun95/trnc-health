@@ -22,6 +22,7 @@
     "sync-dovec":             { "verify_jwt": true },
     "sync-novest":            { "verify_jwt": true },
     "vehicle-photo":          { "verify_jwt": true },
+    "wa-cost":                { "verify_jwt": true },
     "walk-leg":               { "verify_jwt": false },
     "whatsapp-webhook":       { "verify_jwt": false },
     "weather":                { "verify_jwt": false, "smoke": { "body": { "lat": 35.185, "lon": 33.382 }, "expect_key": "current" } }

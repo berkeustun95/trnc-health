@@ -23,7 +23,7 @@ export const MODULE_LIVE = {
 }
 
 export const GROUPS = [
-  { key: 'eatery', title: 'Eateries', kinds: ['eatery'], tools: [{ label: 'PINs', tab: 'RestaurantPins' }, { label: 'Hours', tab: 'RestaurantHours' }] },
+  { key: 'eatery', title: 'Eateries', kinds: ['eatery'], tools: [{ label: 'PINs', tab: 'RestaurantPins' }, { label: 'Hours', tab: 'RestaurantHours' }, { label: 'Auto orders', tab: 'RestaurantAutoOrders' }, { label: 'Order summary', tab: 'AutoOrderSummary' }] },
   { key: 'cars', title: 'Cars', kinds: ['dealer'], tools: [{ label: 'Rental', tab: 'Rental' }, { label: 'Cars', tab: 'Cars' }] },
   { key: 'towing', title: 'Towing', kinds: ['towing'], tools: [] },
   { key: 'driving', title: 'Driving schools', kinds: ['driving_school'], tools: [] },
