@@ -469,10 +469,10 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 <Text style={rd.title} accessibilityRole="header">{event.title}</Text>
                 <View style={rd.rows}>
-                  <InfoRow icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
-                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
-                  <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
-                  <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
+                  <InfoRow bare icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
+                  <InfoRow bare icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
+                  <InfoRow bare icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
+                  <InfoRow bare icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
                 {EVENTS_SOCIAL && (
                   <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
@@ -1154,7 +1154,9 @@ const rd = StyleSheet.create({
   tagText:       { ...type.meta, fontFamily: 'Inter_700Bold', color: CAT.explore.ink },
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
-  descBlock:     { marginTop: 16, padding: 16, backgroundColor: C.soft, borderRadius: radii.tile },
+  // No box, but the box's exact height and text width: "Bilet al" below must not move (Berke, 2026-12-25).
+  descBlock:     { marginTop: 16 - StyleSheet.hairlineWidth, paddingVertical: 16, paddingRight: 32,
+                   borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.divider },
   descTitle:     { ...type.rowTitle, color: C.textPrimary, marginBottom: 6 },
   descText:      { ...type.body, color: C.textPrimary },
   buyBtn:        { marginTop: 20 },
