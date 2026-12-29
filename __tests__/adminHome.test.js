@@ -1,6 +1,6 @@
 // Pure helpers behind the admin Home and the admin tab bar (utils/adminHome.js). Each "never" case is written so a
 // regression flips it: a failed read must never read as clear, an unlisted job key must never reach a URL.
-import { homeHeadline, homeSummary, jumpTiles, quietFooter, badgeText, isMissingRpc, githubWorkflowUrl, errorClassWords, nextCronRun, nextRunText } from '../utils/adminHome'
+import { homeHeadline, homeSummary, jumpTiles, waitingOrders, quietFooter, badgeText, isMissingRpc, githubWorkflowUrl, errorClassWords, nextCronRun, nextRunText } from '../utils/adminHome'
 
 const ok = { reports: 0, cars: 0, mkPhotos: 0, jobsAttention: 0, partnersFailed: false }
 
@@ -114,8 +114,8 @@ describe('homeSummary', () => {
 describe('jumpTiles', () => {
   const base = { reports: 0, partners: { off: 0 }, jobs: [{ attention: false }] }
   const by = (d, k) => jumpTiles(d).find(t => t.key === k)
-  test('four tiles in order, each with an icon', () => {
-    expect(jumpTiles(base).map(t => t.key)).toEqual(['reports', 'partners', 'users', 'jobs'])
+  test('five tiles in order, each with an icon', () => {
+    expect(jumpTiles(base).map(t => t.key)).toEqual(['reports', 'partners', 'users', 'jobs', 'orders'])
     expect(jumpTiles(base).every(t => typeof t.icon === 'string')).toBe(true)
   })
   test('reports: waiting is danger, none is calm, unreadable is danger', () => {
@@ -128,6 +128,13 @@ describe('jumpTiles', () => {
     expect(by(base, 'partners')).toMatchObject({ status: 'All shown', danger: false })
     expect(by({ ...base, partners: { missing: true } }, 'partners')).toMatchObject({ status: 'Not available yet', danger: false })
     expect(by({ ...base, partners: { failed: true } }, 'partners')).toMatchObject({ status: 'Could not be read', danger: true })
+  })
+  test('orders: stuck is danger, new is calm, missing RPC is grey, failed is danger', () => {
+    expect(by({ ...base, orders: [{ stuck: true }, { stuck: false }, { stuck: false }] }, 'orders')).toMatchObject({ status: '1 stuck \u00B7 2 new', danger: true })
+    expect(by({ ...base, orders: [{ stuck: false }] }, 'orders')).toMatchObject({ status: '1 new', danger: false })
+    expect(by({ ...base, orders: [] }, 'orders')).toMatchObject({ status: 'Nothing waiting', danger: false })
+    expect(by(base, 'orders')).toMatchObject({ status: 'Not available yet', danger: false })
+    expect(by({ ...base, orders: null }, 'orders')).toMatchObject({ status: 'Could not be checked', danger: true })
   })
   test('users: a fixed line, never danger', () => {
     expect(by(base, 'users')).toMatchObject({ status: 'Find, role, block', danger: false })
@@ -161,5 +168,59 @@ describe('quietFooter', () => {
   test('shown for needs and clear headlines with healthy partners', () => {
     expect(quietFooter({ partners: { off: 0 }, headlineKind: 'needs' })).toBe(true)
     expect(quietFooter({ partners: { off: 0 }, headlineKind: 'clear' })).toBe(true)
+  })
+})
+
+describe('waitingOrders', () => {
+  const people = (rows, total = rows.length) => ({ total, rows })
+  const NOW = Date.UTC(2026, 11, 27, 12, 0)
+  const S = 1000
+  const row = (outcome, ageSec, more = {}) => ({ code: 'ABC123', created_at: new Date(NOW - ageSec * S).toISOString(), partner_name: 'Test Diner', outcome, is_test: false,
+    display_name: 'Private Person', email_masked: 'p***@e***.com', ...more })
+  const status = (outcome, ageSec) => waitingOrders(people([row(outcome, ageSec)]), NOW)[0]?.status
+  test('not delivered: new until 5 minutes, then stuck', () => {
+    expect(status('in_progress', 299)).toBe('New order')
+    expect(status('in_progress', 300)).toBe('Stuck: not delivered')
+  })
+  test('delivered but not confirmed: new until 10 minutes, then stuck', () => {
+    expect(status('delivered', 599)).toBe('New order')
+    expect(status('delivered', 600)).toBe('Stuck: not confirmed')
+  })
+  test('automatic send failed: stuck at once', () => expect(status('fell_back', 1)).toBe('Stuck: automatic send failed'))
+  test('leaves when confirmed, and 24 hours after the order', () => {
+    expect(status('confirmed', 60)).toBeUndefined()
+    for (const o of ['in_progress', 'delivered', 'fell_back']) {
+      expect(status(o, 86399)).toMatch(/^Stuck/)
+      expect(status(o, 86400)).toBeUndefined()
+    }
+  })
+  test('stuck first, newest first inside each group', () => {
+    const rows = [row('in_progress', 10, { code: 'N1' }), row('delivered', 20, { code: 'N2' }), row('fell_back', 30, { code: 'S1' }), row('delivered', 900, { code: 'S2' })]
+    expect(waitingOrders(people(rows), NOW).map(o => o.code)).toEqual(['S1', 'S2', 'N1', 'N2'])
+  })
+  test('never carries who ordered', () => {
+    const out = JSON.stringify(waitingOrders(people([row('fell_back', 60, { is_test: true })]), NOW))
+    expect(out).toContain('"test":true')
+    expect(out).not.toMatch(/Private|@/)
+  })
+  test('an unreadable answer is null, never an empty list', () => {
+    expect(waitingOrders(undefined, NOW)).toBeNull()
+    expect(waitingOrders(people([row('delivered', 5, { created_at: null })]), NOW)).toBeNull()
+    expect(waitingOrders(people([]), NOW)).toEqual([])
+    expect(waitingOrders({ rows: [] }, NOW)).toBeNull()
+  })
+  test('a list cut off inside the 24 hours is unreadable, never clear; cut off after them is fine', () => {
+    const DAY = 24 * 3600
+    const recent = [row('confirmed', 60), row('confirmed', 3600)]
+    expect(waitingOrders(people(recent, 3), NOW)).toBeNull()
+    expect(waitingOrders(people(recent), NOW)).toEqual([])
+    expect(waitingOrders(people([...recent, row('fell_back', DAY)], 9), NOW)).toEqual([])
+  })
+  test('headline and summary count each order; unreadable is never clear', () => {
+    expect(homeHeadline({ ...ok, orders: 2, reports: 4 })).toEqual({ kind: 'needs', count: 3 })
+    expect(homeHeadline({ ...ok, orders: undefined })).toEqual({ kind: 'clear', count: 0 })
+    expect(homeHeadline({ ...ok, orders: null }).kind).toBe('error')
+    expect(homeSummary({ ...ok, orders: 1, nowMs: NOW })).toBe('1 order')
+    expect(homeSummary({ ...ok, orders: 2, jobsAttention: 1, nowMs: NOW })).toBe('2 orders \u00B7 1 data job')
   })
 })

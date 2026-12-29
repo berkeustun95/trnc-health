@@ -71,7 +71,7 @@ const TARGETS = [
 // nobody can test offline, and one that therefore gets tested by shipping it.
 export function inspect(html, status, expectVersion) {
   if (status !== 200) return { problems: [`HTTP ${status} — the page did not serve`], version: null }
-  const m = /Version\s+(\d{4}-\d{2}(?:-\d{2})?)/.exec(html)
+  const m = /Version\s+(\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?)/.exec(html)
   const version = m ? m[1] : null
   const problems = []
   if (!version) {
@@ -143,11 +143,14 @@ function self() {
     [false, 'third stale sentence',              good + '<p>nothing in the app reads them</p>', 200],
     [false, 'no version line at all',            '<p>Privacy Policy</p>', 200],
     [false, 'page 404s',                         good, 404],
+    // A same-day second version ('2026-12-28.2', 28 Dec 2026) must be read whole, not cut to the date.
+    [true,  'same-day .2 version, page current', good.replace(V, '2026-12-28.2'), 200, '2026-12-28.2'],
+    [false, 'same-day .2 version, page behind',  good.replace(V, '2026-12-28'), 200, '2026-12-28.2'],
   ]
   let bad = 0
   console.log('\n  --self: each fixture must get the verdict on the left\n')
-  for (const [want, name, html, status] of cases) {
-    const got = inspect(html, status, V).problems.length === 0
+  for (const [want, name, html, status, expect = V] of cases) {
+    const got = inspect(html, status, expect).problems.length === 0
     if (got === want) console.log(`    ✓ ${name.padEnd(34)} ${want ? 'pass' : 'FAIL'}`)
     else { bad++; console.error(`    ✗ ${name.padEnd(34)} expected ${want ? 'pass' : 'FAIL'}, got ${got ? 'pass' : 'FAIL'}`) }
   }

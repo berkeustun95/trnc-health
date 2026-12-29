@@ -32,7 +32,7 @@
     "Acılı Soğan Halkası (12 Adet)": "ys-08.jpg",
     "Patates Kızartması": "ys-09.jpg",
     "Nutella Smash": "ys-10.jpg",
-    "Cypriot Smash Burger": "site-cypriot-smash.jpg",
+    "Cypriot Smash Burger": "site-cypriot-smash-2.jpg",
     "Vegan Semi Smash Burger": "site-vegan-semi.jpg",
     "Hot Dog Bacon Wrapped": "site-bacon-hotdog.jpg",
     "Trüf Mayonezli Hot Dog": "site-truffle-hotdog.jpg",
@@ -49,7 +49,9 @@
     "Coca-Cola Zero Sugar (33 cl.)": "site-cola-zero.jpg",
     "Coca-Cola (33 cl.)": "site-cola.jpg",
     "Fanta (33 cl.)": "site-fanta.jpg",
-    "Fuse Tea (33 cl.)": "site-fuse.jpg"
+    "Fuse Tea (33 cl.)": "site-fuse.jpg",
+    "Eritilmiş Peynir Sos": "site-cheese-sauce.jpg",
+    "Sprite (33 cl.)": "site-sprite.jpg"
   },
   "dishSizeWaivers": {
     "Nutella Smash": {

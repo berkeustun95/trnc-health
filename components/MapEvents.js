@@ -2,7 +2,7 @@
 // Bugün / Bu hafta sonu / Bu hafta windows. Icon markers, not pinColor: Android keeps only a pin's
 // hue and the wheel is full (constants/theme.js placeColors), the walking-route marker pattern.
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, Platform } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, Platform, PixelRatio } from 'react-native'
 import { Marker } from 'react-native-maps'
 import { markerFlowProps } from '../utils/mapChildOrder'
 import { Ionicons } from '@expo/vector-icons'
@@ -10,8 +10,9 @@ import { colors, category as CAT, type, radii, elevation } from '../constants/th
 import { t } from '../constants/i18n'
 import { formatPetDate } from '../constants/petsContent'
 import { MAP_EVENT_RANGES, eventIcon } from '../constants/mapEvents'
+import CountBubble from './CountBubble'
 import EventThumbImage from './events/EventThumbImage'
-import { eventClusterSize, LIVE_LABEL_H, LIVE_LABEL_W } from '../utils/partnerClearance'
+import { eventClusterSize, venuePinFit, LIVE_LABEL_H, LIVE_LABEL_W } from '../utils/partnerClearance'
 import { opensAtStart, liveWhen } from '../utils/eventNow'
 import { liveLabelImage } from '../constants/liveLabelImages'
 import { eventShareDay } from '../constants/eventShare'
@@ -24,9 +25,9 @@ export const whenLabel = (e, lang) => { const s = new Date(e.start_date); return
 export const venueLabel = loc => (loc || '').split(',')[0].trim()
 
 // Android snapshots a custom-child Marker on first layout: track briefly, then stop (ClusterMarker).
-// fit (MAP_NOW, Android live pins): badge and selected ring stay inside the 36 dp disc box, because Android cuts a marker at 100 px.
+// fit (Android): badge and selected ring stay inside the disc's box, because Android cuts a marker at 100 px.
 // liveLabel (MAP_NOW): the "Şimdi" label of a live venue; undefined = the pin exactly as it was.
-export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fit = false }) {
+export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fit = Platform.OS === 'android' }) {
   const [tracks, setTracks] = useState(true)
   useEffect(() => {
     setTracks(true)
@@ -34,20 +35,21 @@ export function EventVenueMarker({ venue, active, onPress, liveLabel, drawAt, fi
     return () => clearTimeout(id)
   }, [active, venue.events.length, liveLabel, fit, (liveLabel || fit) ? venue.events[0].category : null])
   const n = venue.events.length
+  const f = fit ? venuePinFit(PixelRatio.get()) : null
   const pinBody = (
-    <View style={m.wrap} collapsable={false}>
-      <View style={[m.pin, active && (fit ? m.pinFitActive : m.pinActive)]}>
+    <View style={f ? [m.wrapFit, { width: f.box, height: f.box }] : m.wrap} collapsable={false}>
+      <View style={[m.pin, f && { width: f.disc, height: f.disc, borderRadius: f.disc / 2 }, active && (fit ? m.pinFitActive : m.pinActive)]}>
         <Ionicons name={eventIcon(venue.events[0].category)} size={active ? 17 : 15} color="#fff" />
       </View>
-      {n > 1 && <View style={[m.badge, fit && m.badgeFit]}><Text style={m.badgeText}>{n}</Text></View>}
+      {n > 1 && <View style={[m.badge, fit && m.badgeFit]}><Text style={m.badgeText} allowFontScaling={Platform.OS !== 'android'}>{n}</Text></View>}
     </View>
   )
   return (
     <Marker coordinate={drawAt ?? { latitude: venue.latitude, longitude: venue.longitude }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} zIndex={active ? 2 : 1} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(venue, e) }}>
-      {/* Badge in the row, not absolute: Android snapshots the marker from the wrapper's box and
-          cuts anything outside it. collapsable={false} keeps the background-less wrapper from being
+      {/* Badge inside the wrapper's box (in the row, or in its corner with fit): Android snapshots the
+          marker from that box and cuts anything outside it. collapsable={false} keeps the background-less wrapper from being
           flattened away, which cut the pin itself in half on device. */}
       {liveLabel ? (
         // The label sits INSIDE the wrapper's box (Android cuts anything outside it); the blank spacer below keeps the disc on its point.
@@ -90,10 +92,8 @@ export function EventClusterMarker({ cluster, drawAt, onPress }) {
     <Marker coordinate={drawAt ?? { latitude: lat, longitude: lng }} tracksViewChanges={tracks}
       anchor={{ x: 0.5, y: 0.5 }} {...(Platform.OS === 'ios' ? { zIndex: 1 } : null)} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress(cluster, e) }}>
-      <View style={[m.bubble, { width: size, height: size, borderRadius: size / 2 }]} collapsable={false}>
-        <Ionicons name="calendar" size={12} color="#fff" />
-        <Text style={m.bubbleCount}>{count}</Text>
-      </View>
+      <CountBubble count={count} size={size} fontSize={14} style={m.bubble} textStyle={m.bubbleCount}
+        icon={<Ionicons name="calendar" size={12} color="#fff" />} />
     </Marker>
   )
 }
@@ -206,7 +206,8 @@ const m = StyleSheet.create({
                alignItems: 'center', justifyContent: 'center' },
   pinActive: { width: 38, height: 38, borderRadius: 19 },
   pinFitActive: { borderWidth: 4 },
-  badgeFit:  { marginLeft: -18 },
+  wrapFit:   { alignItems: 'center', justifyContent: 'center' },
+  badgeFit:  { position: 'absolute', top: 0, right: 0, marginLeft: 0, marginTop: 0 },
   wrap:      { flexDirection: 'row', alignItems: 'flex-start', padding: 2 },
   badge:     { marginLeft: -10, marginTop: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
                backgroundColor: '#fff', borderWidth: 1.5, borderColor: EVENT_INK, alignItems: 'center', justifyContent: 'center' },

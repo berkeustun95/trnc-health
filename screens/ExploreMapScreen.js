@@ -23,6 +23,7 @@ import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
 import { requestWithPrimer } from '../utils/permissionPrimer'
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import FilterDropdown from '../components/FilterDropdown'
+import CountBubble from '../components/CountBubble'
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, Platform,
   ActivityIndicator, ScrollView, useWindowDimensions, Alert, Linking,
@@ -155,9 +156,7 @@ function ClusterMarker({ cluster, drawAt, onPress }) {
       anchor={{ x: 0.5, y: 0.5 }}
       {...markerFlowProps()}
     >
-      <View style={[cl.bubble, { width: size, height: size, borderRadius: size / 2 }]}>
-        <Text style={cl.count}>{count}</Text>
-      </View>
+      <CountBubble count={count} size={size} fontSize={14} style={cl.bubble} textStyle={cl.count} />
     </Marker>
   )
 }

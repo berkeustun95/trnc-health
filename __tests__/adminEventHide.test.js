@@ -1,4 +1,4 @@
-import { HIDE_TAG, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchPattern, searchOr, splitByDate, sortHidden } from '../utils/adminEventHide'
+import { HIDE_TAG, buildHideReason, parseHide, isHiddenEvent, canHide, canShow, searchPattern, searchOr, splitByDate } from '../utils/adminEventHide'
 import { searchMatch } from '../utils/searchFold'
 
 const ADMIN = '11111111-1111-4111-8111-111111111111'
@@ -86,12 +86,15 @@ describe('order', () => {
     expect(up.map(e => e.id)).toEqual(['now', 'u1', 'u2'])
     expect(past.map(e => e.id)).toEqual(['p2', 'p1'])
   })
-  test('Gizlenen: newest hide first, legacy hides by their stored day', () => {
+  test('an event that started but has not ended counts as upcoming; one that ended does not', () => {
     const rows = [
-      { id: 'a', rejection_reason: 'Left Gişe feed, hidden 15 Dec' },
-      { id: 'b', rejection_reason: buildHideReason('iptal', new Date('2026-12-20T09:00:00Z'), ADMIN) },
-      { id: 'c', rejection_reason: 'Gişe page gone, hidden 17 Dec' },
+      { id: 'ended', start_date: '2026-12-10T18:00:00Z', end_date: '2026-12-19T22:00:00Z' },
+      { id: 'running', start_date: '2026-12-01T09:00:00Z', end_date: '2027-01-10T17:00:00Z' },
+      { id: 'next', start_date: '2026-12-22T18:00:00Z', end_date: null },
+      { id: 'noEnd', start_date: '2026-12-18T18:00:00Z', end_date: null },
     ]
-    expect(sortHidden(rows).map(e => e.id)).toEqual(['b', 'c', 'a'])
+    const { up, past } = splitByDate(rows, now)
+    expect(up.map(e => e.id)).toEqual(['running', 'next'])
+    expect(past.map(e => e.id)).toEqual(['noEnd', 'ended'])
   })
 })
