@@ -1217,7 +1217,7 @@
     },
     {
       "pr": 892,
-      "commit": "378e9b73010be6476733f9b576e6eeb5d5f8bc80",
+      "commit": "f2b9d5d0a7ce6ea40439010deec64e35c3f40754",
       "what": "Home icons: ADA's own line set for the 25 modules, one small picture each, today's icon as the fallback",
       "since": "2026-12-25",
       "cleared": false,
