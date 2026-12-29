@@ -1217,7 +1217,7 @@
     },
     {
       "pr": 940,
-      "commit": "294b9eb476a7be43677c50e79412df69eb5202c2",
+      "commit": "a4887bbb898b62aa9e40d3c13ce26438d61ed288",
       "what": "New Home layout part 1 behind HOME_LAYOUT_LIVE (off); a location tap the OS ignores opens Settings",
       "since": "2026-12-29",
       "cleared": false,
