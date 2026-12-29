@@ -600,6 +600,8 @@ export default function AccommodationScreen({
   }, [intent, district, area, propType, beds, currency, priceMin, priceMax,
       plotMin, furnished, period, effectiveSort, isSale, isRent])
 
+  // Counts entries to Yurtlar. An Emlak answer asked for before the latest one is dropped: it would replace the partner list.
+  const dormVisits = useRef(0)
   const load = useCallback(async (pageNum = 0) => {
     // ─── THE DORM SEGMENT NEVER TOUCHES SUPABASE ──────────────────────────────
     // Partners are config, so there is no fetch, no error path and no second page. This
@@ -612,6 +614,7 @@ export default function AccommodationScreen({
       return
     }
     if (isDorm) {
+      dormVisits.current += 1
       setItems(DORM_PARTNERS)
       setTotal(DORM_PARTNERS.length)
       setDone(true)
@@ -624,7 +627,9 @@ export default function AccommodationScreen({
     if (pageNum === 0) { setLoading(true); setLoadError(false) } else setLoadingMore(true)
     setMoreError(false)
     const from = pageNum * PAGE
+    const visit = dormVisits.current
     const { data, count, error } = await buildQuery().range(from, from + PAGE - 1)
+    if (visit !== dormVisits.current) return
     if (!error && data) {
       setItems(prev => (pageNum === 0 ? data : [...prev, ...data]))
       setTotal(count ?? 0)
