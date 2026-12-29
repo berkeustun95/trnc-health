@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react-native'
 import { IntentBadge } from '../screens/AccommodationScreen'
 import PropertyDetailScreen from '../screens/PropertyDetailScreen'
 import { t, LANGUAGES } from '../constants/i18n'
-import { colors, category, contrastRatio } from '../constants/theme'
+import { colors, category, contrastRatio, ellipsizeSlack } from '../constants/theme'
 
 jest.mock('../lib/supabase', () => ({ supabase: {} }))
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
@@ -25,15 +25,16 @@ test.each(TYPES)('%s: white pill, teal text, its own teal icon, in every languag
     const root = screen.toJSON()
     expect(flat(root).backgroundColor).toBe(colors.card)
     expect(root.props.pointerEvents).toBe('none')
-    expect(flat(screen.getByText(t(key, lang))).color).toBe(colors.primaryDark)
+    expect(flat(screen.getByText(t(key, lang)))).toMatchObject({ color: colors.primaryDark, ...ellipsizeSlack })
     expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:20`)).toBeTruthy()
     await screen.unmount()
   }
 })
 
-test.each(TYPES)('%s: the detail page tag shows the same icon as the list badge', async (intent, key, icon) => {
+test.each(TYPES)('%s: the detail page tag shows the same icon and text space as the list badge', async (intent, key, icon) => {
   await render(<PropertyDetailScreen property={{ ...listing, intent, property_images: [] }} lang="Turkish" onBack={() => {}} />)
   expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:16`)).toBeTruthy()
+  expect(flat(screen.getByText(t(key, 'Turkish')))).toMatchObject(ellipsizeSlack)
 })
 
 test('an unknown type shows no icon', async () => {

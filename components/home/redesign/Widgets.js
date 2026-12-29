@@ -8,6 +8,8 @@ import { rememberStripKind } from '../../../utils/homeStripResolver'
 import { untilTr } from '../../../utils/turkishTime'
 import { ongoingEndLabel } from '../../../utils/eventVisibility'
 import { Bone, IconButton, RemoteImage } from '../../ui'
+import ModuleIcon from '../../ui/ModuleIcon'
+import { moduleById } from '../../../constants/homeGroups'
 import { PlaceholderTag, eateryImageUrl } from '../../EateryBits'
 import { EATERY_DEMO } from '../../../utils/eateryBasket'
 import { eateryOpenStatus } from '../../../constants/eatery'
@@ -33,7 +35,7 @@ const tileCap = w => (w < 350 ? TILE_FONT_CAP_NARROW : TILE_FONT_CAP)
 //   duty photo did not draw with a bare StyleSheet.absoluteFill; V2 renders this same drawable
 //   in production with this style. Confirmed on the next Preview device check.
 // On a photo, text sits ONLY on the 0.72 band (white over a pure-white pixel: 9.29:1).
-function Tile({ image, bg, icon, iconColor, title, line, corner, onPress, a11y, innerRef, surface, alert, height }) {
+function Tile({ image, bg, mod, iconColor, title, line, corner, onPress, a11y, innerRef, surface, alert, height }) {
   const onPhoto = !!image && !surface
   const light = onPhoto || !!bg        // white text: on the band, or on the solid red
   const cap = tileCap(useWindowDimensions().width)
@@ -43,7 +45,9 @@ function Tile({ image, bg, icon, iconColor, title, line, corner, onPress, a11y, 
       style={[s.card, { height, backgroundColor: surface || bg || colors.border }, alert && s.alertBorder]}>
       {onPhoto && <Image source={image} style={s.photo} resizeMode="cover" />}
       <View style={[s.badge, alert && s.badgeAlert]}>
-        <Ionicons name={alert ? 'alert-circle' : icon} size={15} color={alert ? '#FFFFFF' : (iconColor || colors.textPrimary)} />
+        {alert
+          ? <Ionicons name="alert-circle" size={15} color="#FFFFFF" />
+          : <ModuleIcon bold mod={mod} size={18} color={iconColor || colors.textPrimary} />}
       </View>
       {corner}
       <View style={[s.band, !onPhoto && s.bandClear]}>
@@ -96,7 +100,7 @@ export function DutyTile({ summary, lang, onPress, onRetry, height }) {
   return (
     <Tile
       image={DUTY_IMAGE}
-      icon="medkit"
+      mod={moduleById('duty')}
       title={title}
       line={line}
       onPress={error ? () => { onRetry?.(); onPress?.() } : onPress}
@@ -121,7 +125,7 @@ export function EmergencyTile({ lang, onPress, height }) {
   return (
     <Tile
       bg={EMERGENCY_BG}
-      icon="call"
+      mod={moduleById('emergency')}
       iconColor={EMERGENCY_BG}
       title={title}
       onPress={onPress}

@@ -7,6 +7,7 @@ import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
+import ModuleIcon from '../ui/ModuleIcon'
 import Pulse from '../ui/Pulse'
 import { Swap } from '../ui/IconSwap'
 import { haptic } from '../ui/haptics'
@@ -53,7 +54,7 @@ function SlotBox({ mod, index, selected, lang, onPress, bump }) {
         accessibilityLabel={`${index + 1}. ${mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}`}
       >
         {mod
-          ? <Ionicons name={mod.icon} size={22} color={selected ? colors.primary : colors.textSecondary} />
+          ? <ModuleIcon mod={mod} size={22} color={selected ? colors.primary : colors.textSecondary} />
           : <Ionicons name="add" size={22} color={colors.textSecondary} />}
         <Text
           style={[s.slotLabel, { fontSize: px, height: Math.ceil(SLOT_LINE_H * 2 * cap) }, selected && s.slotLabelSelected]}
