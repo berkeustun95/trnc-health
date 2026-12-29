@@ -1140,6 +1140,30 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
+      "pr": 882,
+      "commit": "9d8d7522d24532ab6dffb5b4396c0132ff485106",
+      "what": "Yurtlar partner card no longer disappears when an Emlak answer arrives late (slow connection)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 901,
+      "commit": "36145de4652d4ab171de9d2318214beecee3db60",
+      "what": "Admin Events: every tab in event-date order; started-but-running events under Upcoming",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Not in the 4 Jan Döveç release; ships right after. Only after Berke has seen it on Preview (after 4 Jan) and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 905,
+      "commit": "21cb99a5298ad40cd789bb8744635d5bc49e21fe",
+      "what": "Keşfet map: number circles fit Android's marker picture instead of being cut at the edge (Android only)",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
       "pr": 933,
       "commit": "195d2d6ff1210cfa621657a52c9bc493d896088e",
       "what": "Check-in name sheet (follow-up to #885): scrolls under a fixed button, lifts above the iPhone keyboard, first tap counts on the place page",
