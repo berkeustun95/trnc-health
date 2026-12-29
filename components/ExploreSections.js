@@ -39,7 +39,7 @@ function Tile({ photo, thumb, icon, iconInk, title, meta, metaInk, onPress }) {
         : <View style={[s.photo, s.photoIcon]}><Ionicons name={icon} size={28} color={iconInk || colors.textSecondary} /></View>}
       <View style={s.body}>
         <Text style={s.title} numberOfLines={2}>{title}</Text>
-        {!!meta && <Text style={[s.meta, metaInk && { color: metaInk }]} numberOfLines={1}>{meta}</Text>}
+        {!!meta && <Text style={[s.meta, metaInk && { color: metaInk }]} numberOfLines={2}>{meta}</Text>}
       </View>
     </TouchableOpacity>
   )
