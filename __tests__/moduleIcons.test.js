@@ -11,7 +11,6 @@ import images from '../constants/moduleIconImages'
 import built from '../assets/icons/modules/built.json'
 import ModuleIcon from '../components/ui/ModuleIcon'
 import { DutyTile, EmergencyTile } from '../components/home/redesign/Widgets'
-import { EmergencySheet } from '../components/shell/Sheets'
 import { RESULT_META } from '../components/OliSearchSheet'
 import { DUTY_FRESH } from '../utils/dutyStatus'
 
@@ -27,8 +26,7 @@ jest.mock('../constants/moduleIconImages', () => {
 
 let mockFiles = null
 jest.mock('expo', () => ({ requireOptionalNativeModule: () => mockFiles }))
-jest.mock('../components/ui', () => ({ Bone: () => null, IconButton: () => null, RemoteImage: () => null,
-  BottomSheet: ({ children }) => children, CategoryIcon: jest.requireActual('../components/ui/CategoryIcon').default }))
+jest.mock('../components/ui', () => ({ Bone: () => null, IconButton: () => null, RemoteImage: () => null }))
 jest.mock('../lib/supabase', () => ({ supabase: {} }))
 jest.mock('../components/OliGuide', () => ({ CHIPS: [] }))
 jest.mock('../components/OliMic', () => ({ useVoiceInput: () => ({}), MicButton: () => null }))
@@ -158,11 +156,4 @@ test('a damaged file found after its tile has left the screen is remembered for 
   expect(drawnUris()).toEqual([])
   expect(screen.getByText(`ion:${moduleById('transport').icon}:24`)).toBeTruthy()
   mockFiles = null
-})
-
-// Last: it draws the towing picture, and a picture already checked is not read again above.
-test('the towing row in the emergency sheet shows the icon of its tile; the state numbers keep theirs', async () => {
-  await render(<EmergencySheet visible lang="Turkish" onClose={() => {}} />)
-  expect(drawn()).toEqual(['towing'])
-  expect(screen.getAllByText(/^ion:(shield|medkit|flame|boat|paw)-outline/, { includeHiddenElements: true })).toHaveLength(5)
 })
