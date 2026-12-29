@@ -46,11 +46,11 @@ test('calm: every row is teal except the red Hesap rows', async () => {
   expect(count(g, category.health.bg)).toBe(2)
 })
 
-test('a guest gets the calm rows and a teal card icon', async () => {
+test('a guest gets the calm rows: teal icons, no group ink', async () => {
   await render(<GuestProfile lang="Turkish" a={a} onCreateAccount={() => {}} />)
-  const g = grounds(screen.toJSON())
-  expect(g).not.toContain(category.city.bg)
-  expect(g).not.toContain(category.homeLife.bg)
+  const inks = ink => screen.queryAllByText(`ink:${ink}`, { includeHiddenElements: true }).length
+  expect(inks(category.ada.ink)).toBeGreaterThan(6)
+  for (const cat of ['city', 'homeLife', 'explore']) expect(inks(category[cat].ink)).toBe(0)
 })
 
 test('App passes calm only for the customer role', () => {

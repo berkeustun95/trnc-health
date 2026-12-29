@@ -73,6 +73,10 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   status bar at `HEADER_SCRIM` 0.5.
 - Cards on the photo are white at `CARD_ALPHA` 0.93 (`CARD_BG`), radius `radii.card` (20). `Card` and
   `ListCard` do this automatically through `useOnPhoto()`; never hand-roll it.
+- Fewer boxes (Berke, 2026-12-25; Nöbetçi, Etkinlik detail, Profil): cards are for things you tap. No shadow or border
+  where spacing or a hairline does the job. Nöbetçi is one SOLID white panel per region (`colors.card`, radius 20, no
+  shadow), rows split by hairlines; Etkinlik detail uses `InfoRow bare` and no description box ("Bilet al" stays put,
+  §8); Profil rows sit on the page (`SettingsGroups flat`) for guests and customers ONLY, other roles keep the cards.
 - Text straight on the photo is white and must sit on the header scrim or a dark pill (`PILL_ALPHA` 0.55,
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
 - Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may use dark-teal
@@ -114,7 +118,11 @@ once as "pending Berke", never as a fix.
   sheetTitle 17/22 B · sectionHeading 18/24 B · detailTitle 24/30 B · heroHeadline 26/32 B ·
   pageTitle 28/34 B · display 30/36 B.
 - `radii`: xs 6 · sm 10 · md 12 · tile 16 · card 20 · widget 24 · sheet 28 · pill 999.
-- `space`: 4 · 8 · 12 · 16 · 20 · 24. Screen gutter 16 or 20, matching the sibling screen.
+- `space`: 4 · 8 · 12 · 16 · 24 · 32 (Berke, 2026-12-24; 20 stays only for screens not moved yet). By role: 4 icon to its
+  text · 8 inside one group · 12 between cards · 16 screen edge, card inside, between blocks · 24 before a new section ·
+  32 page end. It does not govern pill/chip/button insides, 1-3pt optical nudges, inset-derived paddings, touch targets,
+  guard-pinned geometry (Home tiles, hero chips) or partner surfaces. Home: its blocks stay 12
+  apart, not 16 (16 pushed the event title under the tab bar on the test phone, 2026-12-24).
 - `elevation`: card (y3 blur12 .07) · floating (y8 blur24 .12) · tabBar (y10 blur30 .16). Never a
   border AND a shadow on the same card.
 - `motion`: fast 180 · base 250 · sheetIn 280 · sheetOut 220 · spring {bounciness 4, speed 12}.
