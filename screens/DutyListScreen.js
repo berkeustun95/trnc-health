@@ -524,12 +524,17 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
     // row is not: Mesarya on weekdays is normal, elsewhere it gets a short state + KTEB.
     const empty = decorated.length === 0
     const regionEmpty = !!region && !empty && shown.length === 0
-    const hasList = !loading && !empty && !regionEmpty
     const failed = refresh === 'failed'
     // In the panel the time is a plain line; a failed refresh stays above the list, where scrolling cannot hide it.
     const note = failed ? null : <UpdatedLabel plain state={refresh} at={updatedAt} lang={lang} style={r.noteTime} />
-    const offerLocation = !loading && locationDenied && !!onEnableLocation
-    const offerInPanel = offerLocation && hasList && !sortByDistance
+    // Nearest-first needs location: offer it once, quietly (App.js enableLocation). It is the first row INSIDE the list,
+    // so it scrolls away and can never take the pharmacies' space, whatever the language or text size.
+    const locationOffer = locationDenied && !!onEnableLocation ? (
+      <>
+        <LocationOffRow flat lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.offer} />
+        <View style={r.line} />
+      </>
+    ) : null
     return (
       <ModuleScreen topic="duty">
       <SafeAreaView style={r.safe} edges={['top']}>
@@ -551,10 +556,6 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               <InlineAlert message={t('dutyIncompleteNotice', lang)} />
               <ContactBar actions={ktebActions} lang={lang} style={{ marginTop: space[12] }} />
             </View>
-          ) : null}
-          {/* Nearest-first needs location: offer it once, quietly (App.js enableLocation). */}
-          {offerLocation && !offerInPanel ? (
-            <LocationOffRow lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.partial} />
           ) : null}
 
           {loading ? (
@@ -594,9 +595,9 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[r.listContent, { paddingBottom: space[32] + insets.bottom }]}
               extraData={openId}
-              ListHeaderComponent={note ? <View style={[r.panel, r.panelTop]}>{note}</View> : null}
+              ListHeaderComponent={locationOffer || note ? <View style={[r.panel, r.panelTop]}>{locationOffer}{note}</View> : null}
               renderItem={({ item, index }) => <PharmacyCardRedesign item={item} showRegionBadge={region == null} lang={lang}
-                top={index === 0 && !note} bottom={index === nearest.length - 1} line={index > 0}
+                top={index === 0 && !note && !locationOffer} bottom={index === nearest.length - 1} line={index > 0}
                 open={openId === item.id} dim={openId != null && openId !== item.id} onToggle={toggleOpen} />}
               ListFooterComponent={region == null && mesaryaMissing ? <View style={[r.panel, r.panelTop, r.panelBottom, r.panelPad, r.panelGap]}><MesaryaNoteRedesign lang={lang} /></View> : null}
             />
@@ -613,12 +614,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                 const none = section.data.length === 0
                 return (
                   <View style={[r.panel, r.panelTop, !first && r.panelGap, none && r.panelBottom]}>
-                    {first && offerInPanel ? (
-                      <>
-                        <LocationOffRow flat lang={lang} canAsk={locationCanAsk} onEnable={onEnableLocation} style={r.offer} />
-                        <View style={r.line} />
-                      </>
-                    ) : null}
+                    {first ? locationOffer : null}
                     {first ? note : null}
                     <View style={[r.regionHead, none && r.regionHeadNone]}>
                       <Text style={r.regionTitle} accessibilityRole="header">
