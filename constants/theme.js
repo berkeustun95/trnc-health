@@ -260,6 +260,7 @@ export const category = {
   explore:  { bg: '#F1EAFB', ink: '#6B3FB0' },   // Keşfet & Eğlence
   homeLife: { bg: '#FBF0E0', ink: '#92560C' },   // Ev & Yaşam
   city:     { bg: '#F7FEE7', ink: '#4D7C0F' },   // Şehir & Ulaşım
+  ada:      { bg: colors.primaryLight, ink: colors.primaryDark },   // ADA's own rows (Profil), no module group: 6.71
 }
 
 // Base C geometry, pt from the top of the screen: pageTop at 0, pageMid at midAt, pageBase at endAt.
