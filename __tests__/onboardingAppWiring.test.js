@@ -325,3 +325,35 @@ test('the second offer reads the direct marker and the clock', () => {
   expect(b).toContain('direct: parseDirect(directRaw), now: Date.now(), deniedOnce: deniedOnceRaw === \'true\'')
   expect(b).toContain('KEY_NOTIF_DENIED_ONCE')
 })
+
+describe('new Home layout: the floating Oli bubble', () => {
+  const finalContent = () => at(src, '        {content}\n      </View>', 'final return content')
+  test('mounted once, in the final return: after content, before the policy notice and the Oli sheets', () => {
+    expect(src.match(/<OliBubble\b/g)).toHaveLength(1)
+    const bubble = at(src, '<OliBubble ', 'bubble')
+    expect(bubble).toBeGreaterThan(finalContent())
+    expect(bubble).toBeLessThan(src.indexOf('<PolicyUpdateNotice', finalContent()))
+    expect(bubble).toBeLessThan(src.indexOf('<OliSearchSheet', finalContent()))
+  })
+  test('stays mounted through the tutorial, visible on its own step only', () => {
+    expect(src).toMatch(/const bubbleHome = HOME_LAYOUT && REDESIGN && customerHubBase && activeTab === 'home' && homeHubShown/)
+    expect(src).toMatch(/\{inTabShell && bubbleHome && !cityWelcomeVisible && !homeCityAskVisible && \(\s*<OliBubble/)
+    expect(src).toMatch(/coach=\{showCoachMarks \? \(coachSteps\[coachStep\]\?\.oli \? 'show' : 'hide'\) : null\}/)
+    expect(src).toMatch(/body: t\('hrCoachOliBody', lang\), oli: true/)
+    expect(src).toMatch(/onStep=\{setCoachStep\}/)
+  })
+  test('the bar narrows on the same condition, read from values above the selector', () => {
+    expect(src).toMatch(/<FloatingTabBar[\s\S]{0,200}besideBubble=\{bubbleHome\}/)
+    for (const decl of ['const [homeHubShown', 'const bubbleHome =']) expect(at(src, decl, decl)).toBeLessThan(selectorStart)
+    expect(src).toMatch(/onHubShown=\{setHomeHubShown\}/)
+  })
+  test('"You are in" needs a live location', () => {
+    expect(src).toMatch(/liveRegion=\{locationDenied \? null : liveRegion \|\| \(userLocation \? resolveRegion\(/)
+  })
+  test('the bubble saves its own position, never the docked-bar one', () => {
+    const bubble = fs.readFileSync(path.join(__dirname, '..', 'components', 'home', 'redesign', 'OliBubble.js'), 'utf8')
+    const key = bubble.match(/OLI_BUBBLE_POS_KEY = '([^']+)'/)[1]
+    expect(key).not.toBe('@trnc_oli_pos')
+    expect(bubble).not.toMatch(/AsyncStorage\.\w+\('@trnc_oli_pos'/)
+  })
+})

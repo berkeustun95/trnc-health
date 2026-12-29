@@ -43,7 +43,8 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { HOME_LAYOUT, REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import OliBubble from './components/home/redesign/OliBubble'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { viewerIsAdult } from './utils/eventViews'
@@ -758,6 +759,9 @@ export default function App() {
   // Welcome check). Separate from detectedRegion because a check that gets NO fix must
   // keep the last known district, while detectedRegion collapses "no fix" to null.
   const [liveRegion, setLiveRegion] = useState(null)
+  // False while Home shows something else than its hub (all services, directory): HomeScreen reports it.
+  const [homeHubShown, setHomeHubShown] = useState(true)
+  const [coachStep, setCoachStep] = useState(0)   // the tutorial step on screen, for the floating Oli
   const [facilityLoadError, setFacilityLoadError] = useState(false)
   const [notifsLoading, setNotifsLoading] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
@@ -1072,7 +1076,7 @@ export default function App() {
     // weather chip is new. A chip that is not rendered (no weather yet) measures null and
     // its step is skipped, like every other step here.
     if (REDESIGN) {
-      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang) })
+      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang), oli: true })
       if (weatherChip) steps.push({ ...weatherChip, title: t('homeWeatherTitle', lang),  body: t('hrCoachWeatherBody', lang) })
       if (duty)        steps.push({ ...duty,        title: t('hrCoachTilesTitle', lang), body: t('hrCoachTilesBody', lang) })
       if (map)         steps.push({ ...map,         title: t(EXPLORE_MAP_LIVE ? 'coachExploreTitle' : 'coachMapTitle', lang),
@@ -2477,11 +2481,15 @@ export default function App() {
   // drawer, coach marks or facility sheet covering the screen. Gates both the
   // Ask Oli button and the city-welcome card — neither may appear over an auth
   // screen or a provider dashboard.
-  const inCustomerHub =
+  const customerHubBase =
     !!session && !!profile &&
     !['admin', 'provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider'].includes(profile.role) &&
-    !showMenu && !showCoachMarks &&
+    !showMenu &&
     !selectedFacility
+  const inCustomerHub = customerHubBase && !showCoachMarks
+  // Home's new layout: the floating Oli and the narrowed tab bar. Not inCustomerHub, which is false
+  // during the tutorial, and the Oli step points at the bubble.
+  const bubbleHome = HOME_LAYOUT && REDESIGN && customerHubBase && activeTab === 'home' && homeHubShown
 
   // The question outranks the card: if we do not yet know where they live, we
   // must not be welcoming them anywhere. (decideWelcome already guarantees this
@@ -3684,6 +3692,8 @@ export default function App() {
             // only — never stored, never setDeviceRegion, never the wizard's prefill.
             region={liveRegion || deviceRegion || profile?.region || 'nicosia'}
             onOpenOli={() => oliOpenRef.current?.()}
+            liveRegion={locationDenied ? null : liveRegion || (userLocation ? resolveRegion(userLocation.latitude, userLocation.longitude) : null)}
+            onHubShown={setHomeHubShown}
             /* ─── Bugün ADA'da: may this user be shown paid placement? ──────
                The ANSWER is computed here and the rule lives in one function
                (constants/homeStrip.js). Passing `profile` instead would let HomeScreen
@@ -3831,7 +3841,7 @@ export default function App() {
           }
           return REDESIGN
             ? <FloatingTabBar tabs={TAB_ITEMS} activeTab={activeTab} onTabPress={onTabPress}
-                refs={{ map: mapTabRef, profile: profileTabRef }} lang={lang} />
+                refs={{ map: mapTabRef, profile: profileTabRef }} lang={lang} besideBubble={bubbleHome} />
             : <BottomTabBar activeTab={activeTab} onTabPress={onTabPress} mapTabRef={mapTabRef} lang={lang} />
         })()}
 
@@ -3897,6 +3907,7 @@ export default function App() {
           steps={coachSteps}
           visible={showCoachMarks}
           onFinish={handleCoachFinish}
+          onStep={setCoachStep}
           lang={lang}
         />
 
@@ -4086,6 +4097,11 @@ export default function App() {
       <View style={styles.rootFill} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
         {content}
       </View>
+      {/* Outside `content` so it floats over the tab bar, and before the sheets so they cover it. */}
+      {inTabShell && bubbleHome && !cityWelcomeVisible && !homeCityAskVisible && (
+        <OliBubble lang={lang} bubbleRef={searchRef} hidden={oliSheetOpen} onPress={() => oliOpenRef.current?.()}
+          coach={showCoachMarks ? (coachSteps[coachStep]?.oli ? 'show' : 'hide') : null} />
+      )}
       {/* ⚠ RENDERED HERE, in the final return, never inside `content`. The content selector
           runs BEFORE policyNoticeVisible / dismissPolicyNotice are assigned below it; Hermes
           does not enforce the temporal dead zone, so inside `content` they read UNDEFINED —

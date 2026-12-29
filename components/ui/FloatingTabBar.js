@@ -1,4 +1,4 @@
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Image, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, type, radii, elevation, press } from '../../constants/theme'
@@ -14,6 +14,15 @@ import { t } from '../../constants/i18n'
 export const TAB_BAR_H = 64
 export const TAB_BAR_SIDE = 24
 const GAP_BELOW = 12
+// Home's new layout floats the Oli bubble beside the bar: one set of numbers for both, so the space
+// the bar gives up is exactly the space the bubble takes.
+export const OLI_BUBBLE_SIZE = 56
+export const OLI_BUBBLE_EDGE = 16
+export const OLI_BUBBLE_GAP = 8
+export const BESIDE_BUBBLE_RIGHT = OLI_BUBBLE_EDGE + OLI_BUBBLE_SIZE + OLI_BUBBLE_GAP
+// Below this width the narrowed bar also tightens its padding so the active label stays whole.
+export const TIGHT_BAR_BELOW = 360
+export const tabBarBottom = insetBottom => GAP_BELOW + Math.max(insetBottom, 8)
 // Content fades out instead of cutting sharply at the bar: a solid pageBase band (Base C's flat
 // ground, PageCanvas) from the screen's bottom edge (under the Android nav bar, which is
 // edge-to-edge and draws its own contrast scrim over whatever is behind it — the ground, now,
@@ -39,9 +48,11 @@ export function TabBarPad({ children }) {
   return <View style={{ flex: 1, paddingBottom: pad }}>{children}</View>
 }
 
-export default function FloatingTabBar({ tabs, activeTab, onTabPress, refs = {}, lang }) {
+export default function FloatingTabBar({ tabs, activeTab, onTabPress, refs = {}, lang, besideBubble = false }) {
   const insets = useSafeAreaInsets()
-  const bottom = GAP_BELOW + Math.max(insets.bottom, 8)
+  const { width } = useWindowDimensions()
+  const tight = besideBubble && width < TIGHT_BAR_BELOW
+  const bottom = tabBarBottom(insets.bottom)
   const solid = bottom + TAB_BAR_H / 2
   return (
     <>
@@ -50,7 +61,7 @@ export default function FloatingTabBar({ tabs, activeTab, onTabPress, refs = {},
       <View style={{ height: solid, backgroundColor: colors.pageBase }} />
     </View>
     <View
-      style={[s.bar, elevation.tabBar, { bottom }]}
+      style={[s.bar, elevation.tabBar, { bottom }, besideBubble && s.barBeside, tight && s.barTight]}
       accessibilityRole="tablist"
     >
       {tabs.map(tab => {
@@ -65,7 +76,7 @@ export default function FloatingTabBar({ tabs, activeTab, onTabPress, refs = {},
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={label}
-            style={[s.tab, active && s.tabActive]}
+            style={[s.tab, active && s.tabActive, tight && (active ? s.tabActiveTight : s.tabTight)]}
           >
             <Ionicons name={active ? tab.iconOn : tab.iconOff} size={22}
               color={active ? colors.primaryDark : colors.textSecondary} />
@@ -86,5 +97,9 @@ const s = StyleSheet.create({
   tab:       { minWidth: 52, height: 48, borderRadius: radii.pill, flexDirection: 'row',
                alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 14 },
   tabActive: { backgroundColor: colors.primaryLight, paddingHorizontal: 16, flexShrink: 1 },
+  barBeside: { right: BESIDE_BUBBLE_RIGHT },
+  barTight:  { paddingHorizontal: 4 },
+  tabTight:  { minWidth: 44, width: 44, paddingHorizontal: 0 },
+  tabActiveTight: { paddingHorizontal: 10 },
   label:     { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark, flexShrink: 1 },
 })

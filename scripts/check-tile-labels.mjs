@@ -785,6 +785,64 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
   }
 }
 
+// ─── New Home layout (HOME_LAYOUT): the city line, and the tab bar narrowed beside the Oli bubble ───
+{
+  const CITY = 'components/home/redesign/CityLine.js', BAR = 'components/ui/FloatingTabBar.js'
+  const n = {
+    gap: constNum(CITY, 'CITY_GAP'), btnPad: constNum(CITY, 'CITY_BTN_PAD'), wxPad: constNum(CITY, 'CITY_WX_PAD'),
+    wxIcon: constNum(CITY, 'CITY_WX_ICON'), wxGap: constNum(CITY, 'CITY_WX_GAP'), cap: constNum(CITY, 'CITY_CAP'),
+    inset: constNum(PANELS, 'PAGE_INSET'), side: constNum(BAR, 'TAB_BAR_SIDE'), edge: constNum(BAR, 'OLI_BUBBLE_EDGE'),
+    bubble: constNum(BAR, 'OLI_BUBBLE_SIZE'), bubbleGap: constNum(BAR, 'OLI_BUBBLE_GAP'), tightBelow: constNum(BAR, 'TIGHT_BAR_BELOW'),
+    barPad: num(BAR, 'bar', 'paddingHorizontal'), tightPad: num(BAR, 'barTight', 'paddingHorizontal'),
+    tabMin: num(BAR, 'tab', 'minWidth'), tabPad: num(BAR, 'tab', 'paddingHorizontal'), tabGap: num(BAR, 'tab', 'gap'),
+    activePad: num(BAR, 'tabActive', 'paddingHorizontal'), tightActivePad: num(BAR, 'tabActiveTight', 'paddingHorizontal'),
+    tightTab: num(BAR, 'tabTight', 'width'),
+  }
+  const bad = Object.values(n).filter(x => x.err)
+  if (bad.length) problems.push(...bad.map(x => `home layout: ${x.err}`))
+  else {
+    const v = Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x.v]))
+    // The default bar is shared with Explore, Profile and the admin bar: it must not move.
+    const bar = read(BAR)
+    for (const [what, got, want] of [['bar paddingHorizontal', v.barPad, 8], ['tab minWidth', v.tabMin, 52], ['tab paddingHorizontal', v.tabPad, 14], ['active paddingHorizontal', v.activePad, 16], ['side inset', v.side, 24]])
+      if (got !== want) problems.push(`tab bar default changed: ${what} is ${got}, expected ${want}`)
+    if (!/besideBubble = false/.test(bar) || !/const tight = besideBubble && width < TIGHT_BAR_BELOW/.test(bar) || !/besideBubble && s\.barBeside/.test(bar))
+      problems.push('tab bar default changed: the narrow styles must apply only with besideBubble')
+
+    const faces = {}
+    const use = w => { advance = faces[w] ??= loadFont(FONTS[w]) }
+    const textW = (str, px, maxW, where) => {
+      use(600); checked++
+      const { lines, midWord } = wrap(str, px, maxW)
+      if (midWord) problems.push(`${where}: ${JSON.stringify(str)} BREAKS MID-WORD in ${maxW.toFixed(1)}pt at ${px.toFixed(1)}px`)
+      else if (lines.length > 2) problems.push(`${where}: ${JSON.stringify(str)} needs ${lines.length} lines, has 2 (${maxW.toFixed(1)}pt)`)
+    }
+    if (!/place:\s*\{[^}]*flexWrap: 'wrap'/.test(read(CITY))) problems.push('home layout: the city column must wrap, or the button squeezes the city name at 320dp')
+    const tabs = [...read('App.js').matchAll(/\{ key: '(\w+)',\s+iconOff:/g)].length || 3
+    for (const W of SHEET_WIDTHS) for (const S of [1.0, 1.3]) for (const L of Object.keys(LANG_CODES)) {
+      const at = `home layout ${L} ${W}dp x${S}`
+      const c = Math.min(S, v.cap), box = W - 2 * v.inset
+      use(600)
+      const temp = Math.max(...['-10°', '40°'].map(x => width(x, 15 * c)))
+      const wx = Math.max(44, 2 * v.wxPad + v.wxIcon + v.wxGap + temp)
+      for (const region of ['Nicosia', 'Kyrenia', 'Famagusta', 'Morphou', 'Iskele', 'Lefke', 'Karpaz']) {
+        // The button wraps under the name when needed, so each has the whole column left of the temperature.
+        textW(t(`homeIn${region}`, L), 15 * c, box - wx - v.gap, `${at} city:homeIn${region}`)
+        textW(t(`blDistrict${region}`, L), 15 * c, box - wx - v.gap, `${at} city:blDistrict${region}`)
+        textW(t('homeTurnOnLocation', L), 13 * c, box - wx - v.gap - 2 * v.btnPad, `${at} city:button`)
+      }
+      // The active label on the narrowed bar is one line (Home is the only tab that narrows it).
+      const tight = W < v.tightBelow
+      const inner = W - v.side - (v.edge + v.bubble + v.bubbleGap) - 2 * (tight ? v.tightPad : v.barPad)
+      const other = tight ? v.tightTab : Math.max(v.tabMin, 22 + 2 * v.tabPad)
+      const room = inner - (tabs - 1) * other - 2 * (tight ? v.tightActivePad : v.activePad) - 22 - v.tabGap
+      use(600); checked++
+      const need = width(t('tabHome', L), 13 * S)
+      if (need > room) problems.push(`${at} tab bar: active label ${JSON.stringify(t('tabHome', L))} needs ${need.toFixed(1)}pt, has ${room.toFixed(1)}`)
+    }
+  }
+}
+
 if (checked === 0) {
   problems.push('measured ZERO strings — HOME_MODULES or LANG_CODES came back empty, so this '
     + 'guard was about to pass on nothing')

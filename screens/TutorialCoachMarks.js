@@ -31,7 +31,7 @@ function isPlaceable(c, SW, SH) {
     c.x < SW && c.y < SH && c.x + c.w > 0 && c.y + c.h > 0
 }
 
-export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, lang }) {
+export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, onStep, lang }) {
   const [step, setStep]         = useState(0)
   const [blocked, setBlocked]   = useState(false)
   const [measured, setMeasured] = useState({ step: -1, h: 0 })
@@ -52,6 +52,8 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, l
   useEffect(() => {
     if (visible) { setStep(0); laidOutStep.current = -1 }
   }, [visible])
+  // An effect, not the Next handler: a step can also advance by itself.
+  useEffect(() => { if (visible) onStep?.(step) }, [visible, step])
 
   // Back (Android) / edge swipe (iOS) closes the tour.
   useEffect(() => {
