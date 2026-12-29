@@ -1108,7 +1108,9 @@
       "commit": "04b95acd67631e4c9d6ec531c201608513bea21f",
       "what": "Check-ins: the first-check-in name sheet lifts above the Android keyboard (live module). Ships on its own after Döveç, not in the 4 Jan release.",
       "since": "2026-12-24",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-29",
+      "clearedBy": "Berke, in chat 2026-12-29: \"Check-in sheet on iPhone: works\", clear #885 and #933. Tried on ADA Preview 674f3415 (iOS 01a2bcc9-fc15-714c)",
       "clear": "Only after Berke has seen it on a phone video or Preview and says go in chat."
     },
     {
@@ -1168,7 +1170,9 @@
       "commit": "195d2d6ff1210cfa621657a52c9bc493d896088e",
       "what": "Check-in name sheet (follow-up to #885): scrolls under a fixed button, lifts above the iPhone keyboard, first tap counts on the place page",
       "since": "2026-12-28",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-29",
+      "clearedBy": "Berke, in chat 2026-12-29: \"Check-in sheet on iPhone: works\", clear #885 and #933. Tried on ADA Preview 674f3415 (iOS 01a2bcc9-fc15-714c)",
       "clear": "Only after Berke has seen it on Preview and says go in chat. Clear together with or before #885's hold."
     }
   ]
