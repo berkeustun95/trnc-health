@@ -378,11 +378,15 @@ describe('new Home layout: the floating Oli bubble', () => {
   test('declining "turn on location" is not an unhandled rejection', () => {
     expect(src).toMatch(/const loc = await askedFix\(Location\.Accuracy\.Balanced\)\.catch\(\(\) => null\)/)
   })
+  test('a location tap the OS will not answer opens Settings on that same tap', () => {
+    expect(src).toMatch(/if \(r\.status !== 'granted' && !r\.asked && !r\.canAskAgain\) \{ Linking\.openSettings\(\)/)
+  })
   test('the Oli tutorial ring is round under the new layout only; other steps keep 14', () => {
     expect(src).toMatch(/oli: true, ringRadius: HOME_LAYOUT \? radii\.pill : undefined/)
     expect(src).toMatch(/import \{[^}]*\bradii\b[^}]*\} from '\.\/constants\/theme'/)
     const coach = fs.readFileSync(path.join(__dirname, '..', 'screens', 'TutorialCoachMarks.js'), 'utf8')
     expect(coach).toMatch(/ringRadius = 14 \} = cur/)
+    expect(coach).toMatch(/ringRadius >= hw \/ 2 && ringRadius >= hh \/ 2 && \(\s*<View testID="coach-round-cutout"/)
     expect(coach).toMatch(/s\.ring, \{[^}]*borderRadius: ringRadius \}/)
   })
   test('the bubble saves its own position, never the docked-bar one', () => {

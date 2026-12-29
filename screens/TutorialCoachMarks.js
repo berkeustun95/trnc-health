@@ -138,6 +138,13 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
       <View style={[s.dark, { top: hy, left: 0, width: hx, height: hh }]} />
       <View style={[s.dark, { top: hy, left: hx + hw, right: 0, height: hh }]} />
 
+      {/* A round target (floating Oli): darken the square cutout's corners up to the ring. */}
+      {ringRadius >= hw / 2 && ringRadius >= hh / 2 && (
+        <View testID="coach-round-cutout" pointerEvents="none" style={[s.clip, { top: hy, left: hx, width: hw, height: hh }]}>
+          <View style={[s.corners, { top: -hh / 2, left: -hw / 2, width: hw * 2, height: hh * 2,
+            borderWidth: Math.min(hw, hh) / 2, borderRadius: Math.max(hw, hh) }]} />
+        </View>
+      )}
       <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh, borderRadius: ringRadius }]} />
 
       <View key={step} style={[s.tooltip, { left: tipLeft, width: tipW, top: tipTop }]}
@@ -159,6 +166,8 @@ const s = StyleSheet.create({
   root:     { elevation: 9999, zIndex: 9999 },
   dark:     { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.72)' },
   darkFill: { backgroundColor: 'rgba(0,0,0,0.72)' },
+  clip:     { position: 'absolute', overflow: 'hidden' },
+  corners:  { position: 'absolute', borderColor: 'rgba(0,0,0,0.72)', backgroundColor: 'transparent' },
   ring:     { position: 'absolute', borderWidth: 2.5, borderColor: colors.primary, backgroundColor: 'transparent' },
   tooltip: {
     position: 'absolute',

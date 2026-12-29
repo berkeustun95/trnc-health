@@ -613,6 +613,8 @@ export default function App() {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
     const r = await requestWithPrimer('location')
     setLocationCanAsk(r.canAskAgain)
+    // The OS would no longer ask and showed nothing: Settings now, or this tap does nothing at all.
+    if (r.status !== 'granted' && !r.asked && !r.canAskAgain) { Linking.openSettings().catch(() => {}); return }
     if (r.status !== 'granted') return
     const loc = await askedFix(Location.Accuracy.Balanced).catch(() => null)   // a tap: may ask to turn device location on
     if (loc) { setUserLocation(loc.coords); setLocationDenied(false) }
