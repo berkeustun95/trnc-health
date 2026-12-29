@@ -31,9 +31,10 @@ test.each(TYPES)('%s: white pill, teal text, its own teal icon, in every languag
   }
 })
 
-test.each(TYPES)('%s: the detail page tag shows the same icon as the list badge', async (intent, key, icon) => {
+test.each(TYPES)('%s: the detail page tag shows the same icon and text space as the list badge', async (intent, key, icon) => {
   await render(<PropertyDetailScreen property={{ ...listing, intent, property_images: [] }} lang="Turkish" onBack={() => {}} />)
   expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:16`)).toBeTruthy()
+  expect(flat(screen.getByText(t(key, 'Turkish')))).toMatchObject(ellipsizeSlack)
 })
 
 test('an unknown type shows no icon', async () => {

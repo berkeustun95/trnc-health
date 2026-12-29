@@ -6,6 +6,7 @@ import * as Updates from 'expo-updates'
 import { colors, category, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANGUAGES } from '../../constants/i18n'
 import { MODULE_FLAGS } from '../../constants/flags'
+import { moduleById } from '../../constants/homeGroups'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
 import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
@@ -56,7 +57,7 @@ export function EmergencySheet({ visible, onClose, lang, onShowTowing }) {
       {MODULE_FLAGS.towing && (
         <TouchableOpacity style={[s.row, s.towRow]} activeOpacity={press.small}
           onPress={() => { onClose(); onShowTowing?.() }} accessibilityRole="button">
-          <CategoryIcon icon="car-outline" category="city" size={40} />
+          <CategoryIcon mod={moduleById('towing')} category="city" size={40} />
           <View style={s.rowText}>
             <Text style={s.rowTitle}>{t('menuTowing', lang)}</Text>
             <Text style={s.rowSub}>{t('towingFromEmergencySub', lang)}</Text>
