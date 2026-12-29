@@ -796,6 +796,7 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
     barPad: num(BAR, 'bar', 'paddingHorizontal'), tightPad: num(BAR, 'barTight', 'paddingHorizontal'),
     tabMin: num(BAR, 'tab', 'minWidth'), tabPad: num(BAR, 'tab', 'paddingHorizontal'), tabGap: num(BAR, 'tab', 'gap'),
     activePad: num(BAR, 'tabActive', 'paddingHorizontal'), tightActivePad: num(BAR, 'tabActiveTight', 'paddingHorizontal'),
+    besideActivePad: num(BAR, 'tabActiveBeside', 'paddingHorizontal'),
     tightTab: num(BAR, 'tabTight', 'width'),
   }
   const bad = Object.values(n).filter(x => x.err)
@@ -806,7 +807,7 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
     const bar = read(BAR)
     for (const [what, got, want] of [['bar paddingHorizontal', v.barPad, 8], ['tab minWidth', v.tabMin, 52], ['tab paddingHorizontal', v.tabPad, 14], ['active paddingHorizontal', v.activePad, 16], ['side inset', v.side, 24]])
       if (got !== want) problems.push(`tab bar default changed: ${what} is ${got}, expected ${want}`)
-    if (!/besideBubble = false/.test(bar) || !/const tight = besideBubble && width < TIGHT_BAR_BELOW/.test(bar) || !/besideBubble && s\.barBeside/.test(bar))
+    if (!/besideBubble = false/.test(bar) || !/const tight = besideBubble && width < TIGHT_BAR_BELOW/.test(bar) || !/besideBubble && s\.barBeside/.test(bar) || !/besideBubble && active && s\.tabActiveBeside/.test(bar))
       problems.push('tab bar default changed: the narrow styles must apply only with besideBubble')
 
     const faces = {}
@@ -818,7 +819,11 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       else if (lines.length > 2) problems.push(`${where}: ${JSON.stringify(str)} needs ${lines.length} lines, has 2 (${maxW.toFixed(1)}pt)`)
     }
     if (!/place:\s*\{[^}]*flexWrap: 'wrap'/.test(read(CITY))) problems.push('home layout: the city column must wrap, or the button squeezes the city name at 320dp')
-    const tabs = [...read('App.js').matchAll(/\{ key: '(\w+)',\s+iconOff:/g)].length || 3
+    const tabs = [...read('App.js').matchAll(/\{\s*key:\s*'(\w+)',\s*iconOff:/g)].length
+    if (tabs !== 3) problems.push(`home layout: expected 3 tabs in App.js, found ${tabs}`)
+    // Text growth of the active label: capped only if the label itself carries the besideBubble cap.
+    const barCap = parseFloat(/<Text style=\{s\.label\}[^>]*maxFontSizeMultiplier=\{besideBubble \? ([\d.]+) : undefined\}/.exec(bar)?.[1]) || Infinity
+    if (barCap < 1.1) problems.push(`home layout: the tab label cap ${barCap} is below 1.1`)
     for (const W of SHEET_WIDTHS) for (const S of [1.0, 1.3]) for (const L of Object.keys(LANG_CODES)) {
       const at = `home layout ${L} ${W}dp x${S}`
       const c = Math.min(S, v.cap), box = W - 2 * v.inset
@@ -835,9 +840,9 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       const tight = W < v.tightBelow
       const inner = W - v.side - (v.edge + v.bubble + v.bubbleGap) - 2 * (tight ? v.tightPad : v.barPad)
       const other = tight ? v.tightTab : Math.max(v.tabMin, 22 + 2 * v.tabPad)
-      const room = inner - (tabs - 1) * other - 2 * (tight ? v.tightActivePad : v.activePad) - 22 - v.tabGap
+      const room = inner - (tabs - 1) * other - 2 * (tight ? v.tightActivePad : v.besideActivePad) - 22 - v.tabGap
       use(600); checked++
-      const need = width(t('tabHome', L), 13 * S)
+      const need = width(t('tabHome', L), 13 * Math.min(S, barCap))
       if (need > room) problems.push(`${at} tab bar: active label ${JSON.stringify(t('tabHome', L))} needs ${need.toFixed(1)}pt, has ${room.toFixed(1)}`)
     }
   }

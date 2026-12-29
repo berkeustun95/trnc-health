@@ -76,11 +76,11 @@ export default function FloatingTabBar({ tabs, activeTab, onTabPress, refs = {},
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={label}
-            style={[s.tab, active && s.tabActive, tight && (active ? s.tabActiveTight : s.tabTight)]}
+            style={[s.tab, active && s.tabActive, besideBubble && active && s.tabActiveBeside, tight && (active ? s.tabActiveTight : s.tabTight)]}
           >
             <Ionicons name={active ? tab.iconOn : tab.iconOff} size={22}
               color={active ? colors.primaryDark : colors.textSecondary} />
-            {active && <Text style={s.label} numberOfLines={1}>{label}</Text>}
+            {active && <Text style={s.label} numberOfLines={1} maxFontSizeMultiplier={besideBubble ? 1.15 : undefined}>{label}</Text>}
           </TouchableOpacity>
         )
       })}
@@ -98,8 +98,9 @@ const s = StyleSheet.create({
                alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 14 },
   tabActive: { backgroundColor: colors.primaryLight, paddingHorizontal: 16, flexShrink: 1 },
   barBeside: { right: BESIDE_BUBBLE_RIGHT },
-  barTight:  { paddingHorizontal: 4 },
+  tabActiveBeside: { paddingHorizontal: 14 },
+  barTight:  { paddingHorizontal: 2 },
   tabTight:  { minWidth: 44, width: 44, paddingHorizontal: 0 },
-  tabActiveTight: { paddingHorizontal: 10 },
+  tabActiveTight: { paddingHorizontal: 8 },
   label:     { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark, flexShrink: 1 },
 })

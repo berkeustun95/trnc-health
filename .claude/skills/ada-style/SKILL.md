@@ -65,7 +65,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   views (they band over dark photos). Content scrolling under it pads with `useTabBarFootprint()` / `TabBarPad`.
 - It is drawn on Home's tabs only, not on module screens.
 - `besideBubble` (Home hub under `HOME_LAYOUT` only): right inset 16 + 56 + 8 for the Oli bubble; under 360pt
-  also bar padding 4, side tabs 44 wide, active pill padding 10. Explore and Profile keep the full bar.
+  also bar padding 2, side tabs 44 wide, active pill padding 8 (14 at 360 and up), and the active label's text
+  growth capped at 1.15. Explore and Profile keep the full bar.
 
 ## 5. Module screens: full-screen photo behind see-through cards (`components/ui/ModuleScreen.js`)
 - The module's photo fills the screen under a black tint `MODULE_TINT` 0.25; a header band under the

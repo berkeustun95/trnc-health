@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { View, Image, StyleSheet, Animated, PanResponder, Platform, useWindowDimensions } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, elevation } from '../../../constants/theme'
+import { colors, elevation, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import useReduceMotion from '../../../utils/useReduceMotion'
+import { ROW_H as TOP_ROW_H } from './HomeTopRow'
 import { TAB_BAR_H, OLI_BUBBLE_SIZE as SIZE, OLI_BUBBLE_EDGE as EDGE, OLI_BUBBLE_GAP as GAP, tabBarBottom } from '../../ui/FloatingTabBar'
 
 // Not OliGuide's '@trnc_oli_pos': that position was saved against the old docked bar.
@@ -13,7 +14,7 @@ const TAP_SLOP = 10
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max))
 
-// Home's floating Oli, beside the narrowed tab bar. Right edge: anywhere from under the status bar down
+// Home's floating Oli, beside the narrowed tab bar. Right edge: anywhere from under the top row (bell, menu) down
 // to its resting place (level with the bar). Left edge: stops above the bar.
 // coach: null outside the tutorial; 'show' on the step that points at Oli; 'hide' on every other step.
 export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidden = false }) {
@@ -30,7 +31,7 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
     width,
     minX: EDGE,
     maxX: width - SIZE - EDGE,
-    minY: insets.top + GAP,
+    minY: insets.top + TOP_ROW_H + GAP,
     rightMaxY: height - bar - TAB_BAR_H / 2 - SIZE / 2,
     leftMaxY: height - bar - TAB_BAR_H - GAP - SIZE,
   }
@@ -53,6 +54,8 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
   reduceRef.current = reduceMotion
   const pressRef = useRef(onPress)
   pressRef.current = onPress
+  // With reduce motion there is no grow: a static dim says the press landed.
+  const [dimmed, setDimmed] = useState(false)
 
   const settle = () => {
     const to = place()
@@ -60,6 +63,7 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
     else Animated.spring(pos.current, { toValue: to, useNativeDriver: true, friction: 7, tension: 70 }).start()
   }
   const grow = to => {
+    setDimmed(reduceRef.current && to !== 1)
     if (reduceRef.current) scale.setValue(1)
     else Animated.spring(scale, { toValue: to, useNativeDriver: true, friction: 6, tension: 140 }).start()
   }
@@ -138,7 +142,7 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
         onAccessibilityTap={onPress}
         {...(Platform.OS === 'android' && { accessibilityActions: [{ name: 'activate' }], onAccessibilityAction: onPress })}
         style={[s.bubble, elevation.tabBar, s.raised,
-          { opacity: hydrated && size && coach !== 'hide' ? 1 : 0, transform: [...pos.current.getTranslateTransform(), { scale }] }]}
+          { opacity: hydrated && size && coach !== 'hide' ? (dimmed ? press.small : 1) : 0, transform: [...pos.current.getTranslateTransform(), { scale }] }]}
       >
         <View ref={bubbleRef} collapsable={false} style={s.face}>
           <Image source={require('../../../assets/oli-button.png')} style={s.img} resizeMode="cover" fadeDuration={0} />

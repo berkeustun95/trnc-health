@@ -347,8 +347,43 @@ describe('new Home layout: the floating Oli bubble', () => {
     for (const decl of ['const [homeHubShown', 'const bubbleHome =']) expect(at(src, decl, decl)).toBeLessThan(selectorStart)
     expect(src).toMatch(/onHubShown=\{setHomeHubShown\}/)
   })
-  test('"You are in" needs a live location', () => {
-    expect(src).toMatch(/liveRegion=\{locationDenied \? null : liveRegion \|\| \(userLocation \? resolveRegion\(/)
+  // Runs App.js's own resume check and Home prop, on stand-in setters.
+  const resume = async decision => {
+    const start = at(src, 'const check = async trigger => {', 'check')
+    const body = src.slice(start, at(src.slice(start), '\n    }\n', 'end of check') + start + 6)
+    const state = { cityNow: 'kyrenia', liveRegion: 'kyrenia' }
+    const check = new Function('evaluateCityWelcome', 'setDetectedRegion', 'setLiveRegion', 'setCityNow', 'fetchWeather', 'setCityWelcome',
+      `const cancelled = false\n${body}\nreturn check`)(
+      async () => decision, () => {}, v => { state.liveRegion = v }, v => { state.cityNow = v }, () => {}, () => {})
+    await check('foreground')
+    const expr = src.match(/\n +liveRegion=\{(.*)\}\n/)[1]
+    const oldFix = { latitude: 35.34, longitude: 33.32 }
+    const shown = new Function('locationDenied', 'cityNow', 'liveRegion', 'userLocation', 'resolveRegion', `return (${expr})`)(
+      false, state.cityNow, state.liveRegion, oldFix, () => 'kyrenia')
+    return { shown, kept: state.liveRegion }
+  }
+  test('"You are in" follows a resume with a fix in the TRNC', async () => {
+    expect((await resume({ region: 'famagusta', coords: {}, show: false })).shown).toBe('famagusta')
+  })
+  test('"You are in" goes on a resume with a fix outside the TRNC', async () => {
+    expect((await resume({ region: null, coords: { latitude: 34.9, longitude: 33.6 }, show: false })).shown).toBeNull()
+  })
+  test('"You are in" goes on a resume with no fix, while today\'s Home keeps the district', async () => {
+    expect(await resume({ region: null, coords: null, show: false })).toEqual({ shown: null, kept: 'kyrenia' })
+  })
+  test('each new fix sets the district, declared above the selector', () => {
+    expect(src).toMatch(/useEffect\(\(\) => \{ if \(userLocation\) setCityNow\(resolveRegion\(userLocation\.latitude, userLocation\.longitude\)\) \}, \[userLocation\]\)/)
+    expect(at(src, 'const [cityNow, setCityNow]', 'cityNow')).toBeLessThan(selectorStart)
+  })
+  test('declining "turn on location" is not an unhandled rejection', () => {
+    expect(src).toMatch(/const loc = await askedFix\(Location\.Accuracy\.Balanced\)\.catch\(\(\) => null\)/)
+  })
+  test('the Oli tutorial ring is round under the new layout only; other steps keep 14', () => {
+    expect(src).toMatch(/oli: true, ringRadius: HOME_LAYOUT \? radii\.pill : undefined/)
+    expect(src).toMatch(/import \{[^}]*\bradii\b[^}]*\} from '\.\/constants\/theme'/)
+    const coach = fs.readFileSync(path.join(__dirname, '..', 'screens', 'TutorialCoachMarks.js'), 'utf8')
+    expect(coach).toMatch(/ringRadius = 14 \} = cur/)
+    expect(coach).toMatch(/s\.ring, \{[^}]*borderRadius: ringRadius \}/)
   })
   test('the bubble saves its own position, never the docked-bar one', () => {
     const bubble = fs.readFileSync(path.join(__dirname, '..', 'components', 'home', 'redesign', 'OliBubble.js'), 'utf8')

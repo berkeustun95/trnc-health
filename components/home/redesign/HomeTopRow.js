@@ -6,13 +6,13 @@ import { PAGE_INSET } from './ServicePanels'
 
 // The unkeylined mark: this row sits on the light page ground, not on a photo.
 const LOGO = require('../../../assets/brand/v2/ada-logo-full.webp')
-const ROW_H = 44
+export const ROW_H = 44
 
 export default function HomeTopRow({ lang, hasUnread, hideActions, onShowNotifs, onOpenMenu, hamburgerRef }) {
   const insets = useSafeAreaInsets()
   return (
     <View style={[s.row, { marginTop: insets.top }]}>
-      <Image source={LOGO} style={s.logo} resizeMode="contain" accessibilityRole="image" accessibilityLabel="ADA" />
+      <Image source={LOGO} style={s.logo} resizeMode="contain" accessible accessibilityRole="image" accessibilityLabel="ADA" />
       {!hideActions && (
         <View style={s.actions}>
           <IconButton icon="notifications-outline" variant="soft" onPress={onShowNotifs}

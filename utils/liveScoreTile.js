@@ -62,7 +62,7 @@ function teamCover(teamFollows, matches) {
 function emblem(m, side, supabaseUrl) {
   const prefix = `${(supabaseUrl || '').replace(/\/+$/, '')}/storage/v1/object/public/team-logos/`
   const url = m[`${side}_logo_url`]
-  const uri = typeof url === 'string' && url.startsWith(prefix) ? url : null
+  const uri = typeof url === 'string' && url.startsWith(prefix) && !url.includes('..') ? url : null
   return { side, teamId: m[`${side}_team_id`] ?? null, uri, fallback: uri === null }
 }
 

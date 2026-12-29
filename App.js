@@ -35,7 +35,7 @@ import { parseLinkPlaceDeepLink } from './utils/placeLink'
 import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
-import { colors, typeColors, shadow } from './constants/theme'
+import { colors, typeColors, shadow, radii } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
@@ -597,6 +597,9 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [userLocation, setUserLocation] = useState(null)
   const [locationDenied, setLocationDenied] = useState(false)
+  // New Home's "You're in X": only the district of a live fix. Unlike liveRegion, a resume with no fix clears it.
+  const [cityNow, setCityNow] = useState(null)
+  useEffect(() => { if (userLocation) setCityNow(resolveRegion(userLocation.latitude, userLocation.longitude)) }, [userLocation])
   // Redesign: can the OS still ask? false = permanently denied → the screens offer "Ayarları aç";
   // true (never asked, or "Şimdi değil") → they offer the explanation + OS pop-up again.
   const [locationCanAsk, setLocationCanAsk] = useState(true)
@@ -611,7 +614,7 @@ export default function App() {
     const r = await requestWithPrimer('location')
     setLocationCanAsk(r.canAskAgain)
     if (r.status !== 'granted') return
-    const loc = await askedFix(Location.Accuracy.Balanced)   // a tap: may ask to turn device location on
+    const loc = await askedFix(Location.Accuracy.Balanced).catch(() => null)   // a tap: may ask to turn device location on
     if (loc) { setUserLocation(loc.coords); setLocationDenied(false) }
   }, [locationCanAsk])
   // Back from Settings with location now allowed: pick it up without a relaunch.
@@ -1076,7 +1079,7 @@ export default function App() {
     // weather chip is new. A chip that is not rendered (no weather yet) measures null and
     // its step is skipped, like every other step here.
     if (REDESIGN) {
-      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang), oli: true })
+      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang), oli: true, ringRadius: HOME_LAYOUT ? radii.pill : undefined })
       if (weatherChip) steps.push({ ...weatherChip, title: t('homeWeatherTitle', lang),  body: t('hrCoachWeatherBody', lang) })
       if (duty)        steps.push({ ...duty,        title: t('hrCoachTilesTitle', lang), body: t('hrCoachTilesBody', lang) })
       if (map)         steps.push({ ...map,         title: t(EXPLORE_MAP_LIVE ? 'coachExploreTitle' : 'coachMapTitle', lang),
@@ -2458,6 +2461,7 @@ export default function App() {
       // Kept even when the card is suppressed: the home-city question uses it to
       // say "Looks like you're in Kyrenia" as a HINT. It never pre-selects.
       setDetectedRegion(decision?.region ?? null)
+      setCityNow(decision?.region ?? null)
       // No fix and no forced region: keep the last live district rather than dropping the
       // hero back to the home city. A fix OUTSIDE the TRNC does set null, and falls back.
       if (decision?.coords || decision?.region) setLiveRegion(decision.region ?? null)
@@ -3692,7 +3696,7 @@ export default function App() {
             // only — never stored, never setDeviceRegion, never the wizard's prefill.
             region={liveRegion || deviceRegion || profile?.region || 'nicosia'}
             onOpenOli={() => oliOpenRef.current?.()}
-            liveRegion={locationDenied ? null : liveRegion || (userLocation ? resolveRegion(userLocation.latitude, userLocation.longitude) : null)}
+            liveRegion={locationDenied ? null : cityNow}
             onHubShown={setHomeHubShown}
             /* ─── Bugün ADA'da: may this user be shown paid placement? ──────
                The ANSWER is computed here and the rule lives in one function

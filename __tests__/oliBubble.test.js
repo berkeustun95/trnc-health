@@ -11,9 +11,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import OliBubble, { OLI_BUBBLE_POS_KEY } from '../components/home/redesign/OliBubble'
 import { t } from '../constants/i18n'
 
-// Layer 400 x 800, top inset 40, 56pt bubble, 16 from the edge, 8 gap, bar 64 high sitting 20 up.
+// Layer 400 x 800, top inset 40, 44pt top row, 56pt bubble, 16 from the edge, 8 gap, bar 64 high sitting 20 up.
 const REST = { x: 328, y: 720 }
-const MIN_Y = 48
+const MIN_Y = 92
 const LEFT_X = 16
 
 let gesture
@@ -69,6 +69,28 @@ test('a saved y outside the screen is clamped, on either edge', async () => {
   await screen.unmount()
   await open({}, { saved: JSON.stringify({ edge: 'left', y: -300 }) })
   expect(at()).toEqual({ x: LEFT_X, y: MIN_Y })
+})
+
+test('a spot saved over the top row (bell, menu) comes down below it, and a drag stops there', async () => {
+  await open({}, { saved: JSON.stringify({ edge: 'right', y: 48 }) })
+  expect(at()).toEqual({ x: REST.x, y: MIN_Y })
+  await screen.unmount()
+  await AsyncStorage.clear()
+  const redraw = await open({})
+  await act(async () => { gesture.onPanResponderGrant(); gesture.onPanResponderRelease(null, { dx: 0, dy: -2000 }) })
+  await redraw()
+  expect(at()).toEqual({ x: REST.x, y: MIN_Y })
+  expect(JSON.parse(AsyncStorage.setItem.mock.calls[0][1])).toEqual({ edge: 'right', y: MIN_Y })
+})
+
+test('with reduce motion a press dims the bubble, and release or a lost gesture restores it', async () => {
+  await open({})
+  for (const end of [() => gesture.onPanResponderRelease(null, { dx: 0, dy: 0 }), () => gesture.onPanResponderTerminate()]) {
+    await act(async () => { gesture.onPanResponderGrant() })
+    expect(style().opacity).toBe(0.7)
+    await act(async () => { end() })
+    expect(style().opacity).toBe(1)
+  }
 })
 
 test('a release within the slop presses and saves nothing', async () => {

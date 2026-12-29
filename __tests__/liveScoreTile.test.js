@@ -229,6 +229,7 @@ describe('emblems', () => {
     ['missing', null], ['empty', ''], ['not a string', 5], ['another host', 'https://ktff.org/a.png'],
     ['another bucket', `${URL_}/storage/v1/object/public/avatars/a.png`],
     ['look-alike host', 'https://example.supabase.co.evil.test/storage/v1/object/public/team-logos/a.png'],
+    ['path that climbs out of the bucket', `${URL_}/storage/v1/object/public/team-logos/../avatars/a.png`],
   ])('%s logo: fallback, per emblem', (_name, url) => {
     const r = tile(now, { bells: [bell(1)], matches: [match(1, SAT, { home_logo_url: url })] })
     expect(r.emblems).toEqual([

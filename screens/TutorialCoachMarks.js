@@ -114,7 +114,7 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
     )
   }
 
-  const { x, y, w, h, title, body } = cur
+  const { x, y, w, h, title, body, ringRadius = 14 } = cur
   const hx = Math.max(0, x - PAD)
   const hy = Math.max(0, y - PAD)
   const hw = Math.min(w + PAD * 2, SW - hx)
@@ -138,7 +138,7 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
       <View style={[s.dark, { top: hy, left: 0, width: hx, height: hh }]} />
       <View style={[s.dark, { top: hy, left: hx + hw, right: 0, height: hh }]} />
 
-      <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh }]} />
+      <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh, borderRadius: ringRadius }]} />
 
       <View key={step} style={[s.tooltip, { left: tipLeft, width: tipW, top: tipTop }]}
         onLayout={e => {
@@ -159,7 +159,7 @@ const s = StyleSheet.create({
   root:     { elevation: 9999, zIndex: 9999 },
   dark:     { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.72)' },
   darkFill: { backgroundColor: 'rgba(0,0,0,0.72)' },
-  ring:     { position: 'absolute', borderRadius: 14, borderWidth: 2.5, borderColor: colors.primary, backgroundColor: 'transparent' },
+  ring:     { position: 'absolute', borderWidth: 2.5, borderColor: colors.primary, backgroundColor: 'transparent' },
   tooltip: {
     position: 'absolute',
     backgroundColor: '#fff',
