@@ -1174,6 +1174,14 @@
       "clearedOn": "2026-12-29",
       "clearedBy": "Berke, in chat 2026-12-29: \"Check-in sheet on iPhone: works\", clear #885 and #933. Tried on ADA Preview 674f3415 (iOS 01a2bcc9-fc15-714c)",
       "clear": "Only after Berke has seen it on Preview and says go in chat. Clear together with or before #885's hold."
+    },
+    {
+      "pr": 886,
+      "commit": "a5a08bd688fca851424557db45db4d9a0ba69ce6",
+      "what": "Elegance pass 1: one spacing scale (Nöbetçi, Etkinlikler, Yeme & İçme, Emlak, Keşfet)",
+      "since": "2026-12-24",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }

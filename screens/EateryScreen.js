@@ -160,7 +160,7 @@ const s = StyleSheet.create({
   shown:    { flex: 1 },
   hidden:   { flex: 1, display: 'none' },
   safe:     { flex: 1 },
-  content:  { paddingHorizontal: 16, paddingTop: space[8], gap: 14 },
+  content:  { paddingHorizontal: 16, paddingTop: space[8], gap: space[12] },
   row:      { flexDirection: 'row', alignItems: 'center', gap: space[12] },
   text:     { flex: 1 },
   name:     { ...type.rowTitle, color: colors.textPrimary },
