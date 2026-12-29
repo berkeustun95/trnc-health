@@ -1201,7 +1201,7 @@
     },
     {
       "pr": 891,
-      "commit": "d4d02025da0adad3ebb79e7495cd6edeb7292bb8",
+      "commit": "43fd28092311169a462b644ea7b1636191e674ae",
       "what": "Colour discipline: teal plus one accent on Home, Emlak list and Profil (customers and guests)",
       "since": "2026-12-25",
       "cleared": false,
