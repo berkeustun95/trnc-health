@@ -37,7 +37,7 @@ import {
   CategoryIcon, IconButton, ModuleScreen,
   RemoteImage,
 } from '../components/ui'
-import { colors as C, type, elevation, press } from '../constants/theme'
+import { colors as C, type, elevation, press, space } from '../constants/theme'
 
 // name_i18n[lang] if present, else fall through to the plain `name` column (never '').
 function extractI18n(obj, lang) {
@@ -925,9 +925,9 @@ const r = StyleSheet.create({
   cardFoot:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: -8 },
   cardFootLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   tilesWrap:    { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16 },
-  tile:         { width: '47%', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, padding: 16, gap: 10, ...elevation.card },
+  tile:         { width: '47%', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, padding: 16, gap: space[12], ...elevation.card },
   tileLabel:    { ...type.rowTitle, color: C.textPrimary },
-  tileCount:    { ...type.meta, color: C.textSecondary, marginTop: -6 },
+  tileCount:    { ...type.meta, color: C.textSecondary, marginTop: -8 },
   fab:          { position: 'absolute', bottom: 24, right: 16, width: 56, height: 56, borderRadius: 28,
                   backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center', ...elevation.floating },
 })
@@ -939,7 +939,7 @@ const s = REDESIGN ? { ...legacy, root: r.root, safe: r.safe, placeOverlay: r.pl
 const pm = StyleSheet.create({
   card:         { position: 'absolute', bottom: 24, left: 16, right: 16,
                   backgroundColor: colors.cardBg, borderRadius: 20, padding: 16, ...shadow },
-  row:          { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 },
+  row:          { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: space[12] },
   thumb:        { width: 56, height: 56, borderRadius: 12, flexShrink: 0 },
   thumbFallback:{ justifyContent: 'center', alignItems: 'center' },
   thumbEmoji:   { fontSize: 24 },
