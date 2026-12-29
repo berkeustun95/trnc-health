@@ -118,6 +118,8 @@ export function MunicipalSheet({ visible, onClose, lang }) {
 export function LanguageSheet({ visible, onClose, lang, onSelect }) {
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('menuLanguage', lang)} lang={lang}>
+      {/* Nine rows are taller than the sheet on short phones: shrink to the sheet's maxHeight and scroll. */}
+      <ScrollView style={s.langList} contentContainerStyle={s.langListIn} bounces={false} persistentScrollbar>
       {LANGUAGES.map(({ key, label }) => {
         const active = lang === key
         return (
@@ -128,6 +130,7 @@ export function LanguageSheet({ visible, onClose, lang, onSelect }) {
           </TouchableOpacity>
         )
       })}
+      </ScrollView>
     </BottomSheet>
   )
 }
@@ -242,6 +245,8 @@ const s = StyleSheet.create({
   hours:     { flexDirection: 'row', gap: 8, backgroundColor: colors.primaryLight, borderRadius: radii.md,
                padding: 10, marginBottom: 10 },
   hoursText: { ...type.small, color: colors.primaryDark },
+  langList:  { flexGrow: 0, flexShrink: 1, marginRight: -16 },   // the scrollbar sits in the sheet's gutter, clear of the tick
+  langListIn: { paddingRight: 16 },
   langRow:   { justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   aboutBody: { ...type.body, color: colors.textSecondary, marginBottom: 16 },
   kv:        { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12,
