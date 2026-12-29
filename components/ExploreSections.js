@@ -156,8 +156,8 @@ const s = StyleSheet.create({
   wrap:      { paddingBottom: 32 },
   headPad:   { paddingHorizontal: 16 },
   row:       { paddingHorizontal: space[16], gap: space[12] },
-  // 160 leaves 15pt of the third tile showing on a 375pt iPhone (168 left none): the only sign that the row scrolls.
-  tile:      { width: 160, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
+  // 152 leaves 16pt of the third tile showing on a 360dp Android and 31pt on a 375pt iPhone (160 left none on 360): the only sign that the row scrolls.
+  tile:      { width: 152, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
   photo:     { width: '100%', height: 104, backgroundColor: colors.border },
   photoIcon: { backgroundColor: colors.pageBase, alignItems: 'center', justifyContent: 'center' },
   body:      { paddingVertical: space[12], paddingHorizontal: space[8], gap: space[4], minHeight: 66 },
