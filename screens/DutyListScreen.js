@@ -249,8 +249,8 @@ function PharmacyCardRedesign({ item, showRegionBadge, lang, open = false, dim =
   )
 }
 
-function MesaryaNoteRedesign({ lang }) {
-  return <Text style={r.note}>{t('dutyMesaryaWeekdayNote', lang)}</Text>
+function MesaryaNoteRedesign({ lang, style }) {
+  return <Text style={[r.note, style]}>{t('dutyMesaryaWeekdayNote', lang)}</Text>
 }
 
 function DutyChip({ text, active, chevron, onPress }) {
@@ -620,7 +620,7 @@ export default function DutyListScreen({ onBack, lang, userLocation, locationDen
                       <Text style={r.regionTitle} accessibilityRole="header">
                         {none ? regionLabel(section.title, lang) : `${regionLabel(section.title, lang)} · ${section.data.length}`}
                       </Text>
-                      {none ? <MesaryaNoteRedesign lang={lang} /> : null}
+                      {none ? <MesaryaNoteRedesign lang={lang} style={r.noteUnderHead} /> : null}
                     </View>
                   </View>
                 )
@@ -832,7 +832,7 @@ const r = StyleSheet.create({
   panelPad:     { padding: space[16] },
   panelGap:     { marginTop: space[16] },
   line:         { height: StyleSheet.hairlineWidth, backgroundColor: withAlpha(C.textPrimary, 0.22), marginHorizontal: space[16] },
-  offer:        { paddingLeft: space[16], paddingRight: space[8] },
+  offer:        { paddingLeft: space[16], paddingRight: space[8], paddingVertical: space[4] },
   noteTime:     { paddingHorizontal: space[16], paddingTop: space[12] },
   regionHead:   { paddingHorizontal: space[16], paddingTop: space[12] },
   regionHeadNone: { paddingBottom: space[16] },
@@ -857,7 +857,8 @@ const r = StyleSheet.create({
   // backgroundColor explicit: borderRadius + borderWidth on Android renders opaque otherwise.
   pDir:         { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primary },
   pDirText:     { ...type.body, fontFamily: 'Inter_700Bold', color: C.primaryDark, flexShrink: 1 },
-  note:         { ...type.small, color: C.textSecondary, marginTop: space[4] },
+  note:         { ...type.small, color: C.textPrimary },
+  noteUnderHead: { marginTop: space[4] },
   updated:      { marginBottom: 8 },
   partial:      { flexShrink: 0, marginBottom: 12 },
   errorCard:    { backgroundColor: C.card, borderRadius: radii.card, padding: space[16], alignItems: 'center' },

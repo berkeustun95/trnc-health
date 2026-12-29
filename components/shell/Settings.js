@@ -1,7 +1,7 @@
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import SplashStatusBar from '../SplashStatusBar'
-import { colors, type, radii, elevation } from '../../constants/theme'
+import { colors, type, font, radii, elevation } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { ListRow, Button, useTabBarFootprint, PageCanvas } from '../ui'
 import { FADE_H } from '../ui/FloatingTabBar'
@@ -89,7 +89,7 @@ const s = StyleSheet.create({
   page:       { ...type.pageTitle, color: colors.textPrimary, marginBottom: 16 },
   group:      { marginTop: 20 },
   groupFlat:  { marginTop: 24 },
-  groupTitleFlat: { marginBottom: 0, marginLeft: 0 },
+  groupTitleFlat: { fontFamily: font.semibold, marginBottom: 0, marginLeft: 0 },
   groupTitle: { ...type.meta, color: colors.textSecondaryOnPage, marginBottom: 8, marginLeft: 4 },   // on the ground
   card:       { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 14 },
   guestCard:  { backgroundColor: colors.card, borderRadius: radii.card, padding: 16, alignItems: 'flex-start' },

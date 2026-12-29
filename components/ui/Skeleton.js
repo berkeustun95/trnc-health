@@ -25,9 +25,9 @@ export function DutyCardSkeleton({ style }) {
     <View style={[s.dutyRow, style]}>
       <View style={s.between}>
         <Bone width="58%" height={16} />
-        <Bone width={84} height={20} borderRadius={radii.pill} />
+        <Bone width={84} height={20} borderRadius={radii.xs} />
       </View>
-      <Bone width="34%" height={16} borderRadius={radii.pill} style={{ marginTop: 10 }} />
+      <Bone width="34%" height={16} borderRadius={radii.xs} style={{ marginTop: 10 }} />
       <Bone width="82%" height={12} style={{ marginTop: 10 }} />
       <View style={[s.between, { gap: 8, marginTop: 14 }]}>
         <Bone height={44} borderRadius={radii.md} style={{ flex: 1.35 }} />
