@@ -11,6 +11,7 @@ import { REGION_LABEL_KEY } from '../constants/regions'
 import { HOTEL_CLASS_STARS, HOTEL_CLASS_LABEL_KEY } from '../constants/hotels'
 import { hotelBookingUrl } from '../utils/hotelBooking'
 import { logContactEvent } from '../utils/logContactEvent'
+import CountBubble from './CountBubble'
 import { IconButton, RemoteImage } from './ui'
 
 export const HOTEL_INK = CAT.homeLife.ink
@@ -27,9 +28,9 @@ export function HotelMarker({ hotel, count, coordinate, onPress }) {
   return (
     <Marker coordinate={coordinate} tracksViewChanges={tracks} anchor={{ x: 0.5, y: 0.5 }} {...markerFlowProps()}
       onPress={e => { e.stopPropagation(); onPress() }}>
-      <View collapsable={false} style={count ? [m.cluster, { width: count < 10 ? 34 : 40, height: count < 10 ? 34 : 40 }] : m.pin}>
-        {count ? <Text style={m.count}>{count}</Text> : <Ionicons name="bed" size={15} color="#fff" />}
-      </View>
+      {count
+        ? <CountBubble count={count} size={count < 10 ? 34 : 40} fontSize={13} style={m.cluster} textStyle={m.count} />
+        : <View collapsable={false} style={m.pin}><Ionicons name="bed" size={15} color="#fff" /></View>}
     </Marker>
   )
 }

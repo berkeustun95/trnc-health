@@ -1154,6 +1154,14 @@
       "since": "2026-12-26",
       "cleared": false,
       "clear": "Not in the 4 Jan Döveç release; ships right after. Only after Berke has seen it on Preview (after 4 Jan) and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 905,
+      "commit": "21cb99a5298ad40cd789bb8744635d5bc49e21fe",
+      "what": "Keşfet map: number circles fit Android's marker picture instead of being cut at the edge (Android only)",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
