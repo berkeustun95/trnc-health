@@ -36,6 +36,9 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   Never add a second background surface.
 - Order (`screens/HomeScreen.js` renderHubRedesign): `RedesignHero` photo band → `OliBar` → widgets
   (duty / event, `Widgets.js`) → `DuyurularBanner` → favourites → the four `ServicePanels` → bottom ad slot.
+- New layout behind `HOME_LAYOUT` (dev + ADA Preview): 44pt top row → `StripSlider` → `CityLine` → the two
+  tiles → tour chip → Make Home yours → `DuyurularBanner` → Velesbit → favourites → all services → ad slot;
+  Oli floats beside the tab bar (`OliBubble`), no `OliBar` or photo hero.
 - Event banner (`EventBanner`): date line + title in ONE dark band at the TOP of the card (Berke approved
   the partner-visible change 2026-10-15): at the first scroll position the card's lower part is under the tab bar.
 - Fonts: Inter only today. `TILE_FONT_MANROPE` (Manrope tile labels) and `HOME_POLISH_LIVE` (Playfair
@@ -72,6 +75,9 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
 - A canvas fade sits under it: one stretched PNG (`assets/oli-scenes/canvas-fade.png`), never stepped
   views (they band over dark photos). Content scrolling under it pads with `useTabBarFootprint()` / `TabBarPad`.
 - It is drawn on Home's tabs only, not on module screens.
+- `besideBubble` (Home hub under `HOME_LAYOUT` only): right inset 16 + 56 + 8 for the Oli bubble; under 360pt
+  also bar padding 2, side tabs 44 wide, active pill padding 8 (14 at 360 and up), and the active label's text
+  growth capped at 1.15. Explore and Profile keep the full bar.
 
 ## 5. Module screens: full-screen photo behind see-through cards (`components/ui/ModuleScreen.js`)
 - The module's photo fills the screen under a black tint `MODULE_TINT` 0.25; a header band under the
