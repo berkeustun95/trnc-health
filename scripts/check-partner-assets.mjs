@@ -47,7 +47,25 @@ const walk = d => !existsSync(resolve(ROOT, d)) ? [] : readdirSync(resolve(ROOT,
   return statSync(resolve(ROOT, rel)).isDirectory() ? walk(rel) : [rel]
 })
 const onDisk = walk(DIR).filter(f => /\.(png|jpe?g|webp)$/i.test(f))
-const mapped = new Set(entries.map(e => e.path))
+
+// Components that require() a partner file directly instead of through the map. Listed by hand, like
+// CONFIGS below: scanning the whole app would let any stray require() hide an unwired photo.
+const DIRECT = ['components/dovec/DovecLogo.js']
+const direct = []
+for (const file of DIRECT) {
+  const code = existsSync(resolve(ROOT, file)) ? readFileSync(resolve(ROOT, file), 'utf8') : ''
+  const found = code.split('\n').filter(l => !/^\s*\/\//.test(l))
+    .flatMap(l => [...l.matchAll(/require\('([^']+)'\)/g)])
+    .map(m => relative(ROOT, resolve(ROOT, dirname(file), m[1])))
+    .filter(f => f.startsWith(`${DIR}/`))
+  if (!found.length) {
+    console.error(`\n  partners: ${file} is listed as loading partner files directly, but no require() of one was found.`)
+    console.error('  It moved, or loads them another way. Fix the DIRECT list or the parser.\n')
+    process.exit(1)
+  }
+  direct.push(...found.map(path => ({ file, path })))
+}
+const mapped = new Set([...entries, ...direct].map(e => e.path))
 
 // ─── EVERY config that names asset keys, not just the first one ─────────────
 //
@@ -116,6 +134,7 @@ for (const [file, exportName] of CONFIGS) {
 const keys       = new Set(entries.map(e => e.key))
 const unwired    = onDisk.filter(f => !mapped.has(f))                       // FATAL
 const brokenReq  = entries.filter(e => !e.commented && !existsSync(resolve(ROOT, e.path)))  // FATAL
+const brokenDirect = direct.filter(e => !existsSync(resolve(ROOT, e.path)))  // FATAL
 const notInMap   = [...declared].filter(k => !keys.has(k))                  // FATAL — a typo
 const waiting    = entries.filter(e => e.commented && !existsSync(resolve(ROOT, e.path)))   // normal
 const readyToWire= entries.filter(e => e.commented && existsSync(resolve(ROOT, e.path)))    // FATAL
@@ -124,14 +143,16 @@ const live       = entries.filter(e => !e.commented && existsSync(resolve(ROOT, 
 console.log('')
 console.log(`  partner assets: ${entries.length} map entries · ${onDisk.length} image file(s) under ${DIR}/`)
 console.log(`    live (wired + on disk) : ${live.length}`)
+console.log(`    loaded by a component  : ${direct.length - brokenDirect.length}   (${DIRECT.join(', ')})`)
 console.log(`    waiting for the file   : ${waiting.length}   <- normal before a drop`)
 console.log(`    declared in config      : ${declared.size} key(s) across `
   + `${configCount} partner(s) in ${CONFIGS.map(c => c[0].replace('constants/', '')).join(' + ')}`)
 
 const fatal = []
-for (const f of unwired) fatal.push(`${f} is on disk but NO map entry references it — it will never render`)
+for (const f of unwired) fatal.push(`${f} is on disk but no map entry or listed component references it — it will never render`)
 for (const e of readyToWire) fatal.push(`${e.path} has arrived but its entry is still COMMENTED in ${MAPSRC}`)
 for (const e of brokenReq) fatal.push(`${MAPSRC} require()s ${e.path}, which does not exist — the bundler will fail`)
+for (const e of brokenDirect) fatal.push(`${e.file} require()s ${e.path}, which does not exist — the bundler will fail`)
 for (const k of notInMap) fatal.push(`a partner config declares key '${k}' with no entry in ${MAPSRC} — a typo here renders nothing and errors nowhere`)
 
 if (fatal.length) {
