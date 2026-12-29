@@ -1201,11 +1201,19 @@
     },
     {
       "pr": 891,
-      "commit": "ccfd5c9e3ff24909446191a1095545c9f3e62813",
+      "commit": "d4d02025da0adad3ebb79e7495cd6edeb7292bb8",
       "what": "Colour discipline: teal plus one accent on Home, Emlak list and Profil (customers and guests)",
       "since": "2026-12-25",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 939,
+      "commit": "ec6f01b5c387c2e731a1547d58bf53823554a092",
+      "what": "Keşfet rows: cards 152 wide so the next one shows on 360 wide Androids too (follow-up to #938)",
+      "since": "2026-12-29",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #938's hold. Merge with a merge commit, never squash."
     }
   ]
 }
