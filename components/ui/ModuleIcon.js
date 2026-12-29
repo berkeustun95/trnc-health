@@ -19,9 +19,13 @@ export default function ModuleIcon({ mod, size = 24, color, bold }) {
   const drawn = Object.hasOwn(images, name)
   const drop = () => { failed.add(name); redraw(n => n + 1) }
   useEffect(() => {
-    if (!drawn) return
+    if (!drawn || failed.has(name)) return
     let alive = true
-    check(name).then(ok => { if (alive && !ok) drop() })
+    check(name).then(ok => {
+      if (ok) return
+      failed.add(name)
+      if (alive) redraw(n => n + 1)
+    })
     return () => { alive = false }
   }, [name])
   if (!drawn || failed.has(name)) {

@@ -21,7 +21,7 @@ import DovecEntryCard from '../components/dovec/DovecEntryCard'
 import DovecProjectsScreen from './DovecProjectsScreen'
 import { loadDovec } from '../utils/loadDovec'
 import { dovecShown } from '../constants/dovec'
-import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion, space } from '../constants/theme'
+import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion, space, ellipsizeSlack } from '../constants/theme'
 import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
@@ -1302,7 +1302,7 @@ const redesignCs = StyleSheet.create({
   // Solid white, so 7.58 holds over any photo.
   intentBadge:         { position: 'absolute', top: 12, left: 12, maxWidth: CARD_W - 24, flexDirection: 'row', alignItems: 'center', gap: 5,
                          paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.card },
-  intentBadgeText:     { ...type.small, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
+  intentBadgeText:     { ...type.small, ...ellipsizeSlack, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },

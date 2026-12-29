@@ -47,7 +47,7 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
 - Module icons are ADA's own line set (elegance pass a, Berke 2026-12-25): one SVG per module in `assets/icons/modules/` (24 grid, stroke 1.7,
   round ends, no fill), built into one small picture each by `node scripts/build-module-icons.mjs` and drawn, tinted, by `ModuleIcon` /
   `CategoryIcon mod={…}`. Pictures, not react-native-svg (store build) and not a font (a damaged font shows wrong characters). A module with
-  no drawing, or a picture that does not load, shows its Ionicon. New module = new SVG + re-run the script; never edit `png/`, `built.json`
+  no drawing, or a picture that does not load or is damaged, shows its Ionicon. New module = new SVG + re-run the script; never edit `png/`, `built.json`
   or `moduleIconImages.js` by hand. `__tests__/moduleIcons.test.js` guards it.
 - Icon well: `CategoryIcon`, 52×52, radius `radii.tile` (16), background = `colors.soft` for every tile,
   icon = the category's ink (elegance pass d, Berke 2026-12-25; was the category's soft tint), icon size `round(size × 0.46)`.

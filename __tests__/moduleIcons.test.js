@@ -1,10 +1,10 @@
 // ADA's own module icons: every module on Home and in Tüm hizmetler has a drawing, its picture is up to date, and
 // the tile draws it. A picture that does not load shows the Ionicon the app had before, never an empty tile.
-import React from 'react'
+import React, { Profiler } from 'react'
 import fs from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
-import { render, screen, fireEvent } from '@testing-library/react-native'
+import { render, screen, fireEvent, act } from '@testing-library/react-native'
 import { HOME_GROUPS, moduleById } from '../constants/homeGroups'
 import { category, colors, contrastRatio } from '../constants/theme'
 import images from '../constants/moduleIconImages'
@@ -129,5 +129,31 @@ test('a damaged file on the phone shows the icon the app had before, with no err
   expect(screen.getAllByText(`ion:${moduleById('cars').icon}:24`)).toHaveLength(2)
   expect(drawnUris()).toEqual(['file:///towing'])
   expect(read).toHaveBeenCalledTimes(2)
+  mockFiles = null
+})
+
+test('a file that cannot be read shows the old icon; a picture from the network is not read at all', async () => {
+  const read = jest.fn(async () => { throw new Error('unreadable') })
+  mockFiles = { readAsStringAsync: read }
+  images.games = { uri: 'file:///games' }; images.esim = { uri: 'http://dev/esim.png' }
+  await render(<><ModuleIcon mod={moduleById('games')} /><ModuleIcon mod={moduleById('esim')} /></>)
+  await screen.findByText(`ion:${moduleById('games').icon}:24`)
+  expect(drawnUris()).toEqual(['http://dev/esim.png'])
+  expect(read.mock.calls.map(c => c[0])).toEqual(['file:///games'])
+  mockFiles = null
+})
+
+test('a damaged file found after its tile has left the screen is remembered for the next tile', async () => {
+  let answer
+  mockFiles = { readAsStringAsync: () => new Promise(done => { answer = done }) }
+  images.transport = { uri: 'file:///transport' }
+  await render(<ModuleIcon mod={moduleById('transport')} />)
+  await screen.unmount()
+  await act(async () => { answer('') })
+  const draws = []
+  await render(<Profiler id="tile" onRender={(_, phase) => draws.push(phase)}><ModuleIcon mod={moduleById('transport')} /></Profiler>)
+  expect(draws).toEqual(['mount'])   // the old icon from the first frame, no flash of the damaged one
+  expect(drawnUris()).toEqual([])
+  expect(screen.getByText(`ion:${moduleById('transport').icon}:24`)).toBeTruthy()
   mockFiles = null
 })

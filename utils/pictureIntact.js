@@ -24,7 +24,8 @@ export function pngComplete(s) {
 }
 
 // Android draws half of a half-written picture and reports no error, so the file itself is read. Not compared by
-// fingerprint: a store build may re-compress a PNG. A picture inside the signed app has no file:// address and needs no check.
+// fingerprint: a store build may re-compress a PNG. On Android a picture inside
+// the signed app has no file:// address and needs no check; on iPhone it has one and is read too.
 export async function pictureIntact(source) {
   const uri = Image.resolveAssetSource(source)?.uri
   const files = requireOptionalNativeModule('ExponentFileSystem')

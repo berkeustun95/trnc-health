@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react-native'
 import { IntentBadge } from '../screens/AccommodationScreen'
 import PropertyDetailScreen from '../screens/PropertyDetailScreen'
 import { t, LANGUAGES } from '../constants/i18n'
-import { colors, category, contrastRatio } from '../constants/theme'
+import { colors, category, contrastRatio, ellipsizeSlack } from '../constants/theme'
 
 jest.mock('../lib/supabase', () => ({ supabase: {} }))
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'))
@@ -25,7 +25,7 @@ test.each(TYPES)('%s: white pill, teal text, its own teal icon, in every languag
     const root = screen.toJSON()
     expect(flat(root).backgroundColor).toBe(colors.card)
     expect(root.props.pointerEvents).toBe('none')
-    expect(flat(screen.getByText(t(key, lang))).color).toBe(colors.primaryDark)
+    expect(flat(screen.getByText(t(key, lang)))).toMatchObject({ color: colors.primaryDark, ...ellipsizeSlack })
     expect(screen.getByText(`icon:${icon}:${colors.primaryDark}:20`)).toBeTruthy()
     await screen.unmount()
   }

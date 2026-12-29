@@ -6,7 +6,7 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, shadow, category as CAT, type, radii, elevation, TAP, space } from '../constants/theme'
+import { colors, shadow, category as CAT, type, radii, elevation, TAP, space, ellipsizeSlack } from '../constants/theme'
 import { REDESIGN } from '../constants/redesign'
 import { IconButton, InfoRow, ContactBar, Button, RemoteImage, PageCanvas } from '../components/ui'
 import { useCoveredTopBar, CoveredBand } from '../components/ui/DetailScaffold'
@@ -636,7 +636,7 @@ const rs = StyleSheet.create({
                  paddingHorizontal: space[16], paddingTop: space[16], minHeight: 300 },
   tagRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: space[8], marginBottom: space[8] },
   tag:         { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  tagText:     { ...type.meta, fontFamily: 'Inter_700Bold' },
+  tagText:     { ...type.meta, ...ellipsizeSlack, fontFamily: 'Inter_700Bold' },
   title:       { ...type.detailTitle, color: colors.textPrimary },
   price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: space[8] },
   rows:        { marginTop: 12 },
