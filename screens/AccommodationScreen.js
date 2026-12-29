@@ -1296,7 +1296,7 @@ const redesignCs = StyleSheet.create({
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
-                         backgroundColor: colors.card },
+                         backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.border },
   intentDot:           { ...legacyCs.intentDot, backgroundColor: colors.primary },
   // One look for every type (Berke, 2026-12-25): the icon tells sale, rent and short term apart, not the colour.
   // Solid white, so 7.58 holds over any photo.

@@ -51,8 +51,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
 - `category.ada` (`primaryLight` / `primaryDark`) = ADA's own rows with no module group: Profil's Tercihler, Destek and Yasal, for
   guests and customers only (`SettingsGroups calm`); provider roles keep the group tints.
 - `DuyurularBanner` deadline pill: solid white, `primaryDark` text (7.58), so a deadline is not missed (Berke, 2026-12-25). No peach.
-- Emlak type badges on listing photos (`IntentBadge`): one look for every type, solid white pill, `primaryDark` text and a 16pt filled
-  icon (sale `pricetag`, rent `key`, short term `calendar`). The icon tells the types apart, never a colour (Berke, 2026-12-25).
+- Emlak type badges on listing photos (`IntentBadge`): one look for every type, solid white pill, `primaryDark` 13pt bold text and a
+  20pt filled icon, 16pt on the detail page's tags (sale `pricetag`, rent `key`, short term `calendar`). The icon tells the types apart, never a colour (Berke, 2026-12-25).
 - A listing without a photo is teal (`category.ada`) on the list and on its whole detail page; with a photo the detail page keeps `homeLife`.
 - Tile label: 11pt, `Inter_500Medium` (Medium, not SemiBold), `colors.tileInk`, centred, fixed
   two-line box `GRID_LABEL_HEIGHT` (`constants/homeModules.js`) so rows keep one rhythm in all 9 languages.

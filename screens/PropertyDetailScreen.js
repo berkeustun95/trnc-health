@@ -508,7 +508,7 @@ function PropertyDetailRedesign({
         <View style={rs.sheet}>
           <View style={rs.tagRow}>
             <View style={[rs.tag, { backgroundColor: c.bg }]}>
-              <Ionicons name="home-outline" size={13} color={c.ink} />
+              <Ionicons name="home-outline" size={16} color={c.ink} />
               <Text style={[rs.tagText, { color: c.ink }]} numberOfLines={1}>{typeLabel(prop.property_type, lang)}</Text>
             </View>
             <View style={[rs.tag, { backgroundColor: colors.primaryLight }]}>
