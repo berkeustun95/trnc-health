@@ -1222,6 +1222,14 @@
       "since": "2026-12-29",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 941,
+      "commit": "c26259631cff06437b1b15bf14957a935b33ff0e",
+      "what": "Language list scrolls on small phones (Profil and first-open screens)",
+      "since": "2026-12-29",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
