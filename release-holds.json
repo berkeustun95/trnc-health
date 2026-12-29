@@ -1184,8 +1184,16 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
+      "pr": 938,
+      "commit": "71eb4012654a2937fbb4dcf829be44e59792ad0d",
+      "what": "Keşfet rows: cards 160 wide so the next one shows on small iPhones (follow-up to #886)",
+      "since": "2026-12-29",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #886's hold. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 888,
-      "commit": "d4dea5cbe70ca08d75933010ca904a921838d62c",
+      "commit": "f2dd02213ffb79cb95d3ca24390750ab61e50982",
       "what": "Elegance pass 2: fewer boxes (Nöbetçi, Etkinlik detail, Profil for guests and customers); depends on #886",
       "since": "2026-12-25",
       "cleared": false,
