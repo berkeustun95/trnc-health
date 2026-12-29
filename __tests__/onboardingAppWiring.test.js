@@ -386,7 +386,8 @@ describe('new Home layout: the floating Oli bubble', () => {
     expect(src).toMatch(/import \{[^}]*\bradii\b[^}]*\} from '\.\/constants\/theme'/)
     const coach = fs.readFileSync(path.join(__dirname, '..', 'screens', 'TutorialCoachMarks.js'), 'utf8')
     expect(coach).toMatch(/ringRadius = 14 \} = cur/)
-    expect(coach).toMatch(/ringRadius >= hw \/ 2 && ringRadius >= hh \/ 2 && \(\s*<View testID="coach-round-cutout"/)
+    expect(coach).toMatch(/\{HOME_LAYOUT && \(\s*<View testID="coach-round-cutout"/)
+    expect(coach).toMatch(/\(HOME_LAYOUT && layer\) \|\| win/)
     expect(coach).toMatch(/s\.ring, \{[^}]*borderRadius: ringRadius \}/)
   })
   test('the bubble saves its own position, never the docked-bar one', () => {

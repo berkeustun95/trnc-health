@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addBackListener } from '../utils/backHandler'
 import { colors } from '../constants/theme'
 import { t } from '../constants/i18n'
+import { HOME_LAYOUT } from '../constants/redesign'
 
 // The tour must never trap a user (iPad freeze, 2026-10-02). Rules:
 //   · Atla / İleri live in a FIXED CONTROL BAR rendered on every step — even one whose bubble
@@ -36,7 +37,10 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
   const [blocked, setBlocked]   = useState(false)
   const [measured, setMeasured] = useState({ step: -1, h: 0 })
   const laidOutStep = useRef(-1)
-  const { width: SW, height: SH } = useWindowDimensions()
+  const win = useWindowDimensions()
+  // Android's window height can leave out the system bars while targets are measured against the full layer.
+  const [layer, setLayer] = useState(null)
+  const { width: SW, height: SH } = (HOME_LAYOUT && layer) || win
   const insets = useSafeAreaInsets()
 
   const active = visible && steps.length > 0 && step < steps.length
@@ -77,6 +81,11 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
 
   if (!active) return null
 
+  const onLayer = e => {
+    const { width, height } = e.nativeEvent.layout
+    if (layer?.width !== width || layer?.height !== height) setLayer({ width, height })
+  }
+
   async function advance() {
     if (blocked) return
     setBlocked(true)
@@ -107,7 +116,7 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
 
   if (!placeable) {
     return (
-      <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true}>
+      <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true} onLayout={onLayer}>
         <View style={[StyleSheet.absoluteFill, s.darkFill]} />
         {controls}
       </View>
@@ -119,6 +128,7 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
   const hy = Math.max(0, y - PAD)
   const hw = Math.min(w + PAD * 2, SW - hx)
   const hh = Math.min(h + PAD * 2, SH - hy)
+  const r = Math.min(ringRadius, hw / 2, hh / 2)
 
   // Bubble: phone-card wide, centred on the target, below it if it fits, else above, else clamped —
   // always inside the safe area and clear of the control bar.
@@ -131,18 +141,18 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, o
   const tipTop = below <= maxTop ? below : above >= minTop ? above : Math.max(minTop, Math.min(below, maxTop))
 
   return (
-    <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true}>
+    <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true} onLayout={onLayer}>
       {/* Four dark rectangles create the spotlight cutout */}
       <View style={[s.dark, { top: 0, left: 0, right: 0, height: hy }]} />
       <View style={[s.dark, { top: hy + hh, left: 0, right: 0, bottom: 0 }]} />
       <View style={[s.dark, { top: hy, left: 0, width: hx, height: hh }]} />
       <View style={[s.dark, { top: hy, left: hx + hw, right: 0, height: hh }]} />
 
-      {/* A round target (floating Oli): darken the square cutout's corners up to the ring. */}
-      {ringRadius >= hw / 2 && ringRadius >= hh / 2 && (
+      {/* Darken the square cutout's corners up to the ring. */}
+      {HOME_LAYOUT && (
         <View testID="coach-round-cutout" pointerEvents="none" style={[s.clip, { top: hy, left: hx, width: hw, height: hh }]}>
-          <View style={[s.corners, { top: -hh / 2, left: -hw / 2, width: hw * 2, height: hh * 2,
-            borderWidth: Math.min(hw, hh) / 2, borderRadius: Math.max(hw, hh) }]} />
+          <View style={[s.corners, { top: -r, left: -r, width: hw + r * 2, height: hh + r * 2,
+            borderWidth: r, borderRadius: r * 2 }]} />
         </View>
       )}
       <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh, borderRadius: ringRadius }]} />

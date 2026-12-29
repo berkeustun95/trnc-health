@@ -115,6 +115,16 @@ test('a real drag saves edge and y, and does not press', async () => {
   expect(at()).toEqual({ x: LEFT_X, y: 620 })
 })
 
+test('dropped just above the resting place it settles into it; further up it stays', async () => {
+  const redraw = await open()
+  await act(async () => { gesture.onPanResponderGrant(); gesture.onPanResponderRelease(null, { dx: -12, dy: -20 }) })
+  await redraw()
+  expect(at()).toEqual(REST)
+  await act(async () => { gesture.onPanResponderGrant(); gesture.onPanResponderRelease(null, { dx: 0, dy: -40 }) })
+  await redraw()
+  expect(at()).toEqual({ x: REST.x, y: REST.y - 40 })
+})
+
 test("coach 'hide' is invisible and takes no touches", async () => {
   await open({ coach: 'hide' })
   expect(style().opacity).toBe(0)

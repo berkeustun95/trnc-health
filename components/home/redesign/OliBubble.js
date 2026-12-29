@@ -11,6 +11,7 @@ import { TAB_BAR_H, OLI_BUBBLE_SIZE as SIZE, OLI_BUBBLE_EDGE as EDGE, OLI_BUBBLE
 // Not OliGuide's '@trnc_oli_pos': that position was saved against the old docked bar.
 export const OLI_BUBBLE_POS_KEY = '@ada_oli_bubble_pos'
 const TAP_SLOP = 10
+const DOCK_SNAP = 24   // dropped this close to the resting place, it settles into it
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), Math.max(min, max))
 
@@ -115,7 +116,9 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
         const b = boundsRef.current
         const x = clamp(dragFrom.current.x + g.dx, 0, b.width - SIZE)
         const edge = x + SIZE / 2 < b.width / 2 ? 'left' : 'right'
-        const y = clamp(dragFrom.current.y + g.dy, b.minY, edge === 'left' ? b.leftMaxY : b.rightMaxY)
+        const max = edge === 'left' ? b.leftMaxY : b.rightMaxY
+        const dropped = clamp(dragFrom.current.y + g.dy, b.minY, max)
+        const y = dropped > max - DOCK_SNAP ? max : dropped
         restRef.current = { edge, y }
         settle()
         AsyncStorage.setItem(OLI_BUBBLE_POS_KEY, JSON.stringify({ edge, y })).catch(() => {})
