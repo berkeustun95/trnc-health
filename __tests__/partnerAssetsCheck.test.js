@@ -17,7 +17,7 @@ const run = () => {
 }
 const edit = (f, from, to) => {
   const s = fs.readFileSync(at(f), 'utf8')
-  expect(s).toContain(from)
+  expect(s).toMatch(from)
   fs.writeFileSync(at(f), s.replace(from, to))
 }
 
@@ -26,11 +26,19 @@ beforeEach(() => {
   for (const d of ['scripts', 'components/dovec']) fs.mkdirSync(at(d), { recursive: true })
   for (const f of ['scripts/check-partner-assets.mjs', LOGO]) fs.copyFileSync(path.join(ROOT, f), at(f))
   fs.symlinkSync(path.join(ROOT, 'constants'), at('constants'))
-  fs.cpSync(path.join(ROOT, 'assets/partners'), at('assets/partners'), { recursive: true })
+  // Stand-in files built from the map, not the real folder: photos that have landed but are not wired yet
+  // must turn partners:check red, never the whole test suite.
+  const map = fs.readFileSync(path.join(ROOT, 'constants/partnerAssets.js'), 'utf8')
+  const wired = [...map.matchAll(/^\s*'[^']+'\s*:\s*require\('\.\.\/([^']+)'\)/gm)].map(m => m[1])
+  expect(wired.length).toBeGreaterThan(0)
+  for (const f of [...wired, NAVY, WHITE]) {
+    fs.mkdirSync(path.dirname(at(f)), { recursive: true })
+    fs.writeFileSync(at(f), '')
+  }
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-test('passes on the repo as it is', () => {
+test('passes with the map and the logo component as they are', () => {
   const r = run()
   expect(r.out).toContain('OK — every file on disk is wired')
   expect(r.code).toBe(0)
@@ -43,8 +51,13 @@ test('a partner picture nothing uses still fails, and only that one', () => {
   expect(r.out.match(/✗ .*/g)).toEqual([expect.stringContaining('assets/partners/dovec/unused.png is on disk')])
 })
 
-test('a logo the component no longer loads fails, also when only commented out', () => {
-  edit(LOGO, '  white: require(', '  // white: require(')
+test.each([
+  ['a line comment', '// $&'],
+  ['a block comment', '/* $& */'],
+  ['a block comment over several lines', '/*\n$&\n*/'],
+  ['a comment after code', 'white: null, // $&'],
+])('a logo the component no longer loads fails: %s', (_, to) => {
+  edit(LOGO, /white: require\(.*$/m, to)
   const r = run()
   expect(r.code).toBe(1)
   expect(r.out).toContain(`${WHITE} is on disk`)

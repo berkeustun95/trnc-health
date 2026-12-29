@@ -54,8 +54,8 @@ const DIRECT = ['components/dovec/DovecLogo.js']
 const direct = []
 for (const file of DIRECT) {
   const code = existsSync(resolve(ROOT, file)) ? readFileSync(resolve(ROOT, file), 'utf8') : ''
-  const found = code.split('\n').filter(l => !/^\s*\/\//.test(l))
-    .flatMap(l => [...l.matchAll(/require\('([^']+)'\)/g)])
+  const live = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  const found = [...live.matchAll(/require\('([^']+)'\)/g)]
     .map(m => relative(ROOT, resolve(ROOT, dirname(file), m[1])))
     .filter(f => f.startsWith(`${DIR}/`))
   if (!found.length) {
