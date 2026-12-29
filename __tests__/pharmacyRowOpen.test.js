@@ -88,7 +88,7 @@ test('a tap opens the full address in the same card and dims the others; a secon
   // Only the contents fade: a faded card let the page photo show through and muddied the text (test phone, 22 Dec).
   let shell = card('BETA').parent; while (shell && !(shell.type === 'View' || shell.type?.displayName === 'View') ) shell = shell.parent
   const { StyleSheet } = require('react-native')
-  expect(StyleSheet.flatten(shell.props.style).backgroundColor).toBe('#fff')
+  expect(StyleSheet.flatten(shell.props.style).backgroundColor).toBe(require('../constants/theme').colors.card)   // opaque: one panel in pieces
   expect(StyleSheet.flatten(shell.props.style).opacity).toBeUndefined()
   await act(async () => { info('BETA').props.onPress() })            // another card: the open one moves
   expect(address('ALFA').props.numberOfLines).toBe(1)
@@ -120,4 +120,11 @@ test('with reduce motion off the dim fades instead of jumping', async () => {
   const before = timing.mock.calls.length
   await act(async () => { info('ALFA').props.onPress() })
   expect(timing.mock.calls.length).toBeGreaterThan(before)
+})
+
+test('a one-line row keeps a tap area of 62pt for opening the address', async () => {
+  await mount()
+  const slop = info('ALFA').props.hitSlop
+  // 20 name line + 4 gap + 18 address line, the smallest the row can be.
+  expect(42 + (slop?.top ?? 0) + (slop?.bottom ?? 0)).toBeGreaterThanOrEqual(62)
 })

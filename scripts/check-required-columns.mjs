@@ -23,6 +23,8 @@ const REQUIRED = [
   ['places', 'official_visit', '20261155_places_official_visit.sql'],
   // 20261157 — screens/EateryScreen.js COLS (a missing column empties Yeme-İçme for every user)
   ['eatery_partners', 'brand_color', '20261157_eatery_order_website.sql'],
+  // 20261321 — screens/EateryScreen.js COLS (automatic WhatsApp orders)
+  ['eatery_partners', 'auto_order_enabled', '20261321_eatery_auto_orders.sql'],
   // 20261247 — the eatery selects (EateryScreen COLS, Home strip, ExploreMapScreen) read the one-off closure date
   ['eatery_partners', 'closed_on', '20261247_eatery_hours.sql'],
   ['eatery_menu_items', 'adult_only', '20261157_eatery_order_website.sql'],

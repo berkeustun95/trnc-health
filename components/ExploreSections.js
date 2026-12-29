@@ -6,7 +6,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-nati
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { t } from '../constants/i18n'
-import { colors, type, radii, elevation, press } from '../constants/theme'
+import { colors, type, radii, elevation, press, space } from '../constants/theme'
 import { GROUP_META, categoryToGroup } from '../constants/exploreCategories'
 import { eventsInRange, eventIcon } from '../constants/mapEvents'
 import { maybeListedFilter } from '../utils/eventVisibility'
@@ -39,7 +39,7 @@ function Tile({ photo, thumb, icon, iconInk, title, meta, metaInk, onPress }) {
         : <View style={[s.photo, s.photoIcon]}><Ionicons name={icon} size={28} color={iconInk || colors.textSecondary} /></View>}
       <View style={s.body}>
         <Text style={s.title} numberOfLines={2}>{title}</Text>
-        {!!meta && <Text style={[s.meta, metaInk && { color: metaInk }]} numberOfLines={1}>{meta}</Text>}
+        {!!meta && <Text style={[s.meta, metaInk && { color: metaInk }]} numberOfLines={2}>{meta}</Text>}
       </View>
     </TouchableOpacity>
   )
@@ -155,11 +155,12 @@ export default function ExploreSections({ places, userLocation, lang, placeName,
 const s = StyleSheet.create({
   wrap:      { paddingBottom: 32 },
   headPad:   { paddingHorizontal: 16 },
-  row:       { paddingHorizontal: 16, gap: 10 },
-  tile:      { width: 168, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
+  row:       { paddingHorizontal: space[16], gap: space[12] },
+  // 152 leaves 16pt of the third tile showing on a 360dp Android and 31pt on a 375pt iPhone (160 left none on 360): the only sign that the row scrolls.
+  tile:      { width: 152, backgroundColor: colors.card, borderRadius: radii.card, overflow: 'hidden', ...elevation.card },
   photo:     { width: '100%', height: 104, backgroundColor: colors.border },
   photoIcon: { backgroundColor: colors.pageBase, alignItems: 'center', justifyContent: 'center' },
-  body:      { padding: 10, gap: 3, minHeight: 66 },
+  body:      { paddingVertical: space[12], paddingHorizontal: space[8], gap: space[4], minHeight: 66 },
   title:     { ...type.rowTitle, fontSize: 14, color: colors.textPrimary },
   meta:      { ...type.small, color: colors.textSecondary },
 })

@@ -20,7 +20,7 @@ const flat = n => StyleSheet.flatten(n.props.style)
 const TYPES = [['sale', 'accomSale', 'pricetag'], ['rent', 'accomRent', 'key'], ['short_term', 'accomShortTerm', 'calendar']]
 
 test.each(TYPES)('%s: white pill, teal text, its own teal icon, in every language', async (intent, key, icon) => {
-  for (const lang of Object.keys(LANGUAGES)) {
+  for (const lang of LANGUAGES.map(l => l.key)) {
     await render(<IntentBadge intent={intent} lang={lang} />)
     const root = screen.toJSON()
     expect(flat(root).backgroundColor).toBe(colors.card)
