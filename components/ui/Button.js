@@ -26,6 +26,7 @@ export default function Button({
   disabledHint, fullWidth = false, accessibilityLabel, selected, style,
   size,   // 'lg' = the 52pt pill used on the photo-led Welcome / onboarding
   wrap = false,   // opt-in: the label may take two centred lines instead of truncating
+  maxScale,       // opt-in: cap on the label's text scaling, for a button that must stay in a small space
 }) {
   const v = VARIANTS[variant] || VARIANTS.primary
   const off = disabled || loading
@@ -62,7 +63,7 @@ export default function Button({
           : (
             <>
               {!!icon && <Ionicons name={icon} size={18} color={v.fg} />}
-              <Text style={[s.label, wrap && s.wrapLabel, { color: v.fg }]} numberOfLines={wrap ? 2 : 1}>{title}</Text>
+              <Text style={[s.label, wrap && s.wrapLabel, { color: v.fg }]} numberOfLines={wrap ? 2 : 1} maxFontSizeMultiplier={maxScale}>{title}</Text>
             </>
           )}
       </TouchableOpacity>
