@@ -6,7 +6,7 @@ import { colors, type, radii, font } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { REGION_LABEL_KEY } from '../../../constants/regions'
 import { resolveHero } from '../../../constants/homeHero'
-import { weatherGroup, weatherLabelKey } from '../../../utils/facilityUtils'
+import { weatherChip } from './weatherChip'
 import { IconButton } from '../../ui'
 import HeroCreditSheet from '../HeroCreditSheet'
 import { rampLayers } from '../HomeHero'
@@ -51,11 +51,6 @@ const BOTTOM = rampLayers(0.35)
 const STEPS = TOP.length
 const LOGO = require('../../../assets/brand/v2/ada-logo-keyline-44.png')
 
-const WEATHER_ION = {
-  clear: 'sunny', partlyCloudy: 'partly-sunny', overcast: 'cloudy', fog: 'cloudy',
-  drizzle: 'rainy', rain: 'rainy', snow: 'snow', showers: 'rainy', thunder: 'thunderstorm',
-}
-
 // Short phones (VELES banner on): the Veles banner takes 76pt of Home's first screen, so the hero gives back 76.
 export const HERO_TOTAL_COMPACT = 154
 export const HERO_MIN_BODY_COMPACT = 100
@@ -81,11 +76,7 @@ export default function RedesignHero({
     ? t(REGION_LABEL_KEY[region], lang)
     : t('homeHeroFallbackTitle', lang)
   const height = heroHeight(insets.top, compact)
-  const cur = weatherData?.current
-  const temp = cur?.temperature_2m != null ? `${Math.round(cur.temperature_2m)}°` : null
-  // The tile's short forecast term for "partly cloudy" (ru/fr/es), as the tile had.
-  const condKey = cur ? weatherLabelKey(cur.symbol) : null
-  const cond = condKey ? t(condKey === 'weatherPartlyCloudy' ? 'hrWxPartlyTile' : condKey, lang) : null
+  const wx = weatherChip(weatherData, lang)
   const tappable = !!placeId
 
   const body = (
@@ -145,12 +136,12 @@ export default function RedesignHero({
         </TouchableOpacity>
         {/* Icon + temperature only; the condition is in the label and the weather sheet. No
             weather yet (loading, or the call failed — weatherData stays null) → no chip. */}
-        {!!temp && (
+        {!!wx.temp && (
           <TouchableOpacity ref={weatherRef} collapsable={false} style={[s.chip, s.wxChip]} onPress={onOpenWeather}
             hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="button"
-            accessibilityLabel={[t('homeWeatherTitle', lang), temp, cond].filter(Boolean).join(', ')}>
-            <Ionicons name={WEATHER_ION[weatherGroup(cur.symbol)] || 'thermometer'} size={WX_ICON} color={colors.onPrimary} />
-            <Text style={s.chipText} maxFontSizeMultiplier={chipCap}>{temp}</Text>
+            accessibilityLabel={wx.label}>
+            <Ionicons name={wx.icon} size={WX_ICON} color={colors.onPrimary} />
+            <Text style={s.chipText} maxFontSizeMultiplier={chipCap}>{wx.temp}</Text>
           </TouchableOpacity>
         )}
       </View>

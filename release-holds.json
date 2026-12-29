@@ -1216,6 +1216,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #938's hold. Merge with a merge commit, never squash."
     },
     {
+      "pr": 940,
+      "commit": "a4887bbb898b62aa9e40d3c13ce26438d61ed288",
+      "what": "New Home layout part 1 behind HOME_LAYOUT_LIVE (off); a location tap the OS ignores opens Settings",
+      "since": "2026-12-29",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
       "pr": 941,
       "commit": "c26259631cff06437b1b15bf14957a935b33ff0e",
       "what": "Language list scrolls on small phones (Profil and first-open screens)",
