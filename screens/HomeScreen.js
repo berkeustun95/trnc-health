@@ -540,13 +540,13 @@ export default function HomeScreen({
     moduleHandlers[mod.id]?.()
   }
 
-  function saveFavourites(pins, third = null) {
+  function saveFavourites(pins, third = null, thirdTouched = false) {
     setFavEditOpen(false)
     setFavPins(pins)
     savePins(pins)
     if (HOME_LAYOUT) {
       setThirdId(third)
-      saveThirdTile(third)
+      if (thirdTouched) saveThirdTile(third)
     }
     // Re-resolve immediately. This is NOT the shuffle the mount-only rule forbids — it is
     // the direct result of the user pressing Bitti, and a row that ignored an edit until

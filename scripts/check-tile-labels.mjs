@@ -878,12 +878,12 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
     // phone 2026-12-30 as "Reside-ncias" at 320.
     const DEVICE_SLACK = 3
     const whole = (str, px, box, max) => { checked++; const r = wrap(str, px, box - DEVICE_SLACK); return !r.midWord && r.lines.length <= max ? r.lines.length : 0 }
-    const tileFits = (str, size, extra = () => 0) => SHEET_WIDTHS.every(W => SCALE.every(S => {
+    const tileFits = (str, size, extra = () => 0, widths = SHEET_WIDTHS) => widths.every(W => SCALE.every(S => {
       const m = metrics(W), c = Math.min(S, m.cap)
       const n = whole(str, Math.min(size, m.title) * c, m.box, 3)
       return n > 0 && n * m.line * c + extra(c) <= room(K.TILE_H) + 0.01
     }))
-    const sheetFits = (str, size) => SHEET_WIDTHS.every(W => SCALE.every(S =>
+    const sheetFits = (str, size, widths = SHEET_WIDTHS) => widths.every(W => SCALE.every(S =>
       whole(str, Math.min(size, sheetPx) * Math.min(S, sheetCap(W)), sheetBox(W), 3) > 0))
     const one = (w, str, px, where, shrink = 1) => {
       use(w)
@@ -894,7 +894,9 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       }
     }
     one(700, '112 · 155 · 199', null, 'emergency numbers')
-    const expected = {}
+    const expected = { narrow: {}, wide: {} }
+    const BANDS = { narrow: SHEET_WIDTHS.filter(w => w < K.TRIO_NARROW_BELOW), wide: SHEET_WIDTHS.filter(w => w >= K.TRIO_NARROW_BELOW) }
+    if (!BANDS.narrow.length || !BANDS.wide.length) problems.push('three tiles: no width measured under or over the narrow limit')
     for (const L of Object.keys(LANG_CODES)) {
       use(600)
       if (!tileFits(t('stripDutyTitle', L), 99)) problems.push(`three tiles ${L}: duty title ${JSON.stringify(t('stripDutyTitle', L))} does not fit`)
@@ -905,12 +907,18 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
         if (!n) problems.push(`three tiles ${L} ${W}dp x${S}: duty alert ${JSON.stringify(t(k, L))} does not fit 3 lines`)
         else if ((titleLines * m.line + n * 16) * c > room(K.TRIO_H_ALERT) + 0.01) problems.push(`three tiles ${L} ${W}dp x${S}: duty title + ${k} is ${((titleLines * m.line + n * 16) * c).toFixed(1)}pt tall, has ${room(K.TRIO_H_ALERT)}`)
       }
-      for (const m of HOME_MODULES.filter(x => canBeThirdTile(x.id) && x.id !== 'more')) {
-        const str = t(thirdTileLabelKey(m), L)
-        let size = K.TRIO_TITLE
-        while (size >= LABEL_MIN_PX && !(tileFits(str, size) && sheetFits(str, size))) size -= 0.5
-        if (size < LABEL_MIN_PX) problems.push(`three tiles ${L} ${m.id}: ${JSON.stringify(str)} fits no size from ${LABEL_MIN_PX}`)
-        else if (size < K.TRIO_TITLE) (expected[L] ??= {})[m.id] = size
+      // The EXTRA tiles (homeGroups.js: liveScores, the default, among them) are not HOME_MODULES entries; read from source.
+      const extra = [...read('constants/homeGroups.js').split('const EXTRA = {')[1].split('\n}')[0]
+        .matchAll(/id: '(\w+)',[^}]*?labelKey: '(\w+)'/g)].map(([, id, labelKey]) => ({ id, labelKey }))
+      if (!extra.some(x => x.id === 'liveScores')) problems.push('three tiles: could not read the EXTRA tiles from homeGroups.js')
+      for (const m of [...HOME_MODULES, ...extra].filter(x => canBeThirdTile(x.id) && x.id !== 'more')) {
+        const str = t(thirdTileLabelKey(m, L), L)
+        for (const [band, widths] of Object.entries(BANDS)) {
+          let size = K.TRIO_TITLE
+          while (size >= LABEL_MIN_PX && !(tileFits(str, size, undefined, widths) && sheetFits(str, size, widths))) size -= 0.5
+          if (size < LABEL_MIN_PX) problems.push(`three tiles ${L} ${m.id}: ${JSON.stringify(str)} fits no size from ${LABEL_MIN_PX}`)
+          else if (size < K.TRIO_TITLE) (expected[band][L] ??= {})[m.id] = size
+        }
       }
       for (const [id, key] of [['duty', 'hrTileDuty'], ['emergency', 'menuEmergency']]) {   // homeGroups.js / homeModules.js labelKeys
         const str = t(key, L)
@@ -928,7 +936,7 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       for (const str of new Set(say)) one(700, str, 11, `${L} match status`, shrink)
     }
     const norm = o => JSON.stringify(Object.keys(LANG_CODES).map(L => [L, Object.entries(o[L] ?? {}).sort()]))
-    if (norm(THIRD_TILE_FIT) !== norm(expected)) problems.push(`THIRD_TILE_FIT (constants/homeFavourites.js) must be ${JSON.stringify(expected)}`)
+    if (['narrow', 'wide'].some(b => norm(THIRD_TILE_FIT[b]) !== norm(expected[b]))) problems.push(`THIRD_TILE_FIT (constants/homeFavourites.js) must be ${JSON.stringify(expected)}`)
   }
 }
 

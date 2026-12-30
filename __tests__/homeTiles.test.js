@@ -55,8 +55,9 @@ describe('rules', () => {
     expect(without).toHaveLength(8)
   })
   test('home services is Tadilat here', () => {
-    expect(t(thirdTileLabelKey(moduleById('homeServices')), 'Turkish')).toBe('Tadilat')
-    expect(thirdTileLabelKey(moduleById('pets'))).toBe(moduleById('pets').labelKey)
+    expect(t(thirdTileLabelKey(moduleById('homeServices'), 'Turkish'), 'Turkish')).toBe('Tadilat')
+    expect(t(thirdTileLabelKey(moduleById('accommodation'), 'Russian'), 'Russian')).toBe('Жильё')
+    expect(thirdTileLabelKey(moduleById('pets'), 'Turkish')).toBe(moduleById('pets').labelKey)
   })
 })
 
@@ -160,7 +161,8 @@ describe('customise sheet', () => {
     await render(<FavouritesEditSheet visible pins={NONE} usage={{}} visibleIds={VISIBLE} third="liveScores" lang="Turkish" onSave={onSave} onClose={() => {}} {...over} />)
     return { onSave, done: async () => { await fireEvent.press(screen.getByText(t('favDone', 'Turkish'))); return onSave.mock.calls.at(-1) } }
   }
-  const first = async id => fireEvent.press(screen.getAllByLabelText(name(id))[0])
+  const thirdBox = id => screen.getByLabelText(`${name(id)}, ${t('favTileThird', 'Turkish')}`)
+  const first = async id => fireEvent.press(thirdBox(id))
   const last = async id => fireEvent.press(screen.getAllByLabelText(name(id)).at(-1))
 
   test('without `third` the sheet has no top row and saves the pins alone', async () => {
@@ -173,13 +175,28 @@ describe('customise sheet', () => {
     expect(screen.queryAllByText('icon:lock-closed')).toHaveLength(2)
     const offered = screen.getAllByLabelText(name('emergency')).length
     await first('liveScores')
-    expect(screen.getAllByLabelText(name('emergency')).length).toBe(offered - 1)
+    expect(screen.queryAllByLabelText(name('emergency')).length).toBe(offered - 1)
   })
   test('a module picked for the third tile leaves the eight', async () => {
     const { done } = await open({ pins: ['pets', ...new Array(7).fill(null)] })
     await first('liveScores')
     await last('pets')
-    expect(await done()).toEqual([NONE, 'pets'])
+    expect(await done()).toEqual([NONE, 'pets', true])
+  })
+  test('the third box stays selected after a pick, so a second tap changes it and not the first favourite', async () => {
+    const { done } = await open({ pins: ['hotels', ...new Array(7).fill(null)] })
+    await first('liveScores')
+    await last('pets')
+    expect(thirdBox('pets').props.accessibilityState.selected).toBe(true)
+    await last('eatery')
+    expect(await done()).toEqual([['hotels', ...new Array(7).fill(null)], 'eatery', true])
+  })
+  test('Bitti without touching the third tile says so, and a reset counts as touching it', async () => {
+    const a = await open()
+    await last('pets')
+    expect((await a.done())[2]).toBe(false)
+    await fireEvent.press(screen.getByText(t('favReset', 'Turkish')))
+    expect((await a.done())[2]).toBe(true)
   })
   test('putting the third tile\'s module into one of the eight swaps them', async () => {
     const { done } = await open({ third: 'pets', pins: ['hotels', ...new Array(7).fill(null)] })
@@ -196,6 +213,6 @@ describe('customise sheet', () => {
     await screen.unmount()
     const b = await open({ third: 'pets', pins: ['liveScores', ...new Array(7).fill(null)] })
     await fireEvent.press(screen.getByText(t('favReset', 'Turkish')))
-    expect(await b.done()).toEqual([NONE, 'liveScores'])
+    expect(await b.done()).toEqual([NONE, 'liveScores', true])
   })
 })

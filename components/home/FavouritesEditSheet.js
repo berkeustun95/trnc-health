@@ -6,7 +6,7 @@ import { t } from '../../constants/i18n'
 import { headingFace } from '../../utils/headingFace'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
-import { FAVOURITE_SLOTS, resolveFavourites, resolveThirdTile, canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
+import { FAVOURITE_SLOTS, resolveFavourites, resolveThirdTile, canBeThirdTile, thirdTileLabelKey, thirdTileFit, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
 import ModuleIcon from '../ui/ModuleIcon'
 import Pulse from '../ui/Pulse'
@@ -72,8 +72,9 @@ function SlotBox({ mod, index, selected, lang, onPress, bump }) {
 // The three tiles at the top of Home, in Home's order: two that never change, and the third, which does.
 export const TOP_LABEL_PX = 10.5
 function TopBox({ mod, locked, selected, lang, onPress, bump }) {
-  const cap = labelCap(useWindowDimensions().width)
-  const px = Math.min(THIRD_TILE_FIT[lang]?.[mod?.id] ?? TOP_LABEL_PX, TOP_LABEL_PX)
+  const { width } = useWindowDimensions()
+  const cap = labelCap(width)
+  const px = Math.min(thirdTileFit(lang, mod?.id, width < 360) ?? TOP_LABEL_PX, TOP_LABEL_PX)
   return (
     <Pulse trigger={bump} style={s.topCell}>
       <TouchableOpacity
@@ -83,13 +84,13 @@ function TopBox({ mod, locked, selected, lang, onPress, bump }) {
         activeOpacity={0.8}
         accessibilityRole="button"
         accessibilityState={{ selected: !!selected, disabled: !!locked }}
-        accessibilityLabel={mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}
+        accessibilityLabel={`${mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}, ${t(locked ? 'favTileFixed' : 'favTileThird', lang)}`}
       >
         {locked
           ? <Ionicons name="lock-closed" size={14} color={colors.textSecondary} />
           : mod && <ModuleIcon mod={mod} size={18} color={colors.primary} />}
         <Text style={[s.topLabel, { fontSize: px }, selected && s.slotLabelSelected]} numberOfLines={3} maxFontSizeMultiplier={cap}>
-          {mod ? t(thirdTileLabelKey(mod), lang) : ''}
+          {mod ? t(thirdTileLabelKey(mod, lang), lang) : ''}
         </Text>
       </TouchableOpacity>
     </Pulse>
@@ -101,7 +102,12 @@ const THIRD = 'third'
 // `third` = the module in Home's third tile, or undefined on the layout that has none (then nothing here changes).
 export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, third, lang, onSave, onClose }) {
   const hasThird = third !== undefined
-  const [thirdDraft, setThirdDraft] = useState(third)
+  // The top row takes most of the picker's room on a short phone, so the sheet may grow there.
+  const tall = useWindowDimensions().height < 700 && hasThird
+  const [thirdDraft, setDraftOfThird] = useState(third)
+  // Told to Home on Bitti: an untouched third tile may be a stand-in for a hidden choice, which must stay stored.
+  const [thirdTouched, setThirdTouched] = useState(false)
+  const setThirdDraft = id => { setDraftOfThird(id); setThirdTouched(true) }
   const [draft, setDraft]       = useState(pins)
   const [bump, setBump]         = useState({ slot: -1, n: 0 })   // the slot a module just landed in bounces
   const [selected, setSelected] = useState(0)
@@ -110,7 +116,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
   // a session with a Bitti at the end, and a pin written elsewhere mid-edit must not
   // reach in and rewrite what the user is looking at.
   useEffect(() => {
-    if (visible) { setDraft(pins); setThirdDraft(third); setSelected(0) }
+    if (visible) { setDraft(pins); setDraftOfThird(third); setThirdTouched(false); setSelected(0) }
   }, [visible])
 
   // What Home would show given the current draft — so the slot boxes preview the real
@@ -136,11 +142,11 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
       putInThird(mod.id)
       setBump(b => ({ slot: THIRD, n: b.n + 1 }))
       haptic()
-      setSelected(0)
       return
     }
     // Taking the third tile's module into one of the eight swaps the two: the third tile gets what that box held.
-    if (hasThird && mod.id === thirdDraft) {
+    const swaps = hasThird && mod.id === thirdDraft
+    if (swaps) {
       setThirdDraft(resolveThirdTile({ id: resolved[selected], visible: visibleIds, not: mod.id }))
     }
     const next = [...draft]
@@ -150,7 +156,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     for (let i = 0; i < FAVOURITE_SLOTS; i++) if (next[i] === mod.id) next[i] = null
     next[selected] = mod.id
     setDraft(next)
-    setBump(b => ({ slot: selected, n: b.n + 1 }))
+    setBump(b => ({ slot: selected, n: b.n + 1, third: swaps }))
     haptic()
     setSelected(sel => (sel + 1) % FAVOURITE_SLOTS)
   }
@@ -168,11 +174,11 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         {/* The backdrop dismisses WITHOUT saving, and the sheet is its sibling so a tap
             inside it never reaches this. Same arrangement HeroCreditSheet uses. */}
         <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose} />
-        <View style={s.sheet}>
+        <View style={[s.sheet, tall && s.sheetTall]}>
           <View style={s.header}>
             {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
             <Text style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
-            <TouchableOpacity onPress={() => (hasThird ? onSave(draft, thirdDraft) : onSave(draft))} style={s.doneBtn} accessibilityRole="button">
+            <TouchableOpacity onPress={() => (hasThird ? onSave(draft, thirdDraft, thirdTouched) : onSave(draft))} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
           </View>
@@ -184,7 +190,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
               <TopBox mod={moduleById('duty')} locked lang={lang} />
               <TopBox mod={moduleById('emergency')} locked lang={lang} />
               <TopBox mod={moduleById(thirdDraft)} selected={selected === THIRD} lang={lang}
-                onPress={() => setSelected(THIRD)} bump={bump.slot === THIRD ? bump.n : 0} />
+                onPress={() => setSelected(THIRD)} bump={bump.slot === THIRD || bump.third ? bump.n : 0} />
             </View>
           )}
 
@@ -260,6 +266,7 @@ const s = StyleSheet.create({
   // sheet must not push its own Bitti button off the bottom.
   sheet:       { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
                  padding: 20, paddingHorizontal: PAGE_INSET, paddingBottom: 24, maxHeight: '78%' },
+  sheetTall:   { maxHeight: '92%' },
   // The title shrinks and wraps, never Bitti: at 2x text in Spanish the title pushed Bitti off the screen edge.
   header:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   title:       { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary },

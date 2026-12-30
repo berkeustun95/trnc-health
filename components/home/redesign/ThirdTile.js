@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, type, radii, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
-import { thirdTileLabelKey, THIRD_TILE_FIT } from '../../../constants/homeFavourites'
+import { thirdTileLabelKey, thirdTileFit } from '../../../constants/homeFavourites'
 import { useLiveScoreTile } from '../../../utils/useLiveScoreTile'
 import { matchStatus, teamName } from '../../../utils/matchTileText'
 import { RemoteImage } from '../../ui'
@@ -26,10 +26,10 @@ export default function ThirdTile({ mod, lang, onPress, height, trio, userId }) 
 }
 
 function ModuleThird({ mod, lang, onPress, height, trio }) {
-  const title = t(thirdTileLabelKey(mod), lang)
-  const fit = THIRD_TILE_FIT[lang]?.[mod.id]
+  const title = t(thirdTileLabelKey(mod, lang), lang), name = t(mod.labelKey, lang)
+  const fit = thirdTileFit(lang, mod.id, trio.narrow)
   return (
-    <Tile bg={colors.primary} mod={mod} iconColor={colors.primary} title={title} a11y={t(mod.labelKey, lang)}
+    <Tile bg={colors.primary} mod={mod} iconColor={colors.primary} title={title} a11y={title === name ? name : `${title}, ${name}`}
       onPress={() => onPress(mod)} height={height} trio={trio} titleSize={fit ? Math.min(fit, trio.title) : undefined} />
   )
 }
@@ -41,7 +41,8 @@ function ScoreTile({ mod, lang, onPress, height, trio, userId }) {
   const home = teamName(tile.match, 'home', lang), away = teamName(tile.match, 'away', lang)
   const pair = tile.emblems.length > 1
   const size = pair ? (trio.gap < 12 ? EMBLEM_PAIR_NARROW : EMBLEM_PAIR) : EMBLEM
-  const a11y = [t(mod.labelKey, lang), status, tile.score ? `${home} ${tile.score.home}, ${away} ${tile.score.away}` : `${home} - ${away}`].join(', ')
+  const spoken = tile.state === 'countdown' ? t('htSpokenStart', lang).replace('{time}', status) : status
+  const a11y = [t(mod.labelKey, lang), spoken, tile.score ? `${home} ${tile.score.home}, ${away} ${tile.score.away}` : `${home} - ${away}`].join(', ')
   return (
     <TouchableOpacity onPress={() => onPress(mod)} activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={a11y}
       style={[s.card, s.match, { height }]}>

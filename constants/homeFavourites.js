@@ -110,17 +110,29 @@ export function resolveThirdTile({ id = null, visible = [], not = null } = {}) {
 
 // The tile's own wording where the module's full name does not suit a third-width box.
 const THIRD_TILE_LABEL = { homeServices: 'homeTileRepairs' }
-export const thirdTileLabelKey = mod => THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
+const THIRD_TILE_LABEL_IN = { Russian: { accommodation: 'menuAccommodations' } }   // «Жильё»: the full name would need 9px
+export const thirdTileLabelKey = (mod, lang) => THIRD_TILE_LABEL_IN[lang]?.[mod.id] ?? THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
 
-// Titles that break mid-word or need a fourth line at the row's normal size. DERIVED by `npm run labels:check`.
+// Titles that break mid-word or need a fourth line at the row's normal size, on phones under 360 wide and on the rest.
+// DERIVED by `npm run labels:check`.
 export const THIRD_TILE_FIT = {
-  Arabic:  { accommodation: 12.5 },
-  Russian: { accommodation: 9, ehliyet: 10 },
-  Greek:   { cars: 11.5 },
-  French:  { events: 11.5, accommodation: 11.5 },
-  Spanish: { accommodation: 11 },
-  German:  { accommodation: 11, homeServices: 11.5, ehliyet: 11 },
+  narrow: {
+    Russian: { ehliyet: 10 },
+    Greek: { cars: 11.5, exploreTab: 11.5 },
+    French: { events: 11.5, accommodation: 11.5 },
+    Spanish: { accommodation: 11 },
+    German: { accommodation: 11, homeServices: 11.5, ehliyet: 11 },
+  },
+  wide: {
+    Arabic: { accommodation: 12.5 },
+    Russian: { ehliyet: 10 },
+    Greek: { cars: 12.5 },
+    French: { events: 12.5, accommodation: 12.5 },
+    Spanish: { accommodation: 12 },
+    German: { accommodation: 12, homeServices: 12.5, ehliyet: 12 },
+  },
 }
+export const thirdTileFit = (lang, id, narrow) => THIRD_TILE_FIT[narrow ? 'narrow' : 'wide'][lang]?.[id]
 
 // ─── Düzenle slot label size ────────────────────────────────────────────────
 // Slot labels render at SLOT_LABEL_PX. A label that would break mid-word in the slot box

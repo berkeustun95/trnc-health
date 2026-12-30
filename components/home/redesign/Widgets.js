@@ -31,7 +31,7 @@ export const ARROW_W = 22           // chevron (16) + gap (6) beside the band ti
 const tileCap = w => (w < 350 ? TILE_FONT_CAP_NARROW : TILE_FONT_CAP)
 
 // ─── The three-tile row (HOME_LAYOUT) ────────────────────────────────────────
-// Below 360 the titles go one size down; no text growth below 390, where a third-width box has no room for it.
+// Below 360 the titles go one size down; no text growth below 390 (measured at 360: several titles stop fitting), where a third-width box has no room for it.
 export const TRIO_NARROW_BELOW = 360
 export const TRIO_GROW_FROM = 390
 export const TRIO_GAP = 12
@@ -51,6 +51,7 @@ export const TRIO_H_ALERT = 144          // a two-line title over a three-line a
 export function trioMetrics(width) {
   const narrow = width < TRIO_NARROW_BELOW
   return {
+    narrow,
     gap: narrow ? TRIO_GAP_NARROW : TRIO_GAP,
     pad: narrow ? TRIO_PAD_NARROW : TRIO_PAD,
     title: narrow ? TRIO_TITLE_NARROW : TRIO_TITLE,
