@@ -91,5 +91,6 @@ test('only the agreed spots use it; shared buttons that provider and partner scr
   expect(read('components/OliChatSheet.js')).toMatch(/sendPulse\.current\?\.bounce\(\); haptic\(\); send\(input\)/)
   const fav = read('components/home/FavouritesEditSheet.js')
   expect(fav).toMatch(/<Pulse trigger=\{bump\}/)
-  expect(fav).toMatch(/<Swap swapKey=\{draft\.includes\(mod\.id\)\}/)
+  expect(fav).toMatch(/<Swap swapKey=\{isPinned\(mod\.id\)\}/)
+  expect(fav).toMatch(/const isPinned = id => draft\.includes\(id\) \|\|/)
 })

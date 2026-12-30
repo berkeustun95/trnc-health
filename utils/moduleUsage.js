@@ -123,6 +123,21 @@ export async function markCustomiseCardDone() {
   try { await AsyncStorage.setItem(KEY_CUSTOMISE_CARD, '1') } catch { /* shows again next time; harmless */ }
 }
 
+// Home's third tile: a module id, or null for the default. Its own key: the pins array is cut to eight and shared
+// with the layout that has no third tile.
+const KEY_THIRD_TILE = '@trnc_home_third_tile'
+
+export async function loadThirdTile() {
+  try { return (await AsyncStorage.getItem(KEY_THIRD_TILE)) || null } catch { return null }
+}
+
+export async function saveThirdTile(id) {
+  try {
+    if (id) await AsyncStorage.setItem(KEY_THIRD_TILE, id)
+    else await AsyncStorage.removeItem(KEY_THIRD_TILE)
+  } catch { /* device-local nicety, like the pins */ }
+}
+
 export async function clearModuleUsage() {
-  try { await AsyncStorage.multiRemove([KEY_USAGE, KEY_PINS]) } catch { /* nothing to do */ }
+  try { await AsyncStorage.multiRemove([KEY_USAGE, KEY_PINS, KEY_THIRD_TILE]) } catch { /* nothing to do */ }
 }

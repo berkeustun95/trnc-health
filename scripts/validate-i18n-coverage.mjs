@@ -294,6 +294,8 @@ const SURFACES = [
   'components/home/redesign/OliBubble.js',
   'components/home/redesign/weatherChip.js',
   'components/home/redesign/Widgets.js',
+  'components/home/redesign/ThirdTile.js',
+  'utils/matchTileText.js',
   'components/home/redesign/OliBar.js',
   'components/home/redesign/TourChip.js',   // Onboarding v2 "Tura başla"
   'components/home/redesign/ServicePanels.js',

@@ -67,9 +67,11 @@ function compareCandidates(a, b, usage, order) {
 // ⚠ A PIN THAT IS NOT VISIBLE IS SKIPPED, NOT DELETED. Storage keeps it, so a module that
 //   goes dark for a release and comes back restores the user's own arrangement.
 //
+// exclude  id already shown elsewhere on Home (the third tile): never pinned nor auto-filled here. Skipped, not deleted.
+//
 // Returns AT MOST FAVOURITE_SLOTS ids, never duplicated, no holes.
-export function resolveFavourites({ pins = [], usage = {}, visible = [] } = {}) {
-  const order = new Map(visible.map((id, i) => [id, i]))
+export function resolveFavourites({ pins = [], usage = {}, visible = [], exclude = null } = {}) {
+  const order = new Map(visible.filter(id => id !== exclude).map((id, i) => [id, i]))
   const slots = new Array(FAVOURITE_SLOTS).fill(null)
   const taken = new Set()
 
@@ -94,6 +96,45 @@ export function resolveFavourites({ pins = [], usage = {}, visible = [] } = {}) 
 
   return slots.filter(Boolean)
 }
+
+// ─── Home's third tile (beside Nöbetçi and Acil) ─────────────────────────────
+export const THIRD_TILE_DEFAULT = 'liveScores'
+export const canBeThirdTile = id => !AUTO_FILL_EXCLUDE.has(id)
+
+// The module the third tile shows. A stored id Home cannot show right now falls back to Canlı Skor; storage keeps it.
+// `not` = an id the caller has just put in one of the eight.
+export function resolveThirdTile({ id = null, visible = [], not = [] } = {}) {
+  const ok = x => !!x && !not.includes(x) && canBeThirdTile(x) && visible.includes(x)
+  return [id, THIRD_TILE_DEFAULT, ...DEFAULT_FAVOURITES, ...visible].find(ok) ?? null
+}
+
+// The tile's own wording where the module's full name does not suit a third-width box.
+const THIRD_TILE_LABEL = { homeServices: 'homeTileRepairs' }
+const THIRD_TILE_LABEL_IN = { Russian: { accommodation: 'menuAccommodations' } }   // «Жильё»: the full name would need 9px
+export const thirdTileLabelKey = (mod, lang) => THIRD_TILE_LABEL_IN[lang]?.[mod.id] ?? THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
+
+export const TRIO_NARROW_BELOW = 360
+
+// Titles that break mid-word or need a fourth line at the row's normal size, on phones under 360 wide and on the rest.
+// DERIVED by `npm run labels:check`.
+export const THIRD_TILE_FIT = {
+  narrow: {
+    Russian: { ehliyet: 10 },
+    Greek: { cars: 11.5, exploreTab: 11.5 },
+    French: { events: 11.5, accommodation: 11.5 },
+    Spanish: { accommodation: 11 },
+    German: { accommodation: 11, homeServices: 11.5, ehliyet: 11 },
+  },
+  wide: {
+    Arabic: { accommodation: 12.5 },
+    Russian: { ehliyet: 10 },
+    Greek: { cars: 12.5 },
+    French: { events: 12.5, accommodation: 12.5 },
+    Spanish: { accommodation: 12 },
+    German: { accommodation: 12, homeServices: 12.5, ehliyet: 12 },
+  },
+}
+export const thirdTileFit = (lang, id, narrow) => THIRD_TILE_FIT[narrow ? 'narrow' : 'wide'][lang]?.[id]
 
 // ─── Düzenle slot label size ────────────────────────────────────────────────
 // Slot labels render at SLOT_LABEL_PX. A label that would break mid-word in the slot box

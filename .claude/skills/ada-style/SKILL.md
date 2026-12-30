@@ -36,8 +36,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   Never add a second background surface.
 - Order (`screens/HomeScreen.js` renderHubRedesign): `RedesignHero` photo band → `OliBar` → widgets
   (duty / event, `Widgets.js`) → `DuyurularBanner` → favourites → the four `ServicePanels` → bottom ad slot.
-- New layout behind `HOME_LAYOUT` (dev + ADA Preview): 44pt top row → `StripSlider` → `CityLine` → the two
-  tiles → tour chip → Make Home yours → `DuyurularBanner` → Velesbit → favourites → all services → ad slot;
+- New layout behind `HOME_LAYOUT` (dev + ADA Preview): 44pt top row → `StripSlider` → `CityLine` → three
+  tiles (Nöbetçi, Acil, and the user's own `ThirdTile`: Canlı Skor by default, any other module on teal) → tour chip → Make Home yours → `DuyurularBanner` → Velesbit → favourites → all services → ad slot;
   Oli floats beside the tab bar (`OliBubble`), no `OliBar` or photo hero.
 - Event banner (`EventBanner`): date line + title in ONE dark band at the TOP of the card (Berke approved
   the partner-visible change 2026-10-15): at the first scroll position the card's lower part is under the tab bar.
@@ -92,6 +92,9 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
 - Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may use dark-teal
   `SHOWROOM_TEAL` (#0B4544) cards instead of white ones. Does not extend to any other module or partner screen.
+- Exception, the "Ne yesem?" card on Yeme & İçme ONLY (Berke, 2026-12-30, #907): ADA's own quiz card is Oli's dark teal
+  (`BG_DARK` #084B4A, from `OliBar`) with white text, a Literata title at `scale.name` (16, never as big as the page title)
+  and Oli on the left. Partner cards in the same list stay white.
 
 ## 6. No navy and no dark grey-blue/slate
 - No navy and no dark grey-blue/slate anywhere in ADA's own frame: no surface, header, bar, button, chip,
@@ -132,7 +135,7 @@ once as "pending Berke", never as a fix.
   buttons, tabs, chips, or partner, provider, admin and organiser screens. Arabic and Persian, and a
   failed load, keep Inter.
 - Titles inside a page sit under its title: the group titles in Tüm hizmetler are 16 (`scale.name`) under the page title's 20.
-  The one place Literata takes the `name` size; names themselves stay Inter.
+  Literata takes the `name` size only there and on the "Ne yesem?" card title; names themselves stay Inter.
 - `scale` (beside `type`): page 28/34 B · heading 20/26 B (Literata via headingFace) · name 16/22 SB ·
   body 15/22 R · small 13/18 R · chip 13/18 SB · meta 12/16 R.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·

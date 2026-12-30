@@ -1,8 +1,11 @@
 // Canlı Skor Home tile: which match, in what state, with which emblem(s). Pure: no React Native, no text, no reads.
 // Rows as the tables hold them: ktff_team_follows, ktff_match_follows, ktff_fixtures (BOTH leagues).
-import { eateryCyprusNow } from '../constants/eatery'
+import { eateryCyprusNow } from '../constants/eatery.js'
 
 const PLAIN = Object.freeze({ state: 'plain', match: null, source: null, day: null, kickoffAt: null, score: null, showDate: false, emblems: Object.freeze([]) })
+
+// No score this long after kick-off means postponed or KTFF is late: the tile stops saying "started" and shows the date.
+const NO_SCORE_AFTER_MS = 3 * 3600e3
 
 const idOf = v => (v === null || v === undefined || v === '' ? null : String(v))
 const rows = list => (Array.isArray(list) ? list.filter(r => r && typeof r === 'object') : [])
@@ -14,9 +17,10 @@ function nextDay(day) {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
 }
 
-// One fixture row read at `now`, or null when it has nothing to show (no id or day, or unscored and over).
+// One fixture row read at `now`, or null when it has nothing to show (no id or day, or day-only, unscored and over).
 // match_local is TRNC wall time already (screens/LiveScoresScreen.js parseLocal); 00:00 there means "time not fixed".
-function readMatch(m, nowMs, today) {
+// live = { minute, home, away } from a live feed, or undefined.
+function readMatch(m, nowMs, today, live) {
   const id = idOf(m.match_id)
   const local = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/.exec(typeof m.match_local === 'string' ? m.match_local : '')
   if (id === null || !local) return null
@@ -31,7 +35,9 @@ function readMatch(m, nowMs, today) {
   }
   if (!timed) return today <= day ? { ...base, state: 'day', group: 'next' } : null
   if (nowMs < at) return { ...base, state: 'countdown', kickoffAt: at, group: 'next' }
-  return today <= nextDay(day) ? { ...base, state: 'started', group: 'recent' } : null
+  if (today > nextDay(day)) return { ...base, state: 'waiting', group: 'stale' }
+  if (live) return { ...base, state: 'live', minute: live.minute ?? null, score: { home: goals(live.home), away: goals(live.away) }, group: 'recent' }
+  return { ...base, state: nowMs - at < NO_SCORE_AFTER_MS ? 'started' : 'waiting', group: 'recent' }
 }
 
 const distance = (x, nowMs) => (x.at === null ? Infinity : Math.abs(x.at - nowMs))
@@ -66,7 +72,9 @@ function emblem(m, side, supabaseUrl) {
   return { side, teamId: m[`${side}_team_id`] ?? null, uri, fallback: uri === null }
 }
 
-export function liveScoreTile({ teamFollows, matchFollows, matches, now = new Date(), supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL } = {}) {
+// `live` ({ [match_id]: { minute, home, away } }) is the seam for a KTFF live feed. Nobody passes it yet: without it a
+// running match is 'started' and shows no score.
+export function liveScoreTile({ teamFollows, matchFollows, matches, live = null, now = new Date(), supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL } = {}) {
   const nowDate = new Date(now)
   const nowMs = nowDate.getTime()
   if (!Number.isFinite(nowMs)) return PLAIN
@@ -77,7 +85,7 @@ export function liveScoreTile({ teamFollows, matchFollows, matches, now = new Da
   const covers = teamCover(teams, fixtures)
   const sides = m => ['home', 'away'].filter(side => teams.some(f => covers(f, m, m[`${side}_team_id`])))
 
-  const read = fixtures.map(m => readMatch(m, nowMs, today)).filter(Boolean)
+  const read = fixtures.map(m => readMatch(m, nowMs, today, live?.[m.match_id])).filter(Boolean)
   const current = read.filter(x => x.group !== 'stale')
 
   let source = 'bell'
@@ -106,6 +114,7 @@ export function liveScoreTile({ teamFollows, matchFollows, matches, now = new Da
     day: pick.day,
     kickoffAt: pick.kickoffAt,
     score: pick.score,
+    minute: pick.minute ?? null,
     showDate: pick.group === 'stale',
     emblems: (followed.length === 1 ? followed : ['home', 'away']).map(side => emblem(pick.m, side, supabaseUrl)),
   }

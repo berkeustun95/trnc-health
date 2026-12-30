@@ -3724,6 +3724,7 @@ export default function App() {
             onOpenExploreTab={() => setActiveTab('map')}
             onShowWalkingRoutes={() => { setMapRoutesMode(true); setActiveTab('map') }}
             onShowLiveScores={() => setShowLiveScores(true)}
+            followUserId={KTFF_FOLLOW && session?.user?.id && !isGuest(session) ? session.user.id : null}
             liveScoresTester={liveScoresTester}
             tourChip={tourChipVisible}
             tourChipArmed={tourChip}

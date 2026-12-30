@@ -47,7 +47,7 @@ export default function EventsOrganiserRow({ session, lang, drop, dob, ready, se
   const go = fn => () => (hasDob ? fn() : setSheet(true))
 
   return (
-    <ProfileSection drop={drop} title={t('evOrgEvents', lang)} sectionStyle={sectionStyle} titleStyle={titleStyle}>
+    <ProfileSection id="events" drop={drop} title={t('evOrgEvents', lang)} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={s.list}>
       {places.length > 0 ? places.map(p => (
         <TouchableOpacity key={p.place_id} style={s.row} onPress={go(() => onOpenHub?.(p))} activeOpacity={press.small}
