@@ -59,16 +59,11 @@ export function searchOr(q) {
   return ['title', 'organizer_name', 'location'].map(c => `${c}.ilike."${p}"`).join(',')
 }
 
-// Approved: upcoming soonest first, then past most recent first. `now` is ms.
+// Every tab: upcoming soonest first (an event that has started but not ended counts as upcoming), then past most recent first. `now` is ms.
 export function splitByDate(rows, now) {
   const start = e => Date.parse(e.start_date)
-  const up = rows.filter(e => !(start(e) < now)).sort((a, b) => start(a) - start(b))
-  const past = rows.filter(e => start(e) < now).sort((a, b) => start(b) - start(a))
+  const isUp = e => !(start(e) < now) || Date.parse(e.end_date) >= now
+  const up = rows.filter(isUp).sort((a, b) => start(a) - start(b))
+  const past = rows.filter(e => !isUp(e)).sort((a, b) => start(b) - start(a))
   return { up, past }
-}
-
-// Gizlenen: newest hide first.
-export function sortHidden(rows) {
-  const at = e => parseHide(e.rejection_reason)?.at?.getTime() ?? 0
-  return [...rows].sort((a, b) => at(b) - at(a) || String(a.id).localeCompare(String(b.id)))
 }

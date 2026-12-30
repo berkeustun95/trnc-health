@@ -177,6 +177,12 @@ node scripts/check-admin-push-auth.mjs || {
   exit 1
 }
 
+# event-maintenance runs a copy of the organiser photo code: the copy must equal utils/.
+node scripts/sync-organiser-photos-shared.mjs --check || {
+  echo "pre-push: the edge copy of the organiser photo code is stale — see above." >&2
+  exit 1
+}
+
 # admin-push duty-swap text: the server copy of notifDutySwapTitle/Body in the 9 languages must equal constants/i18n.js.
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-admin-push-strings.mjs || {
   echo "pre-push: admin-push strings check failed — see above." >&2

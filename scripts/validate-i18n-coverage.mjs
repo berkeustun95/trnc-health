@@ -289,6 +289,10 @@ const SURFACES = [
   // before this the 24 new keys were checked only by hand. homeGroups carries labelKey /
   // titleKey maps; the ui components carry the shared uiRetry / uiClose / uiLoadFailed.
   'components/home/redesign/RedesignHero.js',
+  'components/home/redesign/HomeTopRow.js',
+  'components/home/redesign/CityLine.js',
+  'components/home/redesign/OliBubble.js',
+  'components/home/redesign/weatherChip.js',
   'components/home/redesign/Widgets.js',
   'components/home/redesign/OliBar.js',
   'components/home/redesign/TourChip.js',   // Onboarding v2 "Tura başla"

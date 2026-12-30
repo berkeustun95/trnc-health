@@ -6,7 +6,7 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, shadow, category as CAT, type, scale, radii, elevation, TAP } from '../constants/theme'
+import { colors, shadow, category as CAT, type, scale, radii, elevation, TAP, space, ellipsizeSlack } from '../constants/theme'
 import { headingFace } from '../utils/headingFace'
 import { REDESIGN } from '../constants/redesign'
 import { IconButton, InfoRow, ContactBar, Button, RemoteImage, PageCanvas } from '../components/ui'
@@ -77,6 +77,9 @@ function typeLabel(type, lang) {
   }
   return map[type] || type
 }
+
+// The Emlak list badge draws the same icon.
+export const INTENT_ICON = { sale: 'pricetag', rent: 'key', short_term: 'calendar' }
 
 function intentLabel(intent, lang) {
   if (intent === 'rent')       return t('accomRent', lang)
@@ -442,7 +445,9 @@ function PropertyDetailRedesign({
   // Same band as DetailScaffold: once the sheet (gallery − 28) reaches the back button, it gets a
   // solid ground instead of sitting over the tag and the title (Berke, 2026-11-08).
   const [covered, onScroll] = useCoveredTopBar(GALLERY_H - 28 - 56)
-  const c = CAT.homeLife
+  // No photo: teal, like the same listing's card on the list (Berke, 2026-12-25).
+  const cat = images.length > 0 ? 'homeLife' : 'ada'
+  const c = CAT[cat]
   const hasCoords = prop.latitude != null && prop.longitude != null
   const actions = [
     phone && { kind: 'call', label: t('accomCall', lang), onPress: call },
@@ -496,7 +501,7 @@ function PropertyDetailRedesign({
             )}
           </View>
         ) : (
-          <View style={rs.ground}>
+          <View style={[rs.ground, { backgroundColor: c.bg }]}>
             <Ionicons name="home-outline" size={64} color={c.ink} />
           </View>
         )}
@@ -504,10 +509,11 @@ function PropertyDetailRedesign({
         <View style={rs.sheet}>
           <View style={rs.tagRow}>
             <View style={[rs.tag, { backgroundColor: c.bg }]}>
-              <Ionicons name="home-outline" size={13} color={c.ink} />
+              <Ionicons name="home-outline" size={16} color={c.ink} />
               <Text style={[rs.tagText, { color: c.ink }]} numberOfLines={1}>{typeLabel(prop.property_type, lang)}</Text>
             </View>
             <View style={[rs.tag, { backgroundColor: colors.primaryLight }]}>
+              {!!INTENT_ICON[prop.intent] && <Ionicons name={INTENT_ICON[prop.intent]} size={16} color={colors.primaryDark} />}
               <Text style={[rs.tagText, { color: colors.primaryDark }]} numberOfLines={1}>{intentLabel(prop.intent, lang)}</Text>
             </View>
           </View>
@@ -515,10 +521,10 @@ function PropertyDetailRedesign({
           <Text style={rs.price}>{priceDisplay(prop.price, prop.currency, prop.price_period, lang)}</Text>
 
           <View style={rs.rows}>
-            <InfoRow icon="location-outline" category="homeLife" label={t('accomFilterArea', lang)} value={place}
+            <InfoRow icon="location-outline" category={cat} label={t('accomFilterArea', lang)} value={place}
               onPress={hasCoords ? openMap : undefined} />
-            <InfoRow icon="business-outline" category="homeLife" label={null} value={prop.development_name} />
-            <InfoRow icon="pricetag-outline" category="homeLife" label={t('accomRefNo', lang)}
+            <InfoRow icon="business-outline" category={cat} label={null} value={prop.development_name} />
+            <InfoRow icon="pricetag-outline" category={cat} label={t('accomRefNo', lang)}
               value={prop.external_id != null ? String(prop.external_id) : null} divider={false} />
           </View>
 
@@ -570,7 +576,7 @@ function PropertyDetailRedesign({
             <>
               <Text style={[rs.section, headingFace(lang)]}>{t('accomFilterArea', lang)}</Text>
               {prop.location_precision === 'area' && (
-                <View style={rs.approxBox}>
+                <View style={[rs.approxBox, { backgroundColor: c.bg }]}>
                   <Ionicons name="information-circle-outline" size={18} color={c.ink} />
                   <View style={{ flex: 1 }}>
                     <Text style={rs.approxTitle}>{t('accomApproxArea', lang)}</Text>
@@ -584,7 +590,7 @@ function PropertyDetailRedesign({
           ) : !!place && (
             <>
               <Text style={[rs.section, headingFace(lang)]}>{t('accomFilterArea', lang)}</Text>
-              <View style={rs.approxBox}>
+              <View style={[rs.approxBox, { backgroundColor: c.bg }]}>
                 <Ionicons name="information-circle-outline" size={18} color={c.ink} />
                 <View style={{ flex: 1 }}>
                   <Text style={rs.approxTitle}>{place}</Text>
@@ -628,29 +634,29 @@ const rs = StyleSheet.create({
                  paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.pill, backgroundColor: 'rgba(0,0,0,0.6)' },
   counterText: { ...type.meta, fontFamily: 'Inter_600SemiBold', color: '#fff' },
   sheet:       { marginTop: -28, backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
-                 paddingHorizontal: 20, paddingTop: 20, minHeight: 300 },
-  tagRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+                 paddingHorizontal: space[16], paddingTop: space[16], minHeight: 300 },
+  tagRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: space[8], marginBottom: space[8] },
   tag:         { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  tagText:     { ...type.meta, fontFamily: 'Inter_600SemiBold' },
+  tagText:     { ...type.meta, ...ellipsizeSlack, fontFamily: 'Inter_600SemiBold' },
   title:       { ...type.detailTitle, color: colors.textPrimary },
-  price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: 6 },
+  price:       { ...type.sectionHeading, fontSize: 22, lineHeight: 28, color: colors.primaryDark, marginTop: space[8] },
   rows:        { marginTop: 12 },
-  section:     { ...scale.heading, color: colors.textPrimary, marginTop: 24, marginBottom: 10 },
+  section:     { ...scale.heading, color: colors.textPrimary, marginTop: space[24], marginBottom: space[12] },
   factGrid:    { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.soft, borderRadius: radii.tile, padding: 6 },
   fact:        { width: '50%', paddingVertical: 8, paddingHorizontal: 8 },
   factLabel:   { ...scale.meta, color: colors.textSecondary },
   factValue:   { ...scale.name, color: colors.textPrimary, marginTop: 2 },
-  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 24, marginBottom: 10 },
+  descHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: space[24], marginBottom: space[12] },
   translateBtn:{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, paddingHorizontal: 12, borderRadius: radii.pill,
                  backgroundColor: colors.primaryLight },
   translateText:{ ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
   description: { ...scale.body, color: colors.textPrimary },
-  note:        { ...scale.meta, color: colors.textSecondary, marginTop: 10, fontStyle: 'italic' },
+  note:        { ...scale.meta, color: colors.textSecondary, marginTop: space[8], fontStyle: 'italic' },
   amenityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   amenityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.pill,
                  backgroundColor: colors.soft },
   amenityText: { ...type.small, color: colors.textPrimary },
-  approxBox:   { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: radii.tile, backgroundColor: CAT.homeLife.bg },
+  approxBox:   { flexDirection: 'row', gap: space[12], alignItems: 'flex-start', padding: space[16], borderRadius: radii.tile },
   approxTitle: { ...scale.name, color: colors.textPrimary },
   approxSub:   { ...scale.meta, color: colors.textSecondary, marginTop: 2 },
   topBar:      { position: 'absolute', top: 8, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
