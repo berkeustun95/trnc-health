@@ -80,7 +80,9 @@ test('every field a provider can send has a label, so none is approved unseen', 
 const refused = () => ({ data: null, error: { message: 'permission denied' } })
 const noRows = () => ({ data: [], error: null })
 const dropped = () => { throw new Error('Network request failed') }
-const FAILURES = [['the server refuses it', refused], ['it changes no row', noRows], ['the connection drops', dropped]]
+// postgrest-js answers a non-2xx with an empty body as { error: { message: '' } }.
+const noText = () => ({ data: null, error: { message: '' } })
+const FAILURES = [['the server refuses it', refused], ['it changes no row', noRows], ['the connection drops', dropped], ['the error has no text', noText]]
 
 const openRequest = async () => {
   mockTables.facility_change_requests = [request({ phone: '222' })]

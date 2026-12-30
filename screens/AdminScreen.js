@@ -2166,9 +2166,9 @@ async function saveProblem(write) {
   try {
     const { data, error } = await write()
     if (!error) return data?.length ? null : 'The database changed nothing.'
-    if (moderationErrorKey(error)) return 'The word filter stopped it: the text has a blocked word or payment details.'
-    return error.message
-  } catch (e) { return e?.message ?? 'No answer from the server.' }
+    if (moderationErrorKey(error)) return 'The word filter stopped it: the text in this request has a blocked word or payment details.'
+    return error.message || 'The server refused it without saying why.'
+  } catch (e) { return e?.message || 'No answer from the server.' }
 }
 
 // Names are a help only: without them a request still shows, with the start of the provider's id.
