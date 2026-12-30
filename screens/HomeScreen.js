@@ -65,6 +65,7 @@ import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById
 import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleIcon, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 
 const TYPE_ICON_MAP = {
   pharmacy: { lib: 'ion', name: 'medkit' },
