@@ -52,7 +52,7 @@ export const EHLIYET = MODULE_FLAGS.ehliyet || (typeof __DEV__ !== 'undefined' &
 // stays off, so production shows no tile at all (not in homeGroups COMING_SOON) and no screen (preflight (c) keeps
 // a production publish off the Preview config). Preview reads the inactive test dealer's cars through is_previewer().
 // Set CARS_PREVIEW to false if ADA Preview must stop showing it.
-const CARS_PREVIEW = true
+const CARS_PREVIEW = false
 export const CARS = MODULE_FLAGS.cars || (typeof __DEV__ !== 'undefined' && __DEV__) || (IS_PREVIEW_BUILD && CARS_PREVIEW)
 
 // Bandabuliya (marketplace): live 2026-11-12, dark again from 2026-11-22. While the flag is off, production
@@ -68,11 +68,11 @@ export const VELES = VELES_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) |
 
 // ADA house banner (unsold Home / Events-top slots) before go-live: dev bundles and ADA Preview show it; AD_HOUSE_BANNER_LIVE
 // stays off, so production is unchanged (preflight (c) keeps a production publish off the Preview config).
-const HOUSE_BANNER_PREVIEW = true
+const HOUSE_BANNER_PREVIEW = false
 export const HOUSE_BANNER = AD_HOUSE_BANNER_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || (IS_PREVIEW_BUILD && HOUSE_BANNER_PREVIEW)
 
 // Settings "ADA ile çalışın" row before go-live: same mechanism as the house banner; production does not show it.
-const WORK_WITH_ADA_ROW_PREVIEW = true
+const WORK_WITH_ADA_ROW_PREVIEW = false
 export const WORK_WITH_ADA_ROW = WORK_WITH_ADA_ROW_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || (IS_PREVIEW_BUILD && WORK_WITH_ADA_ROW_PREVIEW)
 
 // Yeme-İçme (eateries) before go-live: dev bundles and ADA Preview open the section and the
@@ -114,7 +114,7 @@ export const KTFF_FOLLOW = KTFF_FOLLOW_LIVE || (typeof __DEV__ !== 'undefined' &
 export const EVENTS_FIND = EVENTS_FIND_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD
 
 // Events organiser slice 1 (Etkinliklerim, admin settings card): production waits on EVENTS_ORGANISER_LIVE.
-export const EVENTS_ORGANISER = EVENTS_ORGANISER_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD
+export const EVENTS_ORGANISER = EVENTS_ORGANISER_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__)
 
 // Events 1B: Popüler + Yeni eklenenler views. Needs the 1A find switch as well. Production waits on EVENTS_VIEWS_LIVE.
 export const EVENTS_VIEWS = EVENTS_FIND && (EVENTS_VIEWS_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || IS_PREVIEW_BUILD)
@@ -124,5 +124,5 @@ export const MAP_NOW = EVENTS_FIND && EVENTS_SOCIAL && (MAP_NOW_LIVE || (typeof 
 
 // New Home layout (slim top row, short slider, city line, floating Oli beside a narrowed tab bar):
 // dev bundles and ADA Preview; production stays on today's Home until HOME_LAYOUT_LIVE is flipped.
-const HOME_LAYOUT_PREVIEW = true
+const HOME_LAYOUT_PREVIEW = false
 export const HOME_LAYOUT = HOME_LAYOUT_LIVE || (typeof __DEV__ !== 'undefined' && __DEV__) || (IS_PREVIEW_BUILD && HOME_LAYOUT_PREVIEW)
