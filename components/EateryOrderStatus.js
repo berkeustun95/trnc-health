@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons'
 import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
 import { t, dateLocale } from '../constants/i18n'
-import { colors, type, font, space, radii, press } from '../constants/theme'
+import { colors, type, scale, font, space, radii, press } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { Card, Button } from './ui'
 import { supabase, isGuest } from '../lib/supabase'
 import { registeredPushToken } from '../utils/signOut'
@@ -241,7 +242,7 @@ export function OrderStatusCard({ order, lang, userId = null, onChanged, pushCov
   return (
     <Card>
       <View style={s.head}>
-        <Text style={s.title} accessibilityRole="header">{t('eateryOsTitle', lang)}</Text>
+        <Text style={[s.title, scale.heading, headingFace(lang)]} accessibilityRole="header">{t('eateryOsTitle', lang)}</Text>
         {order.is_test === true && <View style={s.test}><Text style={s.testText}>{t('eateryOsTest', lang)}</Text></View>}
         {!!code && <View style={s.code} accessible accessibilityLabel={t('eateryOsCode', lang).replace('{code}', () => code)}><Text style={s.codeText}>{code}</Text></View>}
       </View>

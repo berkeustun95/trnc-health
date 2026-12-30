@@ -1,7 +1,8 @@
 import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius } from '../../constants/theme'
+import { colors, radius, scale } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { headingFace } from '../../utils/headingFace'
 import PhotoCredit from '../PhotoCredit'
 
 // The hero photo's attribution, behind the ℹ︎ chip.
@@ -24,7 +25,7 @@ export default function HeroCreditSheet({ visible, credit, lang, onClose }) {
       <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={onClose}>
         <View style={s.sheet} onStartShouldSetResponder={() => true}>
           <View style={s.header}>
-            <Text style={s.title}>{t('heroCreditTitle', lang)}</Text>
+            <Text style={[s.title, scale.heading, headingFace(lang)]}>{t('heroCreditTitle', lang)}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} >
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -50,8 +51,8 @@ export default function HeroCreditSheet({ visible, credit, lang, onClose }) {
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet:    { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingBottom: 34 },
-  header:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  title:    { fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
+  header:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
+  title:    { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   body:     { gap: 4 },
   bodyText: { fontSize: 13 },
   note:     { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 16, lineHeight: 18 },

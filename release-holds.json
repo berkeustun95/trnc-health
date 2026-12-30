@@ -1254,6 +1254,14 @@
       "since": "2026-12-25",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 906,
+      "commit": "099610de7da62119b7ff44b6c9ad71e60f5eec6b",
+      "what": "Literata on the remaining ADA headings: duty region and Emlak filter sheets, Profile section titles (customers), Ne yesem quiz, basket and order, three Home sheets, the Saglik title; smaller group titles in Tum hizmetler; towing icon in the towing list",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }

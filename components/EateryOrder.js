@@ -9,7 +9,8 @@ import { MAP_PROVIDER } from '../utils/googleMap'
 import { loadBook, setLastUsed } from '../utils/eateryAddress'
 import AddressBookSheet, { KindWell, addressLabel } from './AddressBookSheet'
 import useKeyboardTop from '../utils/useKeyboardTop'
-import { colors, font, type, radii, space, press, motion, TAP, withAlpha } from '../constants/theme'
+import { colors, font, type, scale, radii, space, press, motion, TAP, withAlpha } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { ScreenHeader, Card, Button, RemoteImage, BottomSheet, PageCanvas } from './ui'
 import { EateryLogo, eateryImageUrl } from './EateryBits'
 
@@ -214,21 +215,21 @@ function SheetBody({ item, lang, initial, editing, onConfirm, mode }) {
         onScroll={e => setM({ offsetY: e.nativeEvent.contentOffset.y })}>
         {removals.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptRemoveTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptRemoveHint', lang)}</Text>
             {removals.map(o => <RemoveRow key={o.id} label={eateryOptionLabel(o, lang)} included={!removed.has(Number(o.id))} onToggle={() => toggle(Number(o.id))} lang={lang} />)}
           </View>
         )}
         {freeExtras.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptFreeTitle', lang)}</Text>
             <Text style={st.secHint}>{t('eateryOptFreeHint', lang)}</Text>
             {freeExtras.map(o => <FreeRow key={o.id} label={eateryOptionLabel(o, lang)} checked={(extraQty[o.id] || 0) > 0} onToggle={() => toggleFree(o.id)} />)}
           </View>
         )}
         {extras.length > 0 && (
           <View>
-            <Text style={st.secHead} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
+            <Text style={[st.secHead, scale.name, headingFace(lang)]} accessibilityRole="header">{t('eateryOptExtraTitle', lang)}</Text>
             {extras.map(o => (
               <ExtraRow key={o.id} label={eateryOptionLabel(o, lang)} priceText={Number(o.price) > 0 ? formatPrice(o.price, item.currency, lang) : ''} qty={extraQty[o.id] || 0}
                 max={Math.max(1, Number(o.max_qty) || 1)} onChange={q => setExtraQty(e => ({ ...e, [o.id]: q }))} lang={lang} />
@@ -482,7 +483,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
     <Animated.View ref={rootRef} collapsable={false} style={[StyleSheet.absoluteFill, { transform: [{ translateX: slide }] }]} accessibilityViewIsModal>
       <PageCanvas flat>
       <SafeAreaView style={st.page} edges={['top']} {...(covered ? { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true } : null)}>
-        <ScreenHeader lang={lang} title={t(phone ? 'eateryListTitle' : 'eateryBasketTitle', lang)} onBack={onClose} />
+        <ScreenHeader lang={lang} title={t(phone ? 'eateryListTitle' : 'eateryBasketTitle', lang)} onBack={onClose} adaHeading />
         <ScrollView ref={scrollRef} style={st.scroll} contentContainerStyle={[st.content, empty && { paddingBottom: insets.bottom + space[16] }]}
           keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           onScroll={e => { scrollY.current = e.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
@@ -493,7 +494,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
           {empty ? (
             <View style={st.empty}>
               <Ionicons name={phone ? 'list-outline' : 'basket-outline'} size={44} color={colors.textSecondary} />
-              <Text style={st.emptyTitle} accessibilityRole="header">{t(phone ? 'eateryListEmpty' : 'eateryBasketEmpty', lang)}</Text>
+              <Text style={[st.emptyTitle, scale.heading, headingFace(lang)]} accessibilityRole="header">{t(phone ? 'eateryListEmpty' : 'eateryBasketEmpty', lang)}</Text>
               <Text style={st.emptyBody}>{t(phone ? 'eateryListEmptyBody' : 'eateryBasketEmptyBody', lang)}</Text>
               <Button variant="secondary" title={t('eateryBasketBackToMenu', lang)} onPress={onClose} style={st.emptyBtn} />
             </View>

@@ -103,7 +103,8 @@ const s = StyleSheet.create({
   panel:    { backgroundColor: colors.card, borderRadius: radii.card, paddingVertical: 12, paddingHorizontal: PANEL_GUTTER },
   head:     { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, marginBottom: 4 },
   dot:      { width: 8, height: 8, borderRadius: 4 },
-  title:    { ...scale.heading, color: colors.textPrimary, flexShrink: 1 },
+  // 16, a clear step under the page title (scale.heading, 20).
+  title:    { ...scale.name, color: colors.textPrimary, flexShrink: 1 },
   grid:     { flexDirection: 'row', flexWrap: 'wrap' },
   tile:     { alignItems: 'center', paddingVertical: 8, paddingHorizontal: TILE_PAD },
   labelBox: { height: LABEL_BOX, alignSelf: 'stretch', marginTop: 8, overflow: 'hidden' },

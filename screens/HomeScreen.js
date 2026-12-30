@@ -65,6 +65,7 @@ import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById
 import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleIcon, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 
 const TYPE_ICON_MAP = {
   pharmacy: { lib: 'ion', name: 'medkit' },
@@ -1336,7 +1337,7 @@ export default function HomeScreen({
       return (
         <View style={fr.sheet}>
           <View style={fr.top}>
-            <OnPhotoLabel textStyle={fr.title} numberOfLines={0} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
+            <OnPhotoLabel style={fr.titlePill} textStyle={[fr.title, headingFace(lang)]} numberOfLines={0} maxFontSizeMultiplier={1.25} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
             <OnPhotoLabel style={fr.sub} numberOfLines={0}>{t('medIntroSub', lang)}</OnPhotoLabel>
             <View style={fr.search}>
               <Feather name="search" size={18} color={colors.textSecondary} />
@@ -2134,6 +2135,8 @@ const fr = StyleSheet.create({
   sheet:      { flex: 1, marginHorizontal: -16 },
   top:        { flexShrink: 0, paddingHorizontal: 16, paddingTop: 20 },
   title:      { ...TYPE.pageTitle, color: '#FFFFFF' },
+  // Russian takes two lines on a 360pt phone; full pill ends would clip its second line.
+  titlePill:  { borderRadius: radii.card },
   sub:        { marginTop: 6 },
   search:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, minHeight: 48, paddingLeft: 14, paddingRight: 2,
                 backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder },

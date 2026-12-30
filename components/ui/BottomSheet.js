@@ -3,7 +3,8 @@ import {
   Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform, AccessibilityInfo, Keyboard, Dimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, type, radii, motion } from '../../constants/theme'
+import { colors, type, scale, radii, motion } from '../../constants/theme'
+import { headingFace } from '../../utils/headingFace'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
 
@@ -24,9 +25,10 @@ import IconButton from './IconButton'
 // keyboard's place on the screen, so in a bottom sheet it pads by nothing.
 // `titleMaxScale`: opt-in cap on the title's text scaling, for a sheet that must also fit a keyboard.
 // `titleLabel`: opt-in spoken label when the visible title is shortened.
+// `adaHeading`: the title is one of ADA's own headings (never a name or partner text).
 // `locked`: opt-in. While true the backdrop, the X (shown dimmed), the drag and Android back do nothing (a decision is running and must not be walked away
 // from). A sheet that becomes locked while it is being dragged, or is let go while locked, springs back to its place.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel, titleMaxScale }) {
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel, titleMaxScale, adaHeading = false }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -115,7 +117,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
           <View style={s.grabber} />
           {!!title && (
             <View style={s.header}>
-              <Text style={s.title} accessibilityRole="header" accessibilityLabel={titleLabel} maxFontSizeMultiplier={titleMaxScale}>{title}</Text>
+              <Text style={adaHeading ? [s.title, scale.heading, headingFace(lang)] : s.title} accessibilityRole="header" accessibilityLabel={titleLabel} maxFontSizeMultiplier={titleMaxScale}>{title}</Text>
               <IconButton icon="close" onPress={requestClose} disabled={locked === true} accessibilityLabel={t('uiClose', lang)} />
             </View>
           )}
