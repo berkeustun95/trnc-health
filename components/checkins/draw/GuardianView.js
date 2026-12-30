@@ -116,10 +116,11 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
   )
 
   // A recent winner earns no tickets for a while, so they are never promised any: the prize's own line, or none.
+  // Without a status row (no prize this week, or a failed read) nobody can tell who is resting.
   const childPrize = openChildPrize(prizes)
-  const resting = status?.eligibility === 'won_recently'
+  const mayEarn = !!status && status.eligibility !== 'won_recently'
   const bodyFor = (prizeKey, ticketKey) => {
-    const key = childPrize ? prizeKey : resting ? null : ticketKey
+    const key = childPrize ? prizeKey : mayEarn ? ticketKey : null
     return key ? <Body text={t(key, lang)} center /> : null
   }
 
@@ -162,7 +163,7 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
         {alert}
         {!unfit && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
         <ConfirmDialog visible={confirming === true} lang={lang} destructive title={t('drawRemoveTitle', lang)}
-          message={t('drawRemoveTeenBody', lang)} confirmLabel={t('drawRemove', lang)}
+          message={t(childPrize ? 'drawChildNoGuardian' : 'drawRemoveTeenBody', lang)} confirmLabel={t('drawRemove', lang)}
           onConfirm={remove} onCancel={() => setConfirming(false)} loading={busy === 'remove'} />
       </>
     )

@@ -807,6 +807,8 @@ describe('guardian_ready: the server says whether a guardian can see the prize',
     answers.end_guardian_link = () => { links(); return { data: null } }
     await open('guardian')
     await press('drawRemove')
+    shown('drawChildNoGuardian')
+    gone('drawRemoveTeenBody')
     await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
     shown('drawEndedHead')
     shown('drawChildNoGuardian')
@@ -824,6 +826,22 @@ describe('guardian_ready: the server says whether a guardian can see the prize',
     await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
     shown('drawEndedHead')
     for (const key of ['drawEndedBody', 'drawChildNoGuardian']) gone(key)
+  })
+
+  test.each([
+    ['no prize this week', { data: [] }],
+    ['a failed status read', refuse('boom', 0)],
+  ])('%s: nobody is promised tickets, since a winner may still be resting', async (_, answer) => {
+    serve({ ...child({ state: 'used', guardian_ready: null }), get_draw_status: answer })
+    links(link('guardian'))
+    answers.end_guardian_link = () => { links(); return { data: null } }
+    await open('guardian')
+    shown('drawLinkedHead')
+    gone('drawLinkedBody')
+    await press('drawRemove')
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    shown('drawEndedHead')
+    gone('drawEndedBody')
   })
 
   test('everyone else still reads about tickets', async () => {
