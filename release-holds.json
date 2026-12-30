@@ -1138,7 +1138,9 @@
       "commit": "822732f41211c3a8077fec217f91d0b1623c5834",
       "what": "Admin Orders: one Orders tool in More, a Home tile, new and stuck WhatsApp orders in Needs you (admin only)",
       "since": "2026-12-27",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
@@ -1146,7 +1148,9 @@
       "commit": "9d8d7522d24532ab6dffb5b4396c0132ff485106",
       "what": "Yurtlar partner card no longer disappears when an Emlak answer arrives late (slow connection)",
       "since": "2026-12-24",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1154,7 +1158,9 @@
       "commit": "36145de4652d4ab171de9d2318214beecee3db60",
       "what": "Admin Events: every tab in event-date order; started-but-running events under Upcoming",
       "since": "2026-12-26",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Not in the 4 Jan Döveç release; ships right after. Only after Berke has seen it on Preview (after 4 Jan) and says go in chat. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     },
     {
@@ -1162,7 +1168,9 @@
       "commit": "21cb99a5298ad40cd789bb8744635d5bc49e21fe",
       "what": "Keşfet map: number circles fit Android's marker picture instead of being cut at the edge (Android only)",
       "since": "2026-12-26",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
@@ -1180,7 +1188,9 @@
       "commit": "a5a08bd688fca851424557db45db4d9a0ba69ce6",
       "what": "Elegance pass 1: one spacing scale (Nöbetçi, Etkinlikler, Yeme & İçme, Emlak, Keşfet)",
       "since": "2026-12-24",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1188,7 +1198,9 @@
       "commit": "3a85e0326824d901b0698c8549e54ad00ead4ebf",
       "what": "Keşfet rows: cards 160 wide so the next one shows on small iPhones (follow-up to #886)",
       "since": "2026-12-29",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #886's hold. Merge with a merge commit, never squash."
     },
     {
@@ -1196,7 +1208,9 @@
       "commit": "9bacfa1ff9f198c1f0a1e6f5ae89f05cc0a77764",
       "what": "Elegance pass 2: fewer boxes (Nöbetçi, Etkinlik detail, Profil for guests and customers); depends on #886",
       "since": "2026-12-25",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1204,7 +1218,9 @@
       "commit": "43fd28092311169a462b644ea7b1636191e674ae",
       "what": "Colour discipline: teal plus one accent on Home, Emlak list and Profil (customers and guests)",
       "since": "2026-12-25",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1212,7 +1228,9 @@
       "commit": "ec6f01b5c387c2e731a1547d58bf53823554a092",
       "what": "Keşfet rows: cards 152 wide so the next one shows on 360 wide Androids too (follow-up to #938)",
       "since": "2026-12-29",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #938's hold. Merge with a merge commit, never squash."
     },
     {
@@ -1220,7 +1238,9 @@
       "commit": "bbf645a82420eab7de3c7c39a57661b33b09c781",
       "what": "Icon follow-up to #892: tilted Tadilat hammer; the duty drawing in the health directory and the help sheet; the tow truck on the towing company page",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1228,7 +1248,9 @@
       "commit": "a4887bbb898b62aa9e40d3c13ce26438d61ed288",
       "what": "New Home layout part 1 behind HOME_LAYOUT_LIVE (off); a location tap the OS ignores opens Settings",
       "since": "2026-12-29",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1236,7 +1258,9 @@
       "commit": "c26259631cff06437b1b15bf14957a935b33ff0e",
       "what": "Language list scrolls on small phones (Profil and first-open screens)",
       "since": "2026-12-29",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's code head before its hold commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1244,7 +1268,9 @@
       "commit": "f2b9d5d0a7ce6ea40439010deec64e35c3f40754",
       "what": "Home icons: ADA's own line set for the 25 modules, one small picture each, today's icon as the fallback",
       "since": "2026-12-25",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1252,7 +1278,9 @@
       "commit": "6eb37623e1f69f067307696f3e41210345d97432",
       "what": "Literata headings and the type scale on the audited screens (customers and guests)",
       "since": "2026-12-25",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1260,7 +1288,9 @@
       "commit": "099610de7da62119b7ff44b6c9ad71e60f5eec6b",
       "what": "Literata on the remaining ADA headings: duty region and Emlak filter sheets, Profile section titles (customers), Ne yesem quiz, basket and order, three Home sheets, the Saglik title; smaller group titles in Tum hizmetler; towing icon in the towing list",
       "since": "2026-12-26",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1268,7 +1298,9 @@
       "commit": "810cccc42f7100991acc9f37c29234cc2929afb2",
       "what": "Profil section titles 20 to 16 for customer accounts",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1276,7 +1308,9 @@
       "commit": "ec5cf2f65fff900539d29a730388e6b406c7ff69",
       "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1284,7 +1318,9 @@
       "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
       "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
       "since": "2026-12-26",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
@@ -1292,7 +1328,9 @@
       "commit": "6ddf79cf90469c97ef9fdcd121024bca3affc013",
       "what": "Profil sections as drop-downs, closed when the app opens, remembered until it is closed, with a summary on each row (customer accounts)",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1300,7 +1338,9 @@
       "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
       "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1308,7 +1348,9 @@
       "commit": "aaa023d9da1cb6a57c086be8c0f0fe34b8b9859d",
       "what": "Ne yesem? entry card on Yeme & Icme in Oli's dark teal (ADA's own card, not a partner's)",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
@@ -1316,7 +1358,9 @@
       "commit": "007ecb86873c1762ee35fce0a3b2038a5a2c9c8f",
       "what": "Admin Pending changes tab: warning when an approve or reject does not save, error with retry when loading fails, no false changes",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
@@ -1324,7 +1368,9 @@
       "commit": "a9fb9648205ec139e074b75c68ccbd19333fa175",
       "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text; biggest text on Home and in Düzenle: no lost words, growth limited to 1.3x, all of Düzenle scrolls (normal text size unchanged; live Home and Düzenle share these parts)",
       "since": "2026-12-30",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-30",
+      "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
