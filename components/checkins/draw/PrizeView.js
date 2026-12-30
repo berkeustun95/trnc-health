@@ -10,7 +10,7 @@ import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, Body, Mascot, CodeText, fill, cyprusDay } from './common'
 import { useServerRead } from './useServerRead'
 
-function Prize({ prize, lang, onWriteUs }) {
+function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
   const { role, state } = prize
   const active = state === 'active'
   const lastDay = cyprusDay(prize.expires_at, lang)
@@ -23,7 +23,8 @@ function Prize({ prize, lang, onWriteUs }) {
         <Text style={s.prize}>{prize.prize}</Text>
         {!!prize.partner_name && <Text style={s.sub}>{fill('drawFromPartner', lang, { partner: prize.partner_name })}</Text>}
         {role !== 'child' && <CodeText code={prize.code} shown={formatPrizeCode(prize.code)} struck={!active} />}
-        {role === 'child' && <Text style={s.body}>{t('drawChildCode', lang)}</Text>}
+        {role === 'child' && active && <Text style={s.body}>{t(noGuardian ? 'drawChildNoGuardian' : 'drawChildCode', lang)}</Text>}
+        {role === 'child' && active && noGuardian && <Button title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
         {!active && <Text style={s.state}>{t(state === 'used' ? 'drawCodeUsed' : 'drawCodeOver', lang)}</Text>}
         {active && role !== 'child' && <Text style={s.body}>{t('drawShowCode', lang)}</Text>}
         {active && !!lastDay && <Text style={s.sub}>{fill('drawLastDay', lang, { date: lastDay })}</Text>}
@@ -33,7 +34,7 @@ function Prize({ prize, lang, onWriteUs }) {
   )
 }
 
-export default function PrizeView({ session, lang, onWriteUs, mailFailed, email }) {
+export default function PrizeView({ session, lang, links, linksRead, onGuardian, onWriteUs, mailFailed, email }) {
   const uid = session?.user?.id ?? null
   const [read, reload] = useServerRead(() => loadMyPrizes(supabase, lang), `${uid} ${lang}`)
   const marked = useRef(new Set())
@@ -50,10 +51,12 @@ export default function PrizeView({ session, lang, onWriteUs, mailFailed, email 
   if (!read) return <CardSkeleton height={240} />
   if (!read.ok && read.code !== 'MISSING') return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={reload} />
   const prizes = [...read.prizes].sort((a, b) => (b.state === 'active') - (a.state === 'active'))
+  // Only a list that was read can say there is no guardian.
+  const noGuardian = !!linksRead && !links.some(l => l.kind === 'guardian')
   if (!prizes.length) return <EmptyState icon="gift-outline" title={t('drawNoPrize', lang)} />
   return (
     <>
-      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} /></View>)}
+      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} noGuardian={noGuardian} onGuardian={onGuardian} /></View>)}
       {mailFailed && <Text style={s.body} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
     </>
   )

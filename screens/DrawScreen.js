@@ -60,7 +60,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
       anonymous ? null : loadMyPrizes(supabase, lang), anonymous ? null : loadGuardianLinks(supabase),
     ])
     if (id !== request.current || uidRef.current !== uid) return
-    setData({ uid, status, parts, rules, prizes: prizes?.prizes ?? [], links: links?.links ?? [] })
+    setData({ uid, status, parts, rules, prizes: prizes?.prizes ?? [], links: links?.links ?? [], linksRead: !!links?.ok })
   }, [uid, lang, anonymous])
 
   useEffect(() => {
@@ -138,6 +138,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     guest: anonymous || (!!status && status.eligibility === null),
     ended,
     links: mine?.links ?? [],
+    linksRead: !!mine?.linksRead,
     prizes: mine?.prizes ?? [],
     draft: draft.uid === uid ? draft.code : '',
     onDraft: code => setDraft({ uid, code }),

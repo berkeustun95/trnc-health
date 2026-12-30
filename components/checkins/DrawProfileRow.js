@@ -32,14 +32,15 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
   const surface = drawSurface(status)
   const has = kind => links.some(l => l.kind === kind)
   const prize = prizeToAnnounce(prizes)
-  if (surface === 'hidden' && !status.status && !links.length && !prize) return null
+  const eligibility = status.status?.eligibility
+  // 'not_open' is an account the draw is not for. An unreadable count is hidden too, but keeps its section.
+  if (surface === 'hidden' && (!status.status || eligibility === 'not_open') && !links.length && !prize) return null
 
   const tickets = surface === 'count' ? status.status.tickets : null
   const guardianKey = has('guardian') ? 'drawRowGuardianLinked'
     : has('waiting') ? 'drawRowGuardianAsk'
     : has('code') ? 'drawRowGuardianWait'
     : surface === 'step' ? 'drawRowGuardianNone' : null
-  const eligibility = status.status?.eligibility
   const childCode = has('teen') || has('claimed')
     || (!!status.status && (eligibility === 'ok_self' || surface === 'join'))
 

@@ -27,11 +27,17 @@ const CLAIM_ERRORS = {
 
 export default function TeenView({ session, lang, draft, onDraft, onRules, onAddBirthDate, onWriteUs, mailFailed, email }) {
   const uid = session?.user?.id ?? null
-  const [read, reload] = useServerRead(() => loadGuardianLinks(supabase), uid, r => r.links.some(l => l.kind === 'claimed'))
+  const reads = useRef(0)
+  // Each answer carries its turn, so one asked before a claim cannot say that the claim is over.
+  const readLinks = async () => {
+    const turn = ++reads.current
+    return { ...await loadGuardianLinks(supabase), turn }
+  }
+  const [read, reload] = useServerRead(readLinks, uid, r => r.links.some(l => l.kind === 'claimed'))
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)        // the refusal code
-  const [sent, setSent] = useState(null)          // { initial } after an accepted claim
+  const [sent, setSent] = useState(null)          // { initial, turn } after an accepted claim
   const [removing, setRemoving] = useState(null)  // the link being removed
   const [removeError, setRemoveError] = useState(null)
   const lock = useRef(false)
@@ -50,7 +56,7 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
     setBusy(true); setError(null)
     const res = await claimGuardianCode(supabase, digits)
     if (res.ok) {
-      setSent({ initial: res.childInitial })
+      setSent({ initial: res.childInitial, turn: reads.current })
       onDraft(''); setAgreed(false)
       await reload()
     } else setError(res.code)
@@ -71,13 +77,14 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
   }
 
   const links = read?.ok ? read.links.filter(l => l.kind === 'teen' || l.kind === 'claimed') : []
+  const answered = !!sent && !!read?.ok && read.turn > sent.turn && !read.links.some(l => l.kind === 'claimed')
   const errorText = error && fill(errorKey(error, CLAIM_ERRORS), lang, {
     kids: tCount('drawChildren', DRAW_MAX_TEENS, lang), days: tCount('drawDays', ENDED_LINK_DAYS, lang),
   })
 
   return (
     <>
-      {sent ? (
+      {sent && !answered ? (
         <View style={s.group} accessibilityLiveRegion="polite">
           <NamedHeading text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} />
           <Body text={t('drawTeenWaitingHint', lang)} center />

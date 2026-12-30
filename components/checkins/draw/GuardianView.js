@@ -22,7 +22,10 @@ const CONFIRM_ERRORS = {
 
 const expired = (iso, now) => !!iso && Date.parse(iso) <= now
 
-export default function GuardianView({ session, lang, ended, onOpenMap, reload: reloadScreen }) {
+// A link stays listed after its guardian stops qualifying; only the account's status says so.
+const NEEDS_GUARDIAN = ['needs_guardian', 'needs_birthdate_or_guardian']
+
+export default function GuardianView({ session, lang, status, ended, onOpenMap, reload: reloadScreen }) {
   const uid = session?.user?.id ?? null
   const [read, reload] = useServerRead(() => loadGuardianLinks(supabase), uid, r => r.links.some(l => l.kind === 'code'))
   const [busy, setBusy] = useState(null)       // 'code' | 'yes' | 'no' | 'remove'
@@ -54,8 +57,10 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
     setBusy(name); setError(null)
     const res = await run()
     if (!res.ok) setError(errorKey(res.code, errors))
+    // After a yes the account's status is read first: the new link next to the old status would read as ineligible.
+    if (name === 'yes') await reloadScreen?.()
     await reload()
-    reloadScreen?.()
+    if (name !== 'yes') reloadScreen?.()
     setBusy(null)
     lock.current = false
     return res
@@ -99,26 +104,6 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
     <Button variant={variant} title={t(title, lang)} onPress={getCode} loading={busy === 'code'} disabled={!!busy} fullWidth wrap />
   )
 
-  if (guardian) {
-    const name = guardian.other_name
-    return (
-      <>
-        <Heading k="drawLinkedHead" lang={lang} center />
-        <Body text={t('drawLinkedBody', lang)} center />
-        <Card style={s.card}>
-          <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
-          {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
-          <Button variant="outline" title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
-        </Card>
-        {alert}
-        <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />
-        <ConfirmDialog visible={confirming === true} lang={lang} destructive title={t('drawRemoveTitle', lang)}
-          message={t('drawRemoveTeenBody', lang)} confirmLabel={t('drawRemove', lang)}
-          onConfirm={remove} onCancel={() => setConfirming(false)} loading={busy === 'remove'} />
-      </>
-    )
-  }
-
   if (waiting) {
     const name = waiting.other_name
     return (
@@ -129,6 +114,31 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
         {alert}
         <Button title={t('drawYes', lang)} onPress={() => answer(true)} loading={busy === 'yes'} disabled={!!busy} fullWidth wrap />
         <Button variant="outline" title={t('drawNo', lang)} onPress={() => answer(false)} loading={busy === 'no'} disabled={!!busy} fullWidth wrap />
+      </>
+    )
+  }
+
+  if (guardian) {
+    const name = guardian.other_name
+    const unfit = NEEDS_GUARDIAN.includes(status?.eligibility)
+    return (
+      <>
+        {unfit ? <Body text={t('drawErrGuardianNotEligible', lang)} center /> : (
+          <>
+            <Heading k="drawLinkedHead" lang={lang} center />
+            <Body text={t('drawLinkedBody', lang)} center />
+          </>
+        )}
+        <Card style={s.card}>
+          <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
+          {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
+          <Button variant="outline" title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
+        </Card>
+        {alert}
+        {!unfit && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
+        <ConfirmDialog visible={confirming === true} lang={lang} destructive title={t('drawRemoveTitle', lang)}
+          message={t('drawRemoveTeenBody', lang)} confirmLabel={t('drawRemove', lang)}
+          onConfirm={remove} onCancel={() => setConfirming(false)} loading={busy === 'remove'} />
       </>
     )
   }

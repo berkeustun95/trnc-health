@@ -138,6 +138,12 @@ describe('Profil rows', () => {
     empty()
   })
 
+  test('an account the draw is not for, with nothing of its own: nothing', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'not_open', tickets: null })] } })
+    await rows()
+    empty()
+  })
+
   test('count, child code and rules, each to its view', async () => {
     const onOpen = await rows()
     expect(screen.getByText('7')).toBeTruthy()
