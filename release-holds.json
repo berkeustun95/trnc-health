@@ -1318,6 +1318,14 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 953,
+      "commit": "492b8620e6dd6c24baf59b6ca4121d393542ea98",
+      "what": "Explore map: the near-me button sits higher so it no longer covers the Google logo",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
