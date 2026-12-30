@@ -92,6 +92,9 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   `OnPhotoLabel`, `SectionHeader`). `npm run hero:check` bounds all of these over a pure white pixel.
 - Exception, Araç Kiralama ONLY (Berke, 2026-12-04): its screens (RentalCarCard, RentalFirmScreen, RentalRequestSheet and the Araç Kiralama list in CarsScreen only) may use dark-teal
   `SHOWROOM_TEAL` (#0B4544) cards instead of white ones. Does not extend to any other module or partner screen.
+- Exception, the "Ne yesem?" card on Yeme & İçme ONLY (Berke, 2026-12-30, #907): ADA's own quiz card is Oli's dark teal
+  (`BG_DARK` #084B4A, from `OliBar`) with white text, a Literata title at `scale.name` (16, never as big as the page title)
+  and Oli on the left. Partner cards in the same list stay white.
 
 ## 6. No navy and no dark grey-blue/slate
 - No navy and no dark grey-blue/slate anywhere in ADA's own frame: no surface, header, bar, button, chip,

@@ -413,7 +413,7 @@ const st = StyleSheet.create({
   entryText:  { flex: 1 },
   entryTitle: { ...scale.name, color: '#fff' },
   entryBody:  { ...scale.small, color: '#fff', marginTop: 2 },
-  // Content-driven, not tokens. The PNG is mostly empty border: a 96pt picture in a 44x72 window shows Oli at about 43x77.
+  // Content-driven, not tokens. The PNG is mostly empty border: a 96pt picture in a 44x72 window shows Oli at about 42x82, a little over the top.
   oliBox:     { width: 44, height: 72, alignItems: 'center', justifyContent: 'center' },
   oli:        { width: 96, height: 96 },
   page:       { flex: 1 },
