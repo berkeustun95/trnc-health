@@ -17,7 +17,7 @@ import { t, LANGUAGES, dateLocale } from '../constants/i18n'
 import { ADMIN_LANG } from '../constants/adminLang'
 import { storageObjectPath } from '../utils/facilityUtils'
 import { addBackListener } from '../utils/backHandler'
-import { invalidateBlockedTerms } from '../utils/profanity'
+import { invalidateBlockedTerms, moderationErrorKey } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
@@ -2151,6 +2151,17 @@ function DiffRow({ field, current, proposed }) {
   )
 }
 
+// null when the write changed a row, else why it did not, in a sentence an admin can read. Zero rows with no error is a
+// failure too: that is what a write refused by RLS looks like (see updateOrAlert).
+async function saveProblem(write) {
+  try {
+    const { data, error } = await write()
+    if (!error) return data?.length ? null : 'The database changed nothing.'
+    if (moderationErrorKey(error)) return 'The word filter stopped it: the text has a blocked word or payment details.'
+    return error.message
+  } catch (e) { return e?.message ?? 'No answer from the server.' }
+}
+
 export function ChangesTab() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
@@ -2176,43 +2187,51 @@ export function ChangesTab() {
 
   useEffect(() => { load() }, [load])
 
+  // The decision is already saved here, so a message that cannot be sent is not a failed save.
+  async function tellProvider(req, title, body) {
+    try {
+      const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
+      if (p?.push_token) await sendPushNotification(p.push_token, title, body)
+      await recordNotification(req.provider_id, title, body)
+    } catch (e) { console.warn('tellProvider failed:', e?.message) }
+  }
+
   async function approve(req) {
     setActionLoading(req.id)
-    const changes = { ...req.proposed_changes }
-    if (typeof changes.languages === 'string') {
-      changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
-    }
-    const { error } = await supabase
-      .from('facilities')
-      .update(changes)
-      .eq('id', req.facility_id)
-    if (error) {
-      setActionLoading(null)
-      Alert.alert('Approval failed', error.message)
-      return
-    }
-    await supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes approved'
-    const body = `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    load()
-    setActionLoading(null)
+    try {
+      const changes = { ...req.proposed_changes }
+      if (typeof changes.languages === 'string') {
+        changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
+      }
+      const notLive = await saveProblem(() => supabase.from('facilities').update(changes).eq('id', req.facility_id).select('id'))
+      if (notLive) {
+        Alert.alert('Approval not saved', `${notLive}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      const notClosed = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id).select('id'))
+      if (notClosed) {
+        Alert.alert('Approval only half saved', `${notClosed}\n\nThe new details are live, but the request is still in the list and the provider was not told. Approve it again to finish.`)
+        load()
+        return
+      }
+      await tellProvider(req, 'Changes approved', `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   async function reject(req, reason) {
     setActionLoading(req.id)
-    await supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes not approved'
-    const body = reason
-      ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
-      : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    setActionLoading(null)
-    load()
+    try {
+      const notSaved = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id).select('id'))
+      if (notSaved) {
+        Alert.alert('Rejection not saved', `${notSaved}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      await tellProvider(req, 'Changes not approved', reason
+        ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
+        : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
