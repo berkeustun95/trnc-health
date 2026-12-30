@@ -1238,6 +1238,14 @@
       "since": "2026-12-25",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 893,
+      "commit": "6eb37623e1f69f067307696f3e41210345d97432",
+      "what": "Literata headings and the type scale on the audited screens (customers and guests)",
+      "since": "2026-12-25",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
