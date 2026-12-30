@@ -1273,7 +1273,7 @@
     },
     {
       "pr": 947,
-      "commit": "06a09f5abafd425c9d76a97a247765077fc0a439",
+      "commit": "81bb065ce974510809bcf9f593f0c41dcb79cc7a",
       "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
       "since": "2026-12-30",
       "cleared": false,
