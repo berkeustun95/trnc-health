@@ -40,6 +40,9 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','checkin_part_settings'),
+    ('20261341_checkin_parts','checkin_testers'),
     -- Ask Oli chat history (20261163): registered ahead of the apply; red until it runs.
     ('20261163_oli_messages','oli_messages'),
     -- Data jobs (20261205): registry + run log; registered ahead of the apply; red until it runs.
@@ -231,6 +234,8 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','checkins','verified_at'),
     -- Araç Kiralama (20261255): firm page columns, car seats / season rates, the tap's vehicle_id; registered ahead of the apply; red until it runs.
     ('20261255_rental_firms','dealers','profile_i18n'),
     ('20261255_rental_firms','dealers','airport_delivery'),
@@ -1163,6 +1168,12 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','get_my_checkin_parts'),
+    ('20261341_checkin_parts','admin_set_checkin_part'),
+    ('20261341_checkin_parts','admin_add_checkin_tester'),
+    ('20261341_checkin_parts','admin_remove_checkin_tester'),
+    ('20261341_checkin_parts','admin_get_checkin_parts'),
     -- Araç Kiralama (20261255): the admin firm / car functions (G + H tokens carry their grants), the service_role partner lookup and the three CHECK helpers; red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -2750,6 +2761,12 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','get_my_checkin_parts'),
+    ('20261341_checkin_parts','admin_set_checkin_part'),
+    ('20261341_checkin_parts','admin_add_checkin_tester'),
+    ('20261341_checkin_parts','admin_remove_checkin_tester'),
+    ('20261341_checkin_parts','admin_get_checkin_parts'),
     -- Araç Kiralama (20261255): the six admin functions are EXECUTE for authenticated only (the gate inside refuses non-admins; the H token asserts anon / PUBLIC / service_role have none); red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -5138,6 +5155,91 @@ WITH report AS (
     ELSE COALESCE((SELECT p.prosrc NOT LIKE '%IF v_result = ''unconfirmed_open'' THEN%' AND p.prosrc LIKE '%v_result := ''unconfirmed_open'';%INSERT INTO public.eatery_orders%'
                      FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false) END
   -- 1336-END
+  -- 1341-BEGIN
+  -- 20261341 (Cyprus day, verified_at, the switches of the four check-in parts): red until applied, never an error. Filtered once the held undo 20261350 is recorded and 20261341 is not.
+  -- The switch MODES are not asserted: they are changed from Admin.
+  UNION ALL SELECT '20261341_checkin_parts','private.cyprus_day (STABLE, Asia/Famagusta) and private.cyprus_week_start (ISO Monday): DEFINER, no API role may call them',
+    COALESCE((SELECT p.provolatile = 's' AND p.prosrc LIKE '%Asia/Famagusta%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_day(timestamptz)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%isodow%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_week_start(date)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_day(timestamptz)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_week_start(date)')), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkin_write: the Cyprus day (no Europe/Istanbul), verified_at set on insert and refreshed on both already paths, no API role may call it',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%private.cyprus_day(now())%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') NOT LIKE '%Europe/Istanbul%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%UPDATE checkins c SET verified_at = now() WHERE c.id = v_prev.id;%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%RETURN QUERY UPDATE checkins c SET verified_at = now()%RETURNING c.id, c.created_at, true;%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%display_name_snapshot, verified_at)%'
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkins.verified_at: nullable timestamptz without a default; no client may write it',
+    COALESCE((SELECT a.atttypid = 'timestamptz'::regtype AND NOT a.attnotnull AND NOT a.atthasdef
+                   AND NOT has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT, UPDATE')
+                   AND NOT has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT, INSERT, UPDATE')
+                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.checkins') AND a.attname = 'verified_at' AND NOT a.attisdropped), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkin_part_settings + checkin_testers: RLS on, no policy, nothing for anon / authenticated / service_role; 4 part rows; live_from a Monday, draw only',
+    COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.checkin_part_settings')), false)
+    AND     COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.checkin_testers')), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.checkin_part_settings') IS NULL THEN 'SELECT 0 AS n' ELSE 'SELECT count(*) AS n FROM public.checkin_part_settings' END, false, true, '')))[1]::text, '0') = '4'
+    AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = to_regclass('public.checkin_part_settings') AND k.contype = 'c' AND pg_get_constraintdef(k.oid) ILIKE '%draw%isodow%')
+  UNION ALL SELECT '20261341_checkin_parts','part_mode: server only; get_my_checkin_parts: anon + authenticated; the four admin functions: authenticated only, behind private.admin_gate; admin_set_checkin_part cannot set on',
+    COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.part_mode(uuid,text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'anon,authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.get_my_checkin_parts()')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_add_checkin_tester(text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_add_checkin_tester(text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_remove_checkin_tester(text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_remove_checkin_tester(text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_get_checkin_parts()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_get_checkin_parts()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%NEEDS_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+  -- 1341-END
+  -- 1350-BEGIN
+  -- 20261350 (the undo of 20261341, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261341 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261350_undo_checkin_parts','undone state: pending until 20261350 is applied; then (20261341 not recorded) the tables, part_mode, the helpers and verified_at are gone and checkin_write files the Europe/Istanbul day again',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql') THEN true
+    ELSE to_regclass('public.checkin_part_settings') IS NULL AND to_regclass('public.checkin_testers') IS NULL
+         AND to_regprocedure('private.part_mode(uuid,text)') IS NULL AND to_regprocedure('private.cyprus_day(timestamptz)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.checkins') AND a.attname = 'verified_at' AND NOT a.attisdropped)
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%Europe/Istanbul%' END
+  -- 1350-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -9274,14 +9376,15 @@ WITH report AS (
     --     Rewritten 2026-10-07 against the 1093 shape (both files apply together): check_in
     --     keeps the guest guard and calls both helpers; the helpers carry 150 m, (0, 50],
     --     the TRNC day and the 30/day cap. Neither helper is callable by any API role.
-    UNION ALL SELECT '1092_checkins','check_in: DEFINER, guest-guarded, via checkin_guard_person + checkin_write (150 m, accuracy <= 50, Europe/Istanbul day)',
+    UNION ALL SELECT '1092_checkins','check_in: DEFINER, guest-guarded, via checkin_guard_person + checkin_write (150 m, accuracy <= 50; day: Europe/Istanbul until 20261341, the Cyprus day from it)',
       COALESCE((SELECT prosecdef FROM pg_proc WHERE oid = to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')), false)
       AND COALESCE(pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%is_anonymous_session()%'
            AND pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%checkin_guard_person(v_me)%'
            AND pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%FROM checkin_write(%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%p_place_lng) > 150 THEN%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%p_accuracy <= 50%'
-           AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%Europe/Istanbul%'
+           -- 20261341 replaces the Istanbul date with private.cyprus_day; its ledger row says which one must be there (the 20261350 undo deletes that row).
+           AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql') THEN '%private.cyprus_day(now())%' ELSE '%Europe/Istanbul%' END
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%>= 30 THEN%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_guard_person(uuid)')) LIKE '%NOTICE_REQUIRED%', false)
     -- (5) The feed's visibility filter: the author's switch, blocks both ways, ban, guest guard.
@@ -10825,6 +10928,7 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261316_events_organiser_alert_all_admins' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
