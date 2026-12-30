@@ -129,7 +129,7 @@ test('a new account, the guided chat and the city card all close it', () => {
 })
 
 test('the map gets the opener only when on, and mounts the card only with it', () => {
-  expect(app.match(/onOpenDraw=/g)).toHaveLength(1)
+  expect(app.match(/onOpenDraw=/g)).toHaveLength(3)
   expect(app).toContain("onOpenDraw={CHECKIN_DRAW ? () => openDraw({ view: 'main' }) : undefined}")
   expect(map.match(/<DrawMapEntry/g)).toHaveLength(1)
   expect(map).toContain('{CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry ')

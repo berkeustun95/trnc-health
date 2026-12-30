@@ -1305,6 +1305,8 @@ export default function App() {
     setShowDutyList(false); setShowNotifs(false); setShowLegal(false)
     setShowDraw({ ...target, at: Date.now() })
   }
+  // Home and Profil. undefined = off, so neither mounts anything.
+  const openDrawView = CHECKIN_DRAW && !NO_DRAW_ROLES.includes(profile?.role) ? view => openDraw({ view }) : undefined
   // The draw screen's two ways out into a tab: everything above the tabs closes, as for the guided chat.
   function leaveDrawFor(tab) {
     oliNavigateRef.current?.(null)
@@ -3673,6 +3675,8 @@ export default function App() {
 
         {activeTab === 'home' && (
           <HomeScreen
+            session={session}
+            onOpenDraw={adminPreview ? undefined : openDrawView}
             retryCount={retryCount}
             dutyWindows={dutyWindows}
             backRef={homeBackRef}
@@ -3857,6 +3861,7 @@ export default function App() {
         )}
         {activeTab === 'profile' && !(REDESIGN && isGuest(session)) && (
           <ProfileScreen
+            onOpenDraw={openDrawView}
             // Full height behind the floating tab bar, like Home and Keşfet: the screen pads
             // its own scroll and lifts its Save button above the bar (no TabBarPad here).
             underTabBar={REDESIGN}
