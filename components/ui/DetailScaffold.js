@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, category as CAT, type, radii, elevation } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
+import ModuleIcon from './ModuleIcon'
 import RemoteImage from './RemoteImage'
 import SplashStatusBar from '../SplashStatusBar'
 import ContactBar from './ContactBar'
@@ -19,6 +20,7 @@ import PageCanvas from './PageCanvas'
 // (register it through addBackListener, as every layer does).
 //
 //   photo:    image source ({ uri } or require) | null → the page ground with the category icon
+//   mod:      optional module (moduleById): its own drawing replaces `icon` and the tag's icon
 //   tag:      { label, category, icon? }
 //   actions:  ContactBar actions for the sticky bar (omit for none)
 //   headerRight: optional element over the photo, top-right (share, favourite)
@@ -44,7 +46,7 @@ export function CoveredBand({ covered, top = 0 }) {
 }
 
 export default function DetailScaffold({
-  photo, icon = 'location-outline', tag, title, subtitle, onBack, actions, headerRight, lang, children, scrollProps,
+  photo, icon = 'location-outline', mod, tag, title, subtitle, onBack, actions, headerRight, lang, children, scrollProps,
 }) {
   const insets = useSafeAreaInsets()
   const c = CAT[tag?.category] || CAT.city
@@ -58,12 +60,15 @@ export default function DetailScaffold({
         <View style={[s.photo, { height: DETAIL_PHOTO_H + insets.top, backgroundColor: photo ? c.bg : 'transparent' }]}>
           {photo
             ? <RemoteImage source={photo} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
-            : <Ionicons name={icon} size={64} color={c.ink} style={{ marginTop: insets.top }} />}
+            : <View style={{ marginTop: insets.top }}>
+                {mod ? <ModuleIcon mod={mod} size={64} color={c.ink} /> : <Ionicons name={icon} size={64} color={c.ink} />}
+              </View>}
         </View>
         <View style={s.sheet}>
           {!!tag && (
             <View style={[s.tag, { backgroundColor: c.bg }]}>
-              {!!tag.icon && <Ionicons name={tag.icon} size={13} color={c.ink} />}
+              {mod ? <ModuleIcon mod={mod} size={13} color={c.ink} />
+                : !!tag.icon && <Ionicons name={tag.icon} size={13} color={c.ink} />}
               <Text style={[s.tagText, { color: c.ink }]} numberOfLines={1}>{tag.label}</Text>
             </View>
           )}

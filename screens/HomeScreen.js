@@ -62,7 +62,7 @@ import { useTabBarFootprint, RemoteImage, PageCanvas, ScreenHeader } from '../co
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById, ON_HOME_TOP } from '../constants/homeGroups'
 // Facility-list redesign (S3) — renderFacilityList() only.
-import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleScreen, OnPhotoLabel } from '../components/ui'
+import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleIcon, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
 
@@ -1059,7 +1059,7 @@ export default function HomeScreen({
   function renderAllServices() {
     return (
       <>
-        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} />
+        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} adaHeading />
         <ScrollView key="all" {...allMem} showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAGE_INSET, paddingTop: 8, paddingBottom: tabFootprint + FADE_H + 8 }}>
           <ServicePanels lang={lang} onPress={openModule} unlocked={homeUnlocked} />
@@ -1387,7 +1387,7 @@ export default function HomeScreen({
               <Text style={[fr.chipText, langFilter && fr.chipTextOn]}>{t('myLang', lang)}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={fr.chip} onPress={() => onShowDutyList?.()} accessibilityRole="button">
-              <Ionicons name="medkit-outline" size={14} color={colors.textSecondary} />
+              <ModuleIcon mod={moduleById('duty')} size={14} color={colors.textSecondary} />
               <Text style={fr.chipText}>{t('chipDutyPharmacies', lang)}</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -1412,7 +1412,9 @@ export default function HomeScreen({
                   accessibilityRole="button"
                 >
                   <View style={[fr.dutyIcon, rosterOk && { backgroundColor: CAT.health.bg }]}>
-                    <Ionicons name={rosterOk ? 'medkit-outline' : 'alert-circle-outline'} size={20} color={CAT.health.ink} />
+                    {rosterOk
+                      ? <ModuleIcon mod={moduleById('duty')} size={20} color={CAT.health.ink} />
+                      : <Ionicons name="alert-circle-outline" size={20} color={CAT.health.ink} />}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[fr.dutyTitle, !rosterOk && { color: colors.dangerInk }]}>
