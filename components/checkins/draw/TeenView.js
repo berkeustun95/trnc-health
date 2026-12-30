@@ -108,7 +108,7 @@ export default function TeenView({ session, lang, draft, onDraft, agreed, onAgre
     <>
       {sent && !answered ? (
         <View style={s.group} accessibilityLiveRegion="polite">
-          <NamedHeading text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} />
+          <NamedHeading lang={lang} text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} />
           <Body text={t('drawTeenWaitingHint', lang)} center />
         </View>
       ) : (

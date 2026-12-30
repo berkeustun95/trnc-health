@@ -51,7 +51,7 @@ export default function DrawRules({ lang, status, questions, onOpenPrivacy }) {
         <Rule label={t('drawRuleAgainLabel', lang)} lines={[fill('drawRuleAgain', { weeks: tCount('drawWeeks', DRAW_COOLDOWN_WEEKS, lang) })]} />
         <Rule label={t('drawRuleOrganiserLabel', lang)} lines={[t('drawRuleOrganiser', lang), t('drawRuleStores', lang), t('drawRuleLegal', lang)]} />
       </Card>
-      <Button variant="text" icon="shield-checkmark-outline" title={t('privacyPolicy', lang)} onPress={onOpenPrivacy} wrap />
+      <Button maxScale={1.6} variant="text" icon="shield-checkmark-outline" title={t('privacyPolicy', lang)} onPress={onOpenPrivacy} wrap />
     </>
   )
 }

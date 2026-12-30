@@ -14,6 +14,7 @@ import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '..
 import { CardSkeleton } from '../components/ui/Skeleton'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
+import { headingScale } from '../components/checkins/draw/common'
 
 const EMAIL = 'getadaapp@gmail.com'
 // MISSING is the server's answer that there is no such thing; every other refusal or failure is no answer.
@@ -187,7 +188,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   return (
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
-        <ScreenHeader adaHeading onBack={goBack} title={t(TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
+        <ScreenHeader adaHeading titleMaxScale={headingScale(lang)} onBack={goBack} title={t(TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
         <KeyboardAwareForm>
           <ScrollView key={view} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
             {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}

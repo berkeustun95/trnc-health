@@ -7,7 +7,7 @@ import { t, tCount, localDigits } from '../../../constants/i18n'
 import { timeLeftInWeek, prizeToAnnounce } from '../../../utils/checkinDraw'
 import { DRAW_TICKETS_PER_CHECKIN, DRAW_BONUS_TICKETS } from '../../../constants/checkinDraw'
 import { Card, Button, EmptyState, InlineAlert } from '../../ui'
-import { Heading, Body, Mascot, PrizeCard, InfoRow, RulesLink, Settle, formatDay, drawHourText, timeLeftText } from './common'
+import { Heading, Body, Mascot, PrizeCard, InfoRow, RulesLink, Settle, formatDay, drawHourText, timeLeftText, guardianButtonScale } from './common'
 
 function HowRows({ lang, questions }) {
   return (
@@ -90,7 +90,7 @@ function Urgent({ lang, links, prizes, onPrize, onGuardian }) {
   return (
     <>
       {prize && <Button icon="gift-outline" title={t('drawSeePrize', lang)} onPress={onPrize} fullWidth wrap />}
-      {question && <Button variant={prize ? 'outline' : 'primary'} icon="person-add-outline" title={t('drawRowGuardianAsk', lang)} onPress={onGuardian} fullWidth wrap />}
+      {question && <Button maxScale={guardianButtonScale(lang)} variant={prize ? 'outline' : 'primary'} icon="person-add-outline" title={t('drawRowGuardianAsk', lang)} onPress={onGuardian} fullWidth wrap />}
     </>
   )
 }
@@ -100,7 +100,7 @@ function LinkPointers({ lang, links, onGuardian, onTeen }) {
   const has = (...kinds) => links.some(l => kinds.includes(l.kind))
   return (
     <>
-      {has('guardian', 'code') && !has('waiting') && <Button variant="outline" icon="people-outline" title={t('drawGuardianTitle', lang)} onPress={onGuardian} fullWidth wrap />}
+      {has('guardian', 'code') && !has('waiting') && <Button maxScale={guardianButtonScale(lang)} variant="outline" icon="people-outline" title={t('drawGuardianTitle', lang)} onPress={onGuardian} fullWidth wrap />}
       {has('teen', 'claimed') && <Button variant="outline" icon="people-outline" title={t('drawMyLinks', lang)} onPress={onTeen} fullWidth wrap />}
     </>
   )
@@ -238,7 +238,7 @@ DrawMain.footer = ({ lang, status, guest, links, prizes, staleRules, joining, jo
       <>
         {noBirthDate && <Button variant={main} title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />}
         {!urgent.question && (
-          <Button variant={noBirthDate ? 'outline' : main} title={t(noBirthDate ? 'drawUnder18' : 'drawAddGuardian', lang)}
+          <Button maxScale={guardianButtonScale(lang)} variant={noBirthDate ? 'outline' : main} title={t(noBirthDate ? 'drawUnder18' : 'drawAddGuardian', lang)}
             onPress={onGuardian} fullWidth wrap />
         )}
       </>
@@ -250,7 +250,7 @@ DrawMain.footer = ({ lang, status, guest, links, prizes, staleRules, joining, jo
       <>
         <Button variant={main} icon="mail-outline" title={t('drawWriteUs', lang)} onPress={onWriteUs} fullWidth wrap />
         {mailFailed && <Text style={s.mail} selectable>{t('drawEmailFallback', lang).replace('{email}', email)}</Text>}
-        {!urgent.question && <Button variant="outline" title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
+        {!urgent.question && <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
       </>
     )
   }

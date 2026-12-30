@@ -7,7 +7,7 @@ import { supabase } from '../../../lib/supabase'
 import { loadMyPrizes, markPrizeSeen, formatPrizeCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
 import { Card, Button, EmptyState, ErrorState } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
-import { Heading, Body, Mascot, CodeText, fill, cyprusDay } from './common'
+import { Heading, Body, Mascot, CodeText, fill, cyprusDay, guardianButtonScale } from './common'
 import { useServerRead } from './useServerRead'
 
 function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
@@ -24,7 +24,7 @@ function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
         {!!prize.partner_name && <Text style={s.sub}>{fill('drawFromPartner', lang, { partner: prize.partner_name })}</Text>}
         {role !== 'child' && <CodeText code={prize.code} shown={formatPrizeCode(prize.code)} struck={!active} />}
         {role === 'child' && active && <Text style={s.body}>{t(noGuardian ? 'drawChildNoGuardian' : 'drawChildCode', lang)}</Text>}
-        {role === 'child' && active && noGuardian && <Button title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
+        {role === 'child' && active && noGuardian && <Button maxScale={guardianButtonScale(lang)} title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
         {!active && <Text style={s.state}>{t(state === 'used' ? 'drawCodeUsed' : 'drawCodeOver', lang)}</Text>}
         {active && role !== 'child' && <Text style={s.body}>{t('drawShowCode', lang)}</Text>}
         {active && !!lastDay && <Text style={s.sub}>{fill('drawLastDay', lang, { date: lastDay })}</Text>}

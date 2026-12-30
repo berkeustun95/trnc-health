@@ -8,7 +8,7 @@ import { supabase } from '../../../lib/supabase'
 import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
 import { Card, Button, ErrorState, InlineAlert, ConfirmDialog } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
-import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
+import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime, guardianButtonScale } from './common'
 import { useServerRead } from './useServerRead'
 
 const CREATE_ERRORS = { NOT_NEEDED: 'drawErrNotNeeded', TOO_MANY: 'drawErrTooManyCodes', ALREADY_LINKED: 'drawErrAlreadyLinked' }
@@ -119,12 +119,12 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
     const name = waiting.other_name
     return (
       <>
-        <NamedHeading text={name ? fill('drawAskName', lang, { name }) : t('drawAskNoName', lang)} />
+        <NamedHeading lang={lang} text={name ? fill('drawAskName', lang, { name }) : t('drawAskNoName', lang)} />
         <Body text={t('drawAskSafe', lang)} center />
         <Card style={s.card}><Text style={s.sub}>{t('drawAskPrize', lang)}</Text></Card>
         {alert}
-        <Button title={t('drawYes', lang)} onPress={() => answer(true)} loading={busy === 'yes'} disabled={!!busy} fullWidth wrap />
-        <Button variant="outline" title={t('drawNo', lang)} onPress={() => answer(false)} loading={busy === 'no'} disabled={!!busy} fullWidth wrap />
+        <Button maxScale={guardianButtonScale(lang)} title={t('drawYes', lang)} onPress={() => answer(true)} loading={busy === 'yes'} disabled={!!busy} fullWidth wrap />
+        <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawNo', lang)} onPress={() => answer(false)} loading={busy === 'no'} disabled={!!busy} fullWidth wrap />
       </>
     )
   }

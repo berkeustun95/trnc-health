@@ -68,13 +68,18 @@ export function timeLeftText(left, lang) {
   return (shown.length ? shown : [['drawMinutes', left.minutes]]).map(([key, n]) => tCount(key, n, lang)).join(t('drawSep', lang))
 }
 
+// Caps on text growth so the longest word stays whole on a 360pt phone. German's
+// "Erziehungsberechtigte" is far wider than any word in the other languages. Body text has no cap.
+export const headingScale = lang => (lang === 'German' ? 1.25 : 1.6)
+export const guardianButtonScale = lang => (lang === 'German' ? 1.5 : undefined)
+
 // ADA's own words only, so it takes a key. A heading that carries a person's name is NamedHeading.
 export function Heading({ k, lang, center = false }) {
-  return <Text style={[s.heading, headingFace(lang), center && s.center]} accessibilityRole="header">{t(k, lang)}</Text>
+  return <Text style={[s.heading, headingFace(lang), center && s.center]} maxFontSizeMultiplier={headingScale(lang)} accessibilityRole="header">{t(k, lang)}</Text>
 }
 
-export function NamedHeading({ text }) {
-  return <Text style={[s.heading, s.center]} accessibilityRole="header">{text}</Text>
+export function NamedHeading({ text, lang }) {
+  return <Text style={[s.heading, s.center]} maxFontSizeMultiplier={headingScale(lang)} accessibilityRole="header">{text}</Text>
 }
 
 export function Body({ text, strong = false, center = false }) {
