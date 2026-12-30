@@ -40,6 +40,9 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photos'),
+    ('20261344_checkin_photos','checkin_photo_trash'),
     -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
     ('20261343_checkin_questions','checkin_questions'),
     ('20261343_checkin_questions','place_stories'),
@@ -251,6 +254,25 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photos','id'),
+    ('20261344_checkin_photos','checkin_photos','checkin_id'),
+    ('20261344_checkin_photos','checkin_photos','user_id'),
+    ('20261344_checkin_photos','checkin_photos','place_id'),
+    ('20261344_checkin_photos','checkin_photos','path'),
+    ('20261344_checkin_photos','checkin_photos','width'),
+    ('20261344_checkin_photos','checkin_photos','height'),
+    ('20261344_checkin_photos','checkin_photos','bytes'),
+    ('20261344_checkin_photos','checkin_photos','status'),
+    ('20261344_checkin_photos','checkin_photos','reject_reason'),
+    ('20261344_checkin_photos','checkin_photos','reviewed_by'),
+    ('20261344_checkin_photos','checkin_photos','reviewed_at'),
+    ('20261344_checkin_photos','checkin_photos','replaced'),
+    ('20261344_checkin_photos','checkin_photos','hidden_at'),
+    ('20261344_checkin_photos','checkin_photos','hidden_reason'),
+    ('20261344_checkin_photos','checkin_photos','created_at'),
+    ('20261344_checkin_photos','checkin_photo_trash','path'),
+    ('20261344_checkin_photos','checkin_photo_trash','at'),
     -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
     ('20261343_checkin_questions','checkin_questions','id'),
     ('20261343_checkin_questions','checkin_questions','place_id'),
@@ -1294,6 +1316,18 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photo_can_upload'),
+    ('20261344_checkin_photos','checkin_photo_save'),
+    ('20261344_checkin_photos','checkin_photo_trash_take'),
+    ('20261344_checkin_photos','checkin_photo_trash_done'),
+    ('20261344_checkin_photos','checkin_faces_allowed'),
+    ('20261344_checkin_photos','get_place_checkin_photos'),
+    ('20261344_checkin_photos','get_my_checkin_photos'),
+    ('20261344_checkin_photos','delete_my_checkin_photo'),
+    ('20261344_checkin_photos','admin_list_checkin_photos'),
+    ('20261344_checkin_photos','admin_get_checkin_photo'),
+    ('20261344_checkin_photos','admin_review_checkin_photo'),
     -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
     ('20261343_checkin_questions','question_start'),
     ('20261343_checkin_questions','question_answer'),
@@ -2923,6 +2957,14 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_faces_allowed'),
+    ('20261344_checkin_photos','get_place_checkin_photos'),
+    ('20261344_checkin_photos','get_my_checkin_photos'),
+    ('20261344_checkin_photos','delete_my_checkin_photo'),
+    ('20261344_checkin_photos','admin_list_checkin_photos'),
+    ('20261344_checkin_photos','admin_get_checkin_photo'),
+    ('20261344_checkin_photos','admin_review_checkin_photo'),
     -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
     ('20261343_checkin_questions','question_start'),
     ('20261343_checkin_questions','question_answer'),
@@ -5597,6 +5639,68 @@ WITH report AS (
          AND to_regprocedure('private.question_langs()') IS NULL AND to_regprocedure('private.question_text_ok(jsonb,integer,boolean)') IS NULL AND to_regprocedure('private.question_options_ok(jsonb,boolean)') IS NULL AND to_regprocedure('private.question_lang(uuid,text)') IS NULL AND to_regprocedure('private.question_served(uuid,text,timestamptz)') IS NULL AND to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)') IS NULL AND to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)') IS NULL AND to_regprocedure('private.question_cleanup(timestamptz)') IS NULL AND to_regprocedure('public.question_start(uuid,uuid,text,boolean)') IS NULL AND to_regprocedure('public.question_answer(uuid,integer,text)') IS NULL AND to_regprocedure('public.question_close(uuid)') IS NULL AND to_regprocedure('public.admin_save_question(jsonb)') IS NULL AND to_regprocedure('public.admin_save_place_story(jsonb)') IS NULL AND to_regprocedure('public.admin_set_question_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_set_place_story_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_list_checkin_questions(uuid)') IS NULL
          AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'question-cleanup') END
   -- 1348-END
+  -- 1344-BEGIN
+  -- 20261344_checkin_photos (check-in photos): red until applied, never an error. Filtered once the held undo 20261347 is recorded and 20261344 is not.
+  -- The switch and the photos are not asserted: they change from the app.
+  UNION ALL SELECT '20261344_checkin_photos','the two photo tables: RLS on, no policy, nothing for anon / authenticated / service_role',
+    (SELECT count(*) = 2 AND bool_and(COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.' || v.t)), false))
+       FROM (VALUES ('checkin_photos'), ('checkin_photo_trash')) v(t))
+  UNION ALL SELECT '20261344_checkin_photos','every function of the file: its exact EXECUTE list, DEFINER and a pinned search_path',
+    (SELECT count(*) = 17 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.checkin_photo_trash_add()', ''),
+                     ('private.can_see_checkin_photo(uuid,uuid)', ''),
+                     ('private.checkin_photo_object_visible(text)', 'authenticated'),
+                     ('private.checkin_photo_refusal(uuid,uuid,timestamptz)', ''),
+                     ('private.guard_checkin_photo_report()', ''),
+                     ('private.checkin_photo_cleanup(timestamptz)', ''),
+                     ('public.checkin_photo_can_upload(uuid,uuid)', 'service_role'),
+                     ('public.checkin_photo_save(uuid,uuid,text,integer,integer,integer)', 'service_role'),
+                     ('public.checkin_photo_trash_take(integer)', 'service_role'),
+                     ('public.checkin_photo_trash_done(text[])', 'service_role'),
+                     ('public.checkin_faces_allowed()', 'authenticated'),
+                     ('public.get_place_checkin_photos(uuid,timestamptz,uuid)', 'authenticated'),
+                     ('public.get_my_checkin_photos()', 'authenticated'),
+                     ('public.delete_my_checkin_photo(uuid)', 'authenticated'),
+                     ('public.admin_list_checkin_photos()', 'authenticated'),
+                     ('public.admin_get_checkin_photo(uuid)', 'authenticated'),
+                     ('public.admin_review_checkin_photo(uuid,boolean,text)', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261344_checkin_photos','bucket checkin-photos is private, 1 MB, image/jpeg; exactly one storage policy names it: SELECT, authenticated, through the read rule',
+    COALESCE((SELECT NOT public AND file_size_limit = 1048576 AND allowed_mime_types = ARRAY['image/jpeg'] FROM storage.buckets WHERE id = 'checkin-photos'), false)
+    AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || roles::text, ',') FROM pg_policies
+                   WHERE schemaname = 'storage' AND tablename = 'objects' AND (COALESCE(qual,'') || COALESCE(with_check,'')) LIKE '%checkin-photos%'), '') = 'checkin_photos_select:SELECT:{authenticated}'
+    AND COALESCE((SELECT qual LIKE '%checkin_photo_object_visible%' FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'checkin_photos_select'), false)
+  UNION ALL SELECT '20261344_checkin_photos','one photo per check-in; the two trash triggers and the report guard are on; reports of a photo hide it at one, moderation and author lookup know it',
+    COALESCE((SELECT pg_get_constraintdef(k.oid) = 'UNIQUE (checkin_id)' FROM pg_constraint k WHERE k.conname = 'checkin_photos_checkin_id_key' AND k.conrelid = to_regclass('public.checkin_photos')), false)
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.checkin_photos') AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+           AND t.tgname IN ('checkin_photo_to_trash_on_delete','checkin_photo_to_trash_on_replace')) = 2
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.content_reports') AND t.tgname = 'a_checkin_photo_report_guard' AND t.tgenabled <> 'D') = 1
+    AND COALESCE((SELECT p.prosrc LIKE '%-- check-in photos (20261344) branch: begin%UPDATE checkin_photos SET hidden_at = now()%-- check-in photos (20261344) branch: end%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_hide_reported_content()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''checkin_photo'' THEN UPDATE public.checkin_photos%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_moderate_report(uuid,text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''checkin_photo'' THEN%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_content_author(text,uuid)')), false)
+  UNION ALL SELECT '20261344_checkin_photos','checkin-photo-cleanup (01:52 UTC): scheduled with that command, one data_jobs row',
+    COALESCE((SELECT count(*) = 1 FROM cron.job WHERE jobname = 'checkin-photo-cleanup' AND schedule = '52 1 * * *' AND command LIKE '%private.checkin_photo_cleanup(now())%'), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.data_jobs') IS NULL THEN 'SELECT 0 AS n'
+                   ELSE 'SELECT count(*) AS n FROM public.data_jobs WHERE key = ''checkin-photo-cleanup'' AND cron_jobnames = ARRAY[key]' END, false, true, '')))[1]::text, '0') = '1'
+  -- 1344-END
+  -- 1347-BEGIN
+  -- 20261347_undo_checkin_photos (the undo of 20261344, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261344 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261347_undo_checkin_photos','undone state: pending until 20261347 is applied; then (20261344 not recorded) the photo tables, functions, policy and job are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN true
+    ELSE to_regclass('public.checkin_photos') IS NULL AND to_regclass('public.checkin_photo_trash') IS NULL
+         AND to_regprocedure('private.checkin_photo_trash_add()') IS NULL AND to_regprocedure('private.can_see_checkin_photo(uuid,uuid)') IS NULL AND to_regprocedure('private.checkin_photo_object_visible(text)') IS NULL AND to_regprocedure('private.checkin_photo_refusal(uuid,uuid,timestamptz)') IS NULL AND to_regprocedure('private.guard_checkin_photo_report()') IS NULL AND to_regprocedure('private.checkin_photo_cleanup(timestamptz)') IS NULL AND to_regprocedure('public.checkin_photo_can_upload(uuid,uuid)') IS NULL AND to_regprocedure('public.checkin_photo_save(uuid,uuid,text,integer,integer,integer)') IS NULL AND to_regprocedure('public.checkin_photo_trash_take(integer)') IS NULL AND to_regprocedure('public.checkin_photo_trash_done(text[])') IS NULL AND to_regprocedure('public.checkin_faces_allowed()') IS NULL AND to_regprocedure('public.get_place_checkin_photos(uuid,timestamptz,uuid)') IS NULL AND to_regprocedure('public.get_my_checkin_photos()') IS NULL AND to_regprocedure('public.delete_my_checkin_photo(uuid)') IS NULL AND to_regprocedure('public.admin_list_checkin_photos()') IS NULL AND to_regprocedure('public.admin_get_checkin_photo(uuid)') IS NULL AND to_regprocedure('public.admin_review_checkin_photo(uuid,boolean,text)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'checkin_photos_select')
+         AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'checkin-photo-cleanup') END
+  -- 1347-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -6394,9 +6498,9 @@ WITH report AS (
     -- ► 20261290 adds 5 policies (event_submissions_insert / _select / _delete / _admin_move, event_images_admin_unpublish): 47 becomes 52 (43 becomes 48 while 20261268 undoes 20261264) once it is in the ledger.
     UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (+5 from 20261290; 43 while 20261268 undoes 20261264), all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
+        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN 1 ELSE 0 END
       AND (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
+        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN 1 ELSE 0 END
       AND (SELECT count(*) FROM pg_policies
              WHERE schemaname='storage' AND tablename='objects'
                AND policyname NOT IN (
@@ -6419,7 +6523,9 @@ WITH report AS (
                  'property_images_delete','property_images_public','provider_credentials_admin_read',
                  'provider_documents_admin_read','public read event images',
                  'authenticated upload event images','organizer delete own event images',
-                 'event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 0
+                 'event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish',
+                 -- BUMPED BY 20261344 (check-in photos): one SELECT policy, +1 in both counts while it is recorded.
+                 'checkin_photos_select')) = 0
     UNION ALL SELECT '1041_avatars_drop_dashboard_policies','exactly 4 policies reach avatars, none bucket-unscoped, the dashboard pair is gone',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE'
@@ -7509,8 +7615,13 @@ WITH report AS (
               LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') AS m
         WHERE c.conrelid = to_regclass('public.content_reports')
           AND c.conname = 'content_reports_content_type_check')
-      = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN ARRAY['answer','event','facility','listing','message','place','profile','question','review','vehicle']
+      = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')
+               -- 20261347 keeps the value while a report of that type exists
+               OR EXISTS (SELECT 1 FROM public.content_reports WHERE content_type = 'checkin_photo')
+             THEN ARRAY['answer','checkin_photo','event','facility','listing','message','place','profile','question','review','vehicle']
+             WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN ARRAY['answer','event','facility','listing','message','place','profile','question','review','vehicle']
              ELSE ARRAY['answer','facility','listing','message','place','profile','question','review','vehicle'] END
+    -- ► BUMPED FROM 10 TO 11 BY 20261344 ('checkin_photo'), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 9 TO 10 BY 20261290 ('event', Events organiser), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 8 TO 9 BY 20261183 ('listing', Bandabuliya), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 7 TO 8 BY 20261166 ('vehicle'), same commit as the widened CHECK; red until it applies.
@@ -11291,6 +11402,7 @@ WITH report AS (
      AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
      AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
+     AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
@@ -11337,6 +11449,8 @@ FROM (VALUES
   ('20261342_checkin_draw','draw-cleanup'),
   -- Check-in questions (20261343): the nightly clean-up; red until it runs.
   ('20261343_checkin_questions','question-cleanup'),
+  -- Check-in photos (20261344): the nightly removal of rejected rows; red until it runs.
+  ('20261344_checkin_photos','checkin-photo-cleanup'),
   ('0705_job_postings_auto_expire','expire-job-postings'),
   ('0809_featured_expiry_reminder','featured-expiry-reminder'),
   ('0926_moderation_rejection_log','purge-moderation-rejections'),
@@ -11394,6 +11508,7 @@ FROM (VALUES
 ) e(m,o)
 -- 20261291 (the undo of 20261290) removes the two organiser timers on purpose: their rows are not required while it is recorded and 20261290 is not.
 WHERE NOT (e.m = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
+  AND NOT (e.m = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
   AND NOT (e.m = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
   AND NOT (e.m = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
   AND NOT (e.m = '20261330_event_maintenance' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql')))

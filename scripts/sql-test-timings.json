@@ -16,6 +16,7 @@
  "test-checkin-draw-sql.mjs": 9,
  "test-checkin-guardian-sql.mjs": 4,
  "test-checkin-parts-sql.mjs": 2,
+ "test-checkin-photos-sql.mjs": 11,
  "test-checkin-questions-sql.mjs": 19,
  "test-checkins-google-sql.mjs": 2,
  "test-checkins-sql.mjs": 2,
