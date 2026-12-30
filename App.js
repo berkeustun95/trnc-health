@@ -44,7 +44,7 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { HOME_LAYOUT, REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { HOME_LAYOUT, REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE, CHECKIN_DRAW } from './constants/redesign'
 import OliBubble from './components/home/redesign/OliBubble'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
@@ -154,6 +154,8 @@ import { signOutGoogle } from './utils/socialAuth'
 import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
+import DrawScreen from './screens/DrawScreen'
+import { drawTarget } from './utils/checkinDraw'
 import NewcomerEssentialsScreen from './screens/NewcomerEssentialsScreen'
 import StudentHubScreen from './screens/StudentHubScreen'
 import ExchangeRatesScreen from './screens/ExchangeRatesScreen'
@@ -876,6 +878,9 @@ export default function App() {
   // An order-status push tap (20261194: data { screen: 'eatery_order', code }) opens the order's restaurant page and its card.
   const [eateryOrderTap, setEateryOrderTap] = useState(null)   // { code, at }: `at` makes a second tap for the same order re-read
   const oliNavigateRef = useRef(null)   // set beside oliNavigate (defined further down); read only from a push tap
+  // The weekly draw (CHECKIN_DRAW): null | { view, ended, at }. `at` remounts the screen for a new push or row tap.
+  const [showDraw, setShowDraw] = useState(null)
+  const drawBackRef = useRef(null)
   useEffect(() => { if (!showEatery) { setEateryOpenSlug(null); setEateryFromMap(false); setEateryOrderTap(null) } }, [showEatery])
   const closeEateryPartner = () => { if (eateryFromMap) setShowEatery(false); setEateryPartner(null) }
   const [showStudentHub, setShowStudentHub] = useState(false)
@@ -1287,6 +1292,18 @@ export default function App() {
     setShowNotifs(false); setShowExplore(false); setShowEvents(false)
     setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange('weekend'); setActiveTab('map')
   }
+  // A draw push, notification row or the map card. drawTarget gives the view.
+  function openDraw(target) {
+    if (!CHECKIN_DRAW || !target) return
+    setShowDutyList(false); setShowNotifs(false); setShowLegal(false)
+    setShowDraw({ ...target, at: Date.now() })
+  }
+  // The draw screen's two ways out into a tab: everything above the tabs closes, as for the guided chat.
+  function leaveDrawFor(tab) {
+    oliNavigateRef.current?.(null)
+    setSelectedFacility(null); setUnclaimedFacility(null); setOpenedEvent(null); setShowDraw(null)
+    setActiveTab(tab)
+  }
   function closeExploreBeach() { setShowExploreBeach(false); setExploreBeachRegion(null) }
 
   // Returns true if the action was gated (caller should stop). Guests only.
@@ -1583,6 +1600,8 @@ export default function App() {
       // Duty first: a notification opens the duty list ON TOP of Notifications (slice 10).
       if (showDutyList) { console.log('[push-route] reset backchain'); closeDutyList(); return true }
       if (showNotifs) { closeNotifs(); return true }
+      // The weekly draw: the privacy page it opened, then its own views, then the screen.
+      if (showDraw && CHECKIN_DRAW) { if (showLegal) { setShowLegal(false); return true } if (drawBackRef.current?.()) return true; setShowDraw(null); return true }
       // Gated read-only directory. Sits with the other exempt surfaces so back returns to
       // the wizard; on the wizard itself nothing here matches and the chain falls through
       // to `return false`, which closes the app. That is deliberate and is NOT a skip —
@@ -1662,7 +1681,7 @@ export default function App() {
       return false
     })
     return () => sub.remove()
-  }, [updateTier, showMenu, showPasswordReset, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMyEvents, eventForm, orgHub, orgLink, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
+  }, [updateTier, showMenu, showPasswordReset, showDraw, showNotifs, showDutyList, showEvents, openedEvent, eventFromHome, unclaimedFacility, selectedFacility, activeTab, showAccommodation, showHotels, openedProperty, openedDorm, openedRental, openedDovec, showAgentOnboarding, showPets, petsSubScreen, petHotelFromMap, petsFrom, showHomeServices, showJobPostings, showTransport, showDuyurular, showInsurance, showGrooming, showGarages, showTowing, showEhliyet, showCars, carsStack, showMyEvents, eventForm, orgHub, orgLink, showMarketplace, showEatery, eateryPartner, eateryFromMap, gateHealthList, showStudentHub, showEsim, connectivitySub, showLegal, showExploreBeach, showExplore, showCheckinFeed, adminPreview, selectedExplorePlace, showNewcomerEssentials, showExchangeRates, showLiveScores, showGames, gamesSubScreen, showWelcome, showEmergencyModal, showMunicipalModal, oliSheetOpen, dutyReoffer])
 
   useEffect(() => {
     Promise.all([
@@ -1960,6 +1979,7 @@ export default function App() {
       menuAnim.setValue(260)
       setShowMenu(false)
       setShowNotifs(false)
+      setShowDraw(null)
     }
     if (!session) {
       dobIntentRef.current = null; orgIntentRef.current = null; setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
@@ -2177,7 +2197,11 @@ export default function App() {
   // all come through takePushResponse; utils/pushRoute.js decides, and the notification id stops one tap routing twice.
   // Breadcrumbs are plain console.log (read from logcat on a Preview build) and never carry ids, codes or text.
   const routePush = data => {
-    switch (pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW })) {
+    const route = pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW, checkinDraw: CHECKIN_DRAW })
+    // The draw screen sits high in the selector: any other destination closes it, or it would open unseen behind.
+    if (route && route !== 'draw') setShowDraw(null)
+    switch (route) {
+      case 'draw': openDraw(drawTarget(route)); break
       case 'duty': dutyFromPushRef.current = true; setShowDutyList(true); break
       case 'weekend': openWeekendOnMap(); break
       case 'profile': setActiveTab('profile'); break
@@ -2200,7 +2224,7 @@ export default function App() {
   }
   const takePushResponse = (response, source) => {
     const { action, id, data } = pushIntake(response, { hasSession: !!sessionRef.current, handled: handledPushIdsRef.current })
-    const kind = action === 'none' ? null : pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW })
+    const kind = action === 'none' ? null : pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW, checkinDraw: CHECKIN_DRAW })
     console.log(`[push-route] ${source} ${action} ${kind ?? '-'}`)
     if (action === 'park') { pendingPushRef.current = response; pushRoutedRef.current = true; return }
     if (action !== 'route') return
@@ -3086,11 +3110,24 @@ export default function App() {
         else if (route === 'marketplace') { closeNotifs(); setShowMarketplace('mine') }
         else if (route === 'marketplace_listing') listingTapRef.current.run(() => marketplaceListingTarget(item.listing_id, getMarketplaceListing), target => { closeNotifs(); setShowMarketplace(target) })
         else if (route === 'marketplace_conversation') { closeNotifs(); setShowMarketplace({ view: 'inbox', conversationId: item.conversation_id }) }
+        else if (CHECKIN_DRAW && drawTarget(route)) { closeNotifs(); openDraw(drawTarget(route)) }
         else setShowDutyList(true)
       }}
       onEnablePush={() => setPushRetry(n => n + 1)}
       offerLater={dutyOffer === OFFER_LATER}
     />
+  } else if (showDraw && CHECKIN_DRAW) {
+    // The privacy page opens inside this branch: screens further down the selector may still be open underneath.
+    content = showLegal ? <LegalScreen lang={lang} onBack={() => setShowLegal(false)} /> : (
+      <BLErrorBoundary lang={lang}>
+        <DrawScreen key={showDraw.at} session={session} lang={lang} initialView={showDraw.view} ended={showDraw.ended}
+          onBack={() => setShowDraw(null)} backRef={drawBackRef}
+          onCreateAccount={gateSignUp}
+          onAddBirthDate={() => { leaveDrawFor('profile'); setDobFocusAt(Date.now()) }}
+          onOpenMap={() => { leaveDrawFor('map'); setMapRoutesMode(false); setMapEventsMode(false); setMapEventRange(null) }}
+          onOpenPrivacy={() => { setShowDraw(d => d && { ...d, view: 'rules' }); setShowLegal(true) }} />
+      </BLErrorBoundary>
+    )
   } else if (showEvents) {
     content = (MODULE_FLAGS.events || isAdmin)
       ? <EventsScreen lang={lang} onBack={closeEvents} initialDistrict={eventsDistrict} onAdNavigate={openAdRoute}
@@ -3751,6 +3788,7 @@ export default function App() {
                 // hidden once this has been checked on device.
                 onShowList={() => setShowExplore(true)}
                 onShowCheckins={CHECKINS ? () => setShowCheckinFeed(true) : undefined}
+                onOpenDraw={CHECKIN_DRAW ? () => openDraw({ view: 'main' }) : undefined}
                 // The map runs full height behind the floating tab bar; the screen lifts its own
                 // bottom panels, credits and the Google logo above it (no TabBarPad here).
                 underTabBar={REDESIGN}
@@ -3829,7 +3867,7 @@ export default function App() {
             onOpenOrgHub={EVENTS_ORGANISER ? p => setOrgHub({ place_id: p.place_id, name: p.name }) : null}
             onOpenOrgLink={EVENTS_ORGANISER ? () => setOrgLink({ code: '' }) : null}
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
-            dobFocusAt={EVENTS_ORGANISER ? dobFocusAt : null}
+            dobFocusAt={EVENTS_ORGANISER || CHECKIN_DRAW ? dobFocusAt : null}
             onDobFocusDone={() => setDobFocusAt(null)}
             onDobSaved={EVENTS_ORGANISER ? reloadProfile : null}
           />
@@ -3958,7 +3996,7 @@ export default function App() {
     dobIntentRef.current = null
     setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setConnectivityOperator(null); setShowTowing(false)
     setShowNewcomerEssentials(false); setShowStudentHub(false); setShowExchangeRates(false); setShowLiveScores(false)
-    setSelectedExplorePlace(null); setShowNotifs(false)
+    setSelectedExplorePlace(null); setShowNotifs(false); setShowDraw(null)
     switch (target) {
       case 'pharmacy':      setActiveTab('home'); setShowDutyList(true); break
       case 'clinic':        setActiveTab('home'); setOpenFacilityList(true); break
@@ -4025,7 +4063,7 @@ export default function App() {
     setShowJobPostings(false); setShowExploreBeach(false); setShowExplore(false); setShowCheckinFeed(false); setShowTransport(false); setShowDuyurular(false); setShowEhliyet(false); setShowCars(false); setShowMarketplace(null); setShowEatery(false); setEateryPartner(null)
     setShowInsurance(false); setShowEsim(false); setConnectivitySub(null); setConnectivityOperator(null); setShowTowing(false)
     setShowNewcomerEssentials(false); setShowStudentHub(false); setShowExchangeRates(false); setShowLiveScores(false)
-    setSelectedExplorePlace(null); setShowNotifs(false)
+    setSelectedExplorePlace(null); setShowNotifs(false); setShowDraw(null)
     switch (target) {
       case 'beaches': setExploreBeachRegion(region); setShowExploreBeach(true); break
       case 'events':  setEventsDistrict(region);  setShowEvents(true); break
