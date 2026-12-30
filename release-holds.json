@@ -1273,7 +1273,7 @@
     },
     {
       "pr": 946,
-      "commit": "913ec0672bb13da2ba2f75cff5006b774f226898",
+      "commit": "e0a089e791b38d350ac488e1a75ec01c893ef4ca",
       "what": "Profil sections as drop-downs, closed on opening, with a summary on each row (customer accounts)",
       "since": "2026-12-30",
       "cleared": false,
