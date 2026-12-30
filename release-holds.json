@@ -1321,8 +1321,8 @@
     },
     {
       "pr": 952,
-      "commit": "41cf0251e4d65cf392c3652fb561cde4e4440eac",
-      "what": "Home screen reader fixes: Düzenle close button, title and pinned state; slider partner closed text (nothing visible)",
+      "commit": "eaa1a4fe5dc84b18717354cab06171f2b10802eb",
+      "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text (nothing visible)",
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
