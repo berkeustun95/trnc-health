@@ -1305,7 +1305,7 @@
     },
     {
       "pr": 951,
-      "commit": "e5e7b0a5e316f37010a2349893d1c501d792769d",
+      "commit": "007ecb86873c1762ee35fce0a3b2038a5a2c9c8f",
       "what": "Admin Pending changes tab: warning when an approve or reject does not save, error with retry when loading fails, no false changes",
       "since": "2026-12-30",
       "cleared": false,
