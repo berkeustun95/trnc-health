@@ -5,7 +5,7 @@ import { View, Text, Share, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
-import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode } from '../../../utils/checkinDraw'
+import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
 import { Card, Button, ErrorState, InlineAlert, ConfirmDialog } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
@@ -21,9 +21,6 @@ const CONFIRM_ERRORS = {
 }
 
 const expired = (iso, now) => !!iso && Date.parse(iso) <= now
-
-// A link stays listed after its guardian stops qualifying; only the account's status says so.
-const NEEDS_GUARDIAN = ['needs_guardian', 'needs_birthdate_or_guardian']
 
 export default function GuardianView({ session, lang, status, ended, onOpenMap, reload: reloadScreen }) {
   const uid = session?.user?.id ?? null
@@ -120,10 +117,15 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
 
   if (guardian) {
     const name = guardian.other_name
-    const unfit = NEEDS_GUARDIAN.includes(status?.eligibility)
+    const unfit = hasUnfitGuardian(links, status?.eligibility)
     return (
       <>
-        {unfit ? <Body text={t('drawErrGuardianNotEligible', lang)} center /> : (
+        {unfit ? (
+          <>
+            <Body text={t('drawErrGuardianNotEligible', lang)} center />
+            <Body text={t('drawGuardUnfitHint', lang)} center />
+          </>
+        ) : (
           <>
             <Heading k="drawLinkedHead" lang={lang} center />
             <Body text={t('drawLinkedBody', lang)} center />

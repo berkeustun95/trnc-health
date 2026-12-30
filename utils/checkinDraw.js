@@ -201,6 +201,13 @@ export function drawSurface(result) {
   }
 }
 
+const NEEDS_GUARDIAN = ['needs_guardian', 'needs_birthdate_or_guardian']
+
+// A link stays listed after its guardian stops qualifying; only the account's status says so.
+// No readable status, no verdict.
+export const hasUnfitGuardian = (links, eligibility) =>
+  NEEDS_GUARDIAN.includes(eligibility) && links.some(l => l.kind === 'guardian')
+
 const seenKey = uid => `@ada_draw_seen:${uid}`
 
 // First open of a draw week, per account. Anything unreadable counts as seen.

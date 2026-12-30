@@ -186,6 +186,21 @@ describe('Profil rows', () => {
     expect(screen.queryByText(text('drawHaveChildCode'))).toBeNull()
   })
 
+  test.each(['needs_guardian', 'needs_birthdate_or_guardian'])('%s with a listed guardian: not called linked', async eligibility => {
+    serve({ get_draw_status: { data: [status({ eligibility, tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] } })
+    await rows()
+    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
+  })
+
+  test('a waiting question wins over an old guardian link', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'needs_guardian', tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian'), link('waiting')] } })
+    await rows()
+    expect(screen.getByText(text('drawRowGuardianAsk'))).toBeTruthy()
+    expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
+    expect(screen.queryByText(text('drawRowGuardianNone'))).toBeNull()
+  })
+
   test.each([['guardian', 'drawRowGuardianLinked'], ['teen', 'drawHaveChildCode']])(
     'no prize this week with a %s link: still reachable, no count', async (kind, key) => {
       serve({ get_draw_status: { data: [] }, get_my_guardian_links: { data: [link(kind)] } })

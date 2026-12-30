@@ -379,12 +379,33 @@ describe('a child winner and the guardian who collects', () => {
   })
 
   test('with a guardian: they have the code', async () => {
-    serve(child())
+    serve({ ...child(), get_draw_status: { data: [status({ eligibility: 'won_recently' })] } })
     links(link('guardian'))
     await open('prize')
     shown('drawChildCode')
     gone('drawChildNoGuardian')
     gone('drawAddGuardian')
+  })
+
+  test.each(['needs_guardian', 'needs_birthdate_or_guardian'])('%s with a listed guardian: same as none', async eligibility => {
+    serve({ ...child(), get_draw_status: { data: [status({ eligibility })] } })
+    links(link('guardian'))
+    await open('prize')
+    shown('drawChildNoGuardian')
+    gone('drawChildCode')
+    await press('drawAddGuardian')
+    shown('drawErrGuardianNotEligible')
+    shown('drawGuardUnfitHint')
+  })
+
+  test.each([
+    ['unreadable', refuse('boom', 0)], ['no prize this week', { data: [] }],
+  ])('status %s: a listed guardian is never called unfit', async (_, answer) => {
+    serve({ ...child(), get_draw_status: answer })
+    links(link('guardian'))
+    await open('prize')
+    shown('drawChildCode')
+    gone('drawChildNoGuardian')
   })
 
   test('links unreadable: nothing is claimed about a missing guardian', async () => {
@@ -593,6 +614,7 @@ describe('prize', () => {
   })
 
   test('child: no code, even when the server sends one', async () => {
+    answers.get_draw_status = { data: [status({ eligibility: 'won_recently' })] }
     win(prize({ role: 'child' }))
     links(link('guardian'))
     await open('prize')

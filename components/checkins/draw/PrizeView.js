@@ -4,7 +4,7 @@ import { View, Text, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
-import { loadMyPrizes, markPrizeSeen, formatPrizeCode } from '../../../utils/checkinDraw'
+import { loadMyPrizes, markPrizeSeen, formatPrizeCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
 import { Card, Button, EmptyState, ErrorState } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, Body, Mascot, CodeText, fill, cyprusDay } from './common'
@@ -34,7 +34,7 @@ function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
   )
 }
 
-export default function PrizeView({ session, lang, links, linksRead, onGuardian, onWriteUs, mailFailed, email }) {
+export default function PrizeView({ session, lang, links, linksRead, status, onGuardian, onWriteUs, mailFailed, email }) {
   const uid = session?.user?.id ?? null
   const [read, reload] = useServerRead(() => loadMyPrizes(supabase, lang), `${uid} ${lang}`)
   const marked = useRef(new Set())
@@ -51,8 +51,8 @@ export default function PrizeView({ session, lang, links, linksRead, onGuardian,
   if (!read) return <CardSkeleton height={240} />
   if (!read.ok && read.code !== 'MISSING') return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={reload} />
   const prizes = [...read.prizes].sort((a, b) => (b.state === 'active') - (a.state === 'active'))
-  // Only a list that was read can say there is no guardian.
-  const noGuardian = !!linksRead && !links.some(l => l.kind === 'guardian')
+  // Only a list that was read can say there is no guardian. The server gives the code to a current valid one only.
+  const noGuardian = !!linksRead && (!links.some(l => l.kind === 'guardian') || hasUnfitGuardian(links, status?.eligibility))
   if (!prizes.length) return <EmptyState icon="gift-outline" title={t('drawNoPrize', lang)} />
   return (
     <>
