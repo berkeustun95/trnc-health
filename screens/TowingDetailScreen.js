@@ -13,6 +13,7 @@ import {
 import { openState } from '../utils/towingHours'
 import { logContactEvent } from '../utils/logContactEvent'
 import { REDESIGN } from '../constants/redesign'
+import { moduleById } from '../constants/homeGroups'
 import { colors as C, category as CAT, type, radii, press } from '../constants/theme'
 import { DetailScaffold, InfoRow } from '../components/ui'
 
@@ -87,8 +88,8 @@ export default function TowingDetailScreen({ company, lang, region, onBack }) {
       :                                  { text: t('towingClosedToday', lang), warn: true }
     return (
       <DetailScaffold
-        icon="car-outline"
-        tag={{ label: t('menuTowing', lang), category: 'homeLife', icon: 'car-outline' }}
+        mod={moduleById('towing')}
+        tag={{ label: t('menuTowing', lang), category: 'homeLife' }}
         title={company?.name}
         onBack={onBack}
         lang={lang}

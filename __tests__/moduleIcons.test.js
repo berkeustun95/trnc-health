@@ -4,6 +4,7 @@ import React, { Profiler } from 'react'
 import fs from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
+import { StyleSheet } from 'react-native'
 import { render, screen, fireEvent, act } from '@testing-library/react-native'
 import { HOME_GROUPS, moduleById } from '../constants/homeGroups'
 import { category, colors, contrastRatio } from '../constants/theme'
@@ -27,6 +28,8 @@ jest.mock('../constants/moduleIconImages', () => {
 let mockFiles = null
 jest.mock('expo', () => ({ requireOptionalNativeModule: () => mockFiles }))
 jest.mock('../components/ui', () => ({ Bone: () => null, IconButton: () => null, RemoteImage: () => null }))
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
+jest.mock('../components/SplashStatusBar', () => () => null)
 jest.mock('../lib/supabase', () => ({ supabase: {} }))
 jest.mock('../components/OliGuide', () => ({ CHIPS: [] }))
 jest.mock('../components/OliMic', () => ({ useVoiceInput: () => ({}), MicButton: () => null }))
@@ -44,17 +47,21 @@ test('every module in the four groups has a drawing, and its picture was built f
   expect(ids).toHaveLength(25)
   // The two -bold drawings are for Home's two big cards only.
   const names = [...ids, 'duty-bold', 'emergency-bold'].sort()
+  // The tow truck's second, larger picture comes from the same drawing.
+  const pictures = [...names, 'towing-big'].sort()
   const files = (dir, ext) => fs.readdirSync(dir).filter(f => f.endsWith(ext)).map(f => f.slice(0, -4)).sort()
-  expect(Object.keys(images).sort()).toEqual(names)
+  expect(Object.keys(images).sort()).toEqual(pictures)
   expect(files(DIR, '.svg')).toEqual(names)
-  expect(files(path.join(DIR, 'png'), '.png')).toEqual(names)
+  expect(files(path.join(DIR, 'png'), '.png')).toEqual(pictures)
   const map = fs.readFileSync(path.join(root, 'constants/moduleIconImages.js'), 'utf8')
-  for (const id of names) {
+  for (const id of pictures) {
+    const big = id.endsWith('-big')
+    const px = big ? 256 : 96
     // Out of date? Run: node scripts/build-module-icons.mjs
     const png = path.join(DIR, `png/${id}.png`)
-    expect({ id, svg: sha(path.join(DIR, `${id}.svg`)), png: sha(png) }).toEqual({ id, ...built[id] })
+    expect({ id, svg: sha(path.join(DIR, `${big ? id.slice(0, -4) : id}.svg`)), png: sha(png) }).toEqual({ id, ...built[id] })
     const b = fs.readFileSync(png)
-    expect({ id, type: b.toString('latin1', 1, 4), w: b.readUInt32BE(16), h: b.readUInt32BE(20) }).toEqual({ id, type: 'PNG', w: 96, h: 96 })
+    expect({ id, type: b.toString('latin1', 1, 4), w: b.readUInt32BE(16), h: b.readUInt32BE(20) }).toEqual({ id, type: 'PNG', w: px, h: px })
     expect(map).toContain(`'${id}': require('../assets/icons/modules/png/${id}.png')`)
   }
 })
@@ -91,6 +98,31 @@ test('a picture that does not load shows the icon the app had before, for that m
   expect(drawn()).toEqual(['events'])
 })
 
+test('a detail page without a photo draws the module large and small, and any other page keeps its Ionicon', async () => {
+  const DetailScaffold = require('../components/ui/DetailScaffold').default
+  const tag = { label: 'Çekici', category: 'homeLife', icon: 'car-outline' }
+  await render(<DetailScaffold mod={moduleById('towing')} tag={tag} title="x" lang="Turkish" onBack={() => {}} />)
+  expect(pictures().map(e => [nameOf(e), StyleSheet.flatten(e.props.style).width])).toEqual([['towing-big', 64], ['towing', 13]])
+  expect(screen.queryByText(/ion:car-outline/)).toBeNull()
+  await screen.unmount()
+  await render(<DetailScaffold icon="car-outline" tag={tag} title="x" lang="Turkish" onBack={() => {}} />)
+  expect(drawn()).toEqual([])
+  expect(screen.getByText('ion:car-outline:64')).toBeTruthy()
+  expect(screen.getByText('ion:car-outline:13')).toBeTruthy()
+})
+
+test('the directory, the help sheet and the towing page draw their modules; a missing roster keeps the alert sign', () => {
+  const read = f => fs.readFileSync(path.join(root, 'screens', f), 'utf8')
+  const home = read('HomeScreen.js')
+  expect(home.match(/<ModuleIcon mod=\{moduleById\('duty'\)\}/g)).toHaveLength(2)
+  expect(home).toMatch(/\{rosterOk\s*\? <ModuleIcon mod=\{moduleById\('duty'\)\}[^\n]*\s*: <Ionicons name="alert-circle-outline"/)
+  expect(read('ProfileSetupScreen.js')).toContain("HELP_ROW_LABEL_KEY.duty, mod: moduleById('duty')")
+  expect(read('ProfileSetupScreen.js')).toMatch(/\{row\.mod\s*\? <ModuleIcon mod=\{row\.mod\} size=\{19\}/)
+  expect(read('TowingDetailScreen.js')).toContain("mod={moduleById('towing')}")
+  expect(read('ProfileSetupScreen.js')).not.toContain('medkit')
+  expect(read('TowingDetailScreen.js')).not.toContain('car-outline')
+})
+
 test('every group ink is at least 3:1 on the tile well', () => {
   for (const g of HOME_GROUPS) expect(contrastRatio(category[g.key].ink, colors.soft)).toBeGreaterThanOrEqual(3)
 })
@@ -123,11 +155,11 @@ test('a damaged file on the phone shows the icon the app had before, with no err
     return (uri.endsWith('cars') ? b.subarray(0, b.length >> 1) : b).toString('base64')
   })
   mockFiles = { readAsStringAsync: read }
-  images.cars = { uri: 'file:///cars' }; images.towing = { uri: 'file:///towing' }
-  await render(<><ModuleIcon mod={moduleById('cars')} /><ModuleIcon mod={moduleById('towing')} /><ModuleIcon mod={moduleById('cars')} /></>)
+  images.cars = { uri: 'file:///cars' }; images.insurance = { uri: 'file:///insurance' }
+  await render(<><ModuleIcon mod={moduleById('cars')} /><ModuleIcon mod={moduleById('insurance')} /><ModuleIcon mod={moduleById('cars')} /></>)
   await screen.findAllByText(`ion:${moduleById('cars').icon}:24`)
   expect(screen.getAllByText(`ion:${moduleById('cars').icon}:24`)).toHaveLength(2)
-  expect(drawnUris()).toEqual(['file:///towing'])
+  expect(drawnUris()).toEqual(['file:///insurance'])
   expect(read).toHaveBeenCalledTimes(2)
   mockFiles = null
 })
