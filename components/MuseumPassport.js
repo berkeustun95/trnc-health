@@ -6,7 +6,8 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { colors, category as CAT, press } from '../constants/theme'
-import { t } from '../constants/i18n'
+import { t, localDigits } from '../constants/i18n'
+import ProfileSection from './ProfileSection'
 import { placeName } from '../screens/ExploreScreen'
 import { passportState, passportOrder } from '../constants/museumPassport'
 import { medalDate } from '../utils/routeMedals'
@@ -28,10 +29,11 @@ function Medal({ m, lang }) {
   )
 }
 
-export default function MuseumPassport({ session, lang, sectionStyle, titleStyle, hintStyle }) {
+export default function MuseumPassport({ session, lang, drop, sectionStyle, titleStyle, hintStyle }) {
   const uid = session?.user?.id
   const [sites, setSites] = useState(null)
   const [mine, setMine] = useState([])
+  const [mineFailed, setMineFailed] = useState(false)   // the stamps could not be read: no count on the closed row
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -43,11 +45,12 @@ export default function MuseumPassport({ session, lang, sectionStyle, titleStyle
       if (gone || error) { if (!gone) setSites([]); return }
       // A site EEMD lists as closed cannot be visited: it is not in the passport (or 'all' would be unreachable).
       const list = (rows ?? []).filter(p => p.official_visit?.status !== 'closed')
-      const { data: cis } = await supabase.from('checkins').select('place_id, created_at')
+      const { data: cis, error: cisError } = await supabase.from('checkins').select('place_id, created_at')
         .eq('user_id', uid).in('place_id', list.map(p => p.id)).limit(1000)   // ≤ one row per site per day
       if (gone) return
       setSites(list)
       setMine(cis ?? [])
+      setMineFailed(!!cisError)
     })()
     return () => { gone = true }
   }, [uid])
@@ -57,9 +60,11 @@ export default function MuseumPassport({ session, lang, sectionStyle, titleStyle
   if (!sites?.length) return null
   const shown = open ? ordered : ordered.slice(0, COLLAPSED)
 
+  const summary = mineFailed ? null
+    : t('passportProgress', lang).replace('{n}', localDigits(st.count, lang)).replace('{total}', localDigits(st.total, lang))
+
   return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('passportTitle', lang)}</Text>
+    <ProfileSection drop={drop} title={t('passportTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <Text style={s.progress}>
         {t('passportProgress', lang).replace('{n}', st.count).replace('{total}', st.total)}
         {st.next != null && <Text style={s.next}>{`  ·  ${t('passportNext', lang).replace('{n}', st.next - st.count)}`}</Text>}
@@ -86,7 +91,7 @@ export default function MuseumPassport({ session, lang, sectionStyle, titleStyle
         </TouchableOpacity>
       )}
       <Text style={hintStyle}>{t('passportHint', lang)}</Text>
-    </View>
+    </ProfileSection>
   )
 }
 
