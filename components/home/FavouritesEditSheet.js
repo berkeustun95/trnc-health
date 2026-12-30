@@ -6,7 +6,7 @@ import { t } from '../../constants/i18n'
 import { headingFace } from '../../utils/headingFace'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
-import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
+import { FAVOURITE_SLOTS, resolveFavourites, resolveThirdTile, canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
 import ModuleIcon from '../ui/ModuleIcon'
 import Pulse from '../ui/Pulse'
@@ -69,7 +69,39 @@ function SlotBox({ mod, index, selected, lang, onPress, bump }) {
   )
 }
 
-export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, lang, onSave, onClose }) {
+// The three tiles at the top of Home, in Home's order: two that never change, and the third, which does.
+export const TOP_LABEL_PX = 10.5
+function TopBox({ mod, locked, selected, lang, onPress, bump }) {
+  const cap = labelCap(useWindowDimensions().width)
+  const px = Math.min(THIRD_TILE_FIT[lang]?.[mod?.id] ?? TOP_LABEL_PX, TOP_LABEL_PX)
+  return (
+    <Pulse trigger={bump} style={s.topCell}>
+      <TouchableOpacity
+        style={[s.topBox, locked && s.topLocked, selected && s.slotSelected]}
+        onPress={onPress}
+        disabled={locked}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityState={{ selected: !!selected, disabled: !!locked }}
+        accessibilityLabel={mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}
+      >
+        {locked
+          ? <Ionicons name="lock-closed" size={14} color={colors.textSecondary} />
+          : mod && <ModuleIcon mod={mod} size={18} color={colors.primary} />}
+        <Text style={[s.topLabel, { fontSize: px }, selected && s.slotLabelSelected]} numberOfLines={3} maxFontSizeMultiplier={cap}>
+          {mod ? t(thirdTileLabelKey(mod), lang) : ''}
+        </Text>
+      </TouchableOpacity>
+    </Pulse>
+  )
+}
+
+const THIRD = 'third'
+
+// `third` = the module in Home's third tile, or undefined on the layout that has none (then nothing here changes).
+export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, third, lang, onSave, onClose }) {
+  const hasThird = third !== undefined
+  const [thirdDraft, setThirdDraft] = useState(third)
   const [draft, setDraft]       = useState(pins)
   const [bump, setBump]         = useState({ slot: -1, n: 0 })   // the slot a module just landed in bounces
   const [selected, setSelected] = useState(0)
@@ -78,13 +110,14 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
   // a session with a Bitti at the end, and a pin written elsewhere mid-edit must not
   // reach in and rewrite what the user is looking at.
   useEffect(() => {
-    if (visible) { setDraft(pins); setSelected(0) }
+    if (visible) { setDraft(pins); setThirdDraft(third); setSelected(0) }
   }, [visible])
 
   // What Home would show given the current draft — so the slot boxes preview the real
   // outcome, auto-filled entries included, rather than showing eight holes.
-  const resolved = resolveFavourites({ pins: draft, usage, visible: visibleIds })
-  const options  = visibleIds.map(moduleById).filter(Boolean)
+  const resolved = resolveFavourites({ pins: draft, usage, visible: visibleIds, exclude: hasThird ? thirdDraft : null })
+  const options  = visibleIds.map(moduleById).filter(m => m && (selected !== THIRD || canBeThirdTile(m.id)))
+  const isPinned = id => draft.includes(id) || (hasThird && id === thirdDraft)
   // Under the same four headings as Tüm hizmetler (feel pass, Berke 22 Dec). Built from visibleIds, never a fresh
   // liveGroups(): the picker must offer exactly what Home can show. visibleIds is already in group order, so the
   // filter keeps every module's place; only the headings are new.
@@ -92,7 +125,24 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     .map(g => ({ key: g.key, titleKey: g.titleKey, mods: options.filter(m => categoryOf(m.id) === g.key) }))
     .filter(g => g.mods.length > 0)
 
+  // The third tile and the eight never show the same module: whatever moves into the third tile leaves the eight.
+  function putInThird(id) {
+    setThirdDraft(id)
+    setDraft(d => d.map(x => (x === id ? null : x)))
+  }
+
   function assign(mod) {
+    if (selected === THIRD) {
+      putInThird(mod.id)
+      setBump(b => ({ slot: THIRD, n: b.n + 1 }))
+      haptic()
+      setSelected(0)
+      return
+    }
+    // Taking the third tile's module into one of the eight swaps the two: the third tile gets what that box held.
+    if (hasThird && mod.id === thirdDraft) {
+      setThirdDraft(resolveThirdTile({ id: resolved[selected], visible: visibleIds, not: mod.id }))
+    }
     const next = [...draft]
     // No duplicates: a module already pinned elsewhere MOVES rather than appearing twice.
     // Eight boxes showing seven modules is a bug the user cannot undo without guessing
@@ -106,6 +156,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
   }
 
   function clearSlot() {
+    if (selected === THIRD) { putInThird(resolveThirdTile({ visible: visibleIds })); return }
     const next = [...draft]
     next[selected] = null
     setDraft(next)
@@ -121,12 +172,21 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
           <View style={s.header}>
             {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
             <Text style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
-            <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
+            <TouchableOpacity onPress={() => (hasThird ? onSave(draft, thirdDraft) : onSave(draft))} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
           </View>
 
           <Text style={s.hint}>{t('favEditHint', lang)}</Text>
+
+          {hasThird && (
+            <View style={s.top}>
+              <TopBox mod={moduleById('duty')} locked lang={lang} />
+              <TopBox mod={moduleById('emergency')} locked lang={lang} />
+              <TopBox mod={moduleById(thirdDraft)} selected={selected === THIRD} lang={lang}
+                onPress={() => setSelected(THIRD)} bump={bump.slot === THIRD ? bump.n : 0} />
+            </View>
+          )}
 
           <View style={s.slots}>
             {Array.from({ length: FAVOURITE_SLOTS }).map((_, i) => (
@@ -148,7 +208,10 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
               <Text style={s.actionText}>{t('favClearSlot', lang)}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => setDraft(new Array(FAVOURITE_SLOTS).fill(null))}
+              onPress={() => {
+                setDraft(new Array(FAVOURITE_SLOTS).fill(null))
+                if (hasThird) setThirdDraft(resolveThirdTile({ visible: visibleIds }))
+              }}
               style={s.action}
               accessibilityRole="button"
             >
@@ -177,8 +240,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.
                 labelOverride={tileLabel(mod, lang)}
                 trailing={
-                  <Swap swapKey={draft.includes(mod.id)} style={s.pinSpot}>
-                    {draft.includes(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
+                  <Swap swapKey={isPinned(mod.id)} style={s.pinSpot}>
+                    {isPinned(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
                   </Swap>}
               />
               )),
@@ -207,6 +270,12 @@ const s = StyleSheet.create({
                  alignItems: 'flex-end', justifyContent: 'center', flexShrink: 0 },
   done:        { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
   hint:        { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6, lineHeight: 18 },
+  top:         { flexDirection: 'row', gap: 8, marginTop: 10 },
+  topCell:     { flex: 1 },
+  topBox:      { flexGrow: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 6, paddingHorizontal: 6,
+                 borderRadius: 14, borderWidth: 1.5, borderColor: colors.border, backgroundColor: 'transparent' },
+  topLocked:   { backgroundColor: colors.soft, borderColor: colors.soft },
+  topLabel:    { lineHeight: SLOT_LINE_H, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary, textAlign: 'center' },
   slots:       { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginTop: 12, paddingHorizontal: PANEL_GUTTER },
   slotCell:    { width: TILE_WIDTH, paddingHorizontal: TILE_PAD },
   slot:        { alignItems: 'center', gap: 4, paddingVertical: 8, paddingHorizontal: 0,

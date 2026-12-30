@@ -30,15 +30,48 @@ export const TILE_FONT_CAP_NARROW = 1.0   // below 350dp the band cannot take an
 export const ARROW_W = 22           // chevron (16) + gap (6) beside the band title
 const tileCap = w => (w < 350 ? TILE_FONT_CAP_NARROW : TILE_FONT_CAP)
 
+// ─── The three-tile row (HOME_LAYOUT) ────────────────────────────────────────
+// Below 360 the titles go one size down; no text growth below 390, where a third-width box has no room for it.
+export const TRIO_NARROW_BELOW = 360
+export const TRIO_GROW_FROM = 390
+export const TRIO_GAP = 12
+export const TRIO_GAP_NARROW = 8
+export const TRIO_PAD = 10
+export const TRIO_PAD_NARROW = 8
+export const TRIO_TITLE = 13
+export const TRIO_TITLE_NARROW = 12
+export const TRIO_LINE = 17
+export const TRIO_LINE_NARROW = 15
+export const TRIO_NUMBERS = 10.5   // "112 · 155 · 199" under the Acil title
+export const TRIO_NUMBERS_NARROW = 10
+export const TRIO_NUMBERS_LINE = 13
+export const TRIO_ALERT = 12
+export const TRIO_ALERT_NARROW = 11      // German "unvollständig" must stay whole at 320dp
+export const TRIO_H_ALERT = 144          // a two-line title over a three-line alert, at the largest text size
+export function trioMetrics(width) {
+  const narrow = width < TRIO_NARROW_BELOW
+  return {
+    gap: narrow ? TRIO_GAP_NARROW : TRIO_GAP,
+    pad: narrow ? TRIO_PAD_NARROW : TRIO_PAD,
+    title: narrow ? TRIO_TITLE_NARROW : TRIO_TITLE,
+    line: narrow ? TRIO_LINE_NARROW : TRIO_LINE,
+    alert: narrow ? TRIO_ALERT_NARROW : TRIO_ALERT,
+    numbers: narrow ? TRIO_NUMBERS_NARROW : TRIO_NUMBERS,
+    cap: width < TRIO_GROW_FROM ? 1.0 : TILE_FONT_CAP,
+  }
+}
+
 // ─── The card ────────────────────────────────────────────────────────────────
 // ⚠ THE IMAGE STYLE IS V2's, ON PURPOSE (absoluteFillObject + width/height 100%). The Preview
 //   duty photo did not draw with a bare StyleSheet.absoluteFill; V2 renders this same drawable
 //   in production with this style. Confirmed on the next Preview device check.
 // On a photo, text sits ONLY on the 0.72 band (white over a pure-white pixel: 9.29:1).
-function Tile({ image, bg, mod, iconColor, title, line, corner, onPress, a11y, innerRef, surface, alert, height }) {
+// trio = trioMetrics(width) in the three-tile row, else today's half-width tile. titleSize = a smaller size for one title.
+export function Tile({ image, bg, mod, iconColor, title, line, corner, onPress, a11y, innerRef, surface, alert, height, trio, titleSize }) {
   const onPhoto = !!image && !surface
   const light = onPhoto || !!bg        // white text: on the band, or on the solid red
-  const cap = tileCap(useWindowDimensions().width)
+  const halfCap = tileCap(useWindowDimensions().width)
+  const cap = trio ? trio.cap : halfCap
   return (
     <TouchableOpacity ref={innerRef} collapsable={false} onPress={onPress} disabled={!onPress}
       activeOpacity={press.card} accessibilityRole="button" accessibilityLabel={a11y}
@@ -50,10 +83,10 @@ function Tile({ image, bg, mod, iconColor, title, line, corner, onPress, a11y, i
           : <ModuleIcon bold mod={mod} size={18} color={iconColor || colors.textPrimary} />}
       </View>
       {corner}
-      <View style={[s.band, !onPhoto && s.bandClear]}>
+      <View style={[s.band, !onPhoto && s.bandClear, trio && { paddingHorizontal: trio.pad }]}>
         <View style={s.bandRow}>
-          <Text style={[s.bandTitle, !light && s.darkText]} numberOfLines={2} maxFontSizeMultiplier={cap}>{title}</Text>
-          {!!onPress && <Ionicons name="chevron-forward" size={16} color={light ? '#FFFFFF' : colors.textPrimary} />}
+          <Text style={[s.bandTitle, !light && s.darkText, trio && { fontSize: titleSize ?? trio.title, lineHeight: trio.line }]} numberOfLines={trio ? 3 : 2} maxFontSizeMultiplier={cap}>{title}</Text>
+          {!!onPress && !trio && <Ionicons name="chevron-forward" size={16} color={light ? '#FFFFFF' : colors.textPrimary} />}
         </View>
         {typeof line === 'function' ? line(cap) : line}
       </View>
@@ -78,7 +111,7 @@ export function dutyTileNeedsRoom(summary) {
   return !!loaded && (!!error || status !== DUTY_FRESH)
 }
 
-export function DutyTile({ summary, lang, onPress, onRetry, height }) {
+export function DutyTile({ summary, lang, onPress, onRetry, height, trio }) {
   const { loaded, error, status, count, until } = summary || {}
   const fresh = status === DUTY_FRESH
   const alert = loaded && !error && !fresh
@@ -93,7 +126,7 @@ export function DutyTile({ summary, lang, onPress, onRetry, height }) {
   // ERROR: the same short message as the down alert. The tile still opens the duty list —
   // which has its own retry and the KTEB call fallback — and re-runs Home's fetch on the way.
   else if (error || alert) line = cap => (
-    <Text style={s.alertText} numberOfLines={2} maxFontSizeMultiplier={cap}>
+    <Text style={[s.alertText, trio && { fontSize: trio.alert }]} numberOfLines={trio ? 3 : 2} maxFontSizeMultiplier={cap}>
       {error ? t('hrDutyTileAlertDown', lang) : alertText}
     </Text>
   )
@@ -105,6 +138,7 @@ export function DutyTile({ summary, lang, onPress, onRetry, height }) {
       line={line}
       onPress={error ? () => { onRetry?.(); onPress?.() } : onPress}
       height={height}
+      trio={trio}
       surface={alert || error ? category.health.bg : null}
       alert={alert || error}
       a11y={[title, short, alert ? t(status === DUTY_PARTIAL ? 'hrDutyPartial' : 'hrDutyUnavailable', lang) : null,
@@ -119,7 +153,7 @@ export function DutyTile({ summary, lang, onPress, onRetry, height }) {
 // digits in every locale. Opens the emergency BottomSheet (the force-update escape too).
 export const EMERGENCY_CORNER = '112 · 155 · 199'
 export const EMERGENCY_BG = category.health.ink
-export function EmergencyTile({ lang, onPress, height }) {
+export function EmergencyTile({ lang, onPress, height, trio }) {
   const cap = tileCap(useWindowDimensions().width)
   const title = t('menuEmergency', lang)
   return (
@@ -130,7 +164,9 @@ export function EmergencyTile({ lang, onPress, height }) {
       title={title}
       onPress={onPress}
       height={height}
-      corner={<Text style={s.corner} numberOfLines={1} maxFontSizeMultiplier={cap}>{EMERGENCY_CORNER}</Text>}
+      trio={trio}
+      line={trio && <Text style={[s.numbers, { fontSize: trio.numbers }]} numberOfLines={1} maxFontSizeMultiplier={trio.cap}>{EMERGENCY_CORNER}</Text>}
+      corner={trio ? null : <Text style={s.corner} numberOfLines={1} maxFontSizeMultiplier={cap}>{EMERGENCY_CORNER}</Text>}
       a11y={`${title}: 112, 155, 199`}
     />
   )
@@ -412,6 +448,7 @@ const s = StyleSheet.create({
   bandRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bandTitle:   { ...type.small, fontFamily: 'Inter_600SemiBold', lineHeight: 17, color: '#FFFFFF', flex: 1 },
   darkText:    { color: colors.textPrimary },
+  numbers:     { ...type.caption, fontFamily: 'Inter_700Bold', lineHeight: TRIO_NUMBERS_LINE, color: '#FFFFFF' },
   alertText:   { ...type.meta, fontFamily: 'Inter_600SemiBold', color: colors.dangerInk, marginTop: 1 },
 
   slider:      { height: 160, borderRadius: radii.widget, overflow: 'hidden', backgroundColor: colors.border },

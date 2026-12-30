@@ -67,9 +67,11 @@ function compareCandidates(a, b, usage, order) {
 // ⚠ A PIN THAT IS NOT VISIBLE IS SKIPPED, NOT DELETED. Storage keeps it, so a module that
 //   goes dark for a release and comes back restores the user's own arrangement.
 //
+// exclude  id already shown elsewhere on Home (the third tile): never pinned nor auto-filled here. Skipped, not deleted.
+//
 // Returns AT MOST FAVOURITE_SLOTS ids, never duplicated, no holes.
-export function resolveFavourites({ pins = [], usage = {}, visible = [] } = {}) {
-  const order = new Map(visible.map((id, i) => [id, i]))
+export function resolveFavourites({ pins = [], usage = {}, visible = [], exclude = null } = {}) {
+  const order = new Map(visible.filter(id => id !== exclude).map((id, i) => [id, i]))
   const slots = new Array(FAVOURITE_SLOTS).fill(null)
   const taken = new Set()
 
@@ -93,6 +95,29 @@ export function resolveFavourites({ pins = [], usage = {}, visible = [] } = {}) 
   }
 
   return slots.filter(Boolean)
+}
+
+// ─── Home's third tile (beside Nöbetçi and Acil) ─────────────────────────────
+export const THIRD_TILE_DEFAULT = 'liveScores'
+export const canBeThirdTile = id => !AUTO_FILL_EXCLUDE.has(id)
+
+// The module the third tile shows. A stored id Home cannot show right now falls back to Canlı Skor; storage keeps it.
+// `not` = an id the caller has just put in one of the eight.
+export function resolveThirdTile({ id = null, visible = [], not = null } = {}) {
+  const ok = x => !!x && x !== not && canBeThirdTile(x) && visible.includes(x)
+  return [id, THIRD_TILE_DEFAULT, ...DEFAULT_FAVOURITES, ...visible].find(ok) ?? null
+}
+
+// The tile's own wording where the module's full name does not suit a third-width box.
+const THIRD_TILE_LABEL = { homeServices: 'homeTileRepairs' }
+export const thirdTileLabelKey = mod => THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
+
+// Titles that break mid-word or need a fourth line at the row's normal size. DERIVED by `npm run labels:check`.
+export const THIRD_TILE_FIT = {
+  Russian: { accommodation: 9.5, ehliyet: 10 },
+  Greek:   { cars: 12.5 },
+  Spanish: { accommodation: 11.5 },
+  German:  { accommodation: 11.5, ehliyet: 11.5 },
 }
 
 // ─── Düzenle slot label size ────────────────────────────────────────────────

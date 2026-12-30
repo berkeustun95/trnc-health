@@ -82,7 +82,7 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
         if (!alive || !raw) return
         const saved = JSON.parse(raw)
         if (saved?.edge !== 'left' && saved?.edge !== 'right') return
-        if (!Number.isFinite(saved?.y)) return
+        if (saved.y !== null && !Number.isFinite(saved.y)) return
         restRef.current = { edge: saved.edge, y: saved.y }
         pos.current.setValue(place())
       })
@@ -118,7 +118,7 @@ export default function OliBubble({ lang, onPress, bubbleRef, coach = null, hidd
         const edge = x + SIZE / 2 < b.width / 2 ? 'left' : 'right'
         const max = edge === 'left' ? b.leftMaxY : b.rightMaxY
         const dropped = clamp(dragFrom.current.y + g.dy, b.minY, max)
-        const y = dropped > max - DOCK_SNAP ? max : dropped
+        const y = dropped > max - DOCK_SNAP ? null : dropped   // null follows the bar when the phone's navigation bar changes
         restRef.current = { edge, y }
         settle()
         AsyncStorage.setItem(OLI_BUBBLE_POS_KEY, JSON.stringify({ edge, y })).catch(() => {})

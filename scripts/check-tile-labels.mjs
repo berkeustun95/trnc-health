@@ -216,6 +216,8 @@ export function headroom(str, px, box, maxLines) {
 // ═══ THE CHECK ══════════════════════════════════════════════════════════════
 import { HOME_MODULES, GRID_COLUMNS, GRID_LABEL_HEIGHT, HIDDEN_TILES, tileLabel, GRID_LABEL_FIT, TILE_LABEL_PX, LABEL_MIN_PX,
   LABEL_FLOOR_EXCEPTIONS } from '../constants/homeModules.js'
+import { canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT } from '../constants/homeFavourites.js'
+import { matchStatus } from '../utils/matchTileText.js'
 import { HOTEL_ACTIONS, HOTEL_BOOK } from '../constants/hotels.js'
 import { t, LANG_CODES } from '../constants/i18n.js'
 
@@ -845,6 +847,85 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
       const need = width(t('tabHome', L), 13 * Math.min(S, barCap))
       if (need > room) problems.push(`${at} tab bar: active label ${JSON.stringify(t('tabHome', L))} needs ${need.toFixed(1)}pt, has ${room.toFixed(1)}`)
     }
+  }
+}
+
+// ═══ THE THREE-TILE ROW (HOME_LAYOUT): titles, numbers, match status, and the sheet's three boxes ═══
+{
+  const W_SRC = 'components/home/redesign/Widgets.js', T_SRC = 'components/home/redesign/ThirdTile.js', S_SRC = 'components/home/FavouritesEditSheet.js'
+  const names = ['TRIO_NARROW_BELOW', 'TRIO_GROW_FROM', 'TRIO_GAP', 'TRIO_GAP_NARROW', 'TRIO_PAD', 'TRIO_PAD_NARROW', 'TRIO_TITLE',
+    'TRIO_TITLE_NARROW', 'TRIO_LINE', 'TRIO_LINE_NARROW', 'TRIO_NUMBERS', 'TRIO_NUMBERS_NARROW', 'TRIO_NUMBERS_LINE', 'TRIO_ALERT', 'TRIO_ALERT_NARROW', 'TRIO_H_ALERT', 'TILE_FONT_CAP', 'TILE_H']
+  const cn = (src, name) => parseFloat((new RegExp(`export const ${name} = ([\\d.]+)`).exec(src) || [])[1])
+  const K = Object.fromEntries(names.map(n => [n, cn(read(W_SRC), n)]))
+  const sheetPx = cn(read(S_SRC), 'TOP_LABEL_PX')
+  const shrink = cn(read(T_SRC), 'STATUS_SHRINK')
+  const unread = [...Object.entries({ ...K, sheetPx, matchLine: cn(read(T_SRC), 'MATCH_LINE'), shrink: cn(read(T_SRC), 'STATUS_SHRINK') })].filter(([, v]) => !(v > 0)).map(([k]) => k)
+  if (unread.length) problems.push(`three tiles: could not read ${unread.join(', ')}`)
+  else {
+    const faces = {}
+    const use = w => { advance = faces[w] ??= loadFont(FONTS[w]) }
+    const metrics = W => {
+      const n = W < K.TRIO_NARROW_BELOW, pick = k => (n ? K[`${k}_NARROW`] : K[k])
+      const pad = pick('TRIO_PAD')
+      return { pad, title: pick('TRIO_TITLE'), line: pick('TRIO_LINE'), numbers: pick('TRIO_NUMBERS'), alert: pick('TRIO_ALERT'), cap: W < K.TRIO_GROW_FROM ? 1.0 : K.TILE_FONT_CAP,
+        box: (W - 2 * G.insetR - 2 * pick('TRIO_GAP')) / 3 - 2 * pad }
+    }
+    const sheetBox = W => (W - 2 * G.insetR - 2 * 8) / 3 - 2 * 6 - 3   // gap 8, padding 6, border 1.5
+    const sheetCap = W => (W < 360 ? 1.0 : 1.15)
+    const room = H => H - 40 - 1 - 8   // under the badge row, above the band's bottom padding
+    const SCALE = [1.0, 1.3]
+    const whole = (str, px, box, max) => { checked++; const r = wrap(str, px, box); return !r.midWord && r.lines.length <= max ? r.lines.length : 0 }
+    const tileFits = (str, size, extra = () => 0) => SHEET_WIDTHS.every(W => SCALE.every(S => {
+      const m = metrics(W), c = Math.min(S, m.cap)
+      const n = whole(str, Math.min(size, m.title) * c, m.box, 3)
+      return n > 0 && n * m.line * c + extra(c) <= room(K.TILE_H) + 0.01
+    }))
+    const sheetFits = (str, size) => SHEET_WIDTHS.every(W => SCALE.every(S =>
+      whole(str, Math.min(size, sheetPx) * Math.min(S, sheetCap(W)), sheetBox(W), 3) > 0))
+    const one = (w, str, px, where, shrink = 1) => {
+      use(w)
+      for (const W of SHEET_WIDTHS) for (const S of SCALE) {
+        const m = metrics(W), need = width(str, (px ?? m.numbers) * Math.min(S, m.cap)) * shrink
+        checked++
+        if (need > m.box) problems.push(`three tiles ${where} ${W}dp x${S}: ${JSON.stringify(str)} needs ${need.toFixed(1)}pt, has ${m.box.toFixed(1)}`)
+      }
+    }
+    one(700, '112 · 155 · 199', null, 'emergency numbers')
+    const expected = {}
+    for (const L of Object.keys(LANG_CODES)) {
+      use(600)
+      if (!tileFits(t('stripDutyTitle', L), 99)) problems.push(`three tiles ${L}: duty title ${JSON.stringify(t('stripDutyTitle', L))} does not fit`)
+      if (!tileFits(t('menuEmergency', L), 99, c => K.TRIO_NUMBERS_LINE * c)) problems.push(`three tiles ${L}: emergency title ${JSON.stringify(t('menuEmergency', L))} does not fit above the numbers`)
+      for (const k of ['hrDutyTileAlertPartial', 'hrDutyTileAlertDown']) for (const W of SHEET_WIDTHS) for (const S of SCALE) {
+        const m = metrics(W), c = Math.min(S, m.cap)
+        const n = whole(t(k, L), m.alert * c, m.box, 3), titleLines = wrap(t('stripDutyTitle', L), m.title * c, m.box).lines.length
+        if (!n) problems.push(`three tiles ${L} ${W}dp x${S}: duty alert ${JSON.stringify(t(k, L))} does not fit 3 lines`)
+        else if ((titleLines * m.line + n * 16) * c > room(K.TRIO_H_ALERT) + 0.01) problems.push(`three tiles ${L} ${W}dp x${S}: duty title + ${k} is ${((titleLines * m.line + n * 16) * c).toFixed(1)}pt tall, has ${room(K.TRIO_H_ALERT)}`)
+      }
+      for (const m of HOME_MODULES.filter(x => canBeThirdTile(x.id) && x.id !== 'more')) {
+        const str = t(thirdTileLabelKey(m), L)
+        let size = K.TRIO_TITLE
+        while (size >= LABEL_MIN_PX && !(tileFits(str, size) && sheetFits(str, size))) size -= 0.5
+        if (size < LABEL_MIN_PX) problems.push(`three tiles ${L} ${m.id}: ${JSON.stringify(str)} fits no size from ${LABEL_MIN_PX}`)
+        else if (size < K.TRIO_TITLE) (expected[L] ??= {})[m.id] = size
+      }
+      for (const [id, key] of [['duty', 'hrTileDuty'], ['emergency', 'menuEmergency']]) {   // homeGroups.js / homeModules.js labelKeys
+        const str = t(key, L)
+        if (!sheetFits(str, sheetPx)) problems.push(`three tiles ${L}: the sheet's ${id} box ${JSON.stringify(str)} does not fit`)
+      }
+      const at = Date.UTC(2026, 11, 1, 9), day = n => new Date(at + n * 864e5).toISOString().slice(0, 10)
+      const now = new Date(at)
+      const say = [
+        ...[59, 23 * 60 + 58, 6 * 1440 + 22 * 60, 30 * 1440].map(min => ({ state: 'countdown', kickoffAt: at + min * 60000 })),
+        { state: 'started' }, { state: 'final' }, { state: 'live', minute: '90+4' },
+        ...[0, 1, 2, 3, 4, 5, 6].map(n => ({ state: 'day', day: day(n) })),
+        ...Array.from({ length: 12 }, (_, i) => ({ state: 'final', showDate: true, day: `2026-${String(i + 1).padStart(2, '0')}-28` })),
+      ].map(x => matchStatus(x, L, now))
+      if (say.some(x => !x || /[{}]/.test(x))) problems.push(`three tiles ${L}: an empty or unfilled match status in ${JSON.stringify(say)}`)
+      for (const str of new Set(say)) one(700, str, 11, `${L} match status`, shrink)
+    }
+    const norm = o => JSON.stringify(Object.keys(LANG_CODES).map(L => [L, Object.entries(o[L] ?? {}).sort()]))
+    if (norm(THIRD_TILE_FIT) !== norm(expected)) problems.push(`THIRD_TILE_FIT (constants/homeFavourites.js) must be ${JSON.stringify(expected)}`)
   }
 }
 
