@@ -7,7 +7,7 @@
 // handler knows nothing about local panel state and would leave the tab instead.
 
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, AppState } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, AppState, useWindowDimensions } from 'react-native'
 import { addBackListener } from '../utils/backHandler'
 import * as Location from 'expo-location'
 import { askedWatch } from '../utils/locationServices'
@@ -201,6 +201,9 @@ function PanelClose({ onPress, lang }) {
 export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectStop, onStart, initialScrollY = 0, onScrollY, bottom }) {
   const scrollRef = useRef(null)
   const restored  = useRef(initialScrollY === 0)
+  // Large text: the fixed parts alone outgrow maxHeight and push Başla out of the card, over the
+  // map credits. Then only the title and Başla stay fixed and the rest scrolls with the stops.
+  const scrollAll = useWindowDimensions().fontScale > 1.2
   useEffect(() => {
     const sub = addBackListener(() => { onClose(); return true })
     return () => sub.remove()
@@ -215,6 +218,24 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
     Linking.openURL(creditUrl(lang)).catch(() => {})
   }
 
+  const about = (
+    <>
+      <Text style={p.summary}>{routeSummary(route, lang)}</Text>
+      <Text style={p.note}>{t('routeEstimateNote', lang)}</Text>
+    </>
+  )
+  const credits = (
+    <>
+      <PathsCredit route={route} lang={lang} />
+      <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
+        hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
+        <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
+        <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
+        <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
+      </TouchableOpacity>
+    </>
+  )
+
   return (
     <View style={[p.card, REDESIGN && rp.card, p.panel, { maxHeight }, bottom != null && { bottom }]}>
       <View style={p.head}>
@@ -227,8 +248,7 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
           <Ionicons name="close-circle" size={24} color={colors.textSecondary} />
         </TouchableOpacity>)}
       </View>
-      <Text style={p.summary}>{routeSummary(route, lang)}</Text>
-      <Text style={p.note}>{t('routeEstimateNote', lang)}</Text>
+      {!scrollAll && about}
 
       {/* Scroll offset survives the stop → place → back round trip (ExploreMapScreen's
           return memory). Restored once the list has laid out, on both platforms. */}
@@ -244,6 +264,7 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
           scrollRef.current?.scrollTo({ y: initialScrollY, animated: false })
         }}
       >
+        {scrollAll && about}
         {route.stops.map((s, i) => (
           <TouchableOpacity key={s.id} style={p.stop} onPress={() => onSelectStop(s)} activeOpacity={0.7}>
             <View style={m.num}><Text style={m.numText}>{i + 1}</Text></View>
@@ -257,15 +278,10 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         ))}
+        {scrollAll && credits}
       </ScrollView>
 
-      <PathsCredit route={route} lang={lang} />
-      <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
-        hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
-        <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
-        <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
-        <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
-      </TouchableOpacity>
+      {!scrollAll && credits}
       <TouchableOpacity style={p.startBtn} onPress={onStart} activeOpacity={0.85}>
         <Ionicons name="navigate" size={16} color="#fff" />
         <Text style={p.startText}>{t('routeStart', lang)}</Text>
