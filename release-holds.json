@@ -1270,6 +1270,14 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 947,
+      "commit": "7f3fe970adae8a3168d246a72af9b20fcc23314b",
+      "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
     }
   ]
 }
