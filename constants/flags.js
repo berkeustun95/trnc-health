@@ -221,7 +221,7 @@ export const HOME_V2_LIVE = true   // live 2026-09-08
 
 // New Home layout. Replaces the Home every user has, so it is a scalar in check-module-flags.mjs
 // (preview wiring: constants/redesign.js HOME_LAYOUT).
-export const HOME_LAYOUT_LIVE = false
+export const HOME_LAYOUT_LIVE = true
 
 // The app-wide redesign (feat/redesign). false = today's app in EVERY release build and
 // OTA, whatever this branch contains. The redesign renders when REDESIGN_LIVE is true, in a
