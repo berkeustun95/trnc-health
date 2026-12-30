@@ -22,7 +22,7 @@ const CONFIRM_ERRORS = {
 
 const expired = (iso, now) => !!iso && Date.parse(iso) <= now
 
-export default function GuardianView({ session, lang, status, ended, onOpenMap, reload: reloadScreen }) {
+export default function GuardianView({ session, lang, status, prizes, ended, onOpenMap, reload: reloadScreen }) {
   const uid = session?.user?.id ?? null
   // Each answer carries its turn, so one asked before a new code cannot say what became of it.
   const reads = useRef(0)
@@ -131,7 +131,9 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
 
   if (guardian) {
     const name = guardian.other_name
+    // A winner's status says 'won_recently', so for them only the prize can tell.
     const unfit = hasUnfitGuardian(links, status?.eligibility)
+      || !!prizes?.some(p => p.state === 'active' && p.guardian_ready === false)
     return (
       <>
         {unfit ? (

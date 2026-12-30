@@ -110,6 +110,7 @@ export function loadPrizeWeeks(client) {
           name: text(w.winner.name),
           needsGuardian: w.winner.needs_guardian === true,
           hasGuardian: w.winner.has_guardian === true,
+          guardianMissing: w.winner.guardian_missing === true,
           banned: w.winner.banned === true,
           familyWarning: w.winner.family_warning === true,
           codeState: text(w.winner.code_state),

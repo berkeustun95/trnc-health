@@ -218,6 +218,46 @@ describe('Profil rows', () => {
   })
 })
 
+describe('Profil rows, the draw switched off on the server', () => {
+  const off = { get_my_checkin_parts: { data: [{ draw: false }] }, get_draw_status: { data: [] } }
+  async function rows() {
+    const onOpen = jest.fn()
+    await render(<View testID="host"><DrawProfileRow session={me} lang={EN} onOpen={onOpen} /></View>)
+    await act(async () => {})
+    return onOpen
+  }
+  const empty = () => expect(screen.getByTestId('host').children).toHaveLength(0)
+
+  test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'teen']])(
+    'a %s link keeps its row and nothing else', async (kind, key, view) => {
+      serve({ ...off, get_my_guardian_links: { data: [link(kind)] }, get_my_prize: { data: [prize()] } })
+      const onOpen = await rows()
+      await fireEvent.press(screen.getByRole('button'))
+      expect(screen.getByText(text(key))).toBeTruthy()
+      expect(onOpen.mock.calls).toEqual([[view]])
+      for (const k of ['drawRules', 'drawHaveChildCode', 'drawSeePrize', 'drawJoin']) expect(screen.queryByText(text(k))).toBeNull()
+    })
+
+  test.each([
+    ['no link', { data: [] }], ['an invite only', { data: [link('code')] }], ['links unreadable', failed],
+  ])('%s: nothing', async (_, answer) => {
+    serve({ ...off, get_my_guardian_links: answer })
+    await rows()
+    empty()
+  })
+
+  test('a later failed links read keeps the row', async () => {
+    const fire = []
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { fire.push(fn); return { remove: jest.fn() } })
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] } })
+    await rows()
+    answers.get_my_guardian_links = failed
+    await act(async () => { fire.forEach(fn => fn('active')) })
+    expect(screen.getByText(text('drawRowGuardianLinked'))).toBeTruthy()
+    spy.mockRestore()
+  })
+})
+
 describe('mounting', () => {
   const root = path.join(__dirname, '..')
   const read = f => fs.readFileSync(path.join(root, f), 'utf8')

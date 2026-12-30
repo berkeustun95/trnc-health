@@ -755,3 +755,153 @@ test('rules: a partner name with $ signs is shown as it is', async () => {
   await open('rules')
   expect(screen.getByText(text('drawFromPartner').replace('{partner}', () => name))).toBeTruthy()
 })
+
+describe('guardian_ready: the server says whether a guardian can see the prize', () => {
+  const child = over => ({ get_my_prize: { data: [prize({ role: 'child', code: null, ...over })] } })
+  const won = { get_draw_status: { data: [status({ eligibility: 'won_recently' })] } }
+
+  test('false with a listed guardian: never said to have the code, and the guardian view does not call them linked', async () => {
+    serve({ ...child({ guardian_ready: false }), ...won })
+    links(link('guardian'))
+    await open('prize')
+    shown('drawChildNoGuardian')
+    gone('drawChildCode')
+    await press('drawAddGuardian')
+    shown('drawErrGuardianNotEligible')
+    shown('drawGuardUnfitHint')
+    gone('drawLinkedHead')
+    gone('drawLinkedBody')
+  })
+
+  test('false while the links cannot be read: still says so', async () => {
+    serve({ ...child({ guardian_ready: false }), ...won, get_my_guardian_links: refuse('boom', 0) })
+    await open('prize')
+    shown('drawChildNoGuardian')
+    gone('drawChildCode')
+  })
+
+  test('true wins over the links', async () => {
+    serve({ ...child({ guardian_ready: true }), ...won })
+    await open('prize')
+    shown('drawChildCode')
+    gone('drawChildNoGuardian')
+    gone('drawAddGuardian')
+  })
+
+  test('each prize decides for itself', async () => {
+    serve({ get_my_prize: { data: [
+      prize({ role: 'child', code: null, guardian_ready: true }),
+      prize({ week_id: 'w2', role: 'child', code: null, guardian_ready: false }),
+    ] }, ...won })
+    links(link('guardian'))
+    await open('prize')
+    expect(screen.getAllByText(text('drawChildCode'))).toHaveLength(1)
+    expect(screen.getAllByText(text('drawChildNoGuardian'))).toHaveLength(1)
+  })
+
+  test.each([['absent', {}], ['null', { guardian_ready: null }]])('%s: the links decide, as before', async (_, over) => {
+    serve({ ...child(over), ...won })
+    links(link('guardian'))
+    await open('prize')
+    shown('drawChildCode')
+    gone('drawChildNoGuardian')
+  })
+})
+
+describe('the draw switched off on the server', () => {
+  const offReads = {
+    get_draw_status: { data: [] }, get_my_checkin_parts: { data: [{ draw: false }] }, get_draw_rules: { data: null },
+  }
+  const removeButton = () => screen.getByText(text('drawRemove'))
+  const nothingElse = () => {
+    for (const key of ['drawGetCode', 'drawNewCode', 'drawAddNewGuardian', 'drawAddGuardian', 'drawLinkedHead', 'drawLinkedBody',
+      'drawFindPlace', 'drawApprove', 'drawCodeLabel', 'drawRules', 'drawSeePrize', 'drawJoin', 'drawYes', 'drawNoPrize']) gone(key)
+  }
+
+  test.each(['main', 'guardian', 'teen', 'prize', 'rules'])('%s with my guardian: the link and how to end it, nothing else', async view => {
+    serve(offReads)
+    links(link('guardian'))
+    const { p } = await open(view)
+    expect(screen.getByText('Zed')).toBeTruthy()
+    expect(removeButton()).toBeTruthy()
+    nothingElse()
+    await fireEvent.press(screen.getByLabelText('Back'))
+    expect(p.onBack).toHaveBeenCalled()
+    expect(p.backRef.current()).toBe(false)
+  })
+
+  test('my guardian: confirm, end, then nothing is left', async () => {
+    serve({ ...offReads, end_guardian_link: () => { links(); return { data: null } } })
+    links(link('guardian'))
+    await open('main')
+    await press('drawRemove')
+    shown('drawRemoveTeenBody')
+    const buttons = screen.getAllByText(text('drawRemove'))
+    await fireEvent.press(buttons[buttons.length - 1])
+    await act(async () => {})
+    expect(calls('end_guardian_link')).toEqual([['end_guardian_link', { p_link: null }]])
+    shown('drawUnavailable')
+    gone('drawRemove')
+    gone('drawGetCode')
+  })
+
+  test('the teen I guard: listed, ended by its link id, invites are not shown', async () => {
+    serve({ ...offReads, end_guardian_link: () => { links(); return { data: null } } })
+    links(link('teen', { link_id: 'l9' }), link('claimed', { other_name: 'Q', link_id: null }), link('code', { code: '482913' }), link('waiting', { other_name: 'W' }))
+    await open('teen')
+    shown('drawMyLinks')
+    expect(screen.getByText('Zed')).toBeTruthy()
+    expect(screen.queryByText(/^Q…?$|482|^W…?$/)).toBeNull()
+    nothingElse()
+    await press('drawRemove')
+    shown('drawRemoveAdultBody')
+    const buttons = screen.getAllByText(text('drawRemove'))
+    await fireEvent.press(buttons[buttons.length - 1])
+    await act(async () => {})
+    expect(calls('end_guardian_link')).toEqual([['end_guardian_link', { p_link: 'l9' }]])
+    shown('drawUnavailable')
+  })
+
+  test('a failed removal keeps the link and says so', async () => {
+    serve({ ...offReads, end_guardian_link: refuse('boom', 0) })
+    links(link('guardian'))
+    await open('main')
+    await press('drawRemove')
+    const buttons = screen.getAllByText(text('drawRemove'))
+    await fireEvent.press(buttons[buttons.length - 1])
+    await act(async () => {})
+    shown('drawErrNetwork')
+    expect(screen.getByText('Zed')).toBeTruthy()
+    gone('drawUnavailable')
+  })
+
+  test.each([
+    ['no link', { data: [] }],
+    ['an invite only', { data: [link('code', { code: '482913' })] }],
+  ])('%s: as before', async (_, answer) => {
+    serve({ ...offReads, get_my_guardian_links: answer })
+    await open('main')
+    shown('drawUnavailable')
+    gone('drawRemove')
+    gone('drawLoadError')
+  })
+
+  test('links unreadable: retry, not a claim that there is nothing', async () => {
+    serve({ ...offReads, get_my_guardian_links: refuse('boom', 0) })
+    await open('main')
+    shown('drawLoadError')
+    gone('drawUnavailable')
+    links(link('guardian'))
+    await press('uiRetry')
+    await act(async () => {})
+    expect(screen.getByText('Zed')).toBeTruthy()
+  })
+
+  test('a guest: unavailable, never an error', async () => {
+    serve(offReads)
+    await open('main', { session: { user: { id: 'g1', is_anonymous: true } } })
+    shown('drawUnavailable')
+    gone('drawLoadError')
+    expect(calls('get_my_guardian_links')).toHaveLength(0)
+  })
+})

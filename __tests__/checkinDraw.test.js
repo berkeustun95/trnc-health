@@ -72,6 +72,16 @@ describe('reads', () => {
     }
   })
 
+  test('prizes: guardian_ready is a child’s yes or no, anything else is null and never unreadable', async () => {
+    const p = { week_id: 'w', role: 'child', prize: 'Dinner', state: 'active', seen: false }
+    const read = async over => (await D.loadMyPrizes(ok([{ ...p, ...over }]))).prizes[0].guardian_ready
+    expect(await read({ guardian_ready: true })).toBe(true)
+    expect(await read({ guardian_ready: false })).toBe(false)
+    for (const over of [{}, { guardian_ready: null }, { guardian_ready: 'false' }, { role: 'winner', code: 'K7M42QXD', guardian_ready: false }]) {
+      expect(await read(over)).toBeNull()
+    }
+  })
+
   test('guardian links: unknown kinds are dropped, a non-list is unreadable', async () => {
     const res = await D.loadGuardianLinks(ok([{ kind: 'code', code: '482913' }, { kind: 'later' }]))
     expect(res.links.map(l => l.kind)).toEqual(['code'])

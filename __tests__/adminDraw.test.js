@@ -88,6 +88,9 @@ test('reads map the SQL shapes, and a wrong shape is not an empty list', async (
   expect(sw.draw).toEqual({ mode: 'off', liveFrom: null, testers: [{ userId: 'u', name: 'Invented Person', addedAt: 'x' }] })
   const list = await loadPrizeWeeks(ok([{ week_start: '2031-01-06', is_test: true, prize: { English: 'P' }, partner_name: null, tickets: 3, tickets_in_draw: null, winner: { name: 'N', needs_guardian: true, has_guardian: false, code_state: 'active' } }]))
   expect(list.weeks[0]).toMatchObject({ week: '2031-01-06', isTest: true, tickets: 3, ticketsInDraw: null, winner: { name: 'N', needsGuardian: true, hasGuardian: false, codeState: 'active' } })
+  expect(list.weeks[0].winner.guardianMissing).toBe(false)
+  const missing = await loadPrizeWeeks(ok([{ week_start: '2031-01-06', is_test: true, winner: { guardian_missing: true } }]))
+  expect(missing.weeks[0].winner.guardianMissing).toBe(true)
   for (const read of [loadPrizeWeeks, loadDrawFlags, loadDrawMisses]) expect(await read(ok({}))).toMatchObject({ ok: false, code: 'UNREADABLE' })
   expect(await loadDrawSwitch(ok(null))).toEqual({ ok: false, code: 'UNREADABLE', draw: null })
   for (const parts of [[], [{ part: 'streak', mode: 'off' }], [{ part: 'draw' }], [{ part: 'draw', mode: '' }]]) {

@@ -405,3 +405,20 @@ test('one list failing shows its own error and leaves the rest usable', async ()
   expect(screen.getByLabelText('Try again: Age flags')).toBeTruthy()
   expect(screen.getByText('No missed tickets.')).toBeTruthy()
 })
+
+const MISSING_LINE = 'Winner has no guardian right now. The code is safe and appears once a new guardian is linked.'
+
+test.each([false, true])('guardian_missing: one line, in place of the other guardian line (has_guardian %s)', async has => {
+  weeks = [published({ outcome: 'drawn', winner: winner({ needs_guardian: true, has_guardian: has, guardian_missing: true }) })]
+  await mount()
+  expect(screen.getByText(MISSING_LINE)).toBeTruthy()
+  expect(screen.queryByText(/no valid guardian/)).toBeNull()
+  expect(screen.queryByText(/the guardian collects/)).toBeNull()
+})
+
+test('guardian_missing absent: nothing new', async () => {
+  weeks = [published({ outcome: 'drawn', winner: winner({ needs_guardian: true, has_guardian: true }) })]
+  await mount()
+  expect(screen.getByText(/the guardian collects/)).toBeTruthy()
+  expect(screen.queryByText(MISSING_LINE)).toBeNull()
+})

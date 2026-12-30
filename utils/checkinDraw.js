@@ -112,6 +112,8 @@ export function loadMyPrizes(client, lang) {
           week_id: r.week_id, role: r.role, prize: r.prize, partner_name: text(r.partner_name),
           award_on: isDate(r.award_on) ? r.award_on : null,
           code, expires_at: text(r.expires_at), state: r.state, seen: r.seen === true,
+          // A child's row only, from 20261351; null = the server did not say.
+          guardian_ready: r.role === 'child' && typeof r.guardian_ready === 'boolean' ? r.guardian_ready : null,
         })
       }
       return { prizes }

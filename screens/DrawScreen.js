@@ -15,6 +15,7 @@ import { CardSkeleton } from '../components/ui/Skeleton'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
 import { headingScale } from '../components/checkins/draw/common'
+import OffLinks from '../components/checkins/draw/OffLinks'
 
 const EMAIL = 'getadaapp@gmail.com'
 // MISSING is the server's answer that there is no such thing; every other refusal or failure is no answer.
@@ -73,6 +74,8 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
         uid, status: keep(status, 'status'), parts: keep(parts, 'parts'), rules: keep(rules, 'rules'),
         prizes: list(prizes, 'prizes'), links: list(links, 'links'),
         linksRead: answered(links) ? links.ok : !!old?.linksRead,
+        // A guest has no links to read.
+        linksFailed: !anonymous && !answered(links) && !old?.linksRead,
       }
     })
   }, [uid, lang, anonymous])
@@ -102,6 +105,11 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     && mine.rules.ok && !!mine.rules.rules
   const rulesVersion = mine?.rules.ok ? mine.rules.rules?.rules_version : null
   const staleRules = !!myJoin?.stale || (!!rulesVersion && rulesVersion !== DRAW_RULES_VERSION)
+
+  // Switched off on the server, a link that exists can still be seen and ended. Nothing else is offered.
+  const offLinks = off ? mine.links.filter(l => l.kind === 'guardian' || l.kind === 'teen') : []
+  const hasOffLinks = offLinks.length > 0
+  useEffect(() => { if (hasOffLinks) setStack(['main']) }, [hasOffLinks])
 
   // Every draw push lands here, so what it was about is found and opened.
   useEffect(() => {
@@ -139,7 +147,12 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const goBack = () => { if (view !== 'main') back(); else onBack?.() }
 
   function body() {
-    if (off) return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+    if (off) {
+      if (hasOffLinks) return <OffLinks key={uid} lang={lang} links={offLinks} reload={load} />
+      // Unread is not the same as none.
+      if (mine.linksFailed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={load} />
+      return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+    }
     if (view === 'main') {
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
       if (failed) return <ErrorState lang={lang} message={t(mine.status.code === 'NETWORK' ? 'drawErrNetwork' : 'drawLoadError', lang)} onRetry={() => { setData(null); load() }} />

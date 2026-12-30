@@ -52,12 +52,13 @@ export default function PrizeView({ session, lang, links, linksRead, status, onG
   if (!read) return <CardSkeleton height={240} />
   if (!read.ok && read.code !== 'MISSING') return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={reload} />
   const prizes = [...read.prizes].sort((a, b) => (b.state === 'active') - (a.state === 'active'))
-  // Only a list that was read can say there is no guardian. The server gives the code to a current valid one only.
+  // The server's guardian_ready decides, prize by prize. Without it, the links: only a list that was read can
+  // say there is no guardian. The server gives the code to a current valid one only.
   const noGuardian = !!linksRead && (!links.some(l => l.kind === 'guardian') || hasUnfitGuardian(links, status?.eligibility))
   if (!prizes.length) return <EmptyState icon="gift-outline" title={t('drawNoPrize', lang)} />
   return (
     <>
-      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} noGuardian={noGuardian} onGuardian={onGuardian} /></View>)}
+      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} noGuardian={p.guardian_ready == null ? noGuardian : !p.guardian_ready} onGuardian={onGuardian} /></View>)}
       {mailFailed && <Text style={s.body} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
     </>
   )

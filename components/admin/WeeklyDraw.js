@@ -257,7 +257,8 @@ function WeekRow({ w, mode, busy, onRunTest, onCancelWeek, onCancelCode }) {
         <View style={s.winner}>
           <Text style={s.body}>Winner: {winner.name ?? 'No name'}</Text>
           <Text style={s.meta}>{codeStateLine(winner)}</Text>
-          {winner.needsGuardian && (
+          {winner.guardianMissing && <Text style={s.error}>Winner has no guardian right now. The code is safe and appears once a new guardian is linked.</Text>}
+          {winner.needsGuardian && !winner.guardianMissing && (
             <Text style={winner.hasGuardian ? s.meta : s.error}>
               {winner.hasGuardian ? 'Under-18 rules: the guardian collects the prize.' : 'Needs a guardian, and there is no valid guardian right now.'}
             </Text>

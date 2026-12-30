@@ -1,5 +1,6 @@
-// Profile: the weekly draw's rows, shaped like MyCheckins beside it. NOT MOUNTED yet. Guest, part off or an
-// unreadable status renders nothing; with no prize this week, links and prizes stay reachable.
+// Profile: the weekly draw's rows, shaped like MyCheckins beside it. NOT MOUNTED yet. Guest or an unreadable
+// status renders nothing; with the part off, only an existing link's row; with no prize this week, links and
+// prizes stay reachable.
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
@@ -14,7 +15,13 @@ async function loadRow(lang) {
   const [parts, status, links, prizes] = await Promise.all([
     loadCheckinParts(supabase), loadDrawStatus(supabase, lang), loadGuardianLinks(supabase), loadMyPrizes(supabase, lang),
   ])
-  if (!parts.ok || !parts.parts.draw || !status.ok) return { ok: false }
+  if (!parts.ok) return { ok: false }
+  if (!parts.parts.draw) {
+    // Not ok on a failed read, so a row already shown stays.
+    if (!links.ok) return { ok: false }
+    return { ok: true, off: true, links: links.links.filter(l => l.kind === 'guardian' || l.kind === 'teen') }
+  }
+  if (!status.ok) return { ok: false }
   return { ok: true, status, links: links.ok ? links.links : [], prizes: prizes.ok ? prizes.prizes : [] }
 }
 
@@ -28,9 +35,31 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
   const [read] = useServerRead(() => loadRow(lang), `${uid} ${lang}`)
   if (!read?.ok) return null
 
+  const row = (id, label, view, value) => (
+    <TouchableOpacity key={id} style={[rowStyle, s.row]} onPress={() => onOpen(view)} activeOpacity={press.small}
+      accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label}>
+      <Text style={[labelStyle, s.label]}>{label}</Text>
+      {!!value && <Text style={s.value}>{value}</Text>}
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+    </TouchableOpacity>
+  )
+  const section = children => (
+    <View style={sectionStyle}>
+      <Text style={titleStyle}>{t('drawTitle', lang)}</Text>
+      {children}
+    </View>
+  )
+
   const { status, links, prizes } = read
-  const surface = drawSurface(status)
   const has = kind => links.some(l => l.kind === kind)
+  if (read.off) {
+    if (!links.length) return null
+    return section(<>
+      {has('guardian') && row('guardian', t('drawRowGuardianLinked', lang), 'guardian')}
+      {has('teen') && row('teen', t('drawMyLinks', lang), 'teen')}
+    </>)
+  }
+  const surface = drawSurface(status)
   const prize = prizeToAnnounce(prizes)
   const eligibility = status.status?.eligibility
   // 'not_open' is an account the draw is not for. An unreadable count is hidden too, but keeps its section.
@@ -45,26 +74,14 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
   const childCode = has('teen') || has('claimed')
     || (!!status.status && (eligibility === 'ok_self' || surface === 'join'))
 
-  const row = (id, label, view, value) => (
-    <TouchableOpacity key={id} style={[rowStyle, s.row]} onPress={() => onOpen(view)} activeOpacity={press.small}
-      accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label}>
-      <Text style={[labelStyle, s.label]}>{label}</Text>
-      {!!value && <Text style={s.value}>{value}</Text>}
-      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-    </TouchableOpacity>
-  )
-
-  return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('drawTitle', lang)}</Text>
-      {tickets != null && row('count', tCount('drawCountLabel', tickets, lang), 'main', localDigits(tickets, lang))}
-      {!!STATE_TEXT[surface] && row('state', t(STATE_TEXT[surface], lang), 'main')}
-      {!!prize && row('prize', t('drawSeePrize', lang), 'prize')}
-      {!!guardianKey && row('guardian', t(guardianKey, lang), 'guardian')}
-      {childCode && row('child', t('drawHaveChildCode', lang), 'teen')}
-      {row('rules', t('drawRules', lang), 'rules')}
-    </View>
-  )
+  return section(<>
+    {tickets != null && row('count', tCount('drawCountLabel', tickets, lang), 'main', localDigits(tickets, lang))}
+    {!!STATE_TEXT[surface] && row('state', t(STATE_TEXT[surface], lang), 'main')}
+    {!!prize && row('prize', t('drawSeePrize', lang), 'prize')}
+    {!!guardianKey && row('guardian', t(guardianKey, lang), 'guardian')}
+    {childCode && row('child', t('drawHaveChildCode', lang), 'teen')}
+    {row('rules', t('drawRules', lang), 'rules')}
+  </>)
 }
 
 const s = StyleSheet.create({
