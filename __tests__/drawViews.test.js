@@ -407,7 +407,7 @@ describe('a child winner and the guardian who collects', () => {
 })
 
 test('no new string assumes a gender where a neutral wording is easy', () => {
-  expect(t('drawGuardConsent', 'Russian')).toBe('Я опекун этого пользователя. Я даю согласие на его участие в розыгрыше и принимаю официальные правила.')
+  expect(t('drawGuardConsent', 'Russian')).toBe('Я опекун этого пользователя. Я даю согласие на участие ребёнка в розыгрыше и принимаю официальные правила.')
   expect(t('drawAgreeWin', 'French')).toMatch(/^Si votre enfant gagne/)
   expect(t('drawGuardConsent', 'French')).not.toMatch(/cet utilisateur/)
   expect(t('drawGuardConsent', 'Spanish')).not.toMatch(/el tutor|este usuario/)
