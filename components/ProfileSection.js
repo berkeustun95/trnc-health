@@ -4,24 +4,27 @@
 import { useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation, Platform, UIManager } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, scale, press, TAP, withAlpha } from '../constants/theme'
+import { colors, scale, press, TAP, withAlpha, ellipsizeSlack } from '../constants/theme'
+import useReduceMotion, { reduceMotionOn } from '../utils/useReduceMotion'
 
 // The longest single word (Russian "Заблокированные") must not break in two on a 320pt phone.
 const TITLE_MAX_GROWTH = 1.6
 
 export function animateSection() {
+  if (reduceMotionOn()) return
   if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
   LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
 }
 
 export function DropRow({ title, titleStyle, summary, open, onPress }) {
+  useReduceMotion()   // starts the shared listener that animateSection reads
   const text = summary == null || summary === '' ? null : String(summary)
   return (
     <TouchableOpacity style={s.row} onPress={onPress} activeOpacity={press.small}
       accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={text ? `${title}, ${text}` : title}>
       <View style={s.words}>
         <Text style={[titleStyle, s.title]} maxFontSizeMultiplier={TITLE_MAX_GROWTH}>{title}</Text>
-        {text != null && <Text style={s.summary} numberOfLines={1}>{text}</Text>}
+        {text != null && <Text style={s.summary} numberOfLines={1} maxFontSizeMultiplier={TITLE_MAX_GROWTH}>{text}</Text>}
       </View>
       <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondaryOnPage} />
     </TouchableOpacity>
@@ -40,12 +43,18 @@ export default function ProfileSection({ drop, title, summary, sectionStyle, tit
   )
 }
 
+const HAIRLINE = withAlpha(colors.textPrimary, 0.16)
+
+// Closes the group under the last row.
+export const DropEnd = () => <View style={s.end} />
+
 const s = StyleSheet.create({
   row:     { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TAP + 8, paddingVertical: 12,
-             borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: withAlpha(colors.textPrimary, 0.16) },
+             borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HAIRLINE },
   // The summary sits at the right; when both do not fit (long language, large text, narrow phone) it wraps under the title.
   words:   { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 2 },
   title:   { maxWidth: '100%', marginRight: 0 },
-  summary: { ...scale.small, color: colors.textSecondaryOnPage, maxWidth: '100%' },
-  body:    { paddingTop: 4, paddingBottom: 20 },
+  summary: { ...ellipsizeSlack, ...scale.small, color: colors.textSecondaryOnPage, maxWidth: '100%' },
+  body:    { paddingTop: 4, paddingBottom: 16 },
+  end:     { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HAIRLINE },
 })

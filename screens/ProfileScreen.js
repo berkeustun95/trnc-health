@@ -47,7 +47,7 @@ import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constan
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
 import MyPlans from '../components/MyPlans'
-import ProfileSection, { DropRow, animateSection } from '../components/ProfileSection'
+import ProfileSection, { DropRow, DropEnd, animateSection } from '../components/ProfileSection'
 import EventsOrganiserRow from '../components/events/EventsOrganiserRow'
 import MuseumPassport from '../components/MuseumPassport'
 import { PRESET_AVATARS } from '../constants/avatars'
@@ -1067,7 +1067,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             </View>
           </Modal>
 
-          <View style={s.memberCard}>
+          <View style={[s.memberCard, drop && { marginBottom: 24 }]}>
             <View style={s.memberCardTop}>
               <View>
                 <Text style={s.memberLabel}>{t('membershipId', lang)}</Text>
@@ -1091,7 +1091,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           </TouchableOpacity>
           )}
           {personalOpen && (
-            <View>
+            <View style={drop && { paddingTop: 4, paddingBottom: 16 }}>
               <Text style={sx.sectionHint}>{t('profileDetailsHint', lang)}</Text>
 
               <View style={s.fieldGroup}>
@@ -1432,7 +1432,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {!!onOpenMyListings && !isGuest(session) && (
             <ProfileSection drop={drop} title={t('menuMarketplace', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}>
               <Text style={sx.fieldHint}>{t('mkTagline', lang)}</Text>
-              <TouchableOpacity style={s.marketingRow} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
+              <TouchableOpacity style={[s.marketingRow, drop && { minHeight: TAP }]} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
                 <Text style={sx.marketingLabel}>{t('mkMine', lang)}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -1586,6 +1586,8 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               </>)}
             </ProfileSection>
           )}
+
+          {drop && <DropEnd />}
 
           {/* Redesign: Profil is the one settings place. App.js passes the grouped rows
               (Tercihler · Destek · Yasal · Hesap); Legal then mounts only in App.js, and

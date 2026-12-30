@@ -72,7 +72,7 @@ export default function MyCheckins({ session, lang, drop, sectionStyle, titleSty
   }
 
   if (!uid || isGuest(session) || rows === null) return null
-  const summary = rows.length ? `${localDigits(rows.length, lang)}${more ? '+' : ''}` : t('profileNoneYet', lang)
+  const summary = rows.length ? `${localDigits(rows.length, lang)}${more ? '+' : ''}` : more ? null : t('profileNoneYet', lang)
   return (
     <ProfileSection drop={drop} title={t('checkinMineTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={rowStyle}>

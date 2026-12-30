@@ -80,6 +80,23 @@ test('a failed read never becomes "Henüz yok" or 0', async () => {
   expect(row(plans).props.accessibilityLabel).toBe(t('myPlans', lang))
 })
 
+test('deleting every loaded check-in never says "Henüz yok" while older ones are not loaded', async () => {
+  const { MINE_PAGE } = require('../utils/checkins')
+  const { IconButton, ConfirmDialog } = require('../components/ui')
+  const page = Array.from({ length: MINE_PAGE }, (_, i) => ({ id: `c${i}`, created_at: '2026-12-01T10:00:00Z', places: { name: 'a' } }))
+  mockAnswers = { checkins: { data: page, error: null } }
+  const tree = await mount(<MyCheckins session={session} lang={lang} drop={drop} />)
+  expect(row(tree).props.accessibilityLabel).toBe(`${t('checkinMineTitle', lang)}, ${MINE_PAGE}+`)
+  act(() => row(tree).props.onPress())
+  mockAnswers = { checkins: { data: [{ id: 'c' }], error: null } }
+  for (let i = 0; i < MINE_PAGE; i++) {
+    act(() => tree.root.findAllByType(IconButton)[0].props.onPress())
+    await act(async () => { await tree.root.findByType(ConfirmDialog).props.onConfirm() })
+  }
+  expect(tree.root.findAllByType(IconButton)).toHaveLength(0)
+  expect(row(tree).props.accessibilityLabel).toBe(t('checkinMineTitle', lang))
+})
+
 test('while loading there is no summary', () => {
   let tree
   act(() => { tree = TestRenderer.create(<MyPlans session={session} lang={lang} drop={drop} />) })

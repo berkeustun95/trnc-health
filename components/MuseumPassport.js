@@ -66,8 +66,8 @@ export default function MuseumPassport({ session, lang, drop, sectionStyle, titl
   return (
     <ProfileSection drop={drop} title={t('passportTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <Text style={s.progress}>
-        {t('passportProgress', lang).replace('{n}', st.count).replace('{total}', st.total)}
-        {st.next != null && <Text style={s.next}>{`  ·  ${t('passportNext', lang).replace('{n}', st.next - st.count)}`}</Text>}
+        {t('passportProgress', lang).replace('{n}', localDigits(st.count, lang)).replace('{total}', localDigits(st.total, lang))}
+        {st.next != null && <Text style={s.next}>{`  ·  ${t('passportNext', lang).replace('{n}', localDigits(st.next - st.count, lang))}`}</Text>}
       </Text>
       <View style={s.bar}><View style={[s.fill, { width: `${Math.round((st.count / st.total) * 100)}%` }]} /></View>
       <View style={s.medals}>{st.medals.map(m => <Medal key={m.key} m={m} lang={lang} />)}</View>
@@ -87,7 +87,7 @@ export default function MuseumPassport({ session, lang, drop, sectionStyle, titl
       </View>
       {ordered.length > COLLAPSED && (
         <TouchableOpacity onPress={() => setOpen(v => !v)} activeOpacity={press.small} accessibilityRole="button" style={s.more}>
-          <Text style={s.moreText}>{open ? t('passportLess', lang) : t('passportAll', lang).replace('{n}', ordered.length)}</Text>
+          <Text style={s.moreText}>{open ? t('passportLess', lang) : t('passportAll', lang).replace('{n}', localDigits(ordered.length, lang))}</Text>
         </TouchableOpacity>
       )}
       <Text style={hintStyle}>{t('passportHint', lang)}</Text>
