@@ -17,7 +17,7 @@ import { t, LANGUAGES, dateLocale } from '../constants/i18n'
 import { ADMIN_LANG } from '../constants/adminLang'
 import { storageObjectPath } from '../utils/facilityUtils'
 import { addBackListener } from '../utils/backHandler'
-import { invalidateBlockedTerms } from '../utils/profanity'
+import { invalidateBlockedTerms, moderationErrorKey } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
@@ -2137,10 +2137,19 @@ function formatVal(val) {
   return String(val)
 }
 
+// Live languages are a list and proposed ones a comma text, so both are compared as the same set of names.
+function comparable(field, val) {
+  if (field !== 'languages') return String(val ?? '').trim()
+  return (Array.isArray(val) ? val : String(val ?? '').split(',')).map(l => l.trim()).filter(Boolean).sort().join(', ')
+}
+
+// A field the request does not carry is not touched by an approve, so it is not a change either.
+const isChanged = (field, current, proposed) =>
+  proposed?.[field] !== undefined && comparable(field, current?.[field]) !== comparable(field, proposed[field])
+
 function DiffRow({ field, current, proposed }) {
-  const cur = current?.[field] ?? null
-  const prop = proposed?.[field] ?? null
-  if (JSON.stringify(cur) === JSON.stringify(prop)) return null
+  const cur = current?.[field]
+  const prop = proposed?.[field]
   return (
     <View style={s.diffRow}>
       <Text style={s.diffField}>{CHANGE_FIELD_LABELS[field] ?? field}</Text>
@@ -2151,71 +2160,113 @@ function DiffRow({ field, current, proposed }) {
   )
 }
 
+// null when the write changed a row, else why it did not, in a sentence an admin can read. Zero rows with no error is a
+// failure too: that is what a write refused by RLS looks like (see updateOrAlert).
+async function saveProblem(write) {
+  const inWords = message => /network request failed/i.test(message) ? 'No connection to the server.' : message
+  try {
+    const { data, error } = await write()
+    if (!error) return data?.length ? null : 'The database changed nothing.'
+    if (moderationErrorKey(error)) return 'The word filter stopped it: the text in this request has a blocked word or payment details.'
+    return inWords(error.message) || 'The server refused it without saying why.'
+  } catch (e) { return inWords(e?.message) || 'No answer from the server.' }
+}
+
+// Names are a help only: without them a request still shows, with the start of the provider's id.
+async function providerNames(ids) {
+  if (!ids.length) return {}
+  try {
+    const { data } = await supabase.from('profiles').select('id, full_name').in('id', ids)
+    return Object.fromEntries((data ?? []).map(p => [p.id, p]))
+  } catch { return {} }
+}
+
 export function ChangesTab() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [actionLoading, setActionLoading] = useState(null)
   const [rejectTarget, setRejectTarget] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('facility_change_requests')
-      .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
-      .eq('status', 'pending')
-      .order('created_at')
-    const rows = data ?? []
-    const ids = [...new Set(rows.map(r => r.provider_id).filter(Boolean))]
-    const { data: profilesData } = ids.length
-      ? await supabase.from('profiles').select('id, full_name').in('id', ids)
-      : { data: [] }
-    const pm = Object.fromEntries((profilesData ?? []).map(p => [p.id, p]))
-    setRequests(rows.map(r => ({ ...r, _provider: pm[r.provider_id] })))
+    setFailed(false)
+    try {
+      const { data, error } = await supabase
+        .from('facility_change_requests')
+        .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
+        .eq('status', 'pending')
+        .order('created_at')
+      if (error) throw error
+      const rows = data ?? []
+      const names = await providerNames([...new Set(rows.map(r => r.provider_id).filter(Boolean))])
+      setRequests(rows.map(r => ({ ...r, _provider: names[r.provider_id] })))
+    } catch { setFailed(true) }
     setLoading(false)
   }, [])
 
   useEffect(() => { load() }, [load])
 
+  // The decision is already saved here, so a message that cannot be sent is not a failed save.
+  async function tellProvider(req, title, body) {
+    try {
+      const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
+      if (p?.push_token) await sendPushNotification(p.push_token, title, body)
+      await recordNotification(req.provider_id, title, body)
+    } catch (e) { console.warn('tellProvider failed:', e?.message) }
+  }
+
   async function approve(req) {
     setActionLoading(req.id)
-    const changes = { ...req.proposed_changes }
-    if (typeof changes.languages === 'string') {
-      changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
-    }
-    const { error } = await supabase
-      .from('facilities')
-      .update(changes)
-      .eq('id', req.facility_id)
-    if (error) {
-      setActionLoading(null)
-      Alert.alert('Approval failed', error.message)
-      return
-    }
-    await supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes approved'
-    const body = `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    load()
-    setActionLoading(null)
+    try {
+      const changes = { ...req.proposed_changes }
+      if (typeof changes.languages === 'string') {
+        changes.languages = changes.languages.split(',').map(l => l.trim()).filter(Boolean)
+      }
+      const notLive = await saveProblem(() => supabase.from('facilities').update(changes).eq('id', req.facility_id).select('id'))
+      if (notLive) {
+        Alert.alert('Approval not saved', `${notLive}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      const notClosed = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'approved' }).eq('id', req.id).select('id'))
+      if (notClosed) {
+        Alert.alert('Approval only half saved', `${notClosed}\n\nThe new details are live, but the request is still in the list and the provider was not told. Approve it again to finish.`)
+        load()
+        return
+      }
+      await tellProvider(req, 'Changes approved', `Your updates to ${req.facilities?.name ?? 'your facility'} are now live.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   async function reject(req, reason) {
     setActionLoading(req.id)
-    await supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id)
-    const { data: p } = await supabase.from('profiles').select('push_token').eq('id', req.provider_id).maybeSingle()
-    const title = 'Changes not approved'
-    const body = reason
-      ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
-      : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`
-    if (p?.push_token) await sendPushNotification(p.push_token, title, body)
-    await recordNotification(req.provider_id, title, body)
-    setActionLoading(null)
-    load()
+    try {
+      const notSaved = await saveProblem(() => supabase.from('facility_change_requests').update({ status: 'rejected', rejection_reason: reason || null }).eq('id', req.id).select('id'))
+      if (notSaved) {
+        Alert.alert('Rejection not saved', `${notSaved}\n\nThe request is still in the list and the provider was not told. Try again.`)
+        return
+      }
+      await tellProvider(req, 'Changes not approved', reason
+        ? `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved: ${reason}`
+        : `Your updates to ${req.facilities?.name ?? 'your facility'} were not approved. Contact us for details.`)
+      load()
+    } finally { setActionLoading(null) }
   }
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+
+  if (failed) {
+    return (
+      <View style={[s.center, { padding: 24 }]}>
+        <Text style={[s.cardTitle, { textAlign: 'center' }]}>Pending changes could not be loaded</Text>
+        <Text style={[s.cardSub, { textAlign: 'center', marginTop: 4, marginBottom: 16 }]}>Check your connection and try again.</Text>
+        <TouchableOpacity style={[s.ghostBtn, { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 20 }]} onPress={load} accessibilityRole="button">
+          <Text style={s.ghostBtnText}>Try again</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
 
   return (
     <ScrollView contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
@@ -2225,6 +2276,7 @@ export function ChangesTab() {
         : requests.map(req => {
           const facility = req.facilities ?? {}
           const isLoading = actionLoading === req.id
+          const changed = Object.keys(CHANGE_FIELD_LABELS).filter(f => isChanged(f, facility, req.proposed_changes))
           return (
             <View key={req.id} style={s.card}>
               <View style={[s.cardRow, { justifyContent: 'space-between', marginBottom: 4 }]}>
@@ -2234,7 +2286,8 @@ export function ChangesTab() {
               <Text style={[s.cardSub, { marginBottom: 12 }]}>
                 by {req._provider?.full_name || req.provider_id?.slice(0, 8)}
               </Text>
-              {Object.keys(CHANGE_FIELD_LABELS).map(field => (
+              {changed.length === 0 && <Text style={s.cardSub}>Nothing is different from what is live now.</Text>}
+              {changed.map(field => (
                 <DiffRow key={field} field={field} current={facility} proposed={req.proposed_changes} />
               ))}
               <View style={[s.cardRow, { marginTop: 14, gap: 8 }]}>
