@@ -65,7 +65,7 @@ export const TINTS = {
 //   never change a row's height and the grid keeps one rhythm in all nine locales. An
 //   override that could set its own lineHeight would be an override that could push one
 //   tile taller than its neighbours — the thing the fixed box exists to prevent.
-export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_COLUMNS}%`, trailing, labelOverride }) {
+export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_COLUMNS}%`, trailing, labelOverride, selected }) {
   // Falls back to `standard`, which is the one that still exists — an older fallback
   // named `service`, a key the two-family rewrite removed, so an unknown tint would have
   // crashed on `tint.bg` instead of degrading to teal.
@@ -85,6 +85,7 @@ export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_C
       onPress={() => onPress(mod)}
       activeOpacity={0.7}
       accessibilityRole="button"
+      accessibilityState={selected === undefined ? undefined : { selected }}
       // The RESOLVED label, not mod.labelKey: a screen reader must announce the tile a
       // sighted user is looking at, and on the grid that is the partner's full phrase.
       accessibilityLabel={subKey ? `${t(labelKey, lang)}, ${t(subKey, lang)}` : t(labelKey, lang)}

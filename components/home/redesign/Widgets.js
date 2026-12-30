@@ -386,7 +386,9 @@ export function StripSlider({ slides, loading, lang, onPress, onDismiss, paused 
   if (!multi) return <EventBanner item={slides[0] ?? null} loading={loading} lang={lang} onPress={onPress} onDismiss={onDismiss} />
 
   const cur = slides[Math.min(page, n - 1)]
-  const label = bannerLabel(cur, lang)
+  const curStatus = cur.eaterySlug && cur.openingHours
+    ? eateryOpenStatus({ opening_hours: cur.openingHours, closed_on: cur.closedOn }, lang, new Date()) : null
+  const label = bannerLabel(cur, lang, curStatus && curStatus.tone !== 'ok' ? curStatus.text : null)
   const takeOver = () => { userTookOver = true }
   const onAction = e => {
     const a = e.nativeEvent.actionName

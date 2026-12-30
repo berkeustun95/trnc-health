@@ -175,11 +175,12 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
       <View style={s.backdrop}>
         {/* The backdrop dismisses WITHOUT saving, and the sheet is its sibling so a tap
             inside it never reaches this. Same arrangement HeroCreditSheet uses. */}
-        <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose} />
+        <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose}
+          accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} />
         <View style={[s.sheet, tall && s.sheetTall]}>
           <View style={s.header}>
             {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
-            <Text style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
+            <Text accessibilityRole="header" style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
             <TouchableOpacity onPress={() => (hasThird ? onSave(draft, thirdDraft, thirdTouched) : onSave(draft))} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
@@ -243,6 +244,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
                 mod={mod}
                 lang={lang}
                 onPress={assign}
+                selected={isPinned(mod.id)}
                 width="25%"
                 // The grid's own label (and, with the sheet inset matching the page's 16, the
                 // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.

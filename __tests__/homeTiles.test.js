@@ -178,6 +178,14 @@ describe('customise sheet', () => {
     await first('liveScores')
     expect(screen.queryAllByLabelText(name('emergency')).length).toBe(offered - 1)
   })
+  test('screen reader: the area above the sheet is a named close button, and pinned modules say so', async () => {
+    const onClose = jest.fn()
+    await open({ pins: ['pets', ...new Array(7).fill(null)], onClose })
+    const state = id => screen.getAllByLabelText(name(id)).at(-1).props.accessibilityState?.selected
+    expect([state('pets'), state('liveScores'), state('events')]).toEqual([true, true, false])
+    await fireEvent.press(screen.getByLabelText(t('uiClose', 'Turkish')))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
   test('a module picked for the third tile leaves the eight', async () => {
     const { done } = await open({ pins: ['pets', ...new Array(7).fill(null)] })
     await first('liveScores')
