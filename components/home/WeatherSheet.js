@@ -2,6 +2,7 @@ import { View, Text, Image, Modal, TouchableOpacity, StyleSheet, Linking } from 
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, scale } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { isNightNow } from '../../constants/weatherPhotos'
 import { headingFace } from '../../utils/headingFace'
 import { uvLevel, weatherIcon, weatherLabelKey } from '../../utils/facilityUtils'
 
@@ -51,7 +52,7 @@ export default function WeatherSheet({ visible, weatherData, lang, locale, onClo
           ) : (
             <>
               <View style={s.nowRow}>
-                <Text style={s.nowEmoji}>{weatherIcon(cur.symbol)}</Text>
+                <Text style={s.nowEmoji}>{weatherIcon(cur.symbol, isNightNow(weatherData))}</Text>
                 <Text style={s.nowTemp}>{Math.round(cur.temperature_2m)}°C</Text>
                 <Text style={s.nowDesc} numberOfLines={1}>{t(weatherLabelKey(cur.symbol), lang)}</Text>
                 <View style={{ flex: 1 }} />
