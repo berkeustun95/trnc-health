@@ -471,10 +471,10 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 <Text style={rd.title} accessibilityRole="header">{event.title}</Text>
                 <View style={rd.rows}>
-                  <InfoRow icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
-                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
-                  <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
-                  <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
+                  <InfoRow bare icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
+                  <InfoRow bare icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
+                  <InfoRow bare icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
+                  <InfoRow bare icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
                 {EVENTS_SOCIAL && (
                   <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
@@ -482,7 +482,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 {event.description ? (
                   <View style={rd.descBlock}>
-                    <Text style={[rd.descTitle, headingFace(lang)]}>{t('aboutThisEvent', lang)}</Text>
+                    <Text style={[rd.descTitle, headingFace(lang)]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={2}>{t('aboutThisEvent', lang)}</Text>
                     <Text style={rd.descText}>{event.description}</Text>
                   </View>
                 ) : null}
@@ -1023,7 +1023,7 @@ const legacy = StyleSheet.create({
                         zIndex: 10, elevation: 10 },
   center:             { flex: 1, justifyContent: 'center', alignItems: 'center' },
   // paddingBottom is applied inline from the safe-area inset — see the FlatList.
-  listContent:        { paddingHorizontal: 16, gap: 16 },
+  listContent:        { paddingHorizontal: 16, gap: space[12] },
 
   // Filter chips
   introCard:          { marginBottom: 16 },
@@ -1147,8 +1147,9 @@ const rd = StyleSheet.create({
   detailImage:   { width: SCREEN_W, backgroundColor: 'transparent' },
   dotActive:     { backgroundColor: C.primary, width: 18 },
 
-  skeletons:     { paddingHorizontal: 16, paddingTop: 8, gap: 16 },
-  banner:        { marginBottom: 0 },
+  skeletons:     { paddingHorizontal: space[16], paddingTop: space[8], gap: space[12] },
+  // One-line strip, not a card: 12/8 keeps the first event higher on the screen.
+  banner:        { marginBottom: 0, paddingHorizontal: space[12], paddingVertical: space[8] },
   detailSafe:    { flex: 1 },
   posterFallback:{ height: 200, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
   sheet:         { backgroundColor: C.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
@@ -1158,10 +1159,13 @@ const rd = StyleSheet.create({
   tagText:       { ...type.meta, fontFamily: 'Inter_600SemiBold', color: CAT.explore.ink },
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
-  // 12 above + 4 under the title: the block is as tall as before, so "Bilet al" below it does not move.
-  descBlock:     { marginTop: 16, padding: 16, paddingTop: 12, backgroundColor: C.soft, borderRadius: radii.tile },
+  // No box, but the box's exact height and text width: "Bilet al" below must not move (Berke, 2026-12-25).
+  // 12 above + 4 under the 26pt title add up to the same height as the old 16 + 20 + 6. The title shrinks to stay
+  // on one line: a second line (German, Greek, French at larger text) would push the button down.
+  descBlock:     { marginTop: 16 - StyleSheet.hairlineWidth, paddingTop: 12, paddingBottom: 16,
+                   borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.divider },
   descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 4 },
-  descText:      { ...type.body, color: C.textPrimary },
+  descText:      { ...type.body, color: C.textPrimary, paddingRight: 32 },
   buyBtn:        { marginTop: 20 },
   shareBtn:      { marginTop: 12 },
 })

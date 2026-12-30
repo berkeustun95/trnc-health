@@ -101,7 +101,7 @@ function NameSheet({ visible, initial, lang, onClose, onSaved, onBanned }) {
   }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang}>
+    <BottomSheet visible={visible} onClose={onClose} title={t('evOrgNameTitle', lang)} lang={lang} liftForKeyboard>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Text style={s.sheetHint}>{t('evOrgNameHint', lang)}</Text>
         <TextInput

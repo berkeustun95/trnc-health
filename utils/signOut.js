@@ -6,6 +6,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase, isGuest } from '../lib/supabase'
 import { canGetMatchPush } from './ktffFollow'
+import { clearAutoOrders } from './eateryAutoOrders'
 
 const TOKEN_KEY = 'ada_registered_push_token'
 // The Canlı Skor follow-only token (ktff_follow_settings) is kept apart from TOKEN_KEY on purpose: TOKEN_KEY is the token the
@@ -204,7 +205,10 @@ async function finish(signOutCall) {
   let result
   try {
     result = await signOutCall
-    if (!result?.error) await forgetPushToken()
+    if (!result?.error) {
+      clearAutoOrders()
+      await forgetPushToken()
+    }
     return result
   } finally {
     // The flag only covers clear -> end of the sign-out call. After it there is no session (the effect returns

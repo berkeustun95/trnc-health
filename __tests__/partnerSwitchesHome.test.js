@@ -25,8 +25,17 @@ jest.mock('../utils/homeStripResolver', () => ({
 }))
 jest.mock('../utils/stripDismissals', () => ({ readStripDismissals: () => Promise.resolve(new Set()), addStripDismissal: jest.fn() }))
 
-import { render, screen, act } from '@testing-library/react-native'
+import { render, screen, act, fireEvent } from '@testing-library/react-native'
+import { t } from '../constants/i18n'
+import { StyleSheet } from 'react-native'
+import { PAGE_INSET } from '../components/home/redesign/ServicePanels'
 
+// "scroll" does not bubble: fire it on the ScrollView holding the services header.
+const scroller = () => {
+  let n = screen.getByText(t('homeServicesTitle', 'English'))
+  while (n && !n.props.onScroll) n = n.parent
+  return n
+}
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 const HomeScreen = require('../screens/HomeScreen').default
 const props = {
@@ -45,5 +54,62 @@ describe('Home: Velesbit banner', () => {
     mockSw = { north_houses: true, alasia_dorm: true, velesbit: false }
     await render(<HomeScreen {...props} />); await flush()
     expect(banner()).toBe(0)
+  })
+})
+
+// Jest is a dev bundle, so HOME_LAYOUT is on here.
+describe('Home: new layout', () => {
+  const on = { north_houses: true, alasia_dorm: true, velesbit: true }
+  const tree = () => JSON.stringify(screen.toJSON())
+  test('order: top row, city line, tiles, Duyurular, Velesbit, services; no Oli bar, no hero', async () => {
+    mockSw = on
+    await render(<HomeScreen {...props} region="kyrenia" />); await flush()
+    const s = tree()
+    const order = [t('notifications', 'English'), t('blDistrictKyrenia', 'English'), t('menuEmergency', 'English'),
+      t('menuDuyurular', 'English'), 'Velesbit Postası', t('homeServicesTitle', 'English')].map(x => s.indexOf(JSON.stringify(x).slice(1, -1)))
+    expect(order.every(i => i >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(screen.queryAllByText(t('hrOliBarTitle', 'English'))).toHaveLength(0)
+  })
+  test('the top row keeps the page inset, so logo and bell stay off the screen edges', async () => {
+    mockSw = on
+    await render(<HomeScreen {...props} />); await flush()
+    let row = screen.getByLabelText('ADA').parent
+    while (row && StyleSheet.flatten(row.props.style)?.flexDirection !== 'row') row = row.parent
+    expect(StyleSheet.flatten(row.props.style).paddingHorizontal).toBe(PAGE_INSET)
+  })
+  test('status strip: there at rest without a hairline, the hairline only with content scrolled under it', async () => {
+    mockSw = on
+    await render(<HomeScreen {...props} />); await flush()
+    const line = () => StyleSheet.flatten(screen.getByTestId('home-status-strip').props.style).borderBottomWidth
+    const scrollTo = async y => act(async () => { fireEvent.scroll(scroller(), { nativeEvent: { contentOffset: { y } } }) })
+    expect(line()).toBe(0)
+    await scrollTo(40)
+    expect(line()).toBeGreaterThan(0)
+    await scrollTo(0)
+    expect(line()).toBe(0)
+  })
+  test('live location: "You\'re in X", no button', async () => {
+    mockSw = on
+    await render(<HomeScreen {...props} region="nicosia" liveRegion="kyrenia" />); await flush()
+    expect(screen.queryAllByText(t('homeInKyrenia', 'English'))).toHaveLength(1)
+    expect(screen.queryAllByText(t('homeTurnOnLocation', 'English'))).toHaveLength(0)
+  })
+  test('location off: the bare town and a button that turns it on', async () => {
+    mockSw = on
+    const enable = jest.fn()
+    await render(<HomeScreen {...props} region="kyrenia" liveRegion="kyrenia" locationDenied onEnableLocation={enable} />); await flush()
+    expect(screen.queryAllByText(t('homeInKyrenia', 'English'))).toHaveLength(0)
+    expect(screen.queryAllByText(t('blDistrictKyrenia', 'English'))).toHaveLength(1)
+    await act(async () => { fireEvent.press(screen.getByText(t('homeTurnOnLocation', 'English'))) })
+    expect(enable).toHaveBeenCalledTimes(1)
+  })
+  test('tells App the hub is on screen', async () => {
+    mockSw = on
+    const shown = jest.fn()
+    await render(<HomeScreen {...props} onHubShown={shown} />); await flush()
+    expect(shown).toHaveBeenLastCalledWith(true)
+    await act(async () => { fireEvent.press(screen.getByText(t('homeServicesSeeAll', 'English'))) })
+    expect(shown).toHaveBeenLastCalledWith(false)
   })
 })

@@ -160,11 +160,52 @@ test('the event detail heading keeps the space above the text, so the ticket but
   const { scale } = require('../constants/theme')
   const src = read('screens/EventsScreen.js')
   const title = src.match(/^\s*descTitle:\s*\{ \.\.\.scale\.(\w+), color: C\.textPrimary, marginBottom: (\d+) \}/m)
-  const block = src.match(/^\s*descBlock:.* padding: 16, paddingTop: (\d+),/m)
+  const block = src.match(/^\s*descBlock:\s*\{ marginTop: 16 - StyleSheet\.hairlineWidth, paddingTop: (\d+), paddingBottom: 16,/m)
   expect(title).not.toBeNull()
   expect(block).not.toBeNull()
   // Before Literata: 16 of padding + a 20 row + 6 under it.
   expect(Number(block[1]) + scale[title[1]].lineHeight + Number(title[2])).toBe(42)
+  // A second line would push the button down too: the title keeps the full width and shrinks to one line.
+  expect(src).toMatch(/<Text style=\{\[rd\.descTitle, headingFace\(lang\)\]\} numberOfLines=\{1\} adjustsFontSizeToFit minimumFontScale=\{0\.5\}/)
+  expect(src.match(/^  descBlock:\s*\{ marginTop: 16 - [^}]*\}/m)[0]).not.toContain('paddingRight')
+  expect(src).toMatch(/^  descText:\s*\{ \.\.\.type\.body, color: C\.textPrimary, paddingRight: 32 \}/m)
+})
+
+// Every element that asks for the heading face, with its text or title.
+const HEADING_FILES = ['screens', 'components'].flatMap(dir =>
+  fs.readdirSync(path.join(__dirname, '..', dir), { recursive: true })
+    .filter(f => f.endsWith('.js')).map(f => `${dir}/${f}`))
+const headings = HEADING_FILES.flatMap(file => {
+  const src = read(file)
+  return [
+    ...src.matchAll(/<Text\b[^\n]*headingFace\([^\n]*?>(?:\{|\n\s*\{)(.*?)\}\s*<\/Text>/gs),
+    ...src.matchAll(/<\w*Header\b(?=(?:(?!\/>)[\s\S])*?\badaHeading\b)(?:(?!\/>)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
+  ].map(m => ({ file, text: m[1] }))
+})
+
+test('only ADA words wear the heading face, never a partner, pharmacy, event or person name', () => {
+  const uses = HEADING_FILES.reduce((n, file) => n +
+    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b/g) || []).length, 0)
+  expect(headings.length).toBe(uses)
+  const shared = ['components/ui/ScreenHeader.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
+  const own = headings.filter(h => !/\b(t|regionLabel|categoryLabel|groupLabel)\(/.test(h.text))
+  expect(own.map(h => [h.file, h.text]).sort()).toEqual(shared.map(f => [f, 'title']).sort())
+  const rows = [...read('components/ExploreSections.js').matchAll(/<Row\b[^\n]*?title=\{([^\n]*?)\}(?=[\s>])/g)].map(m => m[1])
+  expect(rows.length).toBeGreaterThan(0)
+  for (const title of rows) expect(title).toMatch(/^t\(/)
+})
+
+test('Profil: only a customer account gets the new faces and sizes', () => {
+  const src = read('screens/ProfileScreen.js')
+  expect(src).toContain("const elegant = profile?.role === 'customer'\n")
+  expect(src).toContain('const sx = elegant ? customerStyles : s\n')
+  const faces = src.match(/<Text[^\n]*headingFace\(lang\)[^\n]*/g)
+  expect(faces).toHaveLength(2)
+  for (const line of faces) expect(line).toMatch(/style=\{elegant \? \[[^\n]*headingFace\(lang\)\] : s\.\w+\}/)
+  // Outside customerStyles itself, the only other scale use sits behind the same check.
+  const body = src.replace(/^const customerStyles = \{[\s\S]*?^\}/m, '')
+  const rest = body.split('\n').filter(l => /\bscale\./.test(l) && !/elegant \?/.test(l))
+  expect(rest).toEqual([])
 })
 
 // Code points the font maps to a glyph (cmap formats 4 and 12), and its table tags.
@@ -219,7 +260,7 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'homeServicesTitle', 'hrGroupHealth', 'hrGroupExplore', 'hrGroupHome', 'hrGroupCity', 'hrAllServices',
     'dutyPharmacies', 'dutyUnavailableTitle', 'eventsTitle', 'aboutThisEvent', 'menuEatery', 'menuAccomTile',
     'accomFilterPriceRange', 'accomKeyFacts', 'accomDescription', 'accomFeatures', 'accomFilterArea',
-    'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
+    'exploreSavedTitle', 'exploreMySubmissions', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
     'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
     'dutyRegionSheetTitle', 'accomFilters', 'badgesTitle', 'myPlans', 'evOrgEvents', 'checkinMineTitle', 'passportTitle',
     'personalInfo', 'menuMarketplace', 'menuStudentHub', 'blockedPeople', 'marketingSectionTitle', 'eateryQuizCardTitle',
@@ -229,6 +270,9 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
+  const used = headings.flatMap(h => [...h.text.matchAll(/\bt\('(\w+)'/g)].map(m => m[1]))
+  expect(used.length).toBeGreaterThan(10)
+  expect(used.filter(k => !keys.includes(k))).toEqual([])
   const missing = []
   for (const lang of SEVEN) {
     for (const key of keys) {

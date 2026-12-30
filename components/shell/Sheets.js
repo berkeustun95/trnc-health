@@ -6,6 +6,7 @@ import * as Updates from 'expo-updates'
 import { colors, category, type, radii, press, TAP } from '../../constants/theme'
 import { t, LANGUAGES } from '../../constants/i18n'
 import { MODULE_FLAGS } from '../../constants/flags'
+import { moduleById } from '../../constants/homeGroups'
 import { MUNICIPALITIES } from '../../constants/municipalities'
 import { BottomSheet, CategoryIcon, IconButton } from '../ui'
 import { SAMPLE_ENABLED, SAMPLE_TITLE, useSampleLive, setSampleLive } from '../../utils/sampleLiveEvent'
@@ -56,7 +57,7 @@ export function EmergencySheet({ visible, onClose, lang, onShowTowing }) {
       {MODULE_FLAGS.towing && (
         <TouchableOpacity style={[s.row, s.towRow]} activeOpacity={press.small}
           onPress={() => { onClose(); onShowTowing?.() }} accessibilityRole="button">
-          <CategoryIcon icon="car-outline" category="city" size={40} />
+          <CategoryIcon mod={moduleById('towing')} category="city" size={40} />
           <View style={s.rowText}>
             <Text style={s.rowTitle}>{t('menuTowing', lang)}</Text>
             <Text style={s.rowSub}>{t('towingFromEmergencySub', lang)}</Text>
@@ -118,6 +119,8 @@ export function MunicipalSheet({ visible, onClose, lang }) {
 export function LanguageSheet({ visible, onClose, lang, onSelect }) {
   return (
     <BottomSheet visible={visible} onClose={onClose} title={t('menuLanguage', lang)} lang={lang}>
+      {/* Nine rows are taller than the sheet on short phones: shrink to the sheet's maxHeight and scroll. */}
+      <ScrollView style={s.langList} contentContainerStyle={s.langListIn} bounces={false} persistentScrollbar>
       {LANGUAGES.map(({ key, label }) => {
         const active = lang === key
         return (
@@ -128,6 +131,7 @@ export function LanguageSheet({ visible, onClose, lang, onSelect }) {
           </TouchableOpacity>
         )
       })}
+      </ScrollView>
     </BottomSheet>
   )
 }
@@ -242,6 +246,8 @@ const s = StyleSheet.create({
   hours:     { flexDirection: 'row', gap: 8, backgroundColor: colors.primaryLight, borderRadius: radii.md,
                padding: 10, marginBottom: 10 },
   hoursText: { ...type.small, color: colors.primaryDark },
+  langList:  { flexGrow: 0, flexShrink: 1, marginRight: -16 },   // the scrollbar sits in the sheet's gutter, clear of the tick
+  langListIn: { paddingRight: 16 },
   langRow:   { justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   aboutBody: { ...type.body, color: colors.textSecondary, marginBottom: 16 },
   kv:        { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12,

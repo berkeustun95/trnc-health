@@ -319,9 +319,10 @@ jobs:
       # Fails closed on any HTTP/network error. The ota chain only warns (a hotfix OTA is never blocked).
       # Crunchy Express (2026-12-16): also compared with crunchyexpress.com/menu on every run. The same menu = no 30-day limit; a
       # difference = red, listing it; website unreadable = a warning and the 30-day limit. Read-only (scripts/lib/eatery-site-menu.mjs).
+      # Its stated opening hours are compared too (2026-12-27): a different day = red (fix: Admin → Restaurant hours); unreadable = warning.
       - name: eatery:menu-staleness
         if: success() || failure()
-        timeout-minutes: 3   # a stuck third-party file must not eat the job's time
+        timeout-minutes: 4   # a stuck third-party file must not eat the job's time
         env:
           SUPABASE_SERVICE_ROLE_KEY: ''   # this step reads a third party's website: anon key only
         run: |
@@ -363,6 +364,14 @@ jobs:
             gh issue edit "$num" --repo "$GITHUB_REPOSITORY" --body-file "$d/body.md"
             [ ! -s "$d/comment.md" ] || gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body-file "$d/comment.md"
           fi
+      # Automatic WhatsApp orders (2026-12-23, 20261321): RED when a contact row (customer phone, address, note) is older than 2 h,
+      # i.e. the purge is not running. A failed / expired / fallback send in the last 24 h is a warning annotation, not red. Service
+      # key, GET only. Prints fixed phrases only (no counts, ids or codes: this log is public). Skips until 20261321 is applied.
+      - name: eatery:auto-orders (contact rows erased on time; sends needing a look)
+        if: success() || failure()
+        run: |
+          node scripts/check-eatery-auto-orders.mjs --self
+          node scripts/check-eatery-auto-orders.mjs
 
       # KTFF scores (2026-12-10): a match that kicked off 6+ hours ago and still has no score is red (a KTFF "00:00" kick-off is
       # a placeholder: it can flag only from 06:00 local the day AFTER). Anon key (ktff_fixtures is public read), no new secret.

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addBackListener } from '../utils/backHandler'
 import { colors } from '../constants/theme'
 import { t } from '../constants/i18n'
+import { HOME_LAYOUT } from '../constants/redesign'
 
 // The tour must never trap a user (iPad freeze, 2026-10-02). Rules:
 //   · Atla / İleri live in a FIXED CONTROL BAR rendered on every step — even one whose bubble
@@ -31,12 +32,15 @@ function isPlaceable(c, SW, SH) {
     c.x < SW && c.y < SH && c.x + c.w > 0 && c.y + c.h > 0
 }
 
-export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, lang }) {
+export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, onStep, lang }) {
   const [step, setStep]         = useState(0)
   const [blocked, setBlocked]   = useState(false)
   const [measured, setMeasured] = useState({ step: -1, h: 0 })
   const laidOutStep = useRef(-1)
-  const { width: SW, height: SH } = useWindowDimensions()
+  const win = useWindowDimensions()
+  // Android's window height can leave out the system bars while targets are measured against the full layer.
+  const [layer, setLayer] = useState(null)
+  const { width: SW, height: SH } = (HOME_LAYOUT && layer) || win
   const insets = useSafeAreaInsets()
 
   const active = visible && steps.length > 0 && step < steps.length
@@ -52,6 +56,8 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, l
   useEffect(() => {
     if (visible) { setStep(0); laidOutStep.current = -1 }
   }, [visible])
+  // An effect, not the Next handler: a step can also advance by itself.
+  useEffect(() => { if (visible) onStep?.(step) }, [visible, step])
 
   // Back (Android) / edge swipe (iOS) closes the tour.
   useEffect(() => {
@@ -74,6 +80,11 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, l
   }, [active, step, placeable])
 
   if (!active) return null
+
+  const onLayer = e => {
+    const { width, height } = e.nativeEvent.layout
+    if (layer?.width !== width || layer?.height !== height) setLayer({ width, height })
+  }
 
   async function advance() {
     if (blocked) return
@@ -105,18 +116,19 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, l
 
   if (!placeable) {
     return (
-      <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true}>
+      <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true} onLayout={onLayer}>
         <View style={[StyleSheet.absoluteFill, s.darkFill]} />
         {controls}
       </View>
     )
   }
 
-  const { x, y, w, h, title, body } = cur
+  const { x, y, w, h, title, body, ringRadius = 14 } = cur
   const hx = Math.max(0, x - PAD)
   const hy = Math.max(0, y - PAD)
   const hw = Math.min(w + PAD * 2, SW - hx)
   const hh = Math.min(h + PAD * 2, SH - hy)
+  const r = Math.min(ringRadius, hw / 2, hh / 2)
 
   // Bubble: phone-card wide, centred on the target, below it if it fits, else above, else clamped —
   // always inside the safe area and clear of the control bar.
@@ -129,14 +141,21 @@ export default function TutorialCoachMarks({ steps, visible, onFinish, onNext, l
   const tipTop = below <= maxTop ? below : above >= minTop ? above : Math.max(minTop, Math.min(below, maxTop))
 
   return (
-    <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true}>
+    <View style={[StyleSheet.absoluteFill, s.root]} onStartShouldSetResponder={() => true} onLayout={onLayer}>
       {/* Four dark rectangles create the spotlight cutout */}
       <View style={[s.dark, { top: 0, left: 0, right: 0, height: hy }]} />
       <View style={[s.dark, { top: hy + hh, left: 0, right: 0, bottom: 0 }]} />
       <View style={[s.dark, { top: hy, left: 0, width: hx, height: hh }]} />
       <View style={[s.dark, { top: hy, left: hx + hw, right: 0, height: hh }]} />
 
-      <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh }]} />
+      {/* Darken the square cutout's corners up to the ring. */}
+      {HOME_LAYOUT && (
+        <View testID="coach-round-cutout" pointerEvents="none" style={[s.clip, { top: hy, left: hx, width: hw, height: hh }]}>
+          <View style={[s.corners, { top: -r, left: -r, width: hw + r * 2, height: hh + r * 2,
+            borderWidth: r, borderRadius: r * 2 }]} />
+        </View>
+      )}
+      <View style={[s.ring, { top: hy, left: hx, width: hw, height: hh, borderRadius: ringRadius }]} />
 
       <View key={step} style={[s.tooltip, { left: tipLeft, width: tipW, top: tipTop }]}
         onLayout={e => {
@@ -157,7 +176,9 @@ const s = StyleSheet.create({
   root:     { elevation: 9999, zIndex: 9999 },
   dark:     { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.72)' },
   darkFill: { backgroundColor: 'rgba(0,0,0,0.72)' },
-  ring:     { position: 'absolute', borderRadius: 14, borderWidth: 2.5, borderColor: colors.primary, backgroundColor: 'transparent' },
+  clip:     { position: 'absolute', overflow: 'hidden' },
+  corners:  { position: 'absolute', borderColor: 'rgba(0,0,0,0.72)', backgroundColor: 'transparent' },
+  ring:     { position: 'absolute', borderWidth: 2.5, borderColor: colors.primary, backgroundColor: 'transparent' },
   tooltip: {
     position: 'absolute',
     backgroundColor: '#fff',

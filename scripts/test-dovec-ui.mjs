@@ -29,8 +29,7 @@ const ROWS = JSON.parse(read('supabase/functions/sync-dovec/fixtures/projects.js
 }))
 check('fixture has rows incl. one with no price and one with no area', ROWS.length >= 3 && ROWS.some(r => r.from_price === null) && ROWS.some(r => !r.area), ROWS.length)
 
-// the flag stays false in every commit
-check('DOVEC_PARTNER_LIVE is false', DOVEC_PARTNER_LIVE === false)
+check('DOVEC_PARTNER_LIVE is true', DOVEC_PARTNER_LIVE === true)
 
 // visibility: production = flag AND published; dev/Preview ignores both
 check('production, flag off, published -> hidden', dovecShown({ published: true, preview: false, live: false }) === false)
@@ -38,7 +37,8 @@ check('production, flag on, not published -> hidden', dovecShown({ published: fa
 check('production, flag on, published -> shown', dovecShown({ published: true, preview: false, live: true }) === true)
 check('dev/Preview shows with published=false and flag off', dovecShown({ published: false, preview: true, live: false }) === true)
 check('published only counts when === true', dovecShown({ published: 'true', preview: false, live: true }) === false && dovecShown({ published: null, preview: false, live: true }) === false)
-check('the committed flag value hides production', dovecShown({ published: true, preview: false }) === false)
+check('the committed flag value shows a published module in production', dovecShown({ published: true, preview: false }) === true)
+check('the committed flag value still hides an unpublished one', dovecShown({ published: false, preview: false }) === false)
 
 // price
 eq('£1,250,000', formatGbp(1250000), '£1,250,000')
@@ -231,5 +231,11 @@ check('all 9 languages carry the three labels, non-empty', ['English', 'Turkish'
   check('Server-Timing: no total, missing, garbage -> null', parse('auth;dur=12') === null && parse(null) === null && parse(undefined) === null && parse('total;dur=abc') === null && parse('') === null && parse('subtotal;dur=5') === null)
 }
 
+{
+  const entry = read('components/dovec/DovecEntryCard.js')
+  check('Emlak entry row shows the Döveç logo (navy, DOVEC_LOGO_HEIGHT_ENTRY), not a generic icon',
+    entry.includes('<DovecLogo variant="navy" height={DOVEC_LOGO_HEIGHT_ENTRY} />') && !entry.includes('business-outline'), entry.match(/<(DovecLogo|Ionicons)[^>]*>/g))
+  check('Emlak entry row keeps its title and subtitle keys', entry.includes("t('dovecEntryTitle', lang)") && entry.includes("t('dovecEntrySub', lang)"))
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall passed')
 process.exit(bad ? 1 : 0)

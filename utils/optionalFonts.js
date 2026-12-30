@@ -11,7 +11,7 @@ let frozen = false
 let pending = null
 
 // Android accepts a damaged font file without an error and then draws nothing, so the file itself is compared with
-// the fingerprint in the bundle. A font inside the signed app has no file:// address and needs no check.
+// the fingerprint in the bundle. Without a file:// address (Android's built-in font) there is no file to read.
 async function fileIntact(source) {
   const uri = Image.resolveAssetSource(source)?.uri
   const md5 = getAssetByID(source)?.fileHashes?.[0]

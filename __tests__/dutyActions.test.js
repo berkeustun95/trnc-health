@@ -103,10 +103,10 @@ const { StyleSheet, TouchableOpacity } = require('react-native')
 let tree
 beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 11, 21, 14, 5) }))
 afterEach(() => { act(() => tree?.unmount()); tree = null; jest.useRealTimers() })
-async function buttons(window, number = '(0548)') {
+async function buttons(window, number = '(0548)', lang = 'Turkish') {
   mockWindow = { height: 800, scale: 3, ...window }
   const Duty = require('../screens/DutyListScreen').default
-  await act(async () => { tree = renderer.create(<Duty lang="Turkish" onBack={() => {}} userLocation={null} locationDenied={false} />) })
+  await act(async () => { tree = renderer.create(<Duty lang={lang} onBack={() => {}} userLocation={null} locationDenied={false} />) })
   for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
   const find = part => tree.root.findAll(n => n.type === TouchableOpacity && String(n.props.accessibilityLabel).includes(part))[0]
   const call = find(number), dir = find(': ALFA')
@@ -131,6 +131,12 @@ test('the card follows the rule, and both buttons stay at least 44 high', async 
   expect(stacked.row.flexDirection).toBe('column')
   for (const b of [stacked.call, stacked.dir]) expect(b).toMatchObject({ flex: 0, alignSelf: 'stretch' })
   for (const b of [side.call, side.dir, stacked.call, stacked.dir]) expect(b.minHeight).toBeGreaterThanOrEqual(44)
+})
+
+test('the card asks the rule in its own language', async () => {
+  expect((await buttons({ width: 360, fontScale: 1 }, '(0548)', 'German')).row.flexDirection).toBe('row')
+  act(() => tree.unmount())
+  expect((await buttons({ width: 360, fontScale: 1 }, '(0548)', 'Spanish')).row.flexDirection).toBe('column')
 })
 
 // "Εξερεύνηση & διασκέδαση" is 261pt at 20pt Literata; a 320pt phone gives it 240.
