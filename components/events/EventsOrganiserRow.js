@@ -7,12 +7,13 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import OrganiserAgeSheet from './OrganiserAgeSheet'
+import ProfileSection from '../ProfileSection'
 import { colors, type, radii, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { isAdultForOrder } from '../../constants/eatery'
 
 // dob is 'YYYY-MM-DD' or null; `ready` is false until the profile has loaded (nothing is shown before then).
-export default function EventsOrganiserRow({ session, lang, dob, ready, sectionStyle, titleStyle, onOpen, onOpenHub, onOpenLink, onAddDob }) {
+export default function EventsOrganiserRow({ session, lang, drop, dob, ready, sectionStyle, titleStyle, onOpen, onOpenHub, onOpenLink, onAddDob }) {
   const uid = session?.user?.id
   const signedIn = !!uid && !isGuest(session)
   const [open, setOpen] = useState(false)
@@ -46,8 +47,7 @@ export default function EventsOrganiserRow({ session, lang, dob, ready, sectionS
   const go = fn => () => (hasDob ? fn() : setSheet(true))
 
   return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('evOrgEvents', lang)}</Text>
+    <ProfileSection drop={drop} title={t('evOrgEvents', lang)} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={s.list}>
       {places.length > 0 ? places.map(p => (
         <TouchableOpacity key={p.place_id} style={s.row} onPress={go(() => onOpenHub?.(p))} activeOpacity={press.small}
@@ -73,7 +73,7 @@ export default function EventsOrganiserRow({ session, lang, dob, ready, sectionS
       </View>
 
       <OrganiserAgeSheet kind={sheet === true ? 'nodob' : null} lang={lang} onClose={() => setSheet(false)} onAddDob={() => { setSheet(false); onAddDob?.() }} />
-    </View>
+    </ProfileSection>
   )
 }
 

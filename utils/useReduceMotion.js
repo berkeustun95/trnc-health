@@ -20,6 +20,7 @@ function subscribe(f) {
   return () => subs.delete(f)
 }
 const get = () => on
+export const reduceMotionOn = get
 
 export default function useReduceMotion() {
   return useSyncExternalStore(subscribe, get, get)

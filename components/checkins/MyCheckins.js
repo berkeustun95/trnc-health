@@ -10,8 +10,9 @@ import { loadCheckinPrefs, loadMine, deleteCheckin, setCheckinsPublic, MINE_PAGE
 import { useGoogleNames, notifyCheckinsChanged } from '../../utils/googlePlaces'
 import GoogleMapsAttribution from './GoogleMapsAttribution'
 import { IconButton, ConfirmDialog, Button } from '../ui'
+import ProfileSection from '../ProfileSection'
 import { colors, type } from '../../constants/theme'
-import { t, LANG_CODES, dateLocale } from '../../constants/i18n'
+import { t, LANG_CODES, dateLocale, localDigits } from '../../constants/i18n'
 
 function placeLabel(row, lang, names) {
   if (row.google_place_id) return names[row.google_place_id] ?? '…'
@@ -21,7 +22,7 @@ function placeLabel(row, lang, names) {
   return (place.name_i18n && (place.name_i18n[code] ?? place.name_i18n.en)) || place.name || ''
 }
 
-export default function MyCheckins({ session, lang, sectionStyle, titleStyle, labelStyle, rowStyle, hintStyle }) {
+export default function MyCheckins({ session, lang, drop, sectionStyle, titleStyle, labelStyle, rowStyle, hintStyle }) {
   const uid = session?.user?.id
   const [hidden, setHidden] = useState(true)
   const [rows, setRows] = useState(null)
@@ -71,9 +72,9 @@ export default function MyCheckins({ session, lang, sectionStyle, titleStyle, la
   }
 
   if (!uid || isGuest(session) || rows === null) return null
+  const summary = rows.length ? `${localDigits(rows.length, lang)}${more ? '+' : ''}` : more ? null : t('profileNoneYet', lang)
   return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('checkinMineTitle', lang)}</Text>
+    <ProfileSection drop={drop} title={t('checkinMineTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={rowStyle}>
         <Text style={labelStyle}>{t('checkinHideLabel', lang)}</Text>
         <Switch value={hidden} onValueChange={toggle} disabled={busy}
@@ -97,7 +98,7 @@ export default function MyCheckins({ session, lang, sectionStyle, titleStyle, la
       <ConfirmDialog visible={!!confirm} lang={lang} destructive title={t('checkinDeleteTitle', lang)}
         message={confirm ? placeLabel(confirm, lang, names) : ''} confirmLabel={t('checkinDelete', lang)}
         onConfirm={doDelete} onCancel={() => setConfirm(null)} loading={delBusy} error={delError} />
-    </View>
+    </ProfileSection>
   )
 }
 
