@@ -13,9 +13,11 @@ const check = name => (checks[name] ??= pictureIntact(images[name]))
 // generated from them (scripts/build-module-icons.mjs), so never edit either by hand.
 // A module ADA has not drawn, or a picture that is missing or damaged, shows its Ionicon.
 // `bold` = the thicker drawing (<id>-bold.svg) on Home's two big cards; its fallback is the solid Ionicon they had, 15pt for 18.
+// Above 32pt it takes the larger picture (<id>-big) when there is one.
 export default function ModuleIcon({ mod, size = 24, color, bold }) {
   const [, redraw] = useState(0)
-  const name = bold && Object.hasOwn(images, `${mod.id}-bold`) ? `${mod.id}-bold` : mod.id
+  const variant = bold ? `${mod.id}-bold` : size > 32 ? `${mod.id}-big` : mod.id
+  const name = Object.hasOwn(images, variant) ? variant : mod.id
   const drawn = Object.hasOwn(images, name)
   const drop = () => { failed.add(name); redraw(n => n + 1) }
   useEffect(() => {

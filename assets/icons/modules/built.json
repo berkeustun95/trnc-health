@@ -56,8 +56,8 @@
     "png": "74d956b60dfafcd25c26cb280d9ab2269076cd0af252757b69330d3f0a9f279d"
   },
   "homeServices": {
-    "svg": "90c020ecad8ebafb035ca8e081e9d88ca8f474187f08594e3aede330eded829d",
-    "png": "1c3a962b41f0a88c4129723337210e9289b1a58d0bf8ef9213de9cb4b60044e7"
+    "svg": "6fa1fd32308062f0e3004c4ffabef8fa884b389eb3fa8051d518d02b9ba4baa6",
+    "png": "9fe37ccea2478d68c7f0cc94fef87e5b0918d1b2386bf1399feb2b6d00a26b5b"
   },
   "hotels": {
     "svg": "4d24e18893a6cdcd36bf7e114dec4da95cf6f34bea6786e77451f2b996c85eca",
@@ -98,6 +98,10 @@
   "towing": {
     "svg": "b42b4e93b890bbd55a102eb3458e4681e49a0de428266959533b0061dcec2278",
     "png": "a67a323d492cbd48a012e2ec2f4aaaaf40b828499a570f9177acd2d6c61ede1b"
+  },
+  "towing-big": {
+    "svg": "b42b4e93b890bbd55a102eb3458e4681e49a0de428266959533b0061dcec2278",
+    "png": "538519bed22e1345e0303c58827be3af37ff017bd610688485f682c105518515"
   },
   "transport": {
     "svg": "d785fd747da60f7f2aabeabfa138c0e46398f76fee42c6be6072559a0adb3573",
