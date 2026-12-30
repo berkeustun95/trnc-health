@@ -1,5 +1,6 @@
 import { weatherGroup, weatherLabelKey } from '../../../utils/facilityUtils'
 import { t } from '../../../constants/i18n'
+import { isNightNow } from '../../../constants/weatherPhotos'
 
 const WEATHER_ION = {
   clear: 'sunny', partlyCloudy: 'partly-sunny', overcast: 'cloudy', fog: 'cloudy',
@@ -11,13 +12,14 @@ const WEATHER_ION = {
 export function weatherChip(weatherData, lang) {
   const cur = weatherData?.current
   if (cur?.temperature_2m == null) return { temp: null }
+  const group = weatherGroup(cur.symbol)
   const temp = `${Math.round(cur.temperature_2m)}°`
   // The tile's short forecast term for "partly cloudy" (ru/fr/es), as the tile had.
   const condKey = weatherLabelKey(cur.symbol)
   const cond = condKey ? t(condKey === 'weatherPartlyCloudy' ? 'hrWxPartlyTile' : condKey, lang) : null
   return {
     temp,
-    icon: WEATHER_ION[weatherGroup(cur.symbol)] || 'thermometer',
+    icon: group === 'clear' && isNightNow(weatherData) ? 'moon' : WEATHER_ION[group] || 'thermometer',
     label: [t('homeWeatherTitle', lang), temp, cond].filter(Boolean).join(', '),
   }
 }
