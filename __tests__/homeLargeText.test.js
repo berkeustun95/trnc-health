@@ -59,7 +59,18 @@ describe('Hizmetler header, button and card', () => {
     mockWin.fontScale = 2
     await show()
     for (const el of screen.getAllByText(/./)) expect(el.props.maxFontSizeMultiplier).toBe(HOME_TEXT_CAP)
-    expect(title().props.numberOfLines).toBeUndefined()
+    for (const el of [title(), screen.getByText(t('homeCustomiseBody', 'Turkish')), screen.getByText(/18/)]) expect(el.props.numberOfLines).toBeUndefined()
+    let pill = screen.getByText(/18/)
+    while (!StyleSheet.flatten(pill.props.style)?.borderWidth) pill = pill.parent
+    expect(StyleSheet.flatten(pill.props.style)).toMatchObject({ height: 'auto', minHeight: 48 })
+  })
+  test('large text: the links can drop under a title that would break inside a word', async () => {
+    mockWin.fontScale = 2
+    await show()
+    const wrap = StyleSheet.flatten(title().parent.props.style)
+    expect(wrap.flexGrow).toBe(1)
+    expect(wrap.flex).toBeUndefined()
+    expect(StyleSheet.flatten(title().parent.parent.props.style).flexWrap).toBe('wrap')
   })
   test('normal size keeps its line limits', async () => {
     await show()
@@ -105,4 +116,10 @@ test.each(['ModuleTile', 'FavouritesEditSheet', 'redesign/Widgets', 'redesign/Se
   const tags = src.match(/<Text\b[\s\S]*?>(?=[^=])/g)
   expect(tags.length).toBeGreaterThan(0)
   expect(tags.filter(x => !x.includes('maxFontSizeMultiplier'))).toEqual([])
+})
+
+test.each(['redesign/DuyurularBanner', 'redesign/TourChip', 'redesign/HomeServices'])('%s lifts its line limits with large text', f => {
+  const src = readFileSync(`${__dirname}/../components/home/${f}.js`, 'utf8')
+  const fixed = (src.match(/<Text\b[\s\S]*?>(?=[^=])/g)).filter(x => /numberOfLines=\{\d/.test(x))
+  expect(fixed.filter(x => !x.includes('s.linkText'))).toEqual([])
 })

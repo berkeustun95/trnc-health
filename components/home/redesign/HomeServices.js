@@ -35,7 +35,7 @@ export function ServicesHeader({ lang, onEdit, onSeeAll }) {
   const large = useLargeText()
   return (
     <View style={[s.head, large && s.headLarge]}>
-      <View style={[s.headTitleWrap, large && s.headTitleWrapLarge]}>
+      <View style={large ? s.headTitleWrapLarge : s.headTitleWrap}>
         <View style={s.dot} />
         <Text style={[s.headTitle, headingFace(lang)]} numberOfLines={large ? undefined : 1} maxFontSizeMultiplier={HOME_TEXT_CAP} accessibilityRole="header">{t('homeServicesTitle', lang)}</Text>
       </View>
@@ -83,7 +83,8 @@ const s = StyleSheet.create({
   head:      { flexDirection: 'row', alignItems: 'center', marginTop: 24, marginBottom: 12, gap: 16 },
   headLarge: { flexWrap: 'wrap', rowGap: 8 },
   headTitleWrap: { flex: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headTitleWrapLarge: { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', maxWidth: '100%' },
+  // No `flex`: it gives the title a zero basis, so the row never wraps and the word breaks ("Hizmetl/er", 320 wide).
+  headTitleWrapLarge: { flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot:       { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
   headTitle: { ...scale.heading, color: colors.textPrimary, flexShrink: 1 },
   links:     { flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 16 },
