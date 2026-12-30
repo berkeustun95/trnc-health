@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, scale } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { headingFace } from '../../utils/headingFace'
+import { nightWeatherIcon } from './redesign/weatherChip'
 import { uvLevel, weatherIcon, weatherLabelKey } from '../../utils/facilityUtils'
 
 // Everything the V1 weather card showed when expanded, moved behind the hero's
@@ -25,6 +26,7 @@ export default function WeatherSheet({ visible, weatherData, lang, locale, onClo
   const daily = weatherData?.daily
   const uv = cur ? uvLevel(cur.uv_index) : null
   const days = (daily?.time ?? []).slice(0, 4)
+  const nightIcon = nightWeatherIcon(weatherData)
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -51,7 +53,9 @@ export default function WeatherSheet({ visible, weatherData, lang, locale, onClo
           ) : (
             <>
               <View style={s.nowRow}>
-                <Text style={s.nowEmoji}>{weatherIcon(cur.symbol)}</Text>
+                {nightIcon
+                  ? <Ionicons name={nightIcon} size={26} color={colors.primaryDark} />
+                  : <Text style={s.nowEmoji}>{weatherIcon(cur.symbol)}</Text>}
                 <Text style={s.nowTemp}>{Math.round(cur.temperature_2m)}°C</Text>
                 <Text style={s.nowDesc} numberOfLines={1}>{t(weatherLabelKey(cur.symbol), lang)}</Text>
                 <View style={{ flex: 1 }} />
