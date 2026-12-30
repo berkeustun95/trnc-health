@@ -178,6 +178,15 @@ describe('customise sheet', () => {
     await first('liveScores')
     expect(screen.queryAllByLabelText(name('emergency')).length).toBe(offered - 1)
   })
+  test('screen reader: the area above the sheet is a named close button, and pinned modules say so', async () => {
+    const onClose = jest.fn()
+    await open({ pins: ['pets', ...new Array(7).fill(null)], onClose })
+    const state = id => screen.getAllByLabelText(name(id)).at(-1).props.accessibilityState?.selected
+    expect([state('pets'), state('liveScores'), state('events')]).toEqual([true, true, false])
+    expect(screen.getByRole('header', { name: t('favEditTitle', 'Turkish') })).toBeTruthy()
+    await fireEvent.press(screen.getByLabelText(t('uiClose', 'Turkish')))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
   test('a module picked for the third tile leaves the eight', async () => {
     const { done } = await open({ pins: ['pets', ...new Array(7).fill(null)] })
     await first('liveScores')
@@ -205,6 +214,12 @@ describe('customise sheet', () => {
     const [pins, third] = await done()
     expect(pins[0]).toBe('pets')
     expect(third).toBe('hotels')
+  })
+  test('screen reader: the two action buttons say their words, not their icon', async () => {
+    await open()
+    for (const k of ['favClearSlot', 'favReset']) {
+      expect(screen.getByRole('button', { name: t(k, 'Turkish') }).props.accessibilityLabel).toBe(t(k, 'Turkish'))
+    }
   })
   test('Kutuyu temizle and Otomatik sırala both bring Canlı Skor back', async () => {
     const a = await open({ third: 'pets' })

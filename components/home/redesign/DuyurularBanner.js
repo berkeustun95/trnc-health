@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, TouchableOpacity, StyleSheet } from 'react-native'
+import Text, { HOME_TEXT_CAP, useLargeText } from '../../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../../lib/supabase'
 import { t, tCount } from '../../../constants/i18n'
@@ -20,6 +21,7 @@ const WHITE_WELL = 'rgba(255,255,255,0.14)'   // icon well
 
 export default function DuyurularBanner({ lang, onPress }) {
   const [closing, setClosing] = useState(0)
+  const large = useLargeText()
 
   useEffect(() => {
     let alive = true
@@ -42,13 +44,13 @@ export default function DuyurularBanner({ lang, onPress }) {
         <Ionicons name="megaphone-outline" size={24} color={colors.onPrimary} />
       </View>
       <View style={s.text}>
-        <Text style={s.title} numberOfLines={1}>{t('menuDuyurular', lang)}</Text>
-        <Text style={s.sub} numberOfLines={2}>{t('duyBannerSub', lang)}</Text>
+        <Text style={s.title} numberOfLines={large ? undefined : 1} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('menuDuyurular', lang)}</Text>
+        <Text style={s.sub} numberOfLines={large ? undefined : 2} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('duyBannerSub', lang)}</Text>
         {!!pill && (
           <View style={s.pill}>
             {/* Measured 2026-10-11 (Inter Bold 12; SemiBold since, which is narrower): Turkish needs 161pt and has 150 at 320dp, so
                 the text may shrink to 88% rather than truncate — an ellipsis would cut the number. */}
-            <Text style={s.pillText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.88}>{pill}</Text>
+            <Text style={s.pillText} numberOfLines={large ? undefined : 1} adjustsFontSizeToFit={!large} minimumFontScale={0.88} maxFontSizeMultiplier={HOME_TEXT_CAP}>{pill}</Text>
           </View>
         )}
       </View>
