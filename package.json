@@ -148,6 +148,7 @@
     "moderation:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-moderation-normalization.mjs",
     "health-logs:test": "node scripts/test-health-log-redaction.mjs",
     "moderation:log": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-moderation-log.mjs",
+    "draw:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-checkin-draw.mjs",
     "profile:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-profile-gate.mjs",
     "audits:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-dev-audits.mjs",
     "web:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-web-order-verify.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-web-rental-qr.mjs",
