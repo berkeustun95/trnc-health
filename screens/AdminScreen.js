@@ -2163,12 +2163,13 @@ function DiffRow({ field, current, proposed }) {
 // null when the write changed a row, else why it did not, in a sentence an admin can read. Zero rows with no error is a
 // failure too: that is what a write refused by RLS looks like (see updateOrAlert).
 async function saveProblem(write) {
+  const inWords = message => /network request failed/i.test(message) ? 'No connection to the server.' : message
   try {
     const { data, error } = await write()
     if (!error) return data?.length ? null : 'The database changed nothing.'
     if (moderationErrorKey(error)) return 'The word filter stopped it: the text in this request has a blocked word or payment details.'
-    return error.message || 'The server refused it without saying why.'
-  } catch (e) { return e?.message || 'No answer from the server.' }
+    return inWords(error.message) || 'The server refused it without saying why.'
+  } catch (e) { return inWords(e?.message) || 'No answer from the server.' }
 }
 
 // Names are a help only: without them a request still shows, with the start of the provider's id.

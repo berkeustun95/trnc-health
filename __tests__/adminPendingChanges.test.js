@@ -84,6 +84,9 @@ const dropped = () => { throw new Error('Network request failed') }
 const noText = () => ({ data: null, error: { message: '' } })
 const FAILURES = [['the server refuses it', refused], ['it changes no row', noRows], ['the connection drops', dropped], ['the error has no text', noText]]
 
+// What supabase-js really hands back offline: the fetch error as text, not a throw.
+const offline = () => ({ data: null, error: { message: 'TypeError: Network request failed' } })
+
 const openRequest = async () => {
   mockTables.facility_change_requests = [request({ phone: '222' })]
   await render(<ChangesTab />)
@@ -122,6 +125,15 @@ test.each(FAILURES)('approve, the facility saves but the request does not becaus
   expect(await warned('Approval only half saved')).toMatch(/are live/)
   expect(mockLog.map(w => w.table)).toEqual(['facilities', 'facility_change_requests'])
   await stillWaitingAndUntold()
+})
+
+test.each([['returned', offline], ['thrown', dropped]])('offline (%s): the warning says so in plain words', async (_, answer) => {
+  await openRequest()
+  mockWrites.facilities = answer
+  await approve()
+  const shown = await warned('Approval not saved')
+  expect(shown).toMatch(/No connection to the server/)
+  expect(shown).not.toMatch(/TypeError|Network request failed/)
 })
 
 test.each(FAILURES)('reject does not save because %s: a warning, and no "not approved" message to the provider', async (_, answer) => {
