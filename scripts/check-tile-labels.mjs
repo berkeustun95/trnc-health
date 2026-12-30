@@ -874,7 +874,10 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
     const sheetCap = W => (W < 360 ? 1.0 : 1.15)
     const room = H => H - 40 - 1 - 8   // under the badge row, above the band's bottom padding
     const SCALE = [1.0, 1.3]
-    const whole = (str, px, box, max) => { checked++; const r = wrap(str, px, box); return !r.midWord && r.lines.length <= max ? r.lines.length : 0 }
+    // Android lays text out up to ~3dp wider than the advance sum (constants/theme.js, ellipsizeSlack), seen on the
+    // phone 2026-12-30 as "Reside-ncias" at 320.
+    const DEVICE_SLACK = 3
+    const whole = (str, px, box, max) => { checked++; const r = wrap(str, px, box - DEVICE_SLACK); return !r.midWord && r.lines.length <= max ? r.lines.length : 0 }
     const tileFits = (str, size, extra = () => 0) => SHEET_WIDTHS.every(W => SCALE.every(S => {
       const m = metrics(W), c = Math.min(S, m.cap)
       const n = whole(str, Math.min(size, m.title) * c, m.box, 3)

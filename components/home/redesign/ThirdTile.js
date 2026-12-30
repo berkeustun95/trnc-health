@@ -89,6 +89,7 @@ const s = StyleSheet.create({
   bandLive: { backgroundColor: colors.dangerInk },
   line:     { ...type.caption, lineHeight: MATCH_LINE, color: '#FFFFFF' },
   status:   { fontFamily: 'Inter_700Bold' },
-  name:     { flex: 1, fontFamily: 'Inter_600SemiBold' },
+  // Without letterSpacing, Android clips the last dot of the "…" (test phone, 2026-12-30).
+  name:     { letterSpacing: 0.01, flex: 1, fontFamily: 'Inter_600SemiBold' },
   team:     { flexDirection: 'row', gap: 4 },
 })

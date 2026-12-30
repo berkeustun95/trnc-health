@@ -114,10 +114,12 @@ export const thirdTileLabelKey = mod => THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
 
 // Titles that break mid-word or need a fourth line at the row's normal size. DERIVED by `npm run labels:check`.
 export const THIRD_TILE_FIT = {
-  Russian: { accommodation: 9.5, ehliyet: 10 },
-  Greek:   { cars: 12.5 },
-  Spanish: { accommodation: 11.5 },
-  German:  { accommodation: 11.5, ehliyet: 11.5 },
+  Arabic:  { accommodation: 12.5 },
+  Russian: { accommodation: 9, ehliyet: 10 },
+  Greek:   { cars: 11.5 },
+  French:  { events: 11.5, accommodation: 11.5 },
+  Spanish: { accommodation: 11 },
+  German:  { accommodation: 11, homeServices: 11.5, ehliyet: 11 },
 }
 
 // ─── Düzenle slot label size ────────────────────────────────────────────────

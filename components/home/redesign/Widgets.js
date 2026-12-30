@@ -45,8 +45,8 @@ export const TRIO_LINE_NARROW = 15
 export const TRIO_NUMBERS = 10.5   // "112 · 155 · 199" under the Acil title
 export const TRIO_NUMBERS_NARROW = 10
 export const TRIO_NUMBERS_LINE = 13
-export const TRIO_ALERT = 12
-export const TRIO_ALERT_NARROW = 11      // German "unvollständig" must stay whole at 320dp
+export const TRIO_ALERT = 11.5
+export const TRIO_ALERT_NARROW = 10.5    // German "unvollständig" must stay whole at 320dp
 export const TRIO_H_ALERT = 144          // a two-line title over a three-line alert, at the largest text size
 export function trioMetrics(width) {
   const narrow = width < TRIO_NARROW_BELOW
