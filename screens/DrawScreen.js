@@ -1,6 +1,6 @@
 // The weekly draw: loads what the server says about this account and shows one view of it
 // (components/checkins/draw/views.js). Reached only behind CHECKIN_DRAW. Draft until the lawyer has read it.
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { View, ScrollView, StyleSheet, AppState, Linking, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../lib/supabase'
@@ -14,8 +14,9 @@ import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '..
 import { CardSkeleton } from '../components/ui/Skeleton'
 import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
-import { headingScale } from '../components/checkins/draw/common'
+import { headingScale, Body } from '../components/checkins/draw/common'
 import OffLinks from '../components/checkins/draw/OffLinks'
+import PrizeView from '../components/checkins/draw/PrizeView'
 
 const EMAIL = 'getadaapp@gmail.com'
 // MISSING is the server's answer that there is no such thing; every other refusal or failure is no answer.
@@ -56,8 +57,12 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
     || (mine.parts.ok && !mine.parts.parts.draw)
     || (mine.rules.ok && !mine.rules.rules))
-  // Switched off there is one screen, whichever view was asked for: one title, one way back.
-  const view = off || (anonymous && ACCOUNT_VIEWS.includes(top)) ? 'main' : top
+  // Switched off, a prize that is still open stays visible, and a child who won may still add a guardian.
+  const openPrizes = useMemo(() => (off ? mine.prizes.filter(p => p.state === 'active') : []), [off, mine?.prizes])
+  const childOpen = openPrizes.some(p => p.role === 'child')
+  // Otherwise there is one screen while off, whichever view was asked for: one title, one way back.
+  const view = off ? (childOpen && top === 'guardian' ? top : 'main')
+    : anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
   const request = useRef(0)
   const joinLock = useRef(false)
   const uidRef = useRef(uid)
@@ -65,6 +70,8 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   // Only the newest request lands, and only for the account that is still signed in.
   const load = useCallback(async () => {
+    // A late caller from the account before must not outdate this account's read.
+    if (uidRef.current !== uid) return
     const id = ++request.current
     const [status, parts, rules, prizes, links] = await Promise.all([
       loadDrawStatus(supabase, lang), loadCheckinParts(supabase), loadDrawRules(supabase),
@@ -113,11 +120,12 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   // Every draw push lands here, so what it was about is found and opened.
   useEffect(() => {
-    if (!mine || off || sent.current) return
+    if (!mine || (off && !childOpen) || sent.current) return
     sent.current = true
     if (view !== 'main' || ended) return
     const prize = prizeToAnnounce(mine.prizes)
-    if (prize && !prize.seen) open('prize')
+    // Switched off, the prize is already on the main view.
+    if (!off && prize && !prize.seen) open('prize')
     else if (mine.links.some(l => l.kind === 'waiting')) open('guardian')
   }, [mine, off])
 
@@ -147,11 +155,20 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const goBack = () => { if (view !== 'main') back(); else onBack?.() }
 
   function body() {
-    if (off) {
-      if (hasOffLinks) return <OffLinks key={uid} lang={lang} links={offLinks} reload={load} />
+    if (off && view === 'main') {
+      const paused = openPrizes.length > 0
       // Unread is not the same as none.
-      if (mine.linksFailed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
-      return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+      const linked = hasOffLinks ? <OffLinks key={uid} lang={lang} links={offLinks} prizes={mine.prizes} paused={paused} reload={load} />
+        : mine.linksFailed ? <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
+        : null
+      if (!paused) return linked ?? <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+      return (
+        <>
+          <Body text={t('drawPausedPrize', lang)} strong center />
+          <PrizeView key={uid} {...viewProps} paused prizes={openPrizes} />
+          {linked}
+        </>
+      )
     }
     if (view === 'main') {
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
@@ -171,6 +188,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     links: mine?.links ?? [],
     linksRead: !!mine?.linksRead,
     prizes: mine?.prizes ?? [],
+    off,
     draft: draft.uid === uid ? draft.code : '',
     onDraft: code => setDraft(d => ({ uid, code, agreed: d.uid === uid && d.code === code && d.agreed })),
     agreed: draft.uid === uid && draft.agreed,

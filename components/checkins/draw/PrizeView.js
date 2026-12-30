@@ -1,16 +1,16 @@
 // The prizes this account may see. A child never gets a code, whatever arrives. No names, and no code is logged.
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
 import { loadMyPrizes, markPrizeSeen, formatPrizeCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
-import { Card, Button, EmptyState, ErrorState } from '../../ui'
+import { Card, Button, EmptyState, ErrorState, InlineAlert } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, Body, Mascot, CodeText, fill, cyprusDay, guardianButtonScale } from './common'
 import { useServerRead } from './useServerRead'
 
-function Prize({ prize, lang, onWriteUs, noGuardian, linked, onGuardian }) {
+function Prize({ prize, lang, paused, onWriteUs, noGuardian, linked, onGuardian }) {
   const { role, state } = prize
   const active = state === 'active'
   const lastDay = cyprusDay(prize.expires_at, lang)
@@ -23,9 +23,10 @@ function Prize({ prize, lang, onWriteUs, noGuardian, linked, onGuardian }) {
         <Text style={s.prize}>{prize.prize}</Text>
         {!!prize.partner_name && <Text style={s.sub}>{fill('drawFromPartner', lang, { partner: prize.partner_name })}</Text>}
         {role !== 'child' && <CodeText code={prize.code} shown={formatPrizeCode(prize.code)} struck={!active} />}
-        {role === 'child' && active && noGuardian && linked && <Text style={s.body}>{t('drawErrGuardianNotEligible', lang)}</Text>}
-        {role === 'child' && active && <Text style={s.body}>{t(noGuardian ? 'drawChildNoGuardian' : 'drawChildCode', lang)}</Text>}
-        {role === 'child' && active && noGuardian && <Button maxScale={guardianButtonScale(lang)} title={t(linked ? 'drawGuardianTitle' : 'drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
+        {role === 'child' && active && noGuardian && linked && <InlineAlert message={t('drawGuardianUnfit', lang)} />}
+        {role === 'child' && active && !noGuardian && <Text style={s.body}>{t('drawChildCode', lang)}</Text>}
+        {role === 'child' && active && noGuardian && !linked && <Text style={s.body}>{paused && lastDay ? fill('drawAddGuardianBy', lang, { date: lastDay }) : t('drawChildNoGuardian', lang)}</Text>}
+        {role === 'child' && active && noGuardian && <Button maxScale={guardianButtonScale(lang)} title={t(linked ? 'drawChangeGuardian' : 'drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
         {!active && <Text style={s.state}>{t(state === 'used' ? 'drawCodeUsed' : 'drawCodeOver', lang)}</Text>}
         {active && role !== 'child' && <Text style={s.body}>{t('drawShowCode', lang)}</Text>}
         {active && !!lastDay && <Text style={s.sub}>{fill('drawLastDay', lang, { date: lastDay })}</Text>}
@@ -35,9 +36,11 @@ function Prize({ prize, lang, onWriteUs, noGuardian, linked, onGuardian }) {
   )
 }
 
-export default function PrizeView({ session, lang, links, linksRead, status, onGuardian, onWriteUs, mailFailed, email }) {
+// `paused`: the draw is off and DrawScreen, which has just read the prizes, shows the open ones.
+export default function PrizeView({ session, lang, links, linksRead, status, paused = false, prizes: open, onGuardian, onWriteUs, mailFailed, email }) {
   const uid = session?.user?.id ?? null
-  const [read, reload] = useServerRead(() => loadMyPrizes(supabase, lang), `${uid} ${lang}`)
+  const [own, reload] = useServerRead(() => (paused ? Promise.resolve({ ok: true, prizes: [] }) : loadMyPrizes(supabase, lang)), `${uid} ${lang}`)
+  const read = useMemo(() => (paused ? { ok: true, prizes: open } : own), [paused, open, own])
   const marked = useRef(new Set())
 
   useEffect(() => {
@@ -61,7 +64,7 @@ export default function PrizeView({ session, lang, links, linksRead, status, onG
   if (!prizes.length) return <EmptyState icon="gift-outline" title={t('drawNoPrize', lang)} />
   return (
     <>
-      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} linked={linked} noGuardian={p.guardian_ready == null ? noGuardian : !p.guardian_ready} onGuardian={onGuardian} /></View>)}
+      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} paused={paused} onWriteUs={onWriteUs} linked={linked} noGuardian={p.guardian_ready == null ? noGuardian : !p.guardian_ready} onGuardian={onGuardian} /></View>)}
       {mailFailed && <Text style={s.body} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
     </>
   )

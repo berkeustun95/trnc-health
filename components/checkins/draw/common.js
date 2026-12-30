@@ -1,14 +1,15 @@
 // Pieces the draw views share.
 import { useRef, useLayoutEffect } from 'react'
-import { View, Text, Image, Animated, Easing, StyleSheet } from 'react-native'
+import { View, Text, Image, Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, type, scale, space, radii, motion, TAP } from '../../../constants/theme'
 import { t, tCount, localDigits, dateLocale } from '../../../constants/i18n'
 import { headingFace } from '../../../utils/headingFace'
 import useReduceMotion from '../../../utils/useReduceMotion'
 import { DRAW_HOUR } from '../../../constants/checkinDraw'
-import { cyprusWallClock } from '../../../utils/checkinDraw'
-import { Card, Button } from '../../ui'
+import { cyprusWallClock, endGuardianLink, openChildPrize } from '../../../utils/checkinDraw'
+import { withTimeout } from '../../../utils/withTimeout'
+import { Card, Button, ConfirmDialog } from '../../ui'
 
 export function formatDay(iso, lang) {
   const [y, m, d] = iso.split('-').map(Number)
@@ -48,6 +49,48 @@ const ERROR_KEYS = {
   NETWORK: 'drawErrNetwork',
 }
 export const errorKey = (code, own = {}) => own[code] ?? ERROR_KEYS[code] ?? 'drawErrGeneric'
+
+export const REMOVE_WAIT_MS = 10000
+const REMOVE_ERRORS = { TIMEOUT: 'drawRemoveNoAnswer', AUTH_REQUIRED: 'drawSignInRetry' }
+export const removeErrorKey = code => errorKey(code, REMOVE_ERRORS)
+
+// Ending a link and reading the list again share one wait, so the question can never stay up for good.
+// Never throws; a second try on a link that is already gone answers NOT_LINKED.
+export async function endLink(client, linkId, reread) {
+  const until = Date.now() + REMOVE_WAIT_MS
+  const res = await withTimeout(() => endGuardianLink(client, linkId), REMOVE_WAIT_MS).catch(() => ({ ok: false, code: 'TIMEOUT' }))
+  await withTimeout(() => reread(res), Math.max(0, until - Date.now())).catch(() => {})
+  return res
+}
+
+// What ending this link costs. `name` is shown over the sentence, unless the sentence already carries it.
+export function removeWords({ link, links, prizes, status, off, lang }) {
+  const mine = link.kind === 'guardian'
+  const name = link.other_name || t(mine ? 'drawGuardianName' : 'drawChildAccount', lang)
+  const named = key => ({ name, message: t(key, lang) })
+  const inside = (key, prize) => {
+    const date = prize ? cyprusDay(prize.expires_at, lang) : ''
+    return date ? { name: null, message: fill(key, lang, { name, date }) } : null
+  }
+  if (mine) {
+    return inside('drawRemoveWinner', openChildPrize(prizes))
+      ?? named(off ? 'drawOffTeen' : status?.eligibility === 'won_recently' ? 'drawNeedGuardian' : 'drawRemoveTeenBody')
+  }
+  // The server does not say which child won.
+  if (links.filter(l => l.kind === 'teen').length > 1) return named('drawRemoveAnyPrize')
+  return inside('drawRemoveGuardian', (prizes ?? []).find(p => p.role === 'guardian' && p.state === 'active'))
+    ?? named(off ? 'drawOffGuardian' : 'drawRemoveAdultBody')
+}
+
+// The one question before a link is ended. `words` is removeWords' answer, or null when closed.
+export function RemoveDialog({ lang, words, busy, error, onConfirm, onCancel }) {
+  const { fontScale } = useWindowDimensions()
+  return (
+    <ConfirmDialog visible={!!words} lang={lang} destructive title={t('drawRemoveTitle', lang)} name={words?.name}
+      message={words?.message} confirmLabel={t('drawRemove', lang)} onConfirm={onConfirm} onCancel={onCancel}
+      loading={busy} error={error} lockWhileLoading stacked={fontScale > 1.3} maxScale={guardianButtonScale(lang)} />
+  )
+}
 
 // A code read out one character at a time, however it is shown.
 export const spell = code => String(code ?? '').split('').join(' ')

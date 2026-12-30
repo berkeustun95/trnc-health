@@ -61,6 +61,16 @@ const press = key => fireEvent.press(screen.getByText(text(key)))
 const shown = key => expect(screen.getByText(text(key))).toBeTruthy()
 const gone = key => expect(screen.queryByText(text(key))).toBeNull()
 const refuse = (message, status = 400) => ({ error: { message }, status })
+// The remove question: the name (when the sentence does not carry it) and the sentence.
+const asks = (name, sentence) => {
+  if (name) expect(screen.getByTestId('confirm-name').props.children).toBe(name)
+  else expect(screen.queryByTestId('confirm-name')).toBeNull()
+  expect(screen.getByTestId('confirm-message').props.children).toBe(sentence)
+}
+const confirmRemove = async () => {
+  await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+  await act(async () => {})
+}
 
 async function open(initialView, over = {}) {
   const p = {
@@ -159,7 +169,7 @@ describe('guardian, the teen side', () => {
   test.each([
     ['NOT_NEEDED', 'drawErrNotNeeded'], ['TOO_MANY', 'drawErrTooManyCodes'], ['ALREADY_LINKED', 'drawErrAlreadyLinked'],
     ['BANNED', 'drawNotOpen'], ['NOT_OPEN', 'drawNotOpen'], ['AUTH_REQUIRED', 'drawErrAuth'],
-    ['PART_OFF', 'drawUnavailable'], ['anything', 'drawErrGeneric'],
+    ['PART_OFF', 'drawOffTeen'], ['anything', 'drawErrGeneric'],
   ])('create refused %s', async (code, key) => {
     answers.create_guardian_code = refuse(code)
     await open('guardian')
@@ -212,7 +222,7 @@ describe('guardian, the teen side', () => {
     expect(calls('get_my_guardian_links').length).toBeGreaterThan(before)
   })
 
-  test('linked: remove asks first, sends no link id, lands on the ended state', async () => {
+  test('linked: remove asks first, names the link, lands on the ended state', async () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'ok_guardian' })] } })
     links(link('guardian'))
     answers.end_guardian_link = () => { links(); return { data: null } }
@@ -221,7 +231,7 @@ describe('guardian, the teen side', () => {
     shown('drawRemoveTeenBody')
     expect(calls('end_guardian_link')).toHaveLength(0)
     await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
-    expect(calls('end_guardian_link')[0][1]).toEqual({ p_link: null })
+    expect(calls('end_guardian_link')[0][1]).toEqual({ p_link: 'l1' })
     shown('drawEndedHead')
     shown('drawAddNewGuardian')
   })
@@ -401,13 +411,12 @@ describe('a child winner and the guardian who collects', () => {
     serve({ ...child(), get_draw_status: { data: [status({ eligibility })] } })
     links(link('guardian'))
     await open('prize')
-    shown('drawErrGuardianNotEligible')
-    shown('drawChildNoGuardian')
+    shown('drawGuardianUnfit')
+    gone('drawChildNoGuardian')
     gone('drawChildCode')
     gone('drawAddGuardian')
-    await press('drawGuardianTitle')
-    shown('drawErrGuardianNotEligible')
-    shown('drawGuardUnfitHint')
+    await press('drawChangeGuardian')
+    shown('drawGuardianUnfit')
   })
 
   test.each([
@@ -546,7 +555,7 @@ describe('guardian, the adult side', () => {
     ['AGE_CHECK', refuse('AGE_CHECK'), text('drawErrAgeCheck')],
     ['CHILD_LIMIT', refuse('CHILD_LIMIT'), 'You can be guardian of up to 3 children. A removed link still counts for 30 days.'],
     ['CONSENT_NEEDED', refuse('CONSENT_NEEDED'), text('drawErrUpdateApp')],
-    ['PART_OFF', refuse('PART_OFF'), text('drawUnavailable')],
+    ['PART_OFF', refuse('PART_OFF'), text('drawOffGuardian')],
     ['NETWORK', refuse('', 0), text('drawErrNetwork')],
   ])('claim refused %s: said, cleared by typing', async (_, answer, message) => {
     answers.claim_guardian_code = answer
@@ -766,13 +775,12 @@ describe('guardian_ready: the server says whether a guardian can see the prize',
     serve({ ...child({ guardian_ready: false }), ...won })
     links(link('guardian'))
     await open('prize')
-    shown('drawErrGuardianNotEligible')
-    shown('drawChildNoGuardian')
+    shown('drawGuardianUnfit')
+    gone('drawChildNoGuardian')
     gone('drawChildCode')
     gone('drawAddGuardian')
-    await press('drawGuardianTitle')
-    shown('drawErrGuardianNotEligible')
-    shown('drawGuardUnfitHint')
+    await press('drawChangeGuardian')
+    shown('drawGuardianUnfit')
     gone('drawLinkedHead')
     gone('drawLinkedBody')
   })
@@ -807,7 +815,7 @@ describe('guardian_ready: the server says whether a guardian can see the prize',
     answers.end_guardian_link = () => { links(); return { data: null } }
     await open('guardian')
     await press('drawRemove')
-    shown('drawChildNoGuardian')
+    asks(null, filled('drawRemoveWinner', { name: 'Zed', date: '25 January' }))
     gone('drawRemoveTeenBody')
     await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
     shown('drawEndedHead')
@@ -863,7 +871,7 @@ describe('guardian_ready: the server says whether a guardian can see the prize',
     links(link('guardian'))
     await open('prize')
     expect(screen.getAllByText(text('drawChildCode'))).toHaveLength(1)
-    expect(screen.getAllByText(text('drawChildNoGuardian'))).toHaveLength(1)
+    expect(screen.getAllByText(text('drawGuardianUnfit'))).toHaveLength(1)
   })
 
   test.each([['absent', {}], ['null', { guardian_ready: null }]])('%s: the links decide, as before', async (_, over) => {
@@ -902,11 +910,11 @@ describe('the draw switched off on the server', () => {
     links(link('guardian'))
     await open('main')
     await press('drawRemove')
-    expect(screen.getByText(`Zed\n${text('drawRemoveTeenBody')}`)).toBeTruthy()
+    asks('Zed', text('drawOffTeen'))
     const buttons = screen.getAllByText(text('drawRemove'))
     await fireEvent.press(buttons[buttons.length - 1])
     await act(async () => {})
-    expect(calls('end_guardian_link')).toEqual([['end_guardian_link', { p_link: null }]])
+    expect(calls('end_guardian_link')).toEqual([['end_guardian_link', { p_link: 'l1' }]])
     shown('drawUnavailable')
     gone('drawRemove')
     gone('drawGetCode')
@@ -921,7 +929,7 @@ describe('the draw switched off on the server', () => {
     expect(screen.queryByText(/^Q…?$|482|^W…?$/)).toBeNull()
     nothingElse()
     await press('drawRemove')
-    expect(screen.getByText(`Zed\n${text('drawRemoveAdultBody')}`)).toBeTruthy()
+    asks('Zed', text('drawOffGuardian'))
     const buttons = screen.getAllByText(text('drawRemove'))
     await fireEvent.press(buttons[buttons.length - 1])
     await act(async () => {})
@@ -935,7 +943,7 @@ describe('the draw switched off on the server', () => {
     await open('teen')
     expect(screen.getByLabelText(`${text('drawRemove')}, Ada`)).toBeTruthy()
     await fireEvent.press(screen.getByLabelText(`${text('drawRemove')}, Bo`))
-    expect(screen.getByText(`Bo\n${text('drawRemoveAdultBody')}`)).toBeTruthy()
+    asks('Bo', text('drawRemoveAnyPrize'))
   })
 
   test('ended, but the list cannot be read again: the ended one is gone, the other stays', async () => {
@@ -981,7 +989,7 @@ describe('the draw switched off on the server', () => {
     await fireEvent.press(buttons[buttons.length - 1])
     await act(async () => {})
     shown('drawErrNetwork')
-    expect(screen.getByText('Zed')).toBeTruthy()
+    expect(screen.getByLabelText(`${text('drawRemove')}, Zed`)).toBeTruthy()
     shown('drawUnavailable')
   })
 
@@ -1013,5 +1021,254 @@ describe('the draw switched off on the server', () => {
     shown('drawUnavailable')
     gone('drawLoadError')
     expect(calls('get_my_guardian_links')).toHaveLength(0)
+  })
+})
+
+const offParts = { get_my_checkin_parts: { data: [{ draw: false }] } }
+const offAll = { ...offParts, get_draw_status: { data: [] }, get_draw_rules: { data: null } }
+const asChild = (over = {}) => ({ get_my_prize: { data: [prize({ role: 'child', code: null, ...over })] } })
+const asGuardian = (over = {}) => ({ get_my_prize: { data: [prize({ role: 'guardian', ...over })] } })
+const won = { get_draw_status: { data: [status({ eligibility: 'won_recently' })] } }
+const fine = { get_draw_status: { data: [status({ eligibility: 'ok_guardian' })] } }
+
+describe('the remove question says what ending the link costs', () => {
+  const ask = async () => press('drawRemove')
+
+  test('a child with an open prize: the guardian loses the code, with the last day', async () => {
+    serve({ ...asChild(), ...won })
+    links(link('guardian'))
+    await open('guardian')
+    await ask()
+    asks(null, filled('drawRemoveWinner', { name: 'Zed', date: '25 January' }))
+  })
+
+  test('the same with no name, and with the draw off', async () => {
+    serve({ ...asChild(), ...offAll })
+    links(link('guardian', { other_name: '' }))
+    await open('main')
+    await ask()
+    asks(null, filled('drawRemoveWinner', { name: text('drawGuardianName'), date: '25 January' }))
+  })
+
+  test.each([
+    ['a past winner with no open prize', { ...won }, 'drawNeedGuardian'],
+    ['a settled prize', { ...asChild({ state: 'used' }), ...won }, 'drawNeedGuardian'],
+    ['anyone else', { ...fine }, 'drawRemoveTeenBody'],
+  ])('%s: named', async (_, over, key) => {
+    serve(over)
+    links(link('guardian'))
+    await open('guardian')
+    await ask()
+    asks('Zed', text(key))
+  })
+
+  test.each([['on', {}, 'teen'], ['off', offAll, 'main']])('draw %s: one child whose open prize I see: named in the sentence', async (_, off, view) => {
+    serve({ ...off, ...asGuardian() })
+    links(link('teen'))
+    await open(view)
+    await ask()
+    asks(null, filled('drawRemoveGuardian', { name: 'Zed', date: '25 January' }))
+  })
+
+  test('the normal adult screen names the account too', async () => {
+    links(link('teen'))
+    await open('teen')
+    await ask()
+    asks('Zed', text('drawRemoveAdultBody'))
+  })
+
+  test.each([['on', {}, 'teen'], ['off', offAll, 'main']])('draw %s: two children: "if this account won"', async (_, off, view) => {
+    serve({ ...off, ...asGuardian() })
+    links(link('teen', { link_id: 'l1', other_name: 'Ada' }), link('teen', { link_id: 'l2', other_name: 'Bo' }))
+    await open(view)
+    await fireEvent.press(screen.getAllByText(text('drawRemove'))[1])
+    asks('Bo', text('drawRemoveAnyPrize'))
+  })
+})
+
+describe('ending a link', () => {
+  const cases = [
+    ['my guardian', 'guardian', link('guardian'), {}],
+    ['a teen I guard', 'teen', link('teen'), {}],
+    ['draw off', 'main', link('guardian'), offAll],
+  ]
+  const cancel = () => screen.getByRole('button', { name: text('cancel'), disabled: true })
+
+  afterEach(() => jest.useRealTimers())
+
+  test('names the link it shows', async () => {
+    answers.end_guardian_link = { data: null }
+    links(link('guardian', { link_id: 'l7' }))
+    await open('guardian')
+    await press('drawRemove')
+    await confirmRemove()
+    expect(calls('end_guardian_link')).toEqual([['end_guardian_link', { p_link: 'l7' }]])
+  })
+
+  test.each(cases)('%s, no answer: cancel and back are held for 10 seconds, then it says so', async (_, view, row, over) => {
+    serve({ ...over, end_guardian_link: () => new Promise(() => {}) })
+    links(row)
+    await open(view)
+    jest.useFakeTimers()
+    await press('drawRemove')
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    expect(cancel()).toBeTruthy()
+    await fireEvent(screen.getByTestId('confirm-dialog'), 'requestClose')
+    await fireEvent.press(cancel())
+    shown('drawRemoveTitle')
+    await act(async () => { jest.advanceTimersByTime(9999) })
+    gone('drawRemoveNoAnswer')
+    await act(async () => { jest.advanceTimersByTime(2) })
+    shown('drawRemoveNoAnswer')
+    if (screen.queryByText(text('drawRemoveTitle'))) {
+      await press('cancel')
+      gone('drawRemoveTitle')
+    }
+  })
+
+  test('the link went, the re-read hangs: the question still closes', async () => {
+    serve({ end_guardian_link: () => { answers.get_my_guardian_links = () => new Promise(() => {}); return { data: null } } })
+    links(link('teen'))
+    await open('teen')
+    jest.useFakeTimers()
+    await press('drawRemove')
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    await act(async () => { jest.advanceTimersByTime(10001) })
+    gone('drawRemoveTitle')
+    gone('drawRemoveNoAnswer')
+  })
+
+  test.each(cases)('%s, signed out: asks to sign in again, not to join', async (_, view, row, over) => {
+    serve({ ...over, end_guardian_link: refuse('AUTH_REQUIRED') })
+    links(row)
+    await open(view)
+    await press('drawRemove')
+    await confirmRemove()
+    shown('drawSignInRetry')
+    gone('drawErrAuth')
+  })
+
+  test('another account signs in while a removal runs: the old re-read does not eat the new account’s read', async () => {
+    let finish, release
+    serve({ ...offAll, end_guardian_link: () => new Promise(r => { finish = r }) })
+    links(link('guardian'))
+    const { p, view } = await open('main')
+    await press('drawRemove')
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    answers.get_my_guardian_links = () => new Promise(r => { release = r })
+    await view.rerender(<DrawScreen {...p} session={{ user: { id: 'u2' } }} />)
+    await act(async () => {})
+    const asked = calls('get_my_guardian_links').length
+    await act(async () => finish({ data: null }))
+    expect(calls('get_my_guardian_links')).toHaveLength(asked)
+    await act(async () => release({ data: [link('guardian', { other_name: 'Newer' })] }))
+    expect(screen.getByText('Newer')).toBeTruthy()
+  })
+})
+
+describe('the draw switched off while a prize is still open', () => {
+  const nothingNew = () => {
+    for (const k of ['drawJoin', 'drawGetCode', 'drawHaveChildCode']) gone(k)
+    expect(screen.queryByTestId('draw-footer')).toBeNull()
+  }
+
+  test.each([
+    ['winner', { get_my_prize: { data: [prize()] } }],
+    ['guardian', asGuardian()],
+    ['child', asChild()],
+  ])('%s: the prize card under the paused line', async (role, over) => {
+    serve({ ...offAll, ...over })
+    links(...(role === 'child' ? [link('guardian')] : []))
+    await open('main')
+    shown('drawPausedPrize')
+    expect(screen.getByText('Dinner for two')).toBeTruthy()
+    expect(screen.getByText(filled('drawLastDay', { date: '25 January' }))).toBeTruthy()
+    gone('drawUnavailable')
+    gone('drawAddGuardian')
+    nothingNew()
+  })
+
+  test.each([['no row', { data: [] }], ['a used one', { data: [prize({ state: 'used' })] }]])('%s: as before', async (_, answer) => {
+    serve({ ...offAll, get_my_prize: answer })
+    await open('prize')
+    shown('drawUnavailable')
+    gone('drawPausedPrize')
+  })
+
+  test('child with no guardian: the date, and the whole code flow', async () => {
+    serve({ ...offAll, ...asChild({ guardian_ready: false }) })
+    links()
+    await open('main')
+    expect(screen.getByText(filled('drawAddGuardianBy', { date: '25 January' }))).toBeTruthy()
+    gone('drawChildNoGuardian')
+    answers.create_guardian_code = () => { links(link('code', { code: '482913', expires_at: soon })); return { data: { ok: true, code: '482913', expires_at: soon } } }
+    await press('drawAddGuardian')
+    await press('drawGetCode')
+    expect(screen.getByText('482 913')).toBeTruthy()
+    await fireEvent.press(screen.getByLabelText('Back'))
+    shown('drawPausedPrize')
+  })
+
+  test('child with a waiting adult: it opens itself, names the won prize, and yes links', async () => {
+    serve({ ...offAll, ...asChild({ guardian_ready: false }) })
+    links(link('waiting', { expires_at: soon }))
+    answers.confirm_guardian = () => {
+      links(link('guardian'))
+      answers.get_my_prize = asChild({ guardian_ready: true }).get_my_prize
+      return { data: { ok: true, linked: true } }
+    }
+    await open('main')
+    shown('drawAskPrizeWon')
+    gone('drawAskPrize')
+    await press('drawYes')
+    shown('drawChildCode')
+    gone('drawFindPlace')
+  })
+
+  test('child with an unfit guardian: remove first, then add', async () => {
+    serve({ ...offAll, ...asChild({ guardian_ready: false }) })
+    links(link('guardian'))
+    await open('main')
+    shown('drawGuardianUnfit')
+    expect(screen.queryByText(filled('drawAddGuardianBy', { date: '25 January' }))).toBeNull()
+    gone('drawAddGuardian')
+    await press('drawChangeGuardian')
+    shown('drawGuardianUnfit')
+    gone('drawFindPlace')
+    answers.end_guardian_link = () => { links(); return { data: null } }
+    await press('drawRemove')
+    await confirmRemove()
+    shown('drawAddNewGuardian')
+  })
+
+  test.each([
+    ['my code', 'create_guardian_code', [], 'drawGetCode'],
+    ['my yes', 'confirm_guardian', [link('waiting', { expires_at: soon })], 'drawYes'],
+  ])('refused because it is off (%s): says so and stays', async (_, rpc, rows, button) => {
+    serve({ ...offAll, ...asChild({ guardian_ready: false }), [rpc]: refuse('PART_OFF') })
+    links(...rows)
+    await open('guardian')
+    await press(button)
+    shown('drawOffTeen')
+  })
+})
+
+describe('words that depend on the account', () => {
+  test('a winner asked to accept a guardian is told about the code they won', async () => {
+    serve(won)
+    links(link('waiting', { expires_at: soon }))
+    await open('guardian')
+    shown('drawAskPrizeWon')
+    gone('drawAskPrize')
+  })
+
+  test('an unfit guardian and an open prize, draw on', async () => {
+    serve({ ...asChild({ guardian_ready: false }), ...won })
+    links(link('guardian'))
+    await open('prize')
+    shown('drawGuardianUnfit')
+    gone('drawChildNoGuardian')
+    await press('drawChangeGuardian')
+    shown('drawGuardianUnfit')
   })
 })
