@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 import { colors, type, radii, elevation, press } from '../constants/theme'
 import { t } from '../constants/i18n'
+import { moduleById } from '../constants/homeGroups'
 import { resolveOliQuery, getIntent } from '../constants/oliIntents'
 import { coarseCoord } from '../utils/facilityUtils'
 import { CHIPS } from './OliGuide'
@@ -24,16 +25,17 @@ import { useVoiceInput, MicButton } from './OliMic'
 // The input is at the TOP, so the keyboard can never cover it.
 const DEBOUNCE_MS = 300
 
-// search_content's `module` → category colour + icon.
-const RESULT_META = {
-  medical:      { icon: 'medkit-outline',    category: 'health' },
-  events:       { icon: 'calendar-outline',  category: 'explore' },
+// search_content's `module` → category colour + the module's own icon. Beaches and landmarks are places, not
+// modules on Home, so they keep a named Ionicon.
+export const RESULT_META = {
+  medical:      { mod: 'health',             category: 'health' },
+  events:       { mod: 'events',             category: 'explore' },
   beach:        { icon: 'umbrella-outline',  category: 'explore' },
   landmark:     { icon: 'flag-outline',      category: 'explore' },
-  homeServices: { icon: 'hammer-outline',    category: 'homeLife' },
-  transport:    { icon: 'bus-outline',       category: 'city' },
-  jobPostings:  { icon: 'briefcase-outline', category: 'city' },
-  towing:       { icon: 'car-outline',       category: 'city' },
+  homeServices: { mod: 'homeServices',       category: 'homeLife' },
+  transport:    { mod: 'transport',          category: 'city' },
+  jobPostings:  { mod: 'jobPostings',        category: 'city' },
+  towing:       { mod: 'towing',             category: 'city' },
 }
 
 // Shown until ADA has its own mic (VOICE_INPUT), then kept as that mic's fallback when the
@@ -133,7 +135,7 @@ export default function OliSearchSheet({ lang, userLocation, onNavigate, onOpenR
           <TouchableOpacity style={s.result} activeOpacity={press.small} accessibilityRole="button"
             accessibilityLabel={[item.row.title, item.row.subtitle].filter(Boolean).join(', ')}
             onPress={() => { closeSheet(); onOpenResult?.(item.row) }}>
-            <CategoryIcon icon={meta.icon} category={meta.category} size={40} />
+            <CategoryIcon icon={meta.icon} mod={meta.mod && moduleById(meta.mod)} category={meta.category} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.resTitle} numberOfLines={1}>{item.row.title}</Text>
               {!!item.row.subtitle && <Text style={s.resSub} numberOfLines={1}>{item.row.subtitle}</Text>}

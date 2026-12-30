@@ -260,6 +260,7 @@ export const category = {
   explore:  { bg: '#F1EAFB', ink: '#6B3FB0' },   // Keşfet & Eğlence
   homeLife: { bg: '#FBF0E0', ink: '#92560C' },   // Ev & Yaşam
   city:     { bg: '#F7FEE7', ink: '#4D7C0F' },   // Şehir & Ulaşım
+  ada:      { bg: colors.primaryLight, ink: colors.primaryDark },   // ADA's own rows (Profil), no module group: 6.71
 }
 
 // Base C geometry, pt from the top of the screen: pageTop at 0, pageMid at midAt, pageBase at endAt.
@@ -307,7 +308,9 @@ export const radii = {
   xs: 6, sm: 10, md: 12, tile: 16, card: 20, widget: 24, sheet: 28, pill: 999,
 }
 
-export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24 }
+// 4 icon to its text · 8 inside one group · 12 between cards · 16 screen edge, card inside, between
+// blocks · 24 before a new section · 32 page end. 20 is legacy: no new uses.
+export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24, 32: 32 }
 
 // iOS shadow + Android elevation per level. shadowColor is textPrimary, as `shadow` above.
 const lift = (y, blur, opacity, elevation) => ({

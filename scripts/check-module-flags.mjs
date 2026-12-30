@@ -199,6 +199,7 @@ const EXPECTED_SCALARS = {
   // Putting it in that map would fail this script's own waitlist and notify-path checks
   // against a perfectly correct app.
   HOME_V2_LIVE:          true,   // live 2026-09-08 — first OTA that reaches users
+  HOME_LAYOUT_LIVE:      false,  // new Home layout: dev + ADA Preview only
   // The app-wide redesign. Live from runtime 1.3.0 (release/redesign-1, 2026-10-02): the new
   // binaries carry the native side (expo-image, nav-bar theme); 1.2.0 never gets a 1.3.0 update.
   // Visual rollback = this AND flags.js back to false, one commit, OTA on 1.3.0.
@@ -220,7 +221,7 @@ const EXPECTED_SCALARS = {
   // correct app. Same resolution as HOME_V2_LIVE and PROFILE_GATE_LIVE.
   AD_BANNERS_LIVE:       false,
   AD_HOUSE_BANNER_LIVE:  false,
-  DOVEC_PARTNER_LIVE:    false,
+  DOVEC_PARTNER_LIVE:    true,
   WORK_WITH_ADA_ROW_LIVE: false,
   // Ev Hizmetleri partner preview (dev-only). It is dead-coded out of a release bundle by
   // `__DEV__ &&`, so unlike every scalar above it a flip cannot reach a user through the

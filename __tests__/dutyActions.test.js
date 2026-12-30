@@ -103,10 +103,10 @@ const { StyleSheet, TouchableOpacity } = require('react-native')
 let tree
 beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 11, 21, 14, 5) }))
 afterEach(() => { act(() => tree?.unmount()); tree = null; jest.useRealTimers() })
-async function buttons(window, number = '(0548)') {
+async function buttons(window, number = '(0548)', lang = 'Turkish') {
   mockWindow = { height: 800, scale: 3, ...window }
   const Duty = require('../screens/DutyListScreen').default
-  await act(async () => { tree = renderer.create(<Duty lang="Turkish" onBack={() => {}} userLocation={null} locationDenied={false} />) })
+  await act(async () => { tree = renderer.create(<Duty lang={lang} onBack={() => {}} userLocation={null} locationDenied={false} />) })
   for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
   const find = part => tree.root.findAll(n => n.type === TouchableOpacity && String(n.props.accessibilityLabel).includes(part))[0]
   const call = find(number), dir = find(': ALFA')
@@ -133,10 +133,16 @@ test('the card follows the rule, and both buttons stay at least 44 high', async 
   for (const b of [side.call, side.dir, stacked.call, stacked.dir]) expect(b.minHeight).toBeGreaterThanOrEqual(44)
 })
 
-// "Εξερεύνηση & διασκέδαση" is 261pt at 20pt Literata; a 320pt phone gives it 240.
+test('the card asks the rule in its own language', async () => {
+  expect((await buttons({ width: 360, fontScale: 1 }, '(0548)', 'German')).row.flexDirection).toBe('row')
+  act(() => tree.unmount())
+  expect((await buttons({ width: 360, fontScale: 1 }, '(0548)', 'Spanish')).row.flexDirection).toBe('column')
+})
+
+// "Εξερεύνηση & διασκέδαση" is 209pt at 16pt Literata; a 320pt phone gives it 240, so larger text still needs the second line.
 test('a service panel title may use two lines and shrinks to its row instead of being cut', () => {
   const src = readFileSync(join(__dirname, '../components/home/redesign/ServicePanels.js'), 'utf8')
   const title = src.match(/<Text style=\{\[s\.title,[^>]*>/)[0]
   expect(title).toContain('numberOfLines={2}')
-  expect(src).toMatch(/title:\s+\{ \.\.\.scale\.heading,[^}]*flexShrink: 1/)
+  expect(src).toMatch(/title:\s+\{ \.\.\.scale\.name,[^}]*flexShrink: 1/)
 })

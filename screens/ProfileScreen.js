@@ -1893,10 +1893,10 @@ const s = StyleSheet.create({
 // Customer accounts: the same styles on the type scale (colour, margins and flex kept).
 const customerStyles = {
   ...s,
-  sectionTitle:   { ...s.sectionTitle, ...scale.heading, color: colors.textPrimary },
+  sectionTitle:   { ...s.sectionTitle, ...scale.name, color: colors.textPrimary },
   // "Bilgilendirmeler" at the largest text size is 5pt wider than a 360pt phone's column: borrow from the side margin.
   longWordTitle:  { marginRight: -12 },
-  accordionTitle: { ...s.accordionTitle, ...scale.heading, flexShrink: 1, marginRight: 8 },
+  accordionTitle: { ...s.accordionTitle, ...scale.name, flexShrink: 1, marginRight: 8 },
   sectionHint:    { ...s.sectionHint, ...scale.meta },
   fieldHint:      { ...s.fieldHint, ...scale.meta },
   termsText:      { ...s.termsText, ...scale.small },

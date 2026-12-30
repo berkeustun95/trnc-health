@@ -148,8 +148,13 @@ test('Profile section titles change for customer accounts only', () => {
   expect(src).toContain("const elegant = profile?.role === 'customer'")
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
-  expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.heading, color: colors\.textPrimary \},/m)
+  expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.name, color: colors\.textPrimary \},/m)
   expect(src).toContain("<Text style={elegant ? [sx.accordionTitle, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}")
+  // Section labels, clearly under the page title (Berke, 2026-12-30: 20 was as big as the title).
+  const { scale, type } = require('../constants/theme')
+  const sizes = src.match(/^const customerStyles = \{[\s\S]*?^\}/m)[0].match(/(?:sectionTitle|accordionTitle):[^\n]*?\.\.\.scale\.(\w+)/g).map(m => m.match(/scale\.(\w+)/)[1])
+  expect(sizes).toEqual(['name', 'name'])
+  expect(scale.name.fontSize).toBeLessThanOrEqual(type.pageTitle.fontSize - 4)
   // The provider look is the base style, unchanged, and no section title reaches for it directly.
   expect(src).toMatch(/^ {2}sectionTitle: +\{ \.\.\.type\.meta, fontFamily: font\.semibold, color: colors\.textSecondaryOnPage, marginBottom: 14, marginTop: 4 \},$/m)
   expect(src).not.toMatch(/(style|titleStyle)=\{s\.sectionTitle\}/)
@@ -160,11 +165,56 @@ test('the event detail heading keeps the space above the text, so the ticket but
   const { scale } = require('../constants/theme')
   const src = read('screens/EventsScreen.js')
   const title = src.match(/^\s*descTitle:\s*\{ \.\.\.scale\.(\w+), color: C\.textPrimary, marginBottom: (\d+) \}/m)
-  const block = src.match(/^\s*descBlock:.* padding: 16, paddingTop: (\d+),/m)
+  const block = src.match(/^\s*descBlock:\s*\{ marginTop: 16 - StyleSheet\.hairlineWidth, paddingTop: (\d+), paddingBottom: 16,/m)
   expect(title).not.toBeNull()
   expect(block).not.toBeNull()
   // Before Literata: 16 of padding + a 20 row + 6 under it.
   expect(Number(block[1]) + scale[title[1]].lineHeight + Number(title[2])).toBe(42)
+  // A second line would push the button down too: the title keeps the full width and shrinks to one line.
+  expect(src).toMatch(/<Text style=\{\[rd\.descTitle, headingFace\(lang\)\]\} numberOfLines=\{1\} adjustsFontSizeToFit minimumFontScale=\{0\.5\}/)
+  expect(src.match(/^  descBlock:\s*\{ marginTop: 16 - [^}]*\}/m)[0]).not.toContain('paddingRight')
+  expect(src).toMatch(/^  descText:\s*\{ \.\.\.type\.body, color: C\.textPrimary, paddingRight: 32 \}/m)
+})
+
+// Every element that asks for the heading face, with its text or title.
+const HEADING_FILES = ['screens', 'components'].flatMap(dir =>
+  fs.readdirSync(path.join(__dirname, '..', dir), { recursive: true })
+    .filter(f => f.endsWith('.js')).map(f => `${dir}/${f}`))
+const headings = HEADING_FILES.flatMap(file => {
+  const src = read(file)
+  return [
+    ...src.matchAll(/<(Text|OnPhotoLabel)\b[^\n]*headingFace\([^\n]*?>(?:\{|\n\s*\{)(.*?)\}\s*<\/\1>/gs),
+    ...src.matchAll(/<\w*Header\b(?=(?:(?!\/>)[\s\S])*?\badaHeading\b)(?:(?!\/>)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
+    ...src.matchAll(/<BottomSheet\b(?=(?:(?!>\n)[\s\S])*?\badaHeading\b)(?:(?!>\n)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
+    // Profil keeps its section-title style in one const (customers only).
+    ...src.matchAll(/<Text style=\{sectionTitle\}[^\n]*?>\{([^\n]*?)\}<\/Text>/g),
+  ].map(m => ({ file, text: m[2] ?? m[1] }))
+})
+
+test('only ADA words wear the heading face, never a partner, pharmacy, event or person name', () => {
+  const uses = HEADING_FILES.reduce((n, file) => n +
+    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b(?:(?!>\n)[\s\S])*?\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length, 0)
+    - (read('screens/ProfileScreen.js').match(/^ *const sectionTitle = .*headingFace\(lang\)/gm) || []).length
+  expect(headings.length).toBe(uses)
+  const shared = ['components/ui/ScreenHeader.js', 'components/ui/BottomSheet.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
+  const own = headings.filter(h => !/\b(t|regionLabel|categoryLabel|groupLabel)\(/.test(h.text))
+  expect(own.map(h => [h.file, h.text]).sort()).toEqual(shared.map(f => [f, 'title']).sort())
+  const rows = [...read('components/ExploreSections.js').matchAll(/<Row\b[^\n]*?title=\{([^\n]*?)\}(?=[\s>])/g)].map(m => m[1])
+  expect(rows.length).toBeGreaterThan(0)
+  for (const title of rows) expect(title).toMatch(/^t\(/)
+})
+
+test('Profil: only a customer account gets the new faces and sizes', () => {
+  const src = read('screens/ProfileScreen.js')
+  expect(src).toContain("const elegant = profile?.role === 'customer'\n")
+  expect(src).toContain('const sx = elegant ? customerStyles : s\n')
+  const faces = src.match(/<Text[^\n]*headingFace\(lang\)[^\n]*/g)
+  expect(faces).toHaveLength(3)
+  for (const line of faces) expect(line).toMatch(/style=\{elegant \? \[[^\n]*headingFace\(lang\)\] : sx?\.\w+\}/)
+  // Outside customerStyles itself, the only other scale use sits behind the same check.
+  const body = src.replace(/^const customerStyles = \{[\s\S]*?^\}/m, '')
+  const rest = body.split('\n').filter(l => /\bscale\./.test(l) && !/elegant \?/.test(l))
+  expect(rest).toEqual([])
 })
 
 // Code points the font maps to a glyph (cmap formats 4 and 12), and its table tags.
@@ -219,16 +269,19 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'homeServicesTitle', 'hrGroupHealth', 'hrGroupExplore', 'hrGroupHome', 'hrGroupCity', 'hrAllServices',
     'dutyPharmacies', 'dutyUnavailableTitle', 'eventsTitle', 'aboutThisEvent', 'menuEatery', 'menuAccomTile',
     'accomFilterPriceRange', 'accomKeyFacts', 'accomDescription', 'accomFeatures', 'accomFilterArea',
-    'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
+    'exploreSavedTitle', 'exploreMySubmissions', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
     'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
     'dutyRegionSheetTitle', 'accomFilters', 'badgesTitle', 'myPlans', 'evOrgEvents', 'checkinMineTitle', 'passportTitle',
     'personalInfo', 'menuMarketplace', 'menuStudentHub', 'blockedPeople', 'marketingSectionTitle', 'eateryQuizCardTitle',
     'eateryQuizQ1', 'eateryQuizQ2', 'eateryQuizQ3', 'eateryQuizQ4', 'eateryQuizBiddaQ1', 'eateryQuizBiddaQ2',
     'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
     'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',
-    'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
+    'medIntroTitle', 'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
+  const used = headings.flatMap(h => [...h.text.matchAll(/\bt\('(\w+)'/g)].map(m => m[1]))
+  expect(used.length).toBeGreaterThan(10)
+  expect(used.filter(k => !keys.includes(k))).toEqual([])
   const missing = []
   for (const lang of SEVEN) {
     for (const key of keys) {
@@ -265,4 +318,21 @@ test('headings whose longest word would break inside have a growth cap', () => {
   expect(read('screens/ProfileScreen.js')).toContain("maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}")
   expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
   expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.4\}>\{t\('favEditTitle', lang\)\}/)
+  expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.25\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
+})
+
+test('group titles on the all-services page are a clear step smaller than the page title', () => {
+  const { scale } = require('../constants/theme')
+  const role = read('components/home/redesign/ServicePanels.js').match(/^\s*title:\s*\{ \.\.\.scale\.(\w+),/m)[1]
+  expect(read('components/ui/ScreenHeader.js')).toContain('adaHeading ? [s.title, scale.heading, headingFace(lang)')
+  expect(scale.heading.fontSize - scale[role].fontSize).toBeGreaterThanOrEqual(4)
+})
+
+test('a towing company without a logo, and an empty towing list, show the towing icon, not a car', () => {
+  const src = read('screens/TowingScreen.js')
+  expect(src).toContain("item.logo_url ? { uri: item.logo_url } : { mod: moduleById('towing'), category: 'homeLife' }")
+  expect(src).toContain("<EmptyState mod={moduleById('towing')} category=\"homeLife\"")
+  expect(read('components/ui/ListCard.js')).toContain('mod={leading.mod}')
+  expect(read('components/ui/EmptyState.js')).toContain('mod={mod}')
+  expect(require('../constants/homeGroups').moduleById('towing')).toMatchObject({ id: 'towing' })
 })
