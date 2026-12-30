@@ -411,7 +411,7 @@ const st = StyleSheet.create({
   bannerText: { flex: 1, ...type.small, color: colors.primaryDark },
   bannerLead: { fontFamily: font.semibold },
   entryText:  { flex: 1 },
-  entryTitle: { ...scale.heading, color: '#fff' },
+  entryTitle: { ...scale.name, color: '#fff' },
   entryBody:  { ...scale.small, color: '#fff', marginTop: 2 },
   // Content-driven, not tokens. The PNG is mostly empty border: a 96pt picture in a 44x72 window shows Oli at about 43x77.
   oliBox:     { width: 44, height: 72, alignItems: 'center', justifyContent: 'center' },

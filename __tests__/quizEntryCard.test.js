@@ -10,7 +10,7 @@ const card = src.slice(src.indexOf('export function QuizEntryCard('), src.indexO
 test('the Ne yesem card is dark teal with white text a reader can see', () => {
   expect(src).toContain("import { BG_DARK as OLI_TEAL } from './home/redesign/OliBar'")
   expect(card).toContain('tone={OLI_TEAL}')
-  expect(src).toMatch(/entryTitle: \{ \.\.\.scale\.heading, color: '#fff' \}/)
+  expect(src).toMatch(/entryTitle: \{ \.\.\.scale\.name, color: '#fff' \}/)
   expect(src).toMatch(/entryBody: +\{ \.\.\.scale\.small, color: '#fff'/)
   expect(contrastRatio('#FFFFFF', BG_DARK)).toBeGreaterThanOrEqual(4.5)
 })
