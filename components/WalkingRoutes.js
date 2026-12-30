@@ -231,16 +231,15 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
       <Text style={p.note}>{t('routeEstimateNote', lang)}</Text>
     </>
   )
-  const credits = (
-    <>
-      <PathsCredit route={route} lang={lang} />
-      <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
-        hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
-        <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
-        <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
-        <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
-      </TouchableOpacity>
-    </>
+  // The Ministry credit stays in view above Başla unless the text is large.
+  const pathsCredit = <PathsCredit route={route} lang={lang} />
+  const ministryCredit = (
+    <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
+      hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
+      <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
+      <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
+      <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
+    </TouchableOpacity>
   )
 
   return (
@@ -287,10 +286,12 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         ))}
-        {scrollAll && credits}
+        {scrollAll && pathsCredit}
+        {big && ministryCredit}
       </ScrollView>
 
-      {!scrollAll && credits}
+      {!scrollAll && pathsCredit}
+      {!big && ministryCredit}
       <TouchableOpacity style={p.startBtn} onPress={onStart} activeOpacity={0.85}>
         <Ionicons name="navigate" size={16} color="#fff" />
         <Text style={p.startText}>{t('routeStart', lang)}</Text>

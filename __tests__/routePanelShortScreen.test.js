@@ -18,6 +18,7 @@ jest.mock('../utils/permissionPrimer', () => ({ requestWithPrimer: jest.fn() }))
 jest.mock('../utils/logContactEvent', () => ({ logContactEvent: jest.fn() }))
 
 import { RoutePanel, WalkPanel } from '../components/WalkingRoutes'
+import OsmAttribution from '../components/OsmAttribution'
 import { t } from '../constants/i18n'
 
 const TR = 'Turkish'
@@ -48,6 +49,7 @@ test.each([
   expect(screen.getAllByText('Örnek Yürüyüş')).toHaveLength(1)
   expect(inScroll('Örnek Yürüyüş')).toBe(name)
   expect(inScroll('Yer 0')).toBe(true)
+  expect(inScroll(/^Turizm Bakanlığı/)).toBe(fontScale > 1.2)
   expect(screen.getByText(t('routeStart', TR))).toBeTruthy()
   expect(inScroll(t('routeStart', TR))).toBe(false)
 })
@@ -62,3 +64,8 @@ test.each([['next stop', 0, 'walkDirections', 'walkNextStop'], ['done', 3, 'walk
     expect(screen.getByText(t(button, TR))).toBeTruthy()
     expect(inScroll(t(button, TR))).toBe(false)
   })
+
+test('the map credit stops growing before it reaches the map logo; elsewhere it grows freely', async () => {
+  await render(<><OsmAttribution lang={TR} overlay /><OsmAttribution lang={TR} /></>)
+  expect(screen.getAllByText(t('osmAttribution', TR)).map(n => n.props.maxFontSizeMultiplier)).toEqual([1.3, undefined])
+})

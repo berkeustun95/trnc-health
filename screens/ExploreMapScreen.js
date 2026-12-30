@@ -1397,7 +1397,7 @@ export default function ExploreMapScreen({
       {routesMode && (selectedRoute && walk
         ? <WalkPanel
             bottom={panelBottom}
-            maxHeight={panelMax(0.6)}
+            maxHeight={panelMax(0.55)}
             route={selectedRoute}
             lang={lang}
             walk={walk}
