@@ -1,4 +1,5 @@
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import Text, { useLargeText } from '../../ui/ScaledText'
 import { colors, category as CATEGORY, scale, radii, elevation, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { GRID_LABEL_HEIGHT, GRID_LABEL_LINE_HEIGHT, tileLabel } from '../../../constants/homeModules'
@@ -35,6 +36,8 @@ const LABEL_BOX = 38
 
 export function ServiceTile({ mod, cat, lang, onPress, width = TILE_WIDTH }) {
   const cap = labelCap(useWindowDimensions().width)
+  // Large text: one more line and a box that can grow, so no name ends in "…".
+  const extra = useLargeText() ? 1 : 0
   const fit = tileLabel(mod, lang)
   const lines = fit.lines
   const label = t(fit.key, lang)
@@ -51,15 +54,15 @@ export function ServiceTile({ mod, cat, lang, onPress, width = TILE_WIDTH }) {
           <View style={s.soon}><Text style={s.soonText} numberOfLines={1} maxFontSizeMultiplier={cap}>{t('hrSoonBadge', lang)}</Text></View>
         )}
       </View>
-      <View style={s.labelBox}>
+      <View style={[s.labelBox, extra && s.labelBoxLarge]}>
         <Text
           style={[s.label, { fontSize: fit.size, lineHeight: GRID_LABEL_HEIGHT / lines }]}
-          numberOfLines={sub ? 1 : lines}
+          numberOfLines={(sub ? 1 : lines) + extra}
           maxFontSizeMultiplier={cap}
         >
           {label}
         </Text>
-        {!!sub && <Text style={s.sub} numberOfLines={1} maxFontSizeMultiplier={cap}>{sub}</Text>}
+        {!!sub && <Text style={s.sub} numberOfLines={1 + extra} maxFontSizeMultiplier={cap}>{sub}</Text>}
       </View>
     </TouchableOpacity>
   )
@@ -108,6 +111,7 @@ const s = StyleSheet.create({
   grid:     { flexDirection: 'row', flexWrap: 'wrap' },
   tile:     { alignItems: 'center', paddingVertical: 8, paddingHorizontal: TILE_PAD },
   labelBox: { height: LABEL_BOX, alignSelf: 'stretch', marginTop: 8, overflow: 'hidden' },
+  labelBoxLarge: { height: 'auto', minHeight: LABEL_BOX },
   // Medium (500) — final (Berke, 2026-10-01). check-tile-labels reads this family to pick its font.
   label:    { fontSize: 11, lineHeight: GRID_LABEL_LINE_HEIGHT, fontFamily: 'Inter_500Medium', color: colors.tileInk, textAlign: 'center' },
   sub:      { fontSize: 10, lineHeight: GRID_LABEL_LINE_HEIGHT, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
