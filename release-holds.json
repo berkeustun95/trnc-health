@@ -1383,7 +1383,7 @@
     },
     {
       "pr": 953,
-      "commit": "0850180004005a7bfb164822d1aa334e6b40b645",
+      "commit": "321bfdc820c8521f34254e88eb1b8b63985f9f66",
       "what": "Explore map: the near-me button sits higher so it no longer covers the Google logo",
       "since": "2026-12-30",
       "cleared": false,
