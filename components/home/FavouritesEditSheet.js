@@ -212,7 +212,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
           </View>
 
           <View style={s.actions}>
-            <TouchableOpacity onPress={clearSlot} style={s.action} accessibilityRole="button">
+            <TouchableOpacity onPress={clearSlot} style={s.action} accessibilityRole="button" accessibilityLabel={t('favClearSlot', lang)}>
               <Ionicons name="backspace-outline" size={15} color={colors.textSecondary} />
               <Text style={s.actionText}>{t('favClearSlot', lang)}</Text>
             </TouchableOpacity>
@@ -223,6 +223,7 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
               }}
               style={s.action}
               accessibilityRole="button"
+              accessibilityLabel={t('favReset', lang)}
             >
               <Ionicons name="sparkles-outline" size={15} color={colors.textSecondary} />
               <Text style={s.actionText}>{t('favReset', lang)}</Text>

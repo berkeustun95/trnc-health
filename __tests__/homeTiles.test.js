@@ -214,6 +214,12 @@ describe('customise sheet', () => {
     expect(pins[0]).toBe('pets')
     expect(third).toBe('hotels')
   })
+  test('screen reader: the two action buttons say their words, not their icon', async () => {
+    await open()
+    for (const k of ['favClearSlot', 'favReset']) {
+      expect(screen.getByRole('button', { name: t(k, 'Turkish') }).props.accessibilityLabel).toBe(t(k, 'Turkish'))
+    }
+  })
   test('Kutuyu temizle and Otomatik sırala both bring Canlı Skor back', async () => {
     const a = await open({ third: 'pets' })
     await first('pets')
