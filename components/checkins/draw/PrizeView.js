@@ -17,7 +17,7 @@ function Prize({ prize, lang, onWriteUs }) {
   return (
     <>
       {active && role === 'winner' && <Mascot name="donkey" />}
-      <Heading text={t(role === 'guardian' ? 'drawWonChild' : 'drawWon', lang)} lang={lang} center />
+      <Heading k={role === 'guardian' ? 'drawWonChild' : 'drawWon'} lang={lang} center />
       {role === 'guardian' && <Body text={t('drawYouCollect', lang)} center />}
       <Card style={[s.card, !active && s.muted]}>
         <Text style={s.prize}>{prize.prize}</Text>

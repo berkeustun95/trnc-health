@@ -26,7 +26,7 @@ function HowRows({ lang, questions }) {
 function Intro({ lang }) {
   return (
     <View style={s.intro}>
-      <Heading text={t('drawHeadline', lang)} lang={lang} center />
+      <Heading k="drawHeadline" lang={lang} center />
       <Body text={t('drawFree', lang)} center />
     </View>
   )
@@ -132,7 +132,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
     return (
       <>
         <Mascot name="turtle" />
-        <Heading text={t('drawStepTitle', lang)} lang={lang} center />
+        <Heading k="drawStepTitle" lang={lang} center />
         <Body text={t('drawStepSub', lang)} center />
         <PrizeCard status={status} lang={lang} />
         <Body text={t('drawStepStillOpen', lang)} center />
@@ -145,7 +145,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
     return (
       <>
         <Mascot name="donkey" />
-        <Heading text={t('drawPauseTitle', lang)} lang={lang} center />
+        <Heading k="drawPauseTitle" lang={lang} center />
         <Body center text={status.paused_until
           ? t('drawPauseBody', lang).replace('{date}', formatDay(status.paused_until, lang))
           : t('drawPauseBodyNoDate', lang)} />
@@ -158,7 +158,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (eligibility === 'age_check') {
     return (
       <>
-        <Heading text={t('drawAgeTitle', lang)} lang={lang} center />
+        <Heading k="drawAgeTitle" lang={lang} center />
         <Body text={t('drawAgeBody', lang)} center />
         {rules}
       </>

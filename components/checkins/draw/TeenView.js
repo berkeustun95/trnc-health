@@ -9,7 +9,7 @@ import { supabase } from '../../../lib/supabase'
 import { loadGuardianLinks, claimGuardianCode, endGuardianLink, asciiDigits } from '../../../utils/checkinDraw'
 import { DRAW_MAX_TEENS } from '../../../constants/checkinDraw'
 import { Card, Button, InlineAlert, ConfirmDialog, ErrorState } from '../../ui'
-import { Heading, Body, RulesLink, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
+import { Heading, NamedHeading, Body, RulesLink, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
 import { useServerRead } from './useServerRead'
 
 // guardian_claim keeps counting a removed link this long.
@@ -79,12 +79,12 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
     <>
       {sent ? (
         <View style={s.group} accessibilityLiveRegion="polite">
-          <Heading text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} lang={lang} center />
+          <NamedHeading text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} />
           <Body text={t('drawTeenWaitingHint', lang)} center />
         </View>
       ) : (
         <>
-          <Heading text={t('drawHaveChildCode', lang)} lang={lang} center />
+          <Heading k="drawHaveChildCode" lang={lang} center />
           <Body text={t('drawTeenSub', lang)} center />
           <Card style={s.group}>
             <Text style={s.title} accessibilityRole="header">{t('drawAgreeHead', lang)}</Text>

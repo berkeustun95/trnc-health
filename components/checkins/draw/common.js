@@ -66,8 +66,13 @@ export function timeLeftText(left, lang) {
   return (shown.length ? shown : [['drawMinutes', left.minutes]]).map(([key, n]) => tCount(key, n, lang)).join(t('drawSep', lang))
 }
 
-export function Heading({ text, lang, center = false }) {
-  return <Text style={[s.heading, headingFace(lang), center && s.center]} accessibilityRole="header">{text}</Text>
+// ADA's own words only, so it takes a key. A heading that carries a person's name is NamedHeading.
+export function Heading({ k, lang, center = false }) {
+  return <Text style={[s.heading, headingFace(lang), center && s.center]} accessibilityRole="header">{t(k, lang)}</Text>
+}
+
+export function NamedHeading({ text }) {
+  return <Text style={[s.heading, s.center]} accessibilityRole="header">{text}</Text>
 }
 
 export function Body({ text, strong = false, center = false }) {

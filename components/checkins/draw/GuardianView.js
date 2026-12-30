@@ -8,7 +8,7 @@ import { supabase } from '../../../lib/supabase'
 import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode } from '../../../utils/checkinDraw'
 import { Card, Button, ErrorState, InlineAlert, ConfirmDialog } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
-import { Heading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
+import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
 import { useServerRead } from './useServerRead'
 
 const CREATE_ERRORS = { NOT_NEEDED: 'drawErrNotNeeded', TOO_MANY: 'drawErrTooManyCodes', ALREADY_LINKED: 'drawErrAlreadyLinked' }
@@ -103,7 +103,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
     const name = guardian.other_name
     return (
       <>
-        <Heading text={t('drawLinkedHead', lang)} lang={lang} center />
+        <Heading k="drawLinkedHead" lang={lang} center />
         <Body text={t('drawLinkedBody', lang)} center />
         <Card style={s.card}>
           <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
@@ -123,7 +123,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
     const name = waiting.other_name
     return (
       <>
-        <Heading text={name ? fill('drawAskName', lang, { name }) : t('drawAskNoName', lang)} lang={lang} center />
+        <NamedHeading text={name ? fill('drawAskName', lang, { name }) : t('drawAskNoName', lang)} />
         <Body text={t('drawAskSafe', lang)} center />
         <Card style={s.card}><Text style={s.sub}>{t('drawAskPrize', lang)}</Text></Card>
         {alert}
@@ -136,7 +136,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
   if (code && !expired(code.expires_at, now)) {
     return (
       <>
-        <Heading text={t('drawCodeHead', lang)} lang={lang} center />
+        <Heading k="drawCodeHead" lang={lang} center />
         <Body text={t('drawGuardNone', lang)} center />
         <Card style={s.card}>
           <CodeText code={code.code} shown={formatGuardianCode(code.code)} />
@@ -155,7 +155,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
   if (code || expired(seenExpiry, now)) {
     return (
       <>
-        <Heading text={t('drawCodeExpired', lang)} lang={lang} center />
+        <Heading k="drawCodeExpired" lang={lang} center />
         {alert}
         {newCode('drawNewCode')}
       </>
@@ -165,7 +165,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
   if (removed || ended) {
     return (
       <>
-        <Heading text={t('drawEndedHead', lang)} lang={lang} center />
+        <Heading k="drawEndedHead" lang={lang} center />
         <Body text={t('drawEndedBody', lang)} center />
         {alert}
         {newCode('drawAddNewGuardian')}
@@ -175,7 +175,7 @@ export default function GuardianView({ session, lang, ended, onOpenMap, reload: 
 
   return (
     <>
-      <Heading text={t('drawGuardianTitle', lang)} lang={lang} center />
+      <Heading k="drawGuardianTitle" lang={lang} center />
       <Card style={s.card}>
         <Text style={s.sub}>{t('drawGuardNone', lang)}</Text>
         <Text style={s.sub}>{t('drawGuardNoSee', lang)}</Text>
