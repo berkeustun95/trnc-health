@@ -1272,6 +1272,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 947,
+      "commit": "ec5cf2f65fff900539d29a730388e6b406c7ff69",
+      "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
       "pr": 904,
       "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
       "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
@@ -1283,6 +1291,22 @@
       "pr": 946,
       "commit": "6ddf79cf90469c97ef9fdcd121024bca3affc013",
       "what": "Profil sections as drop-downs, closed when the app opens, remembered until it is closed, with a summary on each row (customer accounts)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 944,
+      "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
+      "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 907,
+      "commit": "aaa023d9da1cb6a57c086be8c0f0fe34b8b9859d",
+      "what": "Ne yesem? entry card on Yeme & Icme in Oli's dark teal (ADA's own card, not a partner's)",
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
