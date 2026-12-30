@@ -1391,7 +1391,7 @@
     },
     {
       "pr": 956,
-      "commit": "67e81a112b76060c468d01b0304a86fbdc2817ff",
+      "commit": "2d349c0cadc829c6ac7d4f15ef076fc7ca6285cb",
       "what": "Explore map: every bottom card and panel sits above the Google logo and the map credit",
       "since": "2026-12-30",
       "cleared": false,
