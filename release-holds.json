@@ -1272,6 +1272,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 904,
+      "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
+      "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
       "pr": 948,
       "commit": "77fbdef8501b793e80013fe0ec81ad91ec2f03bc",
       "what": "Check-in upgrade slice 1: weekly draw screens (Explore map card and pill, draw screens, Home winner card, admin page), off behind CHECKIN_DRAW_LIVE",
