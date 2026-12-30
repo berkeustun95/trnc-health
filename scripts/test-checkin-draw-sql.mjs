@@ -604,4 +604,26 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
   }
 }
 
+// ── one ticket, and the only holder leaving ─────────────────────────────────
+{
+  const db = await build()
+  await setMode(db, 'on', W); await week(db, W)
+  const a = await person(db, 1); await join(db, a)
+  await visit(db, a, W)
+  eq('one ticket in the week: there is exactly one', await val(db, 'SELECT count(*)::int FROM public.draw_tickets'), 1)
+  eq('one ticket in the week: drawn', await draw(db, W, MON), 'drawn')
+  eq('one ticket in the week: it wins', await winner(db, W), a)
+}
+{
+  const db = await build()
+  await setMode(db, 'on', W); await week(db, W)
+  const a = await person(db, 1); await join(db, a)
+  await visit(db, a, W)
+  eq('holder leaves: had the one ticket', await tickets(db, a), 1)
+  const r = await q(db, a, 'SELECT public.delete_own_account()')
+  ok('holder leaves: account deleted', r.ok, r)
+  eq('holder leaves: no_tickets', await draw(db, W, MON), 'no_tickets')
+  eq('holder leaves: no win', await val(db, 'SELECT count(*)::int FROM public.draw_wins'), 0)
+}
+
 done()

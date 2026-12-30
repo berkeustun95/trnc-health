@@ -5756,13 +5756,14 @@ WITH report AS (
                 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret'), false)
     AND COALESCE(has_schema_privilege('anon', 'private', 'USAGE') AND has_schema_privilege('authenticated', 'private', 'USAGE'), false)
   UNION ALL SELECT '20261345_hidden_spots','every new function of the file: its exact EXECUTE list, DEFINER and a pinned search_path',
-    (SELECT count(*) = 13 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
+    (SELECT count(*) = 14 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
                    AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
                                    FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
               FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
        FROM (VALUES ('private.hidden_closed_ids_for(uuid)', ''),
                      ('private.hidden_closed_ids()', 'anon,authenticated'),
                      ('private.hidden_spot_kind_refusal(uuid)', ''),
+                     ('private.hidden_spot_neighbours(uuid)', ''),
                      ('public.get_hidden_pins(text)', 'anon,authenticated'),
                      ('public.get_my_opened_spots()', 'authenticated'),
                      ('public.check_in_hidden(uuid,double precision,double precision,double precision)', 'authenticated'),
@@ -5773,19 +5774,27 @@ WITH report AS (
                      ('public.admin_remove_hidden_spot(uuid)', 'authenticated'),
                      ('public.admin_list_hidden_spots()', 'authenticated'),
                      ('public.hidden_google_place_ids(uuid)', 'service_role')) v(s, g))
-  UNION ALL SELECT '20261345_hidden_spots','check_in, get_checkin_feed, explore_category_counts and can_see_checkin_photo carry the hidden-spot condition',
-    (SELECT count(*) = 4 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%-- hidden spots (20261345)%' AND p.prosrc LIKE '%private.hidden_closed_ids%'
+  UNION ALL SELECT '20261345_hidden_spots','check_in, get_checkin_feed, explore_category_counts, can_see_checkin_photo and grant_ticket carry the hidden-spot condition',
+    (SELECT count(*) = 5 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%-- hidden spots (20261345)%' AND p.prosrc LIKE v.t
               FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
-       FROM (VALUES ('public.check_in(uuid,double precision,double precision,double precision)'), ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'),
-                    ('public.explore_category_counts()'), ('private.can_see_checkin_photo(uuid,uuid)')) v(s))
+       FROM (VALUES ('public.check_in(uuid,double precision,double precision,double precision)', '%private.hidden_closed_ids%'),
+                    ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', '%private.hidden_closed_ids%'),
+                    ('public.explore_category_counts()', '%private.hidden_closed_ids%'), ('private.can_see_checkin_photo(uuid,uuid)', '%private.hidden_closed_ids%'),
+                    ('private.grant_ticket(uuid,text,timestamptz)', '%public.hidden_spots h WHERE h.place_id IN (k.place_id, c.place_id)%')) v(s, t))
+  -- grant_ticket is listed by 1342 too: its EXECUTE list and locks stay there; only the condition is this file's.
+  UNION ALL SELECT '20261345_hidden_spots','one stop, one ticket: approve, switch-on and the admin list refuse a ticket-giving neighbour through one helper',
+    (SELECT count(*) = 3 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%private.hidden_spot_neighbours(%' AND p.prosrc LIKE '%NEAR_TICKET_PLACE%'
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.admin_approve_hidden_spot(uuid)'), ('public.admin_set_hidden_spot_active(uuid,boolean)'), ('public.admin_list_hidden_spots()')) v(s))
   -- 1345-END
   -- 1346-BEGIN
   -- 20261346_undo_hidden_spots (the undo of 20261345, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261345 is NOT recorded, the END STATE is asserted.
-  UNION ALL SELECT '20261346_undo_hidden_spots','undone state: pending until 20261346 is applied; then (20261345 not recorded) the table, policy and functions are gone',
+  UNION ALL SELECT '20261346_undo_hidden_spots','undone state: pending until 20261346 is applied; then (20261345 not recorded) the table, policy and functions are gone and grant_ticket has no hidden-spot condition',
     CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') THEN true
          WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql') THEN true
-    ELSE to_regclass('public.hidden_spots') IS NULL AND to_regprocedure('private.hidden_closed_ids_for(uuid)') IS NULL AND to_regprocedure('private.hidden_closed_ids()') IS NULL AND to_regprocedure('private.hidden_spot_kind_refusal(uuid)') IS NULL AND to_regprocedure('public.get_hidden_pins(text)') IS NULL AND to_regprocedure('public.get_my_opened_spots()') IS NULL AND to_regprocedure('public.check_in_hidden(uuid,double precision,double precision,double precision)') IS NULL AND to_regprocedure('public.admin_hidden_spot_nearby(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot(uuid,jsonb)') IS NULL AND to_regprocedure('public.admin_approve_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_remove_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_list_hidden_spots()') IS NULL AND to_regprocedure('public.hidden_google_place_ids(uuid)') IS NULL
-         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret') END
+    ELSE to_regclass('public.hidden_spots') IS NULL AND to_regprocedure('private.hidden_closed_ids_for(uuid)') IS NULL AND to_regprocedure('private.hidden_closed_ids()') IS NULL AND to_regprocedure('private.hidden_spot_kind_refusal(uuid)') IS NULL AND to_regprocedure('private.hidden_spot_neighbours(uuid)') IS NULL AND to_regprocedure('public.get_hidden_pins(text)') IS NULL AND to_regprocedure('public.get_my_opened_spots()') IS NULL AND to_regprocedure('public.check_in_hidden(uuid,double precision,double precision,double precision)') IS NULL AND to_regprocedure('public.admin_hidden_spot_nearby(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot(uuid,jsonb)') IS NULL AND to_regprocedure('public.admin_approve_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_remove_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_list_hidden_spots()') IS NULL AND to_regprocedure('public.hidden_google_place_ids(uuid)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret')
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') NOT LIKE '%hidden_spots%' END
   -- 1346-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).

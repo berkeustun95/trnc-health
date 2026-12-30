@@ -6,7 +6,8 @@
 --   public.hidden_spots (one row per place; RLS on, no policy, no privilege for anyone). private.hidden_closed_ids_for(user) is
 --   THE rule for which places are closed to a person; private.hidden_closed_ids() is the same for the caller. The RESTRICTIVE
 --   SELECT policy places_hide_secret on public.places, and one condition each in check_in, get_checkin_feed,
---   explore_category_counts and private.can_see_checkin_photo, all read that rule. New: get_hidden_pins, get_my_opened_spots,
+--   explore_category_counts and private.can_see_checkin_photo, all read that rule. private.grant_ticket (the only maker of
+--   tickets) gets one condition. New: get_hidden_pins, get_my_opened_spots,
 --   check_in_hidden, six admin functions, hidden_google_place_ids (server only). No row and no switch is set by this file:
 --   with the table empty every reader gets exactly what it got before (asserted below for anon and authenticated).
 --
@@ -15,6 +16,18 @@
 --   openers, whatever is_active and the switch say. A tester gets only the pin until opening.
 --   Already public: closed only while the spot is active AND the hidden switch is not 'off' for that person.
 --   Opener = a signed-in non-guest with a check-in at the place. Delete the check-in and it is closed again.
+--
+-- ─── ONE STOP, ONE TICKET ────────────────────────────────────────────────────
+--   One stop never gives two tickets when a hidden spot is involved. Two normal places are not touched.
+--   1. admin_approve_hidden_spot and switching a spot on refuse (NEAR_TICKET_PLACE) when another place that can give a ticket
+--      has its pin <= 300 m away: active, not hidden, with a pin, any category; or the place of another ACTIVE spot, whatever
+--      that place's status. Saving a draft and switching off are never refused.
+--   2. For a place added, activated or moved later: grant_ticket gives no check-in ticket (so no question bonus) when this
+--      person already has one from the same Cyprus day at another place <= 300 m away (or a pin is missing) and one of the two
+--      is a hidden spot for them (the closed rule's clause: born_hidden, or active with the hidden switch on for them).
+--   WHAT IT LEAVES OPEN: it compares CURRENT pins and the current spots (a pin moved apart, a spot removed, or an already-public
+--   spot switched off between two check-ins lifts it), only within one Cyprus day (a visit before midnight and one after give
+--   two), and it does not take back a ticket already given.
 --
 -- ─── WHO CAN DO WHAT ─────────────────────────────────────────────────────────
 --   signed out / guest   get_hidden_pins (position, hint, never name / category / photo / place id); empty while off.
@@ -35,7 +48,8 @@
 --   admin_list_hidden_spots(), admin_hidden_spot_nearby(place).
 --     Errors: ADMIN_ONLY, PLACE_NOT_FOUND, SPOT_NOT_FOUND, NO_PIN, BAD_FIELDS, GOOGLE_ID_TAKEN, SAFETY_NOT_CONFIRMED,
 --     SIGNAL_BAD, SELLS_THINGS, HINT_INCOMPLETE, NOT_APPROVED, IS_MUSEUM_SITE, IS_ROUTE_STOP, IS_PARTNER_OR_VENUE,
---     HAS_EVENT, IS_HOME_PIN, WOULD_REVEAL (a born_hidden spot cannot be removed while its place is publicly active:
+--     HAS_EVENT, IS_HOME_PIN, NEAR_TICKET_PLACE (approve and switch-on only; the list shows it in kind_refusal when nothing
+--     else is in the way; nearby rows and the save reply carry gives_ticket), WOULD_REVEAL (a born_hidden spot cannot be removed while its place is publicly active:
 --     set the place to another status first).
 --   google-places Edge Function (NOT changed here): after auth, call rpc hidden_google_place_ids({p_user: caller id}) with the
 --     service role and (1) drop those ids from nearby results, (2) answer no name for them in details, (3) refuse checkin
@@ -73,7 +87,8 @@ BEGIN
       ('public.check_in(uuid,double precision,double precision,double precision)', '9e09e0286611d1c1c51c76c57c97ed90', '831bf4053a0e41bf2e95f6129188bc3b'),
       ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', 'a1528b1666f2981645170bcaeb2c94fd', 'b00346fd657b6bb0115673f7ac1bb413'),
       ('public.explore_category_counts()', '4c6c7b5fbe17326d27718561d381bb4c', '4131007f9b50b05e597b1e13e3177e18'),
-      ('private.can_see_checkin_photo(uuid,uuid)', '4931f30e7e04918741b02f64899a9395', '849e185c1048942281cb5ab4bdd0f392')) v(sig, old_md5, new_md5) LOOP
+      ('private.can_see_checkin_photo(uuid,uuid)', '4931f30e7e04918741b02f64899a9395', '849e185c1048942281cb5ab4bdd0f392'),
+      ('private.grant_ticket(uuid,text,timestamptz)', '36ce68cede298da93c4e75ab01ae8734', 'f42332b85f0a616702769dffd3fb7f1c')) v(sig, old_md5, new_md5) LOOP
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.old_md5, r.new_md5) THEN
       RAISE EXCEPTION 'REFUSING: % is not the repo''s latest body (found md5 %, expected %). Nothing applied.',
@@ -264,6 +279,78 @@ AS $fn$
      WHERE ph.id = p_photo_id), false)
 $fn$;
 
+-- the 20261342 body with one condition: one stop, one ticket (header)
+CREATE OR REPLACE FUNCTION private.grant_ticket(p_checkin_id uuid, p_source text, p_now timestamptz DEFAULT now())
+  RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  c      record;
+  v_mode text;
+  v_test boolean;
+  v_week date;
+  v_n    integer := 0;
+BEGIN
+  IF p_source IS NULL OR p_source NOT IN ('checkin','question') THEN
+    RAISE EXCEPTION 'BAD_SOURCE';
+  END IF;
+  SELECT k.user_id, k.place_id, k.checked_in_on INTO c FROM public.checkins k WHERE k.id = p_checkin_id;
+  IF NOT FOUND OR c.place_id IS NULL THEN RETURN 0; END IF;   -- Google places earn nothing
+  v_mode := private.part_mode(c.user_id, 'draw');
+  IF v_mode = 'off' THEN RETURN 0; END IF;
+  v_test := v_mode = 'test';
+  v_week := private.cyprus_week_start(c.checked_in_on);
+  IF NOT v_test AND NOT EXISTS (SELECT 1 FROM public.checkin_part_settings s
+                                 WHERE s.part = 'draw' AND s.live_from IS NOT NULL AND v_week >= s.live_from) THEN
+    RETURN 0;
+  END IF;
+
+  PERFORM pg_advisory_xact_lock_shared(hashtext('ada.draw_week'), hashtext(v_week::text || v_test::text));
+  IF NOT EXISTS (SELECT 1 FROM public.draw_weeks w
+                  WHERE w.week_start = v_week AND w.is_test = v_test AND w.published_at IS NOT NULL AND w.outcome IS NULL) THEN
+    RETURN 0;
+  END IF;
+  IF private.draw_eligibility(c.user_id, v_test, p_now) NOT IN ('ok_self','ok_guardian') THEN RETURN 0; END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('ada.draw_user'), hashtext(c.user_id::text));
+  IF p_source = 'checkin' THEN
+    -- hidden spots (20261345): one stop never gives two tickets when a hidden spot is involved. Same Cyprus day, another
+    -- place, the two current pins not more than 300 m apart (a missing pin counts as too close; metres_between does not
+    -- answer NULL for a NULL), and one of the two is a hidden spot for this person. The check-in stands; no ticket.
+    IF EXISTS (SELECT 1 FROM public.draw_tickets t
+                 JOIN public.checkins k ON k.id = t.checkin_id
+                 LEFT JOIN public.places a ON a.id = k.place_id
+                 LEFT JOIN public.places b ON b.id = c.place_id
+                WHERE t.user_id = c.user_id AND t.source = 'checkin' AND t.is_test = v_test AND k.checked_in_on = c.checked_in_on
+                  AND k.place_id IS DISTINCT FROM c.place_id
+                  AND CASE WHEN a.latitude IS NULL OR a.longitude IS NULL OR b.latitude IS NULL OR b.longitude IS NULL THEN true
+                           ELSE public.metres_between(a.latitude, a.longitude, b.latitude, b.longitude) <= 300 END
+                  AND EXISTS (SELECT 1 FROM public.hidden_spots h WHERE h.place_id IN (k.place_id, c.place_id)
+                                 AND (h.born_hidden OR (h.is_active AND private.part_mode(c.user_id, 'hidden') <> 'off')))) THEN
+      RETURN 0;
+    END IF;
+    IF (SELECT count(*) FROM public.draw_tickets t JOIN public.checkins k ON k.id = t.checkin_id
+         WHERE t.user_id = c.user_id AND t.source = 'checkin' AND t.is_test = v_test AND k.checked_in_on = c.checked_in_on)
+       >= (private.draw_limits() ->> 'tickets_per_day')::int THEN
+      RETURN 0;
+    END IF;
+    INSERT INTO public.draw_tickets (user_id, checkin_id, week_start, source, slot, is_test)
+    VALUES (c.user_id, p_checkin_id, v_week, 'checkin', 1, v_test)
+    ON CONFLICT (checkin_id, source, slot) DO NOTHING;
+  ELSE
+    -- No check-in ticket, no bonus: otherwise the daily cap leaks.
+    IF NOT EXISTS (SELECT 1 FROM public.draw_tickets t WHERE t.checkin_id = p_checkin_id AND t.source = 'checkin' AND t.is_test = v_test) THEN
+      RETURN 0;
+    END IF;
+    INSERT INTO public.draw_tickets (user_id, checkin_id, week_start, source, slot, is_test)
+    SELECT c.user_id, p_checkin_id, v_week, 'question', s::smallint, v_test
+      FROM generate_series(1, (private.draw_limits() ->> 'bonus_tickets')::int) AS s
+    ON CONFLICT (checkin_id, source, slot) DO NOTHING;
+  END IF;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$fn$;
+
 -- ─── 4. Pins, opened spots, hidden check-in ──────────────────────────────────
 CREATE OR REPLACE FUNCTION public.get_hidden_pins(p_lang text DEFAULT NULL)
   RETURNS TABLE(pin_id uuid, latitude double precision, longitude double precision, opened boolean, hint text, osm_credit boolean)
@@ -355,20 +442,29 @@ AS $fn$
   FROM public.places p WHERE p.id = p_place_id
 $fn$;
 
+-- Every place with a pin within 300 m, and whether it can give a ticket: what check_in accepts for somebody (active, not hidden,
+-- any category), or the place of another active spot. The one copy of that condition: the admin's list and both refusals read it.
+CREATE OR REPLACE FUNCTION private.hidden_spot_neighbours(p_place_id uuid)
+  RETURNS TABLE(place_id uuid, name text, status text, metres integer, gives_ticket boolean)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $fn$
+  SELECT o.id, o.name, o.status, round(public.metres_between(p.latitude, p.longitude, o.latitude, o.longitude))::integer,
+         (o.status IS NOT DISTINCT FROM 'active' AND o.hidden_at IS NULL)
+           OR EXISTS (SELECT 1 FROM public.hidden_spots h WHERE h.place_id = o.id AND h.is_active)
+    FROM public.places p
+    JOIN public.places o ON o.id <> p.id AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL
+   WHERE p.id = p_place_id AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+     AND public.metres_between(p.latitude, p.longitude, o.latitude, o.longitude) <= 300
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.admin_hidden_spot_nearby(p_place_id uuid)
-  RETURNS TABLE(place_id uuid, name text, status text, metres integer)
+  RETURNS TABLE(place_id uuid, name text, status text, metres integer, gives_ticket boolean)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $fn$
 #variable_conflict use_column
 BEGIN
   PERFORM private.admin_gate();
-  RETURN QUERY
-  SELECT o.id, o.name, o.status, round(public.metres_between(p.latitude, p.longitude, o.latitude, o.longitude))::integer
-    FROM public.places p
-    JOIN public.places o ON o.id <> p.id AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL
-   WHERE p.id = p_place_id AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
-     AND public.metres_between(p.latitude, p.longitude, o.latitude, o.longitude) <= 300
-   ORDER BY 4, 1;
+  RETURN QUERY SELECT n.place_id, n.name, n.status, n.metres, n.gives_ticket FROM private.hidden_spot_neighbours(p_place_id) n ORDER BY 4, 1;
 END
 $fn$;
 
@@ -448,6 +544,7 @@ BEGIN
   IF p.latitude IS NULL OR p.longitude IS NULL THEN RAISE EXCEPTION 'NO_PIN'; END IF;
   v_why := private.hidden_spot_kind_refusal(p_place_id);
   IF v_why IS NOT NULL THEN RAISE EXCEPTION '%', v_why; END IF;
+  IF EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(p_place_id) n WHERE n.gives_ticket) THEN RAISE EXCEPTION 'NEAR_TICKET_PLACE'; END IF;
   IF h.safety_method IS NULL OR h.safety_checked_on IS NULL OR h.safety_checked_on > private.cyprus_day(now()) THEN
     RAISE EXCEPTION 'SAFETY_NOT_CONFIRMED';
   END IF;
@@ -476,6 +573,7 @@ BEGIN
     END IF;
     v_why := private.hidden_spot_kind_refusal(p_place_id);
     IF v_why IS NOT NULL THEN RAISE EXCEPTION '%', v_why; END IF;
+    IF EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(p_place_id) n WHERE n.gives_ticket) THEN RAISE EXCEPTION 'NEAR_TICKET_PLACE'; END IF;
   END IF;
   UPDATE public.hidden_spots SET is_active = p_active WHERE place_id = p_place_id;
 END
@@ -509,7 +607,8 @@ BEGIN
   RETURN QUERY
   SELECT h.place_id, p.name, p.status, p.hidden_at IS NOT NULL, h.pin_id, h.is_active, h.born_hidden, h.google_place_id,
          h.safety_method, h.safety_checked_on, h.signal, h.sells_nothing, h.hint, h.approved_at, h.created_at,
-         private.hidden_spot_kind_refusal(h.place_id)
+         COALESCE(private.hidden_spot_kind_refusal(h.place_id),
+           CASE WHEN EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(h.place_id) n WHERE n.gives_ticket) THEN 'NEAR_TICKET_PLACE' END)
     FROM public.hidden_spots h
     JOIN public.places p ON p.id = h.place_id
    ORDER BY h.created_at DESC, h.place_id;
@@ -534,6 +633,7 @@ BEGIN
       ('private.hidden_closed_ids_for(uuid)', ''),
       ('private.hidden_closed_ids()', 'anon, authenticated'),
       ('private.hidden_spot_kind_refusal(uuid)', ''),
+      ('private.hidden_spot_neighbours(uuid)', ''),
       ('public.get_hidden_pins(text)', 'anon, authenticated'),
       ('public.get_my_opened_spots()', 'authenticated'),
       ('public.check_in_hidden(uuid,double precision,double precision,double precision)', 'authenticated'),
@@ -571,6 +671,7 @@ BEGIN
       ('private.hidden_closed_ids_for(uuid)', ''),
       ('private.hidden_closed_ids()', 'anon, authenticated'),
       ('private.hidden_spot_kind_refusal(uuid)', ''),
+      ('private.hidden_spot_neighbours(uuid)', ''),
       ('public.get_hidden_pins(text)', 'anon, authenticated'),
       ('public.get_my_opened_spots()', 'authenticated'),
       ('public.check_in_hidden(uuid,double precision,double precision,double precision)', 'authenticated'),
@@ -590,6 +691,11 @@ BEGIN
       RAISE EXCEPTION 'VERIFY: % is not DEFINER with a pinned search_path', r.sig;
     END IF;
   END LOOP;
+  IF has_function_privilege('anon', 'private.grant_ticket(uuid,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'private.grant_ticket(uuid,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'private.grant_ticket(uuid,text,timestamptz)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY: an API role can make tickets';
+  END IF;
   -- with no spot, both app roles read exactly as many places as before
   IF NOT EXISTS (SELECT 1 FROM public.hidden_spots) THEN
     SET LOCAL ROLE anon;
@@ -616,7 +722,7 @@ END $verify$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261345_hidden_spots.sql', 'f2337d97d462c967a57bb0b375e34beb5839e6348b95f6c6383d1a22c7ce53a7')
+VALUES ('20261345_hidden_spots.sql', '91616a8a8194918c9ab3ee4fb7dd8a55bdfb9c38268dcef454fc7d4129ef4bc0')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

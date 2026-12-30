@@ -2,12 +2,14 @@
 //   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-hidden-spots-sql.mjs
 // Every person, place, name and position is made up.
 // NOT evidence of: PostgREST, the google-places server function, prod's own places data, grants or planner, or two concurrent sessions.
-import { build, q, rows, one, val, ok, eq, done, refused, person, lit, applyFile, dir, read, ADMIN, GUEST, U, P } from './lib/checkin-draw-fixture.mjs'
+import { build, q, rows, one, val, ok, eq, done, refused, person, lit, applyFile, dir, read, setMode, join, week, tickets, ADMIN, GUEST, U, P } from './lib/checkin-draw-fixture.mjs'
 
 const QF = '20261343_checkin_questions.sql', PF = '20261344_checkin_photos.sql', PU = '20261347_undo_checkin_photos.sql'
+const QU = '20261348_undo_checkin_questions.sql', DU = '20261349_undo_checkin_draw.sql'
 const HF = '20261345_hidden_spots.sql', HU = '20261346_undo_hidden_spots.sql'
 const REPLACED = ['public.check_in(uuid,double precision,double precision,double precision)', 'public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)',
-  'public.explore_category_counts()', 'private.can_see_checkin_photo(uuid,uuid)']
+  'public.explore_category_counts()', 'private.can_see_checkin_photo(uuid,uuid)',
+  'private.grant_ticket(uuid,text,timestamptz)']
 
 const cut = (file, re) => { const m = read(dir(file)).match(re); if (!m) throw new Error(`not found in ${file}: ${re}`); return m[0] }
 const fn = (file, name) => cut(file, new RegExp(`CREATE (OR REPLACE )?FUNCTION ${name.replace('.', '\\.')}\\([\\s\\S]*?(\\$[a-z_]*\\$)[\\s\\S]*?\\2;`))
@@ -394,7 +396,8 @@ async function look(db, who, label, k, photo) {
   eq('5: nothing changed by the refused calls', await val(db, 'SELECT count(*)::int FROM public.hidden_spots WHERE is_active'), 2)
   const list = await rpc(db, ADMIN, 'SELECT * FROM public.admin_list_hidden_spots()')
   eq('5: admin list (control)', list.map(x => [x.place_name, x.kind_refusal]).sort(), [[NAME.BORN, null], [NAME.PUB, null]])
-  for (const sql of [`SELECT private.hidden_closed_ids_for('${ADMIN}')`, `SELECT private.hidden_spot_kind_refusal('${SPOT.PUB}')`]) {
+  for (const sql of [`SELECT private.hidden_closed_ids_for('${ADMIN}')`, `SELECT private.hidden_spot_kind_refusal('${SPOT.PUB}')`,
+    `SELECT * FROM private.hidden_spot_neighbours('${SPOT.PUB}')`]) {
     for (const u of ['anon', who.customer, ADMIN, 'service']) await refused(db, `5: helper ${sql.slice(15, 40)} not callable`, u, sql, /permission denied/)
   }
   for (const u of ['anon', who.customer, ADMIN]) await refused(db, '5: google ids are for the server only', u, `SELECT public.hidden_google_place_ids('${who.customer}')`, /permission denied/)
@@ -432,7 +435,7 @@ async function look(db, who, label, k, photo) {
 
   const first = await save(db, X, {})
   ok('6: an empty save makes a draft', first.ok, first)
-  eq('6: save returns born_hidden and all places within 300 m, any status', [first.rows?.[0].v.born_hidden, first.rows?.[0].v.nearby.map(n => [n.name, n.status, n.metres])], [false, [['Place Near', 'rejected', 222]]])
+  eq('6: save returns born_hidden and all places within 300 m, any status', [first.rows?.[0].v.born_hidden, first.rows?.[0].v.nearby.map(n => [n.name, n.status, n.metres, n.gives_ticket])], [false, [['Place Near', 'rejected', 222, false]]])
   const d = await spot(db, X)
   eq('6: draft defaults', [d.is_active, d.born_hidden, d.signal, d.sells_nothing, d.approved_at, d.added_by], [false, false, 'unknown', false, null, ADMIN])
   await says('activate unapproved', await activate(db, X), 'NOT_APPROVED')
@@ -549,7 +552,7 @@ async function look(db, who, label, k, photo) {
   await no('while a spot exists', /Admin/)
   ok('8: removed through the admin call', (await remove(db, P(4001))).ok)
   const u = await applyFile(db, dir(HU)); ok('8: undo applies', u.ok, u)
-  eq('8: the four functions are exactly back', await bodies(), before)
+  eq('8: the five functions are exactly back', await bodies(), before)
   eq('8: table, policy and new functions gone', await val(db, `SELECT to_regclass('public.hidden_spots') IS NULL
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'places_hide_secret')
     AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname ~ 'hidden_spot|hidden_closed|hidden_pins|opened_spots|check_in_hidden|hidden_google')`), true)
@@ -559,6 +562,8 @@ async function look(db, who, label, k, photo) {
   eq('8: same new bodies', await bodies(), after)
   ok('8: undo again', (await applyFile(db, dir(HU))).ok)
   const pu = await applyFile(db, dir(PU)); ok('8: the photos undo then runs', pu.ok, pu)
+  const qu = await applyFile(db, dir(QU)); ok('8: then the questions undo', qu.ok, qu)
+  const du = await applyFile(db, dir(DU)); ok('8: then the draw undo', du.ok, du)
 }
 
 // ── 9. red-first: each break lands and a probe notices ──────────────────────
@@ -608,10 +613,10 @@ async function look(db, who, label, k, photo) {
   const kept = async d => (await q(d, 'pg', `WITH report(section, migration, object, status) AS (VALUES ('H','20261345_hidden_spots','x','OK'), ('H','20261346_undo_hidden_spots','x','OK')) ${FILTER} ORDER BY r.migration`)).rows.length
   const d = await world()
   const before = await tokens(d)
-  ok('10 before apply: no error, the four tokens red, the undo token pending-green', before.length === 5 && redOnes(before) === 4 && before[4].status === true, before)
+  ok('10 before apply: no error, the five tokens red, the undo token pending-green', before.length === 6 && redOnes(before) === 5 && before[5].status === true, before)
   ok('10: applies', (await applyFile(d, dir(HF))).ok)
   const up = await tokens(d)
-  ok('10 applied: every token green', up.length === 5 && redOnes(up) === 0, up)
+  ok('10 applied: every token green', up.length === 6 && redOnes(up) === 0, up)
   eq('10 applied: both rows are reported', await kept(d), 2)
   const policyOff = 'DROP POLICY places_hide_secret ON public.places'
   for (const [name, breakIt, heal] of [
@@ -619,7 +624,10 @@ async function look(db, who, label, k, photo) {
     ['the server call open to clients', 'GRANT EXECUTE ON FUNCTION public.hidden_google_place_ids(uuid) TO authenticated', 'REVOKE EXECUTE ON FUNCTION public.hidden_google_place_ids(uuid) FROM authenticated'],
     ['the policy gone', policyOff, `CREATE POLICY places_hide_secret ON public.places AS RESTRICTIVE FOR SELECT TO authenticated, anon USING (NOT (id = ANY ((SELECT private.hidden_closed_ids())::uuid[])))`],
     ['the counts condition gone', `DO $b$ BEGIN EXECUTE replace(pg_get_functiondef('public.explore_category_counts()'::regprocedure), '-- hidden spots (20261345)', '-- x'); END $b$`,
-      `DO $h$ BEGIN EXECUTE replace(pg_get_functiondef('public.explore_category_counts()'::regprocedure), '-- x', '-- hidden spots (20261345)'); END $h$`]]) {
+      `DO $h$ BEGIN EXECUTE replace(pg_get_functiondef('public.explore_category_counts()'::regprocedure), '-- x', '-- hidden spots (20261345)'); END $h$`],
+    ...[['the one-ticket condition gone', 'private.grant_ticket(uuid,text,timestamptz)', '-- hidden spots (20261345)', '-- x'],
+      ['the near refusal gone from approve', 'public.admin_approve_hidden_spot(uuid)', 'private.hidden_spot_neighbours(', 'private.hidden_spot_neighbours (']]
+      .map(([n, f, a, b]) => [n, ...[[a, b], [b, a]].map(([x, y]) => `DO $b$ BEGIN EXECUTE replace(pg_get_functiondef('${f}'::regprocedure), '${x}', '${y}'); END $b$`)])]) {
     await rows(d, breakIt)
     eq(`10 RED: ${name} turns one token red`, redOnes(await tokens(d)), 1)
     await rows(d, heal)
@@ -629,6 +637,221 @@ async function look(db, who, label, k, photo) {
   const down = await tokens(d)
   ok('10 undone: the undo-state token is green', down.at(-1).migration === '20261346_undo_hidden_spots' && down.at(-1).status === true, down)
   eq('10 undone: the 1345 rows are filtered, the undo row stays', await kept(d), 1)
+}
+
+// ── 11. one stop, one ticket: approving and switching on ────────────────────
+const NEAR = 0.002689, JUST_OVER = 0.002707   // degrees of latitude either side of 300 m
+const metresBetween = (db, a, b) => val(db, `SELECT round(public.metres_between(x.latitude, x.longitude, y.latitude, y.longitude)::numeric, 1)::float
+  FROM public.places x, public.places y WHERE x.id = '${a}' AND y.id = '${b}'`)
+const move = (db, id, lat, lng = 33.0) => rows(db, `UPDATE public.places SET latitude = ${lat ?? 'NULL'}, longitude = ${lat === null ? 'NULL' : lng} WHERE id = '${id}'`)
+const setPlace = (db, id, set) => rows(db, `UPDATE public.places SET ${set} WHERE id = '${id}'`)
+const draft = { safety_method: 'visit', safety_checked_on: '2026-01-02', sells_nothing: true, hint: HINT }
+const listed = async (db, id) => (await rpc(db, ADMIN, 'SELECT * FROM public.admin_list_hidden_spots()')).find(x => x.place_id === id).kind_refusal
+const gives = async (db, id, other) => (await rpc(db, ADMIN, `SELECT * FROM public.admin_hidden_spot_nearby('${id}')`)).find(x => x.place_id === other)?.gives_ticket
+{
+  const db = await world()
+  await db.exec(source())
+  await people(db)
+  const S = P(5001), N = P(5002), T = P(5003)
+  await place(db, S, 'Place Sierra', { lat: 36.0 })
+  await place(db, N, 'Place November', { lat: 36.0 + NEAR })
+  const says = (name, r) => ok(`11: ${name}`, !r.ok && r.msg === 'NEAR_TICKET_PLACE', r)
+  const inMetres = await metresBetween(db, S, N)
+  const s1 = await save(db, S, draft)
+  ok('11: saving a draft beside a ticket place is never refused', s1.ok, s1)
+  eq('11: the save reply says it gives tickets', s1.rows?.[0].v.nearby.map(x => x.gives_ticket), [true])
+  says('approve refused under 300 m', await approve(db, S))
+  eq('11: nothing approved by the refusal', (await spot(db, S)).approved_at, null)
+  eq('11: the list shows it', await listed(db, S), 'NEAR_TICKET_PLACE')
+  eq('11: nearby gives_ticket', await gives(db, S, N), true)
+  await move(db, N, 36.0 + JUST_OVER)
+  const overMetres = await metresBetween(db, S, N)
+  console.log(`11: neighbour at ${inMetres} m refused, at ${overMetres} m allowed`)
+  ok('11: the two distances sit either side of 300 m', inMetres > 298 && inMetres <= 300 && overMetres > 300 && overMetres < 302, { inMetres, overMetres })
+  ok('11: approves just over 300 m (control)', (await approve(db, S)).ok)
+  ok('11: switches on just over 300 m (control)', (await activate(db, S)).ok)
+  eq('11: and the list is clear', await listed(db, S), null)
+  await move(db, N, 36.0 + NEAR)
+  eq('11: a neighbour that came close later is visible in the list', await listed(db, S), 'NEAR_TICKET_PLACE')
+  ok('11: switching off is never refused', (await activate(db, S, false)).ok)
+  says('switch-on refused when the neighbour came close after approval', await activate(db, S))
+  eq('11: still off', (await spot(db, S)).is_active, false)
+
+  for (const [name, set, undo] of [['a draft place', `status = 'pending'`, `status = 'active'`], ['a place hidden by reports', 'hidden_at = now()', 'hidden_at = NULL']]) {
+    await setPlace(db, N, set)
+    eq(`11: ${name}: gives no ticket, still listed`, await gives(db, S, N), false)
+    ok(`11: ${name}: approve allowed`, (await approve(db, S)).ok)
+    ok(`11: ${name}: switch-on allowed`, (await activate(db, S)).ok)
+    await activate(db, S, false)
+    await setPlace(db, N, undo)
+  }
+  await move(db, N, null)
+  ok('11: a place with no pin does not refuse', (await activate(db, S)).ok)
+  await activate(db, S, false)
+  await move(db, N, 36.0 + NEAR)
+  await setPlace(db, N, `category = 'venue'`)
+  says('a venue counts', await activate(db, S))
+  await move(db, N, 37.0)
+
+  // another spot: an active one counts whatever its place's status, an inactive one does not
+  await place(db, T, 'Place Tango', { lat: 38.0, status: 'pending' })
+  for (const r of [await save(db, T, draft), await approve(db, T), await activate(db, T)]) ok('11: the second spot is set up', r.ok, r)
+  await move(db, T, 36.0 + NEAR)
+  eq('11: an active spot on an unpublished place gives_ticket', await gives(db, S, T), true)
+  says('refused beside another active spot (switch-on)', await activate(db, S))
+  says('refused beside another active spot (approve)', await approve(db, S))
+  await activate(db, T, false)
+  eq('11: the same spot switched off gives none', await gives(db, S, T), false)
+  ok('11: allowed beside an inactive spot (approve)', (await approve(db, S)).ok)
+  ok('11: allowed beside an inactive spot (switch-on)', (await activate(db, S)).ok)
+}
+
+// ── 12. one stop, one ticket: at grant time ─────────────────────────────────
+const S = P(6001), N = P(6002)
+async function stops({ mutate, born = false, draw = 'on', hidden = 'on', nAt = NEAR } = {}) {
+  const db = await world()
+  await db.exec(source({ mutate }))
+  await people(db)
+  await place(db, S, 'Place Sierra', { lat: 36.0, status: born ? 'pending' : 'active' })
+  await place(db, N, 'Place November', { lat: 36.0 + nAt, status: 'pending' })
+  for (const r of [await save(db, S, draft), await approve(db, S), await activate(db, S)]) if (!r.ok) throw new Error(r.msg)
+  // published or added only after the spot is live
+  await setPlace(db, S, `status = 'active'`); await setPlace(db, N, `status = 'active'`)
+  await mode(db, hidden)
+  const W = await val(db, 'SELECT private.cyprus_week_start(private.cyprus_day(now()))::text')
+  await setMode(db, draw, W)
+  await week(db, W, draw === 'testers')
+  let n = 20
+  const who = async ({ tester = false } = {}) => {
+    const u = await person(db, ++n); await ready(db, u); await join(db, u)
+    if (tester) await rows(db, `INSERT INTO public.checkin_testers (user_id, added_by) VALUES ('${u}', '${ADMIN}')`)
+    return u
+  }
+  const at = async id => one(db, `SELECT latitude AS lat, longitude AS lng FROM public.places WHERE id = '${id}'`)
+  // the travel-speed guard is not what is tested here: age the person's earlier check-ins (checked_in_on stays)
+  const travelled = u => rows(db, `UPDATE public.checkins SET created_at = created_at - interval '3 hours' WHERE user_id = '${u}'`)
+  const plain = async (u, id) => { await travelled(u); const p = await at(id); return word(await q(db, u, `SELECT * FROM public.check_in('${id}', ${p.lat}, ${p.lng}, 10)`)) }
+  const found = async (u, id) => { await travelled(u); const p = await at(id); return word(await q(db, u, `SELECT * FROM public.check_in_hidden('${(await spot(db, id)).pin_id}', ${p.lat}, ${p.lng}, 10)`)) }
+  const visits = u => val(db, `SELECT count(*)::int FROM public.checkins WHERE user_id = '${u}'`)
+  const checkinAt = (u, id) => val(db, `SELECT id FROM public.checkins WHERE user_id = '${u}' AND place_id = '${id}'`)
+  const bonus = async (u, id) => val(db, `SELECT private.grant_ticket('${await checkinAt(u, id)}', 'question')`)
+  const spotFirst = async (u = null) => { u ??= await who(); await found(u, S); await plain(u, N); return u }
+  const normalFirst = async (u = null) => { u ??= await who(); await plain(u, N); await found(u, S); return u }
+  return { db, who, plain, found, visits, checkinAt, bonus, spotFirst, normalFirst }
+}
+const both = async (name, x, u, n) => eq(`12: ${name}: [check-ins, tickets]`, [await x.visits(u), await tickets(x.db, u)], [2, n])
+{
+  const x = await stops()
+  const a = await x.spotFirst()
+  await both('spot then neighbour', x, a, 1)
+  eq('12: no bonus at the unpaid place', await x.bonus(a, N), 0)
+  eq('12: bonus at the paid place (control)', await x.bonus(a, S), 2)
+  const b = await x.normalFirst()
+  await both('neighbour then spot', x, b, 1)
+  eq('12: no bonus at the unpaid spot', await x.bonus(b, S), 0)
+
+  await move(x.db, N, 36.0 + JUST_OVER)
+  await both(`just over 300 m (${await metresBetween(x.db, S, N)} m), control`, x, await x.spotFirst(), 2)
+  await move(x.db, N, 36.0 + NEAR)
+  await both(`the neighbour's pin moved close (${await metresBetween(x.db, S, N)} m)`, x, await x.spotFirst(), 1)
+  await move(x.db, N, 36.01)
+  await both('far apart (control)', x, await x.normalFirst(), 2)
+  await move(x.db, S, 36.01 - NEAR)
+  await both(`the spot's pin moved close`, x, await x.normalFirst(), 1)
+  await move(x.db, S, 36.0); await move(x.db, N, 36.01)
+  const lost = await x.who(); await x.found(lost, S); await move(x.db, S, null); await x.plain(lost, N)
+  await both('a missing pin counts as too close', x, lost, 1)
+  await move(x.db, S, 36.0); await move(x.db, N, 36.0 + NEAR)
+
+  const day = await x.who(); await x.found(day, S)
+  await rows(x.db, `UPDATE public.checkins SET checked_in_on = checked_in_on - 1, created_at = created_at - interval '1 day' WHERE user_id = '${day}'`)
+  await x.plain(day, N)
+  await both('the next day gives a ticket again', x, day, 2)
+
+  const r = await x.who(); await x.found(r, S)
+  await rows(x.db, `DELETE FROM public.checkins WHERE user_id = '${r}'`)
+  await x.plain(r, N)
+  eq('12: first removed, the second place gives its one ticket', await tickets(x.db, r), 1)
+  await x.found(r, S)
+  await both('and going back gives no second', x, r, 1)
+
+  // two spots close together
+  const T = P(6003)
+  await place(x.db, T, 'Place Tango', { lat: 38.0 })
+  for (const res of [await save(x.db, T, draft), await approve(x.db, T), await activate(x.db, T)]) ok('12: second spot set up', res.ok, res)
+  await move(x.db, T, 36.0 - NEAR)
+  const two = await x.who(); await x.found(two, S); await x.found(two, T)
+  await both('two spots close together', x, two, 1)
+
+  // two normal places are not touched
+  const A = P(6010), B = P(6011)
+  await place(x.db, A, 'Place Alfa', { lat: 39.0 })
+  await place(x.db, B, 'Place Bravo', { lat: 39.0 + NEAR })
+  const pair = async () => { const u = await x.who(); await x.plain(u, A); await x.plain(u, B); return u }
+  await both('two normal places under 300 m', x, await pair(), 2)
+  ok('12: an inactive, never-hidden draft row on one', (await save(x.db, A, {})).ok)
+  eq('12: that row is what it says', [(await spot(x.db, A)).born_hidden, (await spot(x.db, A)).is_active], [false, false])
+  await both('two normal places, one with a draft row', x, await pair(), 2)
+  // an active, already-public spot while the hidden switch is off is a normal place
+  await move(x.db, N, 36.0 + NEAR)
+  await mode(x.db, 'off')
+  const off = await x.who(); await x.plain(off, S); await x.plain(off, N)
+  await both('already-public spot, hidden switch off', x, off, 2)
+  await mode(x.db, 'on')
+}
+{
+  const x = await stops({ born: true })
+  await both('a never-public spot', x, await x.spotFirst(), 1)
+  await mode(x.db, 'off')
+  const u = await x.who()
+  await rows(x.db, `INSERT INTO public.checkins (user_id, place_id, checked_in_on, display_name_snapshot, verified_at) VALUES ('${u}', '${S}', private.cyprus_day(now()), 'x', now())`)
+  await rows(x.db, `SELECT private.grant_ticket('${await x.checkinAt(u, S)}', 'checkin')`)
+  await x.plain(u, N)
+  await both('a never-public spot still counts with the hidden switch off', x, u, 1)
+}
+{
+  const x = await stops({ draw: 'testers', hidden: 'testers' })
+  const t = await x.who({ tester: true })
+  await x.spotFirst(t)
+  await both('test mode, a tester', x, t, 1)
+  eq('12: and it is a test ticket', await val(x.db, `SELECT bool_and(is_test) FROM public.draw_tickets WHERE user_id = '${t}'`), true)
+}
+{
+  const x = await stops({ draw: 'off' })
+  await both('draw off: check-ins as before, no tickets', x, await x.spotFirst(), 0)
+}
+
+// ── 13. red-first for one stop, one ticket ──────────────────────────────────
+{
+  const REFUSE = `IF EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(p_place_id) n WHERE n.gives_ticket) THEN RAISE EXCEPTION 'NEAR_TICKET_PLACE'; END IF;\n`
+  const refusal = async (mutate, which) => {
+    const db = await world()
+    await db.exec(source({ mutate }))
+    await people(db)
+    await place(db, S, 'Place Sierra', { lat: 36.0 })
+    await place(db, N, 'Place November', { lat: 37.0 })
+    for (const r of [await save(db, S, draft), ...(which === 'activate' ? [await approve(db, S)] : [])]) if (!r.ok) throw new Error(r.msg)
+    await move(db, N, 36.0 + NEAR)
+    return (await (which === 'approve' ? approve : activate)(db, S)).ok
+  }
+  const paid = async (mutate, run) => { const x = await stops({ mutate }); return run(x) }
+  const near = async x => (await tickets(x.db, await x.spotFirst())) !== 1
+  const normals = async x => {
+    await place(x.db, P(6010), 'Place Alfa', { lat: 39.0 }); await place(x.db, P(6011), 'Place Bravo', { lat: 39.0 + NEAR })
+    const u = await x.who(); await x.plain(u, P(6010)); await x.plain(u, P(6011))
+    return (await tickets(x.db, u)) !== 2
+  }
+  for (const [name, mutate, broken] of [
+    ['refusal removed from approve', [[`  ${REFUSE}  IF h.safety_method IS NULL`, '  IF h.safety_method IS NULL']], m => refusal(m, 'approve')],
+    ['refusal removed from switch-on', [[`    ${REFUSE}  END IF;`, '  END IF;']], m => refusal(m, 'activate')],
+    ['grant condition removed', [['AND k.place_id IS DISTINCT FROM c.place_id', 'AND false']], m => paid(m, near)],
+    ['grant condition applied to normal places', [['AND EXISTS (SELECT 1 FROM public.hidden_spots h WHERE h.place_id IN', 'AND true OR EXISTS (SELECT 1 FROM public.hidden_spots h WHERE h.place_id IN']], m => paid(m, normals)],
+  ]) {
+    ok(`13: control, unbroken: ${name}`, !(await broken([])))
+    const red = !!(await broken(mutate))
+    console.log(`13: mutant "${name}" ${red ? 'noticed' : 'NOT NOTICED'}`)
+    ok(`13: red-first ${name}`, red)
+  }
 }
 
 done()
