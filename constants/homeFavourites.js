@@ -113,6 +113,8 @@ const THIRD_TILE_LABEL = { homeServices: 'homeTileRepairs' }
 const THIRD_TILE_LABEL_IN = { Russian: { accommodation: 'menuAccommodations' } }   // «Жильё»: the full name would need 9px
 export const thirdTileLabelKey = (mod, lang) => THIRD_TILE_LABEL_IN[lang]?.[mod.id] ?? THIRD_TILE_LABEL[mod.id] ?? mod.labelKey
 
+export const TRIO_NARROW_BELOW = 360
+
 // Titles that break mid-word or need a fourth line at the row's normal size, on phones under 360 wide and on the rest.
 // DERIVED by `npm run labels:check`.
 export const THIRD_TILE_FIT = {

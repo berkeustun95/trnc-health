@@ -10,6 +10,7 @@ import { ongoingEndLabel } from '../../../utils/eventVisibility'
 import { Bone, IconButton, RemoteImage } from '../../ui'
 import ModuleIcon from '../../ui/ModuleIcon'
 import { moduleById } from '../../../constants/homeGroups'
+import { TRIO_NARROW_BELOW } from '../../../constants/homeFavourites'
 import { PlaceholderTag, eateryImageUrl } from '../../EateryBits'
 import { EATERY_DEMO } from '../../../utils/eateryBasket'
 import { eateryOpenStatus } from '../../../constants/eatery'
@@ -32,7 +33,6 @@ const tileCap = w => (w < 350 ? TILE_FONT_CAP_NARROW : TILE_FONT_CAP)
 
 // ─── The three-tile row (HOME_LAYOUT) ────────────────────────────────────────
 // Below 360 the titles go one size down; no text growth below 390 (measured at 360: several titles stop fitting), where a third-width box has no room for it.
-export const TRIO_NARROW_BELOW = 360
 export const TRIO_GROW_FROM = 390
 export const TRIO_GAP = 12
 export const TRIO_GAP_NARROW = 8

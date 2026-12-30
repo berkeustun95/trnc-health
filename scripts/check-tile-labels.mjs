@@ -216,7 +216,7 @@ export function headroom(str, px, box, maxLines) {
 // ═══ THE CHECK ══════════════════════════════════════════════════════════════
 import { HOME_MODULES, GRID_COLUMNS, GRID_LABEL_HEIGHT, HIDDEN_TILES, tileLabel, GRID_LABEL_FIT, TILE_LABEL_PX, LABEL_MIN_PX,
   LABEL_FLOOR_EXCEPTIONS } from '../constants/homeModules.js'
-import { canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT } from '../constants/homeFavourites.js'
+import { canBeThirdTile, thirdTileLabelKey, THIRD_TILE_FIT, TRIO_NARROW_BELOW } from '../constants/homeFavourites.js'
 import { matchStatus } from '../utils/matchTileText.js'
 import { HOTEL_ACTIONS, HOTEL_BOOK } from '../constants/hotels.js'
 import { t, LANG_CODES } from '../constants/i18n.js'
@@ -853,10 +853,10 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
 // ═══ THE THREE-TILE ROW (HOME_LAYOUT): titles, numbers, match status, and the sheet's three boxes ═══
 {
   const W_SRC = 'components/home/redesign/Widgets.js', T_SRC = 'components/home/redesign/ThirdTile.js', S_SRC = 'components/home/FavouritesEditSheet.js'
-  const names = ['TRIO_NARROW_BELOW', 'TRIO_GROW_FROM', 'TRIO_GAP', 'TRIO_GAP_NARROW', 'TRIO_PAD', 'TRIO_PAD_NARROW', 'TRIO_TITLE',
+  const names = ['TRIO_GROW_FROM', 'TRIO_GAP', 'TRIO_GAP_NARROW', 'TRIO_PAD', 'TRIO_PAD_NARROW', 'TRIO_TITLE',
     'TRIO_TITLE_NARROW', 'TRIO_LINE', 'TRIO_LINE_NARROW', 'TRIO_NUMBERS', 'TRIO_NUMBERS_NARROW', 'TRIO_NUMBERS_LINE', 'TRIO_ALERT', 'TRIO_ALERT_NARROW', 'TRIO_H_ALERT', 'TILE_FONT_CAP', 'TILE_H']
   const cn = (src, name) => parseFloat((new RegExp(`export const ${name} = ([\\d.]+)`).exec(src) || [])[1])
-  const K = Object.fromEntries(names.map(n => [n, cn(read(W_SRC), n)]))
+  const K = { TRIO_NARROW_BELOW, ...Object.fromEntries(names.map(n => [n, cn(read(W_SRC), n)])) }
   const sheetPx = cn(read(S_SRC), 'TOP_LABEL_PX')
   const shrink = cn(read(T_SRC), 'STATUS_SHRINK')
   const unread = [...Object.entries({ ...K, sheetPx, matchLine: cn(read(T_SRC), 'MATCH_LINE'), shrink: cn(read(T_SRC), 'STATUS_SHRINK') })].filter(([, v]) => !(v > 0)).map(([k]) => k)

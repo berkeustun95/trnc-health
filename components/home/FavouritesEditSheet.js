@@ -6,14 +6,13 @@ import { t } from '../../constants/i18n'
 import { headingFace } from '../../utils/headingFace'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
-import { FAVOURITE_SLOTS, resolveFavourites, resolveThirdTile, canBeThirdTile, thirdTileLabelKey, thirdTileFit, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
+import { FAVOURITE_SLOTS, resolveFavourites, resolveThirdTile, canBeThirdTile, thirdTileLabelKey, thirdTileFit, TRIO_NARROW_BELOW, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
 import ModuleIcon from '../ui/ModuleIcon'
 import Pulse from '../ui/Pulse'
 import { Swap } from '../ui/IconSwap'
 import { haptic } from '../ui/haptics'
 import { PAGE_INSET, PANEL_GUTTER, TILE_PAD, TILE_WIDTH, labelCap } from './redesign/ServicePanels'
-import { TRIO_NARROW_BELOW } from './redesign/Widgets'
 
 // Düzenle — pin or replace the eight favourite slots.
 //
