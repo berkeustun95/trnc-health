@@ -301,3 +301,29 @@ test('an older answer for the same account never overwrites a newer one', async 
   expect(screen.queryByText('8')).toBeNull()
   spy.mockRestore()
 })
+
+test.each([
+  ['tall window, normal text', { height: 800, fontScale: 1 }, true],
+  ['large text', { height: 800, fontScale: 1.6 }, false],
+  ['short window', { height: 568, fontScale: 1 }, false],
+])('actions, %s: pinned or in the scroll, never twice', async (_, win, pinned) => {
+  const RN = require('react-native')
+  const spy = jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 360, scale: 2, ...win })
+  const { p } = await open()
+  expect(!!screen.queryByTestId('draw-footer')).toBe(pinned)
+  expect(screen.getAllByText(text('drawFindPlace'))).toHaveLength(1)
+  await fireEvent.press(screen.getByText(text('drawFindPlace')))
+  expect(p.onOpenMap).toHaveBeenCalled()
+  spy.mockRestore()
+})
+
+test.each([
+  ['needs_guardian', 'turtle'],
+  ['won_recently', 'donkey'],
+])('%s: the mascot is there and hidden from screen readers', async (eligibility, name) => {
+  serve({ get_draw_status: { data: [row({ eligibility })] } })
+  await open()
+  const image = screen.getByTestId(`draw-mascot-${name}`, { includeHiddenElements: true })
+  expect(image.props.accessibilityElementsHidden).toBe(true)
+  expect(image.props.importantForAccessibility).toBe('no-hide-descendants')
+})

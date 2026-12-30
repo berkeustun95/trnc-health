@@ -102,7 +102,7 @@ const s = StyleSheet.create({
   pill:     { position: 'absolute', top: 100, left: 12, maxWidth: '70%', minHeight: 44, flexDirection: 'row', alignItems: 'center',
               gap: space[8], paddingHorizontal: space[16], paddingVertical: space[8], borderRadius: radii.pill,
               backgroundColor: colors.primaryDark, zIndex: 6, ...elevation.floating },
-  pillText: { ...type.rowTitle, fontSize: 14, color: '#fff', flexShrink: 1 },
+  pillText: { ...type.rowTitle, color: '#fff', flexShrink: 1 },
   card:     { position: 'absolute', left: 16, right: 16, bottom: 24, backgroundColor: colors.cardBg, borderRadius: radii.card,
               padding: space[16], zIndex: 6, ...elevation.floating },
   // Room for the close button.

@@ -42,12 +42,21 @@ const names = calls => calls.map(c => c[0])
 
 test('openDraw clears what sits above the draw, then opens it; off it does nothing', () => {
   const body = block('function openDraw(target) {')
-  const calls = run(body, { CHECKIN_DRAW: true }, { target: { view: 'prize' } })
+  const calls = run(body, { CHECKIN_DRAW: true, NO_DRAW_ROLES: [] }, { target: { view: 'prize' } })
   expect(names(calls)).toEqual(['setShowDutyList', 'setShowNotifs', 'setShowLegal', 'setShowDraw'])
   expect(calls[3][1]).toEqual({ view: 'prize', at: expect.any(Number) })
-  expect(run(body, { CHECKIN_DRAW: false }, { target: { view: 'main' } })).toEqual([])
-  expect(run(body, { CHECKIN_DRAW: true }, { target: null })).toEqual([])
+  expect(run(body, { CHECKIN_DRAW: false, NO_DRAW_ROLES: [] }, { target: { view: 'main' } })).toEqual([])
+  expect(run(body, { CHECKIN_DRAW: true, NO_DRAW_ROLES: [] }, { target: null })).toEqual([])
 })
+
+test.each(['admin', 'provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider'])(
+  'openDraw does nothing for a %s account', role => {
+    const roles = new Function(`return ${/const NO_DRAW_ROLES = (\[[^\]]*\])/.exec(app)[1]}`)()
+    const scope = { CHECKIN_DRAW: true, NO_DRAW_ROLES: roles, profile: { role } }
+    expect(run(block('function openDraw(target) {'), scope, { target: { view: 'prize' } })).toEqual([])
+    expect(run(block('function openDraw(target) {'), { ...scope, profile: { role: 'customer' } }, { target: { view: 'prize' } })).toHaveLength(4)
+    expect(app).toMatch(/useEffect\(\(\) => \{\s*if \(showDraw && NO_DRAW_ROLES\.includes\(profile\?\.role\)\) setShowDraw\(null\)/)
+  })
 
 describe('push', () => {
   const body = block('const routePush = data => {')

@@ -534,6 +534,9 @@ function ProfileLoadFailedScreen({ lang, onRetry, offline }) {
   )
 }
 
+// Accounts that never see the draw screen. A push that left it set would swallow a back press.
+const NO_DRAW_ROLES = ['admin', 'provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider']
+
 export default function App() {
   // ─── FOUR INTER WEIGHTS, AND TWO OF THEM ARE A BUG FIX ────────────────────
   //
@@ -1293,8 +1296,12 @@ export default function App() {
     setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange('weekend'); setActiveTab('map')
   }
   // A draw push, notification row or the map card. drawTarget gives the view.
+  // A push can arrive before the profile does.
+  useEffect(() => {
+    if (showDraw && NO_DRAW_ROLES.includes(profile?.role)) setShowDraw(null)
+  }, [showDraw, profile?.role])
   function openDraw(target) {
-    if (!CHECKIN_DRAW || !target) return
+    if (!CHECKIN_DRAW || !target || NO_DRAW_ROLES.includes(profile?.role)) return
     setShowDutyList(false); setShowNotifs(false); setShowLegal(false)
     setShowDraw({ ...target, at: Date.now() })
   }

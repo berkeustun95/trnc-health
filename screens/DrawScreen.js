@@ -1,7 +1,7 @@
 // The weekly draw: loads what the server says about this account and shows one view of it
 // (components/checkins/draw/views.js). Reached only behind CHECKIN_DRAW. Draft until the lawyer has read it.
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { ScrollView, StyleSheet, AppState, Linking } from 'react-native'
+import { View, ScrollView, StyleSheet, AppState, Linking, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../lib/supabase'
 import { space } from '../constants/theme'
@@ -13,6 +13,9 @@ import { CardSkeleton } from '../components/ui/Skeleton'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
 
 const EMAIL = 'getadaapp@gmail.com'
+// The actions are pinned only where they cannot eat the screen; otherwise they scroll with the rest.
+const PIN_MAX_FONT_SCALE = 1.15
+const PIN_MIN_HEIGHT = 640
 
 const JOIN_ERRORS = {
   BANNED: 'drawNotOpen',
@@ -24,6 +27,7 @@ const JOIN_ERRORS = {
 export default function DrawScreen({ session, lang, initialView = 'main', ended = false, onBack, backRef,
   onCreateAccount, onAddBirthDate, onOpenMap, onOpenPrivacy }) {
   const insets = useSafeAreaInsets()
+  const { height, fontScale } = useWindowDimensions()
   const uid = session?.user?.id ?? null
   const [view, setView] = useState(() => viewFor(initialView))
   const [data, setData] = useState(null)        // { uid, status, parts, rules }
@@ -97,41 +101,48 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
       if (failed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
     }
-    const Current = DRAW_VIEWS[view]
-    return (
-      <Current
-        session={session}
-        lang={lang}
-        status={status}
-        guest={!!session?.user?.is_anonymous || (!!status && status.eligibility === null)}
-        questions={!!(mine?.parts.ok && mine.parts.parts.questions)}
-        staleRules={staleRules}
-        joining={!!myJoin?.busy}
-        joinError={myJoin?.error}
-        mailFailed={mailFailed}
-        email={EMAIL}
-        reload={load}
-        onJoin={onJoin}
-        onRetry={load}
-        onRules={() => setView('rules')}
-        onGuardian={DRAW_VIEWS.guardian ? () => setView('guardian') : null}
-        onWriteUs={writeUs}
-        onCreateAccount={onCreateAccount}
-        onAddBirthDate={onAddBirthDate}
-        onOpenMap={onOpenMap}
-        onOpenPrivacy={onOpenPrivacy}
-      />
-    )
+    return <Current {...viewProps} />
   }
+
+  const Current = DRAW_VIEWS[view]
+  const viewProps = {
+    session,
+    lang,
+    status,
+    guest: !!session?.user?.is_anonymous || (!!status && status.eligibility === null),
+    questions: !!(mine?.parts.ok && mine.parts.parts.questions),
+    staleRules,
+    joining: !!myJoin?.busy,
+    joinError: myJoin?.error,
+    mailFailed,
+    email: EMAIL,
+    reload: load,
+    onJoin,
+    onRetry: load,
+    onRules: () => setView('rules'),
+    onGuardian: DRAW_VIEWS.guardian ? () => setView('guardian') : null,
+    onWriteUs: writeUs,
+    onCreateAccount,
+    onAddBirthDate,
+    onOpenMap,
+    onOpenPrivacy,
+  }
+  const ready = !off && !!mine && !failed
+  const footer = ready ? Current.footer?.(viewProps) : null
+  const pinned = !!footer && fontScale <= PIN_MAX_FONT_SCALE && height >= PIN_MIN_HEIGHT
 
   return (
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
         <ScreenHeader adaHeading onBack={goBack} title={t(view === 'rules' ? 'drawRules' : 'drawTitle', lang)} lang={lang} />
-        <ScrollView key={view} contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space[32] }]}>
+        <ScrollView key={view} contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
           {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}
           {body()}
+          {!pinned && !!footer && <View style={s.inline}>{footer}</View>}
         </ScrollView>
+        {pinned && (
+          <View testID="draw-footer" style={[s.footer, { paddingBottom: insets.bottom + space[12] }]}>{footer}</View>
+        )}
       </SafeAreaView>
     </PageCanvas>
   )
@@ -140,4 +151,6 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
 const s = StyleSheet.create({
   safe:    { flex: 1 },
   content: { padding: space[16], gap: space[16] },
+  inline:  { gap: space[8] },
+  footer:  { paddingHorizontal: space[16], paddingTop: space[8], gap: space[8], flexShrink: 0 },
 })

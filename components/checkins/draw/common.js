@@ -1,7 +1,7 @@
 // Pieces the draw views share.
-import { View, Text, StyleSheet } from 'react-native'
+import { View, Text, Image, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, scale, space, radii } from '../../../constants/theme'
+import { colors, type, scale, space, radii, TAP } from '../../../constants/theme'
 import { t, tCount, localDigits, dateLocale } from '../../../constants/i18n'
 import { headingFace } from '../../../utils/headingFace'
 import { DRAW_HOUR } from '../../../constants/checkinDraw'
@@ -28,21 +28,37 @@ export function timeLeftText(left, lang) {
   return (shown.length ? shown : [['drawMinutes', left.minutes]]).map(([key, n]) => tCount(key, n, lang)).join(t('drawSep', lang))
 }
 
-export function Heading({ text, lang }) {
-  return <Text style={[s.heading, headingFace(lang)]} accessibilityRole="header">{text}</Text>
+export function Heading({ text, lang, center = false }) {
+  return <Text style={[s.heading, headingFace(lang), center && s.center]} accessibilityRole="header">{text}</Text>
 }
 
-export function Body({ text, strong = false }) {
-  return <Text style={[s.body, strong && s.strong]}>{text}</Text>
+export function Body({ text, strong = false, center = false }) {
+  return <Text style={[s.body, strong && s.strong, center && s.center]}>{text}</Text>
 }
 
 export function PrizeCard({ status, lang }) {
   return (
-    <Card>
-      <Text style={s.label}>{t('drawPrizeLabel', lang)}</Text>
-      <Text style={s.prize}>{status.prize}</Text>
-      {!!status.partner_name && <Text style={s.partner}>{t('drawFromPartner', lang).replace('{partner}', status.partner_name)}</Text>}
+    <Card style={s.prizeCard}>
+      <View style={s.prizeIcon}><Ionicons name="gift-outline" size={22} color={colors.onPrimary} /></View>
+      <View style={s.rowText}>
+        <Text style={s.label}>{t('drawPrizeLabel', lang)}</Text>
+        <Text style={s.prize}>{status.prize}</Text>
+        {!!status.partner_name && <Text style={s.partner}>{t('drawFromPartner', lang).replace('{partner}', () => status.partner_name)}</Text>}
+      </View>
     </Card>
+  )
+}
+
+const MASCOTS = {
+  donkey: require('../../../assets/oli-button.png'),
+  turtle: require('../../../assets/maki-button.png'),
+}
+
+// Decoration only: hidden from screen readers.
+export function Mascot({ name }) {
+  return (
+    <Image testID={`draw-mascot-${name}`} source={MASCOTS[name]} style={s.mascot} resizeMode="contain"
+      accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
   )
 }
 
@@ -65,12 +81,16 @@ export function RulesLink({ lang, onPress }) {
 const s = StyleSheet.create({
   heading:  { ...scale.heading, color: colors.textPrimary },
   body:     { ...type.body, color: colors.textSecondaryOnPage },
+  center:   { textAlign: 'center' },
   strong:   { color: colors.textPrimary, fontFamily: 'Inter_600SemiBold' },
-  label:    { ...type.meta, color: colors.textSecondary },
-  prize:    { ...type.sheetTitle, color: colors.textPrimary, marginTop: space[4] },
-  partner:  { ...type.meta, color: colors.textSecondary, marginTop: space[4] },
+  prizeCard: { flexDirection: 'row', alignItems: 'center', gap: space[12], backgroundColor: colors.primaryDark, borderRadius: radii.card },
+  prizeIcon: { width: TAP, height: TAP, borderRadius: TAP / 2, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
+  label:    { ...type.meta, color: colors.onPrimary },
+  prize:    { ...type.sheetTitle, color: colors.onPrimary, marginTop: space[4] },
+  partner:  { ...type.meta, color: colors.onPrimary, marginTop: space[4] },
+  mascot:   { width: 112, height: 112, alignSelf: 'center' },
   row:      { flexDirection: 'row', alignItems: 'flex-start', gap: space[12] },
-  icon:     { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
+  icon:     { width: TAP, height: TAP, borderRadius: TAP / 2, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   rowText:  { flex: 1 },
   rowTitle: { ...type.rowTitle, color: colors.textPrimary },
   rowSub:   { ...type.meta, color: colors.textSecondary, marginTop: 2 },
