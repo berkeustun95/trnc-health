@@ -183,6 +183,7 @@ describe('customise sheet', () => {
     await open({ pins: ['pets', ...new Array(7).fill(null)], onClose })
     const state = id => screen.getAllByLabelText(name(id)).at(-1).props.accessibilityState?.selected
     expect([state('pets'), state('liveScores'), state('events')]).toEqual([true, true, false])
+    expect(screen.getByRole('header', { name: t('favEditTitle', 'Turkish') })).toBeTruthy()
     await fireEvent.press(screen.getByLabelText(t('uiClose', 'Turkish')))
     expect(onClose).toHaveBeenCalledTimes(1)
   })

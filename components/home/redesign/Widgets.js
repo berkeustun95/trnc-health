@@ -383,6 +383,15 @@ export function StripSlider({ slides, loading, lang, onPress, onDismiss, paused 
   // so the dots and the screen-reader value never point at a slide that is not showing.
   useEffect(() => { if (!multi) { pageRef.current = 0; setPage(0) } }, [multi])
 
+  // The drawn slide re-reads the clock every minute; the spoken label has to keep up with it.
+  const [, tick] = useState(0)
+  const ticking = multi && slides.some(x => x.eaterySlug && x.openingHours)
+  useEffect(() => {
+    if (!ticking) return
+    const id = setInterval(() => tick(x => x + 1), 60000)
+    return () => clearInterval(id)
+  }, [ticking])
+
   if (!multi) return <EventBanner item={slides[0] ?? null} loading={loading} lang={lang} onPress={onPress} onDismiss={onDismiss} />
 
   const cur = slides[Math.min(page, n - 1)]
