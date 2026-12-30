@@ -1305,6 +1305,8 @@ export default function ExploreMapScreen({
         onPanDrag={() => { userMoved.current = true; if (walking && follow) setFollow(false) }}
         onRegionChangeComplete={setRegion}
         mapPadding={{ top: 0, right: 0, left: 0, bottom: mapBottom }}
+        // mapBottom already holds the safe area; iOS Google Maps adds it again by default, lifting the logo under the pill.
+        paddingAdjustmentBehavior={underTabBar && GOOGLE_LAYER ? 'never' : undefined}
         onTouchStart={MAP_NOW && liveFeatures.length ? onMapTouchStart : undefined}
         onPress={MAP_NOW ? e => aimed(e, tapEmptyMap) : () => { setSelected(null); setEventVenue(null); setHotel(null) }}
       >
@@ -1330,8 +1332,8 @@ export default function ExploreMapScreen({
         {markerSlot[4]}
         {markerSlot[5]}
       </MapView>
-      {/* Facility pins are partly OSM-sourced (geocoding policy): ODbL credit. */}
-      <OsmAttribution lang={lang} overlay style={underTabBar ? { bottom: (Platform.OS === 'ios' ? 26 : 6) + mapBottom } : undefined} />
+      {/* Facility pins are partly OSM-sourced (geocoding policy): ODbL credit. 26 clears Apple's "Legal" link; Google has none. */}
+      <OsmAttribution lang={lang} overlay style={underTabBar ? { bottom: (Platform.OS === 'ios' && !GOOGLE_LAYER ? 26 : 6) + mapBottom } : undefined} />
 
       <ChipRow
         sources={sources}
