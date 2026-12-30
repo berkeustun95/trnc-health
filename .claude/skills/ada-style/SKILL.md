@@ -135,7 +135,7 @@ once as "pending Berke", never as a fix.
   buttons, tabs, chips, or partner, provider, admin and organiser screens. Arabic and Persian, and a
   failed load, keep Inter.
 - Titles inside a page sit under its title: the group titles in Tüm hizmetler are 16 (`scale.name`) under the page title's 20.
-  The one place Literata takes the `name` size; names themselves stay Inter.
+  Literata takes the `name` size only there and on the "Ne yesem?" card title; names themselves stay Inter.
 - `scale` (beside `type`): page 28/34 B · heading 20/26 B (Literata via headingFace) · name 16/22 SB ·
   body 15/22 R · small 13/18 R · chip 13/18 SB · meta 12/16 R.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·
