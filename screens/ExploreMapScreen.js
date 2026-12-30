@@ -494,6 +494,8 @@ export default function ExploreMapScreen({
   const tabFoot = useTabBarFootprint()
   const mapBottom = underTabBar ? tabFoot : 0
   const panelBottom = underTabBar ? tabFoot + 12 : undefined
+  // The Google logo sits bottom-left inside mapPadding and may not be covered: the pill goes above it.
+  const LOGO_CLEAR = 36
   // Harita / Liste / Check-in'ler: the chip-row cap (large system text grows the labels at most
   // 1.2×, not at all below 350dp). Measured 2026-10-02 at 320dp, 1.0×: tr 277, ru 274, ar 275
   // (Noto Naskh Arabic UI Bold, HarfBuzz-shaped) of 320; uncapped 1.3× left tr/ru 3–6dp spare.
@@ -1305,6 +1307,8 @@ export default function ExploreMapScreen({
         onPanDrag={() => { userMoved.current = true; if (walking && follow) setFollow(false) }}
         onRegionChangeComplete={setRegion}
         mapPadding={{ top: 0, right: 0, left: 0, bottom: mapBottom }}
+        // mapBottom already holds the safe area; iOS Google Maps adds it again by default, lifting the logo under the pill.
+        paddingAdjustmentBehavior={underTabBar && GOOGLE_LAYER ? 'never' : undefined}
         onTouchStart={MAP_NOW && liveFeatures.length ? onMapTouchStart : undefined}
         onPress={MAP_NOW ? e => aimed(e, tapEmptyMap) : () => { setSelected(null); setEventVenue(null); setHotel(null) }}
       >
@@ -1330,8 +1334,8 @@ export default function ExploreMapScreen({
         {markerSlot[4]}
         {markerSlot[5]}
       </MapView>
-      {/* Facility pins are partly OSM-sourced (geocoding policy): ODbL credit. */}
-      <OsmAttribution lang={lang} overlay style={underTabBar ? { bottom: (Platform.OS === 'ios' ? 26 : 6) + mapBottom } : undefined} />
+      {/* Facility pins are partly OSM-sourced (geocoding policy): ODbL credit. 26 clears Apple's "Legal" link; Google has none. */}
+      <OsmAttribution lang={lang} overlay style={underTabBar ? { bottom: (Platform.OS === 'ios' && !GOOGLE_LAYER ? 26 : 6) + mapBottom } : undefined} />
 
       <ChipRow
         sources={sources}
@@ -1471,11 +1475,11 @@ export default function ExploreMapScreen({
         ? <NearNowPanel items={nearItems} hasPos={!!nearPos} locating={locating} onLocate={locateMe}
             onOpen={openNear} onClose={closeNear} nameOf={placeName} lang={lang}
             bottom={panelBottom} maxHeight={Math.round(height * 0.5)} />
-        : <NearNowPill lang={lang} bottom={panelBottom} onPress={() => setNearOpen(true)} />
+        : <NearNowPill lang={lang} bottom={mapBottom + LOGO_CLEAR} onPress={() => setNearOpen(true)} />
       )}
 
       {/* Weekly draw: card above the Yakınımda şimdi pill, then a pill top left. Not over a mode or a sheet. */}
-      {CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry session={session} lang={lang} onOpen={onOpenDraw} hidden={routesMode || eventsMode || hotelsMode || !!selected || !!googlePlace || !!eventSheet || nearOpen} bottom={(panelBottom ?? 24) + 34 + Math.round(18 * fontScale)} />}
+      {CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry session={session} lang={lang} onOpen={onOpenDraw} hidden={routesMode || eventsMode || hotelsMode || !!selected || !!googlePlace || !!eventSheet || nearOpen} bottom={mapBottom + LOGO_CLEAR + 34 + Math.round(18 * fontScale)} />}
 
       {loading && (
         <View style={[s.loading, REDESIGN && r.loading]} pointerEvents="none">

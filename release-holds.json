@@ -1382,9 +1382,17 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 953,
+      "commit": "321bfdc820c8521f34254e88eb1b8b63985f9f66",
+      "what": "Explore map: the near-me button sits higher so it no longer covers the Google logo",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 958,
-      "commit": "596cee0761aa4c3a759a5aae3a3360665f1a6ff7",
-      "what": "Home weather chip and weather sheet: moon instead of sun at night when the sky is clear",
+      "commit": "dd126149cb83695bb14748de705df604745a003e",
+      "what": "Home weather chip and weather sheet: moon instead of sun on clear nights, moon behind the cloud on partly cloudy nights",
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
