@@ -15,6 +15,7 @@ import PermissionPrimer from './components/PermissionPrimer'
 // of top-level requires, so importing ANY name from it bundles every face it has. These six
 // are the faces that are registered and rendered; see the note at useFonts below.
 import { useFonts } from 'expo-font'
+import { useOptionalFonts } from './utils/optionalFonts'
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular'
 import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium'
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold'
@@ -35,7 +36,7 @@ import { parseLinkPlaceDeepLink } from './utils/placeLink'
 import { bumpEventStat } from './utils/eventStats'
 import { getListing as getMarketplaceListing } from './utils/marketplaceApi'
 import AccountRequiredSheet from './components/AccountRequiredSheet'
-import { colors, typeColors, shadow } from './constants/theme'
+import { colors, typeColors, shadow, radii } from './constants/theme'
 import { t, LANGUAGES } from './constants/i18n'
 import { SPECIALTIES_BY_TYPE } from './constants/specialties'
 import { claimPendingMedals } from './utils/routeMedals'
@@ -43,7 +44,8 @@ import { registerFollowPushToken, syncFollowTokenForAccount, LEGACY_GUEST_KEY } 
 import { askMatchPushOnly, offerHold, clearOldAddress } from './utils/matchPushPrompt'
 import { forgetScroll } from './utils/scrollMemory'
 import { MODULE_FLAGS, EXPLORE_MAP_LIVE, PROFILE_GATE_LIVE, HOME_V2_LIVE, HS_SELF_REGISTRATION, CONNECTIVITY_LIVE, PET_HOTEL_LIVE , PETS_TIMELINE_LIVE, ROUTE_MEDALS_LIVE, EXPLORE_ROUTES_LIVE, HOTELS_LIVE, LIVE_SCORES_LIVE, GARAGES_LIVE, WELCOME_VIDEO_LIVE } from './constants/flags'
-import { REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import { HOME_LAYOUT, REDESIGN, CHECKINS, EVENTS_SOCIAL, EVENTS_ORGANISER, KTFF_FOLLOW, DUYURULAR, EHLIYET, EATERY, OLI_CHAT, CARS, MARKETPLACE } from './constants/redesign'
+import OliBubble from './components/home/redesign/OliBubble'
 import { pushCarsLayer, layerKey, RENTAL_ONLY } from './constants/cars'
 import { isAdultForOrder, orderPushCode } from './constants/eatery'
 import { viewerIsAdult } from './utils/eventViews'
@@ -591,11 +593,16 @@ export default function App() {
     // Manrope, not a barrel; Android OEM system fonts are not reliably Roboto.
     Roboto_500Medium: require('./assets/fonts/Roboto-Medium.ttf'),
   })
+  // Literata (ADA headings) is optional: a failed or slow load falls back to Inter (utils/headingFace.js).
+  const optionalFontsSettled = useOptionalFonts({ Literata_600SemiBold: require('./assets/fonts/Literata-SemiBold.ttf') })
   const [session, setSession] = useState(undefined)
   const [facilities, setFacilities] = useState([])
   const [loading, setLoading] = useState(true)
   const [userLocation, setUserLocation] = useState(null)
   const [locationDenied, setLocationDenied] = useState(false)
+  // New Home's "You're in X": only the district of a live fix. Unlike liveRegion, a resume with no fix clears it.
+  const [cityNow, setCityNow] = useState(null)
+  useEffect(() => { if (userLocation) setCityNow(resolveRegion(userLocation.latitude, userLocation.longitude)) }, [userLocation])
   // Redesign: can the OS still ask? false = permanently denied → the screens offer "Ayarları aç";
   // true (never asked, or "Şimdi değil") → they offer the explanation + OS pop-up again.
   const [locationCanAsk, setLocationCanAsk] = useState(true)
@@ -609,8 +616,10 @@ export default function App() {
     if (!locationCanAsk) { Linking.openSettings().catch(() => {}); return }
     const r = await requestWithPrimer('location')
     setLocationCanAsk(r.canAskAgain)
+    // The OS would no longer ask and showed nothing: Settings now, or this tap does nothing at all.
+    if (r.status !== 'granted' && !r.asked && !r.canAskAgain) { Linking.openSettings().catch(() => {}); return }
     if (r.status !== 'granted') return
-    const loc = await askedFix(Location.Accuracy.Balanced)   // a tap: may ask to turn device location on
+    const loc = await askedFix(Location.Accuracy.Balanced).catch(() => null)   // a tap: may ask to turn device location on
     if (loc) { setUserLocation(loc.coords); setLocationDenied(false) }
   }, [locationCanAsk])
   // Back from Settings with location now allowed: pick it up without a relaunch.
@@ -758,6 +767,9 @@ export default function App() {
   // Welcome check). Separate from detectedRegion because a check that gets NO fix must
   // keep the last known district, while detectedRegion collapses "no fix" to null.
   const [liveRegion, setLiveRegion] = useState(null)
+  // False while Home shows something else than its hub (all services, directory): HomeScreen reports it.
+  const [homeHubShown, setHomeHubShown] = useState(true)
+  const [coachStep, setCoachStep] = useState(0)   // the tutorial step on screen, for the floating Oli
   const [facilityLoadError, setFacilityLoadError] = useState(false)
   const [notifsLoading, setNotifsLoading] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
@@ -1072,7 +1084,7 @@ export default function App() {
     // weather chip is new. A chip that is not rendered (no weather yet) measures null and
     // its step is skipped, like every other step here.
     if (REDESIGN) {
-      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang) })
+      if (search)      steps.push({ ...search,      title: t('homeOliTitle', lang),      body: t('hrCoachOliBody', lang), oli: true, ringRadius: HOME_LAYOUT ? radii.pill : undefined })
       if (weatherChip) steps.push({ ...weatherChip, title: t('homeWeatherTitle', lang),  body: t('hrCoachWeatherBody', lang) })
       if (duty)        steps.push({ ...duty,        title: t('hrCoachTilesTitle', lang), body: t('hrCoachTilesBody', lang) })
       if (map)         steps.push({ ...map,         title: t(EXPLORE_MAP_LIVE ? 'coachExploreTitle' : 'coachMapTitle', lang),
@@ -2454,6 +2466,7 @@ export default function App() {
       // Kept even when the card is suppressed: the home-city question uses it to
       // say "Looks like you're in Kyrenia" as a HINT. It never pre-selects.
       setDetectedRegion(decision?.region ?? null)
+      setCityNow(decision?.region ?? null)
       // No fix and no forced region: keep the last live district rather than dropping the
       // hero back to the home city. A fix OUTSIDE the TRNC does set null, and falls back.
       if (decision?.coords || decision?.region) setLiveRegion(decision.region ?? null)
@@ -2477,11 +2490,15 @@ export default function App() {
   // drawer, coach marks or facility sheet covering the screen. Gates both the
   // Ask Oli button and the city-welcome card — neither may appear over an auth
   // screen or a provider dashboard.
-  const inCustomerHub =
+  const customerHubBase =
     !!session && !!profile &&
     !['admin', 'provider', 'estate_agent', 'organizer', 'home_service_provider', 'insurance_provider'].includes(profile.role) &&
-    !showMenu && !showCoachMarks &&
+    !showMenu &&
     !selectedFacility
+  const inCustomerHub = customerHubBase && !showCoachMarks
+  // Home's new layout: the floating Oli and the narrowed tab bar. Not inCustomerHub, which is false
+  // during the tutorial, and the Oli step points at the bubble.
+  const bubbleHome = HOME_LAYOUT && REDESIGN && customerHubBase && activeTab === 'home' && homeHubShown
 
   // The question outranks the card: if we do not yet know where they live, we
   // must not be welcoming them anywhere. (decideWelcome already guarantees this
@@ -2742,7 +2759,7 @@ export default function App() {
   // than falling through to the rest of the app. This gates only the MODAL.
   const forceBlocking = updateTier === 'force' && !showEmergencyModal && !showDutyList
 
-  const bootReady = !(session === undefined || !fontsLoaded || onboarded === null || onbPending === undefined)
+  const bootReady = !(session === undefined || !fontsLoaded || !optionalFontsSettled || onboarded === null || onbPending === undefined)
   if (!bootReady) {
     content = <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>
   // ─── FORCE UPDATE: position 2, and the position is the design ──────────────
@@ -3684,6 +3701,8 @@ export default function App() {
             // only — never stored, never setDeviceRegion, never the wizard's prefill.
             region={liveRegion || deviceRegion || profile?.region || 'nicosia'}
             onOpenOli={() => oliOpenRef.current?.()}
+            liveRegion={locationDenied ? null : cityNow}
+            onHubShown={setHomeHubShown}
             /* ─── Bugün ADA'da: may this user be shown paid placement? ──────
                The ANSWER is computed here and the rule lives in one function
                (constants/homeStrip.js). Passing `profile` instead would let HomeScreen
@@ -3797,7 +3816,7 @@ export default function App() {
             // its own scroll and lifts its Save button above the bar (no TabBarPad here).
             underTabBar={REDESIGN}
             settingsSlot={REDESIGN ? (({ onDeleteAccount }) => (
-              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} />
+              <SettingsGroups lang={lang} a={{ ...settingsActions, onDeleteAccount }} flat={profile?.role === 'customer'} calm={profile?.role === 'customer'} />
             )) : null}
             session={session}
             lang={lang}
@@ -3831,7 +3850,7 @@ export default function App() {
           }
           return REDESIGN
             ? <FloatingTabBar tabs={TAB_ITEMS} activeTab={activeTab} onTabPress={onTabPress}
-                refs={{ map: mapTabRef, profile: profileTabRef }} lang={lang} />
+                refs={{ map: mapTabRef, profile: profileTabRef }} lang={lang} besideBubble={bubbleHome} />
             : <BottomTabBar activeTab={activeTab} onTabPress={onTabPress} mapTabRef={mapTabRef} lang={lang} />
         })()}
 
@@ -3897,6 +3916,7 @@ export default function App() {
           steps={coachSteps}
           visible={showCoachMarks}
           onFinish={handleCoachFinish}
+          onStep={setCoachStep}
           lang={lang}
         />
 
@@ -4086,6 +4106,11 @@ export default function App() {
       <View style={styles.rootFill} importantForAccessibility={oliSheetOpen ? 'no-hide-descendants' : 'auto'}>
         {content}
       </View>
+      {/* Outside `content` so it floats over the tab bar, and before the sheets so they cover it. */}
+      {inTabShell && bubbleHome && !cityWelcomeVisible && !homeCityAskVisible && (
+        <OliBubble lang={lang} bubbleRef={searchRef} hidden={oliSheetOpen} onPress={() => oliOpenRef.current?.()}
+          coach={showCoachMarks ? (coachSteps[coachStep]?.oli ? 'show' : 'hide') : null} />
+      )}
       {/* ⚠ RENDERED HERE, in the final return, never inside `content`. The content selector
           runs BEFORE policyNoticeVisible / dismissPolicyNotice are assigned below it; Hermes
           does not enforce the temporal dead zone, so inside `content` they read UNDEFINED —

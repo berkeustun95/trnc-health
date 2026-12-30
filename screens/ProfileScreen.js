@@ -15,7 +15,8 @@ import { supabase, isGuest } from '../lib/supabase'
 import { clearLocalEventDrafts } from '../utils/eventDraft'
 import { signOutThisDevice, signOutEverywhere } from '../utils/signOut'
 import { revokeGoogle, hasGoogleIdentity, revokeApple, revokeAppleWithPrompt, hasAppleIdentity } from '../utils/socialAuth'
-import { colors, shadow, radius, elevation, type, font, TAP, press } from '../constants/theme'
+import { colors, shadow, radius, elevation, type, scale, font, TAP, press } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import { Button, ConfirmDialog, useTabBarFootprint, PageCanvas } from '../components/ui'
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { t, dateLocale } from '../constants/i18n'
@@ -829,6 +830,10 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   //   optional — the server accepts a date of birth OR the age tick. Provider roles keep
   //   the old, stricter set unchanged.
   const isCustomer = (profile?.role ?? 'customer') === 'customer'
+  // The type scale is for customer accounts only. Strict on purpose: a missing role keeps today's look.
+  const elegant = profile?.role === 'customer'
+  const sx = elegant ? customerStyles : s
+  const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle
   const missingRequired =
     !form.first_name.trim() || !form.last_name.trim() || !form.display_name.trim() ||
     (!isCustomer && (!form.dobY || !form.dobM || !form.dobD || !form.nationality.trim())) ||
@@ -996,7 +1001,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
         >
           {underTabBar ? (
             // A tab root, like the guest Profile (components/shell/Settings.js): page title, no back.
-            <Text style={s.pageTitle} accessibilityRole="header">{t('tabProfile', lang)}</Text>
+            <Text style={elegant ? [s.pageTitle, headingFace(lang)] : s.pageTitle} accessibilityRole="header">{t('tabProfile', lang)}</Text>
           ) : (
             <View style={s.header}>
               <BackButton lang={lang} onPress={() => confirmLeave(onBack)} style={s.backBtn} />
@@ -1015,7 +1020,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                 <Feather name="edit-2" size={11} color="#fff" />
               </View>
             </TouchableOpacity>
-            <Text style={s.emailText}>{session.user.email ?? t('guestLabel', lang)}</Text>
+            <Text style={sx.emailText}>{session.user.email ?? t('guestLabel', lang)}</Text>
             <View style={s.rolePill}>
               {(profile?.role ?? 'customer') === 'customer'
                 ? <Text style={s.rolePillText}>{t('roleCustomer', lang)}</Text>
@@ -1027,7 +1032,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setShowAvatarPicker(false)} />
             <View style={s.modalSheet}>
               <View style={s.modalHandle} />
-              <Text style={s.modalTitle}>{t('chooseAvatar', lang)}</Text>
+              <Text style={elegant ? [s.modalTitle, scale.heading, headingFace(lang)] : s.modalTitle}>{t('chooseAvatar', lang)}</Text>
 
               <TouchableOpacity style={s.uploadBtn} onPress={pickAndUploadPhoto} disabled={avatarUploading}>
                 {avatarUploading
@@ -1075,12 +1080,12 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           <TouchableOpacity style={s.accordionHeader} onPress={() => toggleSection(setPersonalOpen)} activeOpacity={0.7}
             accessibilityRole="button" accessibilityState={{ expanded: personalOpen }} accessibilityLabel={t('personalInfo', lang)}>
-            <Text style={s.accordionTitle}>{t('personalInfo', lang)}</Text>
+            <Text style={elegant ? [sx.accordionTitle, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}</Text>
             <Ionicons name={personalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
           </TouchableOpacity>
           {personalOpen && (
             <View>
-              <Text style={s.sectionHint}>{t('profileDetailsHint', lang)}</Text>
+              <Text style={sx.sectionHint}>{t('profileDetailsHint', lang)}</Text>
 
               <View style={s.fieldGroup}>
                 <Text style={s.fieldLabel}>{t('pgFirstName', lang)}</Text>
@@ -1125,7 +1130,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   placeholderTextColor={colors.textSecondary}
                 />
                 <NameFeedback state={nameState} lang={lang} onPick={n => set('display_name')(n)} />
-                <Text style={s.fieldHint}>{t('pgDisplayNameHint', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('pgDisplayNameHint', lang)}</Text>
               </View>
 
               <View style={s.fieldGroup}>
@@ -1156,7 +1161,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                     <View style={[s.checkbox, ageOk && s.checkboxOn]}>
                       {ageOk && <Feather name="check" size={14} color="#fff" />}
                     </View>
-                    <Text style={s.termsText}>{t('pgAgeConfirm', lang).replace('{age}', MIN_SIGNUP_AGE)}</Text>
+                    <Text style={sx.termsText}>{t('pgAgeConfirm', lang).replace('{age}', MIN_SIGNUP_AGE)}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1365,7 +1370,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                             </Text>
                             <Feather name="chevron-down" size={16} color={colors.textSecondary} />
                           </TouchableOpacity>
-                          <Text style={s.fieldHint}>{t('eduCloseCurrentHint', lang)}</Text>
+                          <Text style={sx.fieldHint}>{t('eduCloseCurrentHint', lang)}</Text>
                         </View>
                       )}
 
@@ -1391,38 +1396,38 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {ROUTE_MEDALS_LIVE && (
             <OwnRouteBadges session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={s.marketingLabel} hintStyle={s.fieldHint} />
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
           {EVENTS_SOCIAL && (
             <MyPlans session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={s.fieldHint} onOpenEvent={onOpenEvent} />
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} onOpenEvent={onOpenEvent} />
           )}
 
           {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
           {!!onOpenMyEvents && isCustomer && (
-            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={s.sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
+            <EventsOrganiserRow session={session} lang={lang} sectionStyle={s.marketingSection} titleStyle={sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
               ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
           )}
 
           {CHECKINS && (
             <MyCheckins session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} rowStyle={s.marketingRow} labelStyle={s.marketingLabel} hintStyle={s.fieldHint} />
+              titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (
             <MuseumPassport session={session} lang={lang} sectionStyle={s.marketingSection}
-              titleStyle={s.sectionTitle} hintStyle={s.fieldHint} />
+              titleStyle={sectionTitle} hintStyle={sx.fieldHint} />
           )}
 
           {/* Bandabuliya: İlanlarım. App passes the handler only while MARKETPLACE is on (dev / Preview until go-live). */}
           {!!onOpenMyListings && !isGuest(session) && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuMarketplace', lang)}</Text>
-              <Text style={s.fieldHint}>{t('mkTagline', lang)}</Text>
+              <Text style={sectionTitle}>{t('menuMarketplace', lang)}</Text>
+              <Text style={sx.fieldHint}>{t('mkTagline', lang)}</Text>
               <TouchableOpacity style={s.marketingRow} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
-                <Text style={s.marketingLabel}>{t('mkMine', lang)}</Text>
+                <Text style={sx.marketingLabel}>{t('mkMine', lang)}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1430,9 +1435,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {MODULE_FLAGS.studentHub && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('menuStudentHub', lang)}</Text>
+              <Text style={sectionTitle}>{t('menuStudentHub', lang)}</Text>
               <View style={s.marketingRow}>
-                <Text style={s.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
+                <Text style={sx.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
                 <Switch
                   value={listingOn}
                   onValueChange={toggleListing}
@@ -1457,13 +1462,13 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                      This sentence is what makes that ON non-deceptive — it says plainly
                      that they do not appear and what to do about it. */}
               {!hasDisplayName ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsDisplayName', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsDisplayName', lang)}</Text>
               ) : !enrolments?.length ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsEnrolment', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsEnrolment', lang)}</Text>
               ) : !hasListableEnrolment ? (
-                <Text style={s.fieldHint}>{t('eduListingNeedsRealUni', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingNeedsRealUni', lang)}</Text>
               ) : !listingOn ? (
-                <Text style={s.fieldHint}>{t('eduListingOffHint', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('eduListingOffHint', lang)}</Text>
               ) : null}
               {/* ► WHAT TURNING IT ON ACTUALLY DOES, IN BOTH STATES.
                   Until 2026-09-20 the ON state rendered NOTHING and toggleListing writes
@@ -1480,7 +1485,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   policy itself got wrong before this. If either RETURNS TABLE changes,
                   this sentence is the other half of that edit. */}
               {hasDisplayName && hasListableEnrolment ? (
-                <Text style={s.fieldHint}>{ROUTE_MEDALS_LIVE ? t('eduListingDisclosureBadges', lang) : t('eduListingDisclosure', lang)}</Text>
+                <Text style={sx.fieldHint}>{ROUTE_MEDALS_LIVE ? t('eduListingDisclosureBadges', lang) : t('eduListingDisclosure', lang)}</Text>
               ) : null}
             </View>
           )}
@@ -1490,7 +1495,8 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               {/* "Blocked reviewers" until 20261029 — this list now also holds people
                   blocked from a profile page or a conversation, so the heading had to
                   stop naming one of the two ways in. */}
-              <Text style={s.sectionTitle}>{t('blockedPeople', lang)}</Text>
+              {/* Russian "Заблокированные" is wider than the whole phone at the largest text size: cap its growth. */}
+              <Text style={sectionTitle} maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}</Text>
               {/* ► AN UNNAMED ROW SAYS WHY IT IS UNNAMED. A bare date reads as a bug —
                       three identical rows and no way to tell them apart. The reason is
                       real and the user will accept it once told: reviews carry no name,
@@ -1535,9 +1541,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               wizard's hint already promises this row exists. */}
           {TERMS_CHECKBOX_LIVE && (
             <View style={s.marketingSection}>
-              <Text style={s.sectionTitle}>{t('marketingSectionTitle', lang)}</Text>
+              <View style={elegant && sx.longWordTitle}><Text style={sectionTitle}>{t('marketingSectionTitle', lang)}</Text></View>
               <View style={s.marketingRow}>
-                <Text style={s.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
+                <Text style={sx.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>
                 <Switch
                   value={marketingOn}
                   onValueChange={toggleMarketing}
@@ -1560,7 +1566,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                   accessibilityState={{ checked: weekendOn, disabled: weekendBusy }}
                   accessibilityLabel={t('weekendDigestOptIn', lang)}
                 >
-                  <Text style={s.marketingLabel}>{t('weekendDigestOptIn', lang)}</Text>
+                  <Text style={sx.marketingLabel}>{t('weekendDigestOptIn', lang)}</Text>
                   <Switch
                     value={weekendOn}
                     onValueChange={toggleWeekend}
@@ -1571,7 +1577,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
                     accessibilityElementsHidden
                   />
                 </TouchableOpacity>
-                <Text style={s.fieldHint}>{t('weekendDigestHint', lang)}</Text>
+                <Text style={sx.fieldHint}>{t('weekendDigestHint', lang)}</Text>
               </>)}
             </View>
           )}
@@ -1582,11 +1588,11 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {settingsSlot ? settingsSlot({ onDeleteAccount: () => { setDeleteError(null); setDeleteConfirmVisible(true) } }) : (<>
           <View style={s.legalRow}>
             <TouchableOpacity onPress={() => setLegalTab('privacy')}>
-              <Text style={s.legalLink}>{t('privacyPolicy', lang)}</Text>
+              <Text style={sx.legalLink}>{t('privacyPolicy', lang)}</Text>
             </TouchableOpacity>
             <Text style={s.legalDot}>·</Text>
             <TouchableOpacity onPress={() => setLegalTab('terms')}>
-              <Text style={s.legalLink}>{t('termsOfService', lang)}</Text>
+              <Text style={sx.legalLink}>{t('termsOfService', lang)}</Text>
             </TouchableOpacity>
           </View>
 
@@ -1883,3 +1889,18 @@ const s = StyleSheet.create({
   eduSaveText:       { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.surface },
 
 })
+
+// Customer accounts: the same styles on the type scale (colour, margins and flex kept).
+const customerStyles = {
+  ...s,
+  sectionTitle:   { ...s.sectionTitle, ...scale.heading, color: colors.textPrimary },
+  // "Bilgilendirmeler" at the largest text size is 5pt wider than a 360pt phone's column: borrow from the side margin.
+  longWordTitle:  { marginRight: -12 },
+  accordionTitle: { ...s.accordionTitle, ...scale.heading, flexShrink: 1, marginRight: 8 },
+  sectionHint:    { ...s.sectionHint, ...scale.meta },
+  fieldHint:      { ...s.fieldHint, ...scale.meta },
+  termsText:      { ...s.termsText, ...scale.small },
+  emailText:      { ...s.emailText, ...scale.body },
+  marketingLabel: { ...s.marketingLabel, ...scale.small },
+  legalLink:      { ...s.legalLink, ...scale.small },
+}

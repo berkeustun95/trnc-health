@@ -51,6 +51,7 @@ import { socialProvider, hasGoogleIdentity, revokeGoogle, hasAppleIdentity, revo
 import { LEGAL_VERSION, legalLocaleFor, isLegalFallback } from '../constants/legal'
 import { colors, shadow, radius, radii, type, TAP } from '../constants/theme'
 import { REDESIGN } from '../constants/redesign'
+import { moduleById } from '../constants/homeGroups'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { SHOW_WIZARD_HEADINGS, TERMS_CHECKBOX_LIVE, MODULE_FLAGS } from '../constants/flags'
 import LegalScreen from './LegalScreen'
@@ -61,6 +62,7 @@ import { NATIONALITIES, NATIONALITY_CODES, getNatLabel } from '../constants/nati
 import { COUNTRY_CODES, countryCodeOptions } from '../constants/countryCodes'
 import { monthNames } from '../constants/months'
 import PageCanvas from '../components/ui/PageCanvas'
+import ModuleIcon from '../components/ui/ModuleIcon'
 import {
   MIN_SIGNUP_AGE, MAX_SIGNUP_AGE, CURRENT_PROFILE_SCHEMA_VERSION,
   RESIDENT_STATUSES, STUDENT_LEVELS, INSTITUTION_REQUIRED_LEVELS, RESIDENT_STATUS_STUDENT,
@@ -1199,12 +1201,14 @@ export default function ProfileSetupScreen({
             </View>
             {[
               { key: HELP_ROW_LABEL_KEY.numbers, icon: 'call-outline', run: onEmergencyNumbers },
-              { key: HELP_ROW_LABEL_KEY.duty, icon: 'medkit-outline', run: onDutyList },
+              { key: HELP_ROW_LABEL_KEY.duty, mod: moduleById('duty'), run: onDutyList },
               { key: HELP_ROW_LABEL_KEY.directory, icon: 'business-outline', run: onHealthDirectory },
             ].map(row => (
               <TouchableOpacity key={row.key} style={s.helpRow}
                 onPress={() => { setHelpOpen(false); row.run?.() }} activeOpacity={0.8}>
-                <Ionicons name={row.icon} size={19} color={colors.tintLifestyleFg} />
+                {row.mod
+                  ? <ModuleIcon mod={row.mod} size={19} color={colors.tintLifestyleFg} />
+                  : <Ionicons name={row.icon} size={19} color={colors.tintLifestyleFg} />}
                 <Text style={s.helpRowText}>{t(row.key, lang)}</Text>
                 <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
               </TouchableOpacity>

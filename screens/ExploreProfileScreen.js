@@ -154,6 +154,8 @@ function OfficialVisitCard({ data, lang }) {
   )
 }
 
+const KEEP_TAPS = { keyboardShouldPersistTaps: 'handled' }
+
 export default function ExploreProfileScreen({ place, lang, session, onBack, onRequireAccount, isFavorite, onToggleFavorite, onAdNavigate, backRef = null }) {
   const insets = useSafeAreaInsets()
   const [imgIdx, setImgIdx] = useState(0)
@@ -308,6 +310,8 @@ export default function ExploreProfileScreen({ place, lang, session, onBack, onR
           subtitle={regionLabel(place.region, lang)}
           onBack={onBack}
           lang={lang}
+          // The check-in name sheet is a child of this scroll view: without it the first tap in the sheet only closes the keyboard.
+          scrollProps={KEEP_TAPS}
           actions={hasCoords ? [{ kind: 'directions', onPress: openDirections }] : undefined}
           headerRight={
             <View style={r.headerRight}>

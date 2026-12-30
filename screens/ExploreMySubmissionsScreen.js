@@ -143,7 +143,7 @@ export default function ExploreMySubmissionsScreen({ lang, session, onBack, back
     return (
       <ModuleScreen topic="explore">
       <SafeAreaView style={r.safe} edges={['top']}>
-        <KitHeader onBack={onBack} title={t('exploreMySubmissions', lang)} lang={lang} />
+        <KitHeader onBack={onBack} title={t('exploreMySubmissions', lang)} lang={lang} adaHeading />
         {loading ? (
           <View style={r.list}><RowSkeleton count={4} /></View>
         ) : loadError ? (

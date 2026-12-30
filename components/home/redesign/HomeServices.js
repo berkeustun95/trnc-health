@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, radii, elevation, press, TAP } from '../../../constants/theme'
+import { colors, type, scale, radii, elevation, press, TAP } from '../../../constants/theme'
+import { headingFace } from '../../../utils/headingFace'
 import { t } from '../../../constants/i18n'
 import { IconButton } from '../../ui'
 
@@ -32,7 +33,7 @@ export function ServicesHeader({ lang, onEdit, onSeeAll }) {
     <View style={s.head}>
       <View style={s.headTitleWrap}>
         <View style={s.dot} />
-        <Text style={s.headTitle} numberOfLines={1} accessibilityRole="header">{t('homeServicesTitle', lang)}</Text>
+        <Text style={[s.headTitle, headingFace(lang)]} numberOfLines={1} accessibilityRole="header">{t('homeServicesTitle', lang)}</Text>
       </View>
       <TouchableOpacity onPress={onEdit} activeOpacity={press.small} style={s.link}
         hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }} accessibilityRole="button"
@@ -68,18 +69,18 @@ const s = StyleSheet.create({
   cardBody:  { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, minHeight: TAP },
   cardIcon:  { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   cardText:  { flex: 1, flexShrink: 1 },
-  cardTitle: { ...type.rowTitle, color: colors.textPrimary },
-  cardLine:  { ...type.meta, color: colors.textSecondary, marginTop: 2 },
+  cardTitle: { ...scale.name, color: colors.textPrimary },
+  cardLine:  { ...scale.meta, color: colors.textSecondary, marginTop: 2 },
   cardClose: { alignSelf: 'center' },
 
   head:      { flexDirection: 'row', alignItems: 'center', marginTop: 24, marginBottom: 12, gap: 16 },
   headTitleWrap: { flex: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot:       { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
-  headTitle: { ...type.sectionHeading, color: colors.textPrimary, flexShrink: 1 },
+  headTitle: { ...scale.heading, color: colors.textPrimary, flexShrink: 1 },
   link:      { flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 2 },
   linkText:  { ...type.small, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
 
   pill:      { height: 48, marginTop: 12, borderRadius: radii.pill, borderWidth: 1.5, borderColor: colors.primary,
                backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
-  pillText:  { ...type.rowTitle, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
+  pillText:  { ...scale.name, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
 })

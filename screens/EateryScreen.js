@@ -6,7 +6,7 @@ import { t } from '../constants/i18n'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { EATERY_CATEGORY_KEY, eateryOpenStatus } from '../constants/eatery'
-import { colors, font, type, space, listBottomPad } from '../constants/theme'
+import { colors, font, type, scale, space, listBottomPad } from '../constants/theme'
 import { ScreenHeader, ErrorState, Card, CardSkeleton, ModuleScreen } from '../components/ui'
 import { EateryLogo, PlaceholderTag, useReduceMotion } from '../components/EateryBits'
 import { QuizEntryCard, QuizPage } from '../components/EateryQuiz'
@@ -21,7 +21,7 @@ import EateryOrderStatusList, { fetchMyOrders } from '../components/EateryOrderS
 // utils/loadEateryPartners.js fetches the rows, adds the Preview placeholder and applies the partner gates.
 
 // banner_path requires migration 20261151 applied (a select naming a missing column is 42703 and empties the list); brand_color and eatery_menu_items.adult_only 20261157, partner_item_id 20261159.
-const COLS = 'id, slug, name, category, phone, whatsapp, website_url, menu_url, maps_url, region, address, opening_hours, closed_on, logo_path, banner_path, menu_verified_on, sort_order, is_active, order_method, order_requires_account, adult_only, brand_color, ' +
+const COLS = 'id, slug, name, category, phone, whatsapp, website_url, menu_url, maps_url, region, address, opening_hours, closed_on, logo_path, banner_path, menu_verified_on, sort_order, is_active, order_method, order_requires_account, adult_only, brand_color, auto_order_enabled, ' +
   'eatery_menu_items(id, section, section_order, name, description, price, currency, sort_order, is_available, adult_only, partner_item_id, photo_path, photo_width, photo_height, role, protein, spicy, portion, eatery_item_options(id, kind, label_i18n, message_tr, price, max_qty, sort_order, is_available)), ' +
   'eatery_photos(id, kind, storage_path, width, height, sort_order)'
 
@@ -118,7 +118,7 @@ export default function EateryScreen({ lang, session, dateOfBirth = null, onRequ
     <ModuleScreen topic="eatery">
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.shown} {...(quizOpen === true ? { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true } : null)}>
-      <ScreenHeader lang={lang} title={t('menuEatery', lang)} onBack={onBack} />
+      <ScreenHeader lang={lang} title={t('menuEatery', lang)} onBack={onBack} adaHeading />
       {loading || (!!openSlug && !error) ? (
         <View style={s.content}><CardSkeleton height={116} /></View>
       ) : error ? (
@@ -158,15 +158,15 @@ const s = StyleSheet.create({
   shown:    { flex: 1 },
   hidden:   { flex: 1, display: 'none' },
   safe:     { flex: 1 },
-  content:  { paddingHorizontal: 16, paddingTop: space[8], gap: 14 },
+  content:  { paddingHorizontal: 16, paddingTop: space[8], gap: space[12] },
   row:      { flexDirection: 'row', alignItems: 'center', gap: space[12] },
   text:     { flex: 1 },
   name:     { ...type.rowTitle, color: colors.textPrimary },
   cat:      { ...type.small, color: colors.textSecondary, marginTop: 2 },
   meta:     { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[12], rowGap: 2, marginTop: 6 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
-  metaText: { ...type.meta, color: colors.textSecondary, flexShrink: 1 },
   open:     { ...type.body, fontFamily: font.semibold, color: colors.textSecondary, marginTop: space[8] },
+  metaText: { ...scale.meta, color: colors.textSecondary, flexShrink: 1 },
   ok:       { color: colors.primaryDark },
   warn:     { color: colors.dangerInk },
   tag:      { marginTop: space[12] },

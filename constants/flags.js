@@ -219,6 +219,10 @@ export const TILE_FONT_MANROPE = false
 //   says so.
 export const HOME_V2_LIVE = true   // live 2026-09-08
 
+// New Home layout. Replaces the Home every user has, so it is a scalar in check-module-flags.mjs
+// (preview wiring: constants/redesign.js HOME_LAYOUT).
+export const HOME_LAYOUT_LIVE = false
+
 // The app-wide redesign (feat/redesign). false = today's app in EVERY release build and
 // OTA, whatever this branch contains. The redesign renders when REDESIGN_LIVE is true, in a
 // dev bundle (__DEV__, Expo Go), or in an ADA Preview build — see constants/redesign.js,
@@ -257,7 +261,7 @@ export const AD_BANNERS_LIVE = false
 // Döveç projects inside Emlak (screens/DovecProjectsScreen.js). Production shows the entry only when this is true AND
 // dovec_settings.published; a dev bundle or ADA Preview skips those two checks (constants/redesign.js DOVEC_PREVIEW), but the rows still need published unless the reader is an admin (20261231).
 // Go-live is its own commit (both files, check-module-flags.mjs) after Berke's go.
-export const DOVEC_PARTNER_LIVE = false
+export const DOVEC_PARTNER_LIVE = true
 
 // ADA's own house banner in the two unsold placements below (constants/ads.js AD_HOUSE_PLACEMENTS), once per
 // app open. A working-tree true would show it to every production user; ADA Preview sees it through

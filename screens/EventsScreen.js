@@ -41,7 +41,9 @@ import {
   ScreenHeader as KitHeader, FilterBar, InfoBanner, EmptyState, ErrorState, CardSkeleton, InfoRow, Button, ModuleScreen,
   RemoteImage, PageCanvas,
 } from '../components/ui'
-import { colors as C, category as CAT, type, radii, elevation, listBottomPad } from '../constants/theme'
+import { colors as C, category as CAT, type, scale, radii, elevation, listBottomPad } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
+import useNarrowLayout from '../utils/useNarrowLayout'
 import { withReadableTitle } from '../utils/readableTitle'
 import { feedAdsAllowed } from '../constants/ads'
 
@@ -469,10 +471,10 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 <Text style={rd.title} accessibilityRole="header">{event.title}</Text>
                 <View style={rd.rows}>
-                  <InfoRow icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
-                  <InfoRow icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
-                  <InfoRow icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
-                  <InfoRow icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
+                  <InfoRow bare icon="business-outline" category="explore" label={t('eventOrganiser', lang)} value={event.organizer_name} />
+                  <InfoRow bare icon="calendar-outline" category="explore" label={t('eventDate', lang)} value={formatEventDate(event.start_date, event.end_date, lang)} />
+                  <InfoRow bare icon="location-outline" category="explore" label={t('eventLocation', lang)} value={event.location} onPress={openMaps} />
+                  <InfoRow bare icon="pricetag-outline" category="explore" label={t('eventPrice', lang)} value={price} divider={false} />
                 </View>
                 {EVENTS_SOCIAL && (
                   <GoingToggle eventId={event.id} startDate={event.start_date} lang={lang} session={session}
@@ -480,7 +482,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 {event.description ? (
                   <View style={rd.descBlock}>
-                    <Text style={rd.descTitle}>{t('aboutThisEvent', lang)}</Text>
+                    <Text style={[rd.descTitle, headingFace(lang)]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={2}>{t('aboutThisEvent', lang)}</Text>
                     <Text style={rd.descText}>{event.description}</Text>
                   </View>
                 ) : null}
@@ -615,6 +617,7 @@ function ListFrame({ children }) {
 // openedProperty: the detail is an overlay over the still-mounted list, and App's hardware-back
 // chain closes the overlay first — one close function for the button and Android back.
 export default function EventsScreen({ onAdNavigate, session, onRequireAccount, onGoingAdded, lang, onBack, initialDistrict = null, selectedEvent = null, onOpenEvent, onCloseEvent, adult = false, onAddEvent = null }) {
+  const narrow = useNarrowLayout()
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -849,11 +852,11 @@ export default function EventsScreen({ onAdNavigate, session, onRequireAccount, 
     <SafeAreaView style={s.safe} edges={['top']}>
       {REDESIGN ? (
         <View>
-          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} />
+          <KitHeader onBack={onBack} title={t('eventsTitle', lang)} lang={lang} adaHeading />
           {/* Events organiser (EVENTS_ORGANISER): a quiet text button, never a floating one. App passes null when this account must not see it. */}
           {!!onAddEvent && (
-            <TouchableOpacity style={find.addEvent} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
-              <Text style={find.addEventText} numberOfLines={1}>{t('evOrgAddEvent', lang)}</Text>
+            <TouchableOpacity style={[find.addEvent, narrow && find.addEventBelow]} onPress={onAddEvent} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('evOrgAddEvent', lang)}>
+              <Text style={find.addEventText} numberOfLines={2}>{t('evOrgAddEvent', lang)}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -1000,8 +1003,10 @@ const find = StyleSheet.create({
   slop:       { top: 5, bottom: 5, left: 0, right: 0 },
   free:       { marginRight: 16 },
   // The header's frosted pill (IconButton 'frosted'): readable over a module photo scrim as well as on the canvas.
-  addEvent:   { position: 'absolute', right: 12, top: 6, bottom: 6, maxWidth: '45%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
-  addEventText: { ...type.rowTitle, color: C.primaryDark },
+  addEvent:   { position: 'absolute', right: 12, top: 6, maxWidth: '32%', minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: radii.pill, backgroundColor: 'rgba(255,255,255,0.94)' },
+  // Beside the title there is no room for both on a narrow screen (German, 320dp): the pill takes the next line.
+  addEventBelow: { position: 'relative', right: 0, top: 0, maxWidth: '80%', alignSelf: 'flex-end', marginRight: 12, marginBottom: 4 },
+  addEventText: { ...scale.chip, color: C.primaryDark, textAlign: 'center' },
   // Its own line under the date (indent = icon 12 + gap 5), so a long month is never cut off. 28 high + 8 above and below = 44.
   moreTag:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 3, marginLeft: 17, marginTop: 4, marginBottom: 2,
                 paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, maxWidth: '100%', backgroundColor: colors.primaryLight },
@@ -1018,7 +1023,7 @@ const legacy = StyleSheet.create({
                         zIndex: 10, elevation: 10 },
   center:             { flex: 1, justifyContent: 'center', alignItems: 'center' },
   // paddingBottom is applied inline from the safe-area inset — see the FlatList.
-  listContent:        { paddingHorizontal: 16, gap: 16 },
+  listContent:        { paddingHorizontal: 16, gap: space[12] },
 
   // Filter chips
   introCard:          { marginBottom: 16 },
@@ -1135,27 +1140,32 @@ const rd = StyleSheet.create({
   card:          { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20,
                    overflow: 'hidden', minHeight: CARD_H, ...elevation.card },
   thumbFallback: { backgroundColor: CAT.explore.bg, justifyContent: 'center', alignItems: 'center' },
-  catLabel:      { ...type.caption, fontFamily: 'Inter_700Bold', lineHeight: 16, color: CAT.explore.ink, letterSpacing: 0.4 },
+  catLabel:      { ...type.caption, fontFamily: 'Inter_600SemiBold', lineHeight: 16, color: CAT.explore.ink, letterSpacing: 0.4 },
   divider:       { height: 1, backgroundColor: C.divider, marginVertical: 5 },
   cardTitle:     { ...type.rowTitle, minHeight: 40, color: C.textPrimary },
   infoText:      { ...type.meta, lineHeight: 17, color: C.textSecondary, flex: 1 },
   detailImage:   { width: SCREEN_W, backgroundColor: 'transparent' },
   dotActive:     { backgroundColor: C.primary, width: 18 },
 
-  skeletons:     { paddingHorizontal: 16, paddingTop: 8, gap: 16 },
-  banner:        { marginBottom: 0 },
+  skeletons:     { paddingHorizontal: space[16], paddingTop: space[8], gap: space[12] },
+  // One-line strip, not a card: 12/8 keeps the first event higher on the screen.
+  banner:        { marginBottom: 0, paddingHorizontal: space[12], paddingVertical: space[8] },
   detailSafe:    { flex: 1 },
   posterFallback:{ height: 200, backgroundColor: 'transparent', justifyContent: 'center', alignItems: 'center' },
   sheet:         { backgroundColor: C.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
                    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, minHeight: 300 },
   tag:           { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radii.pill,
                    paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8, backgroundColor: CAT.explore.bg },
-  tagText:       { ...type.meta, fontFamily: 'Inter_700Bold', color: CAT.explore.ink },
+  tagText:       { ...type.meta, fontFamily: 'Inter_600SemiBold', color: CAT.explore.ink },
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
-  descBlock:     { marginTop: 16, padding: 16, backgroundColor: C.soft, borderRadius: radii.tile },
-  descTitle:     { ...type.rowTitle, color: C.textPrimary, marginBottom: 6 },
-  descText:      { ...type.body, color: C.textPrimary },
+  // No box, but the box's exact height and text width: "Bilet al" below must not move (Berke, 2026-12-25).
+  // 12 above + 4 under the 26pt title add up to the same height as the old 16 + 20 + 6. The title shrinks to stay
+  // on one line: a second line (German, Greek, French at larger text) would push the button down.
+  descBlock:     { marginTop: 16 - StyleSheet.hairlineWidth, paddingTop: 12, paddingBottom: 16,
+                   borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.divider },
+  descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 4 },
+  descText:      { ...type.body, color: C.textPrimary, paddingRight: 32 },
   buyBtn:        { marginTop: 20 },
   shareBtn:      { marginTop: 12 },
 })

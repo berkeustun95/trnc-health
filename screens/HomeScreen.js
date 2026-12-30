@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import { useScrollMemory, forgetScroll } from '../utils/scrollMemory'
 import FilterDropdown from '../components/FilterDropdown'
 import { searchMatch } from '../utils/searchFold'
@@ -18,7 +18,7 @@ import { t } from '../constants/i18n'
 // banner would quietly stay green on a broken roster.
 import { DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
 import { MODULE_FLAGS, HOME_V2_LIVE } from '../constants/flags'
-import { REDESIGN, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES } from '../constants/redesign'
+import { REDESIGN, HOME_LAYOUT, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES } from '../constants/redesign'
 import { loadEateryPartners, EATERY_GATES } from '../utils/loadEateryPartners'
 import HomeTopBar from '../components/home/HomeTopBar'
 import HomeHero from '../components/home/HomeHero'
@@ -44,6 +44,8 @@ import {
 import BackButton from '../components/BackButton'
 import LocationOffRow from '../components/LocationOffRow'
 import RedesignHero, { heroHeight, heroNeedsCompact } from '../components/home/redesign/RedesignHero'
+import HomeTopRow from '../components/home/redesign/HomeTopRow'
+import CityLine from '../components/home/redesign/CityLine'
 import OliBar, { OLI_BAR_H } from '../components/home/redesign/OliBar'
 import { weatherPhoto, isNightNow } from '../constants/weatherPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
@@ -60,9 +62,10 @@ import { useTabBarFootprint, RemoteImage, PageCanvas, ScreenHeader } from '../co
 import { FADE_H } from '../components/ui/FloatingTabBar'
 import { unplacedLiveModules, duplicatePlacements, visibleServiceIds, moduleById, ON_HOME_TOP } from '../constants/homeGroups'
 // Facility-list redesign (S3) — renderFacilityList() only.
-import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleScreen, OnPhotoLabel } from '../components/ui'
+import { ListCard, ContactBar, ErrorState, EmptyState, InlineAlert, IconButton, Button, FilterBar, ModuleIcon, ModuleScreen, OnPhotoLabel } from '../components/ui'
 import { CARD_BG } from '../components/ui/ModuleScreen'
 import { category as CAT, type as TYPE, radii, elevation } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 
 const TYPE_ICON_MAP = {
   pharmacy: { lib: 'ion', name: 'medkit' },
@@ -182,6 +185,7 @@ const HOME_TESTER_UNLOCK = withMarketplace(EHLIYET ? TESTER_EHLIYET_UNLOCK : TES
 // does not reshuffle on a dismissal or a Home remount, and advanced once so the NEXT launch leads with the next
 // partner. Any storage failure counts as rotation 0.
 const STRIP_ROTATION_KEY = 'ada.stripRotation'
+const STRIP_LINE_AFTER = 4   // new Home layout: scroll past this and the status strip shows its hairline
 let rotationRead = null
 function sessionRotation() {
   if (!rotationRead) {
@@ -296,6 +300,8 @@ export default function HomeScreen({
   tourChipArmed = false,  // @trnc_tour_chip is set (even while the chip waits behind another prompt)
   onStartTour,
   onDismissTourChip,
+  liveRegion,          // region of a really live location, else null/undefined (city line)
+  onHubShown,          // App floats the Oli bubble and narrows the tab bar only while the hub itself shows
 }) {
   const tabFootprint = useTabBarFootprint()
   const insets = useSafeAreaInsets()
@@ -353,6 +359,11 @@ export default function HomeScreen({
   // null until the disk read resolves, so the card never flashes in after first paint.
   const [customiseDone, setCustomiseDone] = useState(null)
   const stripPaused = weatherOpen || favEditOpen || searchOpen || overlayOpen === true   // Home's own overlays: the slider holds still under them
+  const hubShown = !showFacilityList && !allServicesOpen && !searchOpen
+  useLayoutEffect(() => {
+    onHubShown?.(hubShown)
+    return () => onHubShown?.(true)
+  }, [hubShown])
 
   // Global hub search
   const [globalQuery, setGlobalQuery]       = useState(snap?.globalQuery ?? '')
@@ -1049,7 +1060,7 @@ export default function HomeScreen({
   function renderAllServices() {
     return (
       <>
-        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} />
+        <ScreenHeader inset lang={lang} onBack={closeAllServices} title={t('hrAllServices', lang)} adaHeading />
         <ScrollView key="all" {...allMem} showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAGE_INSET, paddingTop: 8, paddingBottom: tabFootprint + FADE_H + 8 }}>
           <ServicePanels lang={lang} onPress={openModule} unlocked={homeUnlocked} />
@@ -1067,9 +1078,38 @@ export default function HomeScreen({
     const tileH = dutyTileNeedsRoom(dutySummary) ? TILE_H_ALERT : TILE_H
     const cur = weatherData?.current
     const wxPhoto = cur ? weatherPhoto(cur.symbol, isNightNow(weatherData)) : null
+    // Blocks the two layouts show in different places, each written once.
+    const veles = showVeles && (
+      <View style={{ marginTop: VELES_BANNER_GAP }}>
+        <VelesBanner lang={lang} onPress={() => openVeles(lang)} />
+      </View>
+    )
+    // Duyurular: no tile, a banner (Berke 2026-10-11). Nothing at all for production users
+    // until the flag flips; dev and ADA Preview show it (constants/redesign.js DUYURULAR).
+    const duyurular = DUYURULAR && (
+      <View style={{ marginTop: WIDGET_GAP }}>
+        <DuyurularBanner lang={lang} onPress={onShowDuyurular} />
+      </View>
+    )
+    const strip = (
+      <View style={{ marginTop: WIDGET_GAP }}>
+        <StripSlider slides={stripSlides} loading={stripLoading} lang={lang}
+          paused={stripPaused} onPress={handleStripPress} onDismiss={dismissStripItem} />
+      </View>
+    )
+    // One prompt at a time: hidden while the tour chip is armed (@trnc_tour_chip).
+    const customise = (
+      <>
+        {customiseDone === false && !tourChipArmed && (
+          <CustomiseCard lang={lang}
+            onOpen={() => { markCustomiseCardDone(); setCustomiseDone(true); setFavEditOpen(true) }}
+            onDismiss={() => { markCustomiseCardDone(); setCustomiseDone(true) }} />
+        )}
+      </>
+    )
     return (
       <>
-        <SplashStatusBar style={overCanvas ? 'dark' : 'light'} />
+        <SplashStatusBar style={HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
         {/* keyed: Tüm hizmetler swaps in at the same tree position, and an unkeyed ScrollView would be
             reused with that page's offset */}
         <ScrollView key="hub" {...hubMem} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
@@ -1077,29 +1117,43 @@ export default function HomeScreen({
           onScroll={e => {
             hubMem.onScroll(e)
             const y = e.nativeEvent.contentOffset.y
-            const over = y > heroH - 12
+            // New layout: no photo, so "over" only means something has scrolled under the status strip.
+            const over = y > (HOME_LAYOUT ? STRIP_LINE_AFTER : heroH - 12)
             if (over !== overCanvas) setOverCanvas(over)
+            if (HOME_LAYOUT) return   // no Oli bar to pause
             const oli = y < heroH + (showVeles ? VELES_BANNER_BLOCK_H : 0) + 16 + OLI_BAR_H
             if (oli !== oliOnScreen) setOliOnScreen(oli)
           }}
           contentContainerStyle={{ paddingBottom: tabFootprint + FADE_H + 8 }}>
-          <RedesignHero region={region} lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
-            onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
-            onOpenPlace={openPlaceById} weatherData={weatherData} onOpenWeather={() => setWeatherOpen(true)}
-            weatherRef={weatherRef} compact={compact} />
-
+          {HOME_LAYOUT ? (
+            <HomeTopRow lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
+              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef} />
+          ) : (
+            <RedesignHero region={region} lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
+              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
+              onOpenPlace={openPlaceById} weatherData={weatherData} onOpenWeather={() => setWeatherOpen(true)}
+              weatherRef={weatherRef} compact={compact} />
+          )}
           <View style={s.rBelow}>
-            {showVeles && (
-              <View style={{ marginTop: VELES_BANNER_GAP }}>
-                <VelesBanner lang={lang} onPress={() => openVeles(lang)} />
-              </View>
+            {HOME_LAYOUT ? (
+              <>
+                {strip}
+                <View style={{ marginTop: WIDGET_GAP }}>
+                  <CityLine lang={lang} region={region} liveRegion={liveRegion} locationDenied={locationDenied}
+                    onEnableLocation={onEnableLocation} weatherData={weatherData}
+                    onOpenWeather={() => setWeatherOpen(true)} weatherRef={weatherRef} />
+                </View>
+              </>
+            ) : (
+              <>
+                {veles}
+                {!hideHeaderActions && (
+                  <View style={{ marginTop: 16 }}>
+                    <OliBar lang={lang} onPress={onOpenOli} active={oliOnScreen} barRef={searchRef} />
+                  </View>
+                )}
+              </>
             )}
-            {!hideHeaderActions && (
-              <View style={{ marginTop: 16 }}>
-                <OliBar lang={lang} onPress={onOpenOli} active={oliOnScreen} barRef={searchRef} />
-              </View>
-            )}
-
             <View ref={dutyBannerRef} collapsable={false} style={s.rWidgets}>
               <View style={s.rCol}>
                 <DutyTile summary={dutySummary} lang={lang} onPress={onShowDutyList} onRetry={onRetryDuty} height={tileH} />
@@ -1117,25 +1171,7 @@ export default function HomeScreen({
               </View>
             )}
 
-            {/* Duyurular: no tile, a banner (Berke 2026-10-11). Nothing at all for production users
-                until the flag flips; dev and ADA Preview show it (constants/redesign.js DUYURULAR). */}
-            {DUYURULAR && (
-              <View style={{ marginTop: WIDGET_GAP }}>
-                <DuyurularBanner lang={lang} onPress={onShowDuyurular} />
-              </View>
-            )}
-
-            <View style={{ marginTop: WIDGET_GAP }}>
-              <StripSlider slides={stripSlides} loading={stripLoading} lang={lang} paused={stripPaused}
-                onPress={handleStripPress} onDismiss={dismissStripItem} />
-            </View>
-
-            {/* One prompt at a time: hidden while the tour chip is armed (@trnc_tour_chip). */}
-            {customiseDone === false && !tourChipArmed && (
-              <CustomiseCard lang={lang}
-                onOpen={() => { markCustomiseCardDone(); setCustomiseDone(true); setFavEditOpen(true) }}
-                onDismiss={() => { markCustomiseCardDone(); setCustomiseDone(true) }} />
-            )}
+            {HOME_LAYOUT ? <>{customise}{duyurular}{veles}</> : <>{duyurular}{strip}{customise}</>}
             <ServicesHeader lang={lang} onEdit={() => setFavEditOpen(true)} onSeeAll={() => setAllServicesOpen(true)} />
             <FavouritePanel ids={favIds} modules={byId} lang={lang} onPress={openModule} />
             <AllServicesButton lang={lang} count={visibleIds.filter(id => !ON_HOME_TOP.has(id)).length} onPress={() => setAllServicesOpen(true)} />
@@ -1146,8 +1182,12 @@ export default function HomeScreen({
           </View>
         </ScrollView>
 
-        {/* The solid strip under the status bar once the photo is gone. */}
-        {overCanvas && <View pointerEvents="none" style={[s.rStatusStrip, { height: insets.top }]} />}
+        {/* The solid strip under the status bar once the photo is gone. The new layout has no photo: the
+            strip is always there, and its hairline shows only once content is under it. */}
+        {(HOME_LAYOUT || overCanvas) && (
+          <View testID="home-status-strip" pointerEvents="none"
+            style={[s.rStatusStrip, !overCanvas && s.rStatusStripRest, { height: insets.top }]} />
+        )}
 
         <WeatherSheet visible={weatherOpen} weatherData={weatherData} lang={lang} locale={locale}
           photo={wxPhoto?.source} onClose={() => setWeatherOpen(false)} />
@@ -1297,7 +1337,7 @@ export default function HomeScreen({
       return (
         <View style={fr.sheet}>
           <View style={fr.top}>
-            <OnPhotoLabel textStyle={fr.title} numberOfLines={0} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
+            <OnPhotoLabel style={fr.titlePill} textStyle={[fr.title, headingFace(lang)]} numberOfLines={0} maxFontSizeMultiplier={1.25} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
             <OnPhotoLabel style={fr.sub} numberOfLines={0}>{t('medIntroSub', lang)}</OnPhotoLabel>
             <View style={fr.search}>
               <Feather name="search" size={18} color={colors.textSecondary} />
@@ -1348,7 +1388,7 @@ export default function HomeScreen({
               <Text style={[fr.chipText, langFilter && fr.chipTextOn]}>{t('myLang', lang)}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={fr.chip} onPress={() => onShowDutyList?.()} accessibilityRole="button">
-              <Ionicons name="medkit-outline" size={14} color={colors.textSecondary} />
+              <ModuleIcon mod={moduleById('duty')} size={14} color={colors.textSecondary} />
               <Text style={fr.chipText}>{t('chipDutyPharmacies', lang)}</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -1373,7 +1413,9 @@ export default function HomeScreen({
                   accessibilityRole="button"
                 >
                   <View style={[fr.dutyIcon, rosterOk && { backgroundColor: CAT.health.bg }]}>
-                    <Ionicons name={rosterOk ? 'medkit-outline' : 'alert-circle-outline'} size={20} color={CAT.health.ink} />
+                    {rosterOk
+                      ? <ModuleIcon mod={moduleById('duty')} size={20} color={CAT.health.ink} />
+                      : <Ionicons name="alert-circle-outline" size={20} color={CAT.health.ink} />}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[fr.dutyTitle, !rosterOk && { color: colors.dangerInk }]}>
@@ -1915,6 +1957,7 @@ const s = StyleSheet.create({
   // so the strip sits on it with no band; only the hairline marks where content scrolls under.
   rStatusStrip: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.pageTop,
                   borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+  rStatusStripRest: { borderBottomWidth: 0 },
   rBelow:       { paddingHorizontal: PAGE_INSET },
   rWidgets:     { flexDirection: 'row', gap: 12, marginTop: 12 },
   rCol:         { flex: 1 },
@@ -2092,6 +2135,8 @@ const fr = StyleSheet.create({
   sheet:      { flex: 1, marginHorizontal: -16 },
   top:        { flexShrink: 0, paddingHorizontal: 16, paddingTop: 20 },
   title:      { ...TYPE.pageTitle, color: '#FFFFFF' },
+  // Russian takes two lines on a 360pt phone; full pill ends would clip its second line.
+  titlePill:  { borderRadius: radii.card },
   sub:        { marginTop: 6 },
   search:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, minHeight: 48, paddingLeft: 14, paddingRight: 2,
                 backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder },

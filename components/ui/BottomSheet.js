@@ -3,7 +3,8 @@ import {
   Modal, View, Text, Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, Platform, AccessibilityInfo, Keyboard, Dimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, type, radii, motion } from '../../constants/theme'
+import { colors, type, scale, radii, motion } from '../../constants/theme'
+import { headingFace } from '../../utils/headingFace'
 import { t } from '../../constants/i18n'
 import IconButton from './IconButton'
 
@@ -20,10 +21,14 @@ import IconButton from './IconButton'
 // returning true means it handled the press and the sheet stays.
 // `liftForKeyboard`: Android only. The Modal is statusBarTranslucent, so the keyboard does not resize it and a
 // sheet with a text field stays behind the keyboard (organiser form, 19 Dec). Opt-in, so other sheets keep their look.
+// `liftForKeyboard="all"`: iPhone too. KeyboardAvoidingView cannot do it here: it compares its frame inside the sheet with the
+// keyboard's place on the screen, so in a bottom sheet it pads by nothing.
+// `titleMaxScale`: opt-in cap on the title's text scaling, for a sheet that must also fit a keyboard.
 // `titleLabel`: opt-in spoken label when the visible title is shortened.
+// `adaHeading`: the title is one of ADA's own headings (never a name or partner text).
 // `locked`: opt-in. While true the backdrop, the X (shown dimmed), the drag and Android back do nothing (a decision is running and must not be walked away
 // from). A sheet that becomes locked while it is being dragged, or is let go while locked, springs back to its place.
-export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel }) {
+export default function BottomSheet({ visible, onClose, title, lang, children, maxHeight = 0.88, overlay = null, onBackFirst, liftForKeyboard = false, locked = false, titleLabel, titleMaxScale, adaHeading = false }) {
   const insets = useSafeAreaInsets()
   const { height: winH } = useWindowDimensions()
   const shown = visible === true
@@ -37,7 +42,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
   const [lift, setLift] = useState(0)
   const [layoutTick, setLayoutTick] = useState(0)
   const liftY = useRef(new Animated.Value(0)).current
-  const lifting = liftForKeyboard && Platform.OS === 'android'
+  const lifting = liftForKeyboard === 'all' || (liftForKeyboard && Platform.OS === 'android')
   const shiftY = useRef(Animated.add(y, liftY)).current
   useEffect(() => { if (!mounted) liftY.setValue(0) }, [mounted])
   useEffect(() => {
@@ -112,7 +117,7 @@ export default function BottomSheet({ visible, onClose, title, lang, children, m
           <View style={s.grabber} />
           {!!title && (
             <View style={s.header}>
-              <Text style={s.title} accessibilityRole="header" accessibilityLabel={titleLabel}>{title}</Text>
+              <Text style={adaHeading ? [s.title, scale.heading, headingFace(lang)] : s.title} accessibilityRole="header" accessibilityLabel={titleLabel} maxFontSizeMultiplier={titleMaxScale}>{title}</Text>
               <IconButton icon="close" onPress={requestClose} disabled={locked === true} accessibilityLabel={t('uiClose', lang)} />
             </View>
           )}
@@ -135,11 +140,12 @@ function KeyboardLift({ rootRef, tick, onLift }) {
     return m && m.screenY > 0 ? Math.round(m.screenY) : null
   })
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', e => {
+    const ios = Platform.OS === 'ios'
+    const show = Keyboard.addListener(ios ? 'keyboardWillChangeFrame' : 'keyboardDidShow', e => {
       const { height, screenY } = e.endCoordinates
       setKbTop(screenY > 0 ? Math.round(screenY) : Math.round(Dimensions.get('screen').height - height))
     })
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKbTop(null))
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKbTop(null))
     return () => { show.remove(); hide.remove(); onLift(0) }
   }, [])
   useEffect(() => {

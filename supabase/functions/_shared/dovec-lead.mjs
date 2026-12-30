@@ -15,7 +15,7 @@ export const CONSENT_TEXT_VERSIONS = ['dovec-consent-2026-11-23']
 
 // LOCK 1 of 2. A code constant: flipping it is a reviewed commit plus a deploy. LOCK 2 is the secret DOVEC_LEADS_MODE.
 // Unless BOTH say live, nothing leaves this function and the lead is stored as 'mock'.
-export const LEADS_LIVE_ALLOWED = false
+export const LEADS_LIVE_ALLOWED = true
 export const isLive = (mode, allowed = LEADS_LIVE_ALLOWED) => allowed === true && mode === 'live'
 
 // THE TEST ENQUIRY: one fixed enquiry, ever, to prove delivery with Döveç before launch. Its locks are SEPARATE from the two

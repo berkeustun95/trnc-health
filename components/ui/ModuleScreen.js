@@ -58,7 +58,7 @@ export const MODULE_PHOTO = {
 // fullBleed: the photo from the very top, under the status bar — main's Sağlık facility list
 // (HomeScreen) is the one PageBackground that sat OUTSIDE its SafeAreaView; every other module's
 // started below the status bar.
-export default function ModuleScreen({ topic, fullBleed = false, children, style }) {
+export default function ModuleScreen({ topic, fullBleed = false, headerBand = HEADER_BAND, children, style }) {
   const insets = useSafeAreaInsets()
   const photo = MODULE_PHOTO[topic]
   return (
@@ -77,9 +77,9 @@ export default function ModuleScreen({ topic, fullBleed = false, children, style
           </View>
         )}
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${MODULE_TINT})` }]} />
-        <View pointerEvents="none" style={[s.band, { top: 0, height: insets.top + HEADER_BAND, backgroundColor: `rgba(0,0,0,${HEADER_SCRIM})` }]} />
+        <View pointerEvents="none" style={[s.band, { top: 0, height: insets.top + headerBand, backgroundColor: `rgba(0,0,0,${HEADER_SCRIM})` }]} />
         <Image pointerEvents="none" source={DARK_FADE} resizeMode="stretch"
-          style={[s.band, { top: insets.top + HEADER_BAND, height: SCRIM_FADE, opacity: HEADER_SCRIM / 0.6 }]} />
+          style={[s.band, { top: insets.top + headerBand, height: SCRIM_FADE, opacity: HEADER_SCRIM / 0.6 }]} />
         {children}
       </View>
     </OnPhotoContext.Provider>
@@ -87,10 +87,10 @@ export default function ModuleScreen({ topic, fullBleed = false, children, style
 }
 
 // White text straight on the photo (a count, a date, a section label): on a dark pill.
-export function OnPhotoLabel({ children, style, textStyle, numberOfLines = 1, accessibilityRole }) {
+export function OnPhotoLabel({ children, style, textStyle, numberOfLines = 1, maxFontSizeMultiplier, accessibilityRole }) {
   return (
     <View style={[s.pill, style]}>
-      <Text style={[s.pillText, textStyle]} numberOfLines={numberOfLines} accessibilityRole={accessibilityRole}>{children}</Text>
+      <Text style={[s.pillText, textStyle]} numberOfLines={numberOfLines} maxFontSizeMultiplier={maxFontSizeMultiplier} accessibilityRole={accessibilityRole}>{children}</Text>
     </View>
   )
 }

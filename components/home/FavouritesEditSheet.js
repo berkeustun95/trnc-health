@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react'
 import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, radius, TAP, type, category as CATEGORY } from '../../constants/theme'
+import { colors, radius, TAP, type, scale, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
+import { headingFace } from '../../utils/headingFace'
 import { tileLabel } from '../../constants/homeModules'
 import { moduleById, categoryOf, HOME_GROUPS } from '../../constants/homeGroups'
 import { FAVOURITE_SLOTS, resolveFavourites, SLOT_LABEL_PX, SLOT_LABEL_FIT } from '../../constants/homeFavourites'
 import ModuleTile from './ModuleTile'
+import ModuleIcon from '../ui/ModuleIcon'
 import Pulse from '../ui/Pulse'
 import { Swap } from '../ui/IconSwap'
 import { haptic } from '../ui/haptics'
@@ -53,7 +55,7 @@ function SlotBox({ mod, index, selected, lang, onPress, bump }) {
         accessibilityLabel={`${index + 1}. ${mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}`}
       >
         {mod
-          ? <Ionicons name={mod.icon} size={22} color={selected ? colors.primary : colors.textSecondary} />
+          ? <ModuleIcon mod={mod} size={22} color={selected ? colors.primary : colors.textSecondary} />
           : <Ionicons name="add" size={22} color={colors.textSecondary} />}
         <Text
           style={[s.slotLabel, { fontSize: px, height: Math.ceil(SLOT_LINE_H * 2 * cap) }, selected && s.slotLabelSelected]}
@@ -117,7 +119,8 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <TouchableOpacity style={s.backdropTap} activeOpacity={1} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.header}>
-            <Text style={s.title}>{t('favEditTitle', lang)}</Text>
+            {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
+            <Text style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
             <TouchableOpacity onPress={() => onSave(draft)} style={s.doneBtn} accessibilityRole="button">
               <Text style={s.done}>{t('favDone', lang)}</Text>
             </TouchableOpacity>

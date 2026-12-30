@@ -8,11 +8,11 @@ import Button from './Button'
 // "There is genuinely nothing here." NEVER used for a failed fetch — that is ErrorState.
 // An empty result from a table that cannot legitimately be empty is an error (CLAUDE.md).
 // On a module photo (ModuleScreen) the whole state sits in a 93% white card.
-export default function EmptyState({ icon = 'albums-outline', category, title, message, action, style }) {
+export default function EmptyState({ icon = 'albums-outline', mod, category, title, message, action, style }) {
   const onPhoto = useOnPhoto()
   return (
     <View style={[s.wrap, onPhoto && s.card, style]}>
-      <CategoryIcon icon={icon} category={category} size={56} />
+      <CategoryIcon icon={icon} mod={mod} category={category} size={56} />
       {!!title && <Text style={s.title}>{title}</Text>}
       {!!message && <Text style={s.msg}>{message}</Text>}
       {!!action && <Button variant="secondary" title={action.label} onPress={action.onPress} wrap={action.wrap} style={s.btn} />}

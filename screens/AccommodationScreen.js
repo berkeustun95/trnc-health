@@ -11,7 +11,7 @@ import PageBackground from '../components/PageBackground'
 import AccommodationListTopSlot from '../components/ads/AccommodationListTopSlot'
 import AccommodationListInlineSlot from '../components/ads/AccommodationListInlineSlot'
 import AccommodationListBottomSlot from '../components/ads/AccommodationListBottomSlot'
-import PropertyDetailScreen from './PropertyDetailScreen'
+import PropertyDetailScreen, { INTENT_ICON } from './PropertyDetailScreen'
 import DormPartnerScreen from './DormPartnerScreen'
 import NorthHousesTab from './NorthHousesTab'
 import NorthHousesApartmentScreen from './NorthHousesApartmentScreen'
@@ -21,7 +21,8 @@ import DovecEntryCard from '../components/dovec/DovecEntryCard'
 import DovecProjectsScreen from './DovecProjectsScreen'
 import { loadDovec } from '../utils/loadDovec'
 import { dovecShown } from '../constants/dovec'
-import { colors, shadow, radii, type, elevation, category, TAP, listBottomPad, motion } from '../constants/theme'
+import { colors, shadow, radii, type, scale, elevation, category, TAP, listBottomPad, motion, space, ellipsizeSlack } from '../constants/theme'
+import { headingFace } from '../utils/headingFace'
 import useReduceMotion from '../utils/useReduceMotion'
 import { REDESIGN, DOVEC_PREVIEW } from '../constants/redesign'
 import { OnPhotoContext } from '../components/ui/onPhoto'
@@ -173,6 +174,25 @@ function intentLabel(intent, lang) {
   return intent
 }
 
+export function IntentBadge({ intent, lang }) {
+  if (!REDESIGN) {
+    return (
+      <View pointerEvents="none" style={[cs.intentBadge,
+        intent === 'sale' && cs.intentBadgeSale,
+        intent === 'short_term' && cs.intentBadgeShort]}>
+        <Text style={cs.intentBadgeText}>{intentLabel(intent, lang)}</Text>
+      </View>
+    )
+  }
+  const icon = INTENT_ICON[intent]
+  return (
+    <View pointerEvents="none" style={cs.intentBadge}>
+      {!!icon && <Ionicons name={icon} size={20} color={colors.primaryDark} />}
+      <Text style={cs.intentBadgeText} numberOfLines={1}>{intentLabel(intent, lang)}</Text>
+    </View>
+  )
+}
+
 function tabLabel(tab, lang) {
   if (tab === 'dorm') return t('accomDorms', lang)
   if (tab === 'daily_rental') return t('nhTab', lang)
@@ -318,7 +338,7 @@ function PropertyCard({ item, lang, onPress }) {
         ) : (
           <TouchableOpacity activeOpacity={0.92} onPress={onPress} style={cs.imagePlaceholder}
             accessibilityRole="button" accessibilityLabel={item.title}>
-            <Ionicons name="home-outline" size={44} color={REDESIGN ? category.homeLife.ink : colors.border} />
+            <Ionicons name="home-outline" size={44} color={REDESIGN ? category.ada.ink : colors.border} />
           </TouchableOpacity>
         )}
 
@@ -327,11 +347,7 @@ function PropertyCard({ item, lang, onPress }) {
             starts underneath it — the swipe would simply die wherever a badge happens to
             be. They were inert decoration before because the whole card was one press
             target; they are in the gesture path now. */}
-        <View pointerEvents="none" style={[cs.intentBadge,
-          item.intent === 'sale' && cs.intentBadgeSale,
-          item.intent === 'short_term' && cs.intentBadgeShort]}>
-          <Text style={cs.intentBadgeText}>{intentLabel(item.intent, lang)}</Text>
-        </View>
+        <IntentBadge intent={item.intent} lang={lang} />
 
         <View pointerEvents="none" style={cs.priceBadge}>
           <Text style={cs.priceBadgeText}>
@@ -600,6 +616,8 @@ export default function AccommodationScreen({
   }, [intent, district, area, propType, beds, currency, priceMin, priceMax,
       plotMin, furnished, period, effectiveSort, isSale, isRent])
 
+  // Counts entries to Yurtlar. An Emlak answer asked for before the latest one is dropped: it would replace the partner list.
+  const dormVisits = useRef(0)
   const load = useCallback(async (pageNum = 0) => {
     // ─── THE DORM SEGMENT NEVER TOUCHES SUPABASE ──────────────────────────────
     // Partners are config, so there is no fetch, no error path and no second page. This
@@ -612,6 +630,7 @@ export default function AccommodationScreen({
       return
     }
     if (isDorm) {
+      dormVisits.current += 1
       setItems(DORM_PARTNERS)
       setTotal(DORM_PARTNERS.length)
       setDone(true)
@@ -624,7 +643,9 @@ export default function AccommodationScreen({
     if (pageNum === 0) { setLoading(true); setLoadError(false) } else setLoadingMore(true)
     setMoreError(false)
     const from = pageNum * PAGE
+    const visit = dormVisits.current
     const { data, count, error } = await buildQuery().range(from, from + PAGE - 1)
+    if (visit !== dormVisits.current) return
     if (!error && data) {
       setItems(prev => (pageNum === 0 ? data : [...prev, ...data]))
       setTotal(count ?? 0)
@@ -700,7 +721,7 @@ export default function AccommodationScreen({
     <Root>
     <SafeAreaView style={cs.safe} edges={['top']}>
       {REDESIGN ? (
-        <RScreenHeader onBack={onClose} title={t(TITLE_KEY, lang)} lang={lang} />
+        <RScreenHeader onBack={onClose} title={t(TITLE_KEY, lang)} lang={lang} adaHeading />
       ) : (
         <>
           <PageBackground topic="accommodation" />
@@ -754,7 +775,7 @@ export default function AccommodationScreen({
           <TouchableOpacity style={cs.clearIcon} onPress={clearAll}
             hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             accessibilityRole="button" accessibilityLabel={t('accomClear', lang)}>
-            <Feather name="x" size={18} color={REDESIGN ? colors.dangerInk : colors.danger} />
+            <Feather name="x" size={18} color={REDESIGN ? colors.textSecondary : colors.danger} />
           </TouchableOpacity>
         )}
       </PillRow>
@@ -817,7 +838,7 @@ export default function AccommodationScreen({
             // one entry and the list is not a query), so this is what the list does at
             // N=0, not something a user can currently see.
             isDorm ? null : REDESIGN ? (
-              <EmptyState icon="home-outline" category="homeLife"
+              <EmptyState icon="home-outline" category="ada"
                 title={t('accomNoResults', lang)} message={t('accomNoResultsSub', lang)} style={{ marginTop: 28 }} />
             ) : (
               <View style={cs.emptyWrap}>
@@ -871,10 +892,10 @@ export default function AccommodationScreen({
       <Modal visible={sheet === 'price'} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
         <KeyboardAwareForm>
         <Pressable style={cs.overlay} onPress={() => setSheet(null)}>
-          <Pressable style={[cs.sheet, cs.priceSheet, { paddingBottom: 20 + insets.bottom }]}>
+          <Pressable style={[cs.sheet, cs.priceSheet, { paddingBottom: space[16] + insets.bottom }]}>
             {/* Scrolls at large text sizes so Uygula always stays reachable above the system bar. */}
             <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={cs.sheetTitle}>{t('accomFilterPriceRange', lang)}</Text>
+            <Text style={[cs.sheetTitle, REDESIGN && headingFace(lang)]}>{t('accomFilterPriceRange', lang)}</Text>
             <View style={cs.currencyChips}>
               {CURRENCY_CODES.map(c => (
                 <TouchableOpacity key={c}
@@ -1031,7 +1052,7 @@ function EmlakFiltersSheet({ visible, onClose, onApply, lang, isSale, isRent, ap
   const clear = () => setD(x => ({ ...x, area: null, propType: null, beds: null, plotMin: '', furnished: null, period: null, sort: sortDefault }))
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard>
+    <BottomSheet visible={visible} onClose={onClose} title={t('accomFilters', lang)} lang={lang} liftForKeyboard adaHeading>
       {/* liftForKeyboard is Android-only; on iOS the scroll view insets itself above the keyboard so Min. arsa can be
           scrolled into view, and a drag puts the keyboard away to reach Uygula. */}
       <ScrollView style={fs.scroll} contentContainerStyle={fs.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
@@ -1129,7 +1150,7 @@ const fs = StyleSheet.create({
   scroll:       { flexShrink: 1 },
   content:      { paddingBottom: 8 },
   hidden:       { display: 'none' },
-  label:        { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary, marginTop: 14, marginBottom: 8 },
+  label:        { ...type.body, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary, marginTop: space[16], marginBottom: space[8] },
   chips:        { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip:         { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radii.pill,
                   borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
@@ -1165,7 +1186,7 @@ const legacyCs = StyleSheet.create({
   // lines, which is why one wrapped line costs 32.9pt (chip) + 8pt (gap) = 40.9pt.
   // flexShrink:0 is load-bearing and more so than before — see the comment at the markup.
   intentBar:           { flexDirection: 'row', flexWrap: 'wrap', flexGrow: 0, flexShrink: 0,
-                         paddingHorizontal: 16, gap: 8, paddingBottom: 10 },
+                         paddingHorizontal: 16, gap: 8, paddingBottom: space[12] },
   intentTab:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.cardBg },
   intentTabActive:     { backgroundColor: colors.primary },
   intentTabText:       { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
@@ -1252,7 +1273,7 @@ const legacyCs = StyleSheet.create({
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipText:    { fontSize: 13, fontFamily: 'Inter_700Bold', color: colors.textSecondary },
   currencyChipTextActive: { color: colors.primary },
-  priceRow:            { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+  priceRow:            { flexDirection: 'row', alignItems: 'center', gap: space[8], marginBottom: 16 },
   priceDash:           { fontSize: 18, color: colors.textSecondary },
   input:               { borderWidth: 1.5, borderColor: colors.border, borderRadius: 12, padding: 12, fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textPrimary, backgroundColor: colors.surface },
   applyBtn:            { backgroundColor: colors.primary, borderRadius: 14, padding: 14, alignItems: 'center' },
@@ -1269,28 +1290,34 @@ const redesignCs = StyleSheet.create({
   intentTab:           { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radii.pill,
                          backgroundColor: colors.card, borderWidth: 1, borderColor: colors.fieldBorder },
   intentTabActive:     { backgroundColor: colors.primary, borderColor: colors.primary },
-  intentTabText:       { ...type.small, fontFamily: 'Inter_500Medium', color: colors.textPrimary },
-  intentTabTextActive: { fontFamily: 'Inter_700Bold', color: colors.onPrimary },
-  tabBar:              { flexDirection: 'row', flexGrow: 0, flexShrink: 0, marginHorizontal: 16, marginBottom: 10,
+  intentTabText:       { ...scale.chip, color: colors.textPrimary },
+  intentTabTextActive: { fontFamily: 'Inter_600SemiBold', color: colors.onPrimary },
+  tabBar:              { flexDirection: 'row', flexGrow: 0, flexShrink: 0, marginHorizontal: 16, marginBottom: space[12],
                          padding: 3, borderRadius: radii.tile, backgroundColor: colors.card, ...elevation.card },
   tabSeg:              { flex: 1, minHeight: TAP - 4, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: radii.md },
   tabSegText:          { ...type.body, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
   clearIcon:           { width: 36, height: 36, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center',
-                         backgroundColor: colors.dangerLight },
+                         backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.border },
+  intentDot:           { ...legacyCs.intentDot, backgroundColor: colors.primary },
+  // One look for every type (Berke, 2026-12-25): the icon tells sale, rent and short term apart, not the colour.
+  // Solid white, so 7.58 holds over any photo.
+  intentBadge:         { position: 'absolute', top: 12, left: 12, maxWidth: CARD_W - 24, flexDirection: 'row', alignItems: 'center', gap: 5,
+                         paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.card },
+  intentBadgeText:     { ...type.small, ...ellipsizeSlack, flexShrink: 1, fontFamily: 'Inter_700Bold', color: colors.primaryDark },
   listContent:         { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   card:                { backgroundColor: 'rgba(255,255,255,0.93)', borderRadius: 20, marginBottom: 12, overflow: 'hidden', ...elevation.card },
   dormName:            { ...type.sheetTitle, color: colors.textPrimary },
   dormMetaText:        { flex: 1, ...type.small, color: colors.textSecondary },
-  cardBody:            { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 6 },
+  cardBody:            { paddingHorizontal: space[16], paddingTop: space[12], paddingBottom: space[16], gap: space[8] },
   title:               { ...type.rowTitle, color: colors.textPrimary },
-  placeText:           { flex: 1, ...type.meta, color: colors.textSecondary },
-  propType:            { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark, letterSpacing: 0.3 },
+  placeText:           { flex: 1, ...scale.meta, color: colors.textSecondary },
+  propType:            { ...scale.meta, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark, letterSpacing: 0.3 },
   specChip:            { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.xs, backgroundColor: colors.soft },
-  specText:            { ...type.meta, color: colors.textSecondary },
+  specText:            { ...scale.meta, color: colors.textSecondary },
   agencyName:          { ...type.caption, fontFamily: 'Inter_700Bold', color: colors.primaryDark, maxWidth: '45%' },
-  imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.homeLife.bg, alignItems: 'center', justifyContent: 'center' },
-  sheet:               { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, padding: 20, paddingBottom: 40 },
-  sheetTitle:          { ...type.sheetTitle, color: colors.textPrimary, marginBottom: 14 },
+  imagePlaceholder:    { width: CARD_W, height: CARD_IMAGE_H, backgroundColor: category.ada.bg, alignItems: 'center', justifyContent: 'center' },
+  sheet:               { backgroundColor: colors.card, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, padding: space[16], paddingBottom: space[32] },
+  sheetTitle:          { ...scale.heading, color: colors.textPrimary, marginBottom: space[16] },
   currencyChip:        { flexGrow: 1, flexShrink: 0, flexBasis: 'auto', minWidth: '21%', paddingHorizontal: 10, minHeight: TAP, justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card, alignItems: 'center' },
   currencyChipActive:  { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   currencyChipTextActive: { color: colors.primaryDark },

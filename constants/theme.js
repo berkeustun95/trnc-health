@@ -260,6 +260,7 @@ export const category = {
   explore:  { bg: '#F1EAFB', ink: '#6B3FB0' },   // Keşfet & Eğlence
   homeLife: { bg: '#FBF0E0', ink: '#92560C' },   // Ev & Yaşam
   city:     { bg: '#F7FEE7', ink: '#4D7C0F' },   // Şehir & Ulaşım
+  ada:      { bg: colors.primaryLight, ink: colors.primaryDark },   // ADA's own rows (Profil), no module group: 6.71
 }
 
 // Base C geometry, pt from the top of the screen: pageTop at 0, pageMid at midAt, pageBase at endAt.
@@ -267,7 +268,7 @@ export const pageCanvas = {
   gradient: { midAt: 260, endAt: 640 },
 }
 
-// Inter only, and only the four registered weights. Every role carries its family, so a
+// Inter, and only the four registered weights (ADA's own headings add Literata: utils/headingFace.js). Every role carries its family, so a
 // weight can never be set without one (a bare fontWeight renders in the system font on
 // Android — 109 such styles found by the 2026-09 audit).
 export const font = {
@@ -291,11 +292,25 @@ export const type = {
   display:        { fontSize: 30, lineHeight: 36, fontFamily: font.bold },
 }
 
+// The elegance-pass scale, beside `type` (whose values stay as they are). page/heading carry
+// font.bold as the fallback face; Literata comes from headingFace() at render.
+export const scale = {
+  page:    { fontSize: 28, lineHeight: 34, fontFamily: font.bold },
+  heading: { fontSize: 20, lineHeight: 26, fontFamily: font.bold },
+  name:    { fontSize: 16, lineHeight: 22, fontFamily: font.semibold },
+  body:    { fontSize: 15, lineHeight: 22, fontFamily: font.regular },
+  small:   { fontSize: 13, lineHeight: 18, fontFamily: font.regular },
+  chip:    { fontSize: 13, lineHeight: 18, fontFamily: font.semibold },
+  meta:    { fontSize: 12, lineHeight: 16, fontFamily: font.regular },
+}
+
 export const radii = {
   xs: 6, sm: 10, md: 12, tile: 16, card: 20, widget: 24, sheet: 28, pill: 999,
 }
 
-export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24 }
+// 4 icon to its text · 8 inside one group · 12 between cards · 16 screen edge, card inside, between
+// blocks · 24 before a new section · 32 page end. 20 is legacy: no new uses.
+export const space = { 4: 4, 8: 8, 12: 12, 16: 16, 20: 20, 24: 24, 32: 32 }
 
 // iOS shadow + Android elevation per level. shadowColor is textPrimary, as `shadow` above.
 const lift = (y, blur, opacity, elevation) => ({
