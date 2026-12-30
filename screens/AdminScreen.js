@@ -2126,6 +2126,11 @@ function UsersTab() {
   )
 }
 
+const CHANGE_FIELD_LABELS = {
+  phone: 'Phone', address: 'Address', opening_hours: 'Opening Hours',
+  description: 'About', languages: 'Languages',
+}
+
 function formatVal(val) {
   if (val == null || val === '') return '(empty)'
   if (Array.isArray(val)) return val.join(', ')
@@ -2146,7 +2151,7 @@ function DiffRow({ field, current, proposed }) {
   )
 }
 
-function ChangesTab() {
+export function ChangesTab() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(null)

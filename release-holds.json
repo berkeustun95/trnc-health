@@ -1278,6 +1278,14 @@
       "since": "2026-12-26",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat."
+    },
+    {
+      "pr": 944,
+      "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
+      "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
