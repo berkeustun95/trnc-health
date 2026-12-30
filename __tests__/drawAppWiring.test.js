@@ -60,7 +60,7 @@ test.each(['admin', 'provider', 'estate_agent', 'organizer', 'home_service_provi
 
 describe('push', () => {
   const body = block('const routePush = data => {')
-  const tap = (data, on) => run(body, { CHECKIN_DRAW: on, pushRoute, drawTarget, MODULE_FLAGS: {}, KTFF_FOLLOW: false, dutyFromPushRef: { current: false } }, { data })
+  const tap = (data, on, legal = false) => run(body, { CHECKIN_DRAW: on, pushRoute, drawTarget, MODULE_FLAGS: {}, KTFF_FOLLOW: false, dutyFromPushRef: { current: false }, drawLegalRef: { current: legal } }, { data })
 
   test('a draw push opens the main view', () => {
     expect(tap({ screen: 'draw' }, true)).toEqual([['openDraw', { view: 'main' }]])
@@ -74,6 +74,11 @@ describe('push', () => {
     expect(tap({ screen: 'profile' }, true)).toEqual([['setShowDraw', null], ['setActiveTab', 'profile']])
     expect(tap({ screen: 'duty' }, true)[0]).toEqual(['setShowDraw', null])
     expect(tap({ screen: 'no-such-screen' }, true)).toEqual([])
+  })
+
+  test('a privacy page the draw opened closes with it, and only that one', () => {
+    expect(names(tap({ screen: 'profile' }, true, true))).toContain('setShowLegal')
+    expect(names(tap({ screen: 'profile' }, true))).not.toContain('setShowLegal')
   })
 
   test('both pushRoute calls pass the gate', () => {

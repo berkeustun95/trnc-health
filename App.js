@@ -884,6 +884,8 @@ export default function App() {
   // The weekly draw (CHECKIN_DRAW): null | { view, ended, at }. `at` remounts the screen for a new push or row tap.
   const [showDraw, setShowDraw] = useState(null)
   const drawBackRef = useRef(null)
+  const drawLegalRef = useRef(false)   // the open privacy page was opened by the draw, so it closes with it
+  useEffect(() => { if (!showLegal) drawLegalRef.current = false }, [showLegal])
   useEffect(() => { if (!showEatery) { setEateryOpenSlug(null); setEateryFromMap(false); setEateryOrderTap(null) } }, [showEatery])
   const closeEateryPartner = () => { if (eateryFromMap) setShowEatery(false); setEateryPartner(null) }
   const [showStudentHub, setShowStudentHub] = useState(false)
@@ -1989,6 +1991,7 @@ export default function App() {
       setShowMenu(false)
       setShowNotifs(false)
       setShowDraw(null)
+      if (drawLegalRef.current) setShowLegal(false)
     }
     if (!session) {
       dobIntentRef.current = null; orgIntentRef.current = null; setProfile(null); setProfileUid(null); heldProfileUidRef.current = null; setNotifications([]); setProviderFacility(undefined); setPendingClaim(undefined); setOwnsGarage(false); return
@@ -2208,7 +2211,7 @@ export default function App() {
   const routePush = data => {
     const route = pushRoute(data, { studentHub: MODULE_FLAGS.studentHub, ktffFollow: KTFF_FOLLOW, checkinDraw: CHECKIN_DRAW })
     // The draw screen sits high in the selector: any other destination closes it, or it would open unseen behind.
-    if (route && route !== 'draw') setShowDraw(null)
+    if (route && route !== 'draw') { setShowDraw(null); if (drawLegalRef.current) setShowLegal(false) }
     switch (route) {
       case 'draw': openDraw(drawTarget(route)); break
       case 'duty': dutyFromPushRef.current = true; setShowDutyList(true); break
@@ -3134,7 +3137,7 @@ export default function App() {
           onCreateAccount={gateSignUp}
           onAddBirthDate={() => { leaveDrawFor('profile'); setDobFocusAt(Date.now()) }}
           onOpenMap={() => { leaveDrawFor('map'); setMapRoutesMode(false); setMapEventsMode(false); setMapEventRange(null) }}
-          onOpenPrivacy={from => { setShowDraw(d => d && { ...d, view: 'rules', from }); setShowLegal(true) }} />
+          onOpenPrivacy={from => { drawLegalRef.current = true; setShowDraw(d => d && { ...d, view: 'rules', from }); setShowLegal(true) }} />
       </BLErrorBoundary>
     )
   } else if (showEvents) {
@@ -3861,7 +3864,7 @@ export default function App() {
         )}
         {activeTab === 'profile' && !(REDESIGN && isGuest(session)) && (
           <ProfileScreen
-            onOpenDraw={openDrawView}
+            onOpenDraw={adminPreview ? undefined : openDrawView}
             // Full height behind the floating tab bar, like Home and Keşfet: the screen pads
             // its own scroll and lifts its Save button above the bar (no TabBarPad here).
             underTabBar={REDESIGN}

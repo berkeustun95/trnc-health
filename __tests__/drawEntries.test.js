@@ -239,7 +239,7 @@ describe('mounting', () => {
   test('App hands out no opener when off, to a provider or admin role, or in admin preview', () => {
     const app = read('App.js')
     expect(app).toContain('const openDrawView = CHECKIN_DRAW && !NO_DRAW_ROLES.includes(profile?.role) ? view => openDraw({ view }) : undefined')
-    expect(app).toContain('onOpenDraw={adminPreview ? undefined : openDrawView}')
-    expect(app).toContain('onOpenDraw={openDrawView}')
+    // Home and Profil both.
+    expect(app.match(/onOpenDraw=\{adminPreview \? undefined : openDrawView\}/g)).toHaveLength(2)
   })
 })
