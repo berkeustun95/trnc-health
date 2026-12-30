@@ -150,7 +150,7 @@ test('Profile section titles change for customer accounts only', () => {
   expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
   expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.name, color: colors\.textPrimary \},/m)
   // The drop-downs exist for customers only; every other role keeps the open sections and the plain "Kişisel bilgiler" row.
-  expect(src).toContain('const drop = elegant ? { titleStyle: [sx.accordionTitle, headingFace(lang)] } : null')
+  expect(src).toContain('const drop = elegant ? { who: session?.user?.id, titleStyle: [sx.accordionTitle, headingFace(lang)] } : null')
   expect(src).toContain("<Text style={sx.accordionTitle}>{t('personalInfo', lang)}")
   expect(src.match(/titleStyle=\{sectionTitle\}/g)).toHaveLength(9)
   expect(src.match(/ drop=\{drop\}/g)).toHaveLength(9)

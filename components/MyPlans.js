@@ -50,7 +50,7 @@ export default function MyPlans({ session, lang, drop, sectionStyle, titleStyle,
   const summary = rows === null || loadError ? null
     : rows.length ? tCount('myPlansCount', rows.length, lang) : t('profileNoneYet', lang)
   return (
-    <ProfileSection drop={drop} title={t('myPlans', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
+    <ProfileSection id="plans" drop={drop} title={t('myPlans', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       {rows === null
         ? <View style={[s.row, s.skelRow]}><View style={s.thumb} /><View style={s.skelText}><View style={s.skelLine} /><View style={[s.skelLine, s.skelShort]} /></View></View>
         : loadError

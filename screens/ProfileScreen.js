@@ -47,7 +47,7 @@ import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constan
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
 import MyPlans from '../components/MyPlans'
-import ProfileSection, { DropRow, DropEnd, animateSection } from '../components/ProfileSection'
+import ProfileSection, { DropRow, DropEnd, animateSection, useSectionOpen } from '../components/ProfileSection'
 import EventsOrganiserRow from '../components/events/EventsOrganiserRow'
 import MuseumPassport from '../components/MuseumPassport'
 import { PRESET_AVATARS } from '../constants/avatars'
@@ -191,7 +191,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   const [deleting, setDeleting]                 = useState(false)
   const [deleteError, setDeleteError]           = useState(null)
   const [selectedCC, setSelectedCC]             = useState('+90')
-  const [personalOpen, setPersonalOpen]         = useState(false)
+  const [personalOpen, setPersonalOpen]         = useSectionOpen(profile?.role === 'customer' ? session?.user?.id : null, 'personal')
   // Mirrors the column, not a form field: it is written the moment it is switched, with
   // no Save button between the decision and the record. Withdrawing a consent must be at
   // least as easy as giving it, and a withdrawal that waits for a second tap is not.
@@ -223,9 +223,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // also required), and only can_see_student_lists() knows the whole rule.
   const [canSee, setCanSee]                     = useState(null)
 
-  function toggleSection(setter) {
+  function togglePersonal() {
     animateSection()
-    setter(v => !v)
+    setPersonalOpen(!personalOpen)
   }
 
   useEffect(() => {
@@ -835,7 +835,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   const elegant = profile?.role === 'customer'
   const sx = elegant ? customerStyles : s
   const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle
-  const drop = elegant ? { titleStyle: [sx.accordionTitle, headingFace(lang)] } : null   // Profil's drop-down sections: customers only
+  const drop = elegant ? { who: session?.user?.id, titleStyle: [sx.accordionTitle, headingFace(lang)] } : null   // Profil's drop-down sections: customers only
   const missingRequired =
     !form.first_name.trim() || !form.last_name.trim() || !form.display_name.trim() ||
     (!isCustomer && (!form.dobY || !form.dobM || !form.dobD || !form.nationality.trim())) ||
@@ -1082,9 +1082,9 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {drop ? (
             <DropRow title={t('personalInfo', lang)} titleStyle={drop.titleStyle} summary={(savedForm?.display_name ?? '').trim()}
-              open={personalOpen} onPress={() => toggleSection(setPersonalOpen)} />
+              open={personalOpen} onPress={togglePersonal} />
           ) : (
-          <TouchableOpacity style={s.accordionHeader} onPress={() => toggleSection(setPersonalOpen)} activeOpacity={0.7}
+          <TouchableOpacity style={s.accordionHeader} onPress={togglePersonal} activeOpacity={0.7}
             accessibilityRole="button" accessibilityState={{ expanded: personalOpen }} accessibilityLabel={t('personalInfo', lang)}>
             <Text style={sx.accordionTitle}>{t('personalInfo', lang)}</Text>
             <Ionicons name={personalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
@@ -1430,7 +1430,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
 
           {/* Bandabuliya: İlanlarım. App passes the handler only while MARKETPLACE is on (dev / Preview until go-live). */}
           {!!onOpenMyListings && !isGuest(session) && (
-            <ProfileSection drop={drop} title={t('menuMarketplace', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}>
+            <ProfileSection id="listings" drop={drop} title={t('menuMarketplace', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}>
               <Text style={sx.fieldHint}>{t('mkTagline', lang)}</Text>
               <TouchableOpacity style={[s.marketingRow, drop && { minHeight: TAP }]} onPress={onOpenMyListings} accessibilityRole="button" activeOpacity={0.7}>
                 <Text style={sx.marketingLabel}>{t('mkMine', lang)}</Text>
@@ -1440,7 +1440,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           )}
 
           {MODULE_FLAGS.studentHub && (
-            <ProfileSection drop={drop} title={t('menuStudentHub', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
+            <ProfileSection id="student" drop={drop} title={t('menuStudentHub', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
               summary={canSee === null ? null : t(canSee ? 'profileListed' : 'profileNotListed', lang)}>
               <View style={s.marketingRow}>
                 <Text style={sx.marketingLabel}>{t('pgListingOptIn', lang)}</Text>
@@ -1497,7 +1497,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           )}
 
           {blocks.length > 0 && (
-            <ProfileSection drop={drop} title={t('blockedPeople', lang)} summary={localDigits(blocks.length, lang)}
+            <ProfileSection id="blocked" drop={drop} title={t('blockedPeople', lang)} summary={localDigits(blocks.length, lang)}
               sectionStyle={s.blockedSection} titleStyle={sectionTitle}>
               {/* "Blocked reviewers" until 20261029 — this list now also holds people
                   blocked from a profile page or a conversation, so the heading had to
@@ -1545,7 +1545,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               off switch is scheduled for a later release is not a consent, and the
               wizard's hint already promises this row exists. */}
           {TERMS_CHECKBOX_LIVE && (
-            <ProfileSection drop={drop} title={t('marketingSectionTitle', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
+            <ProfileSection id="offers" drop={drop} title={t('marketingSectionTitle', lang)} sectionStyle={s.marketingSection} titleStyle={sectionTitle}
               summary={weekendOn === null ? null : tCount('profileSwitchesOn', (marketingOn ? 1 : 0) + (weekendOn ? 1 : 0), lang)}>
               <View style={s.marketingRow}>
                 <Text style={sx.marketingLabel}>{t('pgMarketingOptIn', lang)}</Text>

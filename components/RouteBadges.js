@@ -79,7 +79,7 @@ export function OwnRouteBadges({ session, lang, drop, sectionStyle, titleStyle, 
   const summary = t('badgesProgress', lang)
     .replace('{n}', localDigits(routes.filter(r => earned.has(r.id)).length, lang)).replace('{total}', localDigits(routes.length, lang))
   return (
-    <ProfileSection drop={drop} title={t('badgesTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
+    <ProfileSection id="badges" drop={drop} title={t('badgesTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={b.grid}>
         {routes.map(r => (
           <Badge key={r.id} route={r} lang={lang} earned={earned.has(r.id)}

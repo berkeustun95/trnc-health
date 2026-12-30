@@ -49,6 +49,35 @@ test('closed on opening, opens and closes on tap, and says so to a screen reader
   expect([row(tree).props.accessibilityState.expanded, inside()]).toEqual([false, 0])
 })
 
+test('an open section is still open after Profil is left and opened again; another account, and a restarted app, start closed', async () => {
+  const el = (who, id = 'a') => <ProfileSection id={id} drop={{ who, titleStyle: {} }} title="Rozet"><Text>inside</Text></ProfileSection>
+  const expanded = async (...a) => { const tree = await mount(el(...a)); const v = row(tree).props.accessibilityState.expanded; act(() => tree.unmount()); return v }
+  const tap = async (...a) => { const tree = await mount(el(...a)); act(() => row(tree).props.onPress()); act(() => tree.unmount()) }
+  expect(await expanded('u1')).toBe(false)
+  await tap('u1')
+  expect([await expanded('u1'), await expanded('u1', 'b')]).toEqual([true, false])
+  await tap('u1')
+  expect(await expanded('u1')).toBe(false)
+  await tap('u1')
+  expect(await expanded('u2')).toBe(false)
+  await tap('u2', 'b')
+  expect(await expanded('u1')).toBe(false)
+  expect(await expanded('u2', 'b')).toBe(true)
+  // Nothing is stored on the phone, so a restarted app starts closed.
+  expect(require('fs').readFileSync('components/ProfileSection.js', 'utf8')).not.toMatch(/AsyncStorage|SecureStore/)
+})
+
+test('every drop-down has its own id, so opening one never opens another', () => {
+  const fs = require('fs')
+  const files = ['screens/ProfileScreen.js', 'components/MyPlans.js', 'components/RouteBadges.js', 'components/MuseumPassport.js',
+    'components/checkins/MyCheckins.js', 'components/events/EventsOrganiserRow.js']
+  const src = files.map(f => fs.readFileSync(f, 'utf8')).join('\n')
+  const ids = [...src.matchAll(/<ProfileSection id="(\w+)"/g)].map(m => m[1])
+  expect(ids).toHaveLength((src.match(/<ProfileSection\b/g) || []).length)
+  expect(new Set([...ids, 'personal']).size).toBe(ids.length + 1)
+  expect(ids).toHaveLength(9)
+})
+
 test('without `drop` (every other role) the section is open and has no row to tap', async () => {
   const tree = await mount(<ProfileSection title="Rozet" summary="0 / 5"><Text>inside</Text></ProfileSection>)
   expect(row(tree)).toBeUndefined()

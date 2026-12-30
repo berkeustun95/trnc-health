@@ -64,7 +64,7 @@ export default function MuseumPassport({ session, lang, drop, sectionStyle, titl
     : t('passportProgress', lang).replace('{n}', localDigits(st.count, lang)).replace('{total}', localDigits(st.total, lang))
 
   return (
-    <ProfileSection drop={drop} title={t('passportTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
+    <ProfileSection id="passport" drop={drop} title={t('passportTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <Text style={s.progress}>
         {t('passportProgress', lang).replace('{n}', localDigits(st.count, lang)).replace('{total}', localDigits(st.total, lang))}
         {st.next != null && <Text style={s.next}>{`  ·  ${t('passportNext', lang).replace('{n}', localDigits(st.next - st.count, lang))}`}</Text>}
