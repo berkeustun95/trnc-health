@@ -1216,6 +1216,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Clear together with or after #938's hold. Merge with a merge commit, never squash."
     },
     {
+      "pr": 942,
+      "commit": "5e82e3976781510c1b1ff185821388e1f8bde080",
+      "what": "Icon follow-up to #892: tilted Tadilat hammer; the duty drawing in the health directory and the help sheet; the tow truck on the towing company page",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
       "pr": 940,
       "commit": "a4887bbb898b62aa9e40d3c13ce26438d61ed288",
       "what": "New Home layout part 1 behind HOME_LAYOUT_LIVE (off); a location tap the OS ignores opens Settings",
@@ -1236,14 +1244,6 @@
       "commit": "f2b9d5d0a7ce6ea40439010deec64e35c3f40754",
       "what": "Home icons: ADA's own line set for the 25 modules, one small picture each, today's icon as the fallback",
       "since": "2026-12-25",
-      "cleared": false,
-      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
-    },
-    {
-      "pr": 942,
-      "commit": "5e82e3976781510c1b1ff185821388e1f8bde080",
-      "what": "Icon follow-up to #892: tilted Tadilat hammer; the duty drawing in the health directory and the help sheet; the tow truck on the towing company page",
-      "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
