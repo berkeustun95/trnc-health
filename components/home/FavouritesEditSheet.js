@@ -13,6 +13,7 @@ import Pulse from '../ui/Pulse'
 import { Swap } from '../ui/IconSwap'
 import { haptic } from '../ui/haptics'
 import { PAGE_INSET, PANEL_GUTTER, TILE_PAD, TILE_WIDTH, labelCap } from './redesign/ServicePanels'
+import { TRIO_NARROW_BELOW } from './redesign/Widgets'
 
 // Düzenle — pin or replace the eight favourite slots.
 //
@@ -74,7 +75,7 @@ export const TOP_LABEL_PX = 10.5
 function TopBox({ mod, locked, selected, lang, onPress, bump }) {
   const { width } = useWindowDimensions()
   const cap = labelCap(width)
-  const px = Math.min(thirdTileFit(lang, mod?.id, width < 360) ?? TOP_LABEL_PX, TOP_LABEL_PX)
+  const px = Math.min(thirdTileFit(lang, mod?.id, width < TRIO_NARROW_BELOW) ?? TOP_LABEL_PX, TOP_LABEL_PX)
   return (
     <Pulse trigger={bump} style={s.topCell}>
       <TouchableOpacity
@@ -147,7 +148,9 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     // Taking the third tile's module into one of the eight swaps the two: the third tile gets what that box held.
     const swaps = hasThird && mod.id === thirdDraft
     if (swaps) {
-      setThirdDraft(resolveThirdTile({ id: resolved[selected], visible: visibleIds, not: mod.id }))
+      // Nöbetçi and Acil cannot go up there; the stand-in is then never one the user pinned in another box.
+      const otherPins = draft.filter((id, i) => id && i !== selected)
+      setThirdDraft(resolveThirdTile({ id: resolved[selected], visible: visibleIds, not: [mod.id, ...otherPins] }))
     }
     const next = [...draft]
     // No duplicates: a module already pinned elsewhere MOVES rather than appearing twice.
