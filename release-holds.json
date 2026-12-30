@@ -1396,6 +1396,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 959,
+      "commit": "6735c00d68dae8f81217d07bcd8a5ecf1f4a167f",
+      "what": "Night icon and night photo follow the real sunrise and sunset for the place the weather is for",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Berke's look on ADA Preview, then their production go"
     }
   ]
 }
