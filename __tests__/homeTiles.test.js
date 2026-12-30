@@ -43,7 +43,7 @@ describe('rules', () => {
     expect(resolveThirdTile({ id: 'pets', visible: VISIBLE })).toBe('pets')
     expect(resolveThirdTile({ id: 'cars', visible: VISIBLE })).toBe('liveScores')
     expect(resolveThirdTile({ id: 'duty', visible: VISIBLE })).toBe('liveScores')
-    expect(resolveThirdTile({ visible: VISIBLE, not: 'liveScores' })).toBe(DEFAULT_FAVOURITES.find(id => VISIBLE.includes(id)))
+    expect(resolveThirdTile({ visible: VISIBLE, not: ['liveScores'] })).toBe(DEFAULT_FAVOURITES.find(id => VISIBLE.includes(id)))
     expect(resolveThirdTile()).toBeNull()
     expect(['duty', 'emergency'].some(canBeThirdTile)).toBe(false)
   })

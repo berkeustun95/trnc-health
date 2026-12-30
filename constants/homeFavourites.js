@@ -103,8 +103,8 @@ export const canBeThirdTile = id => !AUTO_FILL_EXCLUDE.has(id)
 
 // The module the third tile shows. A stored id Home cannot show right now falls back to Canlı Skor; storage keeps it.
 // `not` = an id the caller has just put in one of the eight.
-export function resolveThirdTile({ id = null, visible = [], not = null } = {}) {
-  const ok = x => !!x && x !== not && canBeThirdTile(x) && visible.includes(x)
+export function resolveThirdTile({ id = null, visible = [], not = [] } = {}) {
+  const ok = x => !!x && !not.includes(x) && canBeThirdTile(x) && visible.includes(x)
   return [id, THIRD_TILE_DEFAULT, ...DEFAULT_FAVOURITES, ...visible].find(ok) ?? null
 }
 
