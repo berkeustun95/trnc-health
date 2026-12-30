@@ -491,9 +491,11 @@ export default function ExploreMapScreen({
   // logo and legal link visible above it (Maps terms: they may not be covered).
   const tabFoot = useTabBarFootprint()
   const mapBottom = underTabBar ? tabFoot : 0
-  const panelBottom = underTabBar ? tabFoot + 12 : undefined
-  // The Google logo sits bottom-left inside mapPadding and may not be covered: the pill goes above it.
-  const LOGO_CLEAR = 36
+  // The map provider's logo (bottom-left) and the OSM credit (bottom-right) sit just above mapBottom and may not be
+  // covered: every card, panel and pill starts above them. Apple's map has its "Legal" link under the credit.
+  const LOGO_CLEAR = Platform.OS === 'ios' && !GOOGLE_LAYER ? 56 : 36
+  const panelBottom = mapBottom + LOGO_CLEAR
+  const panelMax = share => Math.round(height * share) - (LOGO_CLEAR - 12)   // raised from 12: the top edge stays where it was
   // Harita / Liste / Check-in'ler: the chip-row cap (large system text grows the labels at most
   // 1.2×, not at all below 350dp). Measured 2026-10-02 at 320dp, 1.0×: tr 277, ru 274, ar 275
   // (Noto Naskh Arabic UI Bold, HarfBuzz-shaped) of 320; uncapped 1.3× left tr/ru 3–6dp spare.
@@ -1412,7 +1414,7 @@ export default function ExploreMapScreen({
             key={selectedRoute.id}
             route={selectedRoute}
             lang={lang}
-            maxHeight={Math.round(height * 0.55)}
+            maxHeight={panelMax(0.55)}
             review={review}
             onClose={closeRoute}
             onSelectStop={p => handOff(() => onSelectPlace?.(p))}
@@ -1472,8 +1474,8 @@ export default function ExploreMapScreen({
       {!routesMode && !eventsMode && !hotelsMode && !selected && !googlePlace && (nearOpen
         ? <NearNowPanel items={nearItems} hasPos={!!nearPos} locating={locating} onLocate={locateMe}
             onOpen={openNear} onClose={closeNear} nameOf={placeName} lang={lang}
-            bottom={panelBottom} maxHeight={Math.round(height * 0.5)} />
-        : <NearNowPill lang={lang} bottom={mapBottom + LOGO_CLEAR} onPress={() => setNearOpen(true)} />
+            bottom={panelBottom} maxHeight={panelMax(0.5)} />
+        : <NearNowPill lang={lang} bottom={panelBottom} onPress={() => setNearOpen(true)} />
       )}
 
       {loading && (
