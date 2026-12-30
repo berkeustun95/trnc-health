@@ -392,6 +392,7 @@ const SAME_AS_ENGLISH = {
   'menuMarketplace': Object.fromEntries(['Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']
     .map(l => [l, 'Bandabuliya is the brand name in every language (Berke, 2026-11-09); mkTagline says what it is'])),
   // ─── Araçlar (cars), 2026-11-07: the same word in these languages ──────────────────
+  'badgesProgress': { French: 'the French word is "badges" too (as badgesTitle, "Badges de parcours")' },
   'homeServicesTitle': { French: 'Services is the French word' },
   'carsFilterDistrict': { French: 'District is French (as ddDistrict)' },
   'carsRentalExtras': { Spanish: 'Extras is the Spanish word', German: 'Extras is the German word' },

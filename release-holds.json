@@ -1288,6 +1288,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat."
     },
     {
+      "pr": 946,
+      "commit": "6ddf79cf90469c97ef9fdcd121024bca3affc013",
+      "what": "Profil sections as drop-downs, closed when the app opens, remembered until it is closed, with a summary on each row (customer accounts)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
       "pr": 944,
       "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
       "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",
@@ -1302,6 +1310,14 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 951,
+      "commit": "007ecb86873c1762ee35fce0a3b2038a5a2c9c8f",
+      "what": "Admin Pending changes tab: warning when an approve or reject does not save, error with retry when loading fails, no false changes",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
     },
     {
       "pr": 948,
