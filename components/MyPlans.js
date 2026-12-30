@@ -6,13 +6,14 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../lib/supabase'
 import { IconButton, RemoteImage } from './ui'
 import { colors, type } from '../constants/theme'
-import { t } from '../constants/i18n'
+import { t, tCount } from '../constants/i18n'
 import { eventShareDay } from '../constants/eventShare'
 import { sortPlans } from '../utils/eventGoing'
 import { readableTitle } from '../utils/readableTitle'
+import ProfileSection from './ProfileSection'
 
 
-export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintStyle, onOpenEvent }) {
+export default function MyPlans({ session, lang, drop, sectionStyle, titleStyle, hintStyle, onOpenEvent }) {
   const uid = session?.user?.id
   const signedIn = !!uid && !isGuest(session)
   const [rows, setRows] = useState(null)
@@ -46,9 +47,10 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
   }
 
   if (!signedIn) return null
+  const summary = rows === null || loadError ? null
+    : rows.length ? tCount('myPlansCount', rows.length, lang) : t('profileNoneYet', lang)
   return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('myPlans', lang)}</Text>
+    <ProfileSection id="plans" drop={drop} title={t('myPlans', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       {rows === null
         ? <View style={[s.row, s.skelRow]}><View style={s.thumb} /><View style={s.skelText}><View style={s.skelLine} /><View style={[s.skelLine, s.skelShort]} /></View></View>
         : loadError
@@ -79,7 +81,7 @@ export default function MyPlans({ session, lang, sectionStyle, titleStyle, hintS
           )
         })}
       {!!error && <Text style={s.error}>{error}</Text>}
-    </View>
+    </ProfileSection>
   )
 }
 

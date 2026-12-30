@@ -19,8 +19,9 @@ import { supabase } from '../lib/supabase'
 import { REGION_LABEL_KEY } from '../constants/regions'
 import { ROUTE_COLOR } from '../constants/walkingRoutes'
 import { colors } from '../constants/theme'
-import { t } from '../constants/i18n'
+import { t, localDigits } from '../constants/i18n'
 import { medalDate } from '../utils/routeMedals'
+import ProfileSection from './ProfileSection'
 
 const loadRoutes = () => supabase.from('walking_routes')
   .select('id, region, sort_order').eq('is_active', true).order('sort_order')
@@ -39,7 +40,7 @@ function Badge({ route, lang, earned, sub }) {
   )
 }
 
-export function OwnRouteBadges({ session, lang, sectionStyle, titleStyle, labelStyle, rowStyle, hintStyle }) {
+export function OwnRouteBadges({ session, lang, drop, sectionStyle, titleStyle, labelStyle, rowStyle, hintStyle }) {
   const uid = session?.user?.id
   const [routes, setRoutes] = useState(null)
   const [earned, setEarned] = useState(new Map())
@@ -75,9 +76,10 @@ export function OwnRouteBadges({ session, lang, sectionStyle, titleStyle, labelS
   }
 
   if (!routes?.length) return null
+  const summary = t('badgesProgress', lang)
+    .replace('{n}', localDigits(routes.filter(r => earned.has(r.id)).length, lang)).replace('{total}', localDigits(routes.length, lang))
   return (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('badgesTitle', lang)}</Text>
+    <ProfileSection id="badges" drop={drop} title={t('badgesTitle', lang)} summary={summary} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       <View style={b.grid}>
         {routes.map(r => (
           <Badge key={r.id} route={r} lang={lang} earned={earned.has(r.id)}
@@ -90,7 +92,7 @@ export function OwnRouteBadges({ session, lang, sectionStyle, titleStyle, labelS
           trackColor={{ true: colors.primary }} thumbColor="#fff" />
       </View>
       <Text style={hintStyle}>{t('badgesPublicHint', lang)}</Text>
-    </View>
+    </ProfileSection>
   )
 }
 

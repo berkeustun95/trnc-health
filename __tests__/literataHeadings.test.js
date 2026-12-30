@@ -149,7 +149,11 @@ test('Profile section titles change for customer accounts only', () => {
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
   expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.name, color: colors\.textPrimary \},/m)
-  expect(src).toContain("<Text style={elegant ? [sx.accordionTitle, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}")
+  // The drop-downs exist for customers only; every other role keeps the open sections and the plain "Kişisel bilgiler" row.
+  expect(src).toContain('const drop = elegant ? { who: session?.user?.id, titleStyle: [sx.accordionTitle, headingFace(lang)] } : null')
+  expect(src).toContain("<Text style={sx.accordionTitle}>{t('personalInfo', lang)}")
+  expect(src.match(/titleStyle=\{sectionTitle\}/g)).toHaveLength(9)
+  expect(src.match(/ drop=\{drop\}/g)).toHaveLength(9)
   // Section labels, clearly under the page title (Berke, 2026-12-30: 20 was as big as the title).
   const { scale, type } = require('../constants/theme')
   const sizes = src.match(/^const customerStyles = \{[\s\S]*?^\}/m)[0].match(/(?:sectionTitle|accordionTitle):[^\n]*?\.\.\.scale\.(\w+)/g).map(m => m.match(/scale\.(\w+)/)[1])
@@ -180,6 +184,7 @@ test('the event detail heading keeps the space above the text, so the ticket but
 const HEADING_FILES = ['screens', 'components'].flatMap(dir =>
   fs.readdirSync(path.join(__dirname, '..', dir), { recursive: true })
     .filter(f => f.endsWith('.js')).map(f => `${dir}/${f}`))
+const DROP_FILE = 'components/ProfileSection.js'   // draws the title its callers pass; the callers are the ones checked
 const headings = HEADING_FILES.flatMap(file => {
   const src = read(file)
   return [
@@ -188,13 +193,15 @@ const headings = HEADING_FILES.flatMap(file => {
     ...src.matchAll(/<BottomSheet\b(?=(?:(?!>\n)[\s\S])*?\badaHeading\b)(?:(?!>\n)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
     // Profil keeps its section-title style in one const (customers only).
     ...src.matchAll(/<Text style=\{sectionTitle\}[^\n]*?>\{([^\n]*?)\}<\/Text>/g),
+    ...(file === DROP_FILE ? [] : src.matchAll(/<(?:DropRow|ProfileSection)\b[^\n]*? title=\{([^\n]*?)\}(?=\s)/g)),
   ].map(m => ({ file, text: m[2] ?? m[1] }))
 })
 
 test('only ADA words wear the heading face, never a partner, pharmacy, event or person name', () => {
   const uses = HEADING_FILES.reduce((n, file) => n +
-    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b(?:(?!>\n)[\s\S])*?\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length, 0)
-    - (read('screens/ProfileScreen.js').match(/^ *const sectionTitle = .*headingFace\(lang\)/gm) || []).length
+    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b(?:(?!>\n)[\s\S])*?\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length
+    + (file === DROP_FILE ? 0 : (read(file).match(/<(DropRow|ProfileSection)\b/g) || []).length), 0)
+    - (read('screens/ProfileScreen.js').match(/^ *const (sectionTitle|drop) = .*headingFace\(lang\)/gm) || []).length
   expect(headings.length).toBe(uses)
   const shared = ['components/ui/ScreenHeader.js', 'components/ui/BottomSheet.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
   const own = headings.filter(h => !/\b(t|regionLabel|categoryLabel|groupLabel)\(/.test(h.text))
@@ -209,7 +216,7 @@ test('Profil: only a customer account gets the new faces and sizes', () => {
   expect(src).toContain("const elegant = profile?.role === 'customer'\n")
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   const faces = src.match(/<Text[^\n]*headingFace\(lang\)[^\n]*/g)
-  expect(faces).toHaveLength(3)
+  expect(faces).toHaveLength(2)
   for (const line of faces) expect(line).toMatch(/style=\{elegant \? \[[^\n]*headingFace\(lang\)\] : sx?\.\w+\}/)
   // Outside customerStyles itself, the only other scale use sits behind the same check.
   const body = src.replace(/^const customerStyles = \{[\s\S]*?^\}/m, '')
@@ -315,7 +322,8 @@ test('boot waits for the optional fonts, and Literata is not a font the app cann
 
 // Measured at the largest text size on a 360pt phone: these words are wider than their column at 2x (2026-12-26).
 test('headings whose longest word would break inside have a growth cap', () => {
-  expect(read('screens/ProfileScreen.js')).toContain("maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}")
+  // Every drop-down title on Profil, "Заблокированные" and "Bilgilendirmeler" included.
+  expect(read('components/ProfileSection.js')).toMatch(/const TITLE_MAX_GROWTH = 1\.6\n[\s\S]*maxFontSizeMultiplier=\{TITLE_MAX_GROWTH\}>\{title\}/)
   expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
   expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.4\}>\{t\('favEditTitle', lang\)\}/)
   expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.25\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
