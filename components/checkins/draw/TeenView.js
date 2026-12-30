@@ -1,0 +1,153 @@
+// The adult's side: the child's code and the consent go in one call, because the server gives the child's
+// initial only after consent. Draft until the lawyer has read it.
+import { useState, useRef } from 'react'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { colors, type, space, radii, TAP } from '../../../constants/theme'
+import { t, tCount } from '../../../constants/i18n'
+import { supabase } from '../../../lib/supabase'
+import { loadGuardianLinks, claimGuardianCode, endGuardianLink, asciiDigits } from '../../../utils/checkinDraw'
+import { DRAW_MAX_TEENS } from '../../../constants/checkinDraw'
+import { Card, Button, InlineAlert, ConfirmDialog, ErrorState } from '../../ui'
+import { Heading, Body, RulesLink, fill, errorKey, cyprusDay, cyprusDayTime } from './common'
+import { useServerRead } from './useServerRead'
+
+// guardian_claim keeps counting a removed link this long.
+const ENDED_LINK_DAYS = 30
+const CLAIM_ERRORS = {
+  BAD_INPUT: 'drawErrBadCode',
+  INVALID: 'drawErrInvalid',
+  TOO_MANY: 'drawErrTooManyTries',   // three server limits, one answer: no time is promised
+  BIRTHDATE_NEEDED: 'drawErrBirthDate',
+  ADULT_ONLY: 'drawErrAdultOnly',
+  AGE_CHECK: 'drawErrAgeCheck',
+  CHILD_LIMIT: 'drawErrChildLimit',
+  CONSENT_NEEDED: 'drawErrUpdateApp',
+}
+
+export default function TeenView({ session, lang, draft, onDraft, onRules, onAddBirthDate, onWriteUs, mailFailed, email }) {
+  const uid = session?.user?.id ?? null
+  const [read, reload] = useServerRead(() => loadGuardianLinks(supabase), uid, r => r.links.some(l => l.kind === 'claimed'))
+  const [agreed, setAgreed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)        // the refusal code
+  const [sent, setSent] = useState(null)          // { initial } after an accepted claim
+  const [removing, setRemoving] = useState(null)  // the link being removed
+  const [removeError, setRemoveError] = useState(null)
+  const lock = useRef(false)
+
+  const digits = draft ?? ''
+  const ready = digits.length === 6 && agreed
+
+  function type6(value) {
+    onDraft(asciiDigits(value).replace(/\D/g, '').slice(0, 6))
+    setError(null)
+  }
+
+  async function approve() {
+    if (lock.current || !ready) return
+    lock.current = true
+    setBusy(true); setError(null)
+    const res = await claimGuardianCode(supabase, digits)
+    if (res.ok) {
+      setSent({ initial: res.childInitial })
+      onDraft(''); setAgreed(false)
+      await reload()
+    } else setError(res.code)
+    setBusy(false)
+    lock.current = false
+  }
+
+  async function remove() {
+    if (lock.current || !removing?.link_id) return
+    lock.current = true
+    setBusy(true); setRemoveError(null)
+    const res = await endGuardianLink(supabase, removing.link_id)
+    await reload()
+    if (res.ok || res.code === 'NOT_LINKED') setRemoving(null)
+    else setRemoveError(t(errorKey(res.code), lang))
+    setBusy(false)
+    lock.current = false
+  }
+
+  const links = read?.ok ? read.links.filter(l => l.kind === 'teen' || l.kind === 'claimed') : []
+  const errorText = error && fill(errorKey(error, CLAIM_ERRORS), lang, {
+    kids: tCount('drawChildren', DRAW_MAX_TEENS, lang), days: tCount('drawDays', ENDED_LINK_DAYS, lang),
+  })
+
+  return (
+    <>
+      {sent ? (
+        <View style={s.group} accessibilityLiveRegion="polite">
+          <Heading text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} lang={lang} center />
+          <Body text={t('drawTeenWaitingHint', lang)} center />
+        </View>
+      ) : (
+        <>
+          <Heading text={t('drawHaveChildCode', lang)} lang={lang} center />
+          <Body text={t('drawTeenSub', lang)} center />
+          <Card style={s.group}>
+            <Text style={s.title} accessibilityRole="header">{t('drawAgreeHead', lang)}</Text>
+            {['drawAgreeWin', 'drawAgreeSee', 'drawAgreeEnd'].map(key => <Text key={key} style={s.sub}>{t(key, lang)}</Text>)}
+            <RulesLink lang={lang} onPress={onRules} />
+          </Card>
+          <View style={s.field}>
+            <Text style={s.label}>{t('drawCodeLabel', lang)}</Text>
+            <TextInput style={s.input} value={digits} onChangeText={type6} keyboardType="number-pad" autoComplete="off"
+              textContentType="none" accessibilityLabel={t('drawCodeLabel', lang)} />
+          </View>
+          <TouchableOpacity style={s.check} onPress={() => { setAgreed(a => !a); setError(null) }}
+            accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} accessibilityLabel={t('drawGuardConsent', lang)}>
+            <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primaryDark : colors.fieldBorder} />
+            <Text style={s.consent}>{t('drawGuardConsent', lang)}</Text>
+          </TouchableOpacity>
+          <InlineAlert message={errorText} />
+          {error === 'BIRTHDATE_NEEDED' && <Button variant="outline" title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />}
+          {error === 'AGE_CHECK' && <Button variant="outline" icon="mail-outline" title={t('drawWriteUs', lang)} onPress={onWriteUs} fullWidth wrap />}
+          {error === 'AGE_CHECK' && mailFailed && <Text style={s.sub} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
+          <Button title={t('drawApprove', lang)} onPress={approve} loading={busy && !removing} disabled={!ready} fullWidth wrap />
+        </>
+      )}
+
+      {!!read && !read.ok && read.code !== 'MISSING' && <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={reload} />}
+      {links.length > 0 && (
+        <Card style={s.group}>
+          <Text style={s.title} accessibilityRole="header">{t('drawMyLinks', lang)}</Text>
+          {links.map((l, i) => (
+            <View key={l.link_id ?? `${l.kind}${i}`} style={s.link}>
+              <Text style={s.label}>{l.other_name ? (l.kind === 'claimed' ? `${l.other_name}…` : l.other_name) : t('drawChildAccount', lang)}</Text>
+              {l.kind === 'claimed' ? (
+                <>
+                  <Text style={s.sub}>{t('drawTeenWaitingNoName', lang)}</Text>
+                  {!!l.expires_at && <Text style={s.sub}>{fill('drawClaimExpires', lang, { time: cyprusDayTime(l.expires_at, lang) })}</Text>}
+                </>
+              ) : (
+                <>
+                  {!!l.since && <Text style={s.sub}>{fill('drawSince', lang, { date: cyprusDay(l.since, lang) })}</Text>}
+                  {!!l.link_id && <Button variant="outline" title={t('drawRemove', lang)} onPress={() => { setRemoveError(null); setRemoving(l) }} fullWidth wrap />}
+                </>
+              )}
+            </View>
+          ))}
+        </Card>
+      )}
+      <ConfirmDialog visible={!!removing} lang={lang} destructive title={t('drawRemoveTitle', lang)}
+        message={t('drawRemoveAdultBody', lang)} confirmLabel={t('drawRemove', lang)}
+        onConfirm={remove} onCancel={() => setRemoving(null)} loading={busy} error={removeError} />
+    </>
+  )
+}
+
+const s = StyleSheet.create({
+  group:   { gap: space[8] },
+  title:   { ...type.rowTitle, color: colors.textPrimary },
+  sub:     { ...type.body, color: colors.textSecondary },
+  field:   { gap: space[4] },
+  label:   { ...type.rowTitle, color: colors.textPrimary },
+  input:   { minHeight: TAP + 8, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: colors.card,
+             paddingHorizontal: space[12], fontFamily: 'Inter_700Bold', fontSize: 24, letterSpacing: 4, color: colors.textPrimary,
+             textAlign: 'center', writingDirection: 'ltr' },
+  check:   { flexDirection: 'row', alignItems: 'flex-start', gap: space[12], minHeight: TAP },
+  consent: { ...type.body, color: colors.textPrimary, flex: 1 },
+  link:    { gap: space[4] },
+})

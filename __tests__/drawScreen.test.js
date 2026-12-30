@@ -31,6 +31,8 @@ function serve(over = {}) {
     get_my_checkin_parts: { data: [{ draw: true, questions: false }] },
     get_draw_rules: { data: { rules_version: DRAW_RULES_VERSION, consent_version: 'c' } },
     join_draw: { data: null },
+    get_my_prize: { data: [] },
+    get_my_guardian_links: { data: [] },
     ...over,
   }
 }
@@ -173,30 +175,37 @@ test('tickets unreadable: no number, a retry', async () => {
   await waitFor(() => expect(screen.getByText('7')).toBeTruthy())
 })
 
-test('needs a birth date or a guardian; the guardian path waits for its view', async () => {
+test('needs a birth date or a guardian: both ways are offered', async () => {
   serve({ get_draw_status: { data: [row({ eligibility: 'needs_birthdate_or_guardian', tickets: 0 })] } })
   const { p } = await open()
   expect(screen.getByText(text('drawStepStillOpen'))).toBeTruthy()
-  expect(screen.queryByText(text('drawUnder18'))).toBeNull()
   await fireEvent.press(screen.getByText(text('drawAddBirthDate')))
   expect(p.onAddBirthDate).toHaveBeenCalled()
+  await fireEvent.press(screen.getByText(text('drawUnder18')))
+  await waitFor(() => expect(screen.getByText(text('drawGetCode'))).toBeTruthy())
 })
 
-test('with a guardian view listed, both guardian paths open it', async () => {
-  const { Text } = require('react-native')
-  DRAW_VIEWS.guardian = () => <Text>GUARDIAN VIEW</Text>
-  try {
-    serve({ get_draw_status: { data: [row({ eligibility: 'needs_guardian' })] } })
-    await open()
-    expect(screen.queryByText(text('drawAddBirthDate'))).toBeNull()
-    await fireEvent.press(screen.getByText(text('drawAddGuardian')))
-    expect(screen.getByText('GUARDIAN VIEW')).toBeTruthy()
-  } finally { delete DRAW_VIEWS.guardian }
+test('needs a guardian: the guardian view, then back to main', async () => {
+  serve({ get_draw_status: { data: [row({ eligibility: 'needs_guardian' })] } })
+  const { p } = await open()
+  expect(screen.queryByText(text('drawAddBirthDate'))).toBeNull()
+  await fireEvent.press(screen.getByText(text('drawAddGuardian')))
+  await waitFor(() => expect(screen.getByText(text('drawGetCode'))).toBeTruthy())
+  await act(async () => { expect(p.backRef.current()).toBe(true) })
+  expect(screen.getByText(text('drawStepTitle'))).toBeTruthy()
+  expect(p.backRef.current()).toBe(false)
 })
 
-test.each(['guardian', 'teen', 'prize', 'nonsense'])('an unbuilt view %s opens the main one', async initialView => {
-  await open({ initialView })
+test('a view that does not exist opens the main one', async () => {
+  await open({ initialView: 'nonsense' })
   expect(screen.getByText('7')).toBeTruthy()
+})
+
+test.each(['guardian', 'teen', 'prize'])('a guest asking for %s gets the main view, with no account call', async initialView => {
+  serve({ get_draw_status: { data: [row({ tickets: null, eligibility: null })] } })
+  await open({ initialView, session: guest })
+  expect(screen.getByText(text('drawCreateAccount'))).toBeTruthy()
+  expect(calls('get_my_prize') + calls('get_my_guardian_links')).toBe(0)
 })
 
 test('won recently: neutral wording with the date', async () => {

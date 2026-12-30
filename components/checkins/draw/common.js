@@ -5,6 +5,7 @@ import { colors, type, scale, space, radii, TAP } from '../../../constants/theme
 import { t, tCount, localDigits, dateLocale } from '../../../constants/i18n'
 import { headingFace } from '../../../utils/headingFace'
 import { DRAW_HOUR } from '../../../constants/checkinDraw'
+import { cyprusWallClock } from '../../../utils/checkinDraw'
 import { Card, Button } from '../../ui'
 
 export function formatDay(iso, lang) {
@@ -18,6 +19,43 @@ export const addDays = (iso, n) => {
 }
 
 export const drawHourText = lang => localDigits(`${DRAW_HOUR}:00`, lang)
+
+// A server instant as Cyprus reads it: the day alone, or day and time. '' when unreadable.
+export function cyprusDay(iso, lang) {
+  const at = cyprusWallClock(iso)
+  return at ? formatDay(at.toISOString().slice(0, 10), lang) : ''
+}
+
+export function cyprusDayTime(iso, lang) {
+  const at = cyprusWallClock(iso)
+  return at
+    ? at.toLocaleString(dateLocale(lang), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+    : ''
+}
+
+// Replaced through a function: a name with a $ in it is still just a name.
+export const fill = (key, lang, values = {}) =>
+  Object.entries(values).reduce((out, [name, value]) => out.replace(`{${name}}`, () => value), t(key, lang))
+
+const ERROR_KEYS = {
+  AUTH_REQUIRED: 'drawErrAuth',
+  PART_OFF: 'drawUnavailable',
+  MISSING: 'drawUnavailable',
+  BANNED: 'drawNotOpen',
+  NOT_OPEN: 'drawNotOpen',
+  NETWORK: 'drawErrNetwork',
+}
+export const errorKey = (code, own = {}) => own[code] ?? ERROR_KEYS[code] ?? 'drawErrGeneric'
+
+// A code read out one character at a time, however it is shown.
+export const spell = code => String(code ?? '').split('').join(' ')
+
+export function CodeText({ code, shown, struck = false }) {
+  return (
+    <Text style={[s.code, struck && s.struck]} selectable accessibilityLabel={spell(code)} maxFontSizeMultiplier={1.4}
+      adjustsFontSizeToFit numberOfLines={1}>{shown}</Text>
+  )
+}
 
 // The two largest units that are not zero.
 export function timeLeftText(left, lang) {
@@ -88,6 +126,8 @@ const s = StyleSheet.create({
   label:    { ...type.meta, color: colors.onPrimary },
   prize:    { ...type.sheetTitle, color: colors.onPrimary, marginTop: space[4] },
   partner:  { ...type.meta, color: colors.onPrimary, marginTop: space[4] },
+  code:     { fontFamily: 'Inter_700Bold', fontSize: 34, lineHeight: 44, letterSpacing: 2, color: colors.textPrimary, textAlign: 'center', writingDirection: 'ltr' },
+  struck:   { textDecorationLine: 'line-through', color: colors.textSecondary },
   mascot:   { width: 112, height: 112, alignSelf: 'center' },
   row:      { flexDirection: 'row', alignItems: 'flex-start', gap: space[12] },
   icon:     { width: TAP, height: TAP, borderRadius: TAP / 2, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },

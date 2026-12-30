@@ -3127,12 +3127,12 @@ export default function App() {
     // The privacy page opens inside this branch: screens further down the selector may still be open underneath.
     content = showLegal ? <LegalScreen lang={lang} onBack={() => setShowLegal(false)} /> : (
       <BLErrorBoundary lang={lang}>
-        <DrawScreen key={showDraw.at} session={session} lang={lang} initialView={showDraw.view} ended={showDraw.ended}
+        <DrawScreen key={showDraw.at} session={session} lang={lang} initialView={showDraw.view} from={showDraw.from} ended={showDraw.ended}
           onBack={() => setShowDraw(null)} backRef={drawBackRef}
           onCreateAccount={gateSignUp}
           onAddBirthDate={() => { leaveDrawFor('profile'); setDobFocusAt(Date.now()) }}
           onOpenMap={() => { leaveDrawFor('map'); setMapRoutesMode(false); setMapEventsMode(false); setMapEventRange(null) }}
-          onOpenPrivacy={() => { setShowDraw(d => d && { ...d, view: 'rules' }); setShowLegal(true) }} />
+          onOpenPrivacy={from => { setShowDraw(d => d && { ...d, view: 'rules', from }); setShowLegal(true) }} />
       </BLErrorBoundary>
     )
   } else if (showEvents) {

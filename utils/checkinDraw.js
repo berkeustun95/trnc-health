@@ -228,7 +228,7 @@ export const formatGuardianCode = code =>
 
 const strip = input => String(input ?? '').replace(/[\s\-\u2010-\u2015]/g, '')
 // Arabic-Indic and Persian digits, as their keyboards type them.
-const asciiDigits = s => s.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) & 0xF))
+export const asciiDigits = s => s.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) & 0xF))
 
 // Exactly 6 digits or null: the server counts every wrong try, so a partial code is never sent.
 export function normalizeGuardianCode(input) {
@@ -263,6 +263,16 @@ export function weekClosesAt(weekStart) {
   if (!Number.isFinite(midnight)) return null
   return midnight - cyprusOffsetHours(midnight - 2 * HOUR) * HOUR
 }
+
+// The Cyprus wall clock of an instant, as a Date to be read in UTC. null when unreadable.
+export function cyprusWallClock(iso) {
+  const ms = Date.parse(iso ?? '')
+  return Number.isFinite(ms) ? new Date(ms + cyprusOffsetHours(ms) * HOUR) : null
+}
+
+// The prize worth pointing at: a live code for whoever collects it, and for the child until they have seen it.
+export const prizeToAnnounce = prizes =>
+  prizes?.find(p => p.state === 'active' && (p.role !== 'child' || !p.seen)) ?? null
 
 // { closed, days, hours, minutes } until Sunday 23:59, or null when the week is unreadable.
 export function timeLeftInWeek(weekStart, now = Date.now()) {

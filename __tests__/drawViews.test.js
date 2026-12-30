@@ -1,0 +1,512 @@
+/* eslint-env jest */
+// The guardian, teen and prize views, driven through DrawScreen by what the server answers.
+import React from 'react'
+import { AppState, Share } from 'react-native'
+import { render, screen, fireEvent, act } from '@testing-library/react-native'
+
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = require('react-native')
+  return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }
+})
+jest.mock('../lib/supabase', () => ({ supabase: { rpc: jest.fn() } }))
+
+import DrawScreen from '../screens/DrawScreen'
+import PrizeView from '../components/checkins/draw/PrizeView'
+import { supabase } from '../lib/supabase'
+import { t } from '../constants/i18n'
+import { DRAW_RULES_VERSION, DRAW_CONSENT_VERSION } from '../constants/checkinDraw'
+
+const EN = 'English'
+const me = { user: { id: 'u1' } }
+const soon = new Date(Date.now() + 23 * 3600e3).toISOString()
+const past = new Date(Date.now() - 3600e3).toISOString()
+const status = (over = {}) => ({
+  week_start: '2099-01-05', prize: 'Dinner for two', partner_name: null, award_on: '2099-01-14',
+  tickets: 7, eligibility: 'needs_guardian', paused_until: null, ...over,
+})
+const link = (kind, over = {}) => ({ kind, link_id: 'l1', other_name: 'Zed', code: null, expires_at: null, since: '2026-12-30T10:00:00Z', ...over })
+const prize = (over = {}) => ({
+  week_id: 'w1', role: 'winner', prize: 'Dinner for two', partner_name: 'Example partner', award_on: '2099-01-14',
+  code: 'K7M42QXD', expires_at: '2099-01-25T08:00:00Z', state: 'active', seen: false, ...over,
+})
+
+let answers
+function serve(over = {}) {
+  answers = {
+    get_draw_status: { data: [status()] },
+    get_my_checkin_parts: { data: [{ draw: true, questions: false }] },
+    get_draw_rules: { data: { rules_version: DRAW_RULES_VERSION, consent_version: 'c' } },
+    get_my_guardian_links: { data: [] },
+    get_my_prize: { data: [] },
+    mark_draw_prize_seen: { data: null },
+    ...over,
+  }
+}
+const links = (...rows) => { answers.get_my_guardian_links = { data: rows } }
+const calls = name => supabase.rpc.mock.calls.filter(c => c[0] === name)
+
+beforeEach(() => {
+  serve()
+  supabase.rpc.mockReset()
+  supabase.rpc.mockImplementation(async (name, args) => {
+    const a = typeof answers[name] === 'function' ? await answers[name](args) : answers[name]
+    return { data: null, error: null, status: 200, ...a }
+  })
+})
+
+const text = key => t(key, EN)
+const filled = (key, values) => Object.entries(values).reduce((o, [k, v]) => o.replace(`{${k}}`, v), text(key))
+const press = key => fireEvent.press(screen.getByText(text(key)))
+const shown = key => expect(screen.getByText(text(key))).toBeTruthy()
+const gone = key => expect(screen.queryByText(text(key))).toBeNull()
+const refuse = (message, status = 400) => ({ error: { message }, status })
+
+async function open(initialView, over = {}) {
+  const p = {
+    session: me, lang: EN, initialView, onBack: jest.fn(), backRef: { current: null }, onCreateAccount: jest.fn(),
+    onAddBirthDate: jest.fn(), onOpenMap: jest.fn(), onOpenPrivacy: jest.fn(), ...over,
+  }
+  const view = await render(<DrawScreen {...p} />)
+  await act(async () => {})
+  return { p, view }
+}
+
+describe('guardian, the teen side', () => {
+  test('loading: no button and no state', async () => {
+    answers.get_my_guardian_links = () => new Promise(() => {})
+    await open('guardian')
+    gone('drawGetCode')
+    gone('drawEndedHead')
+  })
+
+  test('unreadable: retry, then the state', async () => {
+    answers.get_my_guardian_links = refuse('boom', 0)
+    await open('guardian')
+    shown('drawLoadError')
+    gone('drawGetCode')
+    links()
+    await press('uiRetry')
+    shown('drawGetCode')
+  })
+
+  test.each([
+    ['part off', { get_my_checkin_parts: { data: [{ draw: false }] } }],
+    ['missing function', { get_my_guardian_links: { error: { code: 'PGRST202', message: 'x' }, status: 404 } }],
+  ])('%s: neutral', async (_, over) => {
+    serve(over)
+    await open('guardian')
+    shown('drawUnavailable')
+    gone('drawGetCode')
+  })
+
+  test('works with no prize this week', async () => {
+    serve({ get_draw_status: { data: [] } })
+    await open('guardian')
+    shown('drawGetCode')
+  })
+
+  test('no link: explains, and a double tap asks for one code', async () => {
+    let finish
+    answers.create_guardian_code = () => new Promise(r => { finish = r })
+    await open('guardian')
+    shown('drawGuardNoSee')
+    await press('drawGetCode')
+    const busy = screen.getByRole('button', { name: text('drawGetCode') })
+    expect(busy.props.accessibilityState).toMatchObject({ disabled: true, busy: true })
+    await fireEvent.press(busy)
+    expect(calls('create_guardian_code')).toHaveLength(1)
+    links(link('code', { code: '482913', expires_at: soon }))
+    await act(async () => finish({ data: { ok: true, code: '482913', expires_at: soon } }))
+    expect(screen.getByText('482 913')).toBeTruthy()
+    expect(screen.getByLabelText('4 8 2 9 1 3')).toBeTruthy()
+    expect(screen.getByText(/^Valid until .*\(Cyprus time\)$/)).toBeTruthy()
+    shown('drawNewCodeHint')
+    gone('cancel')
+  })
+
+  test('share carries the code and nothing personal', async () => {
+    const spy = jest.spyOn(Share, 'share').mockResolvedValue({})
+    links(link('code', { code: '482913', expires_at: soon }))
+    await open('guardian')
+    await press('drawShare')
+    const { message } = spy.mock.calls[0][0]
+    expect(message).toContain('482 913')
+    expect(message).toContain(text('drawHaveChildCode'))
+    expect(message).not.toContain('Zed')
+    expect(message).not.toContain('u1')
+    spy.mockRestore()
+  })
+
+  test('a code already past its time: says so, offers a new one, shows no old code', async () => {
+    links(link('code', { code: '482913', expires_at: past }))
+    await open('guardian')
+    shown('drawCodeExpired')
+    expect(screen.queryByText('482 913')).toBeNull()
+    shown('drawNewCode')
+  })
+
+  test.each([
+    ['NOT_NEEDED', 'drawErrNotNeeded'], ['TOO_MANY', 'drawErrTooManyCodes'], ['ALREADY_LINKED', 'drawErrAlreadyLinked'],
+    ['BANNED', 'drawNotOpen'], ['NOT_OPEN', 'drawNotOpen'], ['AUTH_REQUIRED', 'drawErrAuth'],
+    ['PART_OFF', 'drawUnavailable'], ['anything', 'drawErrGeneric'],
+  ])('create refused %s', async (code, key) => {
+    answers.create_guardian_code = refuse(code)
+    await open('guardian')
+    await press('drawGetCode')
+    shown(key)
+  })
+
+  test('waiting: the question by name, yes links', async () => {
+    links(link('waiting', { expires_at: soon }))
+    answers.confirm_guardian = () => { links(link('guardian')); return { data: { ok: true, linked: true } } }
+    await open('guardian')
+    expect(screen.getByText(filled('drawAskName', { name: 'Zed' }))).toBeTruthy()
+    shown('drawAskSafe')
+    await press('drawYes')
+    expect(calls('confirm_guardian')[0][1]).toEqual({ p_yes: true })
+    shown('drawLinkedHead')
+    expect(screen.getByText(filled('drawGuardianSince', { date: '30 December' }))).toBeTruthy()
+  })
+
+  test('waiting with no name: no empty hole; no ends the request; busy blocks the other answer', async () => {
+    let finish
+    links(link('waiting', { other_name: '', expires_at: soon }))
+    answers.confirm_guardian = () => new Promise(r => { finish = r })
+    await open('guardian')
+    shown('drawAskNoName')
+    await press('drawNo')
+    await press('drawYes')
+    expect(screen.getByRole('button', { name: text('drawNo') }).props.accessibilityState.busy).toBe(true)
+    expect(calls('confirm_guardian').map(c => c[1])).toEqual([{ p_yes: false }])
+    links()
+    await act(async () => finish({ data: { ok: true, linked: false } }))
+    shown('drawGetCode')
+  })
+
+  test.each([
+    ['NOTHING_WAITING', 'drawErrNothingWaiting'], ['EXPIRED', 'drawErrCodeExpired'], ['NOT_NEEDED', 'drawErrNotNeeded'],
+    ['ALREADY_LINKED', 'drawErrAlreadyLinked'], ['GUARDIAN_NOT_ELIGIBLE', 'drawErrGuardianNotEligible'],
+    ['BANNED', 'drawNotOpen'],
+  ])('confirm refused %s: said, and the list is read again', async (code, key) => {
+    links(link('waiting', { expires_at: soon }))
+    answers.confirm_guardian = () => { links(); return refuse(code) }
+    await open('guardian')
+    const before = calls('get_my_guardian_links').length
+    await press('drawYes')
+    shown(key)
+    expect(calls('get_my_guardian_links').length).toBeGreaterThan(before)
+  })
+
+  test('linked: remove asks first, sends no link id, lands on the ended state', async () => {
+    links(link('guardian'))
+    answers.end_guardian_link = () => { links(); return { data: null } }
+    await open('guardian')
+    await press('drawRemove')
+    shown('drawRemoveTeenBody')
+    expect(calls('end_guardian_link')).toHaveLength(0)
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    expect(calls('end_guardian_link')[0][1]).toEqual({ p_link: null })
+    shown('drawEndedHead')
+    shown('drawAddNewGuardian')
+  })
+
+  test('arriving from the ended notification shows the ended state', async () => {
+    await open('guardian', { ended: true })
+    shown('drawEndedHead')
+  })
+
+  test('the poll runs only while a code waits, and stops with the view', async () => {
+    jest.useFakeTimers()
+    links(link('code', { code: '482913', expires_at: soon }))
+    const { view } = await open('guardian')
+    const reads = () => calls('get_my_guardian_links').length
+    let before = reads()
+    await act(async () => { jest.advanceTimersByTime(30000) })
+    expect(reads()).toBe(before + 1)
+    await view.unmount()
+    before = reads()
+    await act(async () => { jest.advanceTimersByTime(120000) })
+    expect(reads()).toBe(before)
+    jest.useRealTimers()
+  })
+
+  test('no poll without a code', async () => {
+    jest.useFakeTimers()
+    await open('guardian')
+    const before = calls('get_my_guardian_links').length
+    await act(async () => { jest.advanceTimersByTime(120000) })
+    expect(calls('get_my_guardian_links')).toHaveLength(before)
+    jest.useRealTimers()
+  })
+
+  test('another account: the first account’s code is gone', async () => {
+    links(link('code', { code: '482913', expires_at: soon }))
+    const { p, view } = await open('guardian')
+    answers.get_my_guardian_links = () => new Promise(() => {})
+    await view.rerender(<DrawScreen {...p} session={{ user: { id: 'u2' } }} />)
+    expect(screen.queryByText('482 913')).toBeNull()
+  })
+})
+
+describe('guardian, the adult side', () => {
+  const input = () => screen.getByLabelText(text('drawCodeLabel'))
+  const box = () => screen.getByRole('checkbox')
+  const approve = () => screen.getByRole('button', { name: text('drawApprove') })
+  const ready = async (value = '482913') => {
+    await fireEvent.changeText(input(), value)
+    await fireEvent.press(box())
+  }
+
+  test('approve needs six digits and an unticked box ticked', async () => {
+    await open('teen')
+    expect(box().props.accessibilityState.checked).toBe(false)
+    expect(approve().props.accessibilityState.disabled).toBe(true)
+    await fireEvent.changeText(input(), '482913')
+    expect(approve().props.accessibilityState.disabled).toBe(true)
+    await fireEvent.press(box())
+    expect(approve().props.accessibilityState.disabled).toBe(false)
+    expect(calls('claim_guardian_code')).toHaveLength(0)
+  })
+
+  test.each([['482 913', '482913'], ['٤٨٢٩١٣', '482913'], ['۴۸۲۹۱۳', '482913'], ['48-29-13-77', '482913']])(
+    'typed or pasted %s', async (typed, digits) => {
+      await open('teen')
+      await fireEvent.changeText(input(), typed)
+      expect(input().props.value).toBe(digits)
+    })
+
+  test('sends once with the consent version, then waits for the child', async () => {
+    let finish
+    answers.claim_guardian_code = () => new Promise(r => { finish = r })
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    await fireEvent.press(approve())
+    expect(calls('claim_guardian_code')).toHaveLength(1)
+    expect(calls('claim_guardian_code')[0][1]).toEqual({ p_code: '482913', p_consent_version: DRAW_CONSENT_VERSION })
+    links(link('claimed', { other_name: 'Q', expires_at: soon }))
+    await act(async () => finish({ data: { ok: true, child_initial: 'Q' } }))
+    expect(screen.getByText(filled('drawTeenWaiting', { name: 'Q…' }))).toBeTruthy()
+    expect(screen.getByText(/this request expires by itself/)).toBeTruthy()
+    gone('drawRemove')
+  })
+
+  test('no initial: the sentence without a name', async () => {
+    answers.claim_guardian_code = { data: { ok: true, child_initial: '' } }
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    shown('drawTeenWaitingNoName')
+  })
+
+  test.each([
+    ['INVALID', { data: { ok: false, code: 'INVALID' } }, text('drawErrInvalid')],
+    ['TOO_MANY', { data: { ok: false, code: 'TOO_MANY' } }, text('drawErrTooManyTries')],
+    ['BIRTHDATE_NEEDED', refuse('BIRTHDATE_NEEDED'), text('drawErrBirthDate')],
+    ['ADULT_ONLY', refuse('ADULT_ONLY'), text('drawErrAdultOnly')],
+    ['AGE_CHECK', refuse('AGE_CHECK'), text('drawErrAgeCheck')],
+    ['CHILD_LIMIT', refuse('CHILD_LIMIT'), 'You can be guardian of up to 3 children. A removed link still counts for 30 days.'],
+    ['CONSENT_NEEDED', refuse('CONSENT_NEEDED'), text('drawErrUpdateApp')],
+    ['PART_OFF', refuse('PART_OFF'), text('drawUnavailable')],
+    ['NETWORK', refuse('', 0), text('drawErrNetwork')],
+  ])('claim refused %s: said, cleared by typing', async (_, answer, message) => {
+    answers.claim_guardian_code = answer
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    expect(screen.getByText(message)).toBeTruthy()
+    await fireEvent.changeText(input(), '48291')
+    expect(screen.queryByText(message)).toBeNull()
+  })
+
+  test('the birth date and write-to-us actions come with their refusals only', async () => {
+    answers.claim_guardian_code = refuse('BIRTHDATE_NEEDED')
+    const { p } = await open('teen')
+    gone('drawAddBirthDate')
+    await ready()
+    await fireEvent.press(approve())
+    await press('drawAddBirthDate')
+    expect(p.onAddBirthDate).toHaveBeenCalled()
+    gone('drawWriteUs')
+  })
+
+  test('the typed code survives reading the rules; rules go back to the code', async () => {
+    const { p } = await open('teen')
+    await fireEvent.changeText(input(), '4829')
+    await press('drawRules')
+    shown('drawRuleStores')
+    await press('privacyPolicy')
+    expect(p.onOpenPrivacy).toHaveBeenCalledWith('teen')
+    await act(async () => { p.backRef.current() })
+    expect(input().props.value).toBe('4829')
+  })
+
+  test('back from the privacy page: rules still return to the code', async () => {
+    const { p } = await open('rules', { from: 'teen' })
+    await act(async () => { p.backRef.current() })
+    expect(input()).toBeTruthy()
+  })
+
+  test('remove a child link, by its id', async () => {
+    links(link('teen', { link_id: 'L9' }))
+    answers.end_guardian_link = () => { links(); return { data: null } }
+    await open('teen')
+    await press('drawRemove')
+    shown('drawRemoveAdultBody')
+    await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
+    expect(calls('end_guardian_link')[0][1]).toEqual({ p_link: 'L9' })
+    gone('drawMyLinks')
+  })
+
+  test('a link with no id can never be removed (null would remove the adult’s own guardian)', async () => {
+    links(link('teen', { link_id: null }))
+    await open('teen')
+    shown('drawMyLinks')
+    gone('drawRemove')
+  })
+
+  test('main offers the child’s code to an adult, and not to a linked teen', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'ok_self' })] } })
+    await open('main')
+    await press('drawHaveChildCode')
+    expect(input()).toBeTruthy()
+  })
+
+  test('ok_guardian: no child code, a way to the guardian link instead', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'ok_guardian' })] } })
+    links(link('guardian'))
+    await open('main')
+    gone('drawHaveChildCode')
+    await press('drawGuardianTitle')
+    shown('drawLinkedHead')
+  })
+
+  test('no prize this week: a link can still be reached', async () => {
+    serve({ get_draw_status: { data: [] } })
+    links(link('teen'))
+    await open('main')
+    shown('drawUnavailable')
+    await press('drawMyLinks')
+    shown('drawRemove')
+  })
+
+  test('a waiting question opens itself once from a draw push', async () => {
+    links(link('waiting', { expires_at: soon }))
+    const { p } = await open('main')
+    shown('drawAskSafe')
+    await act(async () => { p.backRef.current() })
+    gone('drawAskSafe')
+    shown('drawRowGuardianAsk')
+  })
+})
+
+describe('prize', () => {
+  const win = (...rows) => { answers.get_my_prize = { data: rows } }
+
+  test('winner: code spelled out, counter line, last day in Cyprus, seen once', async () => {
+    win(prize({ expires_at: '2099-01-24T23:00:00Z' }))
+    await open('prize')
+    shown('drawWon')
+    expect(screen.getByText('K7M4-2QXD')).toBeTruthy()
+    expect(screen.getByLabelText('K 7 M 4 2 Q X D')).toBeTruthy()
+    shown('drawShowCode')
+    expect(screen.getByText(filled('drawLastDay', { date: '25 January' }))).toBeTruthy()
+    expect(calls('mark_draw_prize_seen').map(c => c[1])).toEqual([{ p_week_id: 'w1' }])
+  })
+
+  test('guardian: neutral heading, you collect, the code, no name', async () => {
+    links(link('teen'))
+    win(prize({ role: 'guardian' }))
+    await open('prize')
+    shown('drawWonChild')
+    shown('drawYouCollect')
+    expect(screen.getByText('K7M4-2QXD')).toBeTruthy()
+    expect(screen.queryByText(/Zed/)).toBeNull()
+  })
+
+  test('child: no code, even when the server sends one', async () => {
+    win(prize({ role: 'child' }))
+    await open('prize')
+    shown('drawChildCode')
+    expect(screen.queryByText(/K7M4/)).toBeNull()
+    expect(screen.queryByLabelText('K 7 M 4 2 Q X D')).toBeNull()
+  })
+
+  // Past the loader, which already drops it: the view alone must not draw a code for a child.
+  test('child, straight to the view with a code in the answer', async () => {
+    const util = require('../utils/checkinDraw')
+    const spy = jest.spyOn(util, 'loadMyPrizes').mockResolvedValue({ ok: true, prizes: [prize({ role: 'child' })] })
+    await render(<PrizeView session={me} lang={EN} />)
+    await act(async () => {})
+    shown('drawChildCode')
+    expect(screen.queryByText(/K7M4/)).toBeNull()
+    spy.mockRestore()
+  })
+
+  test.each([['used', 'drawCodeUsed'], ['expired', 'drawCodeOver']])('%s: struck through and said in words', async (state, key) => {
+    win(prize({ state }))
+    await open('prize')
+    shown(key)
+    expect(screen.getByText('K7M4-2QXD').props.style).toEqual(expect.arrayContaining([expect.objectContaining({ textDecorationLine: 'line-through' })]))
+    gone('drawShowCode')
+    if (state === 'expired') shown('drawProblem')
+  })
+
+  test('active first, the rest in the server’s order', async () => {
+    win(prize({ week_id: 'a', state: 'used', prize: 'First' }), prize({ week_id: 'b', state: 'expired', prize: 'Second' }), prize({ week_id: 'c', prize: 'Third' }))
+    await open('prize')
+    expect(screen.getAllByText(/^(First|Second|Third)$/).map(n => n.props.children)).toEqual(['Third', 'First', 'Second'])
+  })
+
+  test('none, unreadable, loading', async () => {
+    await open('prize')
+    shown('drawNoPrize')
+  })
+
+  test('unreadable: retry', async () => {
+    answers.get_my_prize = refuse('boom', 0)
+    await open('prize')
+    shown('drawLoadError')
+    gone('drawNoPrize')
+    win(prize())
+    await press('uiRetry')
+    shown('drawWon')
+  })
+
+  test('works with no prize status this week', async () => {
+    serve({ get_draw_status: { data: [] }, get_my_prize: { data: [prize()] } })
+    await open('prize')
+    shown('drawWon')
+  })
+
+  test('a draw push lands on main: the unseen prize opens itself, back returns, it does not reopen', async () => {
+    win(prize())
+    const fire = []
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { fire.push(fn); return { remove: jest.fn() } })
+    const { p } = await open('main')
+    shown('drawWon')
+    await act(async () => { p.backRef.current() })
+    gone('drawWon')
+    shown('drawSeePrize')
+    const before = calls('get_my_prize').length
+    await act(async () => { fire.forEach(fn => fn('active')) })
+    expect(calls('get_my_prize').length).toBeGreaterThan(before)
+    gone('drawWon')
+    spy.mockRestore()
+  })
+
+  test('a seen live prize does not jump; a button leads to it', async () => {
+    win(prize({ seen: true }))
+    await open('main')
+    gone('drawWon')
+    await press('drawSeePrize')
+    shown('drawWon')
+  })
+
+  test('a child who has seen it: no pointer', async () => {
+    win(prize({ role: 'child', seen: true, code: null }))
+    await open('main')
+    gone('drawSeePrize')
+  })
+})

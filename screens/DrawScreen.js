@@ -7,7 +7,9 @@ import { supabase } from '../lib/supabase'
 import { space } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { DRAW_RULES_VERSION } from '../constants/checkinDraw'
-import { loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw } from '../utils/checkinDraw'
+import {
+  loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw, loadMyPrizes, loadGuardianLinks, prizeToAnnounce,
+} from '../utils/checkinDraw'
 import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '../components/ui'
 import { CardSkeleton } from '../components/ui/Skeleton'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
@@ -17,6 +19,10 @@ const EMAIL = 'getadaapp@gmail.com'
 const PIN_MAX_FONT_SCALE = 1.15
 const PIN_MIN_HEIGHT = 640
 
+// Views that belong to an account; a guest is shown the main one.
+const ACCOUNT_VIEWS = ['guardian', 'teen', 'prize']
+const TITLES = { rules: 'drawRules', guardian: 'drawGuardianTitle', teen: 'drawTeenTitle', prize: 'drawPrizeTitle' }
+
 const JOIN_ERRORS = {
   BANNED: 'drawNotOpen',
   NOT_OPEN: 'drawNotOpen',
@@ -24,13 +30,21 @@ const JOIN_ERRORS = {
   NETWORK: 'drawErrNetwork',
 }
 
-export default function DrawScreen({ session, lang, initialView = 'main', ended = false, onBack, backRef,
+export default function DrawScreen({ session, lang, initialView = 'main', from, ended = false, onBack, backRef,
   onCreateAccount, onAddBirthDate, onOpenMap, onOpenPrivacy }) {
   const insets = useSafeAreaInsets()
   const { height, fontScale } = useWindowDimensions()
   const uid = session?.user?.id ?? null
-  const [view, setView] = useState(() => viewFor(initialView))
-  const [data, setData] = useState(null)        // { uid, status, parts, rules }
+  // Every sub view goes back to the one that opened it; `from` restores that after the privacy page.
+  const [stack, setStack] = useState(() => [...new Set(['main', from, initialView].filter(Boolean).map(viewFor))])
+  const anonymous = !!session?.user?.is_anonymous
+  const top = stack[stack.length - 1]
+  const view = anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
+  const open = next => setStack(s => (s[s.length - 1] === next ? s : [...s, next]))
+  const back = () => setStack(s => s.slice(0, -1))
+  const [draft, setDraft] = useState({ uid: null, code: '' })   // the child's code, kept while the rules are read
+  const [data, setData] = useState(null)        // { uid, status, parts, rules, prizes, links }
+  const sent = useRef(false)                    // a waiting prize or question opens itself once
   const [join, setJoin] = useState(null)        // { uid, busy, error, stale }
   const [mailFailed, setMailFailed] = useState(false)
   const request = useRef(0)
@@ -41,12 +55,13 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
   // Only the newest request lands, and only for the account that is still signed in.
   const load = useCallback(async () => {
     const id = ++request.current
-    const [status, parts, rules] = await Promise.all([
+    const [status, parts, rules, prizes, links] = await Promise.all([
       loadDrawStatus(supabase, lang), loadCheckinParts(supabase), loadDrawRules(supabase),
+      anonymous ? null : loadMyPrizes(supabase, lang), anonymous ? null : loadGuardianLinks(supabase),
     ])
     if (id !== request.current || uidRef.current !== uid) return
-    setData({ uid, status, parts, rules })
-  }, [uid, lang])
+    setData({ uid, status, parts, rules, prizes: prizes?.prizes ?? [], links: links?.links ?? [] })
+  }, [uid, lang, anonymous])
 
   useEffect(() => {
     load()
@@ -56,7 +71,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
 
   useEffect(() => {
     if (!backRef) return
-    backRef.current = () => { if (view !== 'main') { setView('main'); return true } return false }
+    backRef.current = () => { if (view !== 'main') { back(); return true } return false }
     return () => { backRef.current = null }
   }, [backRef, view])
 
@@ -64,11 +79,22 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
   const myJoin = join && join.uid === uid ? join : null
   const status = mine?.status.ok ? mine.status.status : null
   const failed = !!mine && !mine.status.ok && mine.status.code !== 'MISSING'
-  const off = !!mine && !failed && (!status
+  // No row only means no prize this week: prizes and guardian links live on without one.
+  const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
     || (mine.parts.ok && !mine.parts.parts.draw)
     || (mine.rules.ok && !mine.rules.rules))
   const rulesVersion = mine?.rules.ok ? mine.rules.rules?.rules_version : null
   const staleRules = !!myJoin?.stale || (!!rulesVersion && rulesVersion !== DRAW_RULES_VERSION)
+
+  // Every draw push lands here, so what it was about is found and opened.
+  useEffect(() => {
+    if (!mine || off || sent.current) return
+    sent.current = true
+    if (view !== 'main' || ended) return
+    const prize = prizeToAnnounce(mine.prizes)
+    if (prize && !prize.seen) open('prize')
+    else if (mine.links.some(l => l.kind === 'waiting')) open('guardian')
+  }, [mine, off])
 
   async function onJoin() {
     if (joinLock.current) return
@@ -93,7 +119,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
       .catch(() => setMailFailed(true))
   }
 
-  const goBack = () => { if (view !== 'main') setView('main'); else onBack?.() }
+  const goBack = () => { if (view !== 'main') back(); else onBack?.() }
 
   function body() {
     if (off) return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
@@ -101,7 +127,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
       if (failed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
     }
-    return <Current {...viewProps} />
+    return <Current key={uid} {...viewProps} />
   }
 
   const Current = DRAW_VIEWS[view]
@@ -109,7 +135,12 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
     session,
     lang,
     status,
-    guest: !!session?.user?.is_anonymous || (!!status && status.eligibility === null),
+    guest: anonymous || (!!status && status.eligibility === null),
+    ended,
+    links: mine?.links ?? [],
+    prizes: mine?.prizes ?? [],
+    draft: draft.uid === uid ? draft.code : '',
+    onDraft: code => setDraft({ uid, code }),
     questions: !!(mine?.parts.ok && mine.parts.parts.questions),
     staleRules,
     joining: !!myJoin?.busy,
@@ -119,22 +150,24 @@ export default function DrawScreen({ session, lang, initialView = 'main', ended 
     reload: load,
     onJoin,
     onRetry: load,
-    onRules: () => setView('rules'),
-    onGuardian: DRAW_VIEWS.guardian ? () => setView('guardian') : null,
+    onRules: () => open('rules'),
+    onGuardian: () => open('guardian'),
+    onTeen: () => open('teen'),
+    onPrize: () => open('prize'),
     onWriteUs: writeUs,
     onCreateAccount,
     onAddBirthDate,
     onOpenMap,
-    onOpenPrivacy,
+    onOpenPrivacy: () => onOpenPrivacy?.(stack[stack.length - 2]),
   }
-  const ready = !off && !!mine && !failed
+  const ready = view === 'main' && !off && !!mine && !failed
   const footer = ready ? Current.footer?.(viewProps) : null
   const pinned = !!footer && fontScale <= PIN_MAX_FONT_SCALE && height >= PIN_MIN_HEIGHT
 
   return (
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
-        <ScreenHeader adaHeading onBack={goBack} title={t(view === 'rules' ? 'drawRules' : 'drawTitle', lang)} lang={lang} />
+        <ScreenHeader adaHeading onBack={goBack} title={t(TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
         <ScrollView key={view} contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
           {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}
           {body()}
