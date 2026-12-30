@@ -191,7 +191,7 @@ test("'nicosia' is a read fallback only: never written, never a device region or
 const homeSrc = fs.readFileSync(path.join(__dirname, '..', 'screens', 'HomeScreen.js'), 'utf8')
 
 test('tour chip sits below the Nöbetçi/Acil tiles, never above them', () => {
-  const tiles = at(homeSrc, '<View ref={dutyBannerRef} collapsable={false} style={s.rWidgets}>', 'tiles row')
+  const tiles = at(homeSrc, '<View ref={dutyBannerRef} collapsable={false} style={[s.rWidgets', 'tiles row')
   const emergency = at(homeSrc, '<EmergencyTile ', 'emergency tile')
   const chip = at(homeSrc, '<TourChip ', 'tour chip')
   expect(chip).toBeGreaterThan(emergency)

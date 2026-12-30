@@ -14,8 +14,6 @@ const RUNTIME = new Set(['__DEV__', 'require', 'module', 'exports', 'arguments',
   'globalThis', 'Intl', ...Object.getOwnPropertyNames(globalThis).filter((n) => /^[A-Z]/.test(n)),
   'undefined', 'NaN', 'Infinity', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'escape', 'unescape'])
 
-// Already broken on main before this test existed (admin "Pending changes"). Fix it, then delete this line.
-const KNOWN = ['screens/AdminScreen.js CHANGE_FIELD_LABELS']
 
 const walk = (dir) => readdirSync(dir).flatMap((n) => {
   const p = join(dir, n)
@@ -38,9 +36,7 @@ test('every name the app code uses is declared or imported', () => {
     .map((d) => join(ROOT, d)).filter((d) => { try { return statSync(d).isDirectory() } catch { return false } }).flatMap(walk)]
   expect(files.length).toBeGreaterThan(400)
   const bad = files.flatMap((f) => undefinedNames(readFileSync(f, 'utf8')).map((n) => `${relative(ROOT, f)}:${n}`))
-  const key = (b) => b.replace(/:\d+ /, ' ')
-  expect(bad.filter((b) => !KNOWN.includes(key(b)))).toEqual([])
-  expect(KNOWN.filter((k) => !bad.map(key).includes(k))).toEqual([])
+  expect(bad).toEqual([])
 }, 60000)
 
 test('it notices a removed import', () => {

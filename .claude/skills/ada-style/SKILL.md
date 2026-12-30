@@ -36,8 +36,8 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
   Never add a second background surface.
 - Order (`screens/HomeScreen.js` renderHubRedesign): `RedesignHero` photo band → `OliBar` → widgets
   (duty / event, `Widgets.js`) → `DuyurularBanner` → favourites → the four `ServicePanels` → bottom ad slot.
-- New layout behind `HOME_LAYOUT` (dev + ADA Preview): 44pt top row → `StripSlider` → `CityLine` → the two
-  tiles → tour chip → Make Home yours → `DuyurularBanner` → Velesbit → favourites → all services → ad slot;
+- New layout behind `HOME_LAYOUT` (dev + ADA Preview): 44pt top row → `StripSlider` → `CityLine` → three
+  tiles (Nöbetçi, Acil, and the user's own `ThirdTile`: Canlı Skor by default, any other module on teal) → tour chip → Make Home yours → `DuyurularBanner` → Velesbit → favourites → all services → ad slot;
   Oli floats beside the tab bar (`OliBubble`), no `OliBar` or photo hero.
 - Event banner (`EventBanner`): date line + title in ONE dark band at the TOP of the card (Berke approved
   the partner-visible change 2026-10-15): at the first scroll position the card's lower part is under the tab bar.
