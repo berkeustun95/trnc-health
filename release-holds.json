@@ -1264,6 +1264,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 943,
+      "commit": "810cccc42f7100991acc9f37c29234cc2929afb2",
+      "what": "Profil section titles 20 to 16 for customer accounts",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
       "pr": 944,
       "commit": "e63c996137876543e5a3289a529b63e708cb17ca",
       "what": "Admin Pending changes tab: field names restored, so it opens when a request is waiting",

@@ -148,8 +148,13 @@ test('Profile section titles change for customer accounts only', () => {
   expect(src).toContain("const elegant = profile?.role === 'customer'")
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   expect(src).toContain('const sectionTitle = elegant ? [sx.sectionTitle, headingFace(lang)] : sx.sectionTitle\n')
-  expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.heading, color: colors\.textPrimary \},/m)
+  expect(src).toMatch(/^const customerStyles = \{[^}]*?sectionTitle:\s+\{ \.\.\.s\.sectionTitle, \.\.\.scale\.name, color: colors\.textPrimary \},/m)
   expect(src).toContain("<Text style={elegant ? [sx.accordionTitle, headingFace(lang)] : sx.accordionTitle}>{t('personalInfo', lang)}")
+  // Section labels, clearly under the page title (Berke, 2026-12-30: 20 was as big as the title).
+  const { scale, type } = require('../constants/theme')
+  const sizes = src.match(/^const customerStyles = \{[\s\S]*?^\}/m)[0].match(/(?:sectionTitle|accordionTitle):[^\n]*?\.\.\.scale\.(\w+)/g).map(m => m.match(/scale\.(\w+)/)[1])
+  expect(sizes).toEqual(['name', 'name'])
+  expect(scale.name.fontSize).toBeLessThanOrEqual(type.pageTitle.fontSize - 4)
   // The provider look is the base style, unchanged, and no section title reaches for it directly.
   expect(src).toMatch(/^ {2}sectionTitle: +\{ \.\.\.type\.meta, fontFamily: font\.semibold, color: colors\.textSecondaryOnPage, marginBottom: 14, marginTop: 4 \},$/m)
   expect(src).not.toMatch(/(style|titleStyle)=\{s\.sectionTitle\}/)
