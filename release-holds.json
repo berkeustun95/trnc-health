@@ -1270,6 +1270,14 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 946,
+      "commit": "913ec0672bb13da2ba2f75cff5006b774f226898",
+      "what": "Profil sections as drop-downs, closed on opening, with a summary on each row (customer accounts)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
