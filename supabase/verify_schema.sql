@@ -1830,6 +1830,8 @@ WITH report AS (
     ('20261342_checkin_draw','draw_log_no_truncate'),
     ('20261342_checkin_draw','draw_note_birthdate'),
     ('20261342_checkin_draw','draw_link_deleted'),
+    -- 20261351: the draw cannot be set to on unless the gap fix is in place; red until applied.
+    ('20261351_checkin_draw_gaps','checkin_draw_on_guard'),
     -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
@@ -5619,6 +5621,30 @@ WITH report AS (
          AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('weekly-draw','draw-cleanup'))
          AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') NOT LIKE '%grant_ticket%' END
   -- 1349-END
+  -- 1351-BEGIN
+  -- 20261351 (the two guardian gaps and the block on turning the draw on): red until applied, never an error. Filtered once the held undo 20261349 is recorded and 20261342 is not.
+  -- get_my_prize, draw_my_prize, admin_list_prize_weeks, guardian_mine and draw_notify stay registered (names, grants) by 20261342's rows above; only what 20261351 adds is asserted here.
+  UNION ALL SELECT '20261351_checkin_draw_gaps','draw_guardian_ready and draw_on_guard: DEFINER, pinned search_path, no API role can run them',
+    (SELECT count(*) = 2 AND bool_and(COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.draw_guardian_ready(uuid,timestamptz)'), ('private.draw_on_guard()')) v(s))
+  UNION ALL SELECT '20261351_checkin_draw_gaps','my prize answers guardian_ready: get_my_prize for authenticated only, draw_my_prize for no API role',
+    (SELECT count(*) = 2 AND bool_and(COALESCE((SELECT pg_get_function_result(p.oid) LIKE '%guardian_ready boolean%'
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',')
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.get_my_prize(text)', 'authenticated'), ('private.draw_my_prize(uuid,text,timestamptz)', '')) v(s, g))
+  UNION ALL SELECT '20261351_checkin_draw_gaps','a winner under 18 with no usable guardian is told apart: draw_my_prize and the admin list both ask draw_guardian_ready',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), '') LIKE '%private.draw_guardian_ready(%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_list_prize_weeks()')), '') LIKE '%guardian_missing%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_list_prize_weeks()')), '') LIKE '%private.draw_guardian_ready(%'
+  UNION ALL SELECT '20261351_checkin_draw_gaps','guardian_mine: an existing link is listed in every mode, invites only while the draw is not off',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_mine(uuid,timestamptz)')), '') LIKE '%x.kind IN (''guardian'',''teen'') OR private.part_mode(p_uid, ''draw'') <> ''off''%'
+  UNION ALL SELECT '20261351_checkin_draw_gaps','checkin_draw_on_guard: BEFORE INSERT OR UPDATE on checkin_part_settings, ENABLE ALWAYS, runs draw_on_guard',
+    COALESCE((SELECT tg.tgenabled = 'A' AND tg.tgfoid = to_regprocedure('private.draw_on_guard()') AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE INSERT OR UPDATE ON public.checkin_part_settings FOR EACH ROW%'
+                FROM pg_trigger tg WHERE tg.tgname = 'checkin_draw_on_guard' AND tg.tgrelid = to_regclass('public.checkin_part_settings') AND NOT tg.tgisinternal), false)
+  -- 1351-END
   -- 1343-BEGIN
   -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.
   -- The switch, the questions and the stories are not asserted: they change from Admin.
@@ -11497,6 +11523,7 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
      AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
+     AND NOT (r.migration = '20261351_checkin_draw_gaps' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
      AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
      AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))
