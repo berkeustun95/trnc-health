@@ -64,7 +64,7 @@ code and this file ever disagree, the code is the authority: re-read it and fix 
 - A listing without a photo is teal (`category.ada`) on the list and on its whole detail page; with a photo the detail page keeps `homeLife`.
 - Tile label: 11pt, `Inter_500Medium` (Medium, not SemiBold), `colors.tileInk`, centred, fixed
   two-line box `GRID_LABEL_HEIGHT` (`constants/homeModules.js`) so rows keep one rhythm in all 9 languages.
-- Panels: white, `radii.card` (20), `paddingVertical: 12`; panel title `type.rowTitle`, 8pt category dot.
+- Panels: white, `radii.card` (20), `paddingVertical: 12`; panel title `scale.name` (16/22) with `headingFace(lang)`, 8pt category dot.
 - "Yakında" badge: `colors.primaryDark` pill, 9.5pt `Inter_600SemiBold`, white.
 - Guards: `npm run home:check`, `npm run labels:check` (fontScale 1.3).
 
@@ -128,10 +128,11 @@ once as "pending Berke", never as a fix.
 - Literata 600 is for ADA's OWN headings only (page, section, panel and sheet titles): at render
   `style={[s.title, headingFace(lang)]}` (`utils/headingFace.js`), or the opt-in `adaHeading` prop on
   `ScreenHeader` / `SectionHeader` / `BottomSheet` (with `lang`); without it they stay Inter. ADA's own headings on the
-  eatery basket, dish-option and order sheets may use it (Berke, 2026-12-26). Never for names, event or listing titles, prices, body,
+  eatery basket, dish-option and order sheets, and the order-status card, may use it (Berke, 2026-12-26). Never for names, event or listing titles, prices, body,
   buttons, tabs, chips, or partner, provider, admin and organiser screens. Arabic and Persian, and a
   failed load, keep Inter.
 - Titles inside a page sit under its title: the group titles in Tüm hizmetler are 16 (`scale.name`) under the page title's 20.
+  The one place Literata takes the `name` size; names themselves stay Inter.
 - `scale` (beside `type`): page 28/34 B · heading 20/26 B (Literata via headingFace) · name 16/22 SB ·
   body 15/22 R · small 13/18 R · chip 13/18 SB · meta 12/16 R.
 - `type`: caption 11/14 M · meta 12/16 M · small 13/18 R · body 14/20 R · rowTitle 15/20 SB ·

@@ -139,10 +139,10 @@ test('the card asks the rule in its own language', async () => {
   expect((await buttons({ width: 360, fontScale: 1 }, '(0548)', 'Spanish')).row.flexDirection).toBe('column')
 })
 
-// "Εξερεύνηση & διασκέδαση" is 261pt at 20pt Literata; a 320pt phone gives it 240.
+// "Εξερεύνηση & διασκέδαση" is 209pt at 16pt Literata; a 320pt phone gives it 240, so larger text still needs the second line.
 test('a service panel title may use two lines and shrinks to its row instead of being cut', () => {
   const src = readFileSync(join(__dirname, '../components/home/redesign/ServicePanels.js'), 'utf8')
   const title = src.match(/<Text style=\{\[s\.title,[^>]*>/)[0]
   expect(title).toContain('numberOfLines={2}')
-  expect(src).toMatch(/title:\s+\{ \.\.\.scale\.heading,[^}]*flexShrink: 1/)
+  expect(src).toMatch(/title:\s+\{ \.\.\.scale\.name,[^}]*flexShrink: 1/)
 })

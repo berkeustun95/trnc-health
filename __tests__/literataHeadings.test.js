@@ -180,7 +180,7 @@ const headings = HEADING_FILES.flatMap(file => {
   return [
     ...src.matchAll(/<(Text|OnPhotoLabel)\b[^\n]*headingFace\([^\n]*?>(?:\{|\n\s*\{)(.*?)\}\s*<\/\1>/gs),
     ...src.matchAll(/<\w*Header\b(?=(?:(?!\/>)[\s\S])*?\badaHeading\b)(?:(?!\/>)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
-    ...src.matchAll(/<BottomSheet\b(?=[^\n]*\badaHeading\b)[^\n]*?\btitle=\{([^\n]*?)\}(?=\s)/g),
+    ...src.matchAll(/<BottomSheet\b(?=(?:(?!>\n)[\s\S])*?\badaHeading\b)(?:(?!>\n)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
     // Profil keeps its section-title style in one const (customers only).
     ...src.matchAll(/<Text style=\{sectionTitle\}[^\n]*?>\{([^\n]*?)\}<\/Text>/g),
   ].map(m => ({ file, text: m[2] ?? m[1] }))
@@ -188,7 +188,7 @@ const headings = HEADING_FILES.flatMap(file => {
 
 test('only ADA words wear the heading face, never a partner, pharmacy, event or person name', () => {
   const uses = HEADING_FILES.reduce((n, file) => n +
-    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b[^\n]*\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length, 0)
+    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b(?:(?!>\n)[\s\S])*?\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length, 0)
     - (read('screens/ProfileScreen.js').match(/^ *const sectionTitle = .*headingFace\(lang\)/gm) || []).length
   expect(headings.length).toBe(uses)
   const shared = ['components/ui/ScreenHeader.js', 'components/ui/BottomSheet.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
@@ -313,7 +313,7 @@ test('headings whose longest word would break inside have a growth cap', () => {
   expect(read('screens/ProfileScreen.js')).toContain("maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}")
   expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
   expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.4\}>\{t\('favEditTitle', lang\)\}/)
-  expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.4\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
+  expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.25\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
 })
 
 test('group titles on the all-services page are a clear step smaller than the page title', () => {
