@@ -1294,6 +1294,14 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
+      "pr": 907,
+      "commit": "aaa023d9da1cb6a57c086be8c0f0fe34b8b9859d",
+      "what": "Ne yesem? entry card on Yeme & Icme in Oli's dark teal (ADA's own card, not a partner's)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
