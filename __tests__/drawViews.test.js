@@ -487,6 +487,31 @@ describe('guardian, the adult side', () => {
     gone('drawErrNetwork')
   })
 
+  test.each([
+    ['a wrong code', { data: { ok: false, code: 'INVALID' } }, 'drawErrInvalid'],
+    ['a lost answer', refuse('', 0), 'drawErrNetwork'],
+  ])('the links could not be read first, then %s: an older claim is not taken for this one', async (_, answer, message) => {
+    answers.get_my_guardian_links = refuse('', 0)
+    answers.claim_guardian_code = () => { links(link('claimed', { other_name: 'Q', expires_at: soon })); return answer }
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    await act(async () => {})
+    shown(message)
+    expect(screen.queryByText(filled('drawTeenWaiting', { name: 'Q…' }))).toBeNull()
+    expect(input().props.value).toBe('482913')
+  })
+
+  test('a clear no is never read as an accepted claim, even with a new waiting link', async () => {
+    answers.claim_guardian_code = () => { links(link('claimed', { other_name: 'Q', expires_at: soon })); return { data: { ok: false, code: 'INVALID' } } }
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    await act(async () => {})
+    shown('drawErrInvalid')
+    expect(screen.queryByText(filled('drawTeenWaiting', { name: 'Q…' }))).toBeNull()
+  })
+
   test('sends once with the consent version, then waits for the child', async () => {
     let finish
     answers.claim_guardian_code = () => new Promise(r => { finish = r })
@@ -722,4 +747,11 @@ describe('prize', () => {
     await open('main')
     gone('drawSeePrize')
   })
+})
+
+test('rules: a partner name with $ signs is shown as it is', async () => {
+  const name = 'A$$B $& C'
+  answers.get_draw_status = { data: [status({ partner_name: name })] }
+  await open('rules')
+  expect(screen.getByText(text('drawFromPartner').replace('{partner}', () => name))).toBeTruthy()
 })

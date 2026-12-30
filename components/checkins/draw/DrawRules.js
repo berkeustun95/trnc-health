@@ -9,7 +9,7 @@ import {
   DRAW_COOLDOWN_WEEKS, DRAW_MAX_TEENS, DRAW_INVITE_HOURS, DRAW_WINNERS_PER_WEEK,
 } from '../../../constants/checkinDraw'
 import { Card, Button } from '../../ui'
-import { formatDay, addDays, drawHourText } from './common'
+import { fill as fillText, formatDay, addDays, drawHourText } from './common'
 
 function Rule({ label, lines }) {
   return (
@@ -21,8 +21,7 @@ function Rule({ label, lines }) {
 }
 
 export default function DrawRules({ lang, status, questions, onOpenPrivacy }) {
-  const fill = (key, values = {}) =>
-    Object.entries(values).reduce((out, [name, value]) => out.replace(`{${name}}`, value), t(key, lang))
+  const fill = (key, values) => fillText(key, lang, values)
   const tickets = n => tCount('drawTickets', n, lang)
   return (
     <>

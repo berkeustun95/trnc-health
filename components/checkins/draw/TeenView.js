@@ -25,6 +25,9 @@ const CLAIM_ERRORS = {
   CONSENT_NEEDED: 'drawErrUpdateApp',
 }
 
+// Only these leave it open whether the server took the claim; any other code is its own clear no.
+const LOST_ANSWER = ['NETWORK', 'UNKNOWN', 'UNREADABLE']
+
 const linkKey = l => l.link_id ?? `${l.other_name} ${l.expires_at}`
 const claimedIn = read => (read?.ok ? read.links.filter(l => l.kind === 'claimed') : [])
 
@@ -61,7 +64,8 @@ export default function TeenView({ session, lang, draft, onDraft, agreed, onAgre
     if (lock.current || !ready) return
     lock.current = true
     setBusy(true); setError(null)
-    const before = new Set(claimedIn(read).map(linkKey))
+    // null = the links were never read, so nothing can be called new.
+    const before = read?.ok ? new Set(claimedIn(read).map(linkKey)) : null
     const res = await claimGuardianCode(supabase, digits)
     if (res.ok) {
       setSent({ initial: res.childInitial, turn: reads.current })
@@ -71,7 +75,8 @@ export default function TeenView({ session, lang, draft, onDraft, agreed, onAgre
       // A lost answer can follow an accepted claim: a waiting link that was not there before says so.
       const turn = reads.current
       await reload()
-      const claimed = claimedIn(latest.current).find(l => !before.has(linkKey(l)))
+      const claimed = before && LOST_ANSWER.includes(res.code)
+        ? claimedIn(latest.current).find(l => !before.has(linkKey(l))) : null
       if (claimed) {
         setSent({ initial: claimed.other_name, turn })
         onDraft('')
