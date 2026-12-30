@@ -324,6 +324,8 @@ const EXPECTED_SCALARS = {
   // Events 1C (Şimdi on the Keşfet map: live pins, chip, venue now/next card). Merged dark: a flip adds pins and a chip to a LIVE module.
   // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
   MAP_NOW_LIVE:          true,
+  // Check-ins weekly draw screens: dev + ADA Preview only.
+  CHECKIN_DRAW_LIVE:     false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,

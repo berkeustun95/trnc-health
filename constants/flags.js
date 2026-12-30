@@ -808,3 +808,8 @@ export const EVENTS_VIEWS_LIVE = true
 // exactly what it does today: no extra columns, pins, chip or labels. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it
 // through MAP_NOW in constants/redesign.js, and only where EVENTS_FIND and EVENTS_SOCIAL are on too.
 export const MAP_NOW_LIVE = true
+
+// Check-ins weekly draw screens (tickets, prize code, guardian link; server 20261342, shipped off). false = production mounts
+// nothing new and draw pushes / notification rows behave exactly as today. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview
+// show them through CHECKIN_DRAW in constants/redesign.js; the server switch still decides whether anything appears.
+export const CHECKIN_DRAW_LIVE = false

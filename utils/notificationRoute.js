@@ -11,7 +11,10 @@
 // listing ('marketplace_listing'), without it İlanlarım ('marketplace'; rows from before 20261192 have NULL, on purpose).
 // Both only where Bandabuliya is reachable (MARKETPLACE), so a dark bundle leaves the row inert. The listing tap is async
 // (the listing may be gone), so App.js runs it through createListingTap: one pending tap at a time, closing Bildirimler cancels it.
-import { MARKETPLACE } from '../constants/redesign'
+import { MARKETPLACE, CHECKIN_DRAW } from '../constants/redesign'
+
+// Weekly draw rows (20261342). The type does not say winner, child or guardian: the screen reads that itself.
+const DRAW_ROUTES = { draw_win: 'draw_prize', guardian_request: 'draw_guardian', guardian_ended: 'draw_ended' }
 
 export const DUTY_KEYWORDS = ['duty', 'nöbetçi', 'مناوبة', 'дежурн', 'εφημερεύ', 'garde', 'guardia', 'notdienst', 'نوبتی']
 
@@ -19,6 +22,7 @@ export function notificationRoute(item) {
   if (item?.type) {
     if (item.type === 'marketplace') return MARKETPLACE ? (item.listing_id ? 'marketplace_listing' : 'marketplace') : null
     if (item.type === 'message') return MARKETPLACE && item.listing_conversation === true && item.conversation_id ? 'marketplace_conversation' : null
+    if (Object.hasOwn(DRAW_ROUTES, item.type)) return CHECKIN_DRAW ? DRAW_ROUTES[item.type] : null
     return item.type === 'duty' || item.type === 'weekend' ? item.type : null
   }
   const title = (item?.title ?? '').toLowerCase()

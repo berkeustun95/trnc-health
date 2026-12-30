@@ -455,7 +455,7 @@ const SHEET_WIDTHS = [...new Set([320, 350, 360, 393, 430, NARROW_W])].filter(Bo
     ['per-label size', /const px = \(mod && SLOT_LABEL_FIT\[lang\]\?\.\[mod\.id\]\) \|\| SLOT_LABEL_PX/],
     ['font-scale cap', /const cap = labelCap\(useWindowDimensions\(\)\.width\)/],
     ['label style',    /\{ fontSize: px, height: Math\.ceil\(SLOT_LINE_H \* 2 \* cap\) \}/],
-    ['maxFontSizeMultiplier', /numberOfLines=\{2\}\s*maxFontSizeMultiplier=\{cap\}/],
+    ['maxFontSizeMultiplier', /numberOfLines=\{large \? 3 : 2\}\s*maxFontSizeMultiplier=\{cap\}/],
   ]) if (!re.test(sheetSrc)) sErr.push(`sheet: SlotBox ${what} changed — update the slot model in check-tile-labels.mjs`)
   const { SLOT_LABEL_PX, SLOT_LABEL_MIN_PX, SLOT_LABEL_FIT } = await import('../constants/homeFavourites.js')
   if (!(SLOT_LABEL_PX > 0) || !(SLOT_LABEL_MIN_PX > 0) || SLOT_LABEL_MIN_PX > SLOT_LABEL_PX) sErr.push('sheet: SLOT_LABEL_PX / SLOT_LABEL_MIN_PX unreadable or inverted')

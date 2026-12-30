@@ -42,6 +42,14 @@ describe('pushRoute', () => {
     expect(pushRoute({ screen: 'conversation' }, { ktffFollow: true })).toBeNull()
   })
 
+  test('draw routes only when checkinDraw is true', () => {
+    expect(pushRoute({ screen: 'draw' }, { checkinDraw: true })).toBe('draw')
+    for (const opts of [{ checkinDraw: false }, { checkinDraw: 'yes' }, on, {}, undefined]) {
+      expect(pushRoute({ screen: 'draw' }, opts)).toBeNull()
+    }
+    expect(pushRoute({ screen: 'duty' }, { checkinDraw: true })).toBe('duty')
+  })
+
   test('unknown screen and non-object data -> null', () => {
     expect(pushRoute({ screen: 'nope' }, on)).toBeNull()
     expect(pushRoute({}, on)).toBeNull()

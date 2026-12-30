@@ -3,7 +3,7 @@
 // tap parked before the session restored all go through it.
 
 // Which screen a push asks for, or null. Precedence is the order of the branches.
-export function pushRoute(data, { studentHub, ktffFollow } = {}) {
+export function pushRoute(data, { studentHub, ktffFollow, checkinDraw } = {}) {
   if (!data || typeof data !== 'object') return null
   const screen = data.screen
   if (screen === 'duty') return 'duty'
@@ -18,6 +18,8 @@ export function pushRoute(data, { studentHub, ktffFollow } = {}) {
   // follow UI is dark has no follow rows to answer for, so the tap does nothing rather than open a half-feature.
   if (screen === 'live_scores') return ktffFollow === true ? 'live_scores' : null
   if (screen === 'admin') return 'admin'
+  // Weekly draw (draw_notify). Gated: with the draw off the tap behaves as on a build without it.
+  if (screen === 'draw') return checkinDraw === true ? 'draw' : null
   if (screen === 'marketplace' || screen === 'marketplace_conversation') return 'marketplace'
   // Event reminders (send-event-reminders). Not flag-gated: while the module is dark a production user has no going rows, so
   // no such push exists for them; and a tap on one must never be dropped because this bundle's flag differs.

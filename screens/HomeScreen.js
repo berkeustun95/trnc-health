@@ -18,7 +18,7 @@ import { t } from '../constants/i18n'
 // banner would quietly stay green on a broken roster.
 import { DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
 import { MODULE_FLAGS, HOME_V2_LIVE } from '../constants/flags'
-import { REDESIGN, HOME_LAYOUT, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES } from '../constants/redesign'
+import { REDESIGN, HOME_LAYOUT, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES, CHECKIN_DRAW } from '../constants/redesign'
 import { loadEateryPartners, EATERY_GATES } from '../utils/loadEateryPartners'
 import HomeTopBar from '../components/home/HomeTopBar'
 import HomeHero from '../components/home/HomeHero'
@@ -27,6 +27,7 @@ import OliRow from '../components/home/OliRow'
 import ModuleGrid from '../components/home/ModuleGrid'
 import LiveStrip from '../components/home/LiveStrip'
 import FavouritesRow from '../components/home/FavouritesRow'
+import DrawWinnerCard from '../components/checkins/DrawWinnerCard'
 import FavouritesEditSheet from '../components/home/FavouritesEditSheet'
 import HomeListBottomSlot from '../components/ads/HomeListBottomSlot'
 import { HOME_MODULES } from '../constants/homeModules'
@@ -293,6 +294,8 @@ export default function HomeScreen({
   // ─── Redesign (feat/redesign) ───────────────────────────────────────────────
   dutySummary = null,     // { loaded, error, status, count, until } from App.js's roster read
   onRetryDuty,
+  session,                 // with onOpenDraw: the weekly draw winner card
+  onOpenDraw,
   onOpenExploreTab,       // the Keşfet tile switches to the Keşfet tab
   onShowWalkingRoutes,    // Keşfet tab, opened in routes mode
   onShowLiveScores,       // Canlı Skor (LIVE_SCORES_LIVE gates the tile in constants/homeGroups.js)
@@ -1177,6 +1180,7 @@ export default function HomeScreen({
                 </View>
               )}
             </View>
+            {CHECKIN_DRAW && !!onOpenDraw && <DrawWinnerCard session={session} lang={lang} onOpen={onOpenDraw} />}
 
             {/* Onboarding v2: below the Nöbetçi/Acil tiles (Berke: nothing pushes them down), gone after
                 one tap (either target). */}
