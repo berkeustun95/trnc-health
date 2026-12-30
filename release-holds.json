@@ -1321,8 +1321,8 @@
     },
     {
       "pr": 952,
-      "commit": "0465bb79e800fc6949b7821281fc31a4133fabaa",
-      "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text (nothing visible)",
+      "commit": "bffc75fafe059944d3af62c100b5e3499bbe6705",
+      "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text; biggest text on Home and in Düzenle: no lost words, growth limited to 1.3x, all of Düzenle scrolls (normal text size unchanged; live Home and Düzenle share these parts)",
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
