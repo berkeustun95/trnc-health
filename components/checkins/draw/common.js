@@ -6,7 +6,7 @@ import { colors, type, scale, space, radii, motion, TAP } from '../../../constan
 import { t, tCount, localDigits, dateLocale } from '../../../constants/i18n'
 import { headingFace } from '../../../utils/headingFace'
 import useReduceMotion from '../../../utils/useReduceMotion'
-import { DRAW_HOUR } from '../../../constants/checkinDraw'
+import { DRAW_HOUR, DRAW_CODE_END } from '../../../constants/checkinDraw'
 import { cyprusWallClock, endGuardianLink, openChildPrize } from '../../../utils/checkinDraw'
 import { withTimeout } from '../../../utils/withTimeout'
 import { Card, Button, ConfirmDialog } from '../../ui'
@@ -22,6 +22,8 @@ export const addDays = (iso, n) => {
 }
 
 export const drawHourText = lang => localDigits(`${DRAW_HOUR}:00`, lang)
+// Berke's Turkish wording writes this time with a dot: 23.59.
+export const codeEndText = lang => localDigits(lang === 'Turkish' ? DRAW_CODE_END.replace(':', '.') : DRAW_CODE_END, lang)
 
 // A server instant as Cyprus reads it: the day alone, or day and time. '' when unreadable.
 export function cyprusDay(iso, lang) {

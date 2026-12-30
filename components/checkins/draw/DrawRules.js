@@ -9,7 +9,7 @@ import {
   DRAW_COOLDOWN_WEEKS, DRAW_MAX_TEENS, DRAW_INVITE_HOURS, DRAW_WINNERS_PER_WEEK,
 } from '../../../constants/checkinDraw'
 import { Card, Button } from '../../ui'
-import { fill as fillText, formatDay, addDays, drawHourText } from './common'
+import { fill as fillText, formatDay, addDays, drawHourText, codeEndText } from './common'
 
 function Rule({ label, lines }) {
   return (
@@ -47,7 +47,7 @@ export default function DrawRules({ lang, status, questions, onOpenPrivacy }) {
         <Rule label={t('drawRuleHowLabel', lang)} lines={[
           fill('drawRuleHow', { hour: drawHourText(lang), winners: tCount('drawPeople', DRAW_WINNERS_PER_WEEK, lang) }),
         ]} />
-        <Rule label={t('drawRuleCodeLabel', lang)} lines={[fill('drawRuleCode', { days: tCount('drawDays', DRAW_CODE_DAYS, lang) })]} />
+        <Rule label={t('drawRuleCodeLabel', lang)} lines={[fill('drawRuleCode', { days: tCount('drawDays', DRAW_CODE_DAYS, lang), time: codeEndText(lang) })]} />
         <Rule label={t('drawRuleAgainLabel', lang)} lines={[fill('drawRuleAgain', { weeks: tCount('drawWeeks', DRAW_COOLDOWN_WEEKS, lang) })]} />
         <Rule label={t('drawRuleOrganiserLabel', lang)} lines={[t('drawRuleOrganiser', lang), t('drawRuleStores', lang), t('drawRuleLegal', lang)]} />
       </Card>
