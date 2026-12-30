@@ -46,6 +46,7 @@ import LegalScreen from './LegalScreen'
 import { TERMS_CHECKBOX_LIVE, MODULE_FLAGS, ROUTE_MEDALS_LIVE } from '../constants/flags'
 import { OwnRouteBadges } from '../components/RouteBadges'
 import MyCheckins from '../components/checkins/MyCheckins'
+import DrawProfileRow from '../components/checkins/DrawProfileRow'
 import MyPlans from '../components/MyPlans'
 import ProfileSection, { DropRow, DropEnd, animateSection, useSectionOpen } from '../components/ProfileSection'
 import EventsOrganiserRow from '../components/events/EventsOrganiserRow'
@@ -156,7 +157,7 @@ function draftFromRow(row) {
   }
 }
 
-export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null, dobFocusAt = null, onDobFocusDone = null, onDobSaved = null }) {
+export default function ProfileScreen({ session, lang, onBack, onLangChange, onAvatarChange, guardRef = null, settingsSlot = null, underTabBar = false, onOpenMyListings = null, onOpenEvent = null, onOpenMyEvents = null, onOpenOrgHub = null, onOpenOrgLink = null, dobFocusAt = null, onDobFocusDone = null, onDobSaved = null, onOpenDraw = null }) {
   const tabFoot = useTabBarFootprint()
   const [profile, setProfile]               = useState(null)
   const [form, setForm]                     = useState({
@@ -1421,6 +1422,8 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
             <MyCheckins session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection}
               titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
+
+          {!!onOpenDraw && <DrawProfileRow session={session} lang={lang} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (

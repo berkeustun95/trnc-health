@@ -1,6 +1,6 @@
-// Profile: the weekly draw's rows, shaped like MyCheckins beside it. NOT MOUNTED yet. Guest or an unreadable
-// status renders nothing; with the part off, only an existing link's row; with no prize this week, links and
-// prizes stay reachable.
+// Profile: the weekly draw's rows, shaped like MyCheckins beside it. Guest or an unreadable status renders
+// nothing; with the part off, only an open prize's row and an existing link's; with no prize this week, links
+// and prizes stay reachable.
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
@@ -19,7 +19,12 @@ async function loadRow(lang) {
   if (!parts.parts.draw) {
     // Not ok on a failed read, so a row already shown stays.
     if (!links.ok) return { ok: false }
-    return { ok: true, off: true, links: links.links.filter(l => l.kind === 'guardian' || l.kind === 'teen') }
+    const open = prizes.ok ? prizes.prizes.filter(p => p.state === 'active') : []
+    // A child who won may still be adding a guardian, so their question keeps a row.
+    const kinds = openChildPrize(open) ? ['guardian', 'teen', 'waiting'] : ['guardian', 'teen']
+    const shown = links.links.filter(l => kinds.includes(l.kind))
+    if (!prizes.ok && !shown.length) return { ok: false }
+    return { ok: true, off: true, links: shown, prizes: open }
   }
   if (!status.ok) return { ok: false }
   return { ok: true, status, links: links.ok ? links.links : [], prizes: prizes.ok ? prizes.prizes : [] }
@@ -52,10 +57,13 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
 
   const { status, links, prizes } = read
   const has = kind => links.some(l => l.kind === kind)
+  const unfit = openChildPrize(prizes)?.guardian_ready === false
   if (read.off) {
-    if (!links.length) return null
+    if (!links.length && !prizes.length) return null
+    const offKey = has('waiting') ? 'drawRowGuardianAsk' : !has('guardian') ? null : unfit ? 'drawRowGuardianChange' : 'drawRowGuardianLinked'
     return section(<>
-      {has('guardian') && row('guardian', t('drawRowGuardianLinked', lang), 'guardian')}
+      {!!prizes.length && row('prize', t('drawSeePrize', lang), 'prize')}
+      {!!offKey && row('guardian', t(offKey, lang), 'guardian')}
       {has('teen') && row('teen', t('drawMyLinks', lang), 'teen')}
     </>)
   }
@@ -67,7 +75,8 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
 
   const tickets = surface === 'count' ? status.status.tickets : null
   const guardianKey = has('waiting') ? 'drawRowGuardianAsk'
-    : hasUnfitGuardian(links, eligibility) || openChildPrize(prizes)?.guardian_ready === false ? 'drawRowGuardianNone'
+    : has('guardian') && (unfit || hasUnfitGuardian(links, eligibility)) ? 'drawRowGuardianChange'
+    : unfit ? 'drawRowGuardianNone'
     : has('guardian') ? 'drawRowGuardianLinked'
     : has('code') ? 'drawRowGuardianWait'
     : surface === 'step' ? 'drawRowGuardianNone' : null

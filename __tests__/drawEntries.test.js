@@ -189,7 +189,7 @@ describe('Profil rows', () => {
   test.each(['needs_guardian', 'needs_birthdate_or_guardian'])('%s with a listed guardian: not called linked', async eligibility => {
     serve({ get_draw_status: { data: [status({ eligibility, tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] } })
     await rows()
-    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
@@ -197,7 +197,7 @@ describe('Profil rows', () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'won_recently', tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] },
       get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: false })] } })
     await rows()
-    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
@@ -238,7 +238,7 @@ describe('Profil rows, the draw switched off on the server', () => {
 
   test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'teen']])(
     'a %s link keeps its row and nothing else', async (kind, key, view) => {
-      serve({ ...off, get_my_guardian_links: { data: [link(kind)] }, get_my_prize: { data: [prize()] } })
+      serve({ ...off, get_my_guardian_links: { data: [link(kind)] } })
       const onOpen = await rows()
       await fireEvent.press(screen.getByRole('button'))
       expect(screen.getByText(text(key))).toBeTruthy()
@@ -252,6 +252,27 @@ describe('Profil rows, the draw switched off on the server', () => {
     serve({ ...off, get_my_guardian_links: answer })
     await rows()
     empty()
+  })
+
+  test.each(['winner', 'guardian', 'child'])('%s with an open prize: a row to it, and no ticket or join row', async role => {
+    serve({ ...off, get_my_prize: { data: [prize({ role, code: role === 'child' ? null : 'K7M42QXD' })] } })
+    const onOpen = await rows()
+    await fireEvent.press(screen.getByRole('button'))
+    expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+    expect(onOpen.mock.calls).toEqual([['prize']])
+  })
+
+  test('a settled prize: nothing', async () => {
+    serve({ ...off, get_my_prize: { data: [prize({ state: 'used' })] } })
+    await rows()
+    empty()
+  })
+
+  test('an unfit guardian and an open prize: needs changing', async () => {
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: false })] } })
+    await rows()
+    expect(screen.getByText(text('drawRowGuardianChange'))).toBeTruthy()
+    expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
   test('a later failed links read keeps the row', async () => {
@@ -272,10 +293,11 @@ describe('mounting', () => {
   const sources = dir => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? sources(`${dir}/${e.name}`) : /\.js$/.test(e.name) ? [`${dir}/${e.name}`] : [])
 
-  test('the Profil rows are mounted nowhere', () => {
+  test('Profil alone mounts the rows, after my check-ins, only when App hands it an opener', () => {
     const users = ['App.js', ...['screens', 'components', 'utils', 'constants'].flatMap(sources)]
       .filter(f => f !== 'components/checkins/DrawProfileRow.js' && /DrawProfileRow/.test(read(f)))
-    expect(users).toEqual([])
+    expect(users).toEqual(['screens/ProfileScreen.js'])
+    expect(read('screens/ProfileScreen.js')).toMatch(/<MyCheckins [^>]*\/>\n\s*\)\}\n\n\s*\{!!onOpenDraw && <DrawProfileRow /)
   })
 
   test('Home mounts the card once, under the duty and emergency tiles, outside the layout switch, only when on', () => {
