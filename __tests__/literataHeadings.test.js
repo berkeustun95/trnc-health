@@ -136,6 +136,10 @@ test('the event detail heading keeps the space above the text, so the ticket but
   expect(block).not.toBeNull()
   // Before Literata: 16 of padding + a 20 row + 6 under it.
   expect(Number(block[1]) + scale[title[1]].lineHeight + Number(title[2])).toBe(42)
+  // A second line would push the button down too: the title keeps the full width and shrinks to one line.
+  expect(src).toMatch(/<Text style=\{\[rd\.descTitle, headingFace\(lang\)\]\} numberOfLines=\{1\} adjustsFontSizeToFit minimumFontScale=\{0\.5\}/)
+  expect(src.match(/^  descBlock:\s*\{ marginTop: 16 - [^}]*\}/m)[0]).not.toContain('paddingRight')
+  expect(src).toMatch(/^  descText:\s*\{ \.\.\.type\.body, color: C\.textPrimary, paddingRight: 32 \}/m)
 })
 
 // Every element that asks for the heading face, with its text or title.
@@ -227,7 +231,7 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'homeServicesTitle', 'hrGroupHealth', 'hrGroupExplore', 'hrGroupHome', 'hrGroupCity', 'hrAllServices',
     'dutyPharmacies', 'dutyUnavailableTitle', 'eventsTitle', 'aboutThisEvent', 'menuEatery', 'menuAccomTile',
     'accomFilterPriceRange', 'accomKeyFacts', 'accomDescription', 'accomFeatures', 'accomFilterArea',
-    'exploreSavedTitle', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
+    'exploreSavedTitle', 'exploreMySubmissions', 'exploreTitle', 'ovFilter', 'dateThisWeek', 'exploreSecNear', 'exploreSecMuseums',
     'blFilterBeaches', 'routesChip', 'exploreSecCategories', 'tabProfile', 'hrGuestTitle', 'chooseAvatar',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]

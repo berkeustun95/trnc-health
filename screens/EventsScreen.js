@@ -482,7 +482,7 @@ function EventDetailScreen({ event, lang, onBack, onAdNavigate, session, onRequi
                 )}
                 {event.description ? (
                   <View style={rd.descBlock}>
-                    <Text style={[rd.descTitle, headingFace(lang)]}>{t('aboutThisEvent', lang)}</Text>
+                    <Text style={[rd.descTitle, headingFace(lang)]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={2}>{t('aboutThisEvent', lang)}</Text>
                     <Text style={rd.descText}>{event.description}</Text>
                   </View>
                 ) : null}
@@ -1160,11 +1160,12 @@ const rd = StyleSheet.create({
   title:         { ...type.detailTitle, color: C.textPrimary },
   rows:          { marginTop: 12 },
   // No box, but the box's exact height and text width: "Bilet al" below must not move (Berke, 2026-12-25).
-  // 12 above + 4 under the 26pt title add up to the same height as the old 16 + 20 + 6.
-  descBlock:     { marginTop: 16 - StyleSheet.hairlineWidth, paddingTop: 12, paddingBottom: 16, paddingRight: 32,
+  // 12 above + 4 under the 26pt title add up to the same height as the old 16 + 20 + 6. The title shrinks to stay
+  // on one line: a second line (German, Greek, French at larger text) would push the button down.
+  descBlock:     { marginTop: 16 - StyleSheet.hairlineWidth, paddingTop: 12, paddingBottom: 16,
                    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.divider },
   descTitle:     { ...scale.heading, color: C.textPrimary, marginBottom: 4 },
-  descText:      { ...type.body, color: C.textPrimary },
+  descText:      { ...type.body, color: C.textPrimary, paddingRight: 32 },
   buyBtn:        { marginTop: 20 },
   shareBtn:      { marginTop: 12 },
 })
