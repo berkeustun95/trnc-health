@@ -1479,7 +1479,7 @@ export default function ExploreMapScreen({
       )}
 
       {/* Weekly draw: card above the Yakınımda şimdi pill, then a pill top left. Not over a mode or a sheet. */}
-      {CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry session={session} lang={lang} onOpen={onOpenDraw} hidden={routesMode || eventsMode || hotelsMode || !!selected || !!googlePlace || !!eventSheet || nearOpen} bottom={(panelBottom ?? 24) + 34 + Math.round(18 * fontScale)} />}
+      {CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry session={session} lang={lang} onOpen={onOpenDraw} hidden={routesMode || eventsMode || hotelsMode || !!selected || !!googlePlace || !!eventSheet || nearOpen} bottom={mapBottom + LOGO_CLEAR + 34 + Math.round(18 * fontScale)} />}
 
       {loading && (
         <View style={[s.loading, REDESIGN && r.loading]} pointerEvents="none">
