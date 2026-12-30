@@ -1,7 +1,8 @@
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import SplashStatusBar from '../SplashStatusBar'
-import { colors, type, font, radii, elevation } from '../../constants/theme'
+import { colors, type, scale, font, radii, elevation } from '../../constants/theme'
+import { headingFace } from '../../utils/headingFace'
 import { t } from '../../constants/i18n'
 import { ListRow, Button, useTabBarFootprint, PageCanvas } from '../ui'
 import { FADE_H } from '../ui/FloatingTabBar'
@@ -75,9 +76,9 @@ export function GuestProfile({ lang, a, onCreateAccount }) {
     <SafeAreaView style={s.safe} edges={['top']}>
       <SplashStatusBar style="dark" />
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: pad + FADE_H + 8 }]} showsVerticalScrollIndicator={false}>
-        <Text style={s.page} accessibilityRole="header">{t('tabProfile', lang)}</Text>
+        <Text style={[s.page, headingFace(lang)]} accessibilityRole="header">{t('tabProfile', lang)}</Text>
         <View style={s.guestCard}>
-          <Text style={s.guestTitle}>{t('hrGuestTitle', lang)}</Text>
+          <Text style={[s.guestTitle, headingFace(lang)]}>{t('hrGuestTitle', lang)}</Text>
           <Text style={s.guestBody}>{t('hrGuestBody', lang)}</Text>
           <Button title={t('hrGuestTitle', lang)} onPress={onCreateAccount} fullWidth style={{ marginTop: 12 }} />
         </View>
@@ -91,13 +92,13 @@ export function GuestProfile({ lang, a, onCreateAccount }) {
 const s = StyleSheet.create({
   safe:       { flex: 1 },
   content:    { paddingHorizontal: 16, paddingTop: 8 },
-  page:       { ...type.pageTitle, color: colors.textPrimary, marginBottom: 16 },
+  page:       { ...scale.page, color: colors.textPrimary, marginBottom: 16 },
   group:      { marginTop: 20 },
   groupFlat:  { marginTop: 24 },
   groupTitleFlat: { fontFamily: font.semibold, marginBottom: 0, marginLeft: 0 },
   groupTitle: { ...type.meta, color: colors.textSecondaryOnPage, marginBottom: 8, marginLeft: 4 },   // on the ground
   card:       { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: 14 },
   guestCard:  { backgroundColor: colors.card, borderRadius: radii.card, padding: 16, alignItems: 'flex-start' },
-  guestTitle: { ...type.sectionHeading, color: colors.textPrimary },
-  guestBody:  { ...type.body, color: colors.textSecondary, marginTop: 4 },
+  guestTitle: { ...scale.heading, color: colors.textPrimary },
+  guestBody:  { ...scale.body, color: colors.textSecondary, marginTop: 4 },
 })
