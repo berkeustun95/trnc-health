@@ -25,6 +25,7 @@ export default {
   'pets': require('../assets/icons/modules/png/pets.png'),
   'studentHub': require('../assets/icons/modules/png/studentHub.png'),
   'towing': require('../assets/icons/modules/png/towing.png'),
+  'towing-big': require('../assets/icons/modules/png/towing-big.png'),
   'transport': require('../assets/icons/modules/png/transport.png'),
   'walkingRoutes': require('../assets/icons/modules/png/walkingRoutes.png'),
 }
