@@ -117,6 +117,7 @@ test('the directory, the help sheet and the towing page draw their modules; a mi
   expect(home.match(/<ModuleIcon mod=\{moduleById\('duty'\)\}/g)).toHaveLength(2)
   expect(home).toMatch(/\{rosterOk\s*\? <ModuleIcon mod=\{moduleById\('duty'\)\}[^\n]*\s*: <Ionicons name="alert-circle-outline"/)
   expect(read('ProfileSetupScreen.js')).toContain("HELP_ROW_LABEL_KEY.duty, mod: moduleById('duty')")
+  expect(read('ProfileSetupScreen.js')).toMatch(/\{row\.mod\s*\? <ModuleIcon mod=\{row\.mod\} size=\{19\}/)
   expect(read('TowingDetailScreen.js')).toContain("mod={moduleById('towing')}")
   expect(read('ProfileSetupScreen.js')).not.toContain('medkit')
   expect(read('TowingDetailScreen.js')).not.toContain('car-outline')
