@@ -1,4 +1,6 @@
 import { weatherGroup } from '../utils/facilityUtils'
+import { isSunDown } from '../utils/sunPosition'
+import { weatherPointFor } from './regions'
 
 // ─── Weather tile photos (redesign) ─────────────────────────────────────────
 // Bundled, never loaded remotely. ALL CC0 (Wikimedia Commons, licence field read from the
@@ -75,14 +77,9 @@ export function weatherPhoto(symbol, night = false) {
 }
 
 // The weather function strips MET's _day/_night suffix (supabase/functions/_shared/
-// met-weather.mjs baseSymbol), so night is decided on the device: APPROXIMATE Nicosia
-// sunrise/sunset per month in local clock time (DST included), ±20 min is fine for a photo.
-const SUN = [ // [sunrise, sunset] in decimal hours, Jan..Dec
-  [6.9, 17.1], [6.7, 17.5], [6.1, 17.9], [6.4, 19.3], [5.9, 19.7], [5.7, 20.0],
-  [5.8, 20.0], [6.2, 19.6], [6.6, 18.9], [7.0, 18.3], [6.5, 16.8], [6.8, 16.7],
-]
-export function isNightNow(_weatherData, now = new Date()) {
-  const [rise, set] = SUN[now.getMonth()]
-  const h = now.getHours() + now.getMinutes() / 60
-  return h < rise || h >= set
+// met-weather.mjs baseSymbol), so night is decided on the device, for the place the weather
+// was fetched for (`point`, set by App.js fetchWeather); without one, Lefkoşa.
+export function isNightNow(weatherData, now = new Date()) {
+  const { latitude, longitude } = weatherData?.point ?? weatherPointFor(null)
+  return isSunDown(latitude, longitude, now)
 }
