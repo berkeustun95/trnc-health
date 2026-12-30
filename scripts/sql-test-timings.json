@@ -13,6 +13,7 @@
  "test-bidda-badadez-data-sql.mjs": 24,
  "test-bidda-badadez-free-options-sql.mjs": 46,
  "test-bidda-badadez-owner-data-sql.mjs": 29,
+ "test-checkin-draw-gaps-sql.mjs": 6,
  "test-checkin-draw-sql.mjs": 9,
  "test-checkin-guardian-sql.mjs": 4,
  "test-checkin-parts-sql.mjs": 2,

@@ -1272,6 +1272,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 947,
+      "commit": "ec5cf2f65fff900539d29a730388e6b406c7ff69",
+      "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
       "pr": 904,
       "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
       "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
@@ -1288,8 +1296,16 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     },
     {
+      "pr": 907,
+      "commit": "aaa023d9da1cb6a57c086be8c0f0fe34b8b9859d",
+      "what": "Ne yesem? entry card on Yeme & Icme in Oli's dark teal (ADA's own card, not a partner's)",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
+    },
+    {
       "pr": 948,
-      "commit": "77fbdef8501b793e80013fe0ec81ad91ec2f03bc",
+      "commit": "d03b38503c088d64c3dbfb50ce80dfbb5d7d3afb",
       "what": "Check-in upgrade slice 1: weekly draw screens (Explore map card and pill, draw screens, Home winner card, admin page), off behind CHECKIN_DRAW_LIVE",
       "since": "2026-12-30",
       "cleared": false,

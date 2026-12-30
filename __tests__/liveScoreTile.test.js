@@ -78,16 +78,34 @@ describe('states of one match', () => {
     expect(tile('2027-01-09T13:00:00Z', { teams: [team(10)], matches: [match(1, SAT, { kickoff_at: null })] }).state).toBe('day')
   })
   test('"0" and 0 are results; an empty, blank or missing side is not', () => {
-    const at = over => tile('2027-01-09T16:00:00Z', { teams: [team(10)], matches: [match(1, SAT, over)] })
+    const at = over => tile('2027-01-09T14:00:00Z', { teams: [team(10)], matches: [match(1, SAT, over)] })
     expect(at({ home_score: '0', away_score: '0' })).toMatchObject({ state: 'final', score: { home: '0', away: '0' } })
     expect(at({ home_score: 0, away_score: 0 })).toMatchObject({ state: 'final', score: { home: '0', away: '0' } })
     expect(at({ home_score: '', away_score: '' }).state).toBe('started')
     expect(at({ home_score: ' ', away_score: '1' }).state).toBe('started')
     expect(at({ home_score: '1', away_score: null }).state).toBe('started')
   })
-  test('an unscored match is ignored after the end of the day after, never started for ever', () => {
-    expect(on('2027-01-10T21:59:59Z').state).toBe('started')
-    expect(on('2027-01-10T22:00:00Z').state).toBe('plain')
+  test('no score 3 hours after kick-off (postponed, or KTFF is late): the match date, until a score arrives', () => {
+    expect(on('2027-01-09T14:59:59Z').state).toBe('started')
+    expect(on('2027-01-09T15:00:00Z')).toMatchObject({ state: 'waiting', match: M, day: '2027-01-09', kickoffAt: null, score: null })
+    expect(on('2027-01-20T10:00:00Z')).toMatchObject({ state: 'waiting', match: M })
+    const late = { ...M, ...scored }
+    expect(tile('2027-01-09T15:00:00Z', { teams: [team(10)], matches: [late] }).state).toBe('final')
+  })
+  test('the date gives way to the next match after the end of the day after, and to a newer result', () => {
+    const at = now => tile(now, { teams: [team(10)], matches: [M, NEXT] })
+    expect(at('2027-01-10T21:59:59Z')).toMatchObject({ state: 'waiting', match: M })
+    expect(at('2027-01-10T22:00:00Z')).toMatchObject({ state: 'countdown', match: NEXT })
+    const newer = { ...NEXT, ...scored }
+    expect(tile('2027-01-20T10:00:00Z', { teams: [team(10)], matches: [M, newer] }).match).toBe(newer)
+  })
+  test('a moved match counts down to its new time', () => {
+    const moved = match(1, '2027-01-13 14:00')
+    expect(tile('2027-01-09T16:00:00Z', { teams: [team(10)], matches: [moved] })).toMatchObject({ state: 'countdown', match: moved })
+  })
+  test('a live feed still wins after 3 hours', () => {
+    const r = liveScoreTile({ teamFollows: [team(10)], matches: [M], live: { 1: { minute: 120, home: 1, away: 1 } }, now: new Date('2027-01-09T15:30:00Z'), supabaseUrl: URL_ })
+    expect(r).toMatchObject({ state: 'live', minute: 120 })
   })
 })
 
@@ -111,7 +129,7 @@ describe('result window', () => {
   test('for one team: recent result or started match before the next one, even when the next is nearer', () => {
     const soon = match(2, '2027-01-10 20:00')
     expect(tile('2027-01-10T17:00:00Z', { teams: [team(10)], matches: [soon, done] }).match).toBe(done)
-    expect(tile('2027-01-10T17:00:00Z', { teams: [team(10)], matches: [soon, M] })).toMatchObject({ state: 'started', match: M })
+    expect(tile('2027-01-10T17:00:00Z', { teams: [team(10)], matches: [soon, M] })).toMatchObject({ state: 'waiting', match: M })
   })
   test('a stale result loses to anything current from another followed team or a bell', () => {
     const old = match(1, SAT, scored)
@@ -164,7 +182,8 @@ describe('bells', () => {
   test('a bell stays current while started and while its result is in the window', () => {
     const teamSoon = match(9, '2027-02-06 20:00')
     const follow = { teams: [team(10)], bells: [bell(5)] }
-    expect(tile('2027-02-06T17:00:00Z', { ...follow, matches: [far, teamSoon] })).toMatchObject({ state: 'started', match: far })
+    expect(tile('2027-02-06T13:00:00Z', { ...follow, matches: [far, teamSoon] })).toMatchObject({ state: 'started', match: far })
+    expect(tile('2027-02-06T17:00:00Z', { ...follow, matches: [far, teamSoon] })).toMatchObject({ state: 'waiting', match: far })
     const result = { ...far, ...scored }
     expect(tile('2027-02-07T21:59:59Z', { ...follow, matches: [result, match(9, '2027-02-08 01:00')] }).match).toBe(result)
   })

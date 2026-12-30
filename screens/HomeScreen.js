@@ -36,8 +36,8 @@ import { withTimeout } from '../utils/withTimeout'
 import { nextStripRotation } from '../utils/stripSlides'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { readStripDismissals, addStripDismissal } from '../utils/stripDismissals'
-import { resolveFavourites } from '../constants/homeFavourites'
-import { loadUsage, loadPins, savePins, recordModuleOpen, loadCustomiseCardDone, markCustomiseCardDone } from '../utils/moduleUsage'
+import { resolveFavourites, resolveThirdTile } from '../constants/homeFavourites'
+import { loadUsage, loadPins, savePins, loadThirdTile, saveThirdTile, recordModuleOpen, loadCustomiseCardDone, markCustomiseCardDone } from '../utils/moduleUsage'
 import { SPECIALTIES_BY_TYPE } from '../constants/specialties'
 import {
   haversineKm, isOpenNow, uvLevel, weatherIcon, weatherLabelKey, isAvailableToday, coarseCoord,
@@ -51,7 +51,8 @@ import OliBar, { OLI_BAR_H } from '../components/home/redesign/OliBar'
 import { weatherPhoto, isNightNow } from '../constants/weatherPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
 import { useSafeAreaInsets, useSafeAreaFrame } from 'react-native-safe-area-context'
-import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, TILE_H, TILE_H_ALERT, GAP as WIDGET_GAP } from '../components/home/redesign/Widgets'
+import { DutyTile, EmergencyTile, StripSlider, dutyTileNeedsRoom, trioMetrics, TILE_H, TILE_H_ALERT, TRIO_H_ALERT, GAP as WIDGET_GAP } from '../components/home/redesign/Widgets'
+import ThirdTile from '../components/home/redesign/ThirdTile'
 import ServicePanels, { FavouritePanel, PAGE_INSET } from '../components/home/redesign/ServicePanels'
 import { CustomiseCard, ServicesHeader, AllServicesButton } from '../components/home/redesign/HomeServices'
 import DuyurularBanner from '../components/home/redesign/DuyurularBanner'
@@ -298,6 +299,7 @@ export default function HomeScreen({
   onOpenExploreTab,       // the Keşfet tile switches to the Keşfet tab
   onShowWalkingRoutes,    // Keşfet tab, opened in routes mode
   onShowLiveScores,       // Canlı Skor (LIVE_SCORES_LIVE gates the tile in constants/homeGroups.js)
+  followUserId = null,      // the signed-in user whose Canlı Skor follows fill the third tile; null for a guest
   liveScoresTester = false, // a score editor sees the tile before the flag flips (App.js asks is_score_editor)
   tourChip = false,       // Onboarding v2 "Tura başla": App.js decides (new users, no other prompt up)
   tourChipArmed = false,  // @trnc_tour_chip is set (even while the chip waits behind another prompt)
@@ -358,6 +360,7 @@ export default function HomeScreen({
   const [favIds, setFavIds]           = useState([])
   const [favPins, setFavPins]         = useState([])
   const [favUsage, setFavUsage]       = useState({})
+  const [thirdId, setThirdId]         = useState(null)   // HOME_LAYOUT: the resolved third tile, null until read
   const [favEditOpen, setFavEditOpen] = useState(false)
   // null until the disk read resolves, so the card never flashes in after first paint.
   const [customiseDone, setCustomiseDone] = useState(null)
@@ -514,12 +517,14 @@ export default function HomeScreen({
   useEffect(() => {
     if (!HOME_V2_LIVE || showFacilityList) return
     let alive = true
-    Promise.all([loadUsage(), loadPins(), loadCustomiseCardDone()]).then(([usage, pins, done]) => {
+    Promise.all([loadUsage(), loadPins(), loadCustomiseCardDone(), HOME_LAYOUT ? loadThirdTile() : null]).then(([usage, pins, done, stored]) => {
       if (!alive) return
       setCustomiseDone(done)
       setFavUsage(usage)
       setFavPins(pins)
-      setFavIds(resolveFavourites({ pins, usage, visible: visibleIds }))
+      const third = HOME_LAYOUT ? resolveThirdTile({ id: stored, visible: visibleIds }) : null
+      setThirdId(third)
+      setFavIds(resolveFavourites({ pins, usage, visible: visibleIds, exclude: third }))
     })
     return () => { alive = false }
   }, [showFacilityList, visibleIds])
@@ -538,14 +543,18 @@ export default function HomeScreen({
     moduleHandlers[mod.id]?.()
   }
 
-  function saveFavourites(pins) {
+  function saveFavourites(pins, third = null, thirdTouched = false) {
     setFavEditOpen(false)
     setFavPins(pins)
     savePins(pins)
+    if (HOME_LAYOUT) {
+      setThirdId(third)
+      if (thirdTouched) saveThirdTile(third)
+    }
     // Re-resolve immediately. This is NOT the shuffle the mount-only rule forbids — it is
     // the direct result of the user pressing Bitti, and a row that ignored an edit until
     // the next launch would read as the edit having failed.
-    setFavIds(resolveFavourites({ pins, usage: favUsage, visible: visibleIds }))
+    setFavIds(resolveFavourites({ pins, usage: favUsage, visible: visibleIds, exclude: third }))
   }
 
   // The strip's `action` is a plain descriptor, never a closure — the resolver has no
@@ -1078,7 +1087,8 @@ export default function HomeScreen({
     const showVeles = VELES && !hideHeaderActions && switches.velesbit !== false
     const compact = showVeles && heroNeedsCompact(frame.height, insets.bottom)
     const heroH = heroHeight(insets.top, compact)
-    const tileH = dutyTileNeedsRoom(dutySummary) ? TILE_H_ALERT : TILE_H
+    const tileH = dutyTileNeedsRoom(dutySummary) ? (HOME_LAYOUT ? TRIO_H_ALERT : TILE_H_ALERT) : TILE_H
+    const trio = HOME_LAYOUT ? trioMetrics(frame.width) : null
     const cur = weatherData?.current
     const wxPhoto = cur ? weatherPhoto(cur.symbol, isNightNow(weatherData)) : null
     // Blocks the two layouts show in different places, each written once.
@@ -1157,13 +1167,18 @@ export default function HomeScreen({
                 )}
               </>
             )}
-            <View ref={dutyBannerRef} collapsable={false} style={s.rWidgets}>
+            <View ref={dutyBannerRef} collapsable={false} style={[s.rWidgets, trio && { gap: trio.gap }]}>
               <View style={s.rCol}>
-                <DutyTile summary={dutySummary} lang={lang} onPress={onShowDutyList} onRetry={onRetryDuty} height={tileH} />
+                <DutyTile summary={dutySummary} lang={lang} onPress={onShowDutyList} onRetry={onRetryDuty} height={tileH} trio={trio} />
               </View>
               <View style={s.rCol}>
-                <EmergencyTile lang={lang} onPress={onShowEmergency} height={tileH} />
+                <EmergencyTile lang={lang} onPress={onShowEmergency} height={tileH} trio={trio} />
               </View>
+              {!!trio && (
+                <View style={s.rCol}>
+                  <ThirdTile mod={byId.get(thirdId)} lang={lang} onPress={openModule} height={tileH} trio={trio} userId={followUserId} />
+                </View>
+              )}
             </View>
             {CHECKIN_DRAW && !!onOpenDraw && <DrawWinnerCard session={session} lang={lang} onOpen={onOpenDraw} />}
 
@@ -1196,6 +1211,7 @@ export default function HomeScreen({
         <WeatherSheet visible={weatherOpen} weatherData={weatherData} lang={lang} locale={locale}
           photo={wxPhoto?.source} onClose={() => setWeatherOpen(false)} />
         <FavouritesEditSheet visible={favEditOpen} pins={favPins} usage={favUsage} visibleIds={visibleIds}
+          third={HOME_LAYOUT ? thirdId : undefined}
           lang={lang} onSave={saveFavourites} onClose={() => setFavEditOpen(false)} />
       </>
     )

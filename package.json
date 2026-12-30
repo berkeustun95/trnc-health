@@ -101,6 +101,7 @@
     "dovec:sync-pause:test": "node scripts/test-dovec-sync-pause-sql.mjs",
     "drift:regen": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/audit-schema-drift.mjs",
     "migration:next": "node scripts/check-migration-numbers.mjs --next",
+    "check:draw-on-order": "node scripts/check-draw-on-order.mjs",
     "check:contact-events-vocab": "node scripts/check-contact-events-vocab.mjs",
     "check:migration-numbers": "node scripts/preview-lock.mjs --suite check && node scripts/check-migration-numbers.mjs",
     "partners:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-partner-assets.mjs",
