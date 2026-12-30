@@ -222,9 +222,10 @@ console.log('── the read-only probe supabase/readonly/duty_push_shift_check.
   t('probe is one SELECT, no write / DDL keyword', [/\b(insert|update|delete|drop|alter|create|grant|truncate)\b/i.test(code), (code.match(/;/g) || []).length], [false, 1])
   t('probe never reads notified / push_* / return_message / counts of people', /\b(notified|push_attempted|push_ok|push_errors|return_message|pharmacies)\b/i.test(code), false)
   await db.exec(`ALTER TABLE public.duty_push_runs ADD COLUMN error_kinds jsonb NOT NULL DEFAULT '{}'::jsonb`)
+  // finished hours only: between 00:27 and 00:57 local the new day has its :27 tick but not its :57 one
   await db.exec(`INSERT INTO cron.job_run_details (jobid, status, start_time)
     SELECT (SELECT jobid FROM cron.job WHERE jobname='duty-push'), CASE WHEN h % 5 = 0 THEN 'failed' ELSE 'succeeded' END, date_trunc('hour', now()) - make_interval(hours => h) + make_interval(mins => m)
-      FROM generate_series(0, 40) h, unnest(ARRAY[27, 57]) m WHERE date_trunc('hour', now()) - make_interval(hours => h) + make_interval(mins => m) < now()`)
+      FROM generate_series(1, 40) h, unnest(ARRAY[27, 57]) m`)
   await db.exec(`INSERT INTO public.duty_push_runs (started_at, finished_at, outcome, error_kinds) VALUES (now() - interval '2 hours', now() - interval '2 hours' + interval '4 seconds', 'sent', '{"DeviceNotRegistered": 3, "MessageRateExceeded": 1}'::jsonb)`)
   const r = (await db.query(PROBE)).rows[0].duty_push_shift_check
   const days = r.cron_per_day
