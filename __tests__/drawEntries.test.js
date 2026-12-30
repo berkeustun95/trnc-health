@@ -273,7 +273,7 @@ describe('mounting', () => {
   test('Home mounts the card once, under the duty and emergency tiles, outside the layout switch, only when on', () => {
     const home = read('screens/HomeScreen.js')
     expect(home.match(/<DrawWinnerCard/g)).toHaveLength(1)
-    expect(home).toMatch(/<EmergencyTile [^\n]*\n\s*<\/View>\n\s*<\/View>\n\s*\{CHECKIN_DRAW && !!onOpenDraw && <DrawWinnerCard /)
+    expect(home).toMatch(/<EmergencyTile [^\n]*\n\s*<\/View>\n\s*\{!!trio && \(\n\s*<View style=\{s\.rCol\}>\n\s*<ThirdTile [^\n]*\n\s*<\/View>\n\s*\)\}\n\s*<\/View>\n\s*\{CHECKIN_DRAW && !!onOpenDraw && <DrawWinnerCard /)
   })
 
   test('App hands out no opener when off, to a provider or admin role, or in admin preview', () => {

@@ -872,7 +872,7 @@ describe('the draw switched off on the server', () => {
     await act(async () => {})
     shown('drawErrNetwork')
     expect(screen.getByText('Zed')).toBeTruthy()
-    gone('drawUnavailable')
+    shown('drawUnavailable')
   })
 
   test.each([

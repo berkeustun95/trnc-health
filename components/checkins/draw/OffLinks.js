@@ -6,7 +6,7 @@ import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
 import { endGuardianLink } from '../../../utils/checkinDraw'
 import { Card, Button, ConfirmDialog } from '../../ui'
-import { fill, errorKey, cyprusDay, guardianButtonScale } from './common'
+import { Body, fill, errorKey, cyprusDay, guardianButtonScale } from './common'
 
 export default function OffLinks({ lang, links, reload }) {
   const [removing, setRemoving] = useState(null)   // the link being ended
@@ -34,6 +34,7 @@ export default function OffLinks({ lang, links, reload }) {
 
   return (
     <>
+      <Body text={t('drawUnavailable', lang)} />
       {!!guardian && (
         <Card style={s.group}>
           <Text style={s.title}>{guardian.other_name || t('drawGuardianName', lang)}</Text>
