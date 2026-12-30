@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { View, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
-import Text, { HOME_TEXT_CAP } from '../ui/ScaledText'
+import Text, { HOME_TEXT_CAP, useLargeText } from '../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, TAP, type, scale, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
@@ -43,6 +43,7 @@ const SLOT_LINE_H = 13
 // Each slot is one Home "Sık kullandıkların" tile wide: the same PAGE_INSET + PANEL_GUTTER
 // row inset, the same TILE_WIDTH column and TILE_PAD, so the two cannot drift apart.
 function SlotBox({ mod, index, selected, lang, onPress, bump }) {
+  const large = useLargeText()
   const cap = labelCap(useWindowDimensions().width)
   const px = (mod && SLOT_LABEL_FIT[lang]?.[mod.id]) || SLOT_LABEL_PX
   return (
@@ -59,8 +60,8 @@ function SlotBox({ mod, index, selected, lang, onPress, bump }) {
           ? <ModuleIcon mod={mod} size={22} color={selected ? colors.primary : colors.textSecondary} />
           : <Ionicons name="add" size={22} color={colors.textSecondary} />}
         <Text
-          style={[s.slotLabel, { fontSize: px, height: Math.ceil(SLOT_LINE_H * 2 * cap) }, selected && s.slotLabelSelected]}
-          numberOfLines={2}
+          style={[s.slotLabel, { fontSize: px, height: Math.ceil(SLOT_LINE_H * 2 * cap) }, large && { height: 'auto', minHeight: Math.ceil(SLOT_LINE_H * 2 * cap) }, selected && s.slotLabelSelected]}
+          numberOfLines={large ? 3 : 2}
           maxFontSizeMultiplier={cap}
         >
           {mod ? t(mod.labelKey, lang) : t('favSlotEmpty', lang)}

@@ -1,5 +1,5 @@
 import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
-import Text from '../ui/ScaledText'
+import Text, { useLargeText } from '../ui/ScaledText'
 import { colors } from '../../constants/theme'
 import ModuleIcon from '../ui/ModuleIcon'
 import { t } from '../../constants/i18n'
@@ -80,6 +80,9 @@ export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_C
   // grows with the CAPPED scale only, so at normal text size the row height is unchanged.
   const { width: screenW, fontScale } = useWindowDimensions()
   const cap      = labelCap(screenW)
+  const boxH     = Math.ceil(GRID_LABEL_HEIGHT * Math.min(fontScale, cap))
+  // Large text: one more line and a box that can grow, or a name that measures a hair too wide ends in "…".
+  const extra    = useLargeText() ? 1 : 0
   return (
     <TouchableOpacity
       style={[s.tile, { width }]}
@@ -97,19 +100,19 @@ export default function ModuleTile({ mod, lang, onPress, width = `${100 / GRID_C
       {/* The edit sheet's check/pin marker. A render prop rather than a boolean, so this
           file never learns what a pin is — it only knows something may sit on the icon. */}
       {trailing}
-      <View style={[s.labelBox, { height: Math.ceil(GRID_LABEL_HEIGHT * Math.min(fontScale, cap)) }]}>
+      <View style={[s.labelBox, extra ? { height: 'auto', minHeight: boxH } : { height: boxH }]}>
         <Text
           style={[s.label, labelOverride && {
             fontSize: labelOverride.size,
             lineHeight: GRID_LABEL_HEIGHT / lines,
           }]}
-          numberOfLines={subKey ? 1 : lines}
+          numberOfLines={(subKey ? 1 : lines) + extra}
           maxFontSizeMultiplier={cap}
         >
           {t(labelKey, lang)}
         </Text>
         {!!subKey && (
-          <Text style={s.sub} numberOfLines={1} maxFontSizeMultiplier={cap}>{t(subKey, lang)}</Text>
+          <Text style={s.sub} numberOfLines={1 + extra} maxFontSizeMultiplier={cap}>{t(subKey, lang)}</Text>
         )}
       </View>
     </TouchableOpacity>

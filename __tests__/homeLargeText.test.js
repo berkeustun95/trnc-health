@@ -16,6 +16,8 @@ import ScaledText, { HOME_TEXT_CAP } from '../components/ui/ScaledText'
 import { ServiceTile } from '../components/home/redesign/ServicePanels'
 import { EmergencyTile, trioMetrics } from '../components/home/redesign/Widgets'
 import { AllServicesButton, CustomiseCard, ServicesHeader } from '../components/home/redesign/HomeServices'
+import ModuleTile from '../components/home/ModuleTile'
+import { tileLabel } from '../constants/homeModules'
 import FavouritesEditSheet from '../components/home/FavouritesEditSheet'
 
 const osBefore = Platform.OS
@@ -32,10 +34,20 @@ describe('line height follows the text cap on Android', () => {
   test('iPhone already caps it', async () => { Platform.OS = 'ios'; mockWin.fontScale = 2; expect(lineOf(await show())).toBe(16) })
 })
 
-test('a module name keeps both lines inside its fixed box at 2x', async () => {
+describe.each([['Home', p => <ServiceTile {...p} cat="homeLife" />], ['Düzenle', p => <ModuleTile {...p} labelOverride={tileLabel(p.mod, 'Turkish')} />]])('a long module name in %s', (_, tile) => {
+  const show = async () => {
+    await render(tile({ mod: moduleById('homeServices'), lang: 'Turkish', onPress: () => {} }))
+    const label = screen.getByText(/Onarım/)
+    return [label.props.numberOfLines, StyleSheet.flatten(label.parent.props.style).height]
+  }
+  test('at 2x it has a spare line and a box that can grow', async () => { mockWin.fontScale = 2; expect(await show()).toEqual([3, 'auto']) })
+  test('at normal size: two lines, fixed box', async () => { const [n, h] = await show(); expect(n).toBe(2); expect(h).toBeGreaterThanOrEqual(32) })
+})
+
+test('a module name keeps both lines inside its normal box at 2x', async () => {
   mockWin.fontScale = 2
   await render(<ServiceTile mod={moduleById('homeServices')} cat="homeLife" lang="Turkish" onPress={() => {}} />)
-  const label = screen.getAllByText(/./).find(e => e.props.numberOfLines === 2)
+  const label = screen.getByText(/Onarım/)
   expect(label).toBeTruthy()
   expect(drawn(label) * 2).toBeLessThanOrEqual(38)
 })
