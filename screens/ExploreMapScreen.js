@@ -492,6 +492,8 @@ export default function ExploreMapScreen({
   const tabFoot = useTabBarFootprint()
   const mapBottom = underTabBar ? tabFoot : 0
   const panelBottom = underTabBar ? tabFoot + 12 : undefined
+  // The Google logo sits bottom-left inside mapPadding and may not be covered: the pill goes above it.
+  const LOGO_CLEAR = 36
   // Harita / Liste / Check-in'ler: the chip-row cap (large system text grows the labels at most
   // 1.2×, not at all below 350dp). Measured 2026-10-02 at 320dp, 1.0×: tr 277, ru 274, ar 275
   // (Noto Naskh Arabic UI Bold, HarfBuzz-shaped) of 320; uncapped 1.3× left tr/ru 3–6dp spare.
@@ -1469,7 +1471,7 @@ export default function ExploreMapScreen({
         ? <NearNowPanel items={nearItems} hasPos={!!nearPos} locating={locating} onLocate={locateMe}
             onOpen={openNear} onClose={closeNear} nameOf={placeName} lang={lang}
             bottom={panelBottom} maxHeight={Math.round(height * 0.5)} />
-        : <NearNowPill lang={lang} bottom={panelBottom} onPress={() => setNearOpen(true)} />
+        : <NearNowPill lang={lang} bottom={mapBottom + LOGO_CLEAR} onPress={() => setNearOpen(true)} />
       )}
 
       {loading && (
