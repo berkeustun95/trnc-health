@@ -44,7 +44,7 @@ export function QuizEntryCard({ lang, count, onPress }) {
           <Image source={require('../assets/oli-button.png')} style={st.oli} resizeMode="contain" accessibilityIgnoresInvertColors />
         </View>
         <View style={st.entryText}>
-          <Text style={[st.entryTitle, headingFace(lang)]}>{title}</Text>
+          <Text style={[st.entryTitle, headingFace(lang)]}>{t('eateryQuizCardTitle', lang)}</Text>
           <Text style={st.entryBody}>{body}</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color="#fff" />
