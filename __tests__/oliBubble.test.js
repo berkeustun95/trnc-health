@@ -125,6 +125,19 @@ test('dropped just above the resting place it settles into it; further up it sta
   expect(at()).toEqual({ x: REST.x, y: REST.y - 40 })
 })
 
+test('dropped into place it follows the bar when the phone\'s navigation bar changes, also after a restart', async () => {
+  const redraw = await open()
+  await act(async () => { gesture.onPanResponderGrant(); gesture.onPanResponderRelease(null, { dx: -12, dy: -20 }) })
+  const saved = AsyncStorage.setItem.mock.calls[0][1]
+  expect(JSON.parse(saved)).toEqual({ edge: 'right', y: null })
+  await act(async () => { fireEvent(layer(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 840 } } }) })
+  await redraw()
+  expect(at()).toEqual({ x: REST.x, y: REST.y + 40 })
+  await screen.unmount()
+  await open({}, { saved })
+  expect(at()).toEqual(REST)
+})
+
 test("coach 'hide' is invisible and takes no touches", async () => {
   await open({ coach: 'hide' })
   expect(style().opacity).toBe(0)

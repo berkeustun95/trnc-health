@@ -57,6 +57,16 @@ test('order: Velesbit, Oli bar, tiles, Duyurular, slider, services', async () =>
   expect(screen.queryAllByLabelText('ADA')).toHaveLength(0)
 })
 
+test('two tiles, each with its arrow and corner numbers: no third tile, no match read', async () => {
+  await open({ followUserId: 'someone' })
+  const tree = JSON.stringify(screen.toJSON())
+  expect(tree).toContain('112 · 155 · 199')
+  expect(tree).not.toContain(t('homeTileRepairs', 'English'))
+  expect(screen.queryAllByLabelText(t('menuLiveScores', 'English')).length).toBeLessThanOrEqual(1)   // the eight may hold it, once
+  expect(StyleSheet.flatten(screen.getByText(t('menuEmergency', 'English')).props.style).fontSize).toBe(13)
+  expect(screen.getByText(t('menuEmergency', 'English')).props.numberOfLines).toBe(2)
+})
+
 test('location off: no "Turn on location" button on today\'s Home', async () => {
   await open({ locationDenied: true, onEnableLocation: () => {} })
   expect(screen.queryAllByText(t('hrOliBarTitle', 'English'))).not.toHaveLength(0)
