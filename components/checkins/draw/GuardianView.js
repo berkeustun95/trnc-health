@@ -76,7 +76,7 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
 
   async function answer(yes) {
     const res = await act(yes ? 'yes' : 'no', () => confirmGuardian(supabase, yes), CONFIRM_ERRORS)
-    if (res) setFresh(null)
+    if (res) { setFresh(null); setSeenExpiry(null) }
   }
 
   async function remove() {

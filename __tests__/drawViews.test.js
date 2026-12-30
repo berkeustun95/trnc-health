@@ -305,6 +305,20 @@ describe('guardian link against what the server says about the account', () => {
   })
 })
 
+test('an answered question forgets the old code: no “expired” a day later', async () => {
+  jest.useFakeTimers()
+  links(link('code', { code: '482913', expires_at: soon }))
+  await open('guardian')
+  links(link('waiting', { expires_at: soon }))
+  await act(async () => { jest.advanceTimersByTime(30000) })
+  answers.confirm_guardian = () => { links(); return { data: { ok: true, linked: false } } }
+  await press('drawNo')
+  await act(async () => { jest.setSystemTime(Date.now() + 25 * 3600e3); jest.advanceTimersByTime(30000) })
+  gone('drawCodeExpired')
+  shown('drawGetCode')
+  jest.useRealTimers()
+})
+
 describe('the adult’s waiting message ends with the request', () => {
   const claim = async after => {
     answers.claim_guardian_code = () => { after(); return { data: { ok: true, child_initial: 'Q' } } }
