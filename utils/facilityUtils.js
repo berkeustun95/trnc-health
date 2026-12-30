@@ -138,10 +138,7 @@ export const WEATHER_LABEL_KEY = {
   fog: 'weatherFog', drizzle: 'weatherDrizzle', rain: 'weatherRain', snow: 'weatherSnow',
   showers: 'weatherShowers', thunder: 'weatherThunder', unknown: 'weatherUnknown',
 }
-export const weatherIcon = (symbol, night = false) => {
-  const g = weatherGroup(symbol)
-  return night && g === 'clear' ? '🌙' : WEATHER_ICON[g]
-}
+export const weatherIcon = symbol => WEATHER_ICON[weatherGroup(symbol)]
 export const weatherLabelKey = symbol => WEATHER_LABEL_KEY[weatherGroup(symbol)]
 
 export function isAvailableToday(availability) {

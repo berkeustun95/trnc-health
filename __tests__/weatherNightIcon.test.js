@@ -3,7 +3,10 @@ import { render } from '@testing-library/react-native'
 import { weatherChip } from '../components/home/redesign/weatherChip'
 import WeatherSheet from '../components/home/WeatherSheet'
 
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
+jest.mock('@expo/vector-icons', () => {
+  const { Text } = require('react-native')
+  return { Ionicons: ({ name }) => <Text>{`ion:${name}`}</Text> }
+})
 
 const NIGHT = new Date(2026, 11, 31, 23, 49)
 const DAY = new Date(2026, 11, 31, 12, 0)
@@ -27,6 +30,12 @@ test('a clear sky is a moon at night and a sun by day', () => {
   expect(iconAt('clearsky', DAY)).toBe('sunny')
 })
 
+test('partly cloudy is a moon behind a cloud at night and a sun behind one by day', () => {
+  expect(iconAt('partlycloudy', NIGHT)).toBe('cloudy-night')
+  expect(iconAt('fair', NIGHT)).toBe('cloudy-night')
+  expect(iconAt('partlycloudy', DAY)).toBe('partly-sunny')
+})
+
 test('it switches at sunset and at sunrise', () => {
   expect(iconAt('clearsky', new Date(2026, 11, 31, 16, 30))).toBe('sunny')
   expect(iconAt('clearsky', new Date(2026, 11, 31, 17, 0))).toBe('moon')
@@ -35,20 +44,23 @@ test('it switches at sunset and at sunrise', () => {
 })
 
 test('every other sky keeps its icon at night', () => {
-  for (const symbol of ['partlycloudy', 'cloudy', 'fog', 'rain', 'snow', 'thunder', 'unknown']) {
+  for (const symbol of ['cloudy', 'fog', 'rain', 'snow', 'thunder', 'unknown']) {
     expect([symbol, iconAt(symbol, NIGHT)]).toEqual([symbol, iconAt(symbol, DAY)])
   }
 })
 
-test('the weather sheet: moon for now, sun for the forecast day', async () => {
-  jest.setSystemTime(NIGHT)
-  const night = await render(<WeatherSheet visible weatherData={weather('clearsky')} lang="Turkish" locale="tr" onClose={() => {}} />)
-  expect(night.getAllByText('🌙')).toHaveLength(1)
-  expect(night.getAllByText('☀️')).toHaveLength(1)
-  await night.unmount()
+test.each([['clearsky', 'moon', '☀️', 2], ['partlycloudy', 'cloudy-night', '🌤️', 1]])(
+  'the weather sheet, %s: night icon for now, day icon for the forecast', async (symbol, ion, emoji, byDay) => {
+    const sheet = () => render(<WeatherSheet visible weatherData={weather(symbol)} lang="Turkish" locale="tr" onClose={() => {}} />)
+    jest.setSystemTime(NIGHT)
+    const night = await sheet()
+    expect(night.getAllByText(`ion:${ion}`)).toHaveLength(1)
+    expect(night.queryAllByText(emoji)).toHaveLength(byDay - 1)
+    expect(night.getAllByText('☀️')).toHaveLength(1)
+    await night.unmount()
 
-  jest.setSystemTime(DAY)
-  const day = await render(<WeatherSheet visible weatherData={weather('clearsky')} lang="Turkish" locale="tr" onClose={() => {}} />)
-  expect(day.queryByText('🌙')).toBeNull()
-  expect(day.getAllByText('☀️')).toHaveLength(2)
-})
+    jest.setSystemTime(DAY)
+    const day = await sheet()
+    expect(day.queryByText(`ion:${ion}`)).toBeNull()
+    expect(day.getAllByText(emoji)).toHaveLength(byDay)
+  })
