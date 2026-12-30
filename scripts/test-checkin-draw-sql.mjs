@@ -581,9 +581,9 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
   const CHILD = {
     English: 'You won the weekly draw. Your guardian has the prize code.', Turkish: 'Haftalık çekilişi kazandın. Ödül kodu velinde.',
     Arabic: 'فزت في السحب الأسبوعي. رمز الجائزة لدى ولي أمرك.', Russian: 'Ты выиграл(а) еженедельный розыгрыш. Код приза у твоего опекуна.',
-    Greek: 'Κέρδισες την εβδομαδιαία κλήρωση. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.', French: 'Tu as gagné le tirage hebdomadaire. C\'est ton tuteur qui a le code du lot.',
-    Spanish: 'Has ganado el sorteo semanal. Tu tutor tiene el código del premio.', German: 'Du hast die wöchentliche Verlosung gewonnen. Den Gewinncode hat deine Aufsichtsperson.',
-    Persian: 'تو برنده قرعه‌کشی هفتگی شدی. کد جایزه پیش سرپرست توست.' }
+    Greek: 'Κέρδισες την εβδομαδιαία κλήρωση. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.', French: 'Tu as gagné le tirage hebdomadaire. C\'est ton responsable légal qui a le code du lot.',
+    Spanish: 'Has ganado el sorteo semanal. Tu tutor tiene el código del premio.', German: 'Du hast die wöchentliche Verlosung gewonnen. Den Gewinncode hat deine erziehungsberechtigte Person.',
+    Persian: 'تو برنده قرعه‌کشی هفتگی شدی. کد جایزه پیش ولی توست.' }
   for (const l of LANGS) {
     eq(`16: ${l} win_adult text`, seen[`${l}/win_adult`], WIN[l])
     eq(`16: ${l} win_child text`, seen[`${l}/win_child`], CHILD[l])
@@ -595,9 +595,9 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
     'Russian/win_guardian': 'Подросток под вашей опекой выиграл еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.',
     'Russian/guardian_ended': 'Привязка «подросток — опекун» отменена.',
     'Arabic/guardian_ended': 'انتهى الارتباط بين ولي الأمر والمراهق.',
-    'French/guardian_ended': 'Le lien de tutelle a pris fin.' })) eq(`16: ${key} text`, seen[key], want)
+    'French/guardian_ended': 'Le lien avec le responsable légal a pris fin.' })) eq(`16: ${key} text`, seen[key], want)
   eq('16: Russian guardian_ended title', titles['Russian/guardian_ended'], 'Привязка опекуна отменена')
-  eq('16: German guardian_request title', titles['German/guardian_request'], 'Anfrage zur Aufsicht')
+  eq('16: German guardian_request title', titles['German/guardian_request'], 'Anfrage: Erziehungsberechtigung')
   for (const k of KINDS) {
     eq(`16: ${k} has nine different bodies`, new Set(LANGS.map(l => seen[`${l}/${k}`])).size, 9)
     eq(`16: ${k} falls back to English`, seen[`Klingon/${k}`], seen[`English/${k}`])

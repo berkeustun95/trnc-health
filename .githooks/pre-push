@@ -132,6 +132,13 @@ node scripts/check-contact-events-vocab.mjs >/dev/null || {
   exit 1
 }
 
+# The weekly draw may only be turned on by a migration numbered after 20261351, which closes two gaps first. Light, offline.
+node scripts/check-draw-on-order.mjs --selftest >/dev/null && node scripts/check-draw-on-order.mjs >/dev/null || {
+  node scripts/check-draw-on-order.mjs --selftest >&2; node scripts/check-draw-on-order.mjs >&2
+  echo "  push blocked: a migration turns the draw on out of order (npm run check:draw-on-order)."
+  exit 1
+}
+
 # Explore map pin-source gate. Blocks a push where the map would draw a dark module's
 # content — a leak no flag guard sees, because the flag is still false and only the
 # CONSUMER of it is wrong. See the header of scripts/validate-map-sources.mjs.
