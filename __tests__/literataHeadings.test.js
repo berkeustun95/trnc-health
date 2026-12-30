@@ -325,7 +325,7 @@ test('headings whose longest word would break inside have a growth cap', () => {
   // Every drop-down title on Profil, "Заблокированные" and "Bilgilendirmeler" included.
   expect(read('components/ProfileSection.js')).toMatch(/const TITLE_MAX_GROWTH = 1\.6\n[\s\S]*maxFontSizeMultiplier=\{TITLE_MAX_GROWTH\}>\{title\}/)
   expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
-  expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.4\}>\{t\('favEditTitle', lang\)\}/)
+  expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{HOME_TEXT_CAP\}>\{t\('favEditTitle', lang\)\}/)
   expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.25\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
 })
 

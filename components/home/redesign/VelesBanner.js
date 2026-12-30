@@ -1,4 +1,5 @@
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Image, TouchableOpacity, StyleSheet } from 'react-native'
+import Text from '../../ui/ScaledText'
 import { t } from '../../../constants/i18n'
 import { press, colors, radii, space, type, font, elevation } from '../../../constants/theme'
 import { TILE_FONT_CAP } from './Widgets'
