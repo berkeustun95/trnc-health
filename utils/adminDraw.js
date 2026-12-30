@@ -45,10 +45,11 @@ export function loadDrawSwitch(client) {
   return call(client, 'admin_get_checkin_parts', undefined, ADMIN_DRAW_REFUSALS.read, data => {
     if (!isObject(data) || !Array.isArray(data.parts) || !Array.isArray(data.testers)) return null
     const draw = data.parts.find(p => p?.part === 'draw')
+    if (!text(draw?.mode)) return null
     return {
       draw: {
-        mode: text(draw?.mode) ?? 'off',
-        liveFrom: text(draw?.live_from),
+        mode: draw.mode,
+        liveFrom: text(draw.live_from),
         testers: data.testers.map(t => ({ userId: t.user_id, name: text(t.name), addedAt: text(t.added_at) })),
       },
     }

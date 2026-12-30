@@ -15,7 +15,7 @@ import {
 import KeyboardAwareForm from '../KeyboardAwareForm'
 import ConfirmDialog from '../ui/ConfirmDialog'
 import Button from '../ui/Button'
-import { Segmented, Field, Block, adminErrorLine } from './EventsOrganiserSettings'
+import { Field, Block, adminErrorLine } from './EventsOrganiserSettings'
 
 const KIND_OPTIONS = [{ value: 'test', label: 'Test week' }, { value: 'real', label: 'Real week' }]
 const MODE_OPTIONS = [{ value: 'off', label: 'Off' }, { value: 'testers', label: 'Testers only' }]
@@ -106,6 +106,23 @@ function ReadError({ read, onRetry, what }) {
 
 function Section({ title, children }) {
   return <View style={s.card}><Block title={title}>{children}</Block></View>
+}
+
+// Not the organiser card's control: that one is 40 pt on a live screen.
+function Segmented({ options, value, onChange, label }) {
+  return (
+    <View style={s.segTrack} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map(o => {
+        const on = o.value === value
+        return (
+          <TouchableOpacity key={o.value} style={[s.seg, on && s.segOn]} onPress={() => onChange(o.value)} activeOpacity={press.small}
+            accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${label}: ${o.label}`}>
+            <Text style={[s.segText, on && s.segTextOn]}>{o.label}</Text>
+          </TouchableOpacity>
+        )
+      })}
+    </View>
+  )
 }
 
 function Arrow({ icon, label, disabled, onPress }) {
@@ -512,6 +529,11 @@ const s = StyleSheet.create({
   card:        { backgroundColor: colors.card, borderRadius: radii.card, marginBottom: space[12], overflow: 'hidden', ...elevation.card },
   readError:   { marginBottom: space[12] },
   gapTop:      { marginTop: space[8] },
+  segTrack:    { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3 },
+  seg:         { flex: 1, minHeight: TAP, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center' },
+  segOn:       { backgroundColor: colors.card, ...elevation.card },
+  segText:     { ...type.small, fontFamily: font.medium, color: colors.textSecondary },
+  segTextOn:   { fontFamily: font.semibold, color: colors.primaryDark },
   stepper:     { flexDirection: 'row', alignItems: 'center', gap: space[8], marginTop: space[12] },
   stepperText: { flex: 1, alignItems: 'center' },
   arrow:       { width: TAP, height: TAP, borderRadius: radii.md, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },

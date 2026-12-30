@@ -15,7 +15,7 @@ const refuses = message => client({ data: null, error: { code: 'P0001', message 
 // [name, call, rpc, args, refusal set, a good answer]
 const PRIZE = { Turkish: ' Ornek ', English: 'Example prize', German: '  ', Klingon: 'x' }
 const CALLS = [
-  ['loadDrawSwitch', c => loadDrawSwitch(c), 'admin_get_checkin_parts', undefined, 'read', { parts: [], testers: [] }],
+  ['loadDrawSwitch', c => loadDrawSwitch(c), 'admin_get_checkin_parts', undefined, 'read', { parts: [{ part: 'draw', mode: 'off' }], testers: [] }],
   ['setDrawMode', c => setDrawMode(c, 'testers'), 'admin_set_checkin_part', { p_part: 'draw', p_mode: 'testers' }, 'setPart', null],
   ['addTester', c => addTester(c, ' someone@example.test '), 'admin_add_checkin_tester', { p_email: 'someone@example.test' }, 'tester', null],
   ['removeTester', c => removeTester(c, 'someone@example.test'), 'admin_remove_checkin_tester', { p_email: 'someone@example.test' }, 'tester', null],
@@ -90,6 +90,9 @@ test('reads map the SQL shapes, and a wrong shape is not an empty list', async (
   expect(list.weeks[0]).toMatchObject({ week: '2031-01-06', isTest: true, tickets: 3, ticketsInDraw: null, winner: { name: 'N', needsGuardian: true, hasGuardian: false, codeState: 'active' } })
   for (const read of [loadPrizeWeeks, loadDrawFlags, loadDrawMisses]) expect(await read(ok({}))).toMatchObject({ ok: false, code: 'UNREADABLE' })
   expect(await loadDrawSwitch(ok(null))).toEqual({ ok: false, code: 'UNREADABLE', draw: null })
+  for (const parts of [[], [{ part: 'streak', mode: 'off' }], [{ part: 'draw' }], [{ part: 'draw', mode: '' }]]) {
+    expect(await loadDrawSwitch(ok({ parts, testers: [] }))).toEqual({ ok: false, code: 'UNREADABLE', draw: null })
+  }
 })
 
 test('the prize languages are exactly the app languages', () => {

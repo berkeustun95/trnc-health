@@ -14,6 +14,8 @@ jest.mock('../lib/supabase', () => ({
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native'
 import { supabase } from '../lib/supabase'
 import { weekChoices, weekLabel, addDays } from '../utils/adminDraw'
+import { StyleSheet } from 'react-native'
+import { Segmented } from '../components/admin/EventsOrganiserSettings'
 import WeeklyDraw from '../components/admin/WeeklyDraw'
 jest.setTimeout(30000)
 
@@ -62,7 +64,7 @@ test('functions missing: says the database part is not installed, and retry read
   await render(<WeeklyDraw />)
   await shows(/database part of the weekly draw is not installed yet/)
   expect(screen.queryByText('Next prize')).toBeNull()
-  mockRpc.admin_get_checkin_parts = data({ parts: [], testers: [] })
+  mockRpc.admin_get_checkin_parts = data({ parts: [{ part: 'draw', mode: 'off' }], testers: [] })
   mockRpc.admin_list_prize_weeks = data([])
   await press('Try again')
   await shows('Next prize')
@@ -73,6 +75,14 @@ test('offline: the error is shown with retry, never an empty page', async () => 
   await render(<WeeklyDraw />)
   await shows(/No connection/)
   expect(screen.getByText('Try again')).toBeTruthy()
+})
+
+test('its own switches are 44 pt and the shared organiser one is left as it was', async () => {
+  await mount()
+  const height = node => StyleSheet.flatten(node.props.style).minHeight
+  for (const label of ['Week type: Test week', 'Draw switch: Off']) expect(height(screen.getByLabelText(label))).toBeGreaterThanOrEqual(44)
+  await render(<Segmented options={[{ value: 'a', label: 'A' }]} value="a" onChange={() => {}} label="Shared" />)
+  expect(height(screen.getByLabelText('Shared: A'))).toBe(40)
 })
 
 test('empty lists', async () => {
