@@ -40,6 +40,19 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_age_flags'),
+    ('20261342_checkin_draw','draw_cooldowns'),
+    ('20261342_checkin_draw','draw_entrants'),
+    ('20261342_checkin_draw','draw_log'),
+    ('20261342_checkin_draw','draw_ticket_misses'),
+    ('20261342_checkin_draw','draw_tickets'),
+    ('20261342_checkin_draw','draw_weeks'),
+    ('20261342_checkin_draw','draw_wins'),
+    ('20261342_checkin_draw','guardian_attempts'),
+    ('20261342_checkin_draw','guardian_invites'),
+    ('20261342_checkin_draw','guardian_links'),
+    ('20261342_checkin_draw','guardian_pause'),
     -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
     ('20261341_checkin_parts','checkin_part_settings'),
     ('20261341_checkin_parts','checkin_testers'),
@@ -234,6 +247,81 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_age_flags','user_id'),
+    ('20261342_checkin_draw','draw_age_flags','flagged_at'),
+    ('20261342_checkin_draw','draw_age_flags','removed_minor_at'),
+    ('20261342_checkin_draw','draw_age_flags','cleared_at'),
+    ('20261342_checkin_draw','draw_age_flags','cleared_by'),
+    ('20261342_checkin_draw','draw_cooldowns','user_id'),
+    ('20261342_checkin_draw','draw_cooldowns','is_test'),
+    ('20261342_checkin_draw','draw_cooldowns','until'),
+    ('20261342_checkin_draw','draw_entrants','user_id'),
+    ('20261342_checkin_draw','draw_entrants','rules_version'),
+    ('20261342_checkin_draw','draw_entrants','joined_at'),
+    ('20261342_checkin_draw','draw_log','id'),
+    ('20261342_checkin_draw','draw_log','week_start'),
+    ('20261342_checkin_draw','draw_log','is_test'),
+    ('20261342_checkin_draw','draw_log','tickets_in_draw'),
+    ('20261342_checkin_draw','draw_log','winning_ticket_no'),
+    ('20261342_checkin_draw','draw_log','drawn_at'),
+    ('20261342_checkin_draw','draw_log','random_value'),
+    ('20261342_checkin_draw','draw_log','tickets_digest'),
+    ('20261342_checkin_draw','draw_ticket_misses','id'),
+    ('20261342_checkin_draw','draw_ticket_misses','checkin_id'),
+    ('20261342_checkin_draw','draw_ticket_misses','error_code'),
+    ('20261342_checkin_draw','draw_ticket_misses','at'),
+    ('20261342_checkin_draw','draw_tickets','ticket_no'),
+    ('20261342_checkin_draw','draw_tickets','user_id'),
+    ('20261342_checkin_draw','draw_tickets','checkin_id'),
+    ('20261342_checkin_draw','draw_tickets','week_start'),
+    ('20261342_checkin_draw','draw_tickets','source'),
+    ('20261342_checkin_draw','draw_tickets','slot'),
+    ('20261342_checkin_draw','draw_tickets','is_test'),
+    ('20261342_checkin_draw','draw_tickets','created_at'),
+    ('20261342_checkin_draw','draw_weeks','id'),
+    ('20261342_checkin_draw','draw_weeks','week_start'),
+    ('20261342_checkin_draw','draw_weeks','is_test'),
+    ('20261342_checkin_draw','draw_weeks','prize_i18n'),
+    ('20261342_checkin_draw','draw_weeks','partner_name'),
+    ('20261342_checkin_draw','draw_weeks','award_on'),
+    ('20261342_checkin_draw','draw_weeks','published_at'),
+    ('20261342_checkin_draw','draw_weeks','outcome'),
+    ('20261342_checkin_draw','draw_weeks','cancel_reason'),
+    ('20261342_checkin_draw','draw_weeks','fault_code'),
+    ('20261342_checkin_draw','draw_weeks','fault_at'),
+    ('20261342_checkin_draw','draw_weeks','updated_by'),
+    ('20261342_checkin_draw','draw_weeks','updated_at'),
+    ('20261342_checkin_draw','draw_wins','week_id'),
+    ('20261342_checkin_draw','draw_wins','user_id'),
+    ('20261342_checkin_draw','draw_wins','needs_guardian'),
+    ('20261342_checkin_draw','draw_wins','code'),
+    ('20261342_checkin_draw','draw_wins','expires_at'),
+    ('20261342_checkin_draw','draw_wins','seen_at'),
+    ('20261342_checkin_draw','draw_wins','guardian_seen_at'),
+    ('20261342_checkin_draw','draw_wins','used_at'),
+    ('20261342_checkin_draw','draw_wins','used_by'),
+    ('20261342_checkin_draw','draw_wins','cancelled_at'),
+    ('20261342_checkin_draw','guardian_attempts','id'),
+    ('20261342_checkin_draw','guardian_attempts','user_id'),
+    ('20261342_checkin_draw','guardian_attempts','at'),
+    ('20261342_checkin_draw','guardian_invites','id'),
+    ('20261342_checkin_draw','guardian_invites','code'),
+    ('20261342_checkin_draw','guardian_invites','child_id'),
+    ('20261342_checkin_draw','guardian_invites','created_at'),
+    ('20261342_checkin_draw','guardian_invites','expires_at'),
+    ('20261342_checkin_draw','guardian_invites','claimed_by'),
+    ('20261342_checkin_draw','guardian_invites','claimed_at'),
+    ('20261342_checkin_draw','guardian_invites','consent_version'),
+    ('20261342_checkin_draw','guardian_invites','ended_at'),
+    ('20261342_checkin_draw','guardian_links','id'),
+    ('20261342_checkin_draw','guardian_links','child_id'),
+    ('20261342_checkin_draw','guardian_links','guardian_id'),
+    ('20261342_checkin_draw','guardian_links','consent_version'),
+    ('20261342_checkin_draw','guardian_links','accepted_at'),
+    ('20261342_checkin_draw','guardian_links','ended_at'),
+    ('20261342_checkin_draw','guardian_pause','only_row'),
+    ('20261342_checkin_draw','guardian_pause','paused_until'),
     -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
     ('20261341_checkin_parts','checkins','verified_at'),
     -- Araç Kiralama (20261255): firm page columns, car seats / season rates, the tap's vehicle_id; registered ahead of the apply; red until it runs.
@@ -1168,6 +1256,28 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_notify'),
+    ('20261342_checkin_draw','get_draw_status'),
+    ('20261342_checkin_draw','get_draw_rules'),
+    ('20261342_checkin_draw','mark_draw_prize_seen'),
+    ('20261342_checkin_draw','join_draw'),
+    ('20261342_checkin_draw','create_guardian_code'),
+    ('20261342_checkin_draw','claim_guardian_code'),
+    ('20261342_checkin_draw','confirm_guardian'),
+    ('20261342_checkin_draw','end_guardian_link'),
+    ('20261342_checkin_draw','get_my_guardian_links'),
+    ('20261342_checkin_draw','get_my_prize'),
+    ('20261342_checkin_draw','admin_save_prize_week'),
+    ('20261342_checkin_draw','admin_publish_prize_week'),
+    ('20261342_checkin_draw','admin_cancel_prize_week'),
+    ('20261342_checkin_draw','admin_list_prize_weeks'),
+    ('20261342_checkin_draw','admin_mark_prize_used'),
+    ('20261342_checkin_draw','admin_cancel_prize_code'),
+    ('20261342_checkin_draw','admin_run_test_draw'),
+    ('20261342_checkin_draw','admin_list_draw_flags'),
+    ('20261342_checkin_draw','admin_clear_draw_flag'),
+    ('20261342_checkin_draw','admin_list_draw_misses'),
     -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
     ('20261341_checkin_parts','get_my_checkin_parts'),
     ('20261341_checkin_parts','admin_set_checkin_part'),
@@ -1605,6 +1715,11 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_trigger tg WHERE NOT tg.tgisinternal AND tg.tgname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_log_no_change'),
+    ('20261342_checkin_draw','draw_log_no_truncate'),
+    ('20261342_checkin_draw','draw_note_birthdate'),
+    ('20261342_checkin_draw','draw_link_deleted'),
     -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
@@ -2761,6 +2876,27 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','get_draw_status'),
+    ('20261342_checkin_draw','get_draw_rules'),
+    ('20261342_checkin_draw','mark_draw_prize_seen'),
+    ('20261342_checkin_draw','join_draw'),
+    ('20261342_checkin_draw','create_guardian_code'),
+    ('20261342_checkin_draw','claim_guardian_code'),
+    ('20261342_checkin_draw','confirm_guardian'),
+    ('20261342_checkin_draw','end_guardian_link'),
+    ('20261342_checkin_draw','get_my_guardian_links'),
+    ('20261342_checkin_draw','get_my_prize'),
+    ('20261342_checkin_draw','admin_save_prize_week'),
+    ('20261342_checkin_draw','admin_publish_prize_week'),
+    ('20261342_checkin_draw','admin_cancel_prize_week'),
+    ('20261342_checkin_draw','admin_list_prize_weeks'),
+    ('20261342_checkin_draw','admin_mark_prize_used'),
+    ('20261342_checkin_draw','admin_cancel_prize_code'),
+    ('20261342_checkin_draw','admin_run_test_draw'),
+    ('20261342_checkin_draw','admin_list_draw_flags'),
+    ('20261342_checkin_draw','admin_clear_draw_flag'),
+    ('20261342_checkin_draw','admin_list_draw_misses'),
     -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
     ('20261341_checkin_parts','get_my_checkin_parts'),
     ('20261341_checkin_parts','admin_set_checkin_part'),
@@ -5240,6 +5376,112 @@ WITH report AS (
          AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.checkins') AND a.attname = 'verified_at' AND NOT a.attisdropped)
          AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%Europe/Istanbul%' END
   -- 1350-END
+  -- 1342-BEGIN
+  -- 20261342 (tickets, the weekly draw, the guardian link): red until applied, never an error. Filtered once the held undo 20261349 is recorded and 20261342 is not.
+  -- The draw's mode, weeks and rows are not asserted: they change from Admin.
+  UNION ALL SELECT '20261342_checkin_draw','the twelve draw and guardian tables: RLS on, no policy, nothing for anon / authenticated / service_role',
+    (SELECT count(*) = 12 AND bool_and(COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.' || v.t)), false))
+       FROM (VALUES ('draw_age_flags'), ('draw_cooldowns'), ('draw_entrants'), ('draw_log'), ('draw_ticket_misses'), ('draw_tickets'), ('draw_weeks'), ('draw_wins'), ('guardian_attempts'), ('guardian_invites'), ('guardian_links'), ('guardian_pause')) v(t))
+  UNION ALL SELECT '20261342_checkin_draw','every function of the file: its exact EXECUTE list and a pinned search_path (grant_ticket, run_weekly_draw, draw_notify and the helpers: no API role); DEFINER for every public one',
+    (SELECT count(*) = 51 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND (v.s NOT LIKE 'public.%' OR p.prosecdef)
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.draw_log_append_only()', ''),
+                     ('public.draw_notify(uuid,text,text)', ''),
+                     ('private.draw_tell_admins(text)', ''),
+                     ('private.draw_limits()', ''),
+                     ('private.draw_account_open(uuid,timestamptz)', ''),
+                     ('private.draw_age_flagged(uuid)', ''),
+                     ('private.draw_self_adult(uuid,timestamptz)', ''),
+                     ('private.draw_valid_guardian(uuid,timestamptz)', ''),
+                     ('private.draw_eligibility(uuid,boolean,timestamptz)', ''),
+                     ('private.draw_family(uuid)', ''),
+                     ('private.grant_ticket(uuid,text,timestamptz)', ''),
+                     ('private.draw_index(bigint,bigint)', ''),
+                     ('private.random48()', ''),
+                     ('private.run_weekly_draw(date,boolean,timestamptz)', ''),
+                     ('private.draw_job(timestamptz)', ''),
+                     ('private.draw_cleanup(timestamptz)', ''),
+                     ('private.draw_note_birthdate()', ''),
+                     ('private.draw_link_deleted()', ''),
+                     ('private.draw_caller()', ''),
+                     ('private.draw_status(uuid,uuid,text,timestamptz)', ''),
+                     ('private.draw_my_prize(uuid,text,timestamptz)', ''),
+                     ('private.guardian_gate(uuid,timestamptz)', ''),
+                     ('private.guardian_adult_problem(uuid,timestamptz)', ''),
+                     ('private.guardian_create_code(uuid,timestamptz)', ''),
+                     ('private.guardian_claim(uuid,text,text,timestamptz)', ''),
+                     ('private.guardian_confirm(uuid,boolean,timestamptz)', ''),
+                     ('private.guardian_end(uuid,uuid,timestamptz)', ''),
+                     ('private.guardian_mine(uuid,timestamptz)', ''),
+                     ('private.draw_save_week(uuid,date,boolean,jsonb,text,date,timestamptz)', ''),
+                     ('private.draw_publish_week(uuid,date,boolean,timestamptz)', ''),
+                     ('private.draw_mark_used(uuid,text,timestamptz)', ''),
+                     ('public.get_draw_status(text)', 'anon,authenticated'),
+                     ('public.get_draw_rules()', 'anon,authenticated'),
+                     ('public.get_my_prize(text)', 'authenticated'),
+                     ('public.mark_draw_prize_seen(uuid)', 'authenticated'),
+                     ('public.join_draw(text)', 'authenticated'),
+                     ('public.create_guardian_code()', 'authenticated'),
+                     ('public.claim_guardian_code(text,text)', 'authenticated'),
+                     ('public.confirm_guardian(boolean)', 'authenticated'),
+                     ('public.end_guardian_link(uuid)', 'authenticated'),
+                     ('public.get_my_guardian_links()', 'authenticated'),
+                     ('public.admin_save_prize_week(date,boolean,jsonb,text,date)', 'authenticated'),
+                     ('public.admin_publish_prize_week(date,boolean)', 'authenticated'),
+                     ('public.admin_cancel_prize_week(date,boolean,text)', 'authenticated'),
+                     ('public.admin_list_prize_weeks()', 'authenticated'),
+                     ('public.admin_mark_prize_used(text)', 'authenticated'),
+                     ('public.admin_cancel_prize_code(date,boolean)', 'authenticated'),
+                     ('public.admin_run_test_draw(date)', 'authenticated'),
+                     ('public.admin_list_draw_flags()', 'authenticated'),
+                     ('public.admin_clear_draw_flag(uuid)', 'authenticated'),
+                     ('public.admin_list_draw_misses()', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261342_checkin_draw','checkin_write: one ticket call inside its own block, a fault noted and swallowed; grant_ticket: week lock shared, then the person',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%PERFORM private.grant_ticket(v_id, ''checkin'');%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%INSERT INTO public.draw_ticket_misses%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%private.cyprus_day(now())%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%pg_advisory_xact_lock_shared%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%hashtext(''ada.draw_user'')%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%private.draw_eligibility(c.user_id, v_test, p_now)%'
+  UNION ALL SELECT '20261342_checkin_draw','the pick: week lock exclusive, ticket rows locked, eligibility rechecked, rejection sampling through draw_index, no random(); a child never reads the code',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%pg_advisory_xact_lock(hashtext(%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') NOT LIKE '%pg_advisory_xact_lock_shared%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%ORDER BY t.ticket_no FOR UPDATE%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%private.draw_eligibility(o.user_id, p_is_test, p_now)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%private.draw_index(v_r, v_n)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') NOT LIKE '%random()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), '') LIKE '%CASE WHEN r.role IN (''winner'',''guardian'') THEN d.code END%'
+  UNION ALL SELECT '20261342_checkin_draw','draw_log is append only (both triggers); the birth-date note and the deleted-link note are on; notifications allows the three new types',
+    COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE DELETE OR UPDATE ON public.draw_log%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_log_no_change' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE TRUNCATE ON public.draw_log%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_log_no_truncate' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%AFTER UPDATE OF date_of_birth ON public.profiles%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_note_birthdate' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%AFTER DELETE ON public.guardian_links%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_link_deleted' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT pg_get_constraintdef(k.oid) LIKE '%draw_win%' AND pg_get_constraintdef(k.oid) LIKE '%guardian_request%' AND pg_get_constraintdef(k.oid) LIKE '%guardian_ended%'
+                    FROM pg_constraint k WHERE k.conname = 'notifications_type_check' AND k.conrelid = to_regclass('public.notifications')), false)
+  UNION ALL SELECT '20261342_checkin_draw','weekly-draw (hourly, :34) and draw-cleanup (01:50 UTC): scheduled with those commands, one data_jobs row each',
+    COALESCE((SELECT count(*) = 2 FROM cron.job WHERE (jobname = 'weekly-draw' AND schedule = '34 * * * *' AND command LIKE '%private.draw_job(now())%')
+                                                   OR (jobname = 'draw-cleanup' AND schedule = '50 1 * * *' AND command LIKE '%private.draw_cleanup(now())%')), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.data_jobs') IS NULL THEN 'SELECT 0 AS n'
+                   ELSE 'SELECT count(*) AS n FROM public.data_jobs WHERE key IN (''weekly-draw'',''draw-cleanup'') AND cron_jobnames = ARRAY[key]' END, false, true, '')))[1]::text, '0') = '2'
+  -- 1342-END
+  -- 1349-BEGIN
+  -- 20261349 (the undo of 20261342, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261342 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261349_undo_checkin_draw','undone state: pending until 20261349 is applied; then (20261342 not recorded) the draw tables, functions, triggers and jobs are gone and checkin_write makes no ticket call',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql') THEN true
+    ELSE to_regclass('public.draw_age_flags') IS NULL AND to_regclass('public.draw_cooldowns') IS NULL AND to_regclass('public.draw_entrants') IS NULL AND to_regclass('public.draw_log') IS NULL AND to_regclass('public.draw_ticket_misses') IS NULL AND to_regclass('public.draw_tickets') IS NULL AND to_regclass('public.draw_weeks') IS NULL AND to_regclass('public.draw_wins') IS NULL AND to_regclass('public.guardian_attempts') IS NULL AND to_regclass('public.guardian_invites') IS NULL AND to_regclass('public.guardian_links') IS NULL AND to_regclass('public.guardian_pause') IS NULL
+         AND to_regprocedure('private.grant_ticket(uuid,text,timestamptz)') IS NULL AND to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)') IS NULL AND to_regprocedure('public.draw_notify(uuid,text,text)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'draw_note_birthdate')
+         AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('weekly-draw','draw-cleanup'))
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') NOT LIKE '%grant_ticket%' END
+  -- 1349-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -9120,9 +9362,12 @@ WITH report AS (
     -- ► BUMPED FROM 12 TO 13 BY 20261321 (recounted from the definition set, not remembered: the writers are rental_close_months, event_review_alerts, data_jobs_watchdog, dovec_health_watchdog, dovec_notify_undelivered,
     --   marketplace_photo_review_reminder, notify_admins, insert_notification, notify_facility_owner, notify_module_waitlist, notify_new_message, process_featured_expiring = 12 with 20261290 applied): eatery_order_admin_alert is a NEW public function that
     --   inserts into public.notifications (the one admin-alert writer of the automatic WhatsApp orders: 5-minute undelivered, 10-minute unconfirmed, auto-off, template refused), with the 4-column INSERT inline; red until it applies.
-    UNION ALL SELECT '1066_notification_type','13 notification writers (12 before 20261321, 11 before 20261290), all set type, none uses the 3-column INSERT',
+    -- ► BUMPED FROM 13 TO 14 BY 20261342 (Berke, 2026-11-13 rule): public.draw_notify is a NEW public function that inserts into public.notifications (the one writer of the
+    --   check-in draw and guardian notices, and of their admin notices), with the 4-column INSERT inline; red until it applies, back to 13 once 20261349 undoes it.
+    UNION ALL SELECT '1066_notification_type','14 notification writers (13 before 20261342, 12 before 20261321, 11 before 20261290), all set type, none uses the 3-column INSERT',
       COALESCE((SELECT count(*) = 11 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 1 ELSE 0 END
                                      + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql') THEN 1 ELSE 0 END
+                                     + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql') THEN 1 ELSE 0 END
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -10929,6 +11174,7 @@ WITH report AS (
      AND NOT (r.migration = '20261316_events_organiser_alert_all_admins' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
+     AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
@@ -10970,6 +11216,9 @@ SELECT e.m migration, e.o job,
             WHEN EXISTS (SELECT 1 FROM cron.job WHERE jobname=e.o)            THEN 'INACTIVE ← FIX'
             ELSE 'MISSING' END status
 FROM (VALUES
+  -- Check-in draw (20261342): the hourly pick and the nightly clean-up; red until it runs.
+  ('20261342_checkin_draw','weekly-draw'),
+  ('20261342_checkin_draw','draw-cleanup'),
   ('0705_job_postings_auto_expire','expire-job-postings'),
   ('0809_featured_expiry_reminder','featured-expiry-reminder'),
   ('0926_moderation_rejection_log','purge-moderation-rejections'),
@@ -11027,6 +11276,7 @@ FROM (VALUES
 ) e(m,o)
 -- 20261291 (the undo of 20261290) removes the two organiser timers on purpose: their rows are not required while it is recorded and 20261290 is not.
 WHERE NOT (e.m = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
+  AND NOT (e.m = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
   AND NOT (e.m = '20261330_event_maintenance' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql')))
 
 UNION ALL
