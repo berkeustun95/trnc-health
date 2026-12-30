@@ -1305,7 +1305,7 @@
     },
     {
       "pr": 948,
-      "commit": "d03b38503c088d64c3dbfb50ce80dfbb5d7d3afb",
+      "commit": "0cce25462b6cab1a28e9fd2a2f90237823c589f7",
       "what": "Check-in upgrade slice 1: weekly draw screens (Explore map card and pill, draw screens, Home winner card, admin page), off behind CHECKIN_DRAW_LIVE",
       "since": "2026-12-30",
       "cleared": false,
