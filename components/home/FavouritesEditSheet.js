@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Modal, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import Text, { HOME_TEXT_CAP } from '../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, TAP, type, scale, category as CATEGORY } from '../../constants/theme'
 import { t } from '../../constants/i18n'
@@ -98,12 +99,15 @@ function TopBox({ mod, locked, selected, lang, onPress, bump }) {
 }
 
 const THIRD = 'third'
+const LARGE_FROM = 1.15   // labelCap's limit: above it the boxes stop growing and only the free text does
 
 // `third` = the module in Home's third tile, or undefined on the layout that has none (then nothing here changes).
 export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, third, lang, onSave, onClose }) {
   const hasThird = third !== undefined
-  // The top row takes most of the picker's room on a short phone, so the sheet may grow there.
-  const tall = useWindowDimensions().height < 700 && hasThird
+  const { height: screenH, fontScale } = useWindowDimensions()
+  const large = fontScale > LARGE_FROM
+  // The top row takes most of the picker's room on a short phone, so the sheet may grow there; with large text too.
+  const tall = large || (screenH < 700 && hasThird)
   const [thirdDraft, setDraftOfThird] = useState(third)
   // Told to Home on Bitti: an untouched third tile may be a stand-in for a hidden choice, which must stay stored.
   const [thirdTouched, setThirdTouched] = useState(false)
@@ -170,6 +174,81 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
     setDraft(next)
   }
 
+  const boxes = (
+    <>
+      <Text style={s.hint} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('favEditHint', lang)}</Text>
+
+      {hasThird && (
+        <View style={s.top}>
+          <TopBox mod={moduleById('duty')} locked lang={lang} />
+          <TopBox mod={moduleById('emergency')} locked lang={lang} />
+          <TopBox mod={moduleById(thirdDraft)} selected={selected === THIRD} lang={lang}
+            onPress={() => setSelected(THIRD)} bump={bump.slot === THIRD || bump.third ? bump.n : 0} />
+        </View>
+      )}
+
+      <View style={s.slots}>
+        {Array.from({ length: FAVOURITE_SLOTS }).map((_, i) => (
+          <SlotBox
+            key={i}
+            index={i}
+            mod={moduleById(resolved[i])}
+            selected={selected === i}
+            lang={lang}
+            onPress={setSelected}
+            bump={bump.slot === i ? bump.n : 0}
+          />
+        ))}
+      </View>
+
+      <View style={s.actions}>
+        <TouchableOpacity onPress={clearSlot} style={s.action} accessibilityRole="button" accessibilityLabel={t('favClearSlot', lang)}>
+          <Ionicons name="backspace-outline" size={15} color={colors.textSecondary} />
+          <Text style={s.actionText} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('favClearSlot', lang)}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => {
+            setDraft(new Array(FAVOURITE_SLOTS).fill(null))
+            if (hasThird) setThirdDraft(resolveThirdTile({ visible: visibleIds }))
+          }}
+          style={s.action}
+          accessibilityRole="button"
+          accessibilityLabel={t('favReset', lang)}
+        >
+          <Ionicons name="sparkles-outline" size={15} color={colors.textSecondary} />
+          <Text style={s.actionText} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('favReset', lang)}</Text>
+        </TouchableOpacity>
+      </View>
+    </>
+  )
+
+  // Only VISIBLE modules are offered (the same list Home uses). A sheet that let you pin a dark module
+  // would be a way to put a Coming Soon tile on Home by hand — the one thing the
+  // resolver refuses to do on its own, so the editor must refuse it too.
+  const list = groups.map(g => [
+    <View key={`h-${g.key}`} style={s.groupHead}>
+      <View style={[s.groupDot, { backgroundColor: CATEGORY[g.key].ink }]} />
+      <Text style={s.groupTitle} maxFontSizeMultiplier={HOME_TEXT_CAP} accessibilityRole="header">{t(g.titleKey, lang)}</Text>
+    </View>,
+    ...g.mods.map(mod => (
+    <ModuleTile
+      key={mod.id}
+      mod={mod}
+      lang={lang}
+      onPress={assign}
+      selected={isPinned(mod.id)}
+      width="25%"
+      // The grid's own label (and, with the sheet inset matching the page's 16, the
+      // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.
+      labelOverride={tileLabel(mod, lang)}
+      trailing={
+        <Swap swapKey={isPinned(mod.id)} style={s.pinSpot}>
+          {isPinned(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
+        </Swap>}
+    />
+    )),
+  ])
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.backdrop}>
@@ -180,84 +259,24 @@ export default function FavouritesEditSheet({ visible, pins, usage, visibleIds, 
         <View style={[s.sheet, tall && s.sheetTall]}>
           <View style={s.header}>
             {/* Greek "συντομεύσεων" must stay whole beside Done at the largest text size. */}
-            <Text accessibilityRole="header" style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={1.4}>{t('favEditTitle', lang)}</Text>
+            <Text accessibilityRole="header" style={[s.title, scale.heading, headingFace(lang)]} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('favEditTitle', lang)}</Text>
             <TouchableOpacity onPress={() => (hasThird ? onSave(draft, thirdDraft, thirdTouched) : onSave(draft))} style={s.doneBtn} accessibilityRole="button">
-              <Text style={s.done}>{t('favDone', lang)}</Text>
+              <Text style={s.done} maxFontSizeMultiplier={HOME_TEXT_CAP}>{t('favDone', lang)}</Text>
             </TouchableOpacity>
           </View>
 
-          <Text style={s.hint}>{t('favEditHint', lang)}</Text>
-
-          {hasThird && (
-            <View style={s.top}>
-              <TopBox mod={moduleById('duty')} locked lang={lang} />
-              <TopBox mod={moduleById('emergency')} locked lang={lang} />
-              <TopBox mod={moduleById(thirdDraft)} selected={selected === THIRD} lang={lang}
-                onPress={() => setSelected(THIRD)} bump={bump.slot === THIRD || bump.third ? bump.n : 0} />
-            </View>
+          {/* Large text: the boxes alone would fill a small phone, so everything under the title scrolls as one. */}
+          {large ? (
+            <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
+              {boxes}
+              <View style={[s.list, s.listContent]}>{list}</View>
+            </ScrollView>
+          ) : (
+            <>
+              {boxes}
+              <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>{list}</ScrollView>
+            </>
           )}
-
-          <View style={s.slots}>
-            {Array.from({ length: FAVOURITE_SLOTS }).map((_, i) => (
-              <SlotBox
-                key={i}
-                index={i}
-                mod={moduleById(resolved[i])}
-                selected={selected === i}
-                lang={lang}
-                onPress={setSelected}
-                bump={bump.slot === i ? bump.n : 0}
-              />
-            ))}
-          </View>
-
-          <View style={s.actions}>
-            <TouchableOpacity onPress={clearSlot} style={s.action} accessibilityRole="button" accessibilityLabel={t('favClearSlot', lang)}>
-              <Ionicons name="backspace-outline" size={15} color={colors.textSecondary} />
-              <Text style={s.actionText}>{t('favClearSlot', lang)}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setDraft(new Array(FAVOURITE_SLOTS).fill(null))
-                if (hasThird) setThirdDraft(resolveThirdTile({ visible: visibleIds }))
-              }}
-              style={s.action}
-              accessibilityRole="button"
-              accessibilityLabel={t('favReset', lang)}
-            >
-              <Ionicons name="sparkles-outline" size={15} color={colors.textSecondary} />
-              <Text style={s.actionText}>{t('favReset', lang)}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Only VISIBLE modules are offered (the same list Home uses). A sheet that let you pin a dark module
-              would be a way to put a Coming Soon tile on Home by hand — the one thing the
-              resolver refuses to do on its own, so the editor must refuse it too. */}
-          <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
-            {groups.map(g => [
-              <View key={`h-${g.key}`} style={s.groupHead}>
-                <View style={[s.groupDot, { backgroundColor: CATEGORY[g.key].ink }]} />
-                <Text style={s.groupTitle} accessibilityRole="header">{t(g.titleKey, lang)}</Text>
-              </View>,
-              ...g.mods.map(mod => (
-              <ModuleTile
-                key={mod.id}
-                mod={mod}
-                lang={lang}
-                onPress={assign}
-                selected={isPinned(mod.id)}
-                width="25%"
-                // The grid's own label (and, with the sheet inset matching the page's 16, the
-                // grid's own box), so the picker reads exactly like Home. Since 2026-10-09.
-                labelOverride={tileLabel(mod, lang)}
-                trailing={
-                  <Swap swapKey={isPinned(mod.id)} style={s.pinSpot}>
-                    {isPinned(mod.id) ? <View style={s.pinDot}><Ionicons name="pin" size={11} color="#fff" /></View> : null}
-                  </Swap>}
-              />
-              )),
-            ])}
-          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -319,6 +338,7 @@ const s = StyleSheet.create({
   // 44 tall to tap, 18 in the layout: the negative margin keeps the slots and the list where they were.
   action:      { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TAP, marginVertical: -13 },
   actionText:  { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.textSecondary },
+  scroll:      { marginTop: 4 },
   list:        { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
   // paddingBottom: the last row's second label line sat under Android's button bar at the end of the scroll
   // ("Hoş Geldin Rehberi", test phone, 22 Dec). 48 = the 3-button bar.

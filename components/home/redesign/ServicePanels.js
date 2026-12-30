@@ -1,4 +1,5 @@
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import Text from '../../ui/ScaledText'
 import { colors, category as CATEGORY, scale, radii, elevation, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { GRID_LABEL_HEIGHT, GRID_LABEL_LINE_HEIGHT, tileLabel } from '../../../constants/homeModules'

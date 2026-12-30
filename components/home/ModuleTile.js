@@ -1,4 +1,5 @@
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import Text from '../ui/ScaledText'
 import { colors } from '../../constants/theme'
 import ModuleIcon from '../ui/ModuleIcon'
 import { t } from '../../constants/i18n'

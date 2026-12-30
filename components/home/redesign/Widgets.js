@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { View, Text, Image, TouchableOpacity, StyleSheet, useWindowDimensions, FlatList, AccessibilityInfo, AppState } from 'react-native'
+import { View, Image, TouchableOpacity, StyleSheet, useWindowDimensions, FlatList, AccessibilityInfo, AppState } from 'react-native'
+import Text, { HOME_TEXT_CAP } from '../../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, category, type, radii, press, space, elevation } from '../../../constants/theme'
 import { t, tCount, dateLocale } from '../../../constants/i18n'
@@ -278,17 +279,17 @@ export function EventBanner({ item, loading, lang, onPress, onDismiss, remember 
               {!!time && (
                 <>
                   <Ionicons name={chip?.future ? 'calendar-outline' : 'time-outline'} size={14} color="#FFFFFF" />
-                  <Text style={s.timeText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{time}</Text>
+                  <Text style={s.timeText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : HOME_TEXT_CAP}>{time}</Text>
                 </>
               )}
               {!!closedText && <View style={s.closedChip}><Text style={s.closedChipText} maxFontSizeMultiplier={1.2}>{closedText}</Text></View>}
-              {!!tag && <View style={[s.tag, showFrame && s.tagOnTeal]}><Text style={s.tagText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{tag}</Text></View>}
+              {!!tag && <View style={[s.tag, showFrame && s.tagOnTeal]}><Text style={s.tagText} numberOfLines={1} maxFontSizeMultiplier={showFrame ? 1.2 : HOME_TEXT_CAP}>{tag}</Text></View>}
               {!!item.placeholder && <PlaceholderTag lang={lang} lines={1} style={s.placeholderTag} />}
               {!!item.unpublished && <PlaceholderTag lang={lang} lines={1} labelKey="eateryUnpublishedTag" style={s.placeholderTag} />}
             </View>
           )}
           <View style={s.bandTitleRow}>
-            <Text style={s.bannerTitle} numberOfLines={showFrame ? 1 : 2} maxFontSizeMultiplier={showFrame ? 1.2 : undefined}>{title}</Text>
+            <Text style={s.bannerTitle} numberOfLines={showFrame ? 1 : 2} maxFontSizeMultiplier={showFrame ? 1.2 : HOME_TEXT_CAP}>{title}</Text>
             <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
           </View>
           {!!sponsorSub && <Text style={[s.sponsorSub, showHero && !!logoUri && s.sponsorSubBadge]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{sponsorSub}</Text>}
