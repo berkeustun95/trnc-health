@@ -24,10 +24,16 @@ const expired = (iso, now) => !!iso && Date.parse(iso) <= now
 
 export default function GuardianView({ session, lang, status, ended, onOpenMap, reload: reloadScreen }) {
   const uid = session?.user?.id ?? null
-  const [read, reload] = useServerRead(() => loadGuardianLinks(supabase), uid, r => r.links.some(l => l.kind === 'code'))
+  // Each answer carries its turn, so one asked before a new code cannot say what became of it.
+  const reads = useRef(0)
+  const readLinks = async () => {
+    const turn = ++reads.current
+    return { ...await loadGuardianLinks(supabase), turn }
+  }
+  const [read, reload] = useServerRead(readLinks, uid, r => r.links.some(l => l.kind === 'code'))
   const [busy, setBusy] = useState(null)       // 'code' | 'yes' | 'no' | 'remove'
   const [error, setError] = useState(null)
-  const [fresh, setFresh] = useState(null)     // the code just created, until the read carries it
+  const [fresh, setFresh] = useState(null)     // the code just created, until a later read answers
   const [seenExpiry, setSeenExpiry] = useState(null)
   const [removed, setRemoved] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -37,7 +43,10 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
   const links = read?.ok ? read.links : []
   const guardian = links.find(l => l.kind === 'guardian')
   const waiting = links.find(l => l.kind === 'waiting')
-  const code = links.find(l => l.kind === 'code') ?? fresh
+  // A failed re-read still holds the old code, which the new one killed.
+  const landed = !!fresh && !!read?.ok && read.turn > fresh.turn
+  const code = fresh && !landed ? fresh : links.find(l => l.kind === 'code')
+  useEffect(() => { if (landed) setFresh(null) }, [landed])
 
   useEffect(() => {
     if (code?.expires_at) setSeenExpiry(code.expires_at)
@@ -64,11 +73,15 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
   }
 
   async function getCode() {
-    const res = await act('code', () => createGuardianCode(supabase), CREATE_ERRORS)
-    if (!res?.ok) return
-    setRemoved(false)
-    setNow(Date.now())
-    setFresh({ code: res.guardianCode, expires_at: res.expiresAt })
+    await act('code', async () => {
+      const res = await createGuardianCode(supabase)
+      if (res.ok) {
+        setRemoved(false)
+        setNow(Date.now())
+        setFresh({ code: res.guardianCode, expires_at: res.expiresAt, turn: reads.current })
+      }
+      return res
+    }, CREATE_ERRORS)
   }
 
   async function answer(yes) {
@@ -83,10 +96,11 @@ export default function GuardianView({ session, lang, status, ended, onOpenMap, 
     if (res.ok || res.code === 'NOT_LINKED') { setRemoved(true); setFresh(null); setSeenExpiry(null); setError(null) }
   }
 
+  // The adult who gets it may not read the child's language, so it goes in two.
   function share() {
-    const message = fill('drawShareText', lang, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', lang) })
-      + (code.expires_at ? ` ${fill('drawCodeValidUntil', lang, { time: cyprusDayTime(code.expires_at, lang) })}` : '')
-    Share.share({ message }).catch(() => {})
+    const say = l => fill('drawShareText', l, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', l) })
+      + (code.expires_at ? ` ${fill('drawCodeValidUntil', l, { time: cyprusDayTime(code.expires_at, l) })}` : '')
+    Share.share({ message: `${say(lang)}\n\n${say(lang === 'English' ? 'Turkish' : 'English')}` }).catch(() => {})
   }
 
   if (!read) return <CardSkeleton height={180} />

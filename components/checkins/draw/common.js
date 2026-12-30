@@ -1,9 +1,11 @@
 // Pieces the draw views share.
-import { View, Text, Image, StyleSheet } from 'react-native'
+import { useRef, useLayoutEffect } from 'react'
+import { View, Text, Image, Animated, Easing, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, scale, space, radii, TAP } from '../../../constants/theme'
+import { colors, type, scale, space, radii, motion, TAP } from '../../../constants/theme'
 import { t, tCount, localDigits, dateLocale } from '../../../constants/i18n'
 import { headingFace } from '../../../utils/headingFace'
+import useReduceMotion from '../../../utils/useReduceMotion'
 import { DRAW_HOUR } from '../../../constants/checkinDraw'
 import { cyprusWallClock } from '../../../utils/checkinDraw'
 import { Card, Button } from '../../ui'
@@ -79,6 +81,33 @@ export function Body({ text, strong = false, center = false }) {
   return <Text style={[s.body, strong && s.strong, center && s.center]}>{text}</Text>
 }
 
+// Settles the child into place each time `beat` changes; 0 = never. Still under reduce motion.
+export function Settle({ beat, rise = 0, grow = 0, style, children }) {
+  const reduce = useReduceMotion()
+  const progress = useRef(new Animated.Value(beat && !reduce ? 0 : 1)).current
+  useLayoutEffect(() => {
+    if (!beat || reduce) { progress.setValue(1); return }
+    progress.setValue(0)
+    const run = Animated.timing(progress, { toValue: 1, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+    run.start()
+    return () => run.stop()
+  }, [beat, reduce, progress])
+  return (
+    <Animated.View style={[style, {
+      opacity: progress,
+      transform: [
+        { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) },
+        { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1 + grow, 1] }) },
+      ],
+    }]}>
+      {children}
+    </Animated.View>
+  )
+}
+
+export const awardDateLine = (status, lang) =>
+  status.award_on ? `${t('drawRulePrizeDateLabel', lang)}: ${formatDay(status.award_on, lang)}` : ''
+
 export function PrizeCard({ status, lang }) {
   return (
     <Card style={s.prizeCard}>
@@ -87,6 +116,7 @@ export function PrizeCard({ status, lang }) {
         <Text style={s.label}>{t('drawPrizeLabel', lang)}</Text>
         <Text style={s.prize}>{status.prize}</Text>
         {!!status.partner_name && <Text style={s.partner}>{t('drawFromPartner', lang).replace('{partner}', () => status.partner_name)}</Text>}
+        {!!status.award_on && <Text style={s.partner}>{awardDateLine(status, lang)}</Text>}
       </View>
     </Card>
   )

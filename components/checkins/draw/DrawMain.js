@@ -1,13 +1,13 @@
 // The draw's main view: one layout per eligibility the server answers. Nothing here decides who may
 // take part or counts a ticket.
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t, tCount, localDigits } from '../../../constants/i18n'
 import { timeLeftInWeek, prizeToAnnounce } from '../../../utils/checkinDraw'
 import { DRAW_TICKETS_PER_CHECKIN, DRAW_BONUS_TICKETS } from '../../../constants/checkinDraw'
 import { Card, Button, EmptyState, InlineAlert } from '../../ui'
-import { Heading, Body, Mascot, PrizeCard, InfoRow, RulesLink, formatDay, drawHourText, timeLeftText } from './common'
+import { Heading, Body, Mascot, PrizeCard, InfoRow, RulesLink, Settle, formatDay, drawHourText, timeLeftText } from './common'
 
 function HowRows({ lang, questions }) {
   return (
@@ -49,7 +49,17 @@ function TimeLeft({ weekStart, lang }) {
   )
 }
 
-function Count({ tickets, lang, onRetry }) {
+// The count last shown, by account and week: it lands only when it has gone up. Memory only.
+const lastCounts = new Map()
+
+function Count({ tickets, countKey, lang, onRetry }) {
+  const [beat, setBeat] = useState(0)
+  useLayoutEffect(() => {
+    if (tickets == null) return
+    const before = lastCounts.get(countKey)
+    lastCounts.set(countKey, tickets)
+    if (before != null && tickets > before) setBeat(b => b + 1)
+  }, [countKey, tickets])
   if (tickets == null) {
     return (
       <Card style={s.center}>
@@ -62,35 +72,49 @@ function Count({ tickets, lang, onRetry }) {
   const label = tCount('drawCountLabel', tickets, lang)
   return (
     <Card style={s.center}>
-      <View accessible accessibilityLabel={`${localDigits(tickets, lang)} ${label}`} style={s.center}>
-        <Text style={s.count} maxFontSizeMultiplier={1.4}>{localDigits(tickets, lang)}</Text>
-        <Text style={s.cardText}>{label}</Text>
-      </View>
+      <Settle beat={beat} grow={0.25}>
+        <View accessible accessibilityLabel={`${localDigits(tickets, lang)} ${label}`} style={s.center}>
+          <Text style={s.count} maxFontSizeMultiplier={1.4}>{localDigits(tickets, lang)}</Text>
+          <Text style={s.cardText}>{label}</Text>
+        </View>
+      </Settle>
     </Card>
   )
 }
 
-// Shown over every state, with or without a prize this week: a prize to collect, a question to answer,
-// and the way back to a guardian link.
-function Pointers({ lang, links, prizes, onPrize, onGuardian, onTeen }) {
+// A prize to collect or a question to answer. These sit above everything, with or without a prize this week.
+const urgentOf = (links, prizes) => ({ prize: !!prizeToAnnounce(prizes), question: links.some(l => l.kind === 'waiting') })
+
+function Urgent({ lang, links, prizes, onPrize, onGuardian }) {
+  const { prize, question } = urgentOf(links, prizes)
+  return (
+    <>
+      {prize && <Button icon="gift-outline" title={t('drawSeePrize', lang)} onPress={onPrize} fullWidth wrap />}
+      {question && <Button variant={prize ? 'outline' : 'primary'} icon="person-add-outline" title={t('drawRowGuardianAsk', lang)} onPress={onGuardian} fullWidth wrap />}
+    </>
+  )
+}
+
+// The way back to a guardian link.
+function LinkPointers({ lang, links, onGuardian, onTeen }) {
   const has = (...kinds) => links.some(l => kinds.includes(l.kind))
   return (
     <>
-      {!!prizeToAnnounce(prizes) && <Button icon="gift-outline" title={t('drawSeePrize', lang)} onPress={onPrize} fullWidth wrap />}
-      {has('waiting') && <Button icon="person-add-outline" title={t('drawRowGuardianAsk', lang)} onPress={onGuardian} fullWidth wrap />}
       {has('guardian', 'code') && !has('waiting') && <Button variant="outline" icon="people-outline" title={t('drawGuardianTitle', lang)} onPress={onGuardian} fullWidth wrap />}
       {has('teen', 'claimed') && <Button variant="outline" icon="people-outline" title={t('drawMyLinks', lang)} onPress={onTeen} fullWidth wrap />}
     </>
   )
 }
 
-export default function DrawMain({ lang, status, guest, questions, links, prizes, onRetry, onRules, onPrize, onGuardian, onTeen }) {
-  const pointers = guest ? null : <Pointers lang={lang} links={links} prizes={prizes} onPrize={onPrize} onGuardian={onGuardian} onTeen={onTeen} />
+export default function DrawMain({ session, lang, status, noPrize, guest, questions, links, prizes, onRetry, onRules, onPrize, onGuardian, onTeen }) {
+  const urgent = guest ? null : <Urgent lang={lang} links={links} prizes={prizes} onPrize={onPrize} onGuardian={onGuardian} />
+  const linkPointers = guest ? null : <LinkPointers lang={lang} links={links} onGuardian={onGuardian} onTeen={onTeen} />
   if (!status) {
     return (
       <>
-        {pointers}
-        <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
+        {urgent}
+        <EmptyState icon="gift-outline" title={t(noPrize ? 'drawNoPrizeWeek' : 'drawUnavailable', lang)} />
+        {linkPointers}
         <RulesLink lang={lang} onPress={onRules} />
       </>
     )
@@ -99,7 +123,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   const adult = !guest && (eligibility === 'ok_self' || eligibility === 'not_joined') && !links.some(l => l.kind === 'teen' || l.kind === 'claimed')
   const rules = (
     <>
-      {pointers}
+      {linkPointers}
       {adult && <Button variant="text" title={t('drawHaveChildCode', lang)} onPress={onTeen} wrap />}
       <RulesLink lang={lang} onPress={onRules} />
     </>
@@ -108,6 +132,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (guest || eligibility === 'not_joined') {
     return (
       <>
+        {urgent}
         <Intro lang={lang} />
         <PrizeCard status={status} lang={lang} />
         <HowRows lang={lang} questions={questions} />
@@ -120,7 +145,8 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (eligibility === 'ok_self' || eligibility === 'ok_guardian') {
     return (
       <>
-        <Count tickets={status.tickets} lang={lang} onRetry={onRetry} />
+        {urgent}
+        <Count tickets={status.tickets} countKey={`${session?.user?.id}:${status.week_start}`} lang={lang} onRetry={onRetry} />
         <PrizeCard status={status} lang={lang} />
         <TimeLeft weekStart={status.week_start} lang={lang} />
         {rules}
@@ -131,6 +157,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (eligibility === 'needs_guardian' || eligibility === 'needs_birthdate_or_guardian') {
     return (
       <>
+        {urgent}
         <Mascot name="turtle" />
         <Heading k="drawStepTitle" lang={lang} center />
         <Body text={t('drawStepSub', lang)} center />
@@ -144,6 +171,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (eligibility === 'won_recently') {
     return (
       <>
+        {urgent}
         <Mascot name="donkey" />
         <Heading k="drawPauseTitle" lang={lang} center />
         <Body center text={status.paused_until
@@ -158,6 +186,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
   if (eligibility === 'age_check') {
     return (
       <>
+        {urgent}
         <Heading k="drawAgeTitle" lang={lang} center />
         <Body text={t('drawAgeBody', lang)} center />
         {rules}
@@ -167,6 +196,7 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
 
   return (
     <>
+      {urgent}
       <EmptyState icon="gift-outline" title={t(eligibility === 'not_open' ? 'drawNotOpen' : 'drawUnavailable', lang)} />
       {rules}
     </>
@@ -174,11 +204,14 @@ export default function DrawMain({ lang, status, guest, questions, links, prizes
 }
 
 // The primary actions of the same states. The screen pins them under the scroll, or puts them in it.
-DrawMain.footer = ({ lang, status, guest, staleRules, joining, joinError, mailFailed, email,
+DrawMain.footer = ({ lang, status, guest, links, prizes, staleRules, joining, joinError, mailFailed, email,
   onJoin, onCreateAccount, onAddBirthDate, onGuardian, onOpenMap, onWriteUs }) => {
   if (!status) return null
   const eligibility = status.eligibility
-  const findPlace = <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />
+  // While an urgent pointer shows, it is the one primary action; a waiting question already leads to the guardian view.
+  const urgent = urgentOf(links, prizes)
+  const main = urgent.prize || urgent.question ? 'outline' : 'primary'
+  const findPlace = <Button variant={main} icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />
 
   if (guest) return <Button title={t('drawCreateAccount', lang)} onPress={onCreateAccount} fullWidth wrap />
 
@@ -188,7 +221,7 @@ DrawMain.footer = ({ lang, status, guest, staleRules, joining, joinError, mailFa
         <InlineAlert message={staleRules ? t('drawErrUpdate', lang) : joinError ? t(joinError, lang) : null} />
         {!staleRules && (
           <>
-            <Button title={t('drawJoin', lang)} onPress={onJoin} loading={joining} loadingTitle={t('drawJoining', lang)} fullWidth wrap />
+            <Button variant={main} title={t('drawJoin', lang)} onPress={onJoin} loading={joining} loadingTitle={t('drawJoining', lang)} fullWidth wrap />
             <Body text={t('drawConsent', lang)} center />
           </>
         )}
@@ -200,11 +233,14 @@ DrawMain.footer = ({ lang, status, guest, staleRules, joining, joinError, mailFa
 
   if (eligibility === 'needs_guardian' || eligibility === 'needs_birthdate_or_guardian') {
     const noBirthDate = eligibility === 'needs_birthdate_or_guardian'
+    if (!noBirthDate && urgent.question) return null
     return (
       <>
-        {noBirthDate && <Button title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />}
-        <Button variant={noBirthDate ? 'outline' : 'primary'} title={t(noBirthDate ? 'drawUnder18' : 'drawAddGuardian', lang)}
-          onPress={onGuardian} fullWidth wrap />
+        {noBirthDate && <Button variant={main} title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />}
+        {!urgent.question && (
+          <Button variant={noBirthDate ? 'outline' : main} title={t(noBirthDate ? 'drawUnder18' : 'drawAddGuardian', lang)}
+            onPress={onGuardian} fullWidth wrap />
+        )}
       </>
     )
   }
@@ -212,9 +248,9 @@ DrawMain.footer = ({ lang, status, guest, staleRules, joining, joinError, mailFa
   if (eligibility === 'age_check') {
     return (
       <>
-        <Button icon="mail-outline" title={t('drawWriteUs', lang)} onPress={onWriteUs} fullWidth wrap />
+        <Button variant={main} icon="mail-outline" title={t('drawWriteUs', lang)} onPress={onWriteUs} fullWidth wrap />
         {mailFailed && <Text style={s.mail} selectable>{t('drawEmailFallback', lang).replace('{email}', email)}</Text>}
-        <Button variant="outline" title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />
+        {!urgent.question && <Button variant="outline" title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
       </>
     )
   }

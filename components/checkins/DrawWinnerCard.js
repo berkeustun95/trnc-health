@@ -7,6 +7,7 @@ import { colors, type, radii, space, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import { loadMyPrizes, prizeToAnnounce } from '../../utils/checkinDraw'
 import { useServerRead } from './draw/useServerRead'
+import { Settle } from './draw/common'
 
 export default function DrawWinnerCard({ session, lang, onOpen }) {
   const uid = session?.user?.id ?? null
@@ -20,16 +21,18 @@ function Card({ uid, lang, onOpen }) {
   if (!prize) return null
   const title = t(prize.role === 'guardian' ? 'drawWonChild' : 'drawWon', lang)
   return (
-    <TouchableOpacity style={s.card} onPress={() => onOpen('prize')} activeOpacity={press.small}
-      accessibilityRole="button" accessibilityLabel={`${title} ${prize.prize}. ${t('drawSeePrize', lang)}`}>
-      <View style={s.icon}><Ionicons name="gift-outline" size={22} color={colors.onPrimary} /></View>
-      <View style={s.text}>
-        <Text style={s.title}>{title}</Text>
-        <Text style={s.sub}>{prize.prize}</Text>
-        <Text style={s.link}>{t('drawSeePrize', lang)}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={colors.onPrimary} />
-    </TouchableOpacity>
+    <Settle beat={1} rise={8}>
+      <TouchableOpacity style={s.card} onPress={() => onOpen('prize')} activeOpacity={press.small}
+        accessibilityRole="button" accessibilityLabel={`${title} ${prize.prize}. ${t('drawSeePrize', lang)}`}>
+        <View style={s.icon}><Ionicons name="gift-outline" size={22} color={colors.onPrimary} /></View>
+        <View style={s.text}>
+          <Text style={s.title}>{title}</Text>
+          <Text style={s.sub}>{prize.prize}</Text>
+          <Text style={s.link}>{t('drawSeePrize', lang)}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.onPrimary} />
+      </TouchableOpacity>
+    </Settle>
   )
 }
 

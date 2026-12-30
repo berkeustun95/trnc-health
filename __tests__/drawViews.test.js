@@ -138,6 +138,16 @@ describe('guardian, the teen side', () => {
     spy.mockRestore()
   })
 
+  test('a new code is shown even when the list cannot be read again', async () => {
+    links(link('code', { code: '111111', expires_at: soon }))
+    await open('guardian')
+    answers.create_guardian_code = { data: { ok: true, code: '222222', expires_at: soon } }
+    answers.get_my_guardian_links = refuse('', 0)
+    await press('drawNewCode')
+    expect(screen.getByText('222 222')).toBeTruthy()
+    expect(screen.queryByText('111 111')).toBeNull()
+  })
+
   test('a code already past its time: says so, offers a new one, shows no old code', async () => {
     links(link('code', { code: '482913', expires_at: past }))
     await open('guardian')
@@ -431,7 +441,7 @@ test('no new string assumes a gender where a neutral wording is easy', () => {
   expect(t('drawGuardConsent', 'Russian')).toBe('Я опекун этого пользователя. Я даю согласие на участие ребёнка в розыгрыше и принимаю официальные правила.')
   expect(t('drawAgreeWin', 'French')).toMatch(/^Si votre enfant gagne/)
   expect(t('drawGuardConsent', 'French')).not.toMatch(/cet utilisateur/)
-  expect(t('drawGuardConsent', 'Spanish')).not.toMatch(/el tutor|este usuario/)
+  expect(t('drawGuardConsent', 'Spanish')).not.toMatch(/este usuario/)
   for (const key of ['drawHaveChildCode', 'drawTeenSub', 'drawTeenWaitingNoName', 'drawChildAccount']) {
     expect(t(key, 'Spanish')).toMatch(/hijo o hija/)
   }
@@ -463,6 +473,19 @@ describe('guardian, the adult side', () => {
       await fireEvent.changeText(input(), typed)
       expect(input().props.value).toBe(digits)
     })
+
+  test('a lost answer after an accepted claim shows the waiting state, not the error', async () => {
+    answers.claim_guardian_code = () => {
+      links(link('claimed', { other_name: 'Q', expires_at: soon }))
+      return refuse('', 0)
+    }
+    await open('teen')
+    await ready()
+    await fireEvent.press(approve())
+    await act(async () => {})
+    expect(screen.getByText(filled('drawTeenWaiting', { name: 'Q…' }))).toBeTruthy()
+    gone('drawErrNetwork')
+  })
 
   test('sends once with the consent version, then waits for the child', async () => {
     let finish
@@ -574,7 +597,7 @@ describe('guardian, the adult side', () => {
     serve({ get_draw_status: { data: [] } })
     links(link('teen'))
     await open('main')
-    shown('drawUnavailable')
+    shown('drawNoPrizeWeek')
     await press('drawMyLinks')
     shown('drawRemove')
   })

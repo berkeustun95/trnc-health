@@ -12,9 +12,12 @@ import {
 } from '../utils/checkinDraw'
 import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '../components/ui'
 import { CardSkeleton } from '../components/ui/Skeleton'
+import KeyboardAwareForm from '../components/KeyboardAwareForm'
 import { DRAW_VIEWS, viewFor } from '../components/checkins/draw/views'
 
 const EMAIL = 'getadaapp@gmail.com'
+// MISSING is the server's answer that there is no such thing; every other refusal or failure is no answer.
+const answered = res => !!res && (res.ok || res.code === 'MISSING')
 // The actions are pinned only where they cannot eat the screen; otherwise they scroll with the rest.
 const PIN_MAX_FONT_SCALE = 1.15
 const PIN_MIN_HEIGHT = 640
@@ -42,7 +45,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const view = anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
   const open = next => setStack(s => (s[s.length - 1] === next ? s : [...s, next]))
   const back = () => setStack(s => s.slice(0, -1))
-  const [draft, setDraft] = useState({ uid: null, code: '' })   // the child's code, kept while the rules are read
+  const [draft, setDraft] = useState({ uid: null, code: '', agreed: false })   // the child's code and consent tick, kept while the rules are read
   const [data, setData] = useState(null)        // { uid, status, parts, rules, prizes, links }
   const sent = useRef(false)                    // a waiting prize or question opens itself once
   const [join, setJoin] = useState(null)        // { uid, busy, error, stale }
@@ -60,7 +63,17 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
       anonymous ? null : loadMyPrizes(supabase, lang), anonymous ? null : loadGuardianLinks(supabase),
     ])
     if (id !== request.current || uidRef.current !== uid) return
-    setData({ uid, status, parts, rules, prizes: prizes?.prizes ?? [], links: links?.links ?? [], linksRead: !!links?.ok })
+    // A failed re-read keeps what this account already has; a server answer, "no row" or "off" included, replaces it.
+    setData(prev => {
+      const old = prev?.uid === uid ? prev : null
+      const keep = (res, name) => (answered(res) || !old?.[name].ok ? res : old[name])
+      const list = (res, name) => (answered(res) ? res[name] ?? [] : old?.[name] ?? [])
+      return {
+        uid, status: keep(status, 'status'), parts: keep(parts, 'parts'), rules: keep(rules, 'rules'),
+        prizes: list(prizes, 'prizes'), links: list(links, 'links'),
+        linksRead: answered(links) ? links.ok : !!old?.linksRead,
+      }
+    })
   }, [uid, lang, anonymous])
 
   useEffect(() => {
@@ -83,6 +96,9 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
     || (mine.parts.ok && !mine.parts.parts.draw)
     || (mine.rules.ok && !mine.rules.rules))
+  // "No prize this week" is said only when every read answered and the draw is on.
+  const noPrize = !!mine && mine.status.ok && !mine.status.status && mine.parts.ok && mine.parts.parts.draw
+    && mine.rules.ok && !!mine.rules.rules
   const rulesVersion = mine?.rules.ok ? mine.rules.rules?.rules_version : null
   const staleRules = !!myJoin?.stale || (!!rulesVersion && rulesVersion !== DRAW_RULES_VERSION)
 
@@ -125,7 +141,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     if (off) return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
     if (view === 'main') {
       if (!mine) return <><CardSkeleton height={96} /><CardSkeleton height={180} /></>
-      if (failed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
+      if (failed) return <ErrorState lang={lang} message={t(mine.status.code === 'NETWORK' ? 'drawErrNetwork' : 'drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
     }
     return <Current key={uid} {...viewProps} />
   }
@@ -135,13 +151,16 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     session,
     lang,
     status,
+    noPrize,
     guest: anonymous || (!!status && status.eligibility === null),
     ended,
     links: mine?.links ?? [],
     linksRead: !!mine?.linksRead,
     prizes: mine?.prizes ?? [],
     draft: draft.uid === uid ? draft.code : '',
-    onDraft: code => setDraft({ uid, code }),
+    onDraft: code => setDraft(d => ({ uid, code, agreed: d.uid === uid && d.code === code && d.agreed })),
+    agreed: draft.uid === uid && draft.agreed,
+    onAgreed: agreed => setDraft(d => ({ uid, code: d.uid === uid ? d.code : '', agreed })),
     questions: !!(mine?.parts.ok && mine.parts.parts.questions),
     staleRules,
     joining: !!myJoin?.busy,
@@ -169,14 +188,16 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     <PageCanvas>
       <SafeAreaView style={s.safe} edges={['top']}>
         <ScreenHeader adaHeading onBack={goBack} title={t(TITLES[view] ?? 'drawTitle', lang)} lang={lang} />
-        <ScrollView key={view} contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
-          {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}
-          {body()}
-          {!pinned && !!footer && <View style={s.inline}>{footer}</View>}
-        </ScrollView>
-        {pinned && (
-          <View testID="draw-footer" style={[s.footer, { paddingBottom: insets.bottom + space[12] }]}>{footer}</View>
-        )}
+        <KeyboardAwareForm>
+          <ScrollView key={view} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: pinned ? space[16] : insets.bottom + space[32] }]}>
+            {ended && view === 'main' && <InfoBanner message={t('drawEnded', lang)} />}
+            {body()}
+            {!pinned && !!footer && <View style={s.inline}>{footer}</View>}
+          </ScrollView>
+          {pinned && (
+            <View testID="draw-footer" style={[s.footer, { paddingBottom: insets.bottom + space[12] }]}>{footer}</View>
+          )}
+        </KeyboardAwareForm>
       </SafeAreaView>
     </PageCanvas>
   )

@@ -105,7 +105,8 @@ function ReadError({ read, onRetry, what }) {
 }
 
 function Section({ title, children }) {
-  return <View style={s.card}><Block title={title}>{children}</Block></View>
+  // Two views: the clip trims the block's top line at the corners, and would cut the shadow on the same view.
+  return <View style={s.card}><View style={s.clip}><Block title={title}>{children}</Block></View></View>
 }
 
 // Not the organiser card's control: that one is 40 pt on a live screen.
@@ -206,6 +207,7 @@ function PrizeSection({ weeks, draw, busy, msg, onSave, onPublish }) {
           <Text style={s.hint}>A winning code is valid for 14 days from the draw. It is not set here.</Text>
           {dirty && <Text style={s.unsaved}>Unsaved changes. Save before publishing.</Text>}
           <Button title="Save prize" loading={busy === 'save'} disabled={!canSave} style={s.gapTop}
+            disabledHint={missingLanguage.length ? `Missing prize text: ${missingLanguage.join(', ')}.` : undefined}
             onPress={() => onSave({ week, isTest, ...form, awardOn: form.awardOn.trim() }, saved, () => forget(drafts[key]))} />
           {!!saved && !saved.publishedAt && (
             <Button title="Publish" variant="secondary" loading={busy === 'publish'} disabled={!canPublish} style={s.gapTop}
@@ -448,6 +450,14 @@ export default function WeeklyDraw() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
         <Button title="Refresh" variant="text" onPress={load} loading={loading} disabled={!!busy} />
 
+        {!!weeks.value && (
+          <Section title="Mark a code as used">
+            <Field label="Prize code" value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="XXXX-XXXX" maxLength={12} />
+            <Button title="Mark code as used" loading={busy === 'markUsed'} disabled={!!busy || !code.trim()} onPress={markUsed} />
+            <Message msg={msgs.code} />
+          </Section>
+        )}
+
         <ReadError read={weeks} onRetry={load} what="Prize weeks" />
         {!!weeks.value && (
           <>
@@ -459,12 +469,6 @@ export default function WeeklyDraw() {
                 <WeekRow key={`${w.week}|${w.isTest}`} w={w} mode={value?.mode} busy={busy} onRunTest={runTest} onCancelWeek={cancelWeek} onCancelCode={cancelCode} />
               ))}
               <Message msg={msgs.weeks} />
-            </Section>
-
-            <Section title="Mark a code as used">
-              <Field label="Prize code" value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="XXXX-XXXX" maxLength={12} />
-              <Button title="Mark code as used" loading={busy === 'markUsed'} disabled={!!busy || !code.trim()} onPress={markUsed} />
-              <Message msg={msgs.code} />
             </Section>
           </>
         )}
@@ -526,7 +530,8 @@ export default function WeeklyDraw() {
 const s = StyleSheet.create({
   content:     { paddingBottom: space[32] },
   pad:         { padding: space[16], alignItems: 'center' },
-  card:        { backgroundColor: colors.card, borderRadius: radii.card, marginBottom: space[12], overflow: 'hidden', ...elevation.card },
+  card:        { backgroundColor: colors.card, borderRadius: radii.card, marginBottom: space[12], ...elevation.card },
+  clip:        { borderRadius: radii.card, overflow: 'hidden' },
   readError:   { marginBottom: space[12] },
   gapTop:      { marginTop: space[8] },
   segTrack:    { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3 },

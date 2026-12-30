@@ -70,7 +70,7 @@ test('loading: a skeleton, no number', async () => {
 test('unreadable: retry, and no 0', async () => {
   answers.get_draw_status = { error: { message: 'boom' }, status: 0 }
   await open()
-  expect(screen.getByText(text('drawLoadError'))).toBeTruthy()
+  expect(screen.getByText(text('drawErrNetwork'))).toBeTruthy()
   expect(screen.queryByText('0')).toBeNull()
   serve()
   await fireEvent.press(screen.getByText(text('uiRetry')))
@@ -79,7 +79,6 @@ test('unreadable: retry, and no 0', async () => {
 
 test.each([
   ['missing function', { get_draw_status: { error: { code: 'PGRST202', message: 'x' }, status: 404 } }],
-  ['no prize', { get_draw_status: { data: [] } }],
   ['part off', { get_my_checkin_parts: { data: [{ draw: false }] } }],
   ['rules say off', { get_draw_rules: { data: null } }],
 ])('%s: neutral, no count', async (_, over) => {
@@ -88,6 +87,36 @@ test.each([
   expect(screen.getByText(text('drawUnavailable'))).toBeTruthy()
   expect(screen.queryByText('7')).toBeNull()
   expect(screen.queryByText(text('drawJoin'))).toBeNull()
+})
+
+test('no prize this week: its own line, no count', async () => {
+  serve({ get_draw_status: { data: [] } })
+  await open()
+  expect(screen.getByText(text('drawNoPrizeWeek'))).toBeTruthy()
+  expect(screen.queryByText(text('drawUnavailable'))).toBeNull()
+  expect(screen.queryByText('7')).toBeNull()
+  expect(screen.queryByText(text('drawJoin'))).toBeNull()
+})
+
+test('a failed refresh keeps what is loaded; a server answer replaces it', async () => {
+  let fire
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { fire = fn; return { remove: jest.fn() } })
+  await open()
+  for (const name of ['get_draw_status', 'get_my_checkin_parts', 'get_draw_rules']) answers[name] = { error: { message: '' }, status: 0 }
+  await act(async () => { fire('active') })
+  expect(screen.getByText('7')).toBeTruthy()
+  expect(screen.getByText('Dinner for two')).toBeTruthy()
+  serve({ get_draw_status: { data: [] } })
+  await act(async () => { fire('active') })
+  expect(screen.queryByText('7')).toBeNull()
+  expect(screen.getByText(text('drawNoPrizeWeek'))).toBeTruthy()
+  spy.mockRestore()
+})
+
+test('the first tap acts while the number pad is up', async () => {
+  await open()
+  const find = node => node?.props?.keyboardShouldPersistTaps ?? [].concat(node?.children ?? []).map(find).find(Boolean)
+  expect(find(screen.toJSON())).toBe('handled')
 })
 
 test('guest: prize, rules before any entry, free account', async () => {
@@ -137,6 +166,7 @@ test('join refused PART_OFF: neutral state from the next read', async () => {
   serve({ get_draw_status: { data: [row({ eligibility: 'not_joined' })] }, join_draw: { error: { message: 'PART_OFF' }, status: 400 } })
   await open()
   answers.get_draw_status = { data: [] }
+  answers.get_my_checkin_parts = { data: [{ draw: false }] }
   await fireEvent.press(screen.getByText(text('drawJoin')))
   await waitFor(() => expect(screen.getByText(text('drawUnavailable'))).toBeTruthy())
 })

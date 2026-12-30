@@ -44,7 +44,8 @@ export default function PrizeView({ session, lang, links, linksRead, status, onG
     for (const p of read.prizes) {
       if (p.seen || marked.current.has(p.week_id)) continue
       marked.current.add(p.week_id)
-      markPrizeSeen(supabase, p.week_id)
+      // A failed mark is tried again on the next read.
+      markPrizeSeen(supabase, p.week_id).then(res => { if (!res.ok) marked.current.delete(p.week_id) })
     }
   }, [read])
 

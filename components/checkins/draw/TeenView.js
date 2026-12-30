@@ -1,9 +1,9 @@
 // The adult's side: the child's code and the consent go in one call, because the server gives the child's
 // initial only after consent. Draft until the lawyer has read it.
 import { useState, useRef } from 'react'
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, Keyboard, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { colors, type, space, radii, TAP } from '../../../constants/theme'
+import { colors, type, space, radii, press, TAP } from '../../../constants/theme'
 import { t, tCount } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
 import { loadGuardianLinks, claimGuardianCode, endGuardianLink, asciiDigits } from '../../../utils/checkinDraw'
@@ -25,16 +25,20 @@ const CLAIM_ERRORS = {
   CONSENT_NEEDED: 'drawErrUpdateApp',
 }
 
-export default function TeenView({ session, lang, draft, onDraft, onRules, onAddBirthDate, onWriteUs, mailFailed, email }) {
+const linkKey = l => l.link_id ?? `${l.other_name} ${l.expires_at}`
+const claimedIn = read => (read?.ok ? read.links.filter(l => l.kind === 'claimed') : [])
+
+export default function TeenView({ session, lang, draft, onDraft, agreed, onAgreed, onRules, onAddBirthDate, onWriteUs, mailFailed, email }) {
   const uid = session?.user?.id ?? null
   const reads = useRef(0)
+  const latest = useRef(null)
   // Each answer carries its turn, so one asked before a claim cannot say that the claim is over.
   const readLinks = async () => {
     const turn = ++reads.current
-    return { ...await loadGuardianLinks(supabase), turn }
+    latest.current = { ...await loadGuardianLinks(supabase), turn }
+    return latest.current
   }
   const [read, reload] = useServerRead(readLinks, uid, r => r.links.some(l => l.kind === 'claimed'))
-  const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)        // the refusal code
   const [sent, setSent] = useState(null)          // { initial, turn } after an accepted claim
@@ -46,20 +50,33 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
   const ready = digits.length === 6 && agreed
 
   function type6(value) {
-    onDraft(asciiDigits(value).replace(/\D/g, '').slice(0, 6))
+    const next = asciiDigits(value).replace(/\D/g, '').slice(0, 6)
+    onDraft(next)
     setError(null)
+    // The number pad has no done key, and the consent sits under it.
+    if (next.length === 6) Keyboard.dismiss()
   }
 
   async function approve() {
     if (lock.current || !ready) return
     lock.current = true
     setBusy(true); setError(null)
+    const before = new Set(claimedIn(read).map(linkKey))
     const res = await claimGuardianCode(supabase, digits)
     if (res.ok) {
       setSent({ initial: res.childInitial, turn: reads.current })
-      onDraft(''); setAgreed(false)
+      onDraft('')
       await reload()
-    } else setError(res.code)
+    } else {
+      // A lost answer can follow an accepted claim: a waiting link that was not there before says so.
+      const turn = reads.current
+      await reload()
+      const claimed = claimedIn(latest.current).find(l => !before.has(linkKey(l)))
+      if (claimed) {
+        setSent({ initial: claimed.other_name, turn })
+        onDraft('')
+      } else setError(res.code)
+    }
     setBusy(false)
     lock.current = false
   }
@@ -103,7 +120,7 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
             <TextInput style={s.input} value={digits} onChangeText={type6} keyboardType="number-pad" autoComplete="off"
               textContentType="none" accessibilityLabel={t('drawCodeLabel', lang)} />
           </View>
-          <TouchableOpacity style={s.check} onPress={() => { setAgreed(a => !a); setError(null) }}
+          <TouchableOpacity style={s.check} onPress={() => { onAgreed(!agreed); setError(null) }} activeOpacity={press.small}
             accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} accessibilityLabel={t('drawGuardConsent', lang)}>
             <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primaryDark : colors.fieldBorder} />
             <Text style={s.consent}>{t('drawGuardConsent', lang)}</Text>
@@ -112,7 +129,8 @@ export default function TeenView({ session, lang, draft, onDraft, onRules, onAdd
           {error === 'BIRTHDATE_NEEDED' && <Button variant="outline" title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />}
           {error === 'AGE_CHECK' && <Button variant="outline" icon="mail-outline" title={t('drawWriteUs', lang)} onPress={onWriteUs} fullWidth wrap />}
           {error === 'AGE_CHECK' && mailFailed && <Text style={s.sub} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
-          <Button title={t('drawApprove', lang)} onPress={approve} loading={busy && !removing} disabled={!ready} fullWidth wrap />
+          <Button title={t('drawApprove', lang)} onPress={approve} loading={busy && !removing} disabled={!ready}
+            disabledHint={ready ? undefined : t('drawApproveHint', lang)} fullWidth wrap />
         </>
       )}
 

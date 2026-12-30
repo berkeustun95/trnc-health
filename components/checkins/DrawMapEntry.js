@@ -9,7 +9,8 @@ import { colors, type, radii, space, elevation, press } from '../../constants/th
 import { t, tCount } from '../../constants/i18n'
 import { loadDrawStatus, drawSurface, hasSeenDrawWeek, markDrawWeekSeen } from '../../utils/checkinDraw'
 import { onCheckinsChanged } from '../../utils/googlePlaces'
-import { IconButton } from '../ui'
+import { Button, IconButton } from '../ui'
+import { awardDateLine } from './draw/common'
 
 // Also kept in memory: a phone whose storage refuses the write must not get the card on every open.
 const shownThisRun = new Set()
@@ -79,18 +80,23 @@ export default function DrawMapEntry({ session, lang, hidden = false, onOpen, bo
 
   const title = count ?? t('drawTitle', lang)
   const foot = `${t('drawUntilSunday', lang)} · ${t('drawFreeShort', lang)}`
+  const awarded = awardDateLine(status, lang)
+  // The count card has no action of its own; tapping it opens the draw.
+  const action = surface === 'join' ? t('drawJoin', lang) : surface === 'step' ? t('drawPillStep', lang) : null
   return (
     <View style={[s.card, bottom != null && { bottom }]}>
       <TouchableOpacity onPress={open} activeOpacity={press.card} accessibilityRole="button"
-        accessibilityLabel={[title, t('drawPrizeLabel', lang), status.prize, foot].join('. ')}>
+        accessibilityLabel={[title, t('drawPrizeLabel', lang), status.prize, awarded, foot].filter(Boolean).join('. ')}>
         <View style={s.head}>
           <Ionicons name="ticket" size={20} color={colors.primaryDark} />
           <Text style={s.title}>{title}</Text>
         </View>
         <Text style={s.label}>{t('drawPrizeLabel', lang)}</Text>
-        <Text style={s.prize} numberOfLines={2}>{status.prize}</Text>
+        <Text style={s.prize} numberOfLines={3}>{status.prize}</Text>
+        {!!awarded && <Text style={s.awarded}>{awarded}</Text>}
         <Text style={s.foot}>{foot}</Text>
       </TouchableOpacity>
+      {!!action && <Button title={action} onPress={open} fullWidth wrap style={s.action} />}
       <IconButton icon="close" onPress={dismiss} accessibilityLabel={t('uiClose', lang)}
         color={colors.textSecondary} style={s.close} />
     </View>
@@ -110,6 +116,8 @@ const s = StyleSheet.create({
   title:    { ...type.sheetTitle, color: colors.textPrimary, flexShrink: 1 },
   label:    { ...type.meta, color: colors.textSecondary },
   prize:    { ...type.rowTitle, color: colors.textPrimary, marginTop: 2 },
+  awarded:  { ...type.meta, color: colors.textSecondary, marginTop: 2 },
   foot:     { ...type.meta, color: colors.textSecondary, marginTop: space[8] },
+  action:   { marginTop: space[12] },
   close:    { position: 'absolute', top: space[4], right: space[4] },
 })
