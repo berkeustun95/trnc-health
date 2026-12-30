@@ -1306,6 +1306,8 @@ export default function ExploreMapScreen({
         // showsUserLocation alone would raise the permission prompt.
         showsUserLocation={locateOn ? (locGranted || walkStatus === 'granted') : (!!userLocation || (!!walk && walkStatus === 'granted'))}
         showsMyLocationButton={false}
+        // Google's Android shortcut buttons would stick out from under the bottom cards.
+        toolbarEnabled={false}
         onPanDrag={() => { userMoved.current = true; if (walking && follow) setFollow(false) }}
         onRegionChangeComplete={setRegion}
         mapPadding={{ top: 0, right: 0, left: 0, bottom: mapBottom }}
