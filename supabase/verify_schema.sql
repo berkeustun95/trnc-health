@@ -40,6 +40,31 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','hidden_spots'),
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photos'),
+    ('20261344_checkin_photos','checkin_photo_trash'),
+    -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
+    ('20261343_checkin_questions','checkin_questions'),
+    ('20261343_checkin_questions','place_stories'),
+    ('20261343_checkin_questions','question_attempts'),
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_age_flags'),
+    ('20261342_checkin_draw','draw_cooldowns'),
+    ('20261342_checkin_draw','draw_entrants'),
+    ('20261342_checkin_draw','draw_log'),
+    ('20261342_checkin_draw','draw_ticket_misses'),
+    ('20261342_checkin_draw','draw_tickets'),
+    ('20261342_checkin_draw','draw_weeks'),
+    ('20261342_checkin_draw','draw_wins'),
+    ('20261342_checkin_draw','guardian_attempts'),
+    ('20261342_checkin_draw','guardian_invites'),
+    ('20261342_checkin_draw','guardian_links'),
+    ('20261342_checkin_draw','guardian_pause'),
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','checkin_part_settings'),
+    ('20261341_checkin_parts','checkin_testers'),
     -- Ask Oli chat history (20261163): registered ahead of the apply; red until it runs.
     ('20261163_oli_messages','oli_messages'),
     -- Data jobs (20261205): registry + run log; registered ahead of the apply; red until it runs.
@@ -231,6 +256,152 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','hidden_spots','place_id'),
+    ('20261345_hidden_spots','hidden_spots','pin_id'),
+    ('20261345_hidden_spots','hidden_spots','is_active'),
+    ('20261345_hidden_spots','hidden_spots','born_hidden'),
+    ('20261345_hidden_spots','hidden_spots','google_place_id'),
+    ('20261345_hidden_spots','hidden_spots','safety_method'),
+    ('20261345_hidden_spots','hidden_spots','safety_checked_on'),
+    ('20261345_hidden_spots','hidden_spots','signal'),
+    ('20261345_hidden_spots','hidden_spots','sells_nothing'),
+    ('20261345_hidden_spots','hidden_spots','hint'),
+    ('20261345_hidden_spots','hidden_spots','approved_at'),
+    ('20261345_hidden_spots','hidden_spots','approved_by'),
+    ('20261345_hidden_spots','hidden_spots','added_by'),
+    ('20261345_hidden_spots','hidden_spots','created_at'),
+    ('20261345_hidden_spots','hidden_spots','admin_note'),
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photos','id'),
+    ('20261344_checkin_photos','checkin_photos','checkin_id'),
+    ('20261344_checkin_photos','checkin_photos','user_id'),
+    ('20261344_checkin_photos','checkin_photos','place_id'),
+    ('20261344_checkin_photos','checkin_photos','path'),
+    ('20261344_checkin_photos','checkin_photos','width'),
+    ('20261344_checkin_photos','checkin_photos','height'),
+    ('20261344_checkin_photos','checkin_photos','bytes'),
+    ('20261344_checkin_photos','checkin_photos','status'),
+    ('20261344_checkin_photos','checkin_photos','reject_reason'),
+    ('20261344_checkin_photos','checkin_photos','reviewed_by'),
+    ('20261344_checkin_photos','checkin_photos','reviewed_at'),
+    ('20261344_checkin_photos','checkin_photos','replaced'),
+    ('20261344_checkin_photos','checkin_photos','hidden_at'),
+    ('20261344_checkin_photos','checkin_photos','hidden_reason'),
+    ('20261344_checkin_photos','checkin_photos','created_at'),
+    ('20261344_checkin_photos','checkin_photo_trash','path'),
+    ('20261344_checkin_photos','checkin_photo_trash','at'),
+    -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
+    ('20261343_checkin_questions','checkin_questions','id'),
+    ('20261343_checkin_questions','checkin_questions','place_id'),
+    ('20261343_checkin_questions','checkin_questions','kind'),
+    ('20261343_checkin_questions','checkin_questions','question_i18n'),
+    ('20261343_checkin_questions','checkin_questions','options_i18n'),
+    ('20261343_checkin_questions','checkin_questions','correct_index'),
+    ('20261343_checkin_questions','checkin_questions','source_note'),
+    ('20261343_checkin_questions','checkin_questions','verified_at'),
+    ('20261343_checkin_questions','checkin_questions','is_active'),
+    ('20261343_checkin_questions','checkin_questions','updated_by'),
+    ('20261343_checkin_questions','checkin_questions','updated_at'),
+    ('20261343_checkin_questions','place_stories','place_id'),
+    ('20261343_checkin_questions','place_stories','story_i18n'),
+    ('20261343_checkin_questions','place_stories','source_note'),
+    ('20261343_checkin_questions','place_stories','verified_at'),
+    ('20261343_checkin_questions','place_stories','is_active'),
+    ('20261343_checkin_questions','place_stories','updated_by'),
+    ('20261343_checkin_questions','place_stories','updated_at'),
+    ('20261343_checkin_questions','question_attempts','id'),
+    ('20261343_checkin_questions','question_attempts','user_id'),
+    ('20261343_checkin_questions','question_attempts','place_id'),
+    ('20261343_checkin_questions','question_attempts','question_id'),
+    ('20261343_checkin_questions','question_attempts','day'),
+    ('20261343_checkin_questions','question_attempts','checkin_id'),
+    ('20261343_checkin_questions','question_attempts','request_id'),
+    ('20261343_checkin_questions','question_attempts','option_order'),
+    ('20261343_checkin_questions','question_attempts','correct_shown'),
+    ('20261343_checkin_questions','question_attempts','shown'),
+    ('20261343_checkin_questions','question_attempts','started_at'),
+    ('20261343_checkin_questions','question_attempts','deadline_at'),
+    ('20261343_checkin_questions','question_attempts','result'),
+    ('20261343_checkin_questions','question_attempts','answered_at'),
+    ('20261343_checkin_questions','question_attempts','tickets_added'),
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_age_flags','user_id'),
+    ('20261342_checkin_draw','draw_age_flags','flagged_at'),
+    ('20261342_checkin_draw','draw_age_flags','removed_minor_at'),
+    ('20261342_checkin_draw','draw_age_flags','cleared_at'),
+    ('20261342_checkin_draw','draw_age_flags','cleared_by'),
+    ('20261342_checkin_draw','draw_cooldowns','user_id'),
+    ('20261342_checkin_draw','draw_cooldowns','is_test'),
+    ('20261342_checkin_draw','draw_cooldowns','until'),
+    ('20261342_checkin_draw','draw_entrants','user_id'),
+    ('20261342_checkin_draw','draw_entrants','rules_version'),
+    ('20261342_checkin_draw','draw_entrants','joined_at'),
+    ('20261342_checkin_draw','draw_log','id'),
+    ('20261342_checkin_draw','draw_log','week_start'),
+    ('20261342_checkin_draw','draw_log','is_test'),
+    ('20261342_checkin_draw','draw_log','tickets_in_draw'),
+    ('20261342_checkin_draw','draw_log','winning_ticket_no'),
+    ('20261342_checkin_draw','draw_log','drawn_at'),
+    ('20261342_checkin_draw','draw_log','random_value'),
+    ('20261342_checkin_draw','draw_log','tickets_digest'),
+    ('20261342_checkin_draw','draw_ticket_misses','id'),
+    ('20261342_checkin_draw','draw_ticket_misses','checkin_id'),
+    ('20261342_checkin_draw','draw_ticket_misses','error_code'),
+    ('20261342_checkin_draw','draw_ticket_misses','at'),
+    ('20261342_checkin_draw','draw_tickets','ticket_no'),
+    ('20261342_checkin_draw','draw_tickets','user_id'),
+    ('20261342_checkin_draw','draw_tickets','checkin_id'),
+    ('20261342_checkin_draw','draw_tickets','week_start'),
+    ('20261342_checkin_draw','draw_tickets','source'),
+    ('20261342_checkin_draw','draw_tickets','slot'),
+    ('20261342_checkin_draw','draw_tickets','is_test'),
+    ('20261342_checkin_draw','draw_tickets','created_at'),
+    ('20261342_checkin_draw','draw_weeks','id'),
+    ('20261342_checkin_draw','draw_weeks','week_start'),
+    ('20261342_checkin_draw','draw_weeks','is_test'),
+    ('20261342_checkin_draw','draw_weeks','prize_i18n'),
+    ('20261342_checkin_draw','draw_weeks','partner_name'),
+    ('20261342_checkin_draw','draw_weeks','award_on'),
+    ('20261342_checkin_draw','draw_weeks','published_at'),
+    ('20261342_checkin_draw','draw_weeks','outcome'),
+    ('20261342_checkin_draw','draw_weeks','cancel_reason'),
+    ('20261342_checkin_draw','draw_weeks','fault_code'),
+    ('20261342_checkin_draw','draw_weeks','fault_at'),
+    ('20261342_checkin_draw','draw_weeks','updated_by'),
+    ('20261342_checkin_draw','draw_weeks','updated_at'),
+    ('20261342_checkin_draw','draw_wins','week_id'),
+    ('20261342_checkin_draw','draw_wins','user_id'),
+    ('20261342_checkin_draw','draw_wins','needs_guardian'),
+    ('20261342_checkin_draw','draw_wins','code'),
+    ('20261342_checkin_draw','draw_wins','expires_at'),
+    ('20261342_checkin_draw','draw_wins','seen_at'),
+    ('20261342_checkin_draw','draw_wins','guardian_seen_at'),
+    ('20261342_checkin_draw','draw_wins','used_at'),
+    ('20261342_checkin_draw','draw_wins','used_by'),
+    ('20261342_checkin_draw','draw_wins','cancelled_at'),
+    ('20261342_checkin_draw','guardian_attempts','id'),
+    ('20261342_checkin_draw','guardian_attempts','user_id'),
+    ('20261342_checkin_draw','guardian_attempts','at'),
+    ('20261342_checkin_draw','guardian_invites','id'),
+    ('20261342_checkin_draw','guardian_invites','code'),
+    ('20261342_checkin_draw','guardian_invites','child_id'),
+    ('20261342_checkin_draw','guardian_invites','created_at'),
+    ('20261342_checkin_draw','guardian_invites','expires_at'),
+    ('20261342_checkin_draw','guardian_invites','claimed_by'),
+    ('20261342_checkin_draw','guardian_invites','claimed_at'),
+    ('20261342_checkin_draw','guardian_invites','consent_version'),
+    ('20261342_checkin_draw','guardian_invites','ended_at'),
+    ('20261342_checkin_draw','guardian_links','id'),
+    ('20261342_checkin_draw','guardian_links','child_id'),
+    ('20261342_checkin_draw','guardian_links','guardian_id'),
+    ('20261342_checkin_draw','guardian_links','consent_version'),
+    ('20261342_checkin_draw','guardian_links','accepted_at'),
+    ('20261342_checkin_draw','guardian_links','ended_at'),
+    ('20261342_checkin_draw','guardian_pause','only_row'),
+    ('20261342_checkin_draw','guardian_pause','paused_until'),
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','checkins','verified_at'),
     -- Araç Kiralama (20261255): firm page columns, car seats / season rates, the tap's vehicle_id; registered ahead of the apply; red until it runs.
     ('20261255_rental_firms','dealers','profile_i18n'),
     ('20261255_rental_firms','dealers','airport_delivery'),
@@ -1163,6 +1334,66 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','get_hidden_pins'),
+    ('20261345_hidden_spots','get_my_opened_spots'),
+    ('20261345_hidden_spots','check_in_hidden'),
+    ('20261345_hidden_spots','admin_hidden_spot_nearby'),
+    ('20261345_hidden_spots','admin_set_hidden_spot'),
+    ('20261345_hidden_spots','admin_approve_hidden_spot'),
+    ('20261345_hidden_spots','admin_set_hidden_spot_active'),
+    ('20261345_hidden_spots','admin_remove_hidden_spot'),
+    ('20261345_hidden_spots','admin_list_hidden_spots'),
+    ('20261345_hidden_spots','hidden_google_place_ids'),
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_photo_can_upload'),
+    ('20261344_checkin_photos','checkin_photo_save'),
+    ('20261344_checkin_photos','checkin_photo_trash_take'),
+    ('20261344_checkin_photos','checkin_photo_trash_done'),
+    ('20261344_checkin_photos','checkin_faces_allowed'),
+    ('20261344_checkin_photos','get_place_checkin_photos'),
+    ('20261344_checkin_photos','get_my_checkin_photos'),
+    ('20261344_checkin_photos','delete_my_checkin_photo'),
+    ('20261344_checkin_photos','admin_list_checkin_photos'),
+    ('20261344_checkin_photos','admin_get_checkin_photo'),
+    ('20261344_checkin_photos','admin_review_checkin_photo'),
+    -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
+    ('20261343_checkin_questions','question_start'),
+    ('20261343_checkin_questions','question_answer'),
+    ('20261343_checkin_questions','question_close'),
+    ('20261343_checkin_questions','admin_save_question'),
+    ('20261343_checkin_questions','admin_save_place_story'),
+    ('20261343_checkin_questions','admin_set_question_active'),
+    ('20261343_checkin_questions','admin_set_place_story_active'),
+    ('20261343_checkin_questions','admin_list_checkin_questions'),
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_notify'),
+    ('20261342_checkin_draw','get_draw_status'),
+    ('20261342_checkin_draw','get_draw_rules'),
+    ('20261342_checkin_draw','mark_draw_prize_seen'),
+    ('20261342_checkin_draw','join_draw'),
+    ('20261342_checkin_draw','create_guardian_code'),
+    ('20261342_checkin_draw','claim_guardian_code'),
+    ('20261342_checkin_draw','confirm_guardian'),
+    ('20261342_checkin_draw','end_guardian_link'),
+    ('20261342_checkin_draw','get_my_guardian_links'),
+    ('20261342_checkin_draw','get_my_prize'),
+    ('20261342_checkin_draw','admin_save_prize_week'),
+    ('20261342_checkin_draw','admin_publish_prize_week'),
+    ('20261342_checkin_draw','admin_cancel_prize_week'),
+    ('20261342_checkin_draw','admin_list_prize_weeks'),
+    ('20261342_checkin_draw','admin_mark_prize_used'),
+    ('20261342_checkin_draw','admin_cancel_prize_code'),
+    ('20261342_checkin_draw','admin_run_test_draw'),
+    ('20261342_checkin_draw','admin_list_draw_flags'),
+    ('20261342_checkin_draw','admin_clear_draw_flag'),
+    ('20261342_checkin_draw','admin_list_draw_misses'),
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','get_my_checkin_parts'),
+    ('20261341_checkin_parts','admin_set_checkin_part'),
+    ('20261341_checkin_parts','admin_add_checkin_tester'),
+    ('20261341_checkin_parts','admin_remove_checkin_tester'),
+    ('20261341_checkin_parts','admin_get_checkin_parts'),
     -- Araç Kiralama (20261255): the admin firm / car functions (G + H tokens carry their grants), the service_role partner lookup and the three CHECK helpers; red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -1594,6 +1825,11 @@ WITH report AS (
          CASE WHEN EXISTS (SELECT 1 FROM pg_trigger tg WHERE NOT tg.tgisinternal AND tg.tgname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','draw_log_no_change'),
+    ('20261342_checkin_draw','draw_log_no_truncate'),
+    ('20261342_checkin_draw','draw_note_birthdate'),
+    ('20261342_checkin_draw','draw_link_deleted'),
     -- 20261264: BEFORE INSERT OR UPDATE on places; a place is never active while one of its photos is still in place-submissions; red until applied.
     ('20261264_events_photos_security','places_guard_private_photos'),
     -- 20261266: BEFORE UPDATE only on places; refuses a non-admin session changing photos / cover of an active place (no INSERT: the 20261207 INSERT-trigger count is untouched); red until applied.
@@ -2750,6 +2986,60 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','get_hidden_pins'),
+    ('20261345_hidden_spots','get_my_opened_spots'),
+    ('20261345_hidden_spots','check_in_hidden'),
+    ('20261345_hidden_spots','admin_hidden_spot_nearby'),
+    ('20261345_hidden_spots','admin_set_hidden_spot'),
+    ('20261345_hidden_spots','admin_approve_hidden_spot'),
+    ('20261345_hidden_spots','admin_set_hidden_spot_active'),
+    ('20261345_hidden_spots','admin_remove_hidden_spot'),
+    ('20261345_hidden_spots','admin_list_hidden_spots'),
+    -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
+    ('20261344_checkin_photos','checkin_faces_allowed'),
+    ('20261344_checkin_photos','get_place_checkin_photos'),
+    ('20261344_checkin_photos','get_my_checkin_photos'),
+    ('20261344_checkin_photos','delete_my_checkin_photo'),
+    ('20261344_checkin_photos','admin_list_checkin_photos'),
+    ('20261344_checkin_photos','admin_get_checkin_photo'),
+    ('20261344_checkin_photos','admin_review_checkin_photo'),
+    -- Check-in questions (20261343): registered ahead of the apply; red until it runs.
+    ('20261343_checkin_questions','question_start'),
+    ('20261343_checkin_questions','question_answer'),
+    ('20261343_checkin_questions','question_close'),
+    ('20261343_checkin_questions','admin_save_question'),
+    ('20261343_checkin_questions','admin_save_place_story'),
+    ('20261343_checkin_questions','admin_set_question_active'),
+    ('20261343_checkin_questions','admin_set_place_story_active'),
+    ('20261343_checkin_questions','admin_list_checkin_questions'),
+    -- Check-in draw (20261342): registered ahead of the apply; red until it runs.
+    ('20261342_checkin_draw','get_draw_status'),
+    ('20261342_checkin_draw','get_draw_rules'),
+    ('20261342_checkin_draw','mark_draw_prize_seen'),
+    ('20261342_checkin_draw','join_draw'),
+    ('20261342_checkin_draw','create_guardian_code'),
+    ('20261342_checkin_draw','claim_guardian_code'),
+    ('20261342_checkin_draw','confirm_guardian'),
+    ('20261342_checkin_draw','end_guardian_link'),
+    ('20261342_checkin_draw','get_my_guardian_links'),
+    ('20261342_checkin_draw','get_my_prize'),
+    ('20261342_checkin_draw','admin_save_prize_week'),
+    ('20261342_checkin_draw','admin_publish_prize_week'),
+    ('20261342_checkin_draw','admin_cancel_prize_week'),
+    ('20261342_checkin_draw','admin_list_prize_weeks'),
+    ('20261342_checkin_draw','admin_mark_prize_used'),
+    ('20261342_checkin_draw','admin_cancel_prize_code'),
+    ('20261342_checkin_draw','admin_run_test_draw'),
+    ('20261342_checkin_draw','admin_list_draw_flags'),
+    ('20261342_checkin_draw','admin_clear_draw_flag'),
+    ('20261342_checkin_draw','admin_list_draw_misses'),
+    -- Check-in parts (20261341): registered ahead of the apply; red until it runs.
+    ('20261341_checkin_parts','get_my_checkin_parts'),
+    ('20261341_checkin_parts','admin_set_checkin_part'),
+    ('20261341_checkin_parts','admin_add_checkin_tester'),
+    ('20261341_checkin_parts','admin_remove_checkin_tester'),
+    ('20261341_checkin_parts','admin_get_checkin_parts'),
     -- Araç Kiralama (20261255): the six admin functions are EXECUTE for authenticated only (the gate inside refuses non-admins; the H token asserts anon / PUBLIC / service_role have none); red until it runs.
     ('20261255_rental_firms','admin_rental_firms'),
     ('20261255_rental_firms','admin_rental_upsert_firm'),
@@ -5138,6 +5428,375 @@ WITH report AS (
     ELSE COALESCE((SELECT p.prosrc NOT LIKE '%IF v_result = ''unconfirmed_open'' THEN%' AND p.prosrc LIKE '%v_result := ''unconfirmed_open'';%INSERT INTO public.eatery_orders%'
                      FROM pg_proc p WHERE p.oid = to_regprocedure('public.place_eatery_order(uuid,jsonb,text,uuid,jsonb,jsonb)')), false) END
   -- 1336-END
+  -- 1341-BEGIN
+  -- 20261341 (Cyprus day, verified_at, the switches of the four check-in parts): red until applied, never an error. Filtered once the held undo 20261350 is recorded and 20261341 is not.
+  -- The switch MODES are not asserted: they are changed from Admin.
+  UNION ALL SELECT '20261341_checkin_parts','private.cyprus_day (STABLE, Asia/Famagusta) and private.cyprus_week_start (ISO Monday): DEFINER, no API role may call them',
+    COALESCE((SELECT p.provolatile = 's' AND p.prosrc LIKE '%Asia/Famagusta%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_day(timestamptz)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%isodow%' FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_week_start(date)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_day(timestamptz)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.cyprus_week_start(date)')), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkin_write: the Cyprus day (no Europe/Istanbul), verified_at set on insert and refreshed on both already paths, no API role may call it',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%private.cyprus_day(now())%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') NOT LIKE '%Europe/Istanbul%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%UPDATE checkins c SET verified_at = now() WHERE c.id = v_prev.id;%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%RETURN QUERY UPDATE checkins c SET verified_at = now()%RETURNING c.id, c.created_at, true;%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%display_name_snapshot, verified_at)%'
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkins.verified_at: nullable timestamptz without a default; no client may write it',
+    COALESCE((SELECT a.atttypid = 'timestamptz'::regtype AND NOT a.attnotnull AND NOT a.atthasdef
+                   AND NOT has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT, UPDATE')
+                   AND NOT has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT, INSERT, UPDATE')
+                FROM pg_attribute a WHERE a.attrelid = to_regclass('public.checkins') AND a.attname = 'verified_at' AND NOT a.attisdropped), false)
+  UNION ALL SELECT '20261341_checkin_parts','checkin_part_settings + checkin_testers: RLS on, no policy, nothing for anon / authenticated / service_role; 4 part rows; live_from a Monday, draw only',
+    COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.checkin_part_settings')), false)
+    AND     COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.checkin_testers')), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.checkin_part_settings') IS NULL THEN 'SELECT 0 AS n' ELSE 'SELECT count(*) AS n FROM public.checkin_part_settings' END, false, true, '')))[1]::text, '0') = '4'
+    AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = to_regclass('public.checkin_part_settings') AND k.contype = 'c' AND pg_get_constraintdef(k.oid) ILIKE '%draw%isodow%')
+  UNION ALL SELECT '20261341_checkin_parts','part_mode: server only; get_my_checkin_parts: anon + authenticated; the four admin functions: authenticated only, behind private.admin_gate; admin_set_checkin_part cannot set on',
+    COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = ''
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('private.part_mode(uuid,text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'anon,authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.get_my_checkin_parts()')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_add_checkin_tester(text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_add_checkin_tester(text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_remove_checkin_tester(text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_remove_checkin_tester(text)')), false)
+    AND COALESCE((SELECT COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                        FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+                       AND p.prosecdef AND p.proconfig IS NOT NULL
+                  FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_get_checkin_parts()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%private.admin_gate()%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_get_checkin_parts()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%NEEDS_MIGRATION%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_set_checkin_part(text,text)')), false)
+  -- 1341-END
+  -- 1350-BEGIN
+  -- 20261350 (the undo of 20261341, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261341 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261350_undo_checkin_parts','undone state: pending until 20261350 is applied; then (20261341 not recorded) the tables, part_mode, the helpers and verified_at are gone and checkin_write files the Europe/Istanbul day again',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql') THEN true
+    ELSE to_regclass('public.checkin_part_settings') IS NULL AND to_regclass('public.checkin_testers') IS NULL
+         AND to_regprocedure('private.part_mode(uuid,text)') IS NULL AND to_regprocedure('private.cyprus_day(timestamptz)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.checkins') AND a.attname = 'verified_at' AND NOT a.attisdropped)
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%Europe/Istanbul%' END
+  -- 1350-END
+  -- 1342-BEGIN
+  -- 20261342 (tickets, the weekly draw, the guardian link): red until applied, never an error. Filtered once the held undo 20261349 is recorded and 20261342 is not.
+  -- The draw's mode, weeks and rows are not asserted: they change from Admin.
+  UNION ALL SELECT '20261342_checkin_draw','the twelve draw and guardian tables: RLS on, no policy, nothing for anon / authenticated / service_role',
+    (SELECT count(*) = 12 AND bool_and(COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.' || v.t)), false))
+       FROM (VALUES ('draw_age_flags'), ('draw_cooldowns'), ('draw_entrants'), ('draw_log'), ('draw_ticket_misses'), ('draw_tickets'), ('draw_weeks'), ('draw_wins'), ('guardian_attempts'), ('guardian_invites'), ('guardian_links'), ('guardian_pause')) v(t))
+  UNION ALL SELECT '20261342_checkin_draw','every function of the file: its exact EXECUTE list and a pinned search_path (grant_ticket, run_weekly_draw, draw_notify and the helpers: no API role); DEFINER for every public one',
+    (SELECT count(*) = 51 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND (v.s NOT LIKE 'public.%' OR p.prosecdef)
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.draw_log_append_only()', ''),
+                     ('public.draw_notify(uuid,text,text)', ''),
+                     ('private.draw_tell_admins(text)', ''),
+                     ('private.draw_limits()', ''),
+                     ('private.draw_account_open(uuid,timestamptz)', ''),
+                     ('private.draw_age_flagged(uuid)', ''),
+                     ('private.draw_self_adult(uuid,timestamptz)', ''),
+                     ('private.draw_valid_guardian(uuid,timestamptz)', ''),
+                     ('private.draw_eligibility(uuid,boolean,timestamptz)', ''),
+                     ('private.draw_family(uuid)', ''),
+                     ('private.grant_ticket(uuid,text,timestamptz)', ''),
+                     ('private.draw_index(bigint,bigint)', ''),
+                     ('private.random48()', ''),
+                     ('private.run_weekly_draw(date,boolean,timestamptz)', ''),
+                     ('private.draw_job(timestamptz)', ''),
+                     ('private.draw_cleanup(timestamptz)', ''),
+                     ('private.draw_note_birthdate()', ''),
+                     ('private.draw_link_deleted()', ''),
+                     ('private.draw_caller()', ''),
+                     ('private.draw_status(uuid,uuid,text,timestamptz)', ''),
+                     ('private.draw_my_prize(uuid,text,timestamptz)', ''),
+                     ('private.guardian_gate(uuid,timestamptz)', ''),
+                     ('private.guardian_adult_problem(uuid,timestamptz)', ''),
+                     ('private.guardian_create_code(uuid,timestamptz)', ''),
+                     ('private.guardian_claim(uuid,text,text,timestamptz)', ''),
+                     ('private.guardian_confirm(uuid,boolean,timestamptz)', ''),
+                     ('private.guardian_end(uuid,uuid,timestamptz)', ''),
+                     ('private.guardian_mine(uuid,timestamptz)', ''),
+                     ('private.draw_save_week(uuid,date,boolean,jsonb,text,date,timestamptz)', ''),
+                     ('private.draw_publish_week(uuid,date,boolean,timestamptz)', ''),
+                     ('private.draw_mark_used(uuid,text,timestamptz)', ''),
+                     ('public.get_draw_status(text)', 'anon,authenticated'),
+                     ('public.get_draw_rules()', 'anon,authenticated'),
+                     ('public.get_my_prize(text)', 'authenticated'),
+                     ('public.mark_draw_prize_seen(uuid)', 'authenticated'),
+                     ('public.join_draw(text)', 'authenticated'),
+                     ('public.create_guardian_code()', 'authenticated'),
+                     ('public.claim_guardian_code(text,text)', 'authenticated'),
+                     ('public.confirm_guardian(boolean)', 'authenticated'),
+                     ('public.end_guardian_link(uuid)', 'authenticated'),
+                     ('public.get_my_guardian_links()', 'authenticated'),
+                     ('public.admin_save_prize_week(date,boolean,jsonb,text,date)', 'authenticated'),
+                     ('public.admin_publish_prize_week(date,boolean)', 'authenticated'),
+                     ('public.admin_cancel_prize_week(date,boolean,text)', 'authenticated'),
+                     ('public.admin_list_prize_weeks()', 'authenticated'),
+                     ('public.admin_mark_prize_used(text)', 'authenticated'),
+                     ('public.admin_cancel_prize_code(date,boolean)', 'authenticated'),
+                     ('public.admin_run_test_draw(date)', 'authenticated'),
+                     ('public.admin_list_draw_flags()', 'authenticated'),
+                     ('public.admin_clear_draw_flag(uuid)', 'authenticated'),
+                     ('public.admin_list_draw_misses()', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261342_checkin_draw','checkin_write: one ticket call inside its own block, a fault noted and swallowed; grant_ticket: week lock shared, then the person',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%PERFORM private.grant_ticket(v_id, ''checkin'');%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%INSERT INTO public.draw_ticket_misses%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') LIKE '%private.cyprus_day(now())%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%pg_advisory_xact_lock_shared%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%hashtext(''ada.draw_user'')%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') LIKE '%private.draw_eligibility(c.user_id, v_test, p_now)%'
+  UNION ALL SELECT '20261342_checkin_draw','the pick: week lock exclusive, ticket rows locked, eligibility rechecked, rejection sampling through draw_index, no random(); a child never reads the code',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%pg_advisory_xact_lock(hashtext(%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') NOT LIKE '%pg_advisory_xact_lock_shared%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%ORDER BY t.ticket_no FOR UPDATE%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%private.draw_eligibility(o.user_id, p_is_test, p_now)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') LIKE '%private.draw_index(v_r, v_n)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), '') NOT LIKE '%random()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), '') LIKE '%CASE WHEN r.role IN (''winner'',''guardian'') THEN d.code END%'
+  UNION ALL SELECT '20261342_checkin_draw','draw_log is append only (both triggers); the birth-date note and the deleted-link note are on; notifications allows the three new types',
+    COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE DELETE OR UPDATE ON public.draw_log%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_log_no_change' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE TRUNCATE ON public.draw_log%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_log_no_truncate' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%AFTER UPDATE OF date_of_birth ON public.profiles%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_note_birthdate' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT tg.tgenabled <> 'D' AND pg_get_triggerdef(tg.oid) LIKE '%AFTER DELETE ON public.guardian_links%%' FROM pg_trigger tg WHERE tg.tgname = 'draw_link_deleted' AND NOT tg.tgisinternal), false)
+    AND COALESCE((SELECT pg_get_constraintdef(k.oid) LIKE '%draw_win%' AND pg_get_constraintdef(k.oid) LIKE '%guardian_request%' AND pg_get_constraintdef(k.oid) LIKE '%guardian_ended%'
+                    FROM pg_constraint k WHERE k.conname = 'notifications_type_check' AND k.conrelid = to_regclass('public.notifications')), false)
+  UNION ALL SELECT '20261342_checkin_draw','weekly-draw (hourly, :34) and draw-cleanup (01:50 UTC): scheduled with those commands, one data_jobs row each',
+    COALESCE((SELECT count(*) = 2 FROM cron.job WHERE (jobname = 'weekly-draw' AND schedule = '34 * * * *' AND command LIKE '%private.draw_job(now())%')
+                                                   OR (jobname = 'draw-cleanup' AND schedule = '50 1 * * *' AND command LIKE '%private.draw_cleanup(now())%')), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.data_jobs') IS NULL THEN 'SELECT 0 AS n'
+                   ELSE 'SELECT count(*) AS n FROM public.data_jobs WHERE key IN (''weekly-draw'',''draw-cleanup'') AND cron_jobnames = ARRAY[key]' END, false, true, '')))[1]::text, '0') = '2'
+  -- 1342-END
+  -- 1349-BEGIN
+  -- 20261349 (the undo of 20261342, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261342 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261349_undo_checkin_draw','undone state: pending until 20261349 is applied; then (20261342 not recorded) the draw tables, functions, triggers and jobs are gone and checkin_write makes no ticket call',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql') THEN true
+    ELSE to_regclass('public.draw_age_flags') IS NULL AND to_regclass('public.draw_cooldowns') IS NULL AND to_regclass('public.draw_entrants') IS NULL AND to_regclass('public.draw_log') IS NULL AND to_regclass('public.draw_ticket_misses') IS NULL AND to_regclass('public.draw_tickets') IS NULL AND to_regclass('public.draw_weeks') IS NULL AND to_regclass('public.draw_wins') IS NULL AND to_regclass('public.guardian_attempts') IS NULL AND to_regclass('public.guardian_invites') IS NULL AND to_regclass('public.guardian_links') IS NULL AND to_regclass('public.guardian_pause') IS NULL
+         AND to_regprocedure('private.grant_ticket(uuid,text,timestamptz)') IS NULL AND to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)') IS NULL AND to_regprocedure('public.draw_notify(uuid,text,text)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'draw_note_birthdate')
+         AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('weekly-draw','draw-cleanup'))
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')), '') NOT LIKE '%grant_ticket%' END
+  -- 1349-END
+  -- 1343-BEGIN
+  -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.
+  -- The switch, the questions and the stories are not asserted: they change from Admin.
+  UNION ALL SELECT '20261343_checkin_questions','the three question tables: RLS on, no policy, nothing for anon / authenticated / service_role',
+    (SELECT count(*) = 3 AND bool_and(COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.' || v.t)), false))
+       FROM (VALUES ('checkin_questions'), ('place_stories'), ('question_attempts')) v(t))
+  UNION ALL SELECT '20261343_checkin_questions','every function of the file: its exact EXECUTE list and a pinned search_path (the private ones: no API role); DEFINER for every public one',
+    (SELECT count(*) = 16 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND (v.s NOT LIKE 'public.%' OR p.prosecdef)
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.question_langs()', ''),
+                     ('private.question_text_ok(jsonb,integer,boolean)', ''),
+                     ('private.question_options_ok(jsonb,boolean)', ''),
+                     ('private.question_lang(uuid,text)', ''),
+                     ('private.question_served(uuid,text,timestamptz)', ''),
+                     ('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)', ''),
+                     ('private.question_answer(uuid,uuid,integer,text,timestamptz)', ''),
+                     ('private.question_cleanup(timestamptz)', ''),
+                     ('public.question_start(uuid,uuid,text,boolean)', 'authenticated'),
+                     ('public.question_answer(uuid,integer,text)', 'authenticated'),
+                     ('public.question_close(uuid)', 'authenticated'),
+                     ('public.admin_save_question(jsonb)', 'authenticated'),
+                     ('public.admin_save_place_story(jsonb)', 'authenticated'),
+                     ('public.admin_set_question_active(uuid,boolean)', 'authenticated'),
+                     ('public.admin_set_place_story_active(uuid,boolean)', 'authenticated'),
+                     ('public.admin_list_checkin_questions(uuid)', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261343_checkin_questions','one attempt per person, place and day, no key to the check-in; a row can only be active when verified and complete',
+    COALESCE((SELECT pg_get_constraintdef(k.oid) = 'UNIQUE (user_id, place_id, day)' FROM pg_constraint k WHERE k.conname = 'question_attempts_once' AND k.conrelid = to_regclass('public.question_attempts')), false)
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = to_regclass('public.question_attempts') AND k.contype = 'f' AND k.confrelid = to_regclass('public.checkins'))
+    AND COALESCE((SELECT pg_get_constraintdef(k.oid) LIKE '%verified_at IS NOT NULL%' FROM pg_constraint k WHERE k.conname = 'checkin_questions_active' AND k.conrelid = to_regclass('public.checkin_questions')), false)
+    AND COALESCE((SELECT pg_get_constraintdef(k.oid) LIKE '%verified_at IS NOT NULL%' FROM pg_constraint k WHERE k.conname = 'place_stories_active' AND k.conrelid = to_regclass('public.place_stories')), false)
+  UNION ALL SELECT '20261343_checkin_questions','start: PART_OFF, the unique key decides, shuffle from random48 (no random()); answer: the row locked for its owner, a ticket fault swallowed',
+    COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') LIKE '%private.part_mode(p_uid, ''questions'')%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') LIKE '%ON CONFLICT (user_id, place_id, day) DO NOTHING%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') LIKE '%private.random48()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)')), '') NOT LIKE '%random()%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)')), '') LIKE '%x.user_id = p_uid FOR UPDATE%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)')), '') LIKE '%private.grant_ticket(a.checkin_id, ''question'', p_now)%'
+    AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)')), '') LIKE '%EXCEPTION WHEN OTHERS THEN%'
+  UNION ALL SELECT '20261343_checkin_questions','question-cleanup (01:51 UTC): scheduled with that command, one data_jobs row',
+    COALESCE((SELECT count(*) = 1 FROM cron.job WHERE jobname = 'question-cleanup' AND schedule = '51 1 * * *' AND command LIKE '%private.question_cleanup(now())%'), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.data_jobs') IS NULL THEN 'SELECT 0 AS n'
+                   ELSE 'SELECT count(*) AS n FROM public.data_jobs WHERE key = ''question-cleanup'' AND cron_jobnames = ARRAY[key]' END, false, true, '')))[1]::text, '0') = '1'
+  -- 1343-END
+  -- 1348-BEGIN
+  -- 20261348 (the undo of 20261343, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261343 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261348_undo_checkin_questions','undone state: pending until 20261348 is applied; then (20261343 not recorded) the question tables, functions and job are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql') THEN true
+    ELSE to_regclass('public.checkin_questions') IS NULL AND to_regclass('public.place_stories') IS NULL AND to_regclass('public.question_attempts') IS NULL
+         AND to_regprocedure('private.question_langs()') IS NULL AND to_regprocedure('private.question_text_ok(jsonb,integer,boolean)') IS NULL AND to_regprocedure('private.question_options_ok(jsonb,boolean)') IS NULL AND to_regprocedure('private.question_lang(uuid,text)') IS NULL AND to_regprocedure('private.question_served(uuid,text,timestamptz)') IS NULL AND to_regprocedure('private.question_start(uuid,uuid,uuid,text,boolean,timestamptz)') IS NULL AND to_regprocedure('private.question_answer(uuid,uuid,integer,text,timestamptz)') IS NULL AND to_regprocedure('private.question_cleanup(timestamptz)') IS NULL AND to_regprocedure('public.question_start(uuid,uuid,text,boolean)') IS NULL AND to_regprocedure('public.question_answer(uuid,integer,text)') IS NULL AND to_regprocedure('public.question_close(uuid)') IS NULL AND to_regprocedure('public.admin_save_question(jsonb)') IS NULL AND to_regprocedure('public.admin_save_place_story(jsonb)') IS NULL AND to_regprocedure('public.admin_set_question_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_set_place_story_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_list_checkin_questions(uuid)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'question-cleanup') END
+  -- 1348-END
+  -- 1344-BEGIN
+  -- 20261344_checkin_photos (check-in photos): red until applied, never an error. Filtered once the held undo 20261347 is recorded and 20261344 is not.
+  -- The switch and the photos are not asserted: they change from the app.
+  UNION ALL SELECT '20261344_checkin_photos','the two photo tables: RLS on, no policy, nothing for anon / authenticated / service_role',
+    (SELECT count(*) = 2 AND bool_and(COALESCE((SELECT c.relrowsecurity
+                   AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                   AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                   AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                FROM pg_class c WHERE c.oid = to_regclass('public.' || v.t)), false))
+       FROM (VALUES ('checkin_photos'), ('checkin_photo_trash')) v(t))
+  UNION ALL SELECT '20261344_checkin_photos','every function of the file: its exact EXECUTE list, DEFINER and a pinned search_path',
+    (SELECT count(*) = 17 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.checkin_photo_trash_add()', ''),
+                     ('private.can_see_checkin_photo(uuid,uuid)', ''),
+                     ('private.checkin_photo_object_visible(text)', 'authenticated'),
+                     ('private.checkin_photo_refusal(uuid,uuid,timestamptz)', ''),
+                     ('private.guard_checkin_photo_report()', ''),
+                     ('private.checkin_photo_cleanup(timestamptz)', ''),
+                     ('public.checkin_photo_can_upload(uuid,uuid)', 'service_role'),
+                     ('public.checkin_photo_save(uuid,uuid,text,integer,integer,integer)', 'service_role'),
+                     ('public.checkin_photo_trash_take(integer)', 'service_role'),
+                     ('public.checkin_photo_trash_done(text[])', 'service_role'),
+                     ('public.checkin_faces_allowed()', 'authenticated'),
+                     ('public.get_place_checkin_photos(uuid,timestamptz,uuid)', 'authenticated'),
+                     ('public.get_my_checkin_photos()', 'authenticated'),
+                     ('public.delete_my_checkin_photo(uuid)', 'authenticated'),
+                     ('public.admin_list_checkin_photos()', 'authenticated'),
+                     ('public.admin_get_checkin_photo(uuid)', 'authenticated'),
+                     ('public.admin_review_checkin_photo(uuid,boolean,text)', 'authenticated')) v(s, g))
+  UNION ALL SELECT '20261344_checkin_photos','bucket checkin-photos is private, 1 MB, image/jpeg; exactly one storage policy names it: SELECT, authenticated, through the read rule',
+    COALESCE((SELECT NOT public AND file_size_limit = 1048576 AND allowed_mime_types = ARRAY['image/jpeg'] FROM storage.buckets WHERE id = 'checkin-photos'), false)
+    AND COALESCE((SELECT string_agg(policyname || ':' || cmd || ':' || roles::text, ',') FROM pg_policies
+                   WHERE schemaname = 'storage' AND tablename = 'objects' AND (COALESCE(qual,'') || COALESCE(with_check,'')) LIKE '%checkin-photos%'), '') = 'checkin_photos_select:SELECT:{authenticated}'
+    AND COALESCE((SELECT qual LIKE '%checkin_photo_object_visible%' FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'checkin_photos_select'), false)
+  UNION ALL SELECT '20261344_checkin_photos','one photo per check-in; the two trash triggers and the report guard are on; reports of a photo hide it at one, moderation and author lookup know it',
+    COALESCE((SELECT pg_get_constraintdef(k.oid) = 'UNIQUE (checkin_id)' FROM pg_constraint k WHERE k.conname = 'checkin_photos_checkin_id_key' AND k.conrelid = to_regclass('public.checkin_photos')), false)
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.checkin_photos') AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+           AND t.tgname IN ('checkin_photo_to_trash_on_delete','checkin_photo_to_trash_on_replace')) = 2
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.content_reports') AND t.tgname = 'a_checkin_photo_report_guard' AND t.tgenabled <> 'D') = 1
+    AND COALESCE((SELECT p.prosrc LIKE '%-- check-in photos (20261344) branch: begin%UPDATE checkin_photos SET hidden_at = now()%-- check-in photos (20261344) branch: end%'
+                    FROM pg_proc p WHERE p.oid = to_regprocedure('public.auto_hide_reported_content()')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''checkin_photo'' THEN UPDATE public.checkin_photos%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_moderate_report(uuid,text,text)')), false)
+    AND COALESCE((SELECT p.prosrc LIKE '%WHEN ''checkin_photo'' THEN%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_content_author(text,uuid)')), false)
+  UNION ALL SELECT '20261344_checkin_photos','checkin-photo-cleanup (01:52 UTC): scheduled with that command, one data_jobs row',
+    COALESCE((SELECT count(*) = 1 FROM cron.job WHERE jobname = 'checkin-photo-cleanup' AND schedule = '52 1 * * *' AND command LIKE '%private.checkin_photo_cleanup(now())%'), false)
+    AND COALESCE((xpath('/row/n/text()', query_to_xml(CASE WHEN to_regclass('public.data_jobs') IS NULL THEN 'SELECT 0 AS n'
+                   ELSE 'SELECT count(*) AS n FROM public.data_jobs WHERE key = ''checkin-photo-cleanup'' AND cron_jobnames = ARRAY[key]' END, false, true, '')))[1]::text, '0') = '1'
+  -- 1344-END
+  -- 1347-BEGIN
+  -- 20261347_undo_checkin_photos (the undo of 20261344, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261344 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261347_undo_checkin_photos','undone state: pending until 20261347 is applied; then (20261344 not recorded) the photo tables, functions, policy and job are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN true
+    ELSE to_regclass('public.checkin_photos') IS NULL AND to_regclass('public.checkin_photo_trash') IS NULL
+         AND to_regprocedure('private.checkin_photo_trash_add()') IS NULL AND to_regprocedure('private.can_see_checkin_photo(uuid,uuid)') IS NULL AND to_regprocedure('private.checkin_photo_object_visible(text)') IS NULL AND to_regprocedure('private.checkin_photo_refusal(uuid,uuid,timestamptz)') IS NULL AND to_regprocedure('private.guard_checkin_photo_report()') IS NULL AND to_regprocedure('private.checkin_photo_cleanup(timestamptz)') IS NULL AND to_regprocedure('public.checkin_photo_can_upload(uuid,uuid)') IS NULL AND to_regprocedure('public.checkin_photo_save(uuid,uuid,text,integer,integer,integer)') IS NULL AND to_regprocedure('public.checkin_photo_trash_take(integer)') IS NULL AND to_regprocedure('public.checkin_photo_trash_done(text[])') IS NULL AND to_regprocedure('public.checkin_faces_allowed()') IS NULL AND to_regprocedure('public.get_place_checkin_photos(uuid,timestamptz,uuid)') IS NULL AND to_regprocedure('public.get_my_checkin_photos()') IS NULL AND to_regprocedure('public.delete_my_checkin_photo(uuid)') IS NULL AND to_regprocedure('public.admin_list_checkin_photos()') IS NULL AND to_regprocedure('public.admin_get_checkin_photo(uuid)') IS NULL AND to_regprocedure('public.admin_review_checkin_photo(uuid,boolean,text)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'checkin_photos_select')
+         AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'checkin-photo-cleanup') END
+  -- 1347-END
+  -- 1345-BEGIN
+  -- 20261345_hidden_spots: red until applied, never an error. Filtered once the held undo 20261346 is recorded and 20261345 is not.
+  -- The switch and the spots are not asserted: they change from the app.
+  UNION ALL SELECT '20261345_hidden_spots','hidden_spots: RLS on, no policy, nothing for anon / authenticated / service_role; the active-spot constraint is there',
+    COALESCE((SELECT c.relrowsecurity
+                 AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                 AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.conname = 'hidden_spots_active')
+              FROM pg_class c WHERE c.oid = to_regclass('public.hidden_spots')), false)
+  UNION ALL SELECT '20261345_hidden_spots','places_hide_secret on places: RESTRICTIVE, SELECT, authenticated + anon, through the one rule; both roles can evaluate it',
+    COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2
+                 AND qual LIKE '%hidden_closed_ids%'
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret'), false)
+    AND COALESCE(has_schema_privilege('anon', 'private', 'USAGE') AND has_schema_privilege('authenticated', 'private', 'USAGE'), false)
+  UNION ALL SELECT '20261345_hidden_spots','every new function of the file: its exact EXECUTE list, DEFINER and a pinned search_path',
+    (SELECT count(*) = 14 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.hidden_closed_ids_for(uuid)', ''),
+                     ('private.hidden_closed_ids()', 'anon,authenticated'),
+                     ('private.hidden_spot_kind_refusal(uuid)', ''),
+                     ('private.hidden_spot_neighbours(uuid)', ''),
+                     ('public.get_hidden_pins(text)', 'anon,authenticated'),
+                     ('public.get_my_opened_spots()', 'authenticated'),
+                     ('public.check_in_hidden(uuid,double precision,double precision,double precision)', 'authenticated'),
+                     ('public.admin_hidden_spot_nearby(uuid)', 'authenticated'),
+                     ('public.admin_set_hidden_spot(uuid,jsonb)', 'authenticated'),
+                     ('public.admin_approve_hidden_spot(uuid)', 'authenticated'),
+                     ('public.admin_set_hidden_spot_active(uuid,boolean)', 'authenticated'),
+                     ('public.admin_remove_hidden_spot(uuid)', 'authenticated'),
+                     ('public.admin_list_hidden_spots()', 'authenticated'),
+                     ('public.hidden_google_place_ids(uuid)', 'service_role')) v(s, g))
+  UNION ALL SELECT '20261345_hidden_spots','check_in, get_checkin_feed, explore_category_counts, can_see_checkin_photo and grant_ticket carry the hidden-spot condition',
+    (SELECT count(*) = 5 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%-- hidden spots (20261345)%' AND p.prosrc LIKE v.t
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.check_in(uuid,double precision,double precision,double precision)', '%private.hidden_closed_ids%'),
+                    ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)', '%private.hidden_closed_ids%'),
+                    ('public.explore_category_counts()', '%private.hidden_closed_ids%'), ('private.can_see_checkin_photo(uuid,uuid)', '%private.hidden_closed_ids%'),
+                    ('private.grant_ticket(uuid,text,timestamptz)', '%public.hidden_spots h WHERE h.place_id IN (k.place_id, c.place_id)%')) v(s, t))
+  -- grant_ticket is listed by 1342 too: its EXECUTE list and locks stay there; only the condition is this file's.
+  UNION ALL SELECT '20261345_hidden_spots','one stop, one ticket: approve, switch-on and the admin list refuse a ticket-giving neighbour through one helper',
+    (SELECT count(*) = 3 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%private.hidden_spot_neighbours(%' AND p.prosrc LIKE '%NEAR_TICKET_PLACE%'
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.admin_approve_hidden_spot(uuid)'), ('public.admin_set_hidden_spot_active(uuid,boolean)'), ('public.admin_list_hidden_spots()')) v(s))
+  -- 1345-END
+  -- 1346-BEGIN
+  -- 20261346_undo_hidden_spots (the undo of 20261345, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261345 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261346_undo_hidden_spots','undone state: pending until 20261346 is applied; then (20261345 not recorded) the table, policy and functions are gone and grant_ticket has no hidden-spot condition',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql') THEN true
+    ELSE to_regclass('public.hidden_spots') IS NULL AND to_regprocedure('private.hidden_closed_ids_for(uuid)') IS NULL AND to_regprocedure('private.hidden_closed_ids()') IS NULL AND to_regprocedure('private.hidden_spot_kind_refusal(uuid)') IS NULL AND to_regprocedure('private.hidden_spot_neighbours(uuid)') IS NULL AND to_regprocedure('public.get_hidden_pins(text)') IS NULL AND to_regprocedure('public.get_my_opened_spots()') IS NULL AND to_regprocedure('public.check_in_hidden(uuid,double precision,double precision,double precision)') IS NULL AND to_regprocedure('public.admin_hidden_spot_nearby(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot(uuid,jsonb)') IS NULL AND to_regprocedure('public.admin_approve_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_remove_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_list_hidden_spots()') IS NULL AND to_regprocedure('public.hidden_google_place_ids(uuid)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret')
+         AND COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.grant_ticket(uuid,text,timestamptz)')), '') NOT LIKE '%hidden_spots%' END
+  -- 1346-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -5935,9 +6594,9 @@ WITH report AS (
     -- ► 20261290 adds 5 policies (event_submissions_insert / _select / _delete / _admin_move, event_images_admin_unpublish): 47 becomes 52 (43 becomes 48 while 20261268 undoes 20261264) once it is in the ledger.
     UNION ALL SELECT '1042_capture_dashboard_storage_policies','storage.objects has exactly 47 policies (+5 from 20261290; 43 while 20261268 undoes 20261264), all named, none unknown, none missing',
       (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
+        WHERE schemaname='storage' AND tablename='objects') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN 1 ELSE 0 END
       AND (SELECT count(*) FROM pg_policies
-        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END
+        WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE') = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261268_undo_events_photos_security.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261264_events_photos_security.sql') THEN 43 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END ELSE 47 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 5 ELSE 0 END END + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql') THEN 1 ELSE 0 END
       AND (SELECT count(*) FROM pg_policies
              WHERE schemaname='storage' AND tablename='objects'
                AND policyname NOT IN (
@@ -5960,7 +6619,9 @@ WITH report AS (
                  'property_images_delete','property_images_public','provider_credentials_admin_read',
                  'provider_documents_admin_read','public read event images',
                  'authenticated upload event images','organizer delete own event images',
-                 'event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish')) = 0
+                 'event_submissions_insert','event_submissions_select','event_submissions_delete','event_submissions_admin_move','event_images_admin_unpublish',
+                 -- BUMPED BY 20261344 (check-in photos): one SELECT policy, +1 in both counts while it is recorded.
+                 'checkin_photos_select')) = 0
     UNION ALL SELECT '1041_avatars_drop_dashboard_policies','exactly 4 policies reach avatars, none bucket-unscoped, the dashboard pair is gone',
       (SELECT count(*) FROM pg_policies
         WHERE schemaname='storage' AND tablename='objects' AND permissive='PERMISSIVE'
@@ -7050,8 +7711,13 @@ WITH report AS (
               LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') AS m
         WHERE c.conrelid = to_regclass('public.content_reports')
           AND c.conname = 'content_reports_content_type_check')
-      = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN ARRAY['answer','event','facility','listing','message','place','profile','question','review','vehicle']
+      = CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')
+               -- 20261347 keeps the value while a report of that type exists
+               OR EXISTS (SELECT 1 FROM public.content_reports WHERE content_type = 'checkin_photo')
+             THEN ARRAY['answer','checkin_photo','event','facility','listing','message','place','profile','question','review','vehicle']
+             WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN ARRAY['answer','event','facility','listing','message','place','profile','question','review','vehicle']
              ELSE ARRAY['answer','facility','listing','message','place','profile','question','review','vehicle'] END
+    -- ► BUMPED FROM 10 TO 11 BY 20261344 ('checkin_photo'), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 9 TO 10 BY 20261290 ('event', Events organiser), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 8 TO 9 BY 20261183 ('listing', Bandabuliya), same commit as the widened CHECK; red until it applies.
     -- ► BUMPED FROM 7 TO 8 BY 20261166 ('vehicle'), same commit as the widened CHECK; red until it applies.
@@ -9018,9 +9684,12 @@ WITH report AS (
     -- ► BUMPED FROM 12 TO 13 BY 20261321 (recounted from the definition set, not remembered: the writers are rental_close_months, event_review_alerts, data_jobs_watchdog, dovec_health_watchdog, dovec_notify_undelivered,
     --   marketplace_photo_review_reminder, notify_admins, insert_notification, notify_facility_owner, notify_module_waitlist, notify_new_message, process_featured_expiring = 12 with 20261290 applied): eatery_order_admin_alert is a NEW public function that
     --   inserts into public.notifications (the one admin-alert writer of the automatic WhatsApp orders: 5-minute undelivered, 10-minute unconfirmed, auto-off, template refused), with the 4-column INSERT inline; red until it applies.
-    UNION ALL SELECT '1066_notification_type','13 notification writers (12 before 20261321, 11 before 20261290), all set type, none uses the 3-column INSERT',
+    -- ► BUMPED FROM 13 TO 14 BY 20261342 (Berke, 2026-11-13 rule): public.draw_notify is a NEW public function that inserts into public.notifications (the one writer of the
+    --   check-in draw and guardian notices, and of their admin notices), with the 4-column INSERT inline; red until it applies, back to 13 once 20261349 undoes it.
+    UNION ALL SELECT '1066_notification_type','14 notification writers (13 before 20261342, 12 before 20261321, 11 before 20261290), all set type, none uses the 3-column INSERT',
       COALESCE((SELECT count(*) = 11 + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql') THEN 1 ELSE 0 END
                                      + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261321_eatery_auto_orders.sql') THEN 1 ELSE 0 END
+                                     + CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql') THEN 1 ELSE 0 END
                    AND bool_and(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body, type%) VALUES%'
                              OR p.prosrc LIKE '%INSERT INTO public.notifications (user_id, title, body, type%) VALUES%')
                    AND NOT bool_or(p.prosrc LIKE '%INSERT INTO notifications (user_id, title, body) VALUES%'
@@ -9274,14 +9943,15 @@ WITH report AS (
     --     Rewritten 2026-10-07 against the 1093 shape (both files apply together): check_in
     --     keeps the guest guard and calls both helpers; the helpers carry 150 m, (0, 50],
     --     the TRNC day and the 30/day cap. Neither helper is callable by any API role.
-    UNION ALL SELECT '1092_checkins','check_in: DEFINER, guest-guarded, via checkin_guard_person + checkin_write (150 m, accuracy <= 50, Europe/Istanbul day)',
+    UNION ALL SELECT '1092_checkins','check_in: DEFINER, guest-guarded, via checkin_guard_person + checkin_write (150 m, accuracy <= 50; day: Europe/Istanbul until 20261341, the Cyprus day from it)',
       COALESCE((SELECT prosecdef FROM pg_proc WHERE oid = to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')), false)
       AND COALESCE(pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%is_anonymous_session()%'
            AND pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%checkin_guard_person(v_me)%'
            AND pg_get_functiondef(to_regprocedure('public.check_in(uuid,double precision,double precision,double precision)')) LIKE '%FROM checkin_write(%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%p_place_lng) > 150 THEN%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%p_accuracy <= 50%'
-           AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%Europe/Istanbul%'
+           -- 20261341 replaces the Istanbul date with private.cyprus_day; its ledger row says which one must be there (the 20261350 undo deletes that row).
+           AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE CASE WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql') THEN '%private.cyprus_day(now())%' ELSE '%Europe/Istanbul%' END
            AND pg_get_functiondef(to_regprocedure('public.checkin_write(uuid,text,uuid,text,double precision,double precision,double precision,double precision,double precision)')) LIKE '%>= 30 THEN%'
            AND pg_get_functiondef(to_regprocedure('public.checkin_guard_person(uuid)')) LIKE '%NOTICE_REQUIRED%', false)
     -- (5) The feed's visibility filter: the author's switch, blocks both ways, ban, guest guard.
@@ -10825,6 +11495,11 @@ WITH report AS (
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
      AND NOT (r.migration = '20261316_events_organiser_alert_all_admins' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261317_undo_events_organiser_alert_all_admins.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261316_events_organiser_alert_all_admins.sql'))
                                                                       OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql'))))
+     AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
+     AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
+     AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
+     AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
+     AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
@@ -10866,6 +11541,13 @@ SELECT e.m migration, e.o job,
             WHEN EXISTS (SELECT 1 FROM cron.job WHERE jobname=e.o)            THEN 'INACTIVE ← FIX'
             ELSE 'MISSING' END status
 FROM (VALUES
+  -- Check-in draw (20261342): the hourly pick and the nightly clean-up; red until it runs.
+  ('20261342_checkin_draw','weekly-draw'),
+  ('20261342_checkin_draw','draw-cleanup'),
+  -- Check-in questions (20261343): the nightly clean-up; red until it runs.
+  ('20261343_checkin_questions','question-cleanup'),
+  -- Check-in photos (20261344): the nightly removal of rejected rows; red until it runs.
+  ('20261344_checkin_photos','checkin-photo-cleanup'),
   ('0705_job_postings_auto_expire','expire-job-postings'),
   ('0809_featured_expiry_reminder','featured-expiry-reminder'),
   ('0926_moderation_rejection_log','purge-moderation-rejections'),
@@ -10923,6 +11605,9 @@ FROM (VALUES
 ) e(m,o)
 -- 20261291 (the undo of 20261290) removes the two organiser timers on purpose: their rows are not required while it is recorded and 20261290 is not.
 WHERE NOT (e.m = '20261290_events_organiser' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261291_undo_events_organiser.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261290_events_organiser.sql')))
+  AND NOT (e.m = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
+  AND NOT (e.m = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
+  AND NOT (e.m = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
   AND NOT (e.m = '20261330_event_maintenance' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261331_undo_event_maintenance.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261330_event_maintenance.sql')))
 
 UNION ALL

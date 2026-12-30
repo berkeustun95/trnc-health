@@ -1273,11 +1273,19 @@
     },
     {
       "pr": 947,
-      "commit": "81bb065ce974510809bcf9f593f0c41dcb79cc7a",
+      "commit": "02764d58125cb0b9c65a21fb1c846c2c90054894",
       "what": "Home three-tile row with a changeable third tile, behind HOME_LAYOUT_LIVE (off)",
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 904,
+      "commit": "cedc9ea589c70ce51a3439428552d3ca2c6eef96",
+      "what": "Yeme & İçme list cards: the open/closed text is larger and on its own line at the bottom of every card",
+      "since": "2026-12-26",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat."
     }
   ]
 }
