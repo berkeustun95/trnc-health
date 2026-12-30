@@ -1,6 +1,6 @@
 // Profile: the weekly draw's rows, shaped like MyCheckins beside it. Guest or an unreadable status renders
-// nothing; with the part off, only an open prize's row and an existing link's; with no prize this week, links
-// and prizes stay reachable.
+// nothing; with the part off, an open prize's row, an existing link's, and a child's code, because a child who won
+// may still need a guardian; with no prize this week, links and prizes stay reachable.
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
@@ -59,12 +59,12 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
   const has = kind => links.some(l => l.kind === kind)
   const unfit = openChildPrize(prizes)?.guardian_ready === false
   if (read.off) {
-    if (!links.length && !prizes.length) return null
     const offKey = has('waiting') ? 'drawRowGuardianAsk' : !has('guardian') ? null : unfit ? 'drawRowGuardianChange' : 'drawRowGuardianLinked'
     return section(<>
       {!!prizes.length && row('prize', t('drawSeePrize', lang), 'prize')}
       {!!offKey && row('guardian', t(offKey, lang), 'guardian')}
-      {has('teen') && row('teen', t('drawMyLinks', lang), 'teen')}
+      {has('teen') && row('teen', t('drawMyLinks', lang), 'main')}
+      {row('child', t('drawHaveChildCode', lang), 'teen')}
     </>)
   }
   const surface = drawSurface(status)

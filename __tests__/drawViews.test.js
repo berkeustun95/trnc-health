@@ -14,7 +14,7 @@ jest.mock('../lib/supabase', () => ({ supabase: { rpc: jest.fn() } }))
 import DrawScreen from '../screens/DrawScreen'
 import PrizeView from '../components/checkins/draw/PrizeView'
 import { supabase } from '../lib/supabase'
-import { t } from '../constants/i18n'
+import { LANGUAGES, t } from '../constants/i18n'
 import { DRAW_RULES_VERSION, DRAW_CONSENT_VERSION } from '../constants/checkinDraw'
 
 const EN = 'English'
@@ -893,7 +893,7 @@ describe('the draw switched off on the server', () => {
       'drawFindPlace', 'drawApprove', 'drawCodeLabel', 'drawRules', 'drawSeePrize', 'drawJoin', 'drawYes', 'drawNoPrize']) gone(key)
   }
 
-  test.each(['main', 'guardian', 'teen', 'prize', 'rules'])('%s with my guardian: the link and how to end it, nothing else', async view => {
+  test.each(['main', 'guardian', 'prize', 'rules'])('%s with my guardian: the link and how to end it, nothing else', async view => {
     serve(offReads)
     links(link('guardian'))
     const { p } = await open(view)
@@ -923,7 +923,7 @@ describe('the draw switched off on the server', () => {
   test('the teen I guard: listed, ended by its link id, invites are not shown', async () => {
     serve({ ...offReads, end_guardian_link: () => { links(); return { data: null } } })
     links(link('teen', { link_id: 'l9' }), link('claimed', { other_name: 'Q', link_id: null }), link('code', { code: '482913' }), link('waiting', { other_name: 'W' }))
-    await open('teen')
+    await open('main')
     shown('drawMyLinks')
     expect(screen.getByText('Zed')).toBeTruthy()
     expect(screen.queryByText(/^Q…?$|482|^W…?$/)).toBeNull()
@@ -940,7 +940,7 @@ describe('the draw switched off on the server', () => {
   test('two children: each button and the question say whose link it is', async () => {
     serve(offReads)
     links(link('teen', { link_id: 'l1', other_name: 'Ada' }), link('teen', { link_id: 'l2', other_name: 'Bo' }))
-    await open('teen')
+    await open('main')
     expect(screen.getByLabelText(`${text('drawRemove')}, Ada`)).toBeTruthy()
     await fireEvent.press(screen.getByLabelText(`${text('drawRemove')}, Bo`))
     asks('Bo', text('drawRemoveAnyPrize'))
@@ -949,7 +949,7 @@ describe('the draw switched off on the server', () => {
   test('ended, but the list cannot be read again: the ended one is gone, the other stays', async () => {
     serve({ ...offReads, end_guardian_link: () => { answers.get_my_guardian_links = refuse('boom', 0); return { data: null } } })
     links(link('teen', { link_id: 'l1', other_name: 'Ada' }), link('teen', { link_id: 'l2', other_name: 'Bo' }))
-    await open('teen')
+    await open('main')
     await fireEvent.press(screen.getByLabelText(`${text('drawRemove')}, Bo`))
     await fireEvent.press(screen.getAllByText(text('drawRemove')).at(-1))
     await act(async () => {})
@@ -1205,6 +1205,13 @@ describe('the draw switched off while a prize is still open', () => {
     await press('drawAddGuardian')
     await press('drawGetCode')
     expect(screen.getByText('482 913')).toBeTruthy()
+    const spy = jest.spyOn(Share, 'share').mockResolvedValue({})
+    await press('drawShare')
+    const { message } = spy.mock.calls[0][0]
+    expect(message).toContain(filled('drawShareTextOff', { code: '482 913', button: text('drawHaveChildCode') }))
+    expect(message).toContain('Profil’i aç ve “Çocuğunun kodunu gir” düğmesine dokun.')
+    expect(message).not.toMatch(/weekly draw|haftalık çekiliş/)
+    spy.mockRestore()
     await fireEvent.press(screen.getByLabelText('Back'))
     shown('drawPausedPrize')
   })
@@ -1250,6 +1257,79 @@ describe('the draw switched off while a prize is still open', () => {
     await open('guardian')
     await press(button)
     shown('drawOffTeen')
+  })
+})
+
+describe('an adult types a child’s code while the draw is off', () => {
+  const type = async digits => {
+    await fireEvent.changeText(screen.getByLabelText(text('drawCodeLabel')), digits)
+    await fireEvent.press(screen.getByRole('checkbox'))
+    await press('drawApprove')
+    await act(async () => {})
+  }
+
+  test('a taken code waits for the child; back leaves the screen', async () => {
+    serve({ ...offAll, claim_guardian_code: () => { links(link('claimed', { other_name: 'Q', link_id: null, expires_at: soon })); return { data: { ok: true, child_initial: 'Q' } } } })
+    const { p } = await open('teen')
+    gone('drawUnavailable')
+    await type('482913')
+    expect(calls('claim_guardian_code')).toHaveLength(1)
+    expect(screen.getByText(filled('drawTeenWaiting', { name: 'Q…' }))).toBeTruthy()
+    expect(p.backRef.current()).toBe(false)
+    await fireEvent.press(screen.getByLabelText('Back'))
+    expect(p.onBack).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([
+    ['INVALID', 'drawErrInvalid'], ['TOO_MANY', 'drawErrTooManyTries'], ['ADULT_ONLY', 'drawErrAdultOnly'],
+    ['AGE_CHECK', 'drawErrAgeCheck'], ['PART_OFF', 'drawOffGuardian'],
+  ])('refused with %s: its line, and the form stays', async (code, key) => {
+    // These two come back as a result, the others as an error.
+    serve({ ...offAll, claim_guardian_code: ['INVALID', 'TOO_MANY'].includes(code) ? { data: { ok: false, code } } : refuse(code) })
+    await open('teen')
+    await type('482913')
+    shown(key)
+    shown('drawApprove')
+  })
+
+  test('a fourth child is refused', async () => {
+    serve({ ...offAll, claim_guardian_code: refuse('CHILD_LIMIT') })
+    await open('teen')
+    await type('482913')
+    expect(screen.getByText(new RegExp(text('drawErrChildLimit').split('{')[0].trim()))).toBeTruthy()
+  })
+
+  test('the refusal of an unknown code names no child, prize or draw', () => {
+    for (const lang of LANGUAGES.map(l => l.key)) expect(t('drawErrInvalid', lang)).not.toMatch(/\{/)
+    expect(text('drawErrInvalid')).not.toMatch(/child|prize|draw/i)
+  })
+
+  test('the rules open from it and back returns to the typed code', async () => {
+    serve(offAll)
+    const { p } = await open('teen')
+    await fireEvent.changeText(screen.getByLabelText(text('drawCodeLabel')), '482913')
+    await press('drawRules')
+    shown('drawRuleWinnersLabel')
+    expect(await act(async () => p.backRef.current())).toBe(true)
+    expect(screen.getByLabelText(text('drawCodeLabel')).props.value).toBe('482913')
+  })
+
+  test('a guest gets no form', async () => {
+    serve(offAll)
+    await open('teen', { session: { user: { id: 'g1', is_anonymous: true } } })
+    gone('drawApprove')
+    shown('drawUnavailable')
+  })
+
+  test('the message names the Profile tab as the tab bar does, in 9 languages', () => {
+    const langs = LANGUAGES.map(l => l.key)
+    expect(langs).toHaveLength(9)
+    for (const lang of langs) {
+      const line = t('drawShareTextOff', lang)
+      expect(line).toContain(t('tabProfile', lang))
+      expect(line).toContain('{code}')
+      expect(line).toContain('{button}')
+    }
   })
 })
 

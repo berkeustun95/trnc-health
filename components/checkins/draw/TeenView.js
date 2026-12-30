@@ -32,7 +32,7 @@ const LOST_ANSWER = ['NETWORK', 'UNKNOWN', 'UNREADABLE']
 const linkKey = l => l.link_id ?? `${l.other_name} ${l.expires_at}`
 const claimedIn = read => (read?.ok ? read.links.filter(l => l.kind === 'claimed') : [])
 
-export default function TeenView({ session, lang, prizes, draft, onDraft, agreed, onAgreed, onRules, onAddBirthDate, onWriteUs, mailFailed, email }) {
+export default function TeenView({ session, lang, prizes, draft, onDraft, agreed, onAgreed, onRules, onAddBirthDate, onWriteUs, mailFailed, email, off = false }) {
   const uid = session?.user?.id ?? null
   const reads = useRef(0)
   const latest = useRef(null)
@@ -161,7 +161,7 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
           ))}
         </Card>
       )}
-      <RemoveDialog lang={lang} words={removing && removeWords({ link: removing, links, prizes, lang })}
+      <RemoveDialog lang={lang} words={removing && removeWords({ link: removing, links, prizes, off, lang })}
         onConfirm={remove} onCancel={() => { if (!lock.current) setRemoving(null) }} busy={busy} error={removeError} />
     </>
   )

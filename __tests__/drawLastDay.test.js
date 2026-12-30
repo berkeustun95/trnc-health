@@ -24,7 +24,7 @@ const rule = lang => fill('drawRuleCode', lang, { days: tCount('drawDays', DRAW_
 
 test('the rules line as Berke approved it', () => {
   expect(rule('English')).toBe('The code is valid for 14 days from the draw, until 23:59 on the last day.')
-  expect(rule('Turkish')).toBe("Kod, çekilişten sonra 14 gün boyunca, son gün saat 23.59'a kadar geçerli.")
+  expect(rule('Turkish')).toBe("Kod, çekilişten sonra 14 gün boyunca, son gün saat 23:59'a kadar geçerli.")
 })
 
 test('every language says the days and the time', () => {

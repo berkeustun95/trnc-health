@@ -22,8 +22,7 @@ export const addDays = (iso, n) => {
 }
 
 export const drawHourText = lang => localDigits(`${DRAW_HOUR}:00`, lang)
-// Berke's Turkish wording writes this time with a dot: 23.59.
-export const codeEndText = lang => localDigits(lang === 'Turkish' ? DRAW_CODE_END.replace(':', '.') : DRAW_CODE_END, lang)
+export const codeEndText = lang => localDigits(DRAW_CODE_END, lang)
 
 // A server instant as Cyprus reads it: the day alone, or day and time. '' when unreadable.
 export function cyprusDay(iso, lang) {

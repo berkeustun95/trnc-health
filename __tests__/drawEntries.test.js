@@ -128,7 +128,6 @@ describe('Profil rows', () => {
 
   test.each([
     ['guest', {}, guest],
-    ['part off', { get_my_checkin_parts: { data: [{ draw: false }] } }, me],
     ['missing', { get_draw_status: { error: { code: 'PGRST202', message: 'x' }, status: 404 } }, me],
     ['error', { get_draw_status: failed }, me],
     ['no prize this week and nothing of mine', { get_draw_status: { data: [] } }, me],
@@ -228,44 +227,61 @@ describe('Profil rows', () => {
 
 describe('Profil rows, the draw switched off on the server', () => {
   const off = { get_my_checkin_parts: { data: [{ draw: false }] }, get_draw_status: { data: [] } }
-  async function rows() {
+  async function rows(session = me) {
     const onOpen = jest.fn()
-    await render(<View testID="host"><DrawProfileRow session={me} lang={EN} onOpen={onOpen} /></View>)
+    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} onOpen={onOpen} /></View>)
     await act(async () => {})
     return onOpen
   }
   const empty = () => expect(screen.getByTestId('host').children).toHaveLength(0)
+  const press = key => fireEvent.press(screen.getByText(text(key)))
+  const names = () => screen.queryAllByRole('button').map(b => b.props.accessibilityLabel)
+  const child = text('drawHaveChildCode')
 
-  test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'teen']])(
-    'a %s link keeps its row and nothing else', async (kind, key, view) => {
+  test.each([['guardian', 'drawRowGuardianLinked', 'guardian'], ['teen', 'drawMyLinks', 'main']])(
+    'a %s link keeps its row, beside the child code row only', async (kind, key, view) => {
       serve({ ...off, get_my_guardian_links: { data: [link(kind)] } })
       const onOpen = await rows()
-      await fireEvent.press(screen.getByRole('button'))
-      expect(screen.getByText(text(key))).toBeTruthy()
+      expect(names()).toEqual([text(key), child])
+      await press(key)
       expect(onOpen.mock.calls).toEqual([[view]])
-      for (const k of ['drawRules', 'drawHaveChildCode', 'drawSeePrize', 'drawJoin']) expect(screen.queryByText(text(k))).toBeNull()
     })
 
   test.each([
-    ['no link', { data: [] }], ['an invite only', { data: [link('code')] }], ['links unreadable', failed],
-  ])('%s: nothing', async (_, answer) => {
+    ['no link', { data: [] }], ['an invite only', { data: [link('code')] }],
+  ])('%s: only the way to type a child’s code', async (_, answer) => {
     serve({ ...off, get_my_guardian_links: answer })
+    const onOpen = await rows()
+    expect(names()).toEqual([child])
+    await press('drawHaveChildCode')
+    expect(onOpen.mock.calls).toEqual([['teen']])
+  })
+
+  test('links unreadable: nothing', async () => {
+    serve({ ...off, get_my_guardian_links: failed })
     await rows()
     empty()
+  })
+
+  test('a guest: nothing and no call', async () => {
+    serve(off)
+    await rows(guest)
+    empty()
+    expect(calls()).toBe(0)
   })
 
   test.each(['winner', 'guardian', 'child'])('%s with an open prize: a row to it, and no ticket or join row', async role => {
     serve({ ...off, get_my_prize: { data: [prize({ role, code: role === 'child' ? null : 'K7M42QXD' })] } })
     const onOpen = await rows()
-    await fireEvent.press(screen.getByRole('button'))
-    expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+    expect(names()).toEqual([text('drawSeePrize'), child])
+    await press('drawSeePrize')
     expect(onOpen.mock.calls).toEqual([['prize']])
   })
 
-  test('a settled prize: nothing', async () => {
+  test('a settled prize: no row to it', async () => {
     serve({ ...off, get_my_prize: { data: [prize({ state: 'used' })] } })
     await rows()
-    empty()
+    expect(names()).toEqual([child])
   })
 
   test('an unfit guardian and an open prize: needs changing', async () => {

@@ -105,9 +105,9 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
     lock.current = false
   }
 
-  // The adult who gets it may not read the child's language, so it goes in two.
+  // The adult who gets it may not read the child's language, so it goes in two. Off, the way in is Profile.
   function share() {
-    const say = l => fill('drawShareText', l, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', l) })
+    const say = l => fill(off ? 'drawShareTextOff' : 'drawShareText', l, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', l) })
       + (code.expires_at ? ` ${fill('drawCodeValidUntil', l, { time: cyprusDayTime(code.expires_at, l) })}` : '')
     Share.share({ message: `${say(lang)}\n\n${say(lang === 'English' ? 'Turkish' : 'English')}` }).catch(() => {})
   }

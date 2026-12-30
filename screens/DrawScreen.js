@@ -60,9 +60,13 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   // Switched off, a prize that is still open stays visible, and a child who won may still add a guardian.
   const openPrizes = useMemo(() => (off ? mine.prizes.filter(p => p.state === 'active') : []), [off, mine?.prizes])
   const childOpen = openPrizes.some(p => p.role === 'child')
+  // An adult may type a child's code while it is off; the server takes only one from a child with an open prize.
+  const codeOpen = off && !anonymous && mine.parts.ok && (top === 'teen' || (top === 'rules' && stack.includes('teen')))
   // Otherwise there is one screen while off, whichever view was asked for: one title, one way back.
-  const view = off ? (childOpen && top === 'guardian' ? top : 'main')
+  const view = off ? (codeOpen || (childOpen && top === 'guardian') ? top : 'main')
     : anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
+  // Off, the main view has nothing for someone who came to type a code, so back leaves.
+  const leaves = view === 'main' || (off && view === 'teen')
   const request = useRef(0)
   const joinLock = useRef(false)
   const uidRef = useRef(uid)
@@ -101,9 +105,9 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
 
   useEffect(() => {
     if (!backRef) return
-    backRef.current = () => { if (view !== 'main') { back(); return true } return false }
+    backRef.current = () => { if (!leaves) { back(); return true } return false }
     return () => { backRef.current = null }
-  }, [backRef, view])
+  }, [backRef, leaves])
 
   const myJoin = join && join.uid === uid ? join : null
   const status = mine?.status.ok ? mine.status.status : null
@@ -152,7 +156,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
       .catch(() => setMailFailed(true))
   }
 
-  const goBack = () => { if (view !== 'main') back(); else onBack?.() }
+  const goBack = () => { if (!leaves) back(); else onBack?.() }
 
   function body() {
     if (off && view === 'main') {
