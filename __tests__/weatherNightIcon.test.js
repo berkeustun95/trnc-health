@@ -8,8 +8,8 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: ({ name }) => <Text>{`ion:${name}`}</Text> }
 })
 
-const NIGHT = new Date(2026, 11, 31, 23, 49)
-const DAY = new Date(2026, 11, 31, 12, 0)
+const NIGHT = new Date('2026-12-31T23:49:00+02:00')
+const DAY = new Date('2026-12-31T12:00:00+02:00')
 
 const weather = symbol => ({
   current: {
@@ -37,10 +37,10 @@ test('partly cloudy is a moon behind a cloud at night and a sun behind one by da
 })
 
 test('it switches at sunset and at sunrise', () => {
-  expect(iconAt('clearsky', new Date(2026, 11, 31, 16, 30))).toBe('sunny')
-  expect(iconAt('clearsky', new Date(2026, 11, 31, 17, 0))).toBe('moon')
-  expect(iconAt('clearsky', new Date(2026, 11, 31, 6, 30))).toBe('moon')
-  expect(iconAt('clearsky', new Date(2026, 11, 31, 7, 0))).toBe('sunny')
+  expect(iconAt('clearsky', new Date('2026-12-31T16:35:00+02:00'))).toBe('sunny')
+  expect(iconAt('clearsky', new Date('2026-12-31T16:50:00+02:00'))).toBe('moon')
+  expect(iconAt('clearsky', new Date('2026-12-31T06:45:00+02:00'))).toBe('moon')
+  expect(iconAt('clearsky', new Date('2026-12-31T07:00:00+02:00'))).toBe('sunny')
 })
 
 test('every other sky keeps its icon at night', () => {
