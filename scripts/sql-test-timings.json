@@ -73,6 +73,7 @@
  "test-events-social-sql.mjs": 36,
  "test-events-venue-pins-sql.mjs": 22,
  "test-hidden-fields-lock-sql.mjs": 34,
+ "test-hidden-spots-sql.mjs": 25,
  "test-institutions-intl-sql.mjs": 13,
  "test-ktff-follow-accounts-only-sql.mjs": 3,
  "test-ktff-follow-no-token-sql.mjs": 20,

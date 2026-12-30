@@ -40,6 +40,8 @@ WITH report AS (
   SELECT 'A-table' section, e.m migration, e.o object,
          CASE WHEN to_regclass('public.'||e.o) IS NOT NULL THEN 'OK' ELSE 'MISSING' END status
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','hidden_spots'),
     -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
     ('20261344_checkin_photos','checkin_photos'),
     ('20261344_checkin_photos','checkin_photo_trash'),
@@ -254,6 +256,21 @@ WITH report AS (
                 WHERE ic.table_schema='public' AND ic.table_name=e.t AND ic.column_name=e.c)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','hidden_spots','place_id'),
+    ('20261345_hidden_spots','hidden_spots','pin_id'),
+    ('20261345_hidden_spots','hidden_spots','is_active'),
+    ('20261345_hidden_spots','hidden_spots','born_hidden'),
+    ('20261345_hidden_spots','hidden_spots','google_place_id'),
+    ('20261345_hidden_spots','hidden_spots','safety_method'),
+    ('20261345_hidden_spots','hidden_spots','safety_checked_on'),
+    ('20261345_hidden_spots','hidden_spots','signal'),
+    ('20261345_hidden_spots','hidden_spots','sells_nothing'),
+    ('20261345_hidden_spots','hidden_spots','hint'),
+    ('20261345_hidden_spots','hidden_spots','approved_at'),
+    ('20261345_hidden_spots','hidden_spots','approved_by'),
+    ('20261345_hidden_spots','hidden_spots','added_by'),
+    ('20261345_hidden_spots','hidden_spots','created_at'),
     -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
     ('20261344_checkin_photos','checkin_photos','id'),
     ('20261344_checkin_photos','checkin_photos','checkin_id'),
@@ -1316,6 +1333,17 @@ WITH report AS (
                 WHERE n.nspname='public' AND p.proname=e.o)
               THEN 'OK' ELSE 'MISSING' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','get_hidden_pins'),
+    ('20261345_hidden_spots','get_my_opened_spots'),
+    ('20261345_hidden_spots','check_in_hidden'),
+    ('20261345_hidden_spots','admin_hidden_spot_nearby'),
+    ('20261345_hidden_spots','admin_set_hidden_spot'),
+    ('20261345_hidden_spots','admin_approve_hidden_spot'),
+    ('20261345_hidden_spots','admin_set_hidden_spot_active'),
+    ('20261345_hidden_spots','admin_remove_hidden_spot'),
+    ('20261345_hidden_spots','admin_list_hidden_spots'),
+    ('20261345_hidden_spots','hidden_google_place_ids'),
     -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
     ('20261344_checkin_photos','checkin_photo_can_upload'),
     ('20261344_checkin_photos','checkin_photo_save'),
@@ -2957,6 +2985,16 @@ WITH report AS (
                   AND a.privilege_type='EXECUTE' AND r.rolname='authenticated')
               THEN 'OK' ELSE 'CHECK (no explicit grant)' END
   FROM (VALUES
+    -- Hidden spots (20261345): registered ahead of the apply; red until it runs.
+    ('20261345_hidden_spots','get_hidden_pins'),
+    ('20261345_hidden_spots','get_my_opened_spots'),
+    ('20261345_hidden_spots','check_in_hidden'),
+    ('20261345_hidden_spots','admin_hidden_spot_nearby'),
+    ('20261345_hidden_spots','admin_set_hidden_spot'),
+    ('20261345_hidden_spots','admin_approve_hidden_spot'),
+    ('20261345_hidden_spots','admin_set_hidden_spot_active'),
+    ('20261345_hidden_spots','admin_remove_hidden_spot'),
+    ('20261345_hidden_spots','admin_list_hidden_spots'),
     -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
     ('20261344_checkin_photos','checkin_faces_allowed'),
     ('20261344_checkin_photos','get_place_checkin_photos'),
@@ -5701,6 +5739,54 @@ WITH report AS (
          AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'checkin_photos_select')
          AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'checkin-photo-cleanup') END
   -- 1347-END
+  -- 1345-BEGIN
+  -- 20261345_hidden_spots: red until applied, never an error. Filtered once the held undo 20261346 is recorded and 20261345 is not.
+  -- The switch and the spots are not asserted: they change from the app.
+  UNION ALL SELECT '20261345_hidden_spots','hidden_spots: RLS on, no policy, nothing for anon / authenticated / service_role; the active-spot constraint is there',
+    COALESCE((SELECT c.relrowsecurity
+                 AND NOT EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polrelid = c.oid)
+                 AND NOT has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND NOT has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND NOT has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.conname = 'hidden_spots_active')
+              FROM pg_class c WHERE c.oid = to_regclass('public.hidden_spots')), false)
+  UNION ALL SELECT '20261345_hidden_spots','places_hide_secret on places: RESTRICTIVE, SELECT, authenticated + anon, through the one rule; both roles can evaluate it',
+    COALESCE((SELECT permissive = 'RESTRICTIVE' AND cmd = 'SELECT' AND roles::text[] @> ARRAY['anon','authenticated']::text[] AND cardinality(roles) = 2
+                 AND qual LIKE '%hidden_closed_ids%'
+                FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret'), false)
+    AND COALESCE(has_schema_privilege('anon', 'private', 'USAGE') AND has_schema_privilege('authenticated', 'private', 'USAGE'), false)
+  UNION ALL SELECT '20261345_hidden_spots','every new function of the file: its exact EXECUTE list, DEFINER and a pinned search_path',
+    (SELECT count(*) = 13 AND bool_and(COALESCE((SELECT p.proconfig IS NOT NULL AND p.prosecdef
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END)
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = v.g
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('private.hidden_closed_ids_for(uuid)', ''),
+                     ('private.hidden_closed_ids()', 'anon,authenticated'),
+                     ('private.hidden_spot_kind_refusal(uuid)', ''),
+                     ('public.get_hidden_pins(text)', 'anon,authenticated'),
+                     ('public.get_my_opened_spots()', 'authenticated'),
+                     ('public.check_in_hidden(uuid,double precision,double precision,double precision)', 'authenticated'),
+                     ('public.admin_hidden_spot_nearby(uuid)', 'authenticated'),
+                     ('public.admin_set_hidden_spot(uuid,jsonb)', 'authenticated'),
+                     ('public.admin_approve_hidden_spot(uuid)', 'authenticated'),
+                     ('public.admin_set_hidden_spot_active(uuid,boolean)', 'authenticated'),
+                     ('public.admin_remove_hidden_spot(uuid)', 'authenticated'),
+                     ('public.admin_list_hidden_spots()', 'authenticated'),
+                     ('public.hidden_google_place_ids(uuid)', 'service_role')) v(s, g))
+  UNION ALL SELECT '20261345_hidden_spots','check_in, get_checkin_feed, explore_category_counts and can_see_checkin_photo carry the hidden-spot condition',
+    (SELECT count(*) = 4 AND bool_and(COALESCE((SELECT p.prosrc LIKE '%-- hidden spots (20261345)%' AND p.prosrc LIKE '%private.hidden_closed_ids%'
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.check_in(uuid,double precision,double precision,double precision)'), ('public.get_checkin_feed(uuid,timestamptz,uuid,integer,text)'),
+                    ('public.explore_category_counts()'), ('private.can_see_checkin_photo(uuid,uuid)')) v(s))
+  -- 1345-END
+  -- 1346-BEGIN
+  -- 20261346_undo_hidden_spots (the undo of 20261345, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261345 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261346_undo_hidden_spots','undone state: pending until 20261346 is applied; then (20261345 not recorded) the table, policy and functions are gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql') THEN true
+    ELSE to_regclass('public.hidden_spots') IS NULL AND to_regprocedure('private.hidden_closed_ids_for(uuid)') IS NULL AND to_regprocedure('private.hidden_closed_ids()') IS NULL AND to_regprocedure('private.hidden_spot_kind_refusal(uuid)') IS NULL AND to_regprocedure('public.get_hidden_pins(text)') IS NULL AND to_regprocedure('public.get_my_opened_spots()') IS NULL AND to_regprocedure('public.check_in_hidden(uuid,double precision,double precision,double precision)') IS NULL AND to_regprocedure('public.admin_hidden_spot_nearby(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot(uuid,jsonb)') IS NULL AND to_regprocedure('public.admin_approve_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_set_hidden_spot_active(uuid,boolean)') IS NULL AND to_regprocedure('public.admin_remove_hidden_spot(uuid)') IS NULL AND to_regprocedure('public.admin_list_hidden_spots()') IS NULL AND to_regprocedure('public.hidden_google_place_ids(uuid)') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'places' AND policyname = 'places_hide_secret') END
+  -- 1346-END
     -- 1260-BEGIN
     -- 20261260 event_share_daily + bump_event_stat (a mirror of 20261252): red until applied, never an error (to_regclass / to_regprocedure / aclexplode / COALESCE).
     UNION ALL SELECT '20261260_event_share_daily','event_share_daily: RLS on; exactly event_share_daily_select_admin (SELECT, PERMISSIVE, authenticated, is_admin()); authenticated SELECT only, anon nothing, no write grant, no PUBLIC; exactly day,event,event_id,n; no FK; event CHECK holds the 15 events',
@@ -11403,6 +11489,7 @@ WITH report AS (
      AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
      AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
+     AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))
   -- undo-filter:end
 )
 -- ─── THE VERDICT ROW ────────────────────────────────────────────────────────
