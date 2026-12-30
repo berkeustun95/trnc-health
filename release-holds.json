@@ -1372,6 +1372,14 @@
       "clearedOn": "2026-12-30",
       "clearedBy": "Berke, in chat 2026-12-30: \"Checked 01a2c8be on ADA Preview, all good. I want to go live tonight\" (new Home stays OFF). The merge and the publish still wait for his go on the exact commit.",
       "clear": "Only when Berke says go in chat for production. Then set cleared to true in a PR. Anchor = this PR's last code commit (update it if fixes land). Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 948,
+      "commit": "51fc9613239b9a2737fe190c805f463e63f9936f",
+      "what": "Check-in upgrade slice 1: weekly draw screens (Explore map card and pill, draw screens, Home winner card, admin page), off behind CHECKIN_DRAW_LIVE",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR."
     }
   ]
 }
