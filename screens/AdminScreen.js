@@ -2162,26 +2162,36 @@ async function saveProblem(write) {
   } catch (e) { return e?.message ?? 'No answer from the server.' }
 }
 
+// Names are a help only: without them a request still shows, with the start of the provider's id.
+async function providerNames(ids) {
+  if (!ids.length) return {}
+  try {
+    const { data } = await supabase.from('profiles').select('id, full_name').in('id', ids)
+    return Object.fromEntries((data ?? []).map(p => [p.id, p]))
+  } catch { return {} }
+}
+
 export function ChangesTab() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [actionLoading, setActionLoading] = useState(null)
   const [rejectTarget, setRejectTarget] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('facility_change_requests')
-      .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
-      .eq('status', 'pending')
-      .order('created_at')
-    const rows = data ?? []
-    const ids = [...new Set(rows.map(r => r.provider_id).filter(Boolean))]
-    const { data: profilesData } = ids.length
-      ? await supabase.from('profiles').select('id, full_name').in('id', ids)
-      : { data: [] }
-    const pm = Object.fromEntries((profilesData ?? []).map(p => [p.id, p]))
-    setRequests(rows.map(r => ({ ...r, _provider: pm[r.provider_id] })))
+    setFailed(false)
+    try {
+      const { data, error } = await supabase
+        .from('facility_change_requests')
+        .select('id, facility_id, provider_id, proposed_changes, created_at, facilities(name, phone, address, opening_hours, description, languages)')
+        .eq('status', 'pending')
+        .order('created_at')
+      if (error) throw error
+      const rows = data ?? []
+      const names = await providerNames([...new Set(rows.map(r => r.provider_id).filter(Boolean))])
+      setRequests(rows.map(r => ({ ...r, _provider: names[r.provider_id] })))
+    } catch { setFailed(true) }
     setLoading(false)
   }, [])
 
@@ -2235,6 +2245,18 @@ export function ChangesTab() {
   }
 
   if (loading) return <View style={s.center}><ActivityIndicator color={colors.primary} /></View>
+
+  if (failed) {
+    return (
+      <View style={[s.center, { padding: 24 }]}>
+        <Text style={[s.cardTitle, { textAlign: 'center' }]}>Pending changes could not be loaded</Text>
+        <Text style={[s.cardSub, { textAlign: 'center', marginTop: 4, marginBottom: 16 }]}>Check your connection and try again.</Text>
+        <TouchableOpacity style={[s.ghostBtn, { minHeight: TAP, justifyContent: 'center', paddingHorizontal: 20 }]} onPress={load} accessibilityRole="button">
+          <Text style={s.ghostBtnText}>Try again</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
 
   return (
     <ScrollView contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
