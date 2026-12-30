@@ -5645,6 +5645,35 @@ WITH report AS (
     COALESCE((SELECT tg.tgenabled = 'A' AND tg.tgfoid = to_regprocedure('private.draw_on_guard()') AND pg_get_triggerdef(tg.oid) LIKE '%BEFORE INSERT OR UPDATE ON public.checkin_part_settings FOR EACH ROW%'
                 FROM pg_trigger tg WHERE tg.tgname = 'checkin_draw_on_guard' AND tg.tgrelid = to_regclass('public.checkin_part_settings') AND NOT tg.tgisinternal), false)
   -- 1351-END
+  -- 1352-BEGIN
+  -- 20261352 (an open prize stays visible, and its winner under 18 can add a guardian, while the draw is off): red until applied, never an error.
+  -- Filtered once the held undo 20261349 is recorded and 20261342 is not. Comments are cut out before reading a body.
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_child_prize_open: DEFINER, pinned search_path, no API role can run it; a real open prize of a winner still under 18',
+    COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_child_prize_open(uuid,timestamptz)')), false)
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_child_prize_open(uuid,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%d.needs_guardian AND NOT w.is_test AND d.code IS NOT NULL%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_child_prize_open(uuid,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%d.used_at IS NULL AND d.cancelled_at IS NULL AND d.expires_at > p_now%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_child_prize_open(uuid,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%NOT private.draw_self_adult(p_uid, p_now)%'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_my_prize: a real open prize shows in every mode, a child still without the code; no API role can run it',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%OR (NOT w.is_test AND d.used_at IS NULL AND d.cancelled_at IS NULL AND d.expires_at > p_now))%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%CASE WHEN r.role IN (''winner'',''guardian'') THEN d.code END%'
+    AND COALESCE((SELECT NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), false)
+  UNION ALL SELECT '20261352_checkin_open_prize','adding a guardian while off asks draw_child_prize_open: the gate, the claim (for the invite''s child) and the confirm',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_gate(uuid,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%AND NOT private.draw_child_prize_open(p_uid, p_now) THEN RAISE EXCEPTION ''PART_OFF''%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_confirm(uuid,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%AND NOT private.draw_child_prize_open(p_uid, p_now) THEN RAISE EXCEPTION ''PART_OFF''%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_claim(uuid,text,text,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%OR private.draw_child_prize_open(i.child_id, p_now))%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_claim(uuid,text,text,timestamptz)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%PART_OFF%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_claim(uuid,text,text,timestamptz)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%private.guardian_gate(%'
+  UNION ALL SELECT '20261352_checkin_open_prize','guardian_mine: while off an invite is listed only for a winner with an open prize',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.guardian_mine(uuid,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%OR private.draw_child_prize_open(x.child_id, p_now))%'
+  UNION ALL SELECT '20261352_checkin_open_prize','mark_draw_prize_seen: the role is read before PART_OFF; authenticated only',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.mark_draw_prize_seen(uuid)')), ''), '--[^\n]*', '', 'g') LIKE '%private.draw_my_prize(v_uid, NULL, now())%IF v_role IS NULL THEN%''PART_OFF''%''NOT_FOUND''%'
+    AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',')
+                    FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee
+                   WHERE p.oid = to_regprocedure('public.mark_draw_prize_seen(uuid)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+  -- 1352-END
   -- 1343-BEGIN
   -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.
   -- The switch, the questions and the stories are not asserted: they change from Admin.
@@ -11524,6 +11553,7 @@ WITH report AS (
      AND NOT (r.migration = '20261341_checkin_parts' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261350_undo_checkin_parts.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261341_checkin_parts.sql')))
      AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261351_checkin_draw_gaps' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
+     AND NOT (r.migration = '20261352_checkin_open_prize' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
      AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
      AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))
