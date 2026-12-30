@@ -64,13 +64,12 @@ describe('Hizmetler header, button and card', () => {
     while (!StyleSheet.flatten(pill.props.style)?.borderWidth) pill = pill.parent
     expect(StyleSheet.flatten(pill.props.style)).toMatchObject({ height: 'auto', minHeight: 48 })
   })
-  test('large text: the links can drop under a title that would break inside a word', async () => {
+  test('large text: the links sit under the title, which has the whole row width', async () => {
     mockWin.fontScale = 2
     await show()
     const wrap = StyleSheet.flatten(title().parent.props.style)
-    expect(wrap.flexGrow).toBe(1)
     expect(wrap.flex).toBeUndefined()
-    expect(StyleSheet.flatten(title().parent.parent.props.style).flexWrap).toBe('wrap')
+    expect(StyleSheet.flatten(title().parent.parent.props.style)).toMatchObject({ flexDirection: 'column', alignItems: 'stretch' })
   })
   test('normal size keeps its line limits', async () => {
     await show()

@@ -30,7 +30,7 @@ export function CustomiseCard({ lang, onOpen, onDismiss }) {
 }
 
 // Not SectionHeader: that takes one action, this row has two links. Same row spacing and type.
-// With large text the links drop under the title when the three do not fit side by side.
+// With large text the links always sit under the title: side by side they squeezed it into "Hizmetl/er" (320 wide).
 export function ServicesHeader({ lang, onEdit, onSeeAll }) {
   const large = useLargeText()
   return (
@@ -81,10 +81,10 @@ const s = StyleSheet.create({
   cardClose: { alignSelf: 'center' },
 
   head:      { flexDirection: 'row', alignItems: 'center', marginTop: 24, marginBottom: 12, gap: 16 },
-  headLarge: { flexWrap: 'wrap', rowGap: 8 },
+  headLarge: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
   headTitleWrap: { flex: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // No `flex`: it gives the title a zero basis, so the row never wraps and the word breaks ("Hizmetl/er", 320 wide).
-  headTitleWrapLarge: { flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // No `flex` and no wrap: a wrapping row still broke the word on a real phone.
+  headTitleWrapLarge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot:       { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
   headTitle: { ...scale.heading, color: colors.textPrimary, flexShrink: 1 },
   links:     { flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 16 },
