@@ -1321,7 +1321,7 @@
     },
     {
       "pr": 952,
-      "commit": "eaa1a4fe5dc84b18717354cab06171f2b10802eb",
+      "commit": "0465bb79e800fc6949b7821281fc31a4133fabaa",
       "what": "Home screen reader fixes: Düzenle close button, title, pinned state and action buttons; slider partner closed text (nothing visible)",
       "since": "2026-12-30",
       "cleared": false,
