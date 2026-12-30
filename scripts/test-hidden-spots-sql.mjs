@@ -708,13 +708,14 @@ const gives = async (db, id, other) => (await rpc(db, ADMIN, `SELECT * FROM publ
 
 // ── 12. one stop, one ticket: at grant time ─────────────────────────────────
 const S = P(6001), N = P(6002)
-async function stops({ mutate, born = false, draw = 'on', hidden = 'on', nAt = NEAR } = {}) {
+async function stops({ mutate, born = false, draw = 'on', hidden = 'on', nAt = NEAR, whileDraft } = {}) {
   const db = await world()
   await db.exec(source({ mutate }))
   await people(db)
   await place(db, S, 'Place Sierra', { lat: 36.0, status: born ? 'pending' : 'active' })
   await place(db, N, 'Place November', { lat: 36.0 + nAt, status: 'pending' })
   for (const r of [await save(db, S, draft), await approve(db, S), await activate(db, S)]) if (!r.ok) throw new Error(r.msg)
+  await whileDraft?.(db)
   // published or added only after the spot is live
   await setPlace(db, S, `status = 'active'`); await setPlace(db, N, `status = 'active'`)
   await mode(db, hidden)
@@ -852,6 +853,140 @@ const both = async (name, x, u, n) => eq(`12: ${name}: [check-ins, tickets]`, [a
     console.log(`13: mutant "${name}" ${red ? 'noticed' : 'NOT NOTICED'}`)
     ok(`13: red-first ${name}`, red)
   }
+}
+
+// ── 14. the admin note ──────────────────────────────────────────────────────
+const NOTE = 'QUOKKA-7731 made-up standing condition'
+// like q(), but keeps everything an error can carry to the caller
+async function full(db, who, sql) {
+  await db.exec('RESET ROLE;')
+  const uid = ['pg', 'anon', 'service'].includes(who) ? null : who
+  await db.query("SELECT set_config('request.jwt.claims', $1, false)", [uid ? JSON.stringify({ sub: uid, role: 'authenticated', is_anonymous: uid === GUEST }) : ''])
+  if (who !== 'pg') await db.exec(`SET ROLE ${who === 'anon' ? 'anon' : who === 'service' ? 'service_role' : 'authenticated'};`)
+  try { return { ok: true, rows: (await db.query(sql)).rows } }
+  catch (e) { return { ok: false, msg: e.message, detail: e.detail, hint: e.hint, where: e.where } }
+  finally { await db.exec('RESET ROLE;') }
+}
+const saveFull = (db, id, o, who = ADMIN) => full(db, who, `SELECT public.admin_set_hidden_spot('${id}', ${data(o)}) AS v`)
+const noteOf = async (db, id) => (await spot(db, id)).admin_note
+const state = async (db, id) => { const s = await spot(db, id); return [s.is_active, s.approved_at === null ? null : String(s.approved_at), s.approved_by] }
+// true when changing only the note took the approval or the switch with it
+const noteUnapproves = async mutate => {
+  const { db } = await scene({ mutate })
+  const before = await state(db, SPOT.PUB)
+  const r = await save(db, SPOT.PUB, { admin_note: NOTE })
+  if (!r.ok) throw new Error(r.msg)
+  return JSON.stringify(await state(db, SPOT.PUB)) !== JSON.stringify(before)
+}
+{
+  const { db, who } = await scene()
+  await mode(db, 'on')
+  const approved = await state(db, SPOT.PUB)
+  ok('14: the spot is approved and active to begin with (control)', approved[0] === true && approved[1] !== null && approved[2] === ADMIN, approved)
+
+  ok('14: note-only save', (await save(db, SPOT.PUB, { admin_note: `  \n\t${NOTE} \r\n ` })).ok)
+  eq('14: stored trimmed', await noteOf(db, SPOT.PUB), NOTE)
+  eq('14: note only: approval, approver and switch untouched', await state(db, SPOT.PUB), approved)
+  ok('14: unchanged other fields resent with a new note', (await save(db, SPOT.PUB, { ...GOOD('PUB'), admin_note: `${NOTE} two` })).ok)
+  eq('14: counts as note-only', [await state(db, SPOT.PUB), await noteOf(db, SPOT.PUB)], [approved, `${NOTE} two`])
+
+  for (const [name, value] of [['null', null], ['blanks', '  \n\t  ']]) {
+    await save(db, SPOT.PUB, { admin_note: NOTE })
+    ok(`14: cleared with ${name}`, (await save(db, SPOT.PUB, { admin_note: value })).ok)
+    eq(`14: ${name}: no note, still approved and active`, [await noteOf(db, SPOT.PUB), await state(db, SPOT.PUB)], [null, approved])
+  }
+
+  const thousand = NOTE + 'x'.repeat(1000 - NOTE.length)
+  ok('14: 1000 characters saved', (await save(db, SPOT.PUB, { admin_note: `  ${thousand}  ` })).ok)
+  eq('14: all 1000 kept', (await noteOf(db, SPOT.PUB)).length, 1000)
+  await save(db, SPOT.PUB, { admin_note: NOTE })
+
+  const control = await full(db, 'pg', `UPDATE public.hidden_spots SET signal = 'zzz' WHERE place_id = '${SPOT.PUB}'`)
+  ok('14: a raw constraint error would carry the note in its detail (control)', !control.ok && control.detail?.includes('QUOKKA-7731'), control)
+  for (const [name, o] of [['1001 characters', { admin_note: `${thousand}x` }], ['a number', { admin_note: 7731 }], ['a boolean', { admin_note: true }],
+    ['a list', { admin_note: [NOTE] }], ['an object', { admin_note: { text: NOTE } }], ['a bad field beside a note', { admin_note: NOTE, signal: 'maybe' }],
+    ['a bad date beside a note', { admin_note: NOTE, safety_checked_on: 'soon' }], ['a taken google id beside a note', { admin_note: NOTE, google_place_id: GOOGLE.BORN }]]) {
+    const r = await saveFull(db, SPOT.PUB, o)
+    eq(`14: refused: ${name}`, r.msg, /taken google/.test(name) ? 'GOOGLE_ID_TAKEN' : 'BAD_FIELDS')
+    ok(`14: ${name}: the error carries no note`, !JSON.stringify(r).includes('QUOKKA'), r)
+  }
+  eq('14: refusals changed nothing', [await noteOf(db, SPOT.PUB), await state(db, SPOT.PUB)], [NOTE, approved])
+
+  ok('14: a note on the never-public spot too', (await save(db, SPOT.BORN, { admin_note: NOTE })).ok)
+  const list = await rpc(db, ADMIN, 'SELECT * FROM public.admin_list_hidden_spots()')
+  eq('14: the admin list returns the note (control)', list.map(x => x.admin_note), [NOTE, NOTE])
+  ok('14: the save reply does not', !JSON.stringify((await save(db, SPOT.PUB, {})).rows).includes('QUOKKA'))
+
+  for (const label of ['customer', 'opener', 'tester', 'provider', 'guest', 'anon', 'service']) {
+    const u = who[label] ?? label
+    for (const [name, r] of [['list', await full(db, u, 'SELECT * FROM public.admin_list_hidden_spots()')], ['save', await saveFull(db, SPOT.PUB, { admin_note: 'other' }, u)]]) {
+      ok(`14: ${name} refused for ${label}`, !r.ok && (['anon', 'service'].includes(label) ? /permission denied/ : /^ADMIN_ONLY$/).test(r.msg), r)
+      ok(`14: ${name} refusal for ${label} carries no note`, !JSON.stringify(r).includes('QUOKKA'), r)
+    }
+  }
+  eq('14: the refused saves changed nothing', await noteOf(db, SPOT.PUB), NOTE)
+  for (const u of ['anon', who.customer, 'service']) await refused(db, '14: no direct read of the note', u, 'SELECT admin_note FROM public.hidden_spots', /permission denied/)
+
+  const clean = (name, r) => ok(`14: ${name}: no note in the reply`, !JSON.stringify(r).includes('QUOKKA'), r)
+  for (const label of ['anon', 'guest', 'customer', 'opener']) {
+    const pins = await full(db, who[label], `SELECT * FROM public.get_hidden_pins('English')`)
+    ok(`14: pins for ${label} are not empty`, pins.ok && pins.rows.length === 2, pins)
+    clean(`pins for ${label}`, pins)
+  }
+  const opened = await full(db, who.opener, 'SELECT * FROM public.get_my_opened_spots()')
+  ok('14: the opener has opened spots', opened.ok && opened.rows.length === 2, opened)
+  clean('opened spots', opened)
+  const pin = (await spot(db, SPOT.BORN)).pin_id
+  const far = await full(db, who.customer, `SELECT * FROM public.check_in_hidden('${pin}', ${POS.BORN[0] + 0.1}, ${POS.BORN[1]}, 10)`)
+  eq('14: a refused hidden check-in', far.msg, 'TOO_FAR')
+  clean('refused hidden check-in', far)
+  const found = await full(db, who.customer, `SELECT * FROM public.check_in_hidden('${pin}', ${POS.BORN[0]}, ${POS.BORN[1]}, 10)`)
+  ok('14: a successful hidden check-in returns its row', found.ok && found.rows.length === 1 && found.rows[0].place_id === SPOT.BORN, found)
+  clean('successful hidden check-in', found)
+
+  ok('14: a hint-only edit', (await save(db, SPOT.PUB, { hint: { ...HINT, English: 'Another made-up clue' } })).ok)
+  eq('14: clears approval, switches off, keeps the note', [await state(db, SPOT.PUB), await noteOf(db, SPOT.PUB)], [[false, null, null], NOTE])
+  for (const r of [await approve(db, SPOT.PUB), await activate(db, SPOT.PUB)]) ok('14: approved and switched on again', r.ok, r)
+  ok('14: note and hint together', (await save(db, SPOT.PUB, { hint: HINT, admin_note: `${NOTE} three` })).ok)
+  eq('14: clears approval, switches off, saves the note', [await state(db, SPOT.PUB), await noteOf(db, SPOT.PUB)], [[false, null, null], `${NOTE} three`])
+
+  const NEW = P(7001)
+  await place(db, NEW, 'Place November', { lat: 39.0 })
+  eq('14: too long on a new spot is refused', (await saveFull(db, NEW, { admin_note: `${thousand}x` })).msg, 'BAD_FIELDS')
+  eq('14: and creates nothing', await spot(db, NEW), undefined)
+  ok('14: a new spot with a note', (await save(db, NEW, { admin_note: ` ${NOTE} ` })).ok)
+  eq('14: stored', await noteOf(db, NEW), NOTE)
+
+  ok('14: control, unbroken: a note leaves the approval', !(await noteUnapproves([])))
+  const red = await noteUnapproves([['ROW(n.google_place_id,', 'ROW(n.admin_note, n.google_place_id,'], ['ROW(o.google_place_id,', 'ROW(o.admin_note, o.google_place_id,']])
+  console.log(`14: mutant "the note counts as a real change" ${red ? 'noticed' : 'NOT NOTICED'}`)
+  ok('14: red-first the note counts as a real change', red)
+}
+
+// ── 15. a draft beside an active spot, published later ──────────────────────
+async function laterPublished({ mutate, nAt = NEAR } = {}) {
+  let draftRow
+  const x = await stops({ mutate, nAt, whileDraft: async db => {
+    draftRow = (await rpc(db, ADMIN, `SELECT * FROM public.admin_hidden_spot_nearby('${S}')`)).find(r => r.place_id === N) ?? null
+  } })
+  const out = []
+  for (const order of ['spotFirst', 'normalFirst']) {
+    const u = await x[order]()
+    out.push([await x.visits(u), await tickets(x.db, u)])
+  }
+  return { draftRow, out, active: (await spot(x.db, S)).is_active }
+}
+{
+  const near = await laterPublished()
+  eq('15: the draft is listed while draft, and gives no ticket then', [near.draftRow?.status, near.draftRow?.gives_ticket, near.draftRow?.metres <= 300], ['pending', false, true])
+  eq('15: the spot is active throughout', near.active, true)
+  eq('15: published later, both orders: [check-ins, tickets]', near.out, [[2, 1], [2, 1]])
+  const far = await laterPublished({ nAt: JUST_OVER })
+  eq('15: control, beyond 300 m: not listed, two tickets both orders', [far.draftRow, far.out], [null, [[2, 2], [2, 2]]])
+  const broken = await laterPublished({ mutate: [['AND k.place_id IS DISTINCT FROM c.place_id', 'AND false']] })
+  const red = JSON.stringify(broken.out) !== JSON.stringify(near.out)
+  console.log(`15: mutant "grant condition removed" ${red ? 'noticed' : 'NOT NOTICED'}: ${JSON.stringify(broken.out)}`)
+  ok('15: red-first grant condition removed', red)
 }
 
 done()

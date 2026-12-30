@@ -435,7 +435,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261342_checkin_draw.sql', '7e7af3c9639f1a2532955afa2560d3746ced4ab9c0da0e415b50adc3d2981e41'),
   ('20261343_checkin_questions.sql', '700b7f78d05471ee282545a9bef236a26ee42302217fdf8ef88179d1f911e6fd'),
   ('20261344_checkin_photos.sql', '873529364c8b22ccf02089eafe0efbbd4cc2c44f885b474436c807c042d86f92'),
-  ('20261345_hidden_spots.sql', '91616a8a8194918c9ab3ee4fb7dd8a55bdfb9c38268dcef454fc7d4129ef4bc0'),
+  ('20261345_hidden_spots.sql', 'daa5725021e948a2767eae69dcbfdcc753fbd532a412398bd9d7d8349a51b77c'),
   ('20261346_undo_hidden_spots.sql', '927c4d62c6a5d7b4c63a02476953bb4a629c408468f9c7fae081315b9aaff242'),
   ('20261347_undo_checkin_photos.sql', '6c7dcb2661ef50cf2931d36e4d644dfe0836f00e80ed986b544dbc0d673b03d4'),
   ('20261348_undo_checkin_questions.sql', '7d6e35f13a8b7eed1e7090207def17a313fb41e2680892e0c889b7b6ecab6f32'),

@@ -42,8 +42,10 @@
 --   get_my_opened_spots() -> (place_id, checkin_at).
 --   admin_set_hidden_spot(place, data) data keys, each optional, only those given change: google_place_id, safety_method
 --     ('desk' | 'visit'), safety_checked_on (date), signal ('unknown' | 'confirmed' | 'known_bad'), sells_nothing (boolean),
---     hint (object, full English language names). Any change clears the approval and switches the spot off.
---     -> {born_hidden, nearby:[{place_id,name,status,metres}]}
+--     hint (object, full English language names), admin_note (string or null; trimmed, blank or null clears, 1 to 1000
+--     characters). A change to any key but admin_note clears the approval and switches the spot off; changing only the note
+--     updates only the note. The note is for admins: only admin_list_hidden_spots returns it.
+--     -> {born_hidden, nearby:[{place_id,name,status,metres,gives_ticket}]}
 --   admin_approve_hidden_spot(place), admin_set_hidden_spot_active(place, bool), admin_remove_hidden_spot(place),
 --   admin_list_hidden_spots(), admin_hidden_spot_nearby(place).
 --     Errors: ADMIN_ONLY, PLACE_NOT_FOUND, SPOT_NOT_FOUND, NO_PIN, BAD_FIELDS, GOOGLE_ID_TAKEN, SAFETY_NOT_CONFIRMED,
@@ -123,6 +125,7 @@ CREATE TABLE IF NOT EXISTS public.hidden_spots (
   approved_by       uuid REFERENCES public.profiles (id) ON DELETE SET NULL,
   added_by          uuid REFERENCES public.profiles (id) ON DELETE SET NULL,
   created_at        timestamptz NOT NULL DEFAULT now(),
+  admin_note        text CHECK (char_length(btrim(admin_note)) BETWEEN 1 AND 1000),
   CONSTRAINT hidden_spots_active CHECK (NOT is_active OR (approved_at IS NOT NULL AND safety_method IS NOT NULL AND safety_checked_on IS NOT NULL
     AND sells_nothing AND signal <> 'known_bad' AND private.question_text_ok(hint, 300, true)))
 );
@@ -485,9 +488,10 @@ BEGIN
   v_why := private.hidden_spot_kind_refusal(p_place_id);
   IF v_why IS NOT NULL THEN RAISE EXCEPTION '%', v_why; END IF;
   IF p_data IS NULL OR jsonb_typeof(p_data) <> 'object' THEN RAISE EXCEPTION 'BAD_FIELDS'; END IF;
-  IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_data) k WHERE k NOT IN ('google_place_id','safety_method','safety_checked_on','signal','sells_nothing','hint'))
+  IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_data) k WHERE k NOT IN ('google_place_id','safety_method','safety_checked_on','signal','sells_nothing','hint','admin_note'))
      OR (p_data ? 'sells_nothing' AND jsonb_typeof(p_data -> 'sells_nothing') <> 'boolean')
-     OR (p_data ? 'hint' AND NOT private.question_text_ok(p_data -> 'hint', 300, false)) THEN
+     OR (p_data ? 'hint' AND NOT private.question_text_ok(p_data -> 'hint', 300, false))
+     OR (p_data ? 'admin_note' AND jsonb_typeof(p_data -> 'admin_note') NOT IN ('string','null')) THEN
     RAISE EXCEPTION 'BAD_FIELDS';
   END IF;
   SELECT * INTO o FROM public.hidden_spots WHERE place_id = p_place_id FOR UPDATE;
@@ -506,17 +510,21 @@ BEGIN
     IF p_data ? 'signal'            THEN n.signal := p_data ->> 'signal'; END IF;
     IF p_data ? 'sells_nothing'     THEN n.sells_nothing := (p_data ->> 'sells_nothing')::boolean; END IF;
     IF p_data ? 'hint'              THEN n.hint := p_data -> 'hint'; END IF;
+    IF p_data ? 'admin_note'        THEN n.admin_note := NULLIF(btrim(p_data ->> 'admin_note', E' \t\r\n'), ''); END IF;
     IF v_new THEN
       -- born_hidden: decided here, once. "Publicly readable" = what a signed-out reader can see.
-      INSERT INTO public.hidden_spots (place_id, born_hidden, google_place_id, safety_method, safety_checked_on, signal, sells_nothing, hint, added_by)
+      INSERT INTO public.hidden_spots (place_id, born_hidden, google_place_id, safety_method, safety_checked_on, signal, sells_nothing, hint, admin_note, added_by)
       VALUES (p_place_id, p.status IS DISTINCT FROM 'active' OR p.hidden_at IS NOT NULL,
-              n.google_place_id, n.safety_method, n.safety_checked_on, n.signal, n.sells_nothing, n.hint, v_admin);
+              n.google_place_id, n.safety_method, n.safety_checked_on, n.signal, n.sells_nothing, n.hint, n.admin_note, v_admin);
     ELSIF ROW(n.google_place_id, n.safety_method, n.safety_checked_on, n.signal, n.sells_nothing, n.hint)
           IS DISTINCT FROM ROW(o.google_place_id, o.safety_method, o.safety_checked_on, o.signal, o.sells_nothing, o.hint) THEN
       UPDATE public.hidden_spots SET google_place_id = n.google_place_id, safety_method = n.safety_method,
              safety_checked_on = n.safety_checked_on, signal = n.signal, sells_nothing = n.sells_nothing, hint = n.hint,
-             approved_at = NULL, approved_by = NULL, is_active = false
+             admin_note = n.admin_note, approved_at = NULL, approved_by = NULL, is_active = false
        WHERE place_id = p_place_id;
+    ELSIF n.admin_note IS DISTINCT FROM o.admin_note THEN
+      -- the note alone is not part of what was approved
+      UPDATE public.hidden_spots SET admin_note = n.admin_note WHERE place_id = p_place_id;
     END IF;
   EXCEPTION
     WHEN unique_violation THEN RAISE EXCEPTION 'GOOGLE_ID_TAKEN';
@@ -598,7 +606,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION public.admin_list_hidden_spots()
   RETURNS TABLE(place_id uuid, place_name text, place_status text, place_hidden boolean, pin_id uuid, is_active boolean, born_hidden boolean,
                 google_place_id text, safety_method text, safety_checked_on date, signal text, sells_nothing boolean, hint jsonb,
-                approved_at timestamptz, created_at timestamptz, kind_refusal text)
+                approved_at timestamptz, created_at timestamptz, kind_refusal text, admin_note text)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $fn$
 #variable_conflict use_column
@@ -608,7 +616,8 @@ BEGIN
   SELECT h.place_id, p.name, p.status, p.hidden_at IS NOT NULL, h.pin_id, h.is_active, h.born_hidden, h.google_place_id,
          h.safety_method, h.safety_checked_on, h.signal, h.sells_nothing, h.hint, h.approved_at, h.created_at,
          COALESCE(private.hidden_spot_kind_refusal(h.place_id),
-           CASE WHEN EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(h.place_id) n WHERE n.gives_ticket) THEN 'NEAR_TICKET_PLACE' END)
+           CASE WHEN EXISTS (SELECT 1 FROM private.hidden_spot_neighbours(h.place_id) n WHERE n.gives_ticket) THEN 'NEAR_TICKET_PLACE' END),
+         h.admin_note
     FROM public.hidden_spots h
     JOIN public.places p ON p.id = h.place_id
    ORDER BY h.created_at DESC, h.place_id;
@@ -722,7 +731,7 @@ END $verify$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261345_hidden_spots.sql', '91616a8a8194918c9ab3ee4fb7dd8a55bdfb9c38268dcef454fc7d4129ef4bc0')
+VALUES ('20261345_hidden_spots.sql', 'daa5725021e948a2767eae69dcbfdcc753fbd532a412398bd9d7d8349a51b77c')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -1757,6 +1757,7 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('hidden_spots', 'approved_by', false, NULL, 'uuid'),
     ('hidden_spots', 'added_by', false, NULL, 'uuid'),
     ('hidden_spots', 'created_at', true, 'now()', 'timestamp with time zone'),
+    ('hidden_spots', 'admin_note', false, NULL, 'text'),
     ('connectivity_operators', 'logo_key', false, NULL, 'text')
 ),
 expected_constraint (cname, litsig, colsig) AS (VALUES
@@ -2301,6 +2302,7 @@ expected_constraint (cname, litsig, colsig) AS (VALUES
     ('guardian_pause_pkey', '', ''),
     ('hidden_spots_active', '300|known_bad', 'approved_at|hint|is_active|safety_checked_on|safety_method|sells_nothing|signal'),
     ('hidden_spots_added_by_fkey', '', ''),
+    ('hidden_spots_admin_note_check', '1|1000', 'admin_note'),
     ('hidden_spots_approved_by_fkey', '', ''),
     ('hidden_spots_google_place_id_check', '16|255|^[A-Za-z0-9_-]{16,255}$', 'google_place_id'),
     ('hidden_spots_google_place_id_key', '', ''),

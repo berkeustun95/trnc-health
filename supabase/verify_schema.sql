@@ -271,6 +271,7 @@ WITH report AS (
     ('20261345_hidden_spots','hidden_spots','approved_by'),
     ('20261345_hidden_spots','hidden_spots','added_by'),
     ('20261345_hidden_spots','hidden_spots','created_at'),
+    ('20261345_hidden_spots','hidden_spots','admin_note'),
     -- Check-in photos (20261344): registered ahead of the apply; red until it runs.
     ('20261344_checkin_photos','checkin_photos','id'),
     ('20261344_checkin_photos','checkin_photos','checkin_id'),
