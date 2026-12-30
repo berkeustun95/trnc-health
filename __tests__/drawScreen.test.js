@@ -287,3 +287,17 @@ test('another account: the old answer never lands, its count is gone at once', a
   await view.rerender(<DrawScreen {...p} session={{ user: { id: 'u3' } }} />)
   expect(screen.queryByText('2')).toBeNull()
 })
+
+test('an older answer for the same account never overwrites a newer one', async () => {
+  let listener
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { listener = fn; return { remove: jest.fn() } })
+  await open()
+  const waiting = []
+  answers.get_draw_status = () => new Promise(r => waiting.push(r))
+  await act(async () => { listener('active'); listener('active') })
+  await act(async () => waiting[1]({ data: [row({ tickets: 9 })] }))
+  await act(async () => waiting[0]({ data: [row({ tickets: 8 })] }))
+  expect(screen.getByText('9')).toBeTruthy()
+  expect(screen.queryByText('8')).toBeNull()
+  spy.mockRestore()
+})

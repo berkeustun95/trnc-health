@@ -185,3 +185,15 @@ test('a check-in and a return to the app read again', async () => {
   expect(screen.getByText(tCount('drawTickets', 9, EN))).toBeTruthy()
   spy.mockRestore()
 })
+
+test('an older answer for the same account never overwrites a newer one', async () => {
+  store[`@ada_draw_seen:${uid}`] = week
+  await open()
+  const waiting = []
+  supabase.rpc.mockImplementation(() => new Promise(r => waiting.push(r)))
+  await act(async () => { notifyCheckinsChanged(); notifyCheckinsChanged() })
+  const reply = tickets => ({ data: [row({ tickets })], error: null, status: 200 })
+  await act(async () => waiting[1](reply(9)))
+  await act(async () => waiting[0](reply(8)))
+  expect(screen.getByText(tCount('drawTickets', 9, EN))).toBeTruthy()
+})
