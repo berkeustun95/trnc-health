@@ -4,6 +4,9 @@ import { eateryCyprusNow } from '../constants/eatery.js'
 
 const PLAIN = Object.freeze({ state: 'plain', match: null, source: null, day: null, kickoffAt: null, score: null, showDate: false, emblems: Object.freeze([]) })
 
+// No score this long after kick-off means postponed or KTFF is late: the tile stops saying "started" and shows the date.
+const NO_SCORE_AFTER_MS = 3 * 3600e3
+
 const idOf = v => (v === null || v === undefined || v === '' ? null : String(v))
 const rows = list => (Array.isArray(list) ? list.filter(r => r && typeof r === 'object') : [])
 const goals = v => (v === null || v === undefined ? '' : String(v).trim())
@@ -14,7 +17,7 @@ function nextDay(day) {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
 }
 
-// One fixture row read at `now`, or null when it has nothing to show (no id or day, or unscored and over).
+// One fixture row read at `now`, or null when it has nothing to show (no id or day, or day-only, unscored and over).
 // match_local is TRNC wall time already (screens/LiveScoresScreen.js parseLocal); 00:00 there means "time not fixed".
 // live = { minute, home, away } from a live feed, or undefined.
 function readMatch(m, nowMs, today, live) {
@@ -32,9 +35,9 @@ function readMatch(m, nowMs, today, live) {
   }
   if (!timed) return today <= day ? { ...base, state: 'day', group: 'next' } : null
   if (nowMs < at) return { ...base, state: 'countdown', kickoffAt: at, group: 'next' }
-  if (today > nextDay(day)) return null
+  if (today > nextDay(day)) return { ...base, state: 'waiting', group: 'stale' }
   if (live) return { ...base, state: 'live', minute: live.minute ?? null, score: { home: goals(live.home), away: goals(live.away) }, group: 'recent' }
-  return { ...base, state: 'started', group: 'recent' }
+  return { ...base, state: nowMs - at < NO_SCORE_AFTER_MS ? 'started' : 'waiting', group: 'recent' }
 }
 
 const distance = (x, nowMs) => (x.at === null ? Infinity : Math.abs(x.at - nowMs))

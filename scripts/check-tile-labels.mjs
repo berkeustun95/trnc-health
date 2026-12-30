@@ -930,7 +930,7 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
         ...[59, 23 * 60 + 58, 6 * 1440 + 22 * 60, 30 * 1440].map(min => ({ state: 'countdown', kickoffAt: at + min * 60000 })),
         { state: 'started' }, { state: 'final' }, { state: 'live', minute: '90+4' },
         ...[0, 1, 2, 3, 4, 5, 6].map(n => ({ state: 'day', day: day(n) })),
-        ...Array.from({ length: 12 }, (_, i) => ({ state: 'final', showDate: true, day: `2026-${String(i + 1).padStart(2, '0')}-28` })),
+        ...['final', 'waiting'].flatMap(state => Array.from({ length: 12 }, (_, i) => ({ state, showDate: true, day: `2026-${String(i + 1).padStart(2, '0')}-28` }))),
       ].map(x => matchStatus(x, L, now))
       if (say.some(x => !x || /[{}]/.test(x))) problems.push(`three tiles ${L}: an empty or unfilled match status in ${JSON.stringify(say)}`)
       for (const str of new Set(say)) one(700, str, 11, `${L} match status`, shrink)

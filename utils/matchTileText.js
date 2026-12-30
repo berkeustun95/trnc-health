@@ -29,6 +29,7 @@ export function matchStatus(tile, lang, now = new Date()) {
   switch (tile.state) {
     case 'countdown': return countdownText(tile.kickoffAt - now.getTime(), lang)
     case 'started':   return t('htStarted', lang)
+    case 'waiting':   return shortDate(tile.day, lang)
     case 'live':      return fill('htLive', lang, { m: tile.minute ?? '' })
     case 'final':     return tile.showDate ? shortDate(tile.day, lang) : t('htFinal', lang)
     case 'day': {

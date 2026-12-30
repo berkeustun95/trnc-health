@@ -76,6 +76,7 @@ describe('words', () => {
     expect(matchStatus({ state: 'started' }, 'Turkish', now)).toBe('Maç başladı')
     expect(matchStatus({ state: 'final' }, 'Turkish', now)).toBe('Bitti')
     expect(matchStatus({ state: 'final', showDate: true, day: '2026-12-20' }, 'Turkish', now)).toBe('20 Ara')
+    expect(matchStatus({ state: 'waiting', day: '2026-12-16' }, 'Turkish', now)).toBe('16 Ara')   // never "Bugün"
     expect(matchStatus({ state: 'day', day: '2026-12-16' }, 'Turkish', now)).toBe(t('dateToday', 'Turkish'))
     expect(matchStatus({ state: 'day', day: '2026-12-17' }, 'Turkish', now)).toBe(t('stripTomorrow', 'Turkish'))
     expect(matchStatus({ state: 'day', day: '2026-12-19' }, 'Turkish', now)).toBe('Cumartesi')
