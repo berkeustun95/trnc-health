@@ -2137,10 +2137,19 @@ function formatVal(val) {
   return String(val)
 }
 
+// Live languages are a list and proposed ones a comma text, so both are compared as the same set of names.
+function comparable(field, val) {
+  if (field !== 'languages') return String(val ?? '').trim()
+  return (Array.isArray(val) ? val : String(val ?? '').split(',')).map(l => l.trim()).filter(Boolean).sort().join(', ')
+}
+
+// A field the request does not carry is not touched by an approve, so it is not a change either.
+const isChanged = (field, current, proposed) =>
+  proposed?.[field] !== undefined && comparable(field, current?.[field]) !== comparable(field, proposed[field])
+
 function DiffRow({ field, current, proposed }) {
-  const cur = current?.[field] ?? null
-  const prop = proposed?.[field] ?? null
-  if (JSON.stringify(cur) === JSON.stringify(prop)) return null
+  const cur = current?.[field]
+  const prop = proposed?.[field]
   return (
     <View style={s.diffRow}>
       <Text style={s.diffField}>{CHANGE_FIELD_LABELS[field] ?? field}</Text>
@@ -2266,6 +2275,7 @@ export function ChangesTab() {
         : requests.map(req => {
           const facility = req.facilities ?? {}
           const isLoading = actionLoading === req.id
+          const changed = Object.keys(CHANGE_FIELD_LABELS).filter(f => isChanged(f, facility, req.proposed_changes))
           return (
             <View key={req.id} style={s.card}>
               <View style={[s.cardRow, { justifyContent: 'space-between', marginBottom: 4 }]}>
@@ -2275,7 +2285,8 @@ export function ChangesTab() {
               <Text style={[s.cardSub, { marginBottom: 12 }]}>
                 by {req._provider?.full_name || req.provider_id?.slice(0, 8)}
               </Text>
-              {Object.keys(CHANGE_FIELD_LABELS).map(field => (
+              {changed.length === 0 && <Text style={s.cardSub}>Nothing is different from what is live now.</Text>}
+              {changed.map(field => (
                 <DiffRow key={field} field={field} current={facility} proposed={req.proposed_changes} />
               ))}
               <View style={[s.cardRow, { marginTop: 14, gap: 8 }]}>
