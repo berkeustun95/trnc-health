@@ -14,12 +14,13 @@
 
 import { withSignedPhotos } from '../utils/submissionPhotos'
 import SplashStatusBar from '../components/SplashStatusBar'
-import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND, MAP_NOW } from '../constants/redesign'
+import { REDESIGN, CHECKINS, EATERY, EVENTS_SOCIAL, EVENTS_FIND, MAP_NOW, CHECKIN_DRAW } from '../constants/redesign'
 import { isFreeEvent } from '../utils/eventSearch'
 import useEventsNow, { useStable, sameJson } from '../utils/useEventsNow'
 import { MAP_PROVIDER, NO_POI_STYLE, GOOGLE_MAP_OK } from '../utils/googleMap'
 import { loadGooglePins, onCheckinsChanged } from '../utils/googlePlaces'
 import GooglePlaceSheet from '../components/checkins/GooglePlaceSheet'
+import DrawMapEntry from '../components/checkins/DrawMapEntry'
 import { requestWithPrimer } from '../utils/permissionPrimer'
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import FilterDropdown from '../components/FilterDropdown'
@@ -470,6 +471,7 @@ export default function ExploreMapScreen({
   onShowList,
   // Keşfet → "Son Check-in'ler" (CHECKINS): a third segment, opening CheckinFeedScreen. Undefined = no segment.
   onShowCheckins,
+  onOpenDraw,                  // CHECKIN_DRAW (App): the weekly draw card and pill; undefined = none
   // Route medals (ROUTE_MEDALS_LIVE): who is walking, and the guest sign-in gate.
   session = null,
   onRequireAccount,
@@ -485,7 +487,7 @@ export default function ExploreMapScreen({
   dutyWindows = null,          // today's duty windows by facility id (App, dutyWindowsFor): on duty = open
   adult = false,               // MAP_NOW: a signed-in 18+ viewer (App, viewerIsAdult): nightlife may be live for them only
 }) {
-  const { width, height } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   // Under the floating tab bar the map is full height; every bottom-anchored surface sits
   // this far up instead (the bar's footprint), and the map's own padding keeps the Google
   // logo and legal link visible above it (Maps terms: they may not be covered).
@@ -1477,6 +1479,9 @@ export default function ExploreMapScreen({
             bottom={panelBottom} maxHeight={panelMax(0.5)} />
         : <NearNowPill lang={lang} bottom={panelBottom} onPress={() => setNearOpen(true)} />
       )}
+
+      {/* Weekly draw: card above the Yakınımda şimdi pill, then a pill top left. Not over a mode or a sheet. */}
+      {CHECKIN_DRAW && !!onOpenDraw && <DrawMapEntry session={session} lang={lang} onOpen={onOpenDraw} hidden={routesMode || eventsMode || hotelsMode || !!selected || !!googlePlace || !!eventSheet || nearOpen} bottom={mapBottom + LOGO_CLEAR + 34 + Math.round(18 * fontScale)} />}
 
       {loading && (
         <View style={[s.loading, REDESIGN && r.loading]} pointerEvents="none">

@@ -221,7 +221,7 @@ export const HOME_V2_LIVE = true   // live 2026-09-08
 
 // New Home layout. Replaces the Home every user has, so it is a scalar in check-module-flags.mjs
 // (preview wiring: constants/redesign.js HOME_LAYOUT).
-export const HOME_LAYOUT_LIVE = false
+export const HOME_LAYOUT_LIVE = true
 
 // The app-wide redesign (feat/redesign). false = today's app in EVERY release build and
 // OTA, whatever this branch contains. The redesign renders when REDESIGN_LIVE is true, in a
@@ -808,3 +808,8 @@ export const EVENTS_VIEWS_LIVE = true
 // exactly what it does today: no extra columns, pins, chip or labels. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview show it
 // through MAP_NOW in constants/redesign.js, and only where EVENTS_FIND and EVENTS_SOCIAL are on too.
 export const MAP_NOW_LIVE = true
+
+// Check-ins weekly draw screens (tickets, prize code, guardian link; server 20261342, shipped off). false = production mounts
+// nothing new and draw pushes / notification rows behave exactly as today. NOT a MODULE_FLAGS key. Dev bundles and ADA Preview
+// show them through CHECKIN_DRAW in constants/redesign.js; the server switch still decides whether anything appears.
+export const CHECKIN_DRAW_LIVE = false

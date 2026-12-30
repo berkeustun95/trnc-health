@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, TouchableOpacity, StyleSheet } from 'react-native'
+import Text from '../../ui/ScaledText'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, type, radii, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'

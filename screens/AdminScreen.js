@@ -21,7 +21,7 @@ import { invalidateBlockedTerms, moderationErrorKey } from '../utils/profanity'
 import { normalizeForModeration } from '../utils/moderationNormalize'
 import GaragesScreen from './GaragesScreen'
 import { VEHICLE_BUCKET, REJECT_REASON_KEY, rejectionText, sortedImages } from '../constants/cars'
-import { MARKETPLACE, EVENTS_ORGANISER } from '../constants/redesign'
+import { MARKETPLACE, EVENTS_ORGANISER, CHECKIN_DRAW } from '../constants/redesign'
 import { loadEateryPartners } from '../utils/loadEateryPartners'
 import { EATERY_DAYS, HOURS_DEFAULT, hoursToForm, formToHours, hoursFormValid, hoursFormChanged, formatTimeInput, hoursDayHint, nicosiaDate } from '../constants/eatery'
 import { ConfirmDialog } from '../components/ui'
@@ -38,6 +38,7 @@ import ReportsQueue from '../components/admin/ReportsQueue'
 import PartnersTab from '../components/admin/PartnersTab'
 import EventsOrganiserSettings from '../components/admin/EventsOrganiserSettings'
 import EventsPlaceTools from '../components/admin/EventsPlaceTools'
+import WeeklyDraw from '../components/admin/WeeklyDraw'
 import OrganiserReviewList from '../components/admin/OrganiserReviewList'
 import OrganiserAdminRowActions from '../components/admin/OrganiserAdminRowActions'
 import OrganiserRemoveSheet from '../components/admin/OrganiserRemoveSheet'
@@ -121,7 +122,7 @@ const ROLES = ['customer', 'admin']
 // Turning a partner OFF still needs no SQL at all: MODULE_FLAGS.homeServices over OTA.
 const TABS = ['Dashboard', 'Reports', 'Changes', 'Claims', 'Providers', 'Credentials', 'Facilities', 'Duty', 'Users', 'Broadcast', 'Events', 'Properties', 'Agents',
   'HomeServices',
-  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'Orders', 'DataJobs', 'Moderation']
+  'Transport', 'Insurance', 'Grooming', 'Garages', 'Featured', 'BusRoutes', 'Places', 'PlaceClaims', 'JobPostings', 'Cars', 'Rental', ...(MARKETPLACE ? ['Bandabuliya'] : []), 'RestaurantPins', 'RestaurantHours', 'Orders', ...(CHECKIN_DRAW ? ['WeeklyDraw'] : []), 'DataJobs', 'Moderation']
 
 function newUuid() {
   try {
@@ -5920,7 +5921,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           contentContainerStyle={s.tabBarContent}
           renderTool={(k, handlers) => (
             <TouchableOpacity key={k} style={[s.tabBtn, tab === k && s.tabBtnActive, pinBusy && tab !== k && { opacity: 0.45 }]} {...handlers} disabled={pinBusy}>
-              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k}</Text>
+              <Text style={[s.tabBtnText, tab === k && s.tabBtnTextActive]}>{k === 'RestaurantPins' ? t('adminPinsTab', adminLang) : k === 'RestaurantHours' ? t('adminHoursTitle', adminLang) : k === 'DataJobs' ? t('adminJobsTab', adminLang) : k === 'WeeklyDraw' ? 'Weekly draw' : k}</Text>
             </TouchableOpacity>
           )}
         />
@@ -5955,6 +5956,7 @@ export default function AdminScreen({ session, lang, onShowExplore, onShowStuden
           {tab === 'RestaurantPins' && <RestaurantPinsTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'RestaurantHours' && <RestaurantHoursTab lang={adminLang} onBusyChange={setPinBusy} />}
           {tab === 'Orders' && <OrdersTab key={ordersOpen?.at ?? 'tab'} lang={adminLang} initialView={ordersOpen?.view} busy={pinBusy} onBusyChange={setPinBusy} />}
+          {tab === 'WeeklyDraw'    && <WeeklyDraw />}
           {tab === 'DataJobs'      && <DataJobsTab lang={adminLang} />}
           {tab === 'Moderation'    && <ModerationTab />}
         </View>

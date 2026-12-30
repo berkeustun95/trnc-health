@@ -199,7 +199,7 @@ const EXPECTED_SCALARS = {
   // Putting it in that map would fail this script's own waitlist and notify-path checks
   // against a perfectly correct app.
   HOME_V2_LIVE:          true,   // live 2026-09-08 — first OTA that reaches users
-  HOME_LAYOUT_LIVE:      false,  // new Home layout: dev + ADA Preview only
+  HOME_LAYOUT_LIVE:      true,   // new Home layout
   // The app-wide redesign. Live from runtime 1.3.0 (release/redesign-1, 2026-10-02): the new
   // binaries carry the native side (expo-image, nav-bar theme); 1.2.0 never gets a 1.3.0 update.
   // Visual rollback = this AND flags.js back to false, one commit, OTA on 1.3.0.
@@ -324,6 +324,8 @@ const EXPECTED_SCALARS = {
   // Events 1C (Şimdi on the Keşfet map: live pins, chip, venue now/next card). Merged dark: a flip adds pins and a chip to a LIVE module.
   // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
   MAP_NOW_LIVE:          true,
+  // Check-ins weekly draw screens: dev + ADA Preview only.
+  CHECKIN_DRAW_LIVE:     false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
   // see it through KTFF_FOLLOW (constants/redesign.js) either way.
   KTFF_FOLLOW_LIVE:      true,
