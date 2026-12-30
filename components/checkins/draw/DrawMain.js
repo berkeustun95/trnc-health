@@ -136,7 +136,7 @@ export default function DrawMain({ session, lang, status, noPrize, guest, questi
         <Intro lang={lang} />
         <PrizeCard status={status} lang={lang} />
         <HowRows lang={lang} questions={questions} />
-        {guest && <Body text={t('drawGuestNote', lang)} />}
+        {guest && <Body text={t('drawGuestNote', lang)} center />}
         {rules}
       </>
     )

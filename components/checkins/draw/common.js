@@ -124,7 +124,7 @@ export function PrizeCard({ status, lang }) {
 
 const MASCOTS = {
   donkey: require('../../../assets/oli-button.png'),
-  turtle: require('../../../assets/maki-button.png'),
+  turtle: require('../../../assets/maki-cutout.png'),
 }
 
 // Decoration only: hidden from screen readers.
