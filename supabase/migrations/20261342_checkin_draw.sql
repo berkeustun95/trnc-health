@@ -4,7 +4,7 @@
 --
 -- SHIPS OFF. The draw switch (checkin_part_settings, 20261341) stays 'off': no ticket, no pick, every draw read is empty, every draw write raises PART_OFF.
 -- No function can set it to 'on'; that is a later one-line migration.
--- THE ONE THING THAT WORKS WHILE OFF: a trigger notes (a flag and a time, never the dates) when a stored birth date is edited from under 18 to 18+.
+-- NOTHING IS RECORDED WHILE OFF: the birth-date trigger (under 18 edited to 18+) writes only for accounts the draw is on for (testers, or everyone).
 --
 -- WHO CAN DO WHAT
 --   - Every new table: nobody directly (RLS on, no policy, no grant, service_role included).
@@ -238,28 +238,28 @@ BEGIN
     v_type := CASE WHEN p_kind LIKE 'win%' THEN 'draw_win' ELSE p_kind END;
     SELECT x.ttl, x.body INTO v_ttl, v_body
       FROM (VALUES
-        ('win_adult','English','You won!','You won this week''s draw. Open ADA to see your prize code.'),
-        ('win_adult','Turkish','Kazandın!','Bu haftanın çekilişini kazandın. Ödül kodunu görmek için ADA''yı aç.'),
-        ('win_adult','Arabic','لقد فزت!','فزت بسحب هذا الأسبوع. افتح ADA لرؤية رمز جائزتك.'),
-        ('win_adult','Russian','Вы выиграли!','Вы выиграли розыгрыш этой недели. Откройте ADA, чтобы увидеть код приза.'),
-        ('win_adult','Greek','Κερδίσατε!','Κερδίσατε την κλήρωση της εβδομάδας. Ανοίξτε το ADA για να δείτε τον κωδικό του δώρου.'),
-        ('win_adult','French','Vous avez gagné !','Vous avez gagné le tirage de la semaine. Ouvrez ADA pour voir votre code.'),
-        ('win_adult','Spanish','¡Has ganado!','Has ganado el sorteo de esta semana. Abre ADA para ver tu código de premio.'),
-        ('win_adult','German','Gewonnen!','Du hast die Verlosung dieser Woche gewonnen. Öffne ADA, um deinen Gewinncode zu sehen.'),
-        ('win_adult','Persian','برنده شدید!','شما برنده قرعه‌کشی این هفته شدید. برای دیدن کد جایزه ADA را باز کنید.'),
-        ('win_child','English','You won!','You won this week''s draw. Your guardian has the prize code.'),
-        ('win_child','Turkish','Kazandın!','Bu haftanın çekilişini kazandın. Ödül kodu velinde.'),
-        ('win_child','Arabic','لقد فزت!','فزت بسحب هذا الأسبوع. رمز الجائزة لدى ولي أمرك.'),
-        ('win_child','Russian','Ты выиграл(а)!','Ты выиграл(а) розыгрыш этой недели. Код приза у твоего опекуна.'),
-        ('win_child','Greek','Κέρδισες!','Κέρδισες την κλήρωση της εβδομάδας. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.'),
-        ('win_child','French','Tu as gagné !','Tu as gagné le tirage de la semaine. C''est ton tuteur qui a le code du lot.'),
-        ('win_child','Spanish','¡Has ganado!','Has ganado el sorteo de esta semana. Tu tutor tiene el código del premio.'),
-        ('win_child','German','Gewonnen!','Du hast die Verlosung dieser Woche gewonnen. Den Gewinncode hat deine Aufsichtsperson.'),
-        ('win_child','Persian','برنده شدی!','تو برنده قرعه‌کشی این هفته شدی. کد جایزه پیش سرپرست توست.'),
-        ('win_guardian','English','A prize to collect','The teen you are guardian of won this week''s draw. Open ADA to see the prize code.'),
-        ('win_guardian','Turkish','Teslim alınacak bir ödül var','Velisi olduğun genç bu haftanın çekilişini kazandı. Ödül kodunu görmek için ADA''yı aç.'),
-        ('win_guardian','Arabic','جائزة بانتظار الاستلام','المراهق الذي أنت ولي أمره فاز بسحب هذا الأسبوع. افتح ADA لرؤية رمز الجائزة.'),
-        ('win_guardian','Russian','Нужно получить приз','Подросток под вашей опекой выиграл розыгрыш этой недели. Откройте ADA, чтобы увидеть код приза.'),
+        ('win_adult','English','You won!','You won the weekly draw. Open ADA to see your prize code.'),
+        ('win_adult','Turkish','Kazandın!','Haftalık çekilişi kazandın. Ödül kodunu görmek için ADA''yı aç.'),
+        ('win_adult','Arabic','لقد فزت!','فزت في السحب الأسبوعي. افتح ADA لرؤية رمز جائزتك.'),
+        ('win_adult','Russian','Вы выиграли!','Вы выиграли еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.'),
+        ('win_adult','Greek','Κερδίσατε!','Κερδίσατε την εβδομαδιαία κλήρωση. Ανοίξτε το ADA για να δείτε τον κωδικό του δώρου.'),
+        ('win_adult','French','Vous avez gagné !','Vous avez gagné le tirage hebdomadaire. Ouvrez ADA pour voir votre code du lot.'),
+        ('win_adult','Spanish','¡Has ganado!','Has ganado el sorteo semanal. Abre ADA para ver tu código de premio.'),
+        ('win_adult','German','Gewonnen!','Du hast die wöchentliche Verlosung gewonnen. Öffne ADA, um deinen Gewinncode zu sehen.'),
+        ('win_adult','Persian','برنده شدید!','شما برنده قرعه‌کشی هفتگی شدید. برای دیدن کد جایزه ADA را باز کنید.'),
+        ('win_child','English','You won!','You won the weekly draw. Your guardian has the prize code.'),
+        ('win_child','Turkish','Kazandın!','Haftalık çekilişi kazandın. Ödül kodu velinde.'),
+        ('win_child','Arabic','لقد فزت!','فزت في السحب الأسبوعي. رمز الجائزة لدى ولي أمرك.'),
+        ('win_child','Russian','Ты выиграл(а)!','Ты выиграл(а) еженедельный розыгрыш. Код приза у твоего опекуна.'),
+        ('win_child','Greek','Κέρδισες!','Κέρδισες την εβδομαδιαία κλήρωση. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.'),
+        ('win_child','French','Tu as gagné !','Tu as gagné le tirage hebdomadaire. C''est ton tuteur qui a le code du lot.'),
+        ('win_child','Spanish','¡Has ganado!','Has ganado el sorteo semanal. Tu tutor tiene el código del premio.'),
+        ('win_child','German','Gewonnen!','Du hast die wöchentliche Verlosung gewonnen. Den Gewinncode hat deine Aufsichtsperson.'),
+        ('win_child','Persian','برنده شدی!','تو برنده قرعه‌کشی هفتگی شدی. کد جایزه پیش سرپرست توست.'),
+        ('win_guardian','English','A prize to collect','The teen you are guardian of won the weekly draw. Open ADA to see the prize code.'),
+        ('win_guardian','Turkish','Teslim alınacak bir ödül var','Velisi olduğun genç haftalık çekilişi kazandı. Ödül kodunu görmek için ADA''yı aç.'),
+        ('win_guardian','Arabic','جائزة بانتظار الاستلام','المراهق الذي أنت ولي أمره فاز في السحب الأسبوعي. افتح ADA لرؤية رمز الجائزة.'),
+        ('win_guardian','Russian','Нужно получить приз','Подросток под вашей опекой выиграл еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.'),
         ('win_guardian','Greek','Ένα δώρο προς παραλαβή','Ο έφηβος του οποίου είστε κηδεμόνας κέρδισε την κλήρωση. Ανοίξτε το ADA για τον κωδικό.'),
         ('win_guardian','French','Un lot à retirer','L''adolescent dont vous êtes le tuteur a gagné le tirage. Ouvrez ADA pour voir le code.'),
         ('win_guardian','Spanish','Hay un premio que recoger','El adolescente del que eres tutor ha ganado el sorteo. Abre ADA para ver el código.'),
@@ -272,14 +272,14 @@ BEGIN
         ('guardian_request','Greek','Αίτημα κηδεμόνα','Κάποιος θέλει να γίνει κηδεμόνας σου. Άνοιξε το ADA για να απαντήσεις.'),
         ('guardian_request','French','Demande de tuteur','Quelqu''un veut être ton tuteur. Ouvre ADA pour dire oui ou non.'),
         ('guardian_request','Spanish','Solicitud de tutor','Alguien quiere ser tu tutor. Abre ADA para decir sí o no.'),
-        ('guardian_request','German','Anfrage als Aufsicht','Jemand möchte deine Aufsichtsperson sein. Öffne ADA und sag Ja oder Nein.'),
+        ('guardian_request','German','Anfrage zur Aufsicht','Jemand möchte deine Aufsichtsperson sein. Öffne ADA und sag Ja oder Nein.'),
         ('guardian_request','Persian','درخواست سرپرستی','یک نفر می‌خواهد سرپرست تو باشد. برای پاسخ، ADA را باز کن.'),
         ('guardian_ended','English','Guardian link ended','Your guardian link has ended.'),
         ('guardian_ended','Turkish','Veli bağlantısı bitti','Veli bağlantın sona erdi.'),
-        ('guardian_ended','Arabic','انتهى ربط الولاية','انتهى ربط ولي الأمر الخاص بك.'),
-        ('guardian_ended','Russian','Связь с опекуном прекращена','Ваша связь опекунства прекращена.'),
+        ('guardian_ended','Arabic','انتهى ربط الولاية','انتهى الارتباط بين ولي الأمر والمراهق.'),
+        ('guardian_ended','Russian','Привязка опекуна отменена','Привязка «подросток — опекун» отменена.'),
         ('guardian_ended','Greek','Η σύνδεση κηδεμόνα έληξε','Η σύνδεση κηδεμόνα έχει λήξει.'),
-        ('guardian_ended','French','Lien de tutelle terminé','Ton lien de tutelle est terminé.'),
+        ('guardian_ended','French','Lien de tutelle terminé','Le lien de tutelle a pris fin.'),
         ('guardian_ended','Spanish','Vínculo de tutor finalizado','Tu vínculo de tutor ha terminado.'),
         ('guardian_ended','German','Aufsichtsverknüpfung beendet','Deine Aufsichtsverknüpfung wurde beendet.'),
         ('guardian_ended','Persian','پیوند سرپرستی پایان یافت','پیوند سرپرستی شما پایان یافت.')
@@ -702,7 +702,9 @@ $fn$;
 
 -- ─── 7. The birth-date note ─────────────────────────────────────────────────
 -- A flag and a time, never the dates. removed_minor_at remembers that an under-18 date was taken off, so under-18 -> empty -> 18+ ends in the same flag.
--- A fault here never blocks or fails a profile save. Ageing without an edit is not a flag.
+-- Only while the draw is on for that account: with 'testers' for listed testers, with 'on' for everyone. Birth-date changes made while it is off
+-- are deliberately not recorded. A fault here never blocks or fails a profile save (a warning with the function name and SQLSTATE only).
+-- Ageing without an edit is not a flag.
 CREATE OR REPLACE FUNCTION private.draw_note_birthdate()
   RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $fn$
@@ -711,6 +713,7 @@ DECLARE
   v_was_minor boolean;
 BEGIN
   BEGIN
+    IF private.part_mode(NEW.id, 'draw') = 'off' THEN RETURN NULL; END IF;
     v_today := private.cyprus_day(now());
     v_was_minor := OLD.date_of_birth IS NOT NULL AND NOT private.is_adult_on(OLD.date_of_birth, v_today);
     IF v_was_minor AND NEW.date_of_birth IS NULL THEN
@@ -723,7 +726,7 @@ BEGIN
       ON CONFLICT (user_id) DO UPDATE SET flagged_at = excluded.flagged_at, cleared_at = NULL, cleared_by = NULL;
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    NULL;
+    RAISE WARNING 'private.draw_note_birthdate: SQLSTATE %', SQLSTATE;
   END;
   RETURN NULL;
 END;
@@ -764,7 +767,7 @@ CREATE OR REPLACE FUNCTION private.draw_status(p_uid uuid, p_member uuid, p_lang
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
 AS $fn$
   SELECT w.week_start,
-         COALESCE(w.prize_i18n ->> COALESCE(p_lang, (SELECT p.preferred_language FROM public.profiles p WHERE p.id = p_member)), w.prize_i18n ->> 'English'),
+         COALESCE(NULLIF(btrim(w.prize_i18n ->> COALESCE(p_lang, (SELECT p.preferred_language FROM public.profiles p WHERE p.id = p_member))), ''), w.prize_i18n ->> 'English'),
          w.partner_name, w.award_on,
          CASE WHEN p_member IS NOT NULL THEN
            (SELECT count(*)::int FROM public.draw_tickets t WHERE t.user_id = p_member AND t.week_start = w.week_start AND t.is_test = w.is_test) END,
@@ -797,7 +800,7 @@ CREATE OR REPLACE FUNCTION private.draw_my_prize(p_uid uuid, p_lang text, p_now 
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
 AS $fn$
   SELECT w.id, r.role,
-         COALESCE(w.prize_i18n ->> COALESCE(p_lang, (SELECT p.preferred_language FROM public.profiles p WHERE p.id = p_uid)), w.prize_i18n ->> 'English'),
+         COALESCE(NULLIF(btrim(w.prize_i18n ->> COALESCE(p_lang, (SELECT p.preferred_language FROM public.profiles p WHERE p.id = p_uid))), ''), w.prize_i18n ->> 'English'),
          w.partner_name, w.award_on,
          CASE WHEN r.role IN ('winner','guardian') THEN d.code END,
          d.expires_at,
@@ -1462,7 +1465,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261342_checkin_draw.sql', 'd89d07bb1ec337f1c59a550a763f16b3b6a1cfd5ae64643c8ffbc7ee3593e79b')
+VALUES ('20261342_checkin_draw.sql', '7e7af3c9639f1a2532955afa2560d3746ced4ab9c0da0e415b50adc3d2981e41')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

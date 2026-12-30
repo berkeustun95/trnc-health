@@ -264,11 +264,55 @@ const adult = (db, o = {}) => P_(db, o)
   const kid = await teen(db); await join(db, kid); await link(db, kid, b)
   eq('7: a flagged adult is no guardian', await elig(db, kid), 'needs_guardian')
 
-  // a fault in the note never fails a profile save
+  // a fault in the note never fails a profile save, and says only where and which SQLSTATE. The mode is on, so the note is really reached.
   const f = await teen(db)
   await rows(db, 'ALTER TABLE public.draw_age_flags RENAME TO draw_age_flags_gone')
-  ok('7: the save works with the note broken', (await set(f, '1990-01-01')).ok)
+  const warned = []
+  let saved = true
+  await db.exec(`UPDATE public.profiles SET date_of_birth = '1990-01-01' WHERE id = '${f}'`, { onNotice: n => warned.push([n.severity, n.message]) }).catch(() => { saved = false })
+  ok('7: the save works with the note broken', saved)
   eq('7: and was saved', await val(db, `SELECT date_of_birth::text FROM public.profiles WHERE id='${f}'`), '1990-01-01')
+  eq('7: one warning, function name and SQLSTATE only', warned, [['WARNING', 'private.draw_note_birthdate: SQLSTATE 42P01']])
+}
+
+// ── 7b. nothing is recorded while the draw is off for the account ───────────
+{
+  const db = await build()
+  const set = (u, d) => rows(db, `UPDATE public.profiles SET date_of_birth = ${d ? `'${d}'` : 'NULL'} WHERE id = '${u}'`)
+  const row = u => rows(db, `SELECT flagged_at IS NOT NULL AS flagged, removed_minor_at IS NOT NULL AS removed FROM public.draw_age_flags WHERE user_id = '${u}'`)
+  // both roads to a flag: straight to 18+, and through an empty date
+  const both = async () => {
+    const a = await teen(db), b = await teen(db)
+    await set(a, '1990-01-01')
+    await set(b, null)
+    const mid = await row(b)
+    await set(b, '1990-01-01')
+    return [a, b, mid]
+  }
+  const FLAG = [{ flagged: true, removed: false }], FLAG_VIA_EMPTY = [{ flagged: true, removed: true }]
+
+  let [a, b, mid] = await both()
+  eq('7b off: under 18 to 18+ leaves no row', await row(a), [])
+  eq('7b off: under 18 to empty leaves no row, then or later', [mid, await row(b)], [[], []])
+  const early = await teen(db)
+  await set(early, null)
+
+  await setMode(db, 'testers')
+  const t1 = await teen(db), t2 = await teen(db), other = await teen(db)
+  for (const u of [t1, t2]) await rows(db, `INSERT INTO public.checkin_testers (user_id, added_by) VALUES ('${u}', '${ADMIN}')`)
+  await set(t1, '1990-01-01')
+  await set(t2, null)
+  eq('7b testers: a tester, removed date noted', await row(t2), [{ flagged: false, removed: true }])
+  await set(t2, '1990-01-01')
+  await set(other, '1990-01-01')
+  eq('7b testers: a tester is flagged, both roads', [await row(t1), await row(t2)], [FLAG, FLAG_VIA_EMPTY])
+  eq('7b testers: a non-tester is not', await row(other), [])
+
+  await setMode(db, 'on', W)
+  ;[a, b, mid] = await both()
+  eq('7b on: anyone is flagged, both roads', [await row(a), mid, await row(b)], [FLAG, [{ flagged: false, removed: true }], FLAG_VIA_EMPTY])
+  await set(early, '1990-01-01')
+  eq('7b on: a date removed while off was not remembered', await row(early), [])
 }
 
 // ── 8. old attempts and invites are cleared ─────────────────────────────────

@@ -475,6 +475,30 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
   }
 }
 
+// ── 14b. an empty or missing prize translation reads as English ─────────────
+{
+  const db = await build()
+  const w = await thisWeek(db)
+  await setMode(db, 'on', w)
+  const u = await person(db, 1)
+  await join(db, u)
+  // Turkish filled (the control), Greek empty, French blank, German missing
+  const prize = lit(JSON.stringify({ English: 'A made-up dinner', Turkish: 'Uydurma bir yemek', Greek: '', French: '   ' })) + '::jsonb'
+  await rows(db, `INSERT INTO public.draw_weeks (week_start, is_test, prize_i18n, award_on, published_at) VALUES ('${w}', false, ${prize}, date '${w}' + 9, '2026-12-01')`)
+  await visit(db, u, w)
+  eq('14b: drawn', await draw(db, w, '2099-01-01 10:00+00'), 'drawn')
+  const CASES = [['Turkish', 'filled (control)', 'Uydurma bir yemek'], ['Greek', 'empty', 'A made-up dinner'], ['French', 'blank', 'A made-up dinner'],
+    ['German', 'missing', 'A made-up dinner'], ['Klingon', 'unknown language', 'A made-up dinner']]
+  for (const [lang, name, want] of CASES) {
+    eq(`14b status, ${name}`, (await q(db, u, `SELECT prize FROM public.get_draw_status('${lang}')`)).rows, [{ prize: want }])
+    eq(`14b my prize, ${name}`, (await q(db, u, `SELECT prize FROM public.get_my_prize('${lang}')`)).rows, [{ prize: want }])
+  }
+  // the same through the profile's language, with no argument
+  await rows(db, `UPDATE public.profiles SET preferred_language = 'French' WHERE id = '${u}'`)
+  eq('14b: profile language, blank, status', (await q(db, u, 'SELECT prize FROM public.get_draw_status()')).rows, [{ prize: 'A made-up dinner' }])
+  eq('14b: profile language, blank, my prize', (await q(db, u, 'SELECT prize FROM public.get_my_prize()')).rows, [{ prize: 'A made-up dinner' }])
+}
+
 // ── 15. verify_schema.sql ───────────────────────────────────────────────────
 {
   const VERIFY = read(dir('../verify_schema.sql'))
@@ -534,7 +558,7 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
 
   const LANGS = ['English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']
   const KINDS = ['win_adult', 'win_child', 'win_guardian', 'guardian_request', 'guardian_ended']
-  const seen = {}
+  const seen = {}, titles = {}
   let n = 20
   for (const lang of [...LANGS, 'Klingon']) {
     const u = await person(db, n++, { lang: LANGS.includes(lang) ? lang : null })
@@ -544,8 +568,36 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
       const note = await rows(db, `SELECT type, title, body FROM public.notifications WHERE user_id = '${u}'`)
       eq(`16: one notice, ${lang} ${k}`, note.map(x => x.type), [k.startsWith('win') ? 'draw_win' : k])
       seen[`${lang}/${k}`] = note[0]?.body
+      titles[`${lang}/${k}`] = note[0]?.title
     }
   }
+  // the draw is picked on the Monday after its week: no body may say "this week"
+  const WIN = {
+    English: 'You won the weekly draw. Open ADA to see your prize code.', Turkish: 'Haftalık çekilişi kazandın. Ödül kodunu görmek için ADA\'yı aç.',
+    Arabic: 'فزت في السحب الأسبوعي. افتح ADA لرؤية رمز جائزتك.', Russian: 'Вы выиграли еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.',
+    Greek: 'Κερδίσατε την εβδομαδιαία κλήρωση. Ανοίξτε το ADA για να δείτε τον κωδικό του δώρου.', French: 'Vous avez gagné le tirage hebdomadaire. Ouvrez ADA pour voir votre code du lot.',
+    Spanish: 'Has ganado el sorteo semanal. Abre ADA para ver tu código de premio.', German: 'Du hast die wöchentliche Verlosung gewonnen. Öffne ADA, um deinen Gewinncode zu sehen.',
+    Persian: 'شما برنده قرعه‌کشی هفتگی شدید. برای دیدن کد جایزه ADA را باز کنید.' }
+  const CHILD = {
+    English: 'You won the weekly draw. Your guardian has the prize code.', Turkish: 'Haftalık çekilişi kazandın. Ödül kodu velinde.',
+    Arabic: 'فزت في السحب الأسبوعي. رمز الجائزة لدى ولي أمرك.', Russian: 'Ты выиграл(а) еженедельный розыгрыш. Код приза у твоего опекуна.',
+    Greek: 'Κέρδισες την εβδομαδιαία κλήρωση. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.', French: 'Tu as gagné le tirage hebdomadaire. C\'est ton tuteur qui a le code du lot.',
+    Spanish: 'Has ganado el sorteo semanal. Tu tutor tiene el código del premio.', German: 'Du hast die wöchentliche Verlosung gewonnen. Den Gewinncode hat deine Aufsichtsperson.',
+    Persian: 'تو برنده قرعه‌کشی هفتگی شدی. کد جایزه پیش سرپرست توست.' }
+  for (const l of LANGS) {
+    eq(`16: ${l} win_adult text`, seen[`${l}/win_adult`], WIN[l])
+    eq(`16: ${l} win_child text`, seen[`${l}/win_child`], CHILD[l])
+  }
+  for (const [key, want] of Object.entries({
+    'English/win_guardian': 'The teen you are guardian of won the weekly draw. Open ADA to see the prize code.',
+    'Turkish/win_guardian': 'Velisi olduğun genç haftalık çekilişi kazandı. Ödül kodunu görmek için ADA\'yı aç.',
+    'Arabic/win_guardian': 'المراهق الذي أنت ولي أمره فاز في السحب الأسبوعي. افتح ADA لرؤية رمز الجائزة.',
+    'Russian/win_guardian': 'Подросток под вашей опекой выиграл еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.',
+    'Russian/guardian_ended': 'Привязка «подросток — опекун» отменена.',
+    'Arabic/guardian_ended': 'انتهى الارتباط بين ولي الأمر والمراهق.',
+    'French/guardian_ended': 'Le lien de tutelle a pris fin.' })) eq(`16: ${key} text`, seen[key], want)
+  eq('16: Russian guardian_ended title', titles['Russian/guardian_ended'], 'Привязка опекуна отменена')
+  eq('16: German guardian_request title', titles['German/guardian_request'], 'Anfrage zur Aufsicht')
   for (const k of KINDS) {
     eq(`16: ${k} has nine different bodies`, new Set(LANGS.map(l => seen[`${l}/${k}`])).size, 9)
     eq(`16: ${k} falls back to English`, seen[`Klingon/${k}`], seen[`English/${k}`])

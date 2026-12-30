@@ -432,7 +432,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261339_event_poster_protection.sql', '0a54a03857fed5feda8b182ac80309c4ec13711949895801c2feec37a4641098'),
   ('20261340_undo_event_poster_protection.sql', 'd41fd88d31ca767880bfc91c9330df4211605c73e55dd9f9da648f2ad2bd8918'),
   ('20261341_checkin_parts.sql', '07d75db3c47a9ae556056c496c138aca7218cba8b44279948abdbe30a1867166'),
-  ('20261342_checkin_draw.sql', 'd89d07bb1ec337f1c59a550a763f16b3b6a1cfd5ae64643c8ffbc7ee3593e79b'),
+  ('20261342_checkin_draw.sql', '7e7af3c9639f1a2532955afa2560d3746ced4ab9c0da0e415b50adc3d2981e41'),
   ('20261343_checkin_questions.sql', '700b7f78d05471ee282545a9bef236a26ee42302217fdf8ef88179d1f911e6fd'),
   ('20261344_checkin_photos.sql', '873529364c8b22ccf02089eafe0efbbd4cc2c44f885b474436c807c042d86f92'),
   ('20261345_hidden_spots.sql', 'f2337d97d462c967a57bb0b375e34beb5839e6348b95f6c6383d1a22c7ce53a7'),
