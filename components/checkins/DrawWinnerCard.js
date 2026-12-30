@@ -38,7 +38,7 @@ function Card({ uid, lang, onOpen }) {
 
 const s = StyleSheet.create({
   card:  { flexDirection: 'row', alignItems: 'center', gap: space[12], marginTop: space[12], padding: space[16],
-           minHeight: TAP, borderRadius: radii.card, backgroundColor: colors.primaryDark },
+           minHeight: TAP, borderRadius: radii.widget, backgroundColor: colors.primaryDark },
   icon:  { width: TAP, height: TAP, borderRadius: TAP / 2, alignItems: 'center', justifyContent: 'center',
            backgroundColor: 'rgba(255,255,255,0.18)' },
   text:  { flex: 1, gap: 2 },

@@ -193,6 +193,14 @@ describe('Profil rows', () => {
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
+  test('a winner whose guardian cannot see the prize: not called linked', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'won_recently', tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian')] },
+      get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: false })] } })
+    await rows()
+    expect(screen.getByText(text('drawRowGuardianNone'))).toBeTruthy()
+    expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
+  })
+
   test('a waiting question wins over an old guardian link', async () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'needs_guardian', tickets: 0 })] }, get_my_guardian_links: { data: [link('guardian'), link('waiting')] } })
     await rows()

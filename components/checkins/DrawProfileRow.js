@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import { colors, type, space, press, TAP } from '../../constants/theme'
 import { t, tCount, localDigits } from '../../constants/i18n'
-import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian } from '../../utils/checkinDraw'
+import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian, openChildPrize } from '../../utils/checkinDraw'
 import { useServerRead } from './draw/useServerRead'
 
 const STATE_TEXT = { join: 'drawJoin', step: 'drawPillStep', paused: 'drawPauseTitle', agecheck: 'drawAgeTitle' }
@@ -67,7 +67,7 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
 
   const tickets = surface === 'count' ? status.status.tickets : null
   const guardianKey = has('waiting') ? 'drawRowGuardianAsk'
-    : hasUnfitGuardian(links, eligibility) ? 'drawRowGuardianNone'
+    : hasUnfitGuardian(links, eligibility) || openChildPrize(prizes)?.guardian_ready === false ? 'drawRowGuardianNone'
     : has('guardian') ? 'drawRowGuardianLinked'
     : has('code') ? 'drawRowGuardianWait'
     : surface === 'step' ? 'drawRowGuardianNone' : null

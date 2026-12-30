@@ -10,7 +10,7 @@ import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, Body, Mascot, CodeText, fill, cyprusDay, guardianButtonScale } from './common'
 import { useServerRead } from './useServerRead'
 
-function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
+function Prize({ prize, lang, onWriteUs, noGuardian, linked, onGuardian }) {
   const { role, state } = prize
   const active = state === 'active'
   const lastDay = cyprusDay(prize.expires_at, lang)
@@ -23,8 +23,9 @@ function Prize({ prize, lang, onWriteUs, noGuardian, onGuardian }) {
         <Text style={s.prize}>{prize.prize}</Text>
         {!!prize.partner_name && <Text style={s.sub}>{fill('drawFromPartner', lang, { partner: prize.partner_name })}</Text>}
         {role !== 'child' && <CodeText code={prize.code} shown={formatPrizeCode(prize.code)} struck={!active} />}
+        {role === 'child' && active && noGuardian && linked && <Text style={s.body}>{t('drawErrGuardianNotEligible', lang)}</Text>}
         {role === 'child' && active && <Text style={s.body}>{t(noGuardian ? 'drawChildNoGuardian' : 'drawChildCode', lang)}</Text>}
-        {role === 'child' && active && noGuardian && <Button maxScale={guardianButtonScale(lang)} title={t('drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
+        {role === 'child' && active && noGuardian && <Button maxScale={guardianButtonScale(lang)} title={t(linked ? 'drawGuardianTitle' : 'drawAddGuardian', lang)} onPress={onGuardian} fullWidth wrap />}
         {!active && <Text style={s.state}>{t(state === 'used' ? 'drawCodeUsed' : 'drawCodeOver', lang)}</Text>}
         {active && role !== 'child' && <Text style={s.body}>{t('drawShowCode', lang)}</Text>}
         {active && !!lastDay && <Text style={s.sub}>{fill('drawLastDay', lang, { date: lastDay })}</Text>}
@@ -55,10 +56,12 @@ export default function PrizeView({ session, lang, links, linksRead, status, onG
   // The server's guardian_ready decides, prize by prize. Without it, the links: only a list that was read can
   // say there is no guardian. The server gives the code to a current valid one only.
   const noGuardian = !!linksRead && (!links.some(l => l.kind === 'guardian') || hasUnfitGuardian(links, status?.eligibility))
+  // One is linked but cannot collect: adding another starts with that link.
+  const linked = !!linksRead && links.some(l => l.kind === 'guardian')
   if (!prizes.length) return <EmptyState icon="gift-outline" title={t('drawNoPrize', lang)} />
   return (
     <>
-      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} noGuardian={p.guardian_ready == null ? noGuardian : !p.guardian_ready} onGuardian={onGuardian} /></View>)}
+      {prizes.map(p => <View key={p.week_id} style={s.group}><Prize prize={p} lang={lang} onWriteUs={onWriteUs} linked={linked} noGuardian={p.guardian_ready == null ? noGuardian : !p.guardian_ready} onGuardian={onGuardian} /></View>)}
       {mailFailed && <Text style={s.body} selectable>{fill('drawEmailFallback', lang, { email })}</Text>}
     </>
   )

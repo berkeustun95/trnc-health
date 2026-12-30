@@ -44,7 +44,6 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const [stack, setStack] = useState(() => [...new Set(['main', from, initialView].filter(Boolean).map(viewFor))])
   const anonymous = !!session?.user?.is_anonymous
   const top = stack[stack.length - 1]
-  const view = anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
   const open = next => setStack(s => (s[s.length - 1] === next ? s : [...s, next]))
   const back = () => setStack(s => s.slice(0, -1))
   const [draft, setDraft] = useState({ uid: null, code: '', agreed: false })   // the child's code and consent tick, kept while the rules are read
@@ -52,6 +51,13 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const sent = useRef(false)                    // a waiting prize or question opens itself once
   const [join, setJoin] = useState(null)        // { uid, busy, error, stale }
   const [mailFailed, setMailFailed] = useState(false)
+  const mine = data && data.uid === uid ? data : null
+  // No row only means no prize this week: prizes and guardian links live on without one.
+  const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
+    || (mine.parts.ok && !mine.parts.parts.draw)
+    || (mine.rules.ok && !mine.rules.rules))
+  // Switched off there is one screen, whichever view was asked for: one title, one way back.
+  const view = off || (anonymous && ACCOUNT_VIEWS.includes(top)) ? 'main' : top
   const request = useRef(0)
   const joinLock = useRef(false)
   const uidRef = useRef(uid)
@@ -92,14 +98,9 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     return () => { backRef.current = null }
   }, [backRef, view])
 
-  const mine = data && data.uid === uid ? data : null
   const myJoin = join && join.uid === uid ? join : null
   const status = mine?.status.ok ? mine.status.status : null
   const failed = !!mine && !mine.status.ok && mine.status.code !== 'MISSING'
-  // No row only means no prize this week: prizes and guardian links live on without one.
-  const off = !!mine && (mine.status.code === 'MISSING' || mine.parts.code === 'MISSING'
-    || (mine.parts.ok && !mine.parts.parts.draw)
-    || (mine.rules.ok && !mine.rules.rules))
   // "No prize this week" is said only when every read answered and the draw is on.
   const noPrize = !!mine && mine.status.ok && !mine.status.status && mine.parts.ok && mine.parts.parts.draw
     && mine.rules.ok && !!mine.rules.rules
@@ -109,7 +110,6 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   // Switched off on the server, a link that exists can still be seen and ended. Nothing else is offered.
   const offLinks = off ? mine.links.filter(l => l.kind === 'guardian' || l.kind === 'teen') : []
   const hasOffLinks = offLinks.length > 0
-  useEffect(() => { if (hasOffLinks) setStack(['main']) }, [hasOffLinks])
 
   // Every draw push lands here, so what it was about is found and opened.
   useEffect(() => {
@@ -150,7 +150,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     if (off) {
       if (hasOffLinks) return <OffLinks key={uid} lang={lang} links={offLinks} reload={load} />
       // Unread is not the same as none.
-      if (mine.linksFailed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={load} />
+      if (mine.linksFailed) return <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
       return <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />
     }
     if (view === 'main') {

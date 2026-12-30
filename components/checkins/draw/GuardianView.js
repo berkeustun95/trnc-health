@@ -5,7 +5,7 @@ import { View, Text, Share, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
-import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode, hasUnfitGuardian } from '../../../utils/checkinDraw'
+import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode, hasUnfitGuardian, openChildPrize } from '../../../utils/checkinDraw'
 import { Card, Button, ErrorState, InlineAlert, ConfirmDialog } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
 import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime, guardianButtonScale } from './common'
@@ -115,6 +115,14 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
     <Button variant={variant} title={t(title, lang)} onPress={getCode} loading={busy === 'code'} disabled={!!busy} fullWidth wrap />
   )
 
+  // A recent winner earns no tickets for a while, so they are never promised any: the prize's own line, or none.
+  const childPrize = openChildPrize(prizes)
+  const resting = status?.eligibility === 'won_recently'
+  const bodyFor = (prizeKey, ticketKey) => {
+    const key = childPrize ? prizeKey : resting ? null : ticketKey
+    return key ? <Body text={t(key, lang)} center /> : null
+  }
+
   if (waiting) {
     const name = waiting.other_name
     return (
@@ -132,25 +140,24 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
   if (guardian) {
     const name = guardian.other_name
     // A winner's status says 'won_recently', so for them only the prize can tell.
-    const unfit = hasUnfitGuardian(links, status?.eligibility)
-      || !!prizes?.some(p => p.state === 'active' && p.guardian_ready === false)
+    const unfit = hasUnfitGuardian(links, status?.eligibility) || childPrize?.guardian_ready === false
     return (
       <>
         {unfit ? (
           <>
-            <Body text={t('drawErrGuardianNotEligible', lang)} center />
+            <InlineAlert message={t('drawErrGuardianNotEligible', lang)} />
             <Body text={t('drawGuardUnfitHint', lang)} center />
           </>
         ) : (
           <>
             <Heading k="drawLinkedHead" lang={lang} center />
-            <Body text={t('drawLinkedBody', lang)} center />
+            {bodyFor('drawChildCode', 'drawLinkedBody')}
           </>
         )}
         <Card style={s.card}>
           <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
           {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
-          <Button variant="outline" title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
+          <Button variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
         </Card>
         {alert}
         {!unfit && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
@@ -194,7 +201,7 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
     return (
       <>
         <Heading k="drawEndedHead" lang={lang} center />
-        <Body text={t('drawEndedBody', lang)} center />
+        {bodyFor('drawChildNoGuardian', 'drawEndedBody')}
         {alert}
         {newCode('drawAddNewGuardian')}
       </>

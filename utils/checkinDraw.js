@@ -283,6 +283,12 @@ export function cyprusWallClock(iso) {
 export const prizeToAnnounce = prizes =>
   prizes?.find(p => p.state === 'active' && (p.role !== 'child' || !p.seen)) ?? null
 
+// A child's prize still waiting to be collected; one that no guardian can see comes first.
+export function openChildPrize(prizes) {
+  const open = (prizes ?? []).filter(p => p.state === 'active' && p.role === 'child')
+  return open.find(p => p.guardian_ready === false) ?? open[0] ?? null
+}
+
 // { closed, days, hours, minutes } until Sunday 23:59, or null when the week is unreadable.
 export function timeLeftInWeek(weekStart, now = Date.now()) {
   const closes = weekClosesAt(weekStart)
