@@ -442,7 +442,7 @@ WITH ondisk (filename, checksum) AS (VALUES
   ('20261349_undo_checkin_draw.sql', '0cad06d77037f3248d609b34480e7a2b8d11208aed194079f102e46a8c9e727d'),
   ('20261350_undo_checkin_parts.sql', 'a97fd1f656aa5e1fc764e7f0727ff9f7ee14a10134435e8c71f4f9087549d0e9'),
   ('20261351_checkin_draw_gaps.sql', '0fe9b6e3894f2d077221e14dad3fb18a1bf4d62390bd05b151268f835a1eee5e'),
-  ('20261352_checkin_open_prize.sql', '942c725f6ba948c27f8b142f0749a7fc7091661559b05aeaad96af88c1da1c50')
+  ('20261352_checkin_open_prize.sql', '1e774b4c95d1ea0a5703fd0efc41e4e2c754f9dea6f3ff8575f90b83a7227df5')
 )
 SELECT * FROM (
   -- NEVER APPLIED — committed and forgotten. Apply it, or delete the file.

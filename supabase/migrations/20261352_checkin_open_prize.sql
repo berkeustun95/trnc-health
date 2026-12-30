@@ -1,5 +1,6 @@
 -- ============================================================================
--- An open prize stays visible while the weekly draw is off, and its winner under 18 can still add a guardian
+-- An open prize stays visible while the weekly draw is off, its winner under 18 can still add a guardian,
+-- and a birth-date change from under 18 to 18+ is noted while such a prize is open
 -- ============================================================================
 -- Changes 20261342 and 20261351. Applied files are never edited. Needs 20261351. Never writes checkin_part_settings.
 --
@@ -18,10 +19,24 @@
 -- refused. An adult who types a code that may not be claimed gets the same answer as for an unknown code, and the try is counted.
 -- The invite is listed (get_my_guardian_links) to that winner, and to the adult who claimed it, only while the prize is open.
 --
--- With the draw on, every answer is as before. Marking a code used and the admin list are not changed.
+-- With the draw on, every answer is as before. Marking a code used and the prize-week admin list are not changed.
+--
+-- BIRTH-DATE NOTES (public.draw_age_flags: a mark and a time, never a date of birth)
+--   * Draw on for the account: recorded as before, in flagged_at / removed_minor_at. One case goes to off_flagged_at instead: an empty
+--     date changed to 18+ where the only noted removal is off_removed_minor_at (recorded while off). flagged_at, removed_minor_at,
+--     cleared_at and cleared_by are not touched, so the note stays removable and an admin's clearing stays.
+--   * Draw off for the account: recorded only while ANY real prize of a winner under 18 is open (with or without a guardian, and also
+--     if that winner has turned 18 since), in off_flagged_at / off_removed_minor_at. An under-18 date taken off and an 18+ date set
+--     later counts as one change. With no such prize open, nothing is recorded.
+--   * A marked account is refused as a guardian the same way in both cases.
+--   * Removal: the daily cleanup (draw-cleanup) empties the two off_ columns once no such prize is open, and deletes a row that then
+--     holds nothing. An off change and that cleanup never write the other columns. An admin can clear either kind.
+--   * Who can read or write the table: no API role (RLS on, no policy, no grant). Admins see open marks (user id, name, time)
+--     through public.admin_list_draw_flags and clear them through public.admin_clear_draw_flag.
 --
 -- NO UNDO FILE (as with 20261351): reverting is a new numbered file with the earlier bodies. The held undo 20261349 still applies after
--- this file; it leaves private.draw_child_prize_open behind, which nothing calls then and no API role can run.
+-- this file; it leaves private.draw_child_prize_open and private.draw_any_child_prize_open behind, which nothing calls then and no API
+-- role can run.
 --
 --   gh workflow run supabase-migrate -f file=20261352_checkin_open_prize.sql     (dry), then -f apply=true
 -- ============================================================================
@@ -47,7 +62,12 @@ BEGIN
       ('private.guardian_confirm(uuid,boolean,timestamptz)', 'ae8ecb7f36d73c4baaf30b59d7d30417', 'c7a338abfd1f1acd840e0ea29f79c4e4'),
       ('private.guardian_claim(uuid,text,text,timestamptz)', 'e8dd316123625b53632e7023f6db13f8', 'af2c10d4b5c7651ee3ea553e34a7775a'),
       ('private.guardian_mine(uuid,timestamptz)', 'ab01f9c772e089381e780883e648f56b', '26d3419f8c0e9c1719cd1c2d2c28e2ac'),
-      ('public.mark_draw_prize_seen(uuid)', '75064a2de1424273bb4e7a7179d1fcbd', 'f2a379a9fef1458d80b16ba5a0682750')) AS v(sig, before, after) LOOP
+      ('public.mark_draw_prize_seen(uuid)', '75064a2de1424273bb4e7a7179d1fcbd', 'f2a379a9fef1458d80b16ba5a0682750'),
+      ('private.draw_age_flagged(uuid)', '7876f642752dec7e208e8700ef24e1a5', 'b260c199b85c27e02af1ddf693378e9c'),
+      ('private.draw_note_birthdate()', '3f474467a22e1320d1e4d0ad76d2245b', 'cb791901b7ac30687c7243033b3747be'),
+      ('private.draw_cleanup(timestamptz)', 'c6969711e9bc402ae20a07855283add0', '1f76bbb06ef8e252b7584ef17058d87b'),
+      ('public.admin_list_draw_flags()', 'b9c22fa8ece1bf77ec72204ac2a53d5b', '44a8a935980f9629165f85ba19948fbb'),
+      ('public.admin_clear_draw_flag(uuid)', '8aa94b7378da1325749cd20640791db4', 'edf0e0380f1bae02ce2f6c477b1292c4')) AS v(sig, before, after) LOOP
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig);
     IF v_md5 IS DISTINCT FROM r.before AND v_md5 IS DISTINCT FROM r.after THEN
       RAISE EXCEPTION 'REFUSING: % is not the text this file was written against (live md5 %, expected % or %). Nothing applied.', r.sig, COALESCE(v_md5, '(missing)'), r.before, r.after;
@@ -57,6 +77,10 @@ BEGIN
   SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_child_prize_open(uuid,timestamptz)');
   IF v_md5 IS NOT NULL AND v_md5 IS DISTINCT FROM 'a1c34d5649fba9df86073bcbc77fa9a7' THEN
     RAISE EXCEPTION 'REFUSING: private.draw_child_prize_open(uuid,timestamptz) already exists with another body. Nothing applied.';
+  END IF;
+  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)');
+  IF v_md5 IS NOT NULL AND v_md5 IS DISTINCT FROM '7cdf84c1d07f6d92e8f3f95db90762c3' THEN
+    RAISE EXCEPTION 'REFUSING: private.draw_any_child_prize_open(timestamptz) already exists with another body. Nothing applied.';
   END IF;
   PERFORM set_config('ada.m1352_mode', COALESCE((SELECT s.mode FROM public.checkin_part_settings s WHERE s.part = 'draw'), '(no row)'), true);
 END $pre$;
@@ -262,7 +286,137 @@ BEGIN
 END;
 $fn$;
 
--- ─── Grants: as before, and nothing for the new function ────────────────────
+-- ─── The birth-date note ────────────────────────────────────────────────────
+ALTER TABLE public.draw_age_flags
+  ADD COLUMN IF NOT EXISTS off_flagged_at       timestamptz,
+  ADD COLUMN IF NOT EXISTS off_removed_minor_at timestamptz;
+
+-- Any winner under 18 (as at the draw) with a real prize still to be collected.
+CREATE OR REPLACE FUNCTION private.draw_any_child_prize_open(p_now timestamptz)
+  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.draw_wins d JOIN public.draw_weeks w ON w.id = d.week_id
+                  WHERE d.needs_guardian AND NOT w.is_test AND d.code IS NOT NULL
+                    AND d.used_at IS NULL AND d.cancelled_at IS NULL AND d.expires_at > p_now)
+$fn$;
+
+CREATE OR REPLACE FUNCTION private.draw_age_flagged(p_uid uuid)
+  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.draw_age_flags f WHERE f.user_id = p_uid
+                  AND ((f.flagged_at IS NOT NULL AND f.cleared_at IS NULL) OR f.off_flagged_at IS NOT NULL))
+$fn$;
+
+-- A flag and a time, never the dates. A removal column remembers that an under-18 date was taken off, so under-18 -> empty -> 18+ ends in
+-- the same flag. Draw on for the account ('testers' for listed testers, 'on' for everyone): flagged_at / removed_minor_at, except that an
+-- empty date changed to 18+ resting only on off_removed_minor_at goes to off_flagged_at and touches no other column. Draw off for
+-- the account: only while a real prize of a winner under 18 is open, and only off_flagged_at / off_removed_minor_at.
+-- A fault here never blocks or fails a profile save (a warning with the function name and SQLSTATE only). Ageing without an edit is not a flag.
+CREATE OR REPLACE FUNCTION private.draw_note_birthdate()
+  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  v_off       boolean;
+  v_today     date;
+  v_was_minor boolean;
+BEGIN
+  BEGIN
+    v_off := private.part_mode(NEW.id, 'draw') = 'off';
+    IF v_off THEN
+      IF NOT private.draw_any_child_prize_open(now()) THEN RETURN NULL; END IF;
+    END IF;
+    v_today := private.cyprus_day(now());
+    v_was_minor := OLD.date_of_birth IS NOT NULL AND NOT private.is_adult_on(OLD.date_of_birth, v_today);
+    IF v_was_minor AND NEW.date_of_birth IS NULL THEN
+      IF v_off THEN
+        INSERT INTO public.draw_age_flags (user_id, off_removed_minor_at) VALUES (NEW.id, now())
+        ON CONFLICT (user_id) DO UPDATE SET off_removed_minor_at = excluded.off_removed_minor_at;
+      ELSE
+        INSERT INTO public.draw_age_flags (user_id, removed_minor_at) VALUES (NEW.id, now())
+        ON CONFLICT (user_id) DO UPDATE SET removed_minor_at = excluded.removed_minor_at;
+      END IF;
+    ELSIF private.is_adult_on(NEW.date_of_birth, v_today)
+          AND (v_was_minor OR (OLD.date_of_birth IS NULL AND EXISTS (
+                 SELECT 1 FROM public.draw_age_flags f WHERE f.user_id = NEW.id
+                    AND (f.removed_minor_at IS NOT NULL OR f.off_removed_minor_at IS NOT NULL)))) THEN
+      IF v_off OR (NOT v_was_minor AND NOT EXISTS (
+           SELECT 1 FROM public.draw_age_flags f WHERE f.user_id = NEW.id AND f.removed_minor_at IS NOT NULL)) THEN
+        INSERT INTO public.draw_age_flags (user_id, off_flagged_at) VALUES (NEW.id, now())
+        ON CONFLICT (user_id) DO UPDATE SET off_flagged_at = excluded.off_flagged_at;
+      ELSE
+        INSERT INTO public.draw_age_flags (user_id, flagged_at) VALUES (NEW.id, now())
+        ON CONFLICT (user_id) DO UPDATE SET flagged_at = excluded.flagged_at, cleared_at = NULL, cleared_by = NULL;
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'private.draw_note_birthdate: SQLSTATE %', SQLSTATE;
+  END;
+  RETURN NULL;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION private.draw_cleanup(p_now timestamptz)
+  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  v_today date := private.cyprus_day(p_now);
+BEGIN
+  -- A teen who turned 18: the link ends, tickets stay. Not while a prize that only the guardian can collect is still open.
+  UPDATE public.guardian_links l SET ended_at = p_now
+   WHERE l.ended_at IS NULL AND private.draw_self_adult(l.child_id, p_now)
+     AND NOT EXISTS (SELECT 1 FROM public.draw_wins d WHERE d.user_id = l.child_id AND d.needs_guardian
+                      AND d.used_at IS NULL AND d.code IS NOT NULL AND d.expires_at > p_now);
+  DELETE FROM public.guardian_links WHERE ended_at < p_now - interval '30 days';
+  DELETE FROM public.guardian_attempts WHERE at < p_now - interval '24 hours';
+  DELETE FROM public.guardian_invites WHERE created_at < p_now - interval '48 hours';
+  UPDATE public.draw_wins SET code = NULL
+   WHERE code IS NOT NULL AND (used_at < p_now - interval '30 days' OR expires_at < p_now - interval '30 days');
+  DELETE FROM public.draw_tickets WHERE week_start + 6 < v_today - 90;
+  DELETE FROM public.draw_ticket_misses WHERE at < p_now - interval '90 days';
+  DELETE FROM public.draw_cooldowns WHERE until <= v_today;
+  -- Notes made while the draw was off last only while a real prize of a winner under 18 is open.
+  IF NOT private.draw_any_child_prize_open(p_now) THEN
+    UPDATE public.draw_age_flags SET off_flagged_at = NULL, off_removed_minor_at = NULL
+     WHERE off_flagged_at IS NOT NULL OR off_removed_minor_at IS NOT NULL;
+    DELETE FROM public.draw_age_flags WHERE flagged_at IS NULL AND removed_minor_at IS NULL AND cleared_at IS NULL AND cleared_by IS NULL;
+  END IF;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_list_draw_flags()
+  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $fn$
+BEGIN
+  PERFORM private.admin_gate();
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('user_id', f.user_id, 'name', COALESCE(p.full_name, p.display_name), 'flagged_at', f.at)
+                                    ORDER BY f.at), '[]'::jsonb)
+            FROM (SELECT x.user_id, CASE WHEN x.flagged_at IS NOT NULL AND x.cleared_at IS NULL THEN x.flagged_at ELSE x.off_flagged_at END AS at
+                    FROM public.draw_age_flags x) f
+            LEFT JOIN public.profiles p ON p.id = f.user_id
+           WHERE f.at IS NOT NULL);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_clear_draw_flag(p_user_id uuid)
+  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  v_admin uuid := private.admin_gate();
+BEGIN
+  UPDATE public.draw_age_flags SET cleared_at = now(), cleared_by = v_admin, removed_minor_at = NULL,
+         off_flagged_at = NULL, off_removed_minor_at = NULL
+   WHERE user_id = p_user_id AND flagged_at IS NOT NULL AND cleared_at IS NULL;
+  IF FOUND THEN RETURN; END IF;
+  -- only a note made while off is open: the other columns stay as they are
+  UPDATE public.draw_age_flags SET off_flagged_at = NULL, off_removed_minor_at = NULL
+   WHERE user_id = p_user_id AND off_flagged_at IS NOT NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND'; END IF;
+  DELETE FROM public.draw_age_flags
+   WHERE user_id = p_user_id AND flagged_at IS NULL AND removed_minor_at IS NULL AND cleared_at IS NULL AND cleared_by IS NULL;
+END;
+$fn$;
+
+-- ─── Grants: as before, and nothing for the new functions ───────────────────
 DO $grants$
 DECLARE
   r record;
@@ -274,7 +428,13 @@ BEGIN
       ('private.guardian_confirm(uuid,boolean,timestamptz)', ''),
       ('private.guardian_claim(uuid,text,text,timestamptz)', ''),
       ('private.guardian_mine(uuid,timestamptz)', ''),
-      ('public.mark_draw_prize_seen(uuid)', 'authenticated')) AS v(sig, grantees) LOOP
+      ('public.mark_draw_prize_seen(uuid)', 'authenticated'),
+      ('private.draw_any_child_prize_open(timestamptz)', ''),
+      ('private.draw_age_flagged(uuid)', ''),
+      ('private.draw_note_birthdate()', ''),
+      ('private.draw_cleanup(timestamptz)', ''),
+      ('public.admin_list_draw_flags()', 'authenticated'),
+      ('public.admin_clear_draw_flag(uuid)', 'authenticated')) AS v(sig, grantees) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', r.sig);
     IF r.grantees <> '' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %s', r.sig, r.grantees); END IF;
   END LOOP;
@@ -293,7 +453,13 @@ BEGIN
       ('private.guardian_confirm(uuid,boolean,timestamptz)', '', 'c7a338abfd1f1acd840e0ea29f79c4e4'),
       ('private.guardian_claim(uuid,text,text,timestamptz)', '', 'af2c10d4b5c7651ee3ea553e34a7775a'),
       ('private.guardian_mine(uuid,timestamptz)', '', '26d3419f8c0e9c1719cd1c2d2c28e2ac'),
-      ('public.mark_draw_prize_seen(uuid)', 'authenticated', 'f2a379a9fef1458d80b16ba5a0682750')) AS v(sig, grantees, after) LOOP
+      ('public.mark_draw_prize_seen(uuid)', 'authenticated', 'f2a379a9fef1458d80b16ba5a0682750'),
+      ('private.draw_any_child_prize_open(timestamptz)', '', '7cdf84c1d07f6d92e8f3f95db90762c3'),
+      ('private.draw_age_flagged(uuid)', '', 'b260c199b85c27e02af1ddf693378e9c'),
+      ('private.draw_note_birthdate()', '', 'cb791901b7ac30687c7243033b3747be'),
+      ('private.draw_cleanup(timestamptz)', '', '1f76bbb06ef8e252b7584ef17058d87b'),
+      ('public.admin_list_draw_flags()', 'authenticated', '44a8a935980f9629165f85ba19948fbb'),
+      ('public.admin_clear_draw_flag(uuid)', 'authenticated', 'edf0e0380f1bae02ce2f6c477b1292c4')) AS v(sig, grantees, after) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN RAISE EXCEPTION '1352: % is missing', r.sig; END IF;
     SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ', ' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END), '')
       INTO v_got
@@ -315,13 +481,27 @@ BEGIN
       ('private.guardian_confirm(uuid,boolean,timestamptz)'),
       ('private.guardian_claim(uuid,text,text,timestamptz)'),
       ('private.guardian_mine(uuid,timestamptz)'),
-      ('public.mark_draw_prize_seen(uuid)')) AS v(sig) LOOP
+      ('public.mark_draw_prize_seen(uuid)'),
+      ('private.draw_age_flagged(uuid)'),
+      ('private.draw_note_birthdate()'),
+      ('private.draw_cleanup(timestamptz)'),
+      ('public.admin_list_draw_flags()'),
+      ('public.admin_clear_draw_flag(uuid)')) AS v(sig) LOOP
     IF (SELECT p.proowner::regrole::text || ' ' || COALESCE(p.proacl::text, 'default') FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)) IS DISTINCT FROM current_setting('ada.m1352_' || md5(r.sig), true) THEN
       RAISE EXCEPTION '1352: the owner or the grants of % changed', r.sig;
     END IF;
   END LOOP;
   IF COALESCE((SELECT s.mode FROM public.checkin_part_settings s WHERE s.part = 'draw'), '(no row)') IS DISTINCT FROM current_setting('ada.m1352_mode', true) THEN
     RAISE EXCEPTION '1352: the draw switch changed';
+  END IF;
+  IF (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = 'public.draw_age_flags'::regclass AND NOT a.attisdropped AND NOT a.attnotnull
+        AND a.attname IN ('off_flagged_at','off_removed_minor_at') AND a.atttypid = 'timestamptz'::regtype) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION '1352: draw_age_flags lacks the two nullable timestamptz columns';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) AS g(role)
+              WHERE has_table_privilege(g.role, 'public.draw_age_flags', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                 OR has_any_column_privilege(g.role, 'public.draw_age_flags', 'SELECT, INSERT, UPDATE, REFERENCES')) THEN
+    RAISE EXCEPTION '1352: an API role holds a privilege on draw_age_flags';
   END IF;
 END $chk$;
 -- verification:end
@@ -337,7 +517,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261352_checkin_open_prize.sql', '942c725f6ba948c27f8b142f0749a7fc7091661559b05aeaad96af88c1da1c50')
+VALUES ('20261352_checkin_open_prize.sql', '1e774b4c95d1ea0a5703fd0efc41e4e2c754f9dea6f3ff8575f90b83a7227df5')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

@@ -331,6 +331,8 @@ WITH report AS (
     ('20261342_checkin_draw','draw_age_flags','removed_minor_at'),
     ('20261342_checkin_draw','draw_age_flags','cleared_at'),
     ('20261342_checkin_draw','draw_age_flags','cleared_by'),
+    ('20261352_checkin_open_prize','draw_age_flags','off_flagged_at'),
+    ('20261352_checkin_open_prize','draw_age_flags','off_removed_minor_at'),
     ('20261342_checkin_draw','draw_cooldowns','user_id'),
     ('20261342_checkin_draw','draw_cooldowns','is_test'),
     ('20261342_checkin_draw','draw_cooldowns','until'),
@@ -5646,7 +5648,7 @@ WITH report AS (
                 FROM pg_trigger tg WHERE tg.tgname = 'checkin_draw_on_guard' AND tg.tgrelid = to_regclass('public.checkin_part_settings') AND NOT tg.tgisinternal), false)
   -- 1351-END
   -- 1352-BEGIN
-  -- 20261352 (an open prize stays visible, and its winner under 18 can add a guardian, while the draw is off): red until applied, never an error.
+  -- 20261352 (an open prize stays visible, its winner under 18 can add a guardian, and birth-date changes are noted, while the draw is off): red until applied, never an error.
   -- Filtered once the held undo 20261349 is recorded and 20261342 is not. Comments are cut out before reading a body.
   UNION ALL SELECT '20261352_checkin_open_prize','draw_child_prize_open: DEFINER, pinned search_path, no API role can run it; a real open prize of a winner still under 18',
     COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
@@ -5673,6 +5675,42 @@ WITH report AS (
     AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',')
                     FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee
                    WHERE p.oid = to_regprocedure('public.mark_draw_prize_seen(uuid)') AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_any_child_prize_open: DEFINER, pinned search_path, no API role can run it; any real open prize of a winner under 18',
+    COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)')), false)
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%d.needs_guardian AND NOT w.is_test AND d.code IS NOT NULL%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%d.used_at IS NULL AND d.cancelled_at IS NULL AND d.expires_at > p_now%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%d.user_id%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_any_child_prize_open(timestamptz)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%draw_self_adult%'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_note_birthdate: while off, noted only if draw_any_child_prize_open, in the off_ columns; either removal column counts; with the draw on, a note resting only on an off removal stays in off_flagged_at; a fault is swallowed; no API role',
+    COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), false)
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%IF v_off THEN%IF NOT private.draw_any_child_prize_open(now()) THEN RETURN NULL%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_removed_minor_at)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_flagged_at)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%f.removed_minor_at IS NOT NULL OR f.off_removed_minor_at IS NOT NULL%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%IF v_off OR (NOT v_was_minor AND NOT EXISTS (%AND f.removed_minor_at IS NOT NULL)) THEN%(user_id, off_flagged_at)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%EXCEPTION WHEN OTHERS THEN%'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_age_flagged: an open draw-on flag or a note made while off; no API role',
+    COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_age_flagged(uuid)')), false)
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_age_flagged(uuid)')), ''), '--[^\n]*', '', 'g') LIKE '%(f.flagged_at IS NOT NULL AND f.cleared_at IS NULL) OR f.off_flagged_at IS NOT NULL%'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_cleanup: off_ notes go once no child prize is open, then only rows holding nothing; no API role',
+    COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner)
+              FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_cleanup(timestamptz)')), false)
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_cleanup(timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%IF NOT private.draw_any_child_prize_open(p_now) THEN%SET off_flagged_at = NULL, off_removed_minor_at = NULL%flagged_at IS NULL AND removed_minor_at IS NULL AND cleared_at IS NULL AND cleared_by IS NULL;%'
+  UNION ALL SELECT '20261352_checkin_open_prize','age-note admin pair: the list includes notes made while off and the clear empties them; authenticated only',
+    (SELECT count(*) = 2 AND bool_and(COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
+                   AND COALESCE((SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ',')
+                                   FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a LEFT JOIN pg_roles g ON g.oid = a.grantee WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner), '') = 'authenticated'
+              FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+       FROM (VALUES ('public.admin_list_draw_flags()'), ('public.admin_clear_draw_flag(uuid)')) v(s))
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_list_draw_flags()')), ''), '--[^\n]*', '', 'g') LIKE '%ELSE x.off_flagged_at END%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_clear_draw_flag(uuid)')), ''), '--[^\n]*', '', 'g') LIKE '%SET off_flagged_at = NULL, off_removed_minor_at = NULL%AND off_flagged_at IS NOT NULL%'
   -- 1352-END
   -- 1343-BEGIN
   -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.

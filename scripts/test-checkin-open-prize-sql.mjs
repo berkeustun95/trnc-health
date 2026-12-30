@@ -207,6 +207,7 @@ const unlink = db => rows(db, 'UPDATE public.guardian_links SET ended_at = now()
   eq('4: a test win: no code', await make(db, kid), OFF)
   await testWin(db, false)
   await profile(db, kid, "date_of_birth = '" + ADULT + "'")
+  await rows(db, 'DELETE FROM public.draw_age_flags')   // stands for ageing: an edit would be noted
   eq('4: turned 18: no code', await make(db, kid), OFF)
   await profile(db, kid, "date_of_birth = '" + TEEN + "'")
   await rows(db, 'DELETE FROM public.draw_age_flags')
@@ -253,11 +254,13 @@ const unlink = db => rows(db, 'UPDATE public.guardian_links SET ended_at = now()
   await forget(db)
   const c = (await make(db, kid)).code
   await profile(db, kid, "date_of_birth = '" + ADULT + "'")
+  await rows(db, 'DELETE FROM public.draw_age_flags')
   eq('4: turned 18 before claim', await claim(db, dad, c), INVALID)
   await profile(db, kid, "date_of_birth = '" + TEEN + "'")
   await rows(db, 'DELETE FROM public.draw_age_flags')
   eq('4: control', (await claim(db, dad, c)).ok, true)
   await profile(db, kid, "date_of_birth = '" + ADULT + "'")
+  await rows(db, 'DELETE FROM public.draw_age_flags')
   eq('4: turned 18 before confirm', await confirm(db, kid), OFF)
   await profile(db, kid, "date_of_birth = '" + TEEN + "'")
   await rows(db, 'DELETE FROM public.draw_age_flags')
@@ -348,12 +351,287 @@ for (const [name, atCreate, atClaim, atConfirm] of [['made on, finished off', 'o
   }
 }
 
-// ── 8. the file and verify_schema.sql ───────────────────────────────────────
-ok('8: the migration file is there', existsSync(dir(OPEN)))
+// ── 8. birth-date notes while the draw is off ───────────────────────────────
+const born = (db, u, d) => profile(db, u, 'date_of_birth = ' + (d ? "'" + d + "'" : 'NULL'))
+// which columns of the note are filled
+const note = async (db, u) => (await rows(db, "SELECT to_jsonb(f) - 'user_id' j FROM public.draw_age_flags f WHERE user_id = '" + u + "'"))
+  .map(r => Object.keys(r.j).filter(k => r.j[k] !== null).sort().join('+'))
+const draws = async (db, u) => val(db, "SELECT row(flagged_at, removed_minor_at, cleared_at, cleared_by)::text FROM public.draw_age_flags WHERE user_id = '" + u + "'")
+const clean = db => rows(db, 'SELECT private.draw_cleanup(now())')
+const flagList = async db => (await val(db, 'SELECT public.admin_list_draw_flags()', ADMIN))
+const clear = (db, u, who = ADMIN) => q(db, who, "SELECT public.admin_clear_draw_flag('" + u + "')")
+const AGE = { error: 'AGE_CHECK' }
+const teen = (db, n) => person(db, n, { dob: TEEN, name: 'Teen' + n })
+// the winner has no guardian and offers a code; the switch is left as it was
+const offer = async (db, kid) => { await forget(db); return (await make(db, kid)).code }
+
+{
+  const { db, kid, stranger } = await world()
+  await unlink(db); await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  eq('8 open prize: noted', await note(db, u), ['off_flagged_at'])
+  const c = await offer(db, kid)
+  const refusedOff = await claim(db, u, c)
+  eq('8 open prize: refused', refusedOff, AGE)
+  await setMode(db, 'on', W)
+  const v = await teen(db, 21)
+  await born(db, v, ADULT)
+  eq('8 control, on: the draw-on mark only', await note(db, v), ['flagged_at'])
+  eq('8 the same answer as with the draw on', JSON.stringify(refusedOff), JSON.stringify(await claim(db, v, c)))
+  await off(db)
+  eq('8 control: another adult can claim', (await claim(db, stranger, c)).ok, true)
+
+  // between claim and confirm: the claimer's date goes under 18 and back
+  await born(db, stranger, TEEN)
+  eq('8 to under 18: nothing to note', await note(db, stranger), [])
+  await born(db, stranger, ADULT)
+  eq('8 and back: noted', await note(db, stranger), ['off_flagged_at'])
+  eq('8 confirm refuses', await confirm(db, kid), { error: 'GUARDIAN_NOT_ELIGIBLE' })
+}
+{
+  // no open prize: nothing at all
+  const db = await build()
+  await off(db)
+  const u = await teen(db, 20), v = await teen(db, 21)
+  await born(db, u, ADULT); await born(db, v, null); await born(db, v, ADULT)
+  eq('8 never won: no row', [await note(db, u), await note(db, v)], [[], []])
+  const w = await world()
+  await off(w.db)
+  let n = 30
+  for (const [name, patch, undo] of [...CLOSED, ['a test win', null, null]]) {
+    patch ? await set(w.db, patch) : await testWin(w.db, true)
+    const a = await teen(w.db, n++), b = await teen(w.db, n++)
+    await born(w.db, a, ADULT); await born(w.db, b, null); await born(w.db, b, ADULT)
+    eq('8 ' + name + ': no row', [await note(w.db, a), await note(w.db, b)], [[], []])
+    patch ? await set(w.db, undo ?? "code = '" + w.code + "'") : await testWin(w.db, false)
+  }
+  const c = await teen(w.db, n++)
+  await born(w.db, c, ADULT)
+  eq('8 control: open again, noted', await note(w.db, c), ['off_flagged_at'])
+}
+{
+  // ordinary changes are allowed and leave nothing
+  const { db, kid, dad } = await world()
+  await unlink(db); await off(db)
+  const first = await person(db, 20, { dob: null })
+  await born(db, dad, '1985-03-03'); await born(db, first, ADULT)
+  eq('8 adult to adult, first date: no row', [await note(db, dad), await note(db, first)], [[], []])
+  eq('8 allowed', (await claim(db, first, await offer(db, kid))).ok, true)
+}
+{
+  // through an empty date
+  const { db, kid } = await world()
+  await unlink(db); await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, null)
+  eq('8 removed while off', await note(db, u), ['off_removed_minor_at'])
+  eq('8 removal alone is not listed', await flagList(db), [])
+  eq('8 removal alone: nothing to clear', (await clear(db, u)).msg, 'NOT_FOUND')
+  await born(db, u, ADULT)
+  eq('8 two steps: noted', await note(db, u), ['off_flagged_at+off_removed_minor_at'])
+  eq('8 two steps: refused', await claim(db, u, await offer(db, kid)), AGE)
+
+  const v = await teen(db, 21)
+  await born(db, v, null)
+  await setMode(db, 'on', W)
+  await born(db, v, ADULT)
+  eq('8 removed off, 18+ on', await note(db, v), ['off_flagged_at+off_removed_minor_at'])
+  const x = await teen(db, 22)
+  await born(db, x, null)
+  eq('8 removed on', await note(db, x), ['removed_minor_at'])
+  await off(db)
+  await born(db, x, ADULT)
+  eq('8 removed on, 18+ off', await note(db, x), ['off_flagged_at+removed_minor_at'])
+  const c = await offer(db, kid)
+  eq('8 both refused', [await claim(db, v, c), await claim(db, x, c)], [AGE, AGE])
+}
+{
+  // removed while off, 18+ with the draw on, on an account an admin had cleared: the clearing is not touched
+  const { db, kid } = await world()
+  await unlink(db)
+  const z = await teen(db, 20)
+  await born(db, z, ADULT)
+  ok('8 cleared then removed off: cleared first', (await clear(db, z)).ok)
+  const before = await draws(db, z)
+  await off(db)
+  await born(db, z, TEEN); await born(db, z, null)
+  await setMode(db, 'on', W)
+  await born(db, z, ADULT)
+  eq('8 cleared, removed off, 18+ on: an off note', await note(db, z), ['cleared_at+cleared_by+flagged_at+off_flagged_at+off_removed_minor_at'])
+  eq('8 cleared, removed off, 18+ on: older columns unchanged', await draws(db, z), before)
+  eq('8 cleared, removed off, 18+ on: refused', await claim(db, z, await offer(db, kid)), AGE)
+  await set(db, 'used_at = now()')
+  await clean(db)
+  eq('8 cleared, removed off, 18+ on: after cleanup only the off columns went', [await note(db, z), await draws(db, z)],
+    [['cleared_at+cleared_by+flagged_at'], before])
+}
+{
+  // a removal noted with the draw on as well: the 18+ date is a draw-on mark, as before
+  const { db, kid } = await world()
+  await unlink(db); await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, null)
+  await setMode(db, 'on', W)
+  await born(db, u, TEEN); await born(db, u, null)
+  eq('8 removed off and on: both noted', await note(db, u), ['off_removed_minor_at+removed_minor_at'])
+  await born(db, u, ADULT)
+  eq('8 removed off and on, 18+ on: the draw-on mark', await note(db, u), ['flagged_at+off_removed_minor_at+removed_minor_at'])
+  eq('8 removed off and on: refused', await claim(db, u, await offer(db, kid)), AGE)
+}
+{
+  // noted while the child still has a guardian
+  const { db, kid, mum } = await world()
+  await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  eq('8 guardian still linked: noted', await note(db, u), ['off_flagged_at'])
+  ok('8 the child ends the link', (await q(db, kid, 'SELECT public.end_guardian_link()')).ok)
+  eq('8 then claims: refused', await claim(db, u, await offer(db, kid)), AGE)
+}
+{
+  // the winner has turned 18 since (stands for ageing: the note of the edit is removed)
+  const { db, kid } = await world()
+  await off(db)
+  await born(db, kid, ADULT)
+  await rows(db, 'DELETE FROM public.draw_age_flags')
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  eq('8 an 18-year-old winner\'s prize still counts', await note(db, u), ['off_flagged_at'])
+}
+{
+  // older notes survive an off change and the cleanup, byte for byte
+  const { db, kid, code } = await world()
+  await unlink(db)
+  const x = await teen(db, 20), y = await teen(db, 21), z = await teen(db, 22)
+  await born(db, x, ADULT); await born(db, y, null); await born(db, z, ADULT)
+  ok('8 admin clears one', (await clear(db, z)).ok)
+  const before = [await draws(db, x), await draws(db, y), await draws(db, z)]
+  await off(db)
+  await born(db, x, TEEN); await born(db, x, ADULT)
+  await born(db, y, ADULT)
+  await born(db, z, TEEN); await born(db, z, ADULT)
+  eq('8 off notes added', [await note(db, x), await note(db, y), await note(db, z)],
+    [['flagged_at+off_flagged_at'], ['off_flagged_at+removed_minor_at'], ['cleared_at+cleared_by+flagged_at+off_flagged_at']])
+  eq('8 older columns unchanged by the off change', [await draws(db, x), await draws(db, y), await draws(db, z)], before)
+  eq('8 cleared before, noted again: refused', await claim(db, z, await offer(db, kid)), AGE)
+  await clean(db)
+  eq('8 cleanup with the prize open keeps them', await note(db, z), ['cleared_at+cleared_by+flagged_at+off_flagged_at'])
+  await set(db, 'used_at = now()')
+  await clean(db)
+  eq('8 cleanup after it closes: older columns unchanged', [await draws(db, x), await draws(db, y), await draws(db, z)], before)
+  eq('8 and only the off notes went', [await note(db, x), await note(db, y), await note(db, z)],
+    [['flagged_at'], ['removed_minor_at'], ['cleared_at+cleared_by+flagged_at']])
+  eq('8 the draw-on mark still counts', await val(db, "SELECT private.draw_age_flagged('" + x + "')"), true)
+  eq('8 the cleared one does not', await val(db, "SELECT private.draw_age_flagged('" + z + "')"), false)
+  eq('8 code untouched (control)', await val(db, 'SELECT code FROM public.draw_wins'), code)
+}
+for (const [name, close] of [['used', 'used_at = now()'], ['expired', "expires_at = now() - interval '1 second'"]]) {
+  // the off note lives exactly as long as some child's real prize is open
+  const { db, kid, id } = await world()
+  await unlink(db)
+  const kid2 = await teen(db, 25)
+  await week(db, W2)
+  await rows(db, "INSERT INTO public.draw_wins (week_id, user_id, needs_guardian, code, expires_at) SELECT id, '" + kid2 + "', true, '22222222', now() + interval '1 day' FROM public.draw_weeks WHERE week_start = '" + W2 + "'")
+  await off(db)
+  const u = await teen(db, 20), v = await teen(db, 21)
+  await born(db, u, ADULT); await born(db, v, null)
+  await rows(db, 'UPDATE public.draw_wins SET ' + close + " WHERE week_id = '" + id + "'")
+  await clean(db)
+  eq('8 ' + name + ', another open: kept', [await note(db, u), await note(db, v)], [['off_flagged_at'], ['off_removed_minor_at']])
+  await rows(db, 'UPDATE public.draw_wins SET ' + close)
+  await clean(db)
+  eq('8 ' + name + ', none open: gone', [await note(db, u), await note(db, v)], [[], []])
+  await setMode(db, 'on', W)
+  await rows(db, "UPDATE public.draw_wins SET expires_at = now() + interval '1 day', used_at = NULL WHERE week_id = '" + id + "'")
+  eq('8 ' + name + ': the account is normal again', (await claim(db, u, await offer(db, kid))).ok, true)
+}
+for (const mode of ['off', 'testers', 'on']) {
+  const { db } = await world()
+  await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  eq('8 cleanup ' + mode + ': noted', await note(db, u), ['off_flagged_at'])
+  await set(db, 'used_at = now()')
+  await setMode(db, mode, mode === 'on' ? W : null)
+  await clean(db)
+  eq('8 cleanup ' + mode + ': gone', await note(db, u), [])
+}
+{
+  const { db } = await world()
+  await setMode(db, 'testers')
+  const listed = await teen(db, 20), other = await teen(db, 21), later = await teen(db, 22), listed2 = await teen(db, 23)
+  await tester(db, listed, listed2)
+  await born(db, listed, ADULT); await born(db, other, ADULT)
+  eq('8 testers: listed as draw-on, unlisted as off', [await note(db, listed), await note(db, other)], [['flagged_at'], ['off_flagged_at']])
+  await set(db, 'used_at = now()')
+  await born(db, later, ADULT); await born(db, listed2, ADULT)
+  eq('8 testers, no open prize: only the listed', [await note(db, later), await note(db, listed2)], [[], ['flagged_at']])
+}
+{
+  // the admin list and clearing
+  const { db, kid, mum } = await world()
+  await unlink(db)
+  const both = await teen(db, 21), half = await teen(db, 22), old = await teen(db, 23)
+  await born(db, both, ADULT); await born(db, half, null); await born(db, old, ADULT)
+  ok('8 list: clear the old one', (await clear(db, old)).ok)
+  await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  await born(db, both, TEEN); await born(db, both, ADULT)
+  await born(db, half, ADULT)
+  await born(db, old, TEEN); await born(db, old, ADULT)
+  const list = await flagList(db)
+  eq('8 list: every open note', list.map(r => r.user_id).sort(), [u, both, half, old].sort())
+  eq('8 list: the same shape', Object.keys(list[0] ?? {}).sort(), ['flagged_at', 'name', 'user_id'])
+  const times = await rows(db, "SELECT user_id, to_jsonb(COALESCE(CASE WHEN cleared_at IS NULL THEN flagged_at END, off_flagged_at)) t FROM public.draw_age_flags") .catch(() => [])
+  eq('8 list: the open draw-on time, else the off time', list.map(r => [r.user_id, r.flagged_at]).sort(), times.map(r => [r.user_id, r.t]).sort())
+  for (const who of [u, mum]) eq('8 clear: not an admin', (await clear(db, u, who)).ok, false)
+  await refused(db, '8 clear: signed out', 'anon', "SELECT public.admin_clear_draw_flag('" + u + "')", /permission denied/)
+  eq('8 clear: still there', await note(db, u), ['off_flagged_at'])
+  const oldBefore = await draws(db, old)
+  for (const x of [u, both, half, old]) ok('8 clear', (await clear(db, x)).ok)
+  eq('8 clear: off only leaves no row', await note(db, u), [])
+  eq('8 clear: both kinds', await note(db, both), ['cleared_at+cleared_by+flagged_at'])
+  eq('8 clear: an unflagged removal stays', await note(db, half), ['removed_minor_at'])
+  eq('8 clear: an earlier clearing is unchanged', [await note(db, old), await draws(db, old)], [['cleared_at+cleared_by+flagged_at'], oldBefore])
+  eq('8 clear: list empty', await flagList(db), [])
+  for (const x of [u, both, half, old]) eq('8 clear: a second time', (await clear(db, x)).msg, 'NOT_FOUND')
+  eq('8 clear: then the claim works', (await claim(db, u, await offer(db, kid))).ok, true)
+}
+{
+  const { db } = await world()
+  await off(db)
+  eq('8 no date column', await val(db, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'draw_age_flags' AND data_type = 'date'"), 0)
+  eq('8 the new columns', await rows(db, "SELECT column_name c, data_type t, is_nullable n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'draw_age_flags' AND column_name LIKE 'off%' ORDER BY 1"),
+    [{ c: 'off_flagged_at', t: 'timestamp with time zone', n: 'YES' }, { c: 'off_removed_minor_at', t: 'timestamp with time zone', n: 'YES' }])
+  for (const role of ['anon', 'authenticated', 'service']) await refused(db, '8 no API role reads the notes', role, 'SELECT * FROM public.draw_age_flags', /permission denied/)
+  await refused(db, '8 nor runs the helper', ADMIN, 'SELECT private.draw_any_child_prize_open(now())', /permission denied/)
+  for (const [name, breakIt] of [
+    ['a broken helper', "CREATE OR REPLACE FUNCTION private.draw_any_child_prize_open(p_now timestamptz) RETURNS boolean LANGUAGE plpgsql AS $b$ BEGIN RAISE EXCEPTION 'broken'; END $b$"],
+    ['a broken table', 'ALTER TABLE public.draw_age_flags RENAME TO draw_age_flags_gone']]) {
+    const u = await teen(db, name.includes('helper') ? 20 : 21)
+    await db.exec('BEGIN')
+    await db.exec(breakIt)
+    const warned = []
+    let saved = true
+    await db.exec("UPDATE public.profiles SET date_of_birth = '" + ADULT + "' WHERE id = '" + u + "'", { onNotice: n => warned.push([n.severity, n.message]) }).catch(() => { saved = false })
+    ok('8 ' + name + ': the save goes through', saved)
+    eq('8 ' + name + ': saved', await val(db, "SELECT date_of_birth::text FROM public.profiles WHERE id = '" + u + "'"), ADULT)
+    ok('8 ' + name + ': one warning, no detail', warned.length === 1 && warned[0][0] === 'WARNING' && /^private\.draw_note_birthdate: SQLSTATE \w{5}$/.test(warned[0][1]), warned)
+    await db.exec('ROLLBACK')
+  }
+}
+
+// ── 9. the file and verify_schema.sql ───────────────────────────────────────
+ok('9: the migration file is there', existsSync(dir(OPEN)))
 if (existsSync(dir(OPEN))) {
   const HELPER = 'private.draw_child_prize_open(uuid,timestamptz)'
   const SIGS = ['private.draw_my_prize(uuid,text,timestamptz)', 'private.guardian_gate(uuid,timestamptz)', 'private.guardian_confirm(uuid,boolean,timestamptz)',
     'private.guardian_claim(uuid,text,text,timestamptz)', 'private.guardian_mine(uuid,timestamptz)', 'public.mark_draw_prize_seen(uuid)']
+  const ANY = 'private.draw_any_child_prize_open(timestamptz)'
+  const NOTES = ['private.draw_age_flagged(uuid)', 'private.draw_note_birthdate()', 'private.draw_cleanup(timestamptz)',
+    'public.admin_list_draw_flags()', 'public.admin_clear_draw_flag(uuid)']
   const snap = async db => ({
     fns: await rows(db, "SELECT p.oid::regprocedure::text f, md5(p.prosrc) m, coalesce(p.proacl::text,'-') a, pg_get_function_result(p.oid) r FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') ORDER BY 1"),
     mode: await rows(db, 'SELECT part, mode FROM public.checkin_part_settings ORDER BY 1'),
@@ -364,11 +642,11 @@ if (existsSync(dir(OPEN))) {
     await db.exec(setup)
     const pre = await snap(db)
     const r = await applyFile(db, dir(OPEN))
-    ok('8: refuses ' + name, !r.ok && re.test(r.msg), r)
-    eq('8: ' + name + ': nothing left behind', await snap(db), pre)
+    ok('9: refuses ' + name, !r.ok && re.test(r.msg), r)
+    eq('9: ' + name + ': nothing left behind', await snap(db), pre)
     await db.exec(restore)
   }
-  for (const sig of SIGS) {
+  for (const sig of [...SIGS, ...NOTES]) {
     const def = await val(db, "SELECT pg_get_functiondef('" + sig + "'::regprocedure)")
     const foreign = def.replace(/(AS \$\w*\$)/, '$1\n-- someone else\n')
     if (foreign === def) throw new Error('foreign body anchor: ' + sig)
@@ -376,6 +654,8 @@ if (existsSync(dir(OPEN))) {
   }
   await refusesWith('an existing helper with another body', "CREATE FUNCTION private.draw_child_prize_open(uuid, timestamptz) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
     'DROP FUNCTION ' + HELPER, /already exists with another body/)
+  await refusesWith('an existing second helper with another body', "CREATE FUNCTION private.draw_any_child_prize_open(timestamptz) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+    'DROP FUNCTION ' + ANY, /already exists with another body/)
   await refusesWith('without 20261351 in the ledger', "DELETE FROM public.schema_migrations_applied WHERE filename = '" + GAPS + "'",
     "INSERT INTO public.schema_migrations_applied (filename) VALUES ('" + GAPS + "')", /20261351_checkin_draw_gaps\.sql is not recorded/)
 
@@ -387,31 +667,48 @@ if (existsSync(dir(OPEN))) {
   const red = async (d, t) => (await tokens(d, t)).filter(r => r.status !== true).map(r => r.object)
   const kept = async d => (await q(d, 'pg', "WITH report(section, migration, object, status) AS (VALUES ('H','20261352_checkin_open_prize','x','OK')) " + FILTER)).rows.length
   const before = await tokens(db)
-  ok('8 before apply: no error, all red', before.length === 5 && before.every(r => r.status === false), before)
+  ok('9 before apply: no error, all red', before.length === 10 && before.every(r => r.status === false), before)
 
   const first = await applyFile(db, dir(OPEN))
-  ok('8: applies', first.ok, first)
+  ok('9: applies', first.ok, first)
   const up = await snap(db)
-  eq('8: the switch did not move', up.mode, old.mode)
-  eq('8: exactly one new function', up.fns.length - old.fns.length, 1)
-  eq('8: six bodies changed, no grant or result', [up.fns.filter(f => old.fns.some(o => o.f === f.f && o.m !== f.m)).length,
-    up.fns.filter(f => old.fns.some(o => o.f === f.f && (o.a !== f.a || o.r !== f.r))).length], [6, 0])
-  ok('8: applies a second time', (await applyFile(db, dir(OPEN))).ok)
-  eq('8: and changes nothing', await snap(db), up)
+  eq('9: the switch did not move', up.mode, old.mode)
+  eq('9: exactly two new functions', up.fns.length - old.fns.length, 2)
+  eq('9: eleven bodies changed, no grant or result', [up.fns.filter(f => old.fns.some(o => o.f === f.f && o.m !== f.m)).length,
+    up.fns.filter(f => old.fns.some(o => o.f === f.f && (o.a !== f.a || o.r !== f.r))).length], [11, 0])
+  ok('9: applies a second time', (await applyFile(db, dir(OPEN))).ok)
+  eq('9: and changes nothing', await snap(db), up)
   const re = await applyFile(db, dir(GAPS))
-  ok('8: 20261351 run again on top refuses', !re.ok && /REFUSING/.test(re.msg), re)
-  eq('8: and changes nothing', await snap(db), up)
+  ok('9: 20261351 run again on top refuses', !re.ok && /REFUSING/.test(re.msg), re)
+  eq('9: and changes nothing', await snap(db), up)
 
-  eq('8 applied: all green', await red(db), [])
-  eq('8 applied: the 20261351 rows stay green', await red(db, OLD_TOK), [])
+  eq('9 applied: all green', await red(db), [])
+  eq('9 applied: the 20261351 rows stay green', await red(db, OLD_TOK), [])
+  eq('9 applied: the 20261342 rows stay green', await red(db, cut('  -- 1342-BEGIN', '  -- 1342-END')), [])
+  for (const col of ['off_flagged_at', 'off_removed_minor_at']) ok('9: the column is registered: ' + col, VERIFY.includes("('20261352_checkin_open_prize','draw_age_flags','" + col + "')"))
+  for (const [sig, from, to] of [
+    [ANY, 'NOT w.is_test AND', 'true AND'],
+    ['private.draw_note_birthdate()', 'IF NOT private.draw_any_child_prize_open(now())', 'IF false'],
+    ['private.draw_note_birthdate()', /v_off OR \(NOT v_was_minor[\s\S]*?removed_minor_at IS NOT NULL\)\)/, 'v_off'],
+    ['private.draw_age_flagged(uuid)', 'OR f.off_flagged_at IS NOT NULL', ''],
+    ['private.draw_cleanup(timestamptz)', 'IF NOT private.draw_any_child_prize_open(p_now)', 'IF true'],
+    ['public.admin_list_draw_flags()', 'ELSE x.off_flagged_at END', 'END'],
+    ['public.admin_clear_draw_flag(uuid)', /off_flagged_at = NULL/g, 'off_flagged_at = off_flagged_at']]) {
+    const def = await val(db, "SELECT pg_get_functiondef('" + sig + "'::regprocedure)")
+    const broke = def.replace(from, to)
+    ok('9 RED anchor: ' + sig, broke !== def)
+    await db.exec(broke)
+    ok('9 RED: ' + sig.split('(')[0] + ' without the rule', (await red(db)).length >= 1)
+    await db.exec(def)
+  }
   await db.exec('BEGIN')
-  ok('8: the block on turning on lets this through', (await db.exec("UPDATE public.checkin_part_settings SET mode = 'on' WHERE part = 'draw'").then(() => true, () => false)))
+  ok('9: the block on turning on lets this through', (await db.exec("UPDATE public.checkin_part_settings SET mode = 'on' WHERE part = 'draw'").then(() => true, () => false)))
   await db.exec('ROLLBACK')
   for (const [name, breakIt, heal] of [
     ['a client grant on the helper', 'GRANT EXECUTE ON FUNCTION ' + HELPER + ' TO authenticated', 'REVOKE EXECUTE ON FUNCTION ' + HELPER + ' FROM authenticated'],
     ['anon on mark_draw_prize_seen', 'GRANT EXECUTE ON FUNCTION public.mark_draw_prize_seen(uuid) TO anon', 'REVOKE EXECUTE ON FUNCTION public.mark_draw_prize_seen(uuid) FROM anon']]) {
     await rows(db, breakIt)
-    eq('8 RED: ' + name, (await red(db)).length, 1)
+    eq('9 RED: ' + name, (await red(db)).length, 1)
     await rows(db, heal)
   }
   for (const sig of SIGS) {
@@ -420,26 +717,26 @@ if (existsSync(dir(OPEN))) {
     const broke = sig.includes('mark_draw')
       ? def.replace(/(\n\s*SELECT m\.role)/, "\n  IF private.part_mode(v_uid, 'draw') = 'off' THEN RAISE EXCEPTION 'PART_OFF'; END IF;$1").replace("'NOT_FOUND'", "'GONE'")
       : def.replace(/private\.draw_child_prize_open\(|NOT w\.is_test AND/g, m => m.startsWith('NOT') ? 'true AND' : 'private.draw_self_adult(')
-    ok('8 RED anchor: ' + sig, broke !== def)
+    ok('9 RED anchor: ' + sig, broke !== def)
     await db.exec(broke)
-    ok('8 RED: ' + sig.split('(')[0] + ' without the rule', (await red(db)).length >= 1)
+    ok('9 RED: ' + sig.split('(')[0] + ' without the rule', (await red(db)).length >= 1)
     await db.exec(def)
   }
-  eq('8: healed', await red(db), [])
+  eq('9: healed', await red(db), [])
 
   const u = await applyFile(db, dir(UNDO))
-  ok('8: the held undo 20261349 still applies', u.ok, u)
-  eq('8: it leaves the helper and the ledger row', [await val(db, "SELECT to_regprocedure('" + HELPER + "') IS NOT NULL"),
+  ok('9: the held undo 20261349 still applies', u.ok, u)
+  eq('9: it leaves the helper and the ledger row', [await val(db, "SELECT to_regprocedure('" + HELPER + "') IS NOT NULL"),
     await val(db, "SELECT count(*)::int FROM public.schema_migrations_applied WHERE filename = '" + OPEN + "'")], [true, 1])
-  eq('8 undone: the rows are not required', await kept(db), 0)
+  eq('9 undone: the rows are not required', await kept(db), 0)
   const u50 = await applyFile(db, dir('20261350_undo_checkin_parts.sql'))
-  ok('8: then the held undo 20261350', u50.ok, u50)
+  ok('9: then the held undo 20261350', u50.ok, u50)
 
   const again = await build({ open: false })
-  ok('8: on a fresh copy', (await applyFile(again, dir(OPEN))).ok)
-  ok('8: undo, then 20261342 again', (await applyFile(again, dir(UNDO))).ok && (await applyFile(again, dir(FWD))).ok)
-  eq('8 re-applied without this file: required again', await kept(again), 1)
-  ok('8: and red', (await red(again)).length > 0)
+  ok('9: on a fresh copy', (await applyFile(again, dir(OPEN))).ok)
+  ok('9: undo, then 20261342 again', (await applyFile(again, dir(UNDO))).ok && (await applyFile(again, dir(FWD))).ok)
+  eq('9 re-applied without this file: required again', await kept(again), 1)
+  ok('9: and red', (await red(again)).length > 0)
 }
 
 done()
