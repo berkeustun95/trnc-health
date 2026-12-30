@@ -306,7 +306,7 @@ const s = StyleSheet.create({
   error:     { color: colors.dangerInk },
 
   segTrack:  { flexDirection: 'row', backgroundColor: colors.soft, borderRadius: radii.md, padding: 3 },
-  seg:       { flex: 1, minHeight: 40, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center' },
+  seg:       { flex: 1, minHeight: TAP, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center' },
   segOn:     { backgroundColor: colors.card, ...elevation.card },
   segText:   { ...type.small, fontFamily: font.medium, color: colors.textSecondary },
   segTextOn: { fontFamily: font.semibold, color: colors.primaryDark },
