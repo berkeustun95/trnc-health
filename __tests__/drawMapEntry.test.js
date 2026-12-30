@@ -197,3 +197,15 @@ test('an older answer for the same account never overwrites a newer one', async 
   await act(async () => waiting[0](reply(8)))
   expect(screen.getByText(tCount('drawTickets', 9, EN))).toBeTruthy()
 })
+
+test.each([[1, 3], [1.3, 2], [2, 2]])('text size %s: every text on the card stops at 1.3, prize on %s lines', async (fontScale, lines) => {
+  const spy = jest.spyOn(require('react-native'), 'useWindowDimensions')
+    .mockReturnValue({ width: 360, height: 640, scale: 2, fontScale })
+  answer = () => ({ data: [row({ eligibility: 'not_joined', tickets: 0, award_on: '2099-01-12' })] })
+  await open()
+  const texts = screen.getAllByText(/\S/)
+  expect(texts.length).toBe(6)   // title, label, prize, award date, foot, button
+  for (const x of texts) expect(x.props.maxFontSizeMultiplier).toBe(1.3)
+  expect(screen.getByText('Dinner for two').props.numberOfLines).toBe(lines)
+  spy.mockRestore()
+})

@@ -1,7 +1,7 @@
 // The weekly draw on the Keşfet map: a card on the first open of the draw week, then a small pill.
 // Mounted only behind CHECKIN_DRAW. Anything unreadable, off or without a prize renders nothing.
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, AppState, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../../lib/supabase'
@@ -15,10 +15,14 @@ import { awardDateLine } from './draw/common'
 // Also kept in memory: a phone whose storage refuses the write must not get the card on every open.
 const shownThisRun = new Set()
 
+// The card grows upward over the map, so its text stops growing before it covers the map's own buttons.
+const CARD_SCALE = 1.3
+
 const SHOWN = ['join', 'count', 'step']
 
 export default function DrawMapEntry({ session, lang, hidden = false, onOpen, bottom }) {
   const uid = session?.user?.id ?? null
+  const { fontScale } = useWindowDimensions()
   const [info, setInfo] = useState(null)   // { uid, key, surface, status, card }
   const request = useRef(0)
   const cardUp = useRef(null)              // the week whose card this mount is holding up
@@ -89,14 +93,14 @@ export default function DrawMapEntry({ session, lang, hidden = false, onOpen, bo
         accessibilityLabel={[title, t('drawPrizeLabel', lang), status.prize, awarded, foot].filter(Boolean).join('. ')}>
         <View style={s.head}>
           <Ionicons name="ticket" size={20} color={colors.primaryDark} />
-          <Text style={s.title}>{title}</Text>
+          <Text style={s.title} maxFontSizeMultiplier={CARD_SCALE}>{title}</Text>
         </View>
-        <Text style={s.label}>{t('drawPrizeLabel', lang)}</Text>
-        <Text style={s.prize} numberOfLines={3}>{status.prize}</Text>
-        {!!awarded && <Text style={s.awarded}>{awarded}</Text>}
-        <Text style={s.foot}>{foot}</Text>
+        <Text style={s.label} maxFontSizeMultiplier={CARD_SCALE}>{t('drawPrizeLabel', lang)}</Text>
+        <Text style={s.prize} numberOfLines={fontScale > 1.15 ? 2 : 3} maxFontSizeMultiplier={CARD_SCALE}>{status.prize}</Text>
+        {!!awarded && <Text style={s.awarded} maxFontSizeMultiplier={CARD_SCALE}>{awarded}</Text>}
+        <Text style={s.foot} maxFontSizeMultiplier={CARD_SCALE}>{foot}</Text>
       </TouchableOpacity>
-      {!!action && <Button title={action} onPress={open} fullWidth wrap style={s.action} />}
+      {!!action && <Button title={action} onPress={open} fullWidth wrap maxScale={CARD_SCALE} style={s.action} />}
       <IconButton icon="close" onPress={dismiss} accessibilityLabel={t('uiClose', lang)}
         color={colors.textSecondary} style={s.close} />
     </View>
