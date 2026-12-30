@@ -1336,7 +1336,7 @@ export default function HomeScreen({
       return (
         <View style={fr.sheet}>
           <View style={fr.top}>
-            <OnPhotoLabel textStyle={fr.title} numberOfLines={0} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
+            <OnPhotoLabel textStyle={[fr.title, headingFace(lang)]} numberOfLines={0} maxFontSizeMultiplier={1.4} accessibilityRole="header">{t('medIntroTitle', lang)}</OnPhotoLabel>
             <OnPhotoLabel style={fr.sub} numberOfLines={0}>{t('medIntroSub', lang)}</OnPhotoLabel>
             <View style={fr.search}>
               <Feather name="search" size={18} color={colors.textSecondary} />

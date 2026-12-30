@@ -87,10 +87,10 @@ export default function ModuleScreen({ topic, fullBleed = false, headerBand = HE
 }
 
 // White text straight on the photo (a count, a date, a section label): on a dark pill.
-export function OnPhotoLabel({ children, style, textStyle, numberOfLines = 1, accessibilityRole }) {
+export function OnPhotoLabel({ children, style, textStyle, numberOfLines = 1, maxFontSizeMultiplier, accessibilityRole }) {
   return (
     <View style={[s.pill, style]}>
-      <Text style={[s.pillText, textStyle]} numberOfLines={numberOfLines} accessibilityRole={accessibilityRole}>{children}</Text>
+      <Text style={[s.pillText, textStyle]} numberOfLines={numberOfLines} maxFontSizeMultiplier={maxFontSizeMultiplier} accessibilityRole={accessibilityRole}>{children}</Text>
     </View>
   )
 }

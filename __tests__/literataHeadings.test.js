@@ -178,16 +178,20 @@ const HEADING_FILES = ['screens', 'components'].flatMap(dir =>
 const headings = HEADING_FILES.flatMap(file => {
   const src = read(file)
   return [
-    ...src.matchAll(/<Text\b[^\n]*headingFace\([^\n]*?>(?:\{|\n\s*\{)(.*?)\}\s*<\/Text>/gs),
+    ...src.matchAll(/<(Text|OnPhotoLabel)\b[^\n]*headingFace\([^\n]*?>(?:\{|\n\s*\{)(.*?)\}\s*<\/\1>/gs),
     ...src.matchAll(/<\w*Header\b(?=(?:(?!\/>)[\s\S])*?\badaHeading\b)(?:(?!\/>)[\s\S])*?\btitle=\{([^\n]*?)\}(?=\s)/g),
-  ].map(m => ({ file, text: m[1] }))
+    ...src.matchAll(/<BottomSheet\b(?=[^\n]*\badaHeading\b)[^\n]*?\btitle=\{([^\n]*?)\}(?=\s)/g),
+    // Profil keeps its section-title style in one const (customers only).
+    ...src.matchAll(/<Text style=\{sectionTitle\}[^\n]*?>\{([^\n]*?)\}<\/Text>/g),
+  ].map(m => ({ file, text: m[2] ?? m[1] }))
 })
 
 test('only ADA words wear the heading face, never a partner, pharmacy, event or person name', () => {
   const uses = HEADING_FILES.reduce((n, file) => n +
-    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b/g) || []).length, 0)
+    (read(file).match(/headingFace\(lang\)|<\w*Header\b(?:(?!\/>)[\s\S])*?\badaHeading\b|<BottomSheet\b[^\n]*\badaHeading\b|<Text style=\{sectionTitle\}/g) || []).length, 0)
+    - (read('screens/ProfileScreen.js').match(/^ *const sectionTitle = .*headingFace\(lang\)/gm) || []).length
   expect(headings.length).toBe(uses)
-  const shared = ['components/ui/ScreenHeader.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
+  const shared = ['components/ui/ScreenHeader.js', 'components/ui/BottomSheet.js', 'components/ui/SectionHeader.js', 'components/ExploreSections.js']
   const own = headings.filter(h => !/\b(t|regionLabel|categoryLabel|groupLabel)\(/.test(h.text))
   expect(own.map(h => [h.file, h.text]).sort()).toEqual(shared.map(f => [f, 'title']).sort())
   const rows = [...read('components/ExploreSections.js').matchAll(/<Row\b[^\n]*?title=\{([^\n]*?)\}(?=[\s>])/g)].map(m => m[1])
@@ -200,8 +204,8 @@ test('Profil: only a customer account gets the new faces and sizes', () => {
   expect(src).toContain("const elegant = profile?.role === 'customer'\n")
   expect(src).toContain('const sx = elegant ? customerStyles : s\n')
   const faces = src.match(/<Text[^\n]*headingFace\(lang\)[^\n]*/g)
-  expect(faces).toHaveLength(2)
-  for (const line of faces) expect(line).toMatch(/style=\{elegant \? \[[^\n]*headingFace\(lang\)\] : s\.\w+\}/)
+  expect(faces).toHaveLength(3)
+  for (const line of faces) expect(line).toMatch(/style=\{elegant \? \[[^\n]*headingFace\(lang\)\] : sx?\.\w+\}/)
   // Outside customerStyles itself, the only other scale use sits behind the same check.
   const body = src.replace(/^const customerStyles = \{[\s\S]*?^\}/m, '')
   const rest = body.split('\n').filter(l => /\bscale\./.test(l) && !/elegant \?/.test(l))
@@ -267,7 +271,7 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'eateryQuizQ1', 'eateryQuizQ2', 'eateryQuizQ3', 'eateryQuizQ4', 'eateryQuizBiddaQ1', 'eateryQuizBiddaQ2',
     'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
     'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',
-    'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
+    'medIntroTitle', 'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
   const used = headings.flatMap(h => [...h.text.matchAll(/\bt\('(\w+)'/g)].map(m => m[1]))
@@ -309,4 +313,21 @@ test('headings whose longest word would break inside have a growth cap', () => {
   expect(read('screens/ProfileScreen.js')).toContain("maxFontSizeMultiplier={elegant ? 1.6 : undefined}>{t('blockedPeople', lang)}")
   expect(read('components/EateryQuiz.js')).toMatch(/st\.sidesTitle, scale\.heading, headingFace\(lang\)\]\} maxFontSizeMultiplier=\{1\.6\}/)
   expect(read('components/home/FavouritesEditSheet.js')).toMatch(/maxFontSizeMultiplier=\{1\.4\}>\{t\('favEditTitle', lang\)\}/)
+  expect(read('screens/HomeScreen.js')).toMatch(/headingFace\(lang\)\]\} numberOfLines=\{0\} maxFontSizeMultiplier=\{1\.4\} accessibilityRole="header">\{t\('medIntroTitle', lang\)\}/)
+})
+
+test('group titles on the all-services page are a clear step smaller than the page title', () => {
+  const { scale } = require('../constants/theme')
+  const role = read('components/home/redesign/ServicePanels.js').match(/^\s*title:\s*\{ \.\.\.scale\.(\w+),/m)[1]
+  expect(read('components/ui/ScreenHeader.js')).toContain('adaHeading ? [s.title, scale.heading, headingFace(lang)')
+  expect(scale.heading.fontSize - scale[role].fontSize).toBeGreaterThanOrEqual(4)
+})
+
+test('a towing company without a logo, and an empty towing list, show the towing icon, not a car', () => {
+  const src = read('screens/TowingScreen.js')
+  expect(src).toContain("item.logo_url ? { uri: item.logo_url } : { mod: moduleById('towing'), category: 'homeLife' }")
+  expect(src).toContain("<EmptyState mod={moduleById('towing')} category=\"homeLife\"")
+  expect(read('components/ui/ListCard.js')).toContain('mod={leading.mod}')
+  expect(read('components/ui/EmptyState.js')).toContain('mod={mod}')
+  expect(require('../constants/homeGroups').moduleById('towing')).toMatchObject({ id: 'towing' })
 })

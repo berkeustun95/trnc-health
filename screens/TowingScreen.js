@@ -20,6 +20,7 @@ import { openState, sortTowingCompanies } from '../utils/towingHours'
 import { logContactEvent } from '../utils/logContactEvent'
 import { resolveRegion } from '../utils/resolveRegion'
 import { REDESIGN } from '../constants/redesign'
+import { moduleById } from '../constants/homeGroups'
 import { colors as C, type, radii, press } from '../constants/theme'
 import {
   ScreenHeader as UiHeader, FilterBar, Dropdown, InfoBanner, ListCard, ContactBar, ErrorState, EmptyState, CardSkeleton,
@@ -169,7 +170,7 @@ function RTowingCard({ item, lang, onPress, onCall, onCallSecondary, onWhatsApp 
     <ListCard
       title={item.name}
       subtitle={coverage ? `${t('towingCoverageLabel', lang)} ${coverage}` : null}
-      leading={item.logo_url ? { uri: item.logo_url } : { icon: 'car-outline', category: 'homeLife' }}
+      leading={item.logo_url ? { uri: item.logo_url } : { mod: moduleById('towing'), category: 'homeLife' }}
       badge={item.is_24_7 ? t('towing247', lang) : null}
       meta={[
         { icon: 'time-outline', ...hours },
@@ -356,7 +357,7 @@ export default function TowingScreen({ lang, userLocation, onBack, backRef = nul
                 />
               ) : null
             }
-            ListEmptyComponent={<EmptyState icon="car-outline" category="homeLife" title={t('towingEmpty', lang)} />}
+            ListEmptyComponent={<EmptyState mod={moduleById('towing')} category="homeLife" title={t('towingEmpty', lang)} />}
             ListFooterComponent={
               <OnPhotoLabel numberOfLines={0} style={r.disclaimer} textStyle={r.disclaimerText}>{t('towingDisclaimer', lang)}</OnPhotoLabel>
             }
