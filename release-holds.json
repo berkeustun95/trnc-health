@@ -1394,7 +1394,9 @@
       "commit": "dd126149cb83695bb14748de705df604745a003e",
       "what": "Home weather chip and weather sheet: moon instead of sun on clear nights, moon behind the cloud on partly cloudy nights",
       "since": "2026-12-31",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-31",
+      "clearedBy": "Berke, in chat 2026-12-31: \"Decision: A, go now. Exact version: 40c48c5c\". Live as production update 09189c41 (cherry-picked copies of this change on top of ff4ff0d2).",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     },
     {
@@ -1402,7 +1404,9 @@
       "commit": "6735c00d68dae8f81217d07bcd8a5ecf1f4a167f",
       "what": "Night icon and night photo follow the real sunrise and sunset for the place the weather is for",
       "since": "2026-12-31",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2026-12-31",
+      "clearedBy": "Berke, in chat 2026-12-31: \"Decision: A, go now. Exact version: 40c48c5c\". Live as production update 09189c41 (cherry-picked copies of this change on top of ff4ff0d2).",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
