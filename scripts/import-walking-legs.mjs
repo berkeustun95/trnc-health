@@ -41,7 +41,7 @@ import { metresBetween } from '../constants/walkingRoutes.js'
 import { prodWriteGuard, serviceRoleKey } from './lib/prod-write-guard.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const ORS_URL = 'https://api.openrouteservice.org/v2/directions/foot-walking/geojson'
+const ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson'
 const GAP_MS = 1600
 const MAX_RATIO = 2.5
 // A stop pin often sits ON a monument the footpath network does not enter (Gazimağusa's

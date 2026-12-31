@@ -21,7 +21,7 @@
 // ORS's 2,000 requests/day, 40/minute.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const ORS_URL = 'https://api.openrouteservice.org/v2/directions/foot-walking/geojson'
+const ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson'
 const MAX_START_KM = 5
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
