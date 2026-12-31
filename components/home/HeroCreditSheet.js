@@ -1,4 +1,4 @@
-import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Modal, ActivityIndicator, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, scale, radii, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
@@ -35,11 +35,14 @@ export default function HeroCreditSheet({ visible, credit, lang, onClose, title,
           <ScrollView style={s.scroll} bounces={false}>
           {/* Home's landmark photo only: the place first, then the credit under its own small heading. */}
           {!!action && (
-            <TouchableOpacity style={s.action} activeOpacity={press.control} onPress={action.onPress} accessibilityRole="button">
+            <TouchableOpacity style={s.action} activeOpacity={press.control} onPress={action.onPress} disabled={action.busy}
+              accessibilityRole="button" accessibilityState={{ busy: !!action.busy, disabled: !!action.busy }}>
               <Text style={s.actionText}>{action.label}</Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.primaryDark} />
+              {action.busy ? <ActivityIndicator size="small" color={colors.primaryDark} style={s.spinner} />
+                : <Ionicons name="chevron-forward" size={16} color={colors.primaryDark} />}
             </TouchableOpacity>
           )}
+          {!!action?.failed && <Text style={s.failed} accessibilityLiveRegion="polite">{t('uiLoadFailed', lang)}</Text>}
           {!!title && <Text style={s.caption}>{t('heroCreditTitle', lang)}</Text>}
 
           {/* textStyle bumps 11pt to 13pt. The 11pt in PhotoCredit is sized for a
@@ -69,6 +72,8 @@ const s = StyleSheet.create({
   action:   { minHeight: TAP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 16,
               paddingHorizontal: 14, paddingVertical: 10, borderRadius: radii.md, backgroundColor: colors.primaryLight },
   actionText: { flexShrink: 1, fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primaryDark },
+  spinner:  { width: 16, height: 16 },
+  failed:   { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular', color: colors.dangerInk, marginTop: -8, marginBottom: 16 },
   caption:  { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textPrimary, marginBottom: 4 },
   body:     { gap: 4 },
   bodyText: { fontSize: 13 },
