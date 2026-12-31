@@ -8,7 +8,7 @@ import { t, tCount } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
 import { loadGuardianLinks, claimGuardianCode, asciiDigits } from '../../../utils/checkinDraw'
 import { DRAW_MAX_TEENS } from '../../../constants/checkinDraw'
-import { Card, Button, InlineAlert, ErrorState } from '../../ui'
+import { Card, Button, InlineAlert, ErrorState, CardSkeleton } from '../../ui'
 import { Heading, NamedHeading, Body, RulesLink, fill, errorKey, cyprusDay, cyprusDayTime, guardianButtonScale, endLink, removeErrorKey, removeWords, RemoveDialog } from './common'
 import { useServerRead } from './useServerRead'
 
@@ -112,7 +112,8 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
           <Body text={t('drawTeenWaitingHint', lang)} center />
         </View>
       ) : age === 'under' ? (
-        !!read?.ok && !links.length && <Body text={t('drawErrAdultOnly', lang)} center />
+        !read ? <CardSkeleton height={96} />
+          : !links.length && (read.ok || read.code === 'MISSING') && <Body text={t(read.ok ? 'drawErrAdultOnly' : 'drawUnavailable', lang)} center />
       ) : age === 'none' ? (
         <>
           <Heading k="drawHaveChildCode" lang={lang} center />
@@ -150,7 +151,7 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
       {!!read && !read.ok && read.code !== 'MISSING' && <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={reload} />}
       {links.length > 0 && (
         <Card style={s.group}>
-          <Text style={s.title} accessibilityRole="header">{t('drawMyLinks', lang)}</Text>
+          {age !== 'under' && <Text style={s.title} accessibilityRole="header">{t('drawMyLinks', lang)}</Text>}
           <View style={s.links}>{links.map((l, i) => (
             <View key={l.link_id ?? `${l.kind}${i}`} style={s.link}>
               <Text style={s.label}>{l.other_name ? (l.kind === 'claimed' ? `${l.other_name}…` : l.other_name) : t('drawChildAccount', lang)}</Text>

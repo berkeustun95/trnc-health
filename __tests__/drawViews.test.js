@@ -657,7 +657,16 @@ describe('guardian, the adult side', () => {
     shown('drawMyLinks')
     shown('drawRemove')
     gone('drawErrAdultOnly')
+    gone('drawTeenTitle')
     expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+  })
+
+  test('under 18, the links not read: waiting, then unavailable, never an empty page', async () => {
+    serve({ get_my_guardian_links: refuse('PGRST202') })
+    answers.get_my_guardian_links.error.code = 'PGRST202'
+    await open('teen', { birthDate: MINOR })
+    shown('drawUnavailable')
+    gone('drawErrAdultOnly')
   })
 
   test('ok_guardian: no child code, a way to the guardian link instead', async () => {
