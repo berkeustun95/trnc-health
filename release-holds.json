@@ -1404,6 +1404,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 962,
+      "commit": "917b38a22f7dc74c7151f2bd47add5c029cc9978",
+      "what": "Weekly draw (off): guardian and open-prize wording, link screens while the draw is off, child's code row in Profil, last-day time",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
