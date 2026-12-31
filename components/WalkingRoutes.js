@@ -7,7 +7,7 @@
 // handler knows nothing about local panel state and would leave the tab instead.
 
 import { useState, useEffect, useRef } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, AppState } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, AppState, useWindowDimensions } from 'react-native'
 import { addBackListener } from '../utils/backHandler'
 import * as Location from 'expo-location'
 import { askedWatch } from '../utils/locationServices'
@@ -198,9 +198,17 @@ function PanelClose({ onPress, lang }) {
   return <IconButton icon="close" onPress={onPress} accessibilityLabel={t('uiClose', lang)} color={colors.textSecondary} style={rp.close} />
 }
 
+const SHORT_SCREEN = 700
+
 export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectStop, onStart, initialScrollY = 0, onScrollY, bottom }) {
   const scrollRef = useRef(null)
   const restored  = useRef(initialScrollY === 0)
+  // Large text or a short screen: the fixed parts alone outgrow maxHeight and push Başla out of the card,
+  // over the map credits. Then the text scrolls with the stops; with both, the route name does too.
+  const { fontScale, height } = useWindowDimensions()
+  const big = fontScale > 1.2, short = height < SHORT_SCREEN
+  const scrollAll = big || short
+  const scrollName = big && short
   useEffect(() => {
     const sub = addBackListener(() => { onClose(); return true })
     return () => sub.remove()
@@ -215,20 +223,38 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
     Linking.openURL(creditUrl(lang)).catch(() => {})
   }
 
+  const name = <Text style={[p.name, REDESIGN && rp.name]}>{routeName(route, lang)}</Text>
+  const about = (
+    <>
+      {scrollName && name}
+      <Text style={p.summary}>{routeSummary(route, lang)}</Text>
+      <Text style={p.note}>{t('routeEstimateNote', lang)}</Text>
+    </>
+  )
+  // The Ministry credit stays in view above Başla unless the text is large.
+  const pathsCredit = <PathsCredit route={route} lang={lang} />
+  const ministryCredit = (
+    <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
+      hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
+      <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
+      <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
+      <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
+    </TouchableOpacity>
+  )
+
   return (
     <View style={[p.card, REDESIGN && rp.card, p.panel, { maxHeight }, bottom != null && { bottom }]}>
       <View style={p.head}>
         <View style={{ flex: 1 }}>
           <Text style={p.city}>{city}</Text>
-          <Text style={[p.name, REDESIGN && rp.name]}>{routeName(route, lang)}</Text>
+          {!scrollName && name}
         </View>
         {REDESIGN ? <PanelClose onPress={onClose} lang={lang} /> : (
         <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} >
           <Ionicons name="close-circle" size={24} color={colors.textSecondary} />
         </TouchableOpacity>)}
       </View>
-      <Text style={p.summary}>{routeSummary(route, lang)}</Text>
-      <Text style={p.note}>{t('routeEstimateNote', lang)}</Text>
+      {!scrollAll && about}
 
       {/* Scroll offset survives the stop → place → back round trip (ExploreMapScreen's
           return memory). Restored once the list has laid out, on both platforms. */}
@@ -236,14 +262,17 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
         ref={scrollRef}
         style={p.stops}
         contentContainerStyle={{ paddingVertical: 4 }}
+        persistentScrollbar
         scrollEventThrottle={64}
         onScroll={e => onScrollY?.(e.nativeEvent.contentOffset.y)}
         onContentSizeChange={() => {
+          scrollRef.current?.flashScrollIndicators()
           if (restored.current) return
           restored.current = true
           scrollRef.current?.scrollTo({ y: initialScrollY, animated: false })
         }}
       >
+        {scrollAll && about}
         {route.stops.map((s, i) => (
           <TouchableOpacity key={s.id} style={p.stop} onPress={() => onSelectStop(s)} activeOpacity={0.7}>
             <View style={m.num}><Text style={m.numText}>{i + 1}</Text></View>
@@ -257,15 +286,12 @@ export function RoutePanel({ route, lang, maxHeight, review, onClose, onSelectSt
             <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
           </TouchableOpacity>
         ))}
+        {scrollAll && pathsCredit}
+        {big && ministryCredit}
       </ScrollView>
 
-      <PathsCredit route={route} lang={lang} />
-      <TouchableOpacity style={p.credit} onPress={openCredit} activeOpacity={0.7}
-        hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="link">
-        <Ionicons name="ribbon-outline" size={13} color={ROUTE_COLOR} />
-        <Text style={p.creditText}>{t('routeCredit', lang).replace('{brand}', creditBrand(lang))}</Text>
-        <Ionicons name="open-outline" size={12} color={ROUTE_COLOR} />
-      </TouchableOpacity>
+      {!scrollAll && pathsCredit}
+      {!big && ministryCredit}
       <TouchableOpacity style={p.startBtn} onPress={onStart} activeOpacity={0.85}>
         <Ionicons name="navigate" size={16} color="#fff" />
         <Text style={p.startText}>{t('routeStart', lang)}</Text>
@@ -370,7 +396,7 @@ export function useHeading(active) {
   return heading
 }
 
-export function WalkPanel({ route, lang, walk, pos, status, onPrev, onNext, onEnd, onSelectStop, medal = null, onKeepMedal, onSimulate = null, bottom }) {
+export function WalkPanel({ route, lang, walk, pos, status, onPrev, onNext, onEnd, onSelectStop, medal = null, onKeepMedal, onSimulate = null, bottom, maxHeight }) {
   useEffect(() => {
     const sub = addBackListener(() => { onEnd(); return true })
     return () => sub.remove()
@@ -384,7 +410,7 @@ export function WalkPanel({ route, lang, walk, pos, status, onPrev, onNext, onEn
   const directions = () => stop && Linking.openURL(walkingDirectionsUrl(stop)).catch(() => {})
 
   return (
-    <View style={[p.card, REDESIGN && rp.card, p.panel, bottom != null && { bottom }]}>
+    <View style={[p.card, REDESIGN && rp.card, p.panel, { maxHeight }, bottom != null && { bottom }]}>
       <View style={p.head}>
         <Text style={[p.city, { flex: 1 }]}>
           {done ? routeName(route, lang) : t('walkStopOf', lang).replace('{i}', String(walk.next + 1)).replace('{n}', String(n))}
@@ -397,17 +423,20 @@ export function WalkPanel({ route, lang, walk, pos, status, onPrev, onNext, onEn
 
       {done ? (
         <>
+          <ScrollView style={w.body} persistentScrollbar>
           <View style={w.doneRow}>
             <Ionicons name="checkmark-circle" size={26} color={ROUTE_COLOR} />
             <Text style={[p.name, { marginTop: 0, flexShrink: 1 }]}>{t('walkDone', lang)}</Text>
           </View>
           {medal && <MedalOutcome route={route} lang={lang} medal={medal} onKeepMedal={onKeepMedal} />}
+          </ScrollView>
           <TouchableOpacity style={[p.startBtn, medal?.medal?.state === 'guest' && w.endQuiet]} onPress={onEnd} activeOpacity={0.85}>
             <Text style={[p.startText, medal?.medal?.state === 'guest' && w.endQuietText]}>{t('walkEnd', lang)}</Text>
           </TouchableOpacity>
         </>
       ) : (
         <>
+          <ScrollView style={w.body} persistentScrollbar>
           <Text style={w.label}>{t('walkNextStop', lang)}</Text>
           <TouchableOpacity onPress={() => onSelectStop(stop)} activeOpacity={0.7} style={w.nameRow}>
             <Text style={[p.name, { flexShrink: 1 }]}>{placeName(stop, lang)}</Text>
@@ -433,6 +462,7 @@ export function WalkPanel({ route, lang, walk, pos, status, onPrev, onNext, onEn
           )}
 
           <PathsCredit route={route} lang={lang} />
+          </ScrollView>
           <View style={w.controls}>
             <TouchableOpacity style={[w.step, walk.next === 0 && w.stepOff]} onPress={onPrev}
               disabled={walk.next === 0} activeOpacity={0.8} accessibilityLabel={t('walkPrev', lang)}>
@@ -508,6 +538,7 @@ function MedalOutcome({ route, lang, medal, onKeepMedal }) {
 }
 
 const w = StyleSheet.create({
+  body:     { flexGrow: 0, flexShrink: 1 },
   label:    { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 6 },
   nameRow:  { flexDirection: 'row', alignItems: 'center', gap: 4 },
   controls: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 14 },
