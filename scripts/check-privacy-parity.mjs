@@ -4,6 +4,7 @@
 //   npm run privacy:check              # fail on drift  (web:deploy, ota)
 //   npm run privacy:check -- --warn    # report, exit 0 (pre-push)
 //   npm run privacy:check -- --self    # prove every failure path is reachable
+//   npm run privacy:check -- --release # also fail while a public copy waits in legal-pending/ (ota)
 //
 // ─── READ THIS BEFORE TRUSTING A GREEN RUN ──────────────────────────────────
 //
@@ -37,16 +38,18 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLIVE_STALE, publicCopy, pendingProblem, pendingProblems } from './lib/legal-claims.mjs'
+import { GOLIVE_STALE, publicCopy, waitingCopies, pendingProblem, pendingProblems, releaseProblems } from './lib/legal-claims.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-const PUB = publicCopy(ROOT, 'privacy.html')
-const PENDING = ['privacy.html', 'terms.html'].map(n => publicCopy(ROOT, n)).filter(p => !p.startsWith('docs/'))
+const PUB = publicCopy(ROOT, 'docs/privacy.html')
+const WEB = publicCopy(ROOT, 'web/privacy.html')
+const WAITING = waitingCopies(ROOT)
+const NOT_YET = 'nothing yet: moved into place by the release-day PR'
 
 const COPIES = [
-  { label: PUB, path: PUB, publishes: PUB.startsWith('docs/') ? 'GitHub Pages, on `git push`' : 'nothing yet: move it into docs/ on release day', extract: s => s },
-  { label: 'web/privacy.html',       path: 'web/privacy.html',       publishes: '`npm run web:deploy`',             extract: s => s },
+  { label: PUB, path: PUB, publishes: PUB.startsWith('docs/') ? 'GitHub Pages, on `git push`' : NOT_YET, extract: s => s },
+  { label: WEB, path: WEB, publishes: WEB === 'web/privacy.html' ? '`npm run web:deploy`' : NOT_YET, extract: s => s },
   // MOVED 2026-09-12 out of screens/LegalScreen.js, where it was a 13KB template literal
   // inside a screen component. Repointed in the same commit as the move: this extract
   // THROWS rather than returning empty when the literal is absent, so a forgotten repoint
@@ -84,7 +87,7 @@ const LEGAL_BODIES = [
   'constants/legal/privacy.en.js', 'constants/legal/privacy.tr.js',
   'constants/legal/terms.en.js',   'constants/legal/terms.tr.js',
   'docs/privacy.html',             'docs/terms.html',
-  'web/privacy.html',              ...PENDING,
+  'web/privacy.html',              ...WAITING,
 ]
 // MŞ29454 — the TRNC company number, as UTF-8 bytes.
 const COMPANY_NO_BYTES = Buffer.from('4d c59e 32 39 34 35 34'.replace(/ /g, ''), 'hex')
@@ -296,8 +299,9 @@ const GOLIVE_FLAG = 'studentHub'
 // into a pair that reports something neither of them means. One owner.
 const GOLIVE_COPIES = [
   { label: PUB,                              path: PUB,                              lang: 'en' },
-  ...(PUB === 'docs/privacy.html' ? [] : [{ label: 'docs/privacy.html', path: 'docs/privacy.html', lang: 'en' }]),   // still the public text until the move
-  { label: 'web/privacy.html',               path: 'web/privacy.html',               lang: 'en' },
+  // Still the public texts until the release-day move.
+  ...['docs/privacy.html', 'web/privacy.html'].filter(p => p !== PUB && p !== WEB).map(p => ({ label: p, path: p, lang: 'en' })),
+  { label: WEB,                              path: WEB,                              lang: 'en' },
   { label: 'constants/legal/privacy.en.js',  path: 'constants/legal/privacy.en.js',  lang: 'en' },
   { label: 'constants/legal/privacy.tr.js',  path: 'constants/legal/privacy.tr.js',  lang: 'tr' },
 ]
@@ -467,6 +471,7 @@ const TR_SENTENCES = [
   { key: 'TR status change window',        text: 'Restoran, siparişin durumunu oluşturulmasından sonraki 12 saat boyunca değiştirebilir.' },
   { key: 'TR change/delete in basket',    text: 'Her birini sepette istediğiniz zaman değiştirebilir veya silebilirsiniz.' },
   { key: 'TR Android backup',             text: "Android'de, ADA'nın diğer uygulama verileri gibi, telefonunuzun kendi Google yedeğine dahil olabilir ve uygulamayı yeniden yüklediğinizde geri gelebilir." },
+  { key: 'TR pick-up phone on-phone',      text: 'Gel-al siparişinde en son yazdığınız telefon numarası için de aynısı geçerlidir: bir sonraki siparişte hazır gelmesi için uygulama onu telefonunuzda saklar.' },
   { key: 'TR delivery location bullet',   text: '• Teslimat konumu — adrese teslim için kapınızı haritada işaretlersiniz; haritayı kaydırmak konum izni gerektirmez. “Şu anki konumumu kullan”, izin verirseniz telefonunuzun konumunu yalnızca pini yerleştirmek için kullanır. Pin, o adresle birlikte telefonunuzda saklanır. “Siparişi gönder”e dokunduğunuzda siparişinizle birlikte harita bağlantısı olarak restorana gider; mesaj restoranın telefonuna ulaşınca, en geç 2 saat sonra sileriz.' },
   { key: 'TR onboarding counts',           text: "Karşılama ekranı ve bildirim sayıları: karşılama ekranlarında hangi adımların ve hangi bildirim sorularının gösterildiğini, bunlarda hangi düğmelere dokunulduğunu ve ADA bildirim izni istediğinde verilen yanıtları sayarız. Yalnızca adımı ya da yanıtı, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları bu ekranları iyileştirmek için kullanırız. 90 gün sonra otomatik olarak silinirler; Android'de denediğimiz bir bildirim sorusuna ait sayılar (sorunun gösterilmesi ve verilen yanıtlar) ise 180 gün sonra silinir." },
   { key: 'TR update counts', text: "Uygulama güncelleme pencereleri: ADA, uygulamanın yeni bir sürümü hakkında bir pencere gösterdiğinde bunun gösterildiğini sayarız. Yalnızca güncellemenin isteğe bağlı mı zorunlu mu olduğunu, telefonun Android mi iPhone mu olduğunu, uygulama sürümünü ve zamanı kaydederiz; adınızı, hesabınızı veya bir cihaz tanımlayıcısını asla kaydetmeyiz. Bu sayıları pencerelerin doğru çalıştığını kontrol etmek için kullanırız. 90 gün sonra otomatik olarak silinirler." },
@@ -560,7 +565,7 @@ function self() {
   const cases = [
     ['date drift in one copy', () => [copies.map((c,i) => i===0 ? {...c, text: c.text.replace(/Last updated:\s*[A-Za-z]+(?: \d{1,2},)? \d{4}/, 'Last updated: June 2026')} : c), columns],
       ([cs]) => /June 2026/.test(cs[0].text)],
-    ['30-day rule dropped from web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
+    ['30-day rule dropped from web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/deleted automatically after 30 days/ig, 'kept')} : c), columns],
       ([cs]) => !/deleted automatically after 30 days/i.test(cs[1].text)],
     ['under-13 sentence dropped from in-app copy', () => [copies.map(c => c.label.startsWith('constants/legal') ? {...c, text: c.text.replace(/we do not store that date/ig, 'we store it')} : c), columns],
       ([cs]) => !/we do not store that date/i.test(cs[2].text)],
@@ -604,17 +609,17 @@ function self() {
         texts['constants/legal/privacy.tr.js'] += '\nVerileriniz diğer müşterilere hiçbir zaman görünmez.\n'
         return [copies, columns, { flagOn: true, texts }]
       },
-      ([,,w]) => !/never visible to other customers/i.test(w.texts['web/privacy.html'])
+      ([,,w]) => !/never visible to other customers/i.test(w.texts[WEB])
              && /diğer müşterilere hiçbir zaman görünmez/i.test(w.texts['constants/legal/privacy.tr.js'])],
     // ── Check-ins tripwire: the flag on, against copy WITHOUT the disclosure (injected by
     //    stripping the English marker, so the case stays reachable after the policy lands).
     ['check-ins go live without the disclosure',
       () => {
         const texts = { ...realWorld.texts }
-        texts['web/privacy.html'] = texts['web/privacy.html'].replace(/within 150 metres of the place/g, 'nearby')
+        texts[WEB] = texts[WEB].replace(/within 150 metres of the place/g, 'nearby')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts['web/privacy.html'])],
+      ([,,w]) => w.checkinsOn === true && !/within 150 metres of the place/.test(w.texts[WEB])],
     ['check-ins live, Turkish copy missing the switch',
       () => {
         const texts = { ...realWorld.texts }
@@ -645,7 +650,7 @@ function self() {
       ([,,w]) => w.voiceOn === true && !/ADA hiçbir zaman ses kaydetmez veya saklamaz/.test(w.texts['constants/legal/privacy.tr.js'])],
     ['Turkish phone phrase dropped', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('yazdığınız telefon numarası, ', '') }],
       ([,,w]) => !w.trText.includes('yazdığınız telefon numarası, ')],
-    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label.startsWith('web') ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
+    ['onboarding counts: 90 days changed in the web copy', () => [copies.map(c => c.label === WEB ? {...c, text: c.text.replace(/automatically after 90 days; the counts/, 'automatically after 60 days; the counts')} : c), columns],
       ([cs]) => cs.some(c => /60 days; the counts/.test(c.text))],
     ['onboarding counts: 180 days changed in Turkish', () => [copies, columns, { ...realWorld, trText: realWorld.trText.replace('ise 180 gün sonra', 'ise 90 gün sonra') }],
       ([,,w]) => w.trText.includes('ise 90 gün sonra')],
@@ -660,6 +665,9 @@ function self() {
   const pendingRed = pendingProblem('x', doc('2026-12-31'), doc('2026-12-31')) !== null
   console.log(`    ${pendingOk && pendingRed ? '✓' : '✗'} a pending copy left behind after its release`)
   if (!(pendingOk && pendingRed)) bad++
+  const releaseOk = releaseProblems([]).length === 0 && releaseProblems(['legal-pending/web/privacy.html']).length === 1
+  console.log(`    ${releaseOk ? '✓' : '✗'} an app update while a public copy is still waiting`)
+  if (!releaseOk) bad++
   for (const [name, build, landed] of cases) {
     const world = build()
     if (!landed(world)) { console.error(`    ✗ ${name.padEnd(46)} MUTATION DID NOT LAND — the test is broken, not the guard`); bad++; continue }
@@ -667,7 +675,7 @@ function self() {
     if (!found.length) { console.error(`    ✗ ${name.padEnd(46)} mutation landed but the guard stayed GREEN`); bad++; continue }
     console.log(`    ✓ ${name.padEnd(46)} red: ${found[0].slice(0, 90)}`)
   }
-  console.log(`\n  ${cases.length + 1 - bad}/${cases.length + 1} failure paths reachable`)
+  console.log(`\n  ${cases.length + 2 - bad}/${cases.length + 2} failure paths reachable`)
   return bad === 0 ? 0 : 1
 }
 
@@ -704,6 +712,7 @@ catch (e) { console.error(`\n  FAIL — ${e.message}`); process.exit(warnOnly ? 
 }
 
 problems.push(...pendingProblems(ROOT))
+if (process.argv.includes('--release')) problems.push(...releaseProblems(WAITING))
 
 if (!problems.length) {
   console.log('\n  PASS — the three FILES agree.')

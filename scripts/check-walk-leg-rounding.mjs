@@ -15,8 +15,8 @@ const EN = /our server rounds your position to about 10 m\. .*up to 7 days/
 const COPIES = {
   'constants/legal/privacy.en.js': EN,
   'constants/legal/privacy.tr.js': /konumunuzu yaklaşık 10 metreye yuvarlar\. .*en fazla 7 gün/,
-  'web/privacy.html': EN,
-  [publicCopy(ROOT, 'privacy.html')]: EN,
+  [publicCopy(ROOT, 'web/privacy.html')]: EN,
+  [publicCopy(ROOT, 'docs/privacy.html')]: EN,
 }
 const load = () => Object.fromEntries([FN, ...Object.keys(COPIES)].map(f => [f, readFileSync(resolve(ROOT, f), 'utf8')]))
 

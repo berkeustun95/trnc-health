@@ -35,23 +35,29 @@ export const GOLIVE_STALE = [
     why: 'get_student_list reads four of them (20261026)' },
 ]
 
+// docs/ is public the moment main changes, and web/ on the next web:deploy, whatever that deploy was for. A new text that must
+// wait for its release sits in legal-pending/ under the same path (not published); the checks compare THAT file with the app copy.
+// Release day: move the files over docs/ and web/ in one PR, and nothing is waiting.
+export const PUBLIC_COPIES = ['docs/privacy.html', 'docs/terms.html', 'web/privacy.html']
+export const publicCopy = (root, path) => (existsSync(join(root, 'legal-pending', path)) ? `legal-pending/${path}` : path)
+export const waitingCopies = root => PUBLIC_COPIES.map(p => publicCopy(root, p)).filter(p => p.startsWith('legal-pending/'))
+
+const versionLine = s => /Version\s+(\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?)/.exec(s)?.[1] ?? null
+// A waiting copy left behind after its release would be checked in place of the public one, so the same version in both is an error.
+export const pendingProblem = (path, pending, live) =>
+  pending !== null && versionLine(pending) === versionLine(live)
+    ? `legal-pending/${path} has the same version (${versionLine(live)}) as ${path}: it is published, delete the waiting file` : null
+export function pendingProblems(root) {
+  const read = p => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null)
+  return PUBLIC_COPIES.map(p => pendingProblem(p, read(`legal-pending/${p}`), read(p) ?? '')).filter(Boolean)
+}
+// The app must not ship a text whose public pages are still waiting: they would stay behind with every other check green.
+export const releaseProblems = waiting =>
+  waiting.map(p => `${p} is still waiting: move it to ${p.replace('legal-pending/', '')} (release-day PR) before the app update`)
+
 // DERIVED from the constant the app actually writes to profiles.terms_version, never
 // retyped. A guard that carries its own copy of the version is a guard that goes green on
 // the day the two disagree, which is the one day it matters.
-// docs/ is public the moment main changes. A new text that must wait for its release sits in legal-pending/ (not published);
-// the checks compare THAT file with the app and web copies. Release day: move it into docs/ and nothing is pending.
-export const publicCopy = (root, name) => (existsSync(join(root, 'legal-pending', name)) ? `legal-pending/${name}` : `docs/${name}`)
-
-const versionLine = s => /Version\s+(\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?)/.exec(s)?.[1] ?? null
-// A pending copy left behind after its release would be checked in place of the public one, so the same version in both is an error.
-export const pendingProblem = (name, pending, live) =>
-  pending !== null && versionLine(pending) === versionLine(live)
-    ? `legal-pending/${name} has the same version (${versionLine(live)}) as docs/${name}: it is published, delete the pending file` : null
-export function pendingProblems(root) {
-  const read = p => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null)
-  return ['privacy.html', 'terms.html'].map(n => pendingProblem(n, read(`legal-pending/${n}`), read(`docs/${n}`) ?? '')).filter(Boolean)
-}
-
 export function readLegalVersion(src) {
   const m = src.match(/export const LEGAL_VERSION\s*=\s*'([^']+)'/)
   if (!m) throw new Error('could not read LEGAL_VERSION from constants/legal/index.js')

@@ -54,7 +54,7 @@ const UGC_TABLES = ['reviews', 'questions', 'answers']
 // Matched against text with tags and newlines flattened, so markup cannot hide it.
 const COMMITMENT = /remov\w*[^.]{0,160}within 24 hours|within 24 hours[^.]{0,160}remov\w*/i
 
-const PENDING = publicCopy(ROOT, 'terms.html')
+const PENDING = publicCopy(ROOT, 'docs/terms.html')
 const TERMS_COPIES = [
   { label: 'docs/terms.html',       path: 'docs/terms.html',       extract: (s) => s },
   ...(PENDING === 'docs/terms.html' ? [] : [{ label: PENDING, path: PENDING, extract: (s) => s }]),
