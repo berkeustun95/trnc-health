@@ -1,4 +1,4 @@
-import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Modal, ScrollView, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, radius, scale, radii, press, TAP } from '../../constants/theme'
 import { t } from '../../constants/i18n'
@@ -22,15 +22,17 @@ import PhotoCredit from '../PhotoCredit'
 export default function HeroCreditSheet({ visible, credit, lang, onClose, title, noteKey, action }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={onClose}>
+      {/* accessible={false}: otherwise VoiceOver reads the whole sheet as one element and its buttons can't be reached. */}
+      <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={onClose} accessible={false}>
         <View style={s.sheet} onStartShouldSetResponder={() => true}>
           <View style={s.header}>
-            <Text style={[s.title, scale.heading, headingFace(lang)]}>{title ?? t('heroCreditTitle', lang)}</Text>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} >
+            <Text style={[s.title, scale.heading, !title && headingFace(lang)]}>{title ?? t('heroCreditTitle', lang)}</Text>
+            <TouchableOpacity onPress={onClose} hitSlop={11} accessibilityRole="button" accessibilityLabel={t('uiClose', lang)} >
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
+          <ScrollView style={s.scroll} bounces={false}>
           {/* Home's landmark photo only: the place first, then the credit under its own small heading. */}
           {!!action && (
             <TouchableOpacity style={s.action} activeOpacity={press.control} onPress={action.onPress} accessibilityRole="button">
@@ -51,6 +53,7 @@ export default function HeroCreditSheet({ visible, credit, lang, onClose, title,
               indicated — naming the author and licence while presenting a crop as the
               original is an incomplete attribution. See constants/homeHero.js. */}
           <Text style={s.note}>{t(noteKey ?? (credit?.source === 'unsplash' ? 'heroCreditNoteUnsplash' : 'heroCreditNote'), lang)}</Text>
+          </ScrollView>
         </View>
       </TouchableOpacity>
     </Modal>
@@ -59,7 +62,8 @@ export default function HeroCreditSheet({ visible, credit, lang, onClose, title,
 
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet:    { backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingBottom: 34 },
+  sheet:    { maxHeight: '88%', backgroundColor: colors.cardBg, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 20, paddingBottom: 34 },
+  scroll:   { flexGrow: 0, flexShrink: 1 },
   header:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
   title:    { flexShrink: 1, fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.textPrimary },
   action:   { minHeight: TAP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 16,
