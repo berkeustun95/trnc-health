@@ -50,7 +50,7 @@ const props = {
   lang: 'English', facilities: [], dutyFacilityId: null, userLocation: null, facilityRatings: {}, favorites: [],
   notifications: [], weatherData: null, onSelectFacility: () => {}, onOpenMenu: () => {}, onShowNotifs: () => {},
 }
-const open = async region => { mockBar.mockClear(); await render(<HomeScreen {...props} region={region} />); await flush() }
+const open = async (region, more) => { mockBar.mockClear(); await render(<HomeScreen {...props} {...more} region={region} />); await flush() }
 const bar = () => mockBar.mock.calls.at(-1)[0]
 const photo = () => screen.queryByTestId('home-landmark', { includeHiddenElements: true })
 const strip = () => screen.getByTestId('home-status-strip')
@@ -102,6 +102,19 @@ test('clock icons: per district by day, white at night, dark once the strip is i
   mockNight = true
   await open('nicosia'); expect(bar()).toBe('light')
 })
+test('the side menu is light: dark clock icons while it is open over a photo', async () => {
+  await open('kyrenia', { menuOpen: true }); expect(bar()).toBe('dark')
+  await open('kyrenia', { menuOpen: false }); expect(bar()).toBe('light')
+})
+test('closing the sheet while the place loads cancels the jump', async () => {
+  let wanted
+  await render(<LandmarkChip landmark={resolveLandmark('kyrenia', false)} lang="English" onOpenPlace={(id, w) => { wanted = w; return new Promise(() => {}) }} />)
+  await act(async () => { fireEvent.press(screen.getByLabelText(`Aziz Hilarion Kalesi, ${t('heroCreditTitle', 'English')}`)) })
+  await act(async () => { fireEvent.press(screen.getByText(t('homeLandmarkOpen', 'English'))) })
+  expect(wanted()).toBe(true)
+  await act(async () => { fireEvent.press(screen.getByLabelText(t('uiClose', 'English'))) })
+  expect(wanted()).toBe(false)
+})
 test('the landmark name opens the credit and the place', async () => {
   const onOpenPlace = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true)
   const landmark = resolveLandmark('kyrenia', false)
@@ -111,7 +124,8 @@ test('the landmark name opens the credit and the place', async () => {
   expect(screen.queryAllByText('Maris Teteris', { exact: false }).length).toBeGreaterThan(0)
   expect(screen.queryAllByText(t('homeLandmarkNote', 'Turkish'))).toHaveLength(1)
   await act(async () => { fireEvent.press(screen.getByText(t('homeLandmarkOpen', 'Turkish'))) })
-  expect(onOpenPlace).toHaveBeenCalledWith(landmark.placeId)
+  expect(onOpenPlace).toHaveBeenCalledWith(landmark.placeId, expect.any(Function))
+  expect(screen.queryAllByText(t('uiLoadFailed', 'Turkish'))).toHaveLength(1)
   // the place did not load: the sheet stays, and a second tap works
   expect(screen.queryAllByText(t('homeLandmarkNote', 'Turkish'))).toHaveLength(1)
   await act(async () => { fireEvent.press(screen.getByText(t('homeLandmarkOpen', 'Turkish'))) })

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { colors, type, font, motion, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { landmarkFrame, SHADE_BELOW } from '../../../utils/landmarkFrame'
+import { withTimeout } from '../../../utils/withTimeout'
 import useReduceMotion from '../../../utils/useReduceMotion'
 import ScaledText from '../../ui/ScaledText'
 import HeroCreditSheet from '../HeroCreditSheet'
@@ -36,12 +37,18 @@ export function LandmarkPhoto({ landmark }) {
 // the licence asks for a visible way to the credit.
 export function LandmarkChip({ landmark, lang, onOpenPlace }) {
   const [open, setOpen] = useState(false)
-  const opening = useRef(false)
-  // The sheet stays until the place has loaded, so a tap on a weak connection never ends on a bare Home.
+  const [state, setState] = useState(null)   // null | 'busy' | 'failed'
+  const request = useRef(0)
+  function close() { request.current++; setOpen(false); setState(null) }
+  // The sheet stays until the place has loaded; closing it meanwhile cancels the jump.
   async function openPlace() {
-    if (opening.current) return
-    opening.current = true
-    try { if (await onOpenPlace(landmark.placeId)) setOpen(false) } finally { opening.current = false }
+    const mine = ++request.current
+    const wanted = () => request.current === mine
+    setState('busy')
+    const ok = await withTimeout(() => onOpenPlace(landmark.placeId, wanted), 10000).catch(() => false)
+    if (!wanted()) return
+    if (ok) close()
+    else { request.current++; setState('failed') }
   }
   const cap = useWindowDimensions().width < 350 ? CHIP_CAP_NARROW : CHIP_CAP
   return (
@@ -51,9 +58,9 @@ export function LandmarkChip({ landmark, lang, onOpenPlace }) {
         <ScaledText style={s.name} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={cap}>{landmark.name}</ScaledText>
         <Ionicons name="information-circle-outline" size={INFO_ICON} color={colors.onPrimary} />
       </TouchableOpacity>
-      <HeroCreditSheet visible={open} credit={landmark.credit} lang={lang} onClose={() => setOpen(false)}
+      <HeroCreditSheet visible={open} credit={landmark.credit} lang={lang} onClose={close}
         title={landmark.name} noteKey="homeLandmarkNote"
-        action={onOpenPlace && { label: t('homeLandmarkOpen', lang), onPress: openPlace }} />
+        action={onOpenPlace && { label: t('homeLandmarkOpen', lang), onPress: openPlace, busy: state === 'busy', failed: state === 'failed' }} />
     </>
   )
 }

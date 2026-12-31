@@ -270,6 +270,7 @@ export default function HomeScreen({
   onShowCars,
   onShowMarketplace,
   onShowEatery,
+  menuOpen = false,      // App's side menu, light and drawn over Home: the clock icons go dark
   overlayOpen = false,   // App-level sheets over Home (Oli, language, about, tutorial, city ask): the strip slider holds still
   onOpenEateryPartner,
   onShowEsim,
@@ -420,10 +421,11 @@ export default function HomeScreen({
   // A miss is a graceful no-op, never a crash: .maybeSingle() returns
   // {data: null, error: null} on zero rows — it does NOT throw — so a hero pointing at a
   // place that has since been un-published simply does nothing when tapped.
-  async function openPlaceById(id) {
+  async function openPlaceById(id, stillWanted = null) {
     if (!id) return
     const { data } = await supabase.from('places')
       .select(PLACE_COLS).eq('id', id).eq('status', 'active').maybeSingle()
+    if (stillWanted && !stillWanted()) return false   // the user closed the sheet while it loaded
     if (data) onSelectExplorePlace(data)
     return !!data
   }
@@ -1123,7 +1125,7 @@ export default function HomeScreen({
     )
     return (
       <>
-        <SplashStatusBar style={landmark && !overCanvas ? landmark.bar : HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
+        <SplashStatusBar style={landmark && !overCanvas && !menuOpen ? landmark.bar : HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
         {/* keyed: Tüm hizmetler swaps in at the same tree position, and an unkeyed ScrollView would be
             reused with that page's offset */}
         <ScrollView key="hub" {...hubMem} bounces={!landmark} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
