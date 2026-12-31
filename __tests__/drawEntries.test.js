@@ -3,7 +3,7 @@
 import fs from 'fs'
 import path from 'path'
 import React from 'react'
-import { AppState, View } from 'react-native'
+import { AccessibilityInfo, AppState, View } from 'react-native'
 import { render, screen, fireEvent, act } from '@testing-library/react-native'
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
@@ -407,6 +407,28 @@ describe('Profil rows with no connection', () => {
     expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
   })
 
+  test.each(['get_draw_status', 'get_my_checkin_parts'])('%s unreadable: a prize that did load keeps its row', async name => {
+    serve({ get_my_prize: { data: [prize()] }, [name]: failed })
+    await rows()
+    expect(failedLine()).toBeTruthy()
+    expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
+  })
+
+  test('trying again and still failing is said aloud, trying again and working is not', async () => {
+    const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+    say.mockClear()
+    serve({ get_draw_status: failed })
+    await rows()
+    expect(say).not.toHaveBeenCalled()
+    const again = async () => { await fireEvent.press(screen.getByRole('button', { name: text('uiRetry') })); await act(async () => {}) }
+    await again()
+    expect(say.mock.calls).toEqual([[text('drawLoadError')]])
+    serve({ get_my_prize: { data: [prize()] } })
+    await again()
+    expect(say).toHaveBeenCalledTimes(1)
+    say.mockRestore()
+  })
+
   test('while trying again the button is busy, and still failing leaves it usable', async () => {
     serve({ get_draw_status: failed })
     await rows()
@@ -442,6 +464,18 @@ describe('Profil rows with no connection', () => {
       expect(failedLine()).toBeNull()
       await act(async () => { jest.advanceTimersByTime(200) })
       expect(failedLine()).toBeTruthy()
+    } finally { jest.useRealTimers() }
+  })
+
+  test('one read never answers: the prize that did load is there after 10 seconds', async () => {
+    jest.useFakeTimers()
+    try {
+      serve({ get_my_prize: { data: [prize()] } })
+      answers.get_draw_status = () => new Promise(() => {})
+      await rows()
+      await act(async () => { jest.advanceTimersByTime(10100) })
+      expect(failedLine()).toBeTruthy()
+      expect(screen.getByText(text('drawSeePrize'))).toBeTruthy()
     } finally { jest.useRealTimers() }
   })
 })

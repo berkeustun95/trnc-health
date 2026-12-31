@@ -3,7 +3,7 @@
 // an open prize's row, an existing link's, and a child's code, because a child who won may still need a guardian;
 // with no prize this week, links and prizes stay reachable.
 import { useRef, useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, AccessibilityInfo } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import { colors, type, space, press, TAP } from '../../constants/theme'
@@ -18,28 +18,30 @@ import { useServerRead } from './draw/useServerRead'
 const STATE_TEXT = { join: 'drawJoin', step: 'drawPillStep', paused: 'drawPauseTitle', agecheck: 'drawAgeTitle' }
 
 const READ_WAIT_MS = 10000
+const answered = load => withTimeout(load, READ_WAIT_MS).catch(() => ({ ok: false }))
 
 // `last` holds the last good links and prizes, null until one is read: a failed read neither takes a row away nor
 // hides the others, and `partial` says one was never read. MISSING (no such function on the server) is an answer.
 async function loadRow(lang, last) {
   const [parts, status, links, prizes] = await Promise.all([
-    loadCheckinParts(supabase), loadDrawStatus(supabase, lang), loadGuardianLinks(supabase), loadMyPrizes(supabase, lang),
+    answered(() => loadCheckinParts(supabase)), answered(() => loadDrawStatus(supabase, lang)),
+    answered(() => loadGuardianLinks(supabase)), answered(() => loadMyPrizes(supabase, lang)),
   ])
   if (links.ok || links.code === 'MISSING') last.links = links.links ?? []
   if (prizes.ok || prizes.code === 'MISSING') last.prizes = prizes.prizes ?? []
   if (parts.code === 'MISSING') return { ok: true, none: true }
-  if (!parts.ok) return { ok: false }
+  const open = (last.prizes ?? []).filter(p => p.state === 'active')
+  if (!parts.ok) return { ok: false, prizes: open }
   const partial = !last.links || !last.prizes
   const mine = last.links ?? []
   const won = last.prizes ?? []
   if (!parts.parts.draw) {
-    const open = won.filter(p => p.state === 'active')
     // A child who won may still be adding a guardian, so their question keeps a row.
     const kinds = openChildPrize(open) ? ['guardian', 'teen', 'waiting'] : ['guardian', 'teen']
     return { ok: true, off: true, partial, links: mine.filter(l => kinds.includes(l.kind)), prizes: open }
   }
   if (status.code === 'MISSING') return { ok: true, none: true }
-  if (!status.ok) return { ok: false }
+  if (!status.ok) return { ok: false, prizes: open }
   return { ok: true, partial, status, links: mine, prizes: won }
 }
 
@@ -52,14 +54,16 @@ export default function DrawProfileRow(props) {
 function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, rowStyle, labelStyle }) {
   const last = useRef({ links: null, prizes: null })
   const [read, reload] = useServerRead(
-    () => withTimeout(() => loadRow(lang, last.current), READ_WAIT_MS).catch(() => ({ ok: false })), `${uid} ${lang}`)
+    () => loadRow(lang, last.current), `${uid} ${lang}`)
   const [retrying, setRetrying] = useState(false)
   if (!read || read.none) return null
 
   const retry = async () => {
     setRetrying(true)
-    await reload()
+    const res = await reload()
     setRetrying(false)
+    // The line on screen did not change, so a screen reader would say nothing.
+    if (res && (!res.ok || res.partial)) AccessibilityInfo.announceForAccessibility?.(t('drawLoadError', lang))
   }
 
   const row = (id, label, view, value) => (
@@ -79,10 +83,13 @@ function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, ro
   const failed = (!read.ok || read.partial) && (
     <View key="failed" style={s.failed}>
       <Text style={s.failedText} accessibilityRole="alert" accessibilityLiveRegion="polite">{t('drawLoadError', lang)}</Text>
-      <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} loading={retrying} style={s.retry} wrap />
+      <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} loading={retrying} loadingTitle={t('uiRetry', lang)} style={s.retry} wrap />
     </View>
   )
-  if (!read.ok) return section(failed)
+  if (!read.ok) return section(<>
+    {failed}
+    {!!read.prizes.length && row('prize', t('drawSeePrize', lang), 'prize')}
+  </>)
 
   const { status, links, prizes } = read
   const age = guardianAge(birthDate)
@@ -133,7 +140,7 @@ const s = StyleSheet.create({
   row:   { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP, paddingVertical: space[8] },
   label: { flex: 1 },
   failed: { alignItems: 'flex-start', paddingTop: space[8] },
-  failedText: { ...type.body, color: colors.textPrimary },
+  failedText: { ...type.small, color: colors.textSecondaryOnPage },
   retry: { marginStart: -space[8] },
   value: { ...type.rowTitle, color: colors.textPrimary },
 })
