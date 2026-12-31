@@ -1419,11 +1419,11 @@
     },
     {
       "pr": 966,
-      "commit": "811f92e7f4cebc6b22054b7704cfa958a4f3492f",
-      "what": "Privacy policy 2026-12-31 and its notice: the walking line rounds the position to about 10 m",
+      "commit": "d1ff74545e24a9d26f26175c6586e81be3caef0a",
+      "what": "Privacy policy 2026-12-31 and its notice: the walking line rounds the position to about 10 m; the basket remembers the last pick-up phone on the phone",
       "since": "2026-12-31",
       "cleared": false,
-      "clear": "Only after Berke has seen the notice and the policy text on Preview and says go in chat for production. The walk-leg deploy comes after this text is live. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. The walk-leg deploy comes after this text is live. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
