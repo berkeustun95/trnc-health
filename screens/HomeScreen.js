@@ -18,7 +18,7 @@ import { t } from '../constants/i18n'
 // banner would quietly stay green on a broken roster.
 import { DUTY_FRESH, DUTY_PARTIAL } from '../utils/dutyStatus'
 import { MODULE_FLAGS, HOME_V2_LIVE } from '../constants/flags'
-import { REDESIGN, HOME_LAYOUT, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES, CHECKIN_DRAW } from '../constants/redesign'
+import { REDESIGN, HOME_LAYOUT, HOME_LANDMARK, DUYURULAR, EHLIYET, EATERY, MARKETPLACE, VELES, CHECKIN_DRAW } from '../constants/redesign'
 import { loadEateryPartners, EATERY_GATES } from '../utils/loadEateryPartners'
 import HomeTopBar from '../components/home/HomeTopBar'
 import HomeHero from '../components/home/HomeHero'
@@ -46,6 +46,8 @@ import BackButton from '../components/BackButton'
 import LocationOffRow from '../components/LocationOffRow'
 import RedesignHero, { heroHeight, heroNeedsCompact } from '../components/home/redesign/RedesignHero'
 import HomeTopRow from '../components/home/redesign/HomeTopRow'
+import { LandmarkPhoto, LandmarkStrip, LANDMARK_STRIP_AFTER } from '../components/home/redesign/HomeLandmark'
+import { resolveLandmark } from '../constants/homeLandmark'
 import CityLine from '../components/home/redesign/CityLine'
 import OliBar, { OLI_BAR_H } from '../components/home/redesign/OliBar'
 import { weatherPhoto, isNightNow } from '../constants/weatherPhotos'
@@ -1091,6 +1093,7 @@ export default function HomeScreen({
     const trio = HOME_LAYOUT ? trioMetrics(frame.width) : null
     const cur = weatherData?.current
     const wxPhoto = cur ? weatherPhoto(cur.symbol, isNightNow(weatherData)) : null
+    const landmark = HOME_LANDMARK ? resolveLandmark(region, isNightNow(weatherData)) : null
     // Blocks the two layouts show in different places, each written once.
     const veles = showVeles && (
       <View style={{ marginTop: VELES_BANNER_GAP }}>
@@ -1122,7 +1125,7 @@ export default function HomeScreen({
     )
     return (
       <>
-        <SplashStatusBar style={HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
+        <SplashStatusBar style={landmark && !overCanvas ? landmark.bar : HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
         {/* keyed: Tüm hizmetler swaps in at the same tree position, and an unkeyed ScrollView would be
             reused with that page's offset */}
         <ScrollView key="hub" {...hubMem} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
@@ -1130,17 +1133,19 @@ export default function HomeScreen({
           onScroll={e => {
             hubMem.onScroll(e)
             const y = e.nativeEvent.contentOffset.y
-            // New layout: no photo, so "over" only means something has scrolled under the status strip.
-            const over = y > (HOME_LAYOUT ? STRIP_LINE_AFTER : heroH - 12)
+            // New layout without a photo: "over" only means something has scrolled under the status strip.
+            const over = y > (landmark ? LANDMARK_STRIP_AFTER : HOME_LAYOUT ? STRIP_LINE_AFTER : heroH - 12)
             if (over !== overCanvas) setOverCanvas(over)
             if (HOME_LAYOUT) return   // no Oli bar to pause
             const oli = y < heroH + (showVeles ? VELES_BANNER_BLOCK_H : 0) + 16 + OLI_BAR_H
             if (oli !== oliOnScreen) setOliOnScreen(oli)
           }}
           contentContainerStyle={{ paddingBottom: tabFootprint + FADE_H + 8 }}>
+          {!!landmark && <LandmarkPhoto landmark={landmark} />}
           {HOME_LAYOUT ? (
             <HomeTopRow lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
-              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef} />
+              onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
+              landmark={landmark} onOpenPlace={openPlaceById} />
           ) : (
             <RedesignHero region={region} lang={lang} hasUnread={hasUnread} hideActions={hideHeaderActions}
               onShowNotifs={onShowNotifs} onOpenMenu={onOpenMenu} hamburgerRef={hamburgerRef}
@@ -1201,9 +1206,11 @@ export default function HomeScreen({
           </View>
         </ScrollView>
 
-        {/* The solid strip under the status bar once the photo is gone. The new layout has no photo: the
-            strip is always there, and its hairline shows only once content is under it. */}
-        {(HOME_LAYOUT || overCanvas) && (
+        {/* The solid strip under the status bar once the photo is gone. The new layout without a landmark
+            photo: the strip is always there, and its hairline shows only once content is under it. With one: it fades in on scroll. */}
+        {landmark ? (
+          <LandmarkStrip key="landmark" shown={overCanvas} style={[s.rStatusStrip, { height: insets.top }]} />
+        ) : (HOME_LAYOUT || overCanvas) && (
           <View testID="home-status-strip" pointerEvents="none"
             style={[s.rStatusStrip, !overCanvas && s.rStatusStripRest, { height: insets.top }]} />
         )}
