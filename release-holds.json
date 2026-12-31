@@ -1411,7 +1411,7 @@
     },
     {
       "pr": 962,
-      "commit": "e81dc0ce4322938dc645f65389ee7058be25ee29",
+      "commit": "0ce047e39c1ab0fe0ac7da2707717e7b41bf054f",
       "what": "Weekly draw (off): guardian and open-prize wording, link screens while the draw is off, child's code row in Profil, last-day time",
       "since": "2026-12-31",
       "cleared": false,
