@@ -38,7 +38,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLIVE_STALE, publicCopy, waitingCopies, pendingProblem, pendingProblems, releaseProblems } from './lib/legal-claims.mjs'
+import { GOLIVE_STALE, publicCopy, waitingCopies, pendingProblem, pendingProblems, baseProblem, sha256, releaseProblems } from './lib/legal-claims.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -668,6 +668,10 @@ function self() {
   const releaseOk = releaseProblems([]).length === 0 && releaseProblems(['legal-pending/web/privacy.html']).length === 1
   console.log(`    ${releaseOk ? '✓' : '✗'} an app update while a public copy is still waiting`)
   if (!releaseOk) bad++
+  const baseOk = baseProblem('x', 'new', 'old', sha256('old')) === null && baseProblem('x', null, 'old', undefined) === null
+  const baseRed = baseProblem('x', 'new', 'edited', sha256('old')) !== null && baseProblem('x', 'new', 'old', undefined) !== null
+  console.log(`    ${baseOk && baseRed ? '✓' : '✗'} a public page edited while its new text waits`)
+  if (!(baseOk && baseRed)) bad++
   for (const [name, build, landed] of cases) {
     const world = build()
     if (!landed(world)) { console.error(`    ✗ ${name.padEnd(46)} MUTATION DID NOT LAND — the test is broken, not the guard`); bad++; continue }
@@ -675,7 +679,7 @@ function self() {
     if (!found.length) { console.error(`    ✗ ${name.padEnd(46)} mutation landed but the guard stayed GREEN`); bad++; continue }
     console.log(`    ✓ ${name.padEnd(46)} red: ${found[0].slice(0, 90)}`)
   }
-  console.log(`\n  ${cases.length + 2 - bad}/${cases.length + 2} failure paths reachable`)
+  console.log(`\n  ${cases.length + 3 - bad}/${cases.length + 3} failure paths reachable`)
   return bad === 0 ? 0 : 1
 }
 

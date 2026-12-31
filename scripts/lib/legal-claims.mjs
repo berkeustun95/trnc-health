@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -47,9 +48,19 @@ const versionLine = s => /Version\s+(\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?)/.exec(s)?
 export const pendingProblem = (path, pending, live) =>
   pending !== null && versionLine(pending) === versionLine(live)
     ? `legal-pending/${path} has the same version (${versionLine(live)}) as ${path}: it is published, delete the waiting file` : null
+// The public file is not compared with the app while its new text waits, so base.json pins what it was when the waiting copy was
+// made: an edit to it would go live unchecked and be overwritten on release day.
+export const sha256 = s => createHash('sha256').update(s).digest('hex')
+export const baseProblem = (path, pending, live, base) =>
+  pending !== null && sha256(live) !== base
+    ? `${path} changed while its new text waits in legal-pending/: make the same edit there, then update its hash in legal-pending/base.json (now ${sha256(live)}, pinned ${base ?? 'nothing'})` : null
 export function pendingProblems(root) {
   const read = p => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null)
-  return PUBLIC_COPIES.map(p => pendingProblem(p, read(`legal-pending/${p}`), read(p) ?? '')).filter(Boolean)
+  const base = JSON.parse(read('legal-pending/base.json') ?? '{}')
+  return PUBLIC_COPIES.flatMap(p => {
+    const pending = read(`legal-pending/${p}`), live = read(p) ?? ''
+    return [pendingProblem(p, pending, live), baseProblem(p, pending, live, base[p])]
+  }).filter(Boolean)
 }
 // The app must not ship a text whose public pages are still waiting: they would stay behind with every other check green.
 export const releaseProblems = waiting =>
