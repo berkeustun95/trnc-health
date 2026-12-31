@@ -3,6 +3,7 @@
 // The client and the storage are arguments, never imports (utils/checkins.js). Nothing here throws.
 // The app never grants or counts a ticket: it shows what the server says, and an unreadable value is null, never 0.
 import { DRAW_RULES_VERSION, DRAW_CONSENT_VERSION } from '../constants/checkinDraw.js'
+import { isAdultForOrder } from '../constants/eatery.js'
 
 // Codes besides the server's own: 'MISSING' (no such function: today's production), 'NETWORK',
 // 'UNKNOWN' (any other server error), 'UNREADABLE' (an answer that is not the promised shape),
@@ -202,6 +203,9 @@ export function drawSurface(result) {
     default: return 'hidden'
   }
 }
+
+// Who is shown the way to type a child's code. undefined = not read yet, which hides nothing: the server refuses anyway.
+export const guardianAge = birthDate => (birthDate === undefined ? 'unknown' : !birthDate ? 'none' : isAdultForOrder(birthDate) ? 'adult' : 'under')
 
 const NEEDS_GUARDIAN = ['needs_guardian', 'needs_birthdate_or_guardian']
 

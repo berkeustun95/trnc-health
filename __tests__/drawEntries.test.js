@@ -18,6 +18,8 @@ import { supabase } from '../lib/supabase'
 import { t } from '../constants/i18n'
 
 const EN = 'English'
+const ADULT = '1990-05-01'
+const MINOR = `${new Date().getFullYear() - 15}-01-01`
 const me = { user: { id: 'u1' } }
 const guest = { user: { id: 'g1', is_anonymous: true } }
 const text = key => t(key, EN)
@@ -117,9 +119,9 @@ describe('Home winner card', () => {
 })
 
 describe('Profil rows', () => {
-  async function rows(session = me) {
+  async function rows(session = me, birthDate) {
     const onOpen = jest.fn()
-    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} onOpen={onOpen} /></View>)
+    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} birthDate={birthDate} onOpen={onOpen} /></View>)
     await act(async () => {})
     return onOpen
   }
@@ -225,11 +227,39 @@ describe('Profil rows', () => {
   })
 })
 
+describe('Profil rows, the draw on: who sees the child’s code row', () => {
+  const child = () => screen.queryByText(text('drawHaveChildCode'))
+  async function rows(eligibility, birthDate, links = []) {
+    serve({ get_draw_status: { data: [status({ eligibility })] }, get_my_guardian_links: { data: links } })
+    await render(<DrawProfileRow session={me} lang={EN} birthDate={birthDate} onOpen={jest.fn()} />)
+    await act(async () => {})
+  }
+
+  test.each([
+    ['ok_self', ADULT], ['not_joined', ADULT], ['not_joined', null], ['needs_birthdate_or_guardian', null], ['not_joined', undefined],
+  ])('%s with %s: shown', async (eligibility, birthDate) => {
+    await rows(eligibility, birthDate)
+    expect(child()).toBeTruthy()
+  })
+
+  test.each(['not_joined', 'needs_guardian', 'ok_guardian'])('%s, under 18: hidden', async eligibility => {
+    await rows(eligibility, MINOR)
+    expect(child()).toBeNull()
+    expect(screen.getByText(text('drawRules'))).toBeTruthy()
+  })
+
+  test('under 18 with a child linked: the link can still be reached, under its own name', async () => {
+    await rows('needs_guardian', MINOR, [link('teen')])
+    expect(child()).toBeNull()
+    expect(screen.getByText(text('drawMyLinks'))).toBeTruthy()
+  })
+})
+
 describe('Profil rows, the draw switched off on the server', () => {
   const off = { get_my_checkin_parts: { data: [{ draw: false }] }, get_draw_status: { data: [] } }
-  async function rows(session = me) {
+  async function rows(session = me, birthDate) {
     const onOpen = jest.fn()
-    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} onOpen={onOpen} /></View>)
+    await render(<View testID="host"><DrawProfileRow session={session} lang={EN} birthDate={birthDate} onOpen={onOpen} /></View>)
     await act(async () => {})
     return onOpen
   }
@@ -255,6 +285,26 @@ describe('Profil rows, the draw switched off on the server', () => {
     expect(names()).toEqual([child])
     await press('drawHaveChildCode')
     expect(onOpen.mock.calls).toEqual([['teen']])
+  })
+
+  test.each([['an adult', ADULT], ['no birth date', null], ['a birth date not read yet', undefined]])(
+    '%s: the child’s code row is there', async (_, birthDate) => {
+      serve(off)
+      const onOpen = await rows(me, birthDate)
+      await press('drawHaveChildCode')
+      expect(onOpen.mock.calls).toEqual([['teen']])
+    })
+
+  test('a birth date under 18: no row for a child’s code, and no empty section', async () => {
+    serve(off)
+    await rows(me, MINOR)
+    empty()
+  })
+
+  test('a birth date under 18 with a guardian and a prize: those rows stay, the child’s code does not', async () => {
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'child', code: null, guardian_ready: true })] } })
+    await rows(me, MINOR)
+    expect(names()).toEqual([text('drawSeePrize'), text('drawRowGuardianLinked')])
   })
 
   test.each(['get_my_guardian_links', 'get_my_prize'])('%s unreadable: a child’s code can still be typed', async rpc => {

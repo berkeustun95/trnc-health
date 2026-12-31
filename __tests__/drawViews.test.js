@@ -18,6 +18,8 @@ import { LANGUAGES, t } from '../constants/i18n'
 import { DRAW_RULES_VERSION, DRAW_CONSENT_VERSION } from '../constants/checkinDraw'
 
 const EN = 'English'
+const ADULT = '1990-05-01'
+const MINOR = `${new Date().getFullYear() - 15}-01-01`
 const me = { user: { id: 'u1' } }
 const soon = new Date(Date.now() + 23 * 3600e3).toISOString()
 const past = new Date(Date.now() - 3600e3).toISOString()
@@ -622,6 +624,42 @@ describe('guardian, the adult side', () => {
     expect(input()).toBeTruthy()
   })
 
+  test('main never offers the child’s code to a birth date under 18', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'not_joined' })] } })
+    await open('main', { birthDate: MINOR })
+    gone('drawHaveChildCode')
+  })
+
+  test('no birth date: asked for it first, before any code can be typed', async () => {
+    const { p } = await open('teen', { birthDate: null })
+    shown('drawErrBirthDate')
+    expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+    gone('drawApprove')
+    await press('drawAddBirthDate')
+    expect(p.onAddBirthDate).toHaveBeenCalledTimes(1)
+  })
+
+  test('an adult birth date: straight to the code', async () => {
+    await open('teen', { birthDate: ADULT })
+    expect(input()).toBeTruthy()
+    gone('drawAddBirthDate')
+  })
+
+  test('under 18: no code form, told why', async () => {
+    await open('teen', { birthDate: MINOR })
+    shown('drawErrAdultOnly')
+    expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+  })
+
+  test('under 18 with a child linked: only the link', async () => {
+    links(link('teen', { link_id: 'L9' }))
+    await open('teen', { birthDate: MINOR })
+    shown('drawMyLinks')
+    shown('drawRemove')
+    gone('drawErrAdultOnly')
+    expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+  })
+
   test('ok_guardian: no child code, a way to the guardian link instead', async () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'ok_guardian' })] } })
     links(link('guardian'))
@@ -1157,6 +1195,27 @@ describe('ending a link', () => {
     expect(titles()).toBe(1)
   })
 
+  test('my guardian, removed, but the re-read fails: the old guardian does not come back', async () => {
+    serve({ end_guardian_link: () => { answers.get_my_guardian_links = refuse('boom', 0); return { data: null } } })
+    links(link('guardian'))
+    await open('guardian')
+    await press('drawRemove')
+    await confirmRemove()
+    shown('drawEndedHead')
+    gone('drawRemove')
+    expect(screen.queryByText('Zed')).toBeNull()
+  })
+
+  test('my guardian, the answer was lost but the link is gone: the question closes and says so', async () => {
+    serve({ end_guardian_link: () => { links(); return refuse('boom', 0) } })
+    links(link('guardian'))
+    await open('guardian')
+    await press('drawRemove')
+    await confirmRemove()
+    gone('drawRemoveTitle')
+    shown('drawEndedHead')
+  })
+
   test('the link went, the re-read hangs: the question still closes', async () => {
     serve({ end_guardian_link: () => { answers.get_my_guardian_links = () => new Promise(() => {}); return { data: null } } })
     links(link('teen'))
@@ -1309,6 +1368,21 @@ describe('an adult types a child’s code while the draw is off', () => {
     await press('drawApprove')
     await act(async () => {})
   }
+
+  test('no birth date: asked for it first', async () => {
+    serve(offAll)
+    const { p } = await open('teen', { birthDate: null })
+    await press('drawAddBirthDate')
+    expect(p.onAddBirthDate).toHaveBeenCalled()
+    expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+  })
+
+  test('under 18: the switched-off screen, never the form', async () => {
+    serve(offAll)
+    await open('teen', { birthDate: MINOR })
+    shown('drawUnavailable')
+    expect(screen.queryByLabelText(text('drawCodeLabel'))).toBeNull()
+  })
 
   test('a taken code waits for the child; back leaves the screen', async () => {
     serve({ ...offAll, claim_guardian_code: () => { links(link('claimed', { other_name: 'Q', link_id: null, expires_at: soon })); return { data: { ok: true, child_initial: 'Q' } } } })

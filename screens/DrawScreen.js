@@ -8,7 +8,7 @@ import { space } from '../constants/theme'
 import { t } from '../constants/i18n'
 import { DRAW_RULES_VERSION } from '../constants/checkinDraw'
 import {
-  loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw, loadMyPrizes, loadGuardianLinks, prizeToAnnounce,
+  loadDrawStatus, loadDrawRules, loadCheckinParts, joinDraw, loadMyPrizes, loadGuardianLinks, prizeToAnnounce, guardianAge,
 } from '../utils/checkinDraw'
 import { PageCanvas, ScreenHeader, ErrorState, EmptyState, InfoBanner } from '../components/ui'
 import { CardSkeleton } from '../components/ui/Skeleton'
@@ -36,7 +36,7 @@ const JOIN_ERRORS = {
   NETWORK: 'drawErrNetwork',
 }
 
-export default function DrawScreen({ session, lang, initialView = 'main', from, ended = false, onBack, backRef,
+export default function DrawScreen({ session, lang, birthDate, initialView = 'main', from, ended = false, onBack, backRef,
   onCreateAccount, onAddBirthDate, onOpenMap, onOpenPrivacy }) {
   const insets = useSafeAreaInsets()
   const { height, fontScale } = useWindowDimensions()
@@ -61,7 +61,8 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
   const openPrizes = useMemo(() => (off ? mine.prizes.filter(p => p.state === 'active') : []), [off, mine?.prizes])
   const childOpen = openPrizes.some(p => p.role === 'child')
   // An adult may type a child's code while it is off; the server takes only one from a child with an open prize.
-  const codeOpen = off && !anonymous && mine.parts.ok && (top === 'teen' || (top === 'rules' && stack.includes('teen')))
+  const age = guardianAge(birthDate)
+  const codeOpen = off && !anonymous && age !== 'under' && mine.parts.ok && (top === 'teen' || (top === 'rules' && stack.includes('teen')))
   // Otherwise there is one screen while off, whichever view was asked for: one title, one way back.
   const view = off ? (codeOpen || (childOpen && top === 'guardian') ? top : 'main')
     : anonymous && ACCOUNT_VIEWS.includes(top) ? 'main' : top
@@ -193,6 +194,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     linksRead: !!mine?.linksRead,
     prizes: mine?.prizes ?? [],
     off,
+    age,
     draft: draft.uid === uid ? draft.code : '',
     onDraft: code => setDraft(d => ({ uid, code, agreed: d.uid === uid && d.code === code && d.agreed })),
     agreed: draft.uid === uid && draft.agreed,

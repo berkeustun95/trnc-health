@@ -106,7 +106,7 @@ function LinkPointers({ lang, links, onGuardian, onTeen }) {
   )
 }
 
-export default function DrawMain({ session, lang, status, noPrize, guest, questions, links, prizes, onRetry, onRules, onPrize, onGuardian, onTeen }) {
+export default function DrawMain({ session, lang, status, noPrize, guest, questions, links, prizes, onRetry, onRules, onPrize, onGuardian, onTeen, age }) {
   const urgent = guest ? null : <Urgent lang={lang} links={links} prizes={prizes} onPrize={onPrize} onGuardian={onGuardian} />
   const linkPointers = guest ? null : <LinkPointers lang={lang} links={links} onGuardian={onGuardian} onTeen={onTeen} />
   if (!status) {
@@ -120,7 +120,7 @@ export default function DrawMain({ session, lang, status, noPrize, guest, questi
     )
   }
   const eligibility = status.eligibility
-  const adult = !guest && (eligibility === 'ok_self' || eligibility === 'not_joined') && !links.some(l => l.kind === 'teen' || l.kind === 'claimed')
+  const adult = !guest && age !== 'under' && (eligibility === 'ok_self' || eligibility === 'not_joined') && !links.some(l => l.kind === 'teen' || l.kind === 'claimed')
   const rules = (
     <>
       {linkPointers}

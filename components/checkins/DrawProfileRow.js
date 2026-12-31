@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import { colors, type, space, press, TAP } from '../../constants/theme'
 import { t, tCount, localDigits } from '../../constants/i18n'
-import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian, openChildPrize } from '../../utils/checkinDraw'
+import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian, openChildPrize, guardianAge } from '../../utils/checkinDraw'
 import ProfileSection from '../ProfileSection'
 import { guardianButtonScale } from './draw/common'
 import { useServerRead } from './draw/useServerRead'
@@ -38,7 +38,7 @@ export default function DrawProfileRow(props) {
   return <Rows key={uid} uid={uid} {...props} />
 }
 
-function Rows({ uid, lang, onOpen, drop, sectionStyle, titleStyle, rowStyle, labelStyle }) {
+function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, rowStyle, labelStyle }) {
   const last = useRef({ links: [], prizes: [] })
   const [read] = useServerRead(() => loadRow(lang, last.current), `${uid} ${lang}`)
   if (!read?.ok) return null
@@ -58,15 +58,17 @@ function Rows({ uid, lang, onOpen, drop, sectionStyle, titleStyle, rowStyle, lab
   )
 
   const { status, links, prizes } = read
+  const age = guardianAge(birthDate)
   const has = kind => links.some(l => l.kind === kind)
   const unfit = openChildPrize(prizes)?.guardian_ready === false
   if (read.off) {
     const offKey = has('waiting') ? 'drawRowGuardianAsk' : !has('guardian') ? null : unfit ? 'drawRowGuardianChange' : 'drawRowGuardianLinked'
+    if (age === 'under' && !prizes.length && !offKey && !has('teen')) return null
     return section(<>
       {!!prizes.length && row('prize', t('drawSeePrize', lang), 'prize')}
       {!!offKey && row('guardian', t(offKey, lang), 'guardian')}
       {has('teen') && row('teen', t('drawMyLinks', lang), 'main')}
-      {row('child', t('drawHaveChildCode', lang), 'teen')}
+      {age !== 'under' && row('child', t('drawHaveChildCode', lang), 'teen')}
     </>)
   }
   const surface = drawSurface(status)
@@ -82,8 +84,9 @@ function Rows({ uid, lang, onOpen, drop, sectionStyle, titleStyle, rowStyle, lab
     : has('guardian') ? 'drawRowGuardianLinked'
     : has('code') ? 'drawRowGuardianWait'
     : surface === 'step' ? 'drawRowGuardianNone' : null
-  const childCode = has('teen') || has('claimed')
-    || (!!status.status && (eligibility === 'ok_self' || surface === 'join'))
+  const mine = has('teen') || has('claimed')
+  const childCode = age !== 'under' && (mine
+    || (!!status.status && (eligibility === 'ok_self' || surface === 'join' || (surface === 'step' && age === 'none'))))
 
   return section(<>
     {tickets != null && row('count', tCount('drawCountLabel', tickets, lang), 'main', localDigits(tickets, lang))}
@@ -91,6 +94,7 @@ function Rows({ uid, lang, onOpen, drop, sectionStyle, titleStyle, rowStyle, lab
     {!!prize && row('prize', t('drawSeePrize', lang), 'prize')}
     {!!guardianKey && row('guardian', t(guardianKey, lang), 'guardian')}
     {childCode && row('child', t('drawHaveChildCode', lang), 'teen')}
+    {!childCode && mine && row('child', t('drawMyLinks', lang), 'teen')}
     {row('rules', t('drawRules', lang), 'rules')}
   </>)
 }

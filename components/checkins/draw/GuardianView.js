@@ -37,13 +37,15 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
   const [fresh, setFresh] = useState(null)     // the code just created, until a later read answers
   const [seenExpiry, setSeenExpiry] = useState(null)
   const [removed, setRemoved] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [asked, setAsked] = useState(null)       // the link the remove question is about
+  const [goneId, setGoneId] = useState(null)     // removed, whatever a later failed read still holds
   const [removeError, setRemoveError] = useState(null)
   const [now, setNow] = useState(() => Date.now())
   const lock = useRef(false)
 
   const links = read?.ok ? read.links : []
-  const guardian = links.find(l => l.kind === 'guardian')
+  const guardian = links.find(l => l.kind === 'guardian' && !(goneId && l.link_id === goneId))
+  const confirming = !!asked && !!guardian && asked.link_id === guardian.link_id
   const waiting = links.find(l => l.kind === 'waiting')
   // A failed re-read still holds the old code, which the new one killed.
   const landed = !!fresh && !!read?.ok && read.turn > fresh.turn
@@ -57,6 +59,13 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
     const id = setInterval(() => setNow(Date.now()), 30000)
     return () => clearInterval(id)
   }, [])
+
+  // The answer to a removal can be lost while a later read shows the link is gone.
+  useEffect(() => {
+    if (!asked || confirming || busy || !read?.ok) return
+    setAsked(null)
+    if (!guardian) setRemoved(true)
+  }, [asked, confirming, busy, read, guardian])
 
   // One action at a time, and the list is read again after every one, refused or not.
   async function act(name, run, errors) {
@@ -100,11 +109,11 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
     const gone = r => r.ok || r.code === 'NOT_LINKED'
     const res = await endLink(supabase, guardian?.link_id ?? null, r => {
       // Before the re-read, or the first-time screen shows for a moment in between.
-      if (gone(r)) { setRemoved(true); setFresh(null); setSeenExpiry(null) }
+      if (gone(r)) { setRemoved(true); setGoneId(guardian?.link_id ?? null); setFresh(null); setSeenExpiry(null) }
       return reload()
     })
     reloadScreen?.()
-    if (gone(res)) setConfirming(false)
+    if (gone(res)) setAsked(null)
     else setRemoveError(t(removeErrorKey(res.code), lang))
     setBusy(null)
     lock.current = false
@@ -177,12 +186,12 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
         <Card style={s.card}>
           <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
           {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
-          <Button maxScale={guardianButtonScale(lang)} variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} onPress={() => { setError(null); setRemoveError(null); setConfirming(true) }} fullWidth wrap />
+          <Button maxScale={guardianButtonScale(lang)} variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} accessibilityLabel={`${t('drawRemove', lang)}, ${name || t('drawGuardianName', lang)}`} onPress={() => { setError(null); setRemoveError(null); setAsked(guardian) }} fullWidth wrap />
         </Card>
         {alert}
         {!unfit && !off && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
         <RemoveDialog lang={lang} words={confirming ? removeWords({ link: guardian, links, prizes, status, off, lang }) : null}
-          onConfirm={remove} onCancel={() => { if (!lock.current) setConfirming(false) }} busy={busy === 'remove'} error={removeError} />
+          onConfirm={remove} onCancel={() => { if (!lock.current) setAsked(null) }} busy={busy === 'remove'} error={removeError} />
       </>
     )
   }

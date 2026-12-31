@@ -934,6 +934,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
   // not real. Read from savedForm, never from `form`: savedForm is what is IN the
   // database (set on load, and again on a successful save), so a name typed but not yet
   // saved does not unlock a switch whose effect depends on the saved row.
+  const savedDob = savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null
   const hasDisplayName = !!(savedForm?.display_name ?? '').trim()
   // Adding a new CURRENT enrolment while one is open requires closing that one in the same
   // form — the index leaves no other order. See saveEnrolment.
@@ -1415,7 +1416,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
           {/* Events organiser: Etkinliklerim. App passes the handler only while EVENTS_ORGANISER is on; customers only (provider accounts untouched). */}
           {!!onOpenMyEvents && isCustomer && (
             <EventsOrganiserRow session={session} lang={lang} drop={drop} sectionStyle={s.marketingSection} titleStyle={sectionTitle} onOpen={onOpenMyEvents} onOpenHub={onOpenOrgHub} onOpenLink={onOpenOrgLink} onAddDob={() => showDobField()}
-              ready={!!savedForm} dob={savedForm?.dobY && savedForm?.dobM && savedForm?.dobD ? `${savedForm.dobY}-${pad(savedForm.dobM)}-${pad(savedForm.dobD)}` : null} />
+              ready={!!savedForm} dob={savedDob} />
           )}
 
           {CHECKINS && (
@@ -1423,7 +1424,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
-          {!!onOpenDraw && !!drop && <DrawProfileRow session={session} lang={lang} drop={drop} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
+          {!!onOpenDraw && !!drop && <DrawProfileRow session={session} lang={lang} birthDate={savedForm ? savedDob : undefined} drop={drop} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (

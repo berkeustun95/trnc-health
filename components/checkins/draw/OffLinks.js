@@ -68,7 +68,7 @@ const s = StyleSheet.create({
   group: { gap: space[8] },
   teens: { gap: space[24] },
   link:  { gap: space[4] },
-  head:  { ...type.sectionHeading, color: colors.textPrimary },
+  head:  { ...type.rowTitle, color: colors.textPrimary },
   title: { ...type.rowTitle, color: colors.textPrimary },
   sub:   { ...type.body, color: colors.textSecondary },
 })

@@ -32,7 +32,7 @@ const LOST_ANSWER = ['NETWORK', 'UNKNOWN', 'UNREADABLE']
 const linkKey = l => l.link_id ?? `${l.other_name} ${l.expires_at}`
 const claimedIn = read => (read?.ok ? read.links.filter(l => l.kind === 'claimed') : [])
 
-export default function TeenView({ session, lang, prizes, draft, onDraft, agreed, onAgreed, onRules, onAddBirthDate, onWriteUs, mailFailed, email, off = false }) {
+export default function TeenView({ session, lang, prizes, draft, onDraft, agreed, onAgreed, onRules, onAddBirthDate, onWriteUs, mailFailed, email, age, off = false }) {
   const uid = session?.user?.id ?? null
   const reads = useRef(0)
   const latest = useRef(null)
@@ -111,6 +111,14 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
           <NamedHeading lang={lang} text={sent.initial ? fill('drawTeenWaiting', lang, { name: `${sent.initial}…` }) : t('drawTeenWaitingNoName', lang)} />
           <Body text={t('drawTeenWaitingHint', lang)} center />
         </View>
+      ) : age === 'under' ? (
+        !!read?.ok && !links.length && <Body text={t('drawErrAdultOnly', lang)} center />
+      ) : age === 'none' ? (
+        <>
+          <Heading k="drawHaveChildCode" lang={lang} center />
+          <Body text={t('drawErrBirthDate', lang)} center />
+          <Button title={t('drawAddBirthDate', lang)} onPress={onAddBirthDate} fullWidth wrap />
+        </>
       ) : (
         <>
           <Heading k="drawHaveChildCode" lang={lang} center />
