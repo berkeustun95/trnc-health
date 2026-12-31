@@ -172,7 +172,8 @@ for (const who of ['teen', 'guardian']) {
   eq('3: no caller, nothing', await rows(db, 'SELECT * FROM private.guardian_mine(NULL, now())'), [])
   await refused(db, '3: anon', 'anon', 'SELECT * FROM public.get_my_guardian_links()', /permission denied/)
   await refused(db, '3: create refused', kid3, 'SELECT public.create_guardian_code()', /PART_OFF/)
-  await refused(db, '3: claim refused', stranger, "SELECT public.claim_guardian_code('" + open.code + "', '2026-12-30')", /PART_OFF/)
+  // since 20261352 a claim while off raises nothing: it answers like an unknown code, so it cannot tell that a code exists
+  eq('3: claim refused', await claim(db, stranger, open.code), { ok: false, code: 'INVALID' })
   await refused(db, '3: confirm refused', kid2, 'SELECT public.confirm_guardian(true)', /PART_OFF/)
   const id = await linkId(db, mum)
   await refused(db, '3: a stranger cannot end it', stranger, "SELECT public.end_guardian_link('" + id + "')", /NOT_LINKED/)
