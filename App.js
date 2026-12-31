@@ -2033,7 +2033,7 @@ export default function App() {
       const { data: weatherJson, error: wErr } = await supabase.functions.invoke('weather', { body: { lat: wLat, lon: wLon }, timeout: 8000 })
       // Latest request wins: a home-city change can overtake a slower earlier fetch.
       if (weatherKeyRef.current !== key) return
-      if (weatherJson?.current) setWeatherData(weatherJson)
+      if (weatherJson?.current) setWeatherData({ ...weatherJson, point: { latitude: wLat, longitude: wLon } })
       else weatherKeyRef.current = null
     } catch { if (weatherKeyRef.current === key) weatherKeyRef.current = null }
   }

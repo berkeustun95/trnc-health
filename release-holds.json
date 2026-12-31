@@ -1388,6 +1388,22 @@
       "since": "2026-12-30",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 958,
+      "commit": "dd126149cb83695bb14748de705df604745a003e",
+      "what": "Home weather chip and weather sheet: moon instead of sun on clear nights, moon behind the cloud on partly cloudy nights",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 959,
+      "commit": "6735c00d68dae8f81217d07bcd8a5ecf1f4a167f",
+      "what": "Night icon and night photo follow the real sunrise and sunset for the place the weather is for",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
