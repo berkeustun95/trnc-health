@@ -6749,7 +6749,7 @@ const translations = {
     heroCreditTitle: "Bu fotoğraf hakkında",
     heroCreditNote: "Bu fotoğraf Wikimedia Commons'tan alınmıştır ve yukarıda belirtilen lisansla kullanılmaktadır. Bu ekrana sığması için kırpılmış ve yeniden boyutlandırılmıştır.",
     homeLandmarkOpen: "Keşfet'te aç",
-    homeLandmarkNote: "Bu fotoğraf Wikimedia Commons'tan alınmıştır ve yukarıda belirtilen lisansla kullanılmaktadır. Bu ekrana sığması için kırpılmış, yeniden boyutlandırılmış ve alt kısmı soldurulmuştur; geceleri karartılır.",
+    homeLandmarkNote: "Bu fotoğraf Wikimedia Commons'tan alınmıştır ve yukarıda belirtilen lisansla kullanılmaktadır. Bu ekrana sığması için kırpılmış, yeniden boyutlandırılmış ve alt kısmı giderek silikleştirilmiştir; geceleri karartılır.",
     heroCreditNoteUnsplash: "Bu fotoğraf Unsplash'ten alınmıştır ve Unsplash Lisansı ile kullanılmaktadır. Bu ekrana sığması için kırpılmış ve yeniden boyutlandırılmıştır.",
     // ─── North Houses — Günlük Kiralık (constants/dailyRentals.js) ───────────────
     nhTab: "Günlük Kiralık",
@@ -9987,7 +9987,7 @@ const translations = {
     heroCreditTitle: "عن هذه الصورة",
     heroCreditNote: "هذه الصورة مأخوذة من ويكيميديا كومنز وتُستخدم بموجب الترخيص الموضح أعلاه. وقد تم اقتصاصها وتغيير حجمها لتناسب هذه الشاشة.",
     homeLandmarkOpen: "افتح في استكشاف",
-    homeLandmarkNote: "هذه الصورة مأخوذة من ويكيميديا كومنز وتُستخدم بموجب الترخيص الموضح أعلاه. وقد تم اقتصاصها وتغيير حجمها وتلاشي جزئها السفلي لتناسب هذه الشاشة، ويتم تعتيمها ليلًا.",
+    homeLandmarkNote: "هذه الصورة مأخوذة من ويكيميديا كومنز وتُستخدم بموجب الترخيص الموضح أعلاه. وقد تم اقتصاصها وتغيير حجمها وتخفيف جزئها السفلي تدريجيًا حتى التلاشي لتناسب هذه الشاشة، ويتم تعتيمها ليلًا.",
     heroCreditNoteUnsplash: "هذه الصورة مأخوذة من Unsplash وتُستخدم بموجب ترخيص Unsplash. وقد تم اقتصاصها وتغيير حجمها لتناسب هذه الشاشة.",
     // ─── North Houses — Günlük Kiralık (constants/dailyRentals.js) ───────────────
     nhTab: "إيجار يومي",
@@ -13243,7 +13243,7 @@ const translations = {
     heroCreditTitle: "Об этой фотографии",
     heroCreditNote: "Эта фотография взята из Викисклада и используется по указанной выше лицензии. Она была обрезана и уменьшена под этот экран.",
     homeLandmarkOpen: "Открыть в «Обзоре»",
-    homeLandmarkNote: "Эта фотография взята из Викисклада и используется по указанной выше лицензии. Она обрезана, уменьшена и плавно растворяется снизу под этот экран, а ночью затемняется.",
+    homeLandmarkNote: "Эта фотография взята из Викисклада и используется по указанной выше лицензии. Под этот экран она обрезана и уменьшена, её нижний край сделан плавно прозрачным, а ночью снимок затемняется.",
     heroCreditNoteUnsplash: "Эта фотография взята с Unsplash и используется по лицензии Unsplash. Она была обрезана и уменьшена под этот экран.",
     // ─── North Houses — Günlük Kiralık (constants/dailyRentals.js) ───────────────
     nhTab: "Посуточно",
@@ -16474,7 +16474,7 @@ const translations = {
     heroCreditTitle: "Σχετικά με τη φωτογραφία",
     heroCreditNote: "Η φωτογραφία προέρχεται από το Wikimedia Commons και χρησιμοποιείται με την παραπάνω άδεια. Έχει περικοπεί και αλλάξει μέγεθος για να ταιριάζει σε αυτήν την οθόνη.",
     homeLandmarkOpen: "Άνοιγμα στην Εξερεύνηση",
-    homeLandmarkNote: "Η φωτογραφία προέρχεται από το Wikimedia Commons και χρησιμοποιείται με την παραπάνω άδεια. Έχει περικοπεί, έχει αλλάξει μέγεθος και σβήνει στο κάτω μέρος για να ταιριάζει σε αυτήν την οθόνη, ενώ τη νύχτα σκουραίνει.",
+    homeLandmarkNote: "Η φωτογραφία προέρχεται από το Wikimedia Commons και χρησιμοποιείται με την παραπάνω άδεια. Έχει περικοπεί, έχει αλλάξει μέγεθος και σβήνει σταδιακά στο κάτω μέρος για να ταιριάζει σε αυτήν την οθόνη, ενώ τη νύχτα σκουραίνει.",
     heroCreditNoteUnsplash: "Η φωτογραφία προέρχεται από το Unsplash και χρησιμοποιείται με την άδεια Unsplash. Έχει περικοπεί και αλλάξει μέγεθος για να ταιριάζει σε αυτή την οθόνη.",
     // ─── North Houses — Günlük Kiralık (constants/dailyRentals.js) ───────────────
     nhTab: "Ανά ημέρα",
