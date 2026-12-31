@@ -1,35 +1,46 @@
-// Profile: the weekly draw's rows, shaped like MyCheckins beside it. Guest or an unreadable status renders
-// nothing; with the part off, an open prize's row, an existing link's, and a child's code, because a child who won
-// may still need a guardian; with no prize this week, links and prizes stay reachable.
-import { useRef } from 'react'
-import { Text, TouchableOpacity, StyleSheet } from 'react-native'
+// Profile: the weekly draw's rows, shaped like MyCheckins beside it. A guest sees nothing. A read that
+// fails or gets no answer says so, with a retry, so a winner never thinks the prize is gone. With the part off:
+// an open prize's row, an existing link's, and a child's code, because a child who won may still need a guardian;
+// with no prize this week, links and prizes stay reachable.
+import { useRef, useState } from 'react'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import { colors, type, space, press, TAP } from '../../constants/theme'
 import { t, tCount, localDigits } from '../../constants/i18n'
 import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian, openChildPrize, guardianAge } from '../../utils/checkinDraw'
+import { withTimeout } from '../../utils/withTimeout'
 import ProfileSection from '../ProfileSection'
+import Button from '../ui/Button'
 import { guardianButtonScale } from './draw/common'
 import { useServerRead } from './draw/useServerRead'
 
 const STATE_TEXT = { join: 'drawJoin', step: 'drawPillStep', paused: 'drawPauseTitle', agecheck: 'drawAgeTitle' }
 
-// `last` holds the last good links and prizes: a failed read neither takes a row away nor hides the others.
+const READ_WAIT_MS = 10000
+
+// `last` holds the last good links and prizes, null until one is read: a failed read neither takes a row away nor
+// hides the others, and `partial` says one was never read. MISSING (no such function on the server) is an answer.
 async function loadRow(lang, last) {
   const [parts, status, links, prizes] = await Promise.all([
     loadCheckinParts(supabase), loadDrawStatus(supabase, lang), loadGuardianLinks(supabase), loadMyPrizes(supabase, lang),
   ])
-  if (links.ok) last.links = links.links
-  if (prizes.ok) last.prizes = prizes.prizes
+  if (links.ok || links.code === 'MISSING') last.links = links.links ?? []
+  if (prizes.ok || prizes.code === 'MISSING') last.prizes = prizes.prizes ?? []
+  if (parts.code === 'MISSING') return { ok: true, none: true }
   if (!parts.ok) return { ok: false }
+  const partial = !last.links || !last.prizes
+  const mine = last.links ?? []
+  const won = last.prizes ?? []
   if (!parts.parts.draw) {
-    const open = last.prizes.filter(p => p.state === 'active')
+    const open = won.filter(p => p.state === 'active')
     // A child who won may still be adding a guardian, so their question keeps a row.
     const kinds = openChildPrize(open) ? ['guardian', 'teen', 'waiting'] : ['guardian', 'teen']
-    return { ok: true, off: true, links: last.links.filter(l => kinds.includes(l.kind)), prizes: open }
+    return { ok: true, off: true, partial, links: mine.filter(l => kinds.includes(l.kind)), prizes: open }
   }
+  if (status.code === 'MISSING') return { ok: true, none: true }
   if (!status.ok) return { ok: false }
-  return { ok: true, status, links: last.links, prizes: last.prizes }
+  return { ok: true, partial, status, links: mine, prizes: won }
 }
 
 export default function DrawProfileRow(props) {
@@ -39,9 +50,17 @@ export default function DrawProfileRow(props) {
 }
 
 function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, rowStyle, labelStyle }) {
-  const last = useRef({ links: [], prizes: [] })
-  const [read] = useServerRead(() => loadRow(lang, last.current), `${uid} ${lang}`)
-  if (!read?.ok) return null
+  const last = useRef({ links: null, prizes: null })
+  const [read, reload] = useServerRead(
+    () => withTimeout(() => loadRow(lang, last.current), READ_WAIT_MS).catch(() => ({ ok: false })), `${uid} ${lang}`)
+  const [retrying, setRetrying] = useState(false)
+  if (!read || read.none) return null
+
+  const retry = async () => {
+    setRetrying(true)
+    await reload()
+    setRetrying(false)
+  }
 
   const row = (id, label, view, value) => (
     <TouchableOpacity key={id} style={[rowStyle, s.row]} onPress={() => onOpen(view)} activeOpacity={press.small}
@@ -57,25 +76,35 @@ function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, ro
     </ProfileSection>
   )
 
+  const failed = (!read.ok || read.partial) && (
+    <View key="failed" style={s.failed}>
+      <Text style={s.failedText} accessibilityRole="alert" accessibilityLiveRegion="polite">{t('drawLoadError', lang)}</Text>
+      <Button variant="text" icon="refresh" title={t('uiRetry', lang)} onPress={retry} loading={retrying} style={s.retry} wrap />
+    </View>
+  )
+  if (!read.ok) return section(failed)
+
   const { status, links, prizes } = read
   const age = guardianAge(birthDate)
   const has = kind => links.some(l => l.kind === kind)
   const unfit = openChildPrize(prizes)?.guardian_ready === false
   if (read.off) {
     const offKey = has('waiting') ? 'drawRowGuardianAsk' : !has('guardian') ? null : unfit ? 'drawRowGuardianChange' : 'drawRowGuardianLinked'
-    if (age === 'under' && !prizes.length && !offKey && !has('teen')) return null
+    const childCode = age === 'adult' || age === 'none'
+    if (!childCode && !prizes.length && !offKey && !has('teen') && !failed) return null
     return section(<>
+      {failed}
       {!!prizes.length && row('prize', t('drawSeePrize', lang), 'prize')}
       {!!offKey && row('guardian', t(offKey, lang), 'guardian')}
       {has('teen') && row('teen', t('drawMyLinks', lang), 'main')}
-      {age !== 'under' && row('child', t('drawHaveChildCode', lang), 'teen')}
+      {childCode && row('child', t('drawHaveChildCode', lang), 'teen')}
     </>)
   }
   const surface = drawSurface(status)
   const prize = prizeToAnnounce(prizes)
   const eligibility = status.status?.eligibility
   // 'not_open' is an account the draw is not for. An unreadable count is hidden too, but keeps its section.
-  if (surface === 'hidden' && (!status.status || eligibility === 'not_open') && !links.length && !prize) return null
+  if (surface === 'hidden' && (!status.status || eligibility === 'not_open') && !links.length && !prize) return failed ? section(failed) : null
 
   const tickets = surface === 'count' ? status.status.tickets : null
   const guardianKey = has('waiting') ? 'drawRowGuardianAsk'
@@ -85,10 +114,11 @@ function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, ro
     : has('code') ? 'drawRowGuardianWait'
     : surface === 'step' ? 'drawRowGuardianNone' : null
   const mine = has('teen') || has('claimed')
-  const childCode = age !== 'under' && (mine
+  const childCode = (age === 'adult' || age === 'none') && (mine
     || (!!status.status && (eligibility === 'ok_self' || surface === 'join' || (surface === 'step' && age === 'none'))))
 
   return section(<>
+    {failed}
     {tickets != null && row('count', tCount('drawCountLabel', tickets, lang), 'main', localDigits(tickets, lang))}
     {!!STATE_TEXT[surface] && row('state', t(STATE_TEXT[surface], lang), 'main')}
     {!!prize && row('prize', t('drawSeePrize', lang), 'prize')}
@@ -102,5 +132,8 @@ function Rows({ uid, lang, birthDate, onOpen, drop, sectionStyle, titleStyle, ro
 const s = StyleSheet.create({
   row:   { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP, paddingVertical: space[8] },
   label: { flex: 1 },
+  failed: { alignItems: 'flex-start', paddingTop: space[8] },
+  failedText: { ...type.body, color: colors.textPrimary },
+  retry: { marginStart: -space[8] },
   value: { ...type.rowTitle, color: colors.textPrimary },
 })

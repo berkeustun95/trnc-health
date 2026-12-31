@@ -204,7 +204,8 @@ export function drawSurface(result) {
   }
 }
 
-// Who is shown the way to type a child's code. undefined = not read yet, which hides nothing: the server refuses anyway.
+// Who is shown the way to type a child's code. undefined = not read yet: the way in waits, so an
+// account under 18 never sees it appear and go.
 export const guardianAge = birthDate => (birthDate === undefined ? 'unknown' : !birthDate ? 'none' : isAdultForOrder(birthDate) ? 'adult' : 'under')
 
 const NEEDS_GUARDIAN = ['needs_guardian', 'needs_birthdate_or_guardian']

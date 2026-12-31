@@ -1,6 +1,6 @@
 /* eslint-env jest */
 import React from 'react'
-import { AccessibilityInfo, Dimensions, Platform } from 'react-native'
+import { AccessibilityInfo, Dimensions, Platform, ScrollView } from 'react-native'
 import { render, screen, fireEvent } from '@testing-library/react-native'
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
@@ -55,6 +55,19 @@ test('at large text the two buttons stack, confirm first, and each label may tak
   for (const label of labels) expect(label.props.numberOfLines).toBe(2)
 })
 
+test('stacked: an error that lands brings the buttons into view; without one nothing moves', async () => {
+  const spy = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {})
+  const dialog = error => <ConfirmDialog visible stacked error={error} title="t" confirmLabel="ok" cancelLabel="no" onConfirm={() => {}} onCancel={() => {}} />
+  const grow = () => fireEvent(screen.getByTestId('confirm-scroll'), 'contentSizeChange', 300, 900)
+  const view = await render(dialog(null))
+  await grow()
+  expect(spy).not.toHaveBeenCalled()
+  await view.rerender(dialog('No answer'))
+  await grow()
+  expect(spy).toHaveBeenCalledWith({ animated: false })
+  spy.mockRestore()
+})
+
 test('every other caller is as before: cancel stays live while the confirm loads', async () => {
   const onCancel = jest.fn()
   await render(<ConfirmDialog visible loading title="t" confirmLabel="ok" cancelLabel="no" onConfirm={() => {}} onCancel={onCancel} />)
@@ -90,6 +103,7 @@ test('the question keeps its words while the link is being ended, and takes new 
 
 test('a failure in the question is read out: by us on iPhone, by the live region on Android', async () => {
   const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+  say.mockClear()
   const os = Platform.OS
   const dialog = error => <ConfirmDialog visible title="t" confirmLabel="ok" error={error} onConfirm={() => {}} onCancel={() => {}} />
   try {

@@ -619,9 +619,15 @@ describe('guardian, the adult side', () => {
 
   test('main offers the child’s code to an adult, and not to a linked teen', async () => {
     serve({ get_draw_status: { data: [status({ eligibility: 'ok_self' })] } })
-    await open('main')
+    await open('main', { birthDate: ADULT })
     await press('drawHaveChildCode')
     expect(input()).toBeTruthy()
+  })
+
+  test('main holds the child’s code back until the birth date is read', async () => {
+    serve({ get_draw_status: { data: [status({ eligibility: 'ok_self' })] } })
+    await open('main', { birthDate: undefined })
+    gone('drawHaveChildCode')
   })
 
   test('main never offers the child’s code to a birth date under 18', async () => {

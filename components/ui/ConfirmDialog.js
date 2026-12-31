@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Modal, View, Text, Pressable, ScrollView, StyleSheet, AccessibilityInfo, Platform } from 'react-native'
 import { colors, type, radii, elevation } from '../../constants/theme'
 import { t } from '../../constants/i18n'
@@ -25,6 +25,9 @@ export default function ConfirmDialog({
   useEffect(() => {
     if (visible === true && error && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility?.(error)
   }, [visible, error])
+  // An error that lands pushes the buttons down; large text would leave Cancel out of sight.
+  const scroller = useRef(null)
+  const showButtons = () => { if (error) scroller.current?.scrollToEnd({ animated: false }) }
   const dismiss = locked ? () => {} : onCancel
   const content = (
     <>
@@ -61,7 +64,7 @@ export default function ConfirmDialog({
         <Pressable style={[StyleSheet.absoluteFill, s.backdrop]} onPress={dismiss}
           accessibilityRole="button" accessibilityLabel={cancel} />
         <View style={[s.box, stacked && s.tall, elevation.floating]} accessibilityViewIsModal>
-          {stacked ? <ScrollView bounces={false}>{content}</ScrollView> : content}
+          {stacked ? <ScrollView testID="confirm-scroll" ref={scroller} bounces={false} onContentSizeChange={showButtons}>{content}</ScrollView> : content}
         </View>
       </View>
     </Modal>

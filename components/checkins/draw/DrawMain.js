@@ -120,7 +120,7 @@ export default function DrawMain({ session, lang, status, noPrize, guest, questi
     )
   }
   const eligibility = status.eligibility
-  const adult = !guest && age !== 'under' && (eligibility === 'ok_self' || eligibility === 'not_joined') && !links.some(l => l.kind === 'teen' || l.kind === 'claimed')
+  const adult = !guest && (age === 'adult' || age === 'none') && (eligibility === 'ok_self' || eligibility === 'not_joined') && !links.some(l => l.kind === 'teen' || l.kind === 'claimed')
   const rules = (
     <>
       {linkPointers}
