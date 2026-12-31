@@ -1410,6 +1410,14 @@
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     },
     {
+      "pr": 965,
+      "commit": "3f561db544691f5c335858b8ee524fd5c851284f",
+      "what": "Explore walking routes: the live line to the next stop uses the map service's new address (server function and routing script only, no app code)",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after walk-leg is deployed, Berke has seen the line work, and he says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
       "pr": 962,
       "commit": "dd1f5ac99be6e214c5fedd695fe3cb5560325e88",
       "what": "Weekly draw (off): guardian and open-prize wording, link screens while the draw is off, child's code row in Profil, last-day time",
