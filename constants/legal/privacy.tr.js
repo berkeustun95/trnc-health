@@ -14,8 +14,8 @@
 // sha256 of the source at generation: 48b24ec812a75ae301b657e5571e0d724d9834b67e96d02b4a970e22b2b3d646
 export default `ADA – Kuzey Kıbrıs Asistanı (Android paket adı com.berkeustun95.ada), Google Play'de P&D Digital tarafından yayımlanır ve Astarte Digital Trading Ltd. (KKTC, şirket no. MŞ29454) tarafından işletilir.
 
-Sürüm: 2026-12-28.2
-Son güncelleme: 28 Aralık 2026
+Sürüm: 2026-12-31
+Son güncelleme: 31 Aralık 2026
 
 KİM OLDUĞUMUZ
 
@@ -74,7 +74,7 @@ Konum: ADA cihazınızın konumunu yalnızca siz izin verirseniz kullanır ve bu
 • Telefonunuzda — ADA konumunuzu, listeleri uzaklığa göre sıralamak, haritada nerede olduğunuzu göstermek, Ana Sayfa'da şehrinizi seçmek ve bir yürüyüş rotasını takip etmek için kullanır. Bu işlemler telefonunuzda gerçekleşir ve konumunuz bunlar için bize gönderilmez.
 • Arama — arama yaptığınızda konumunuz telefonunuzdan çıkmadan önce yaklaşık 1 km'ye yuvarlanır ve yalnızca yakındaki sonuçları öne almak için sunucularımıza gönderilir. Saklamıyoruz.
 • Hava durumu — Ana Sayfa'da hava durumunu göstermek için konumunuz yaklaşık 10 km'ye yuvarlanır ve sunucumuza gönderilir; sunucumuz o bölgenin tahminini MET Norway'den (Oslo'daki Norveç Meteoroloji Enstitüsü) ister. MET Norway yalnızca sunucumuzu görür, telefonunuzu asla görmez. Bölgenin tahminini kısa bir süre tutarız ve kimin istediğini kaydetmeyiz.
-• Yürüyüş rotaları — konumunuz açıkken bir yürüyüş rotasını takip ettiğinizde konumunuz ve sıradaki durak sunucumuza gönderilir; sunucumuz yürüyüş yolunu openrouteservice'ten (Heidelberg, Almanya'daki HeiGIT tarafından işletilir) ister. HeiGIT yalnızca sunucumuzu görür, telefonunuzu asla görmez ve istek koordinatlarını kayıtlarında yaklaşık 1 km'ye yuvarlanmış olarak tutar. Konumunuzu saklamayız.
+• Yürüyüş rotaları — konumunuz açıkken bir yürüyüş rotasını takip ettiğinizde konumunuz ve sıradaki durak sunucumuza gönderilir; sunucumuz yürüyüş yolunu openrouteservice'ten (Heidelberg, Almanya'daki HeiGIT tarafından işletilir) ister. Sunucumuz, yolu istemeden önce konumunuzu yaklaşık 10 metreye yuvarlar. HeiGIT yalnızca sunucumuzu görür, telefonunuzu asla görmez. HeiGIT, isteklerin tamamını en fazla 7 gün, sonrasında ise yalnızca yaklaşık 1 km'ye yuvarlanmış koordinatları sakladığını belirtiyor. Konumunuzu saklamayız.
 • Rota rozetleri — bir yürüyüş rotasını takip ederken telefonunuz her durağa yaklaşık 50 metre yaklaşıp yaklaşmadığınızı kontrol eder. Bu kontrol telefonunuzda yapılır: konumunuz bunun için bize gönderilmez ve saklanmaz. Bir rotanın duraklarının çoğuna ulaştığınızda, hesabınızda o rotayı tamamladığınızı ve tarihini saklarız — konumunuzu ya da hangi duraklara uğradığınızı asla saklamayız. ADA'yı misafir olarak kullanıyorsanız bu bilgi yalnızca telefonunuzda, 7 gün boyunca, giriş yapıp rozeti saklayabilmeniz için tutulur. Rozetleriniz hesabınızla birlikte silinir.
 • Rota tamamlamaları — bir yürüyüş rotası tamamlandığında, tamamlandığını ve rotanın bölgesini de kaydederiz; buna hiçbir hesap, cihaz veya konum eklenmez. Bunları KKTC Turizm Bakanlığı ile yalnızca rota başına aylık toplamlar olarak paylaşırız ve kişileri değil tamamlamaları sayarız; bir ayda 5'ten az tamamlanan bir rota "5'ten az" olarak bildirilir.
 • Check-in'ler — bir mekanda “Buradayım”a dokunduğunuzda, telefonunuzun konumu ve bu konumun ne kadar hassas olduğu, yalnızca mekanın 150 metre yakınında olup olmadığınızı kontrol etmek için bir kez sunucumuza gönderilir. Bunları saklamayız. Yeterince yakınsanız, check-in yaptığınızı, hangi mekanda yaptığınızı ve tarih ile saatini, o anki görünen adınızla birlikte kaydederiz — konumunuzu asla kaydetmeyiz. Çok uzaktaysanız ya da konumunuz yeterince hassas değilse hiçbir şey kaydedilmez.

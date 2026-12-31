@@ -14,8 +14,8 @@
 // sha256 of the source at generation: 22ce677e7f68e27fa6ee8fa823f9010e8c2a09d46f13b970cc84a20d56cd08db
 export default `ADA – North Cyprus Assistant (Android package com.berkeustun95.ada), published on Google Play by P&D Digital, operated by Astarte Digital Trading Ltd. (TRNC, company no. MŞ29454).
 
-Version: 2026-12-28.2
-Last updated: December 28, 2026
+Version: 2026-12-31
+Last updated: December 31, 2026
 
 WHO WE ARE
 
@@ -74,7 +74,7 @@ Location: ADA uses your device's location only if you allow it, and you can turn
 • On your phone — ADA uses your location to sort listings by distance, show where you are on the map, choose your city on the Home screen, and follow a walking route. This happens on your phone and your location is not sent to us for it.
 • Search — when you search, your position is rounded to about 1 km before it leaves your phone and is sent to our servers only to put nearby results first. We do not store it.
 • Weather — to show the weather on the Home screen, your position is rounded to about 10 km and sent to our server, which asks MET Norway (the Norwegian Meteorological Institute, in Oslo) for the forecast for that area. MET Norway only ever sees our server, never your phone. We keep the forecast for the area for a short time and do not record who asked.
-• Walking routes — when you follow a walking route with location on, your position and the next stop are sent to our server, which asks openrouteservice (run by HeiGIT in Heidelberg, Germany) for the walking path. HeiGIT only sees our server, never your phone, and keeps request coordinates rounded to about 1 km in its logs. We do not store your position.
+• Walking routes — when you follow a walking route with location on, your position and the next stop are sent to our server, which asks openrouteservice (run by HeiGIT in Heidelberg, Germany) for the walking path. Before asking, our server rounds your position to about 10 m. HeiGIT only sees our server, never your phone. It says it keeps full requests for up to 7 days, and after that only coordinates rounded to about 1 km. We do not store your position.
 • Route badges — while you follow a walking route, your phone checks whether you come within about 50 metres of each stop. That check happens on your phone: your position is not sent to us or stored for it. When you have reached most of a route's stops, we store on your account that you completed that route and the date — never your position or which stops you visited. If you are using ADA as a guest, this is kept only on your phone, for 7 days, so that you can sign in and keep it. Your badges are deleted with your account.
 • Route completions — when a walking route is completed, we also record that it was completed and the route's district, with no account, device or position attached. We share these with the TRNC Ministry of Tourism only as monthly totals per route, counting completions rather than people; a route with fewer than 5 completions in a month is reported as "fewer than 5".
 • Check-ins — when you tap “Check in” on a place, your phone's position and how accurate it is are sent to our server once, only to check that you are within 150 metres of the place. We do not store them. If you are close enough, we save that you checked in, at which place, and the date and time, together with your display name as it was at that moment — never your position. If you are too far away, or your position is not accurate enough, nothing is saved.

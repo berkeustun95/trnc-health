@@ -140,7 +140,9 @@ const MARKERS = [
   { key: 'deleted content purge',  re: /permanently removed 30 days later/i,
     why: 'the nightly purge (20261050): soft-deleted reviews/questions/messages go after 30 days' },
   { key: 'walking-path processor', re: /sent to our server, which asks openrouteservice \(run by HeiGIT/i,
-    why: 'the live walking leg: HeiGIT sees our server only, and keeps ~1 km in its logs' },
+    why: 'the live walking leg: HeiGIT sees our server only' },
+  { key: 'walking-path rounding and retention', re: /our server rounds your position to about 10 m\. HeiGIT only sees our server, never your phone\. It says it keeps full requests for up to 7 days, and after that only coordinates rounded to about 1 km\./i,
+    why: 'walk-leg sends the start at 4 dp; HeiGIT transparency statement: full requests 7 days, then 2 dp' },
   // Automatic WhatsApp orders (Berke's approved text W1–W5 2026-12-22, W7–W8 2026-12-27).
   { key: 'order record holds no contact',  re: /The order record does not contain your name, phone number, address or note\./i,
     why: 'W1: eatery_orders never holds the contact details' },

@@ -98,7 +98,9 @@ import TERMS_TR   from './terms.tr.js'
 // contact details sent to the restaurant via Meta, held ≤ 2 h; send/delivery/confirm times; admins see which account
 // sent an automatic order (W1–W8). Own notice text. Terms unchanged. Must sort after every LEGAL_VERSION already
 // shipped: 2026-12-28 is the live Döveç version.
-export const LEGAL_VERSION = '2026-12-28.2'
+// Bumped 2026-12-28.2 -> 2026-12-31 for the walking line: our server rounds the walker's position to about 10 m, and HeiGIT says it
+// keeps full requests for up to 7 days. Own notice text. Terms unchanged. Set the real go-live day before merge.
+export const LEGAL_VERSION = '2026-12-31'
 
 // Which i18n key the policy-updated notice shows for each LEGAL_VERSION. A version with no entry falls back
 // to 'policyUpdatedBody' in components/PolicyUpdateNotice.js.
@@ -110,6 +112,7 @@ export const POLICY_NOTICE_BODY_KEY = {
   '2026-12-21': 'policyUpdatedBodyV20261221',
   '2026-12-28': 'policyUpdatedBodyV20261228',
   '2026-12-28.2': 'policyUpdatedBodyV20261229',
+  '2026-12-31': 'policyUpdatedBodyV20261231',
 }
 // Student Hub's terms came in with 2026-09-20 (profiles, affiliation, messaging). A signed-in,
 // non-guest account whose recorded terms_version is older — or NULL, i.e. never recorded — is

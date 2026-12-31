@@ -8,8 +8,9 @@
 // ─── PRIVACY: NOTHING IS STORED, NOTHING IS LOGGED ─────────────────────────
 // The walker's position arrives in the POST BODY (invocation logs record the URL, never the
 // body), is forwarded to ORS once, and is dropped. No console.log of a request, a position or
-// a place anywhere in this file; failures log a status code only. HeiGIT's own logs keep
-// request coordinates rounded to two decimals (~1 km) — stated in the privacy policy.
+// a place anywhere in this file; failures log a status code only. The start goes to HeiGIT
+// rounded to 4 decimals (~10 m): it keeps full requests for up to 7 days, then only two
+// decimals (~1 km). Both are stated in the privacy policy (npm run walkleg:rounding).
 //
 // ─── NOT A GENERAL ROUTER ───────────────────────────────────────────────────
 // Deployed with --no-verify-jwt (the project's publishable key is not a JWT — same as
@@ -37,6 +38,7 @@ function km(aLat: number, aLon: number, bLat: number, bLon: number) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLon / 2) ** 2
   return 2 * R * Math.asin(Math.sqrt(h))
 }
+const r4 = (n: number) => Math.round(n * 1e4) / 1e4
 const r5 = (n: number) => Math.round(n * 1e5) / 1e5
 
 Deno.serve(async req => {
@@ -69,7 +71,7 @@ Deno.serve(async req => {
     res = await fetch(ORS_URL, {
       method: 'POST',
       headers: { Authorization: key, 'Content-Type': 'application/json', Accept: 'application/geo+json' },
-      body: JSON.stringify({ coordinates: [[r5(lon), r5(lat)], [place.longitude, place.latitude]] }),
+      body: JSON.stringify({ coordinates: [[r4(lon), r4(lat)], [place.longitude, place.latitude]] }),
     })
   } catch {
     console.error('walk-leg: ORS unreachable')
