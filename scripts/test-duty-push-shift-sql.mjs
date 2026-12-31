@@ -233,6 +233,7 @@ console.log('── the read-only probe supabase/readonly/duty_push_shift_check.
   t('gate booleans: 3-minute shift, pause clause, Famagusta; anon / authenticated cannot execute', r.gate, { exists: true, has_3min_shift: true, has_pause_clause: true, reads_famagusta: true, anon_can_execute: false, authenticated_can_execute: false })
   t('ledger row: the 20261221 file, checksum shown as 12 chars', [r.ledger_20261221.length, r.ledger_20261221[0].filename === SHIFT, r.ledger_20261221[0].checksum12.length], [1, true, 12])
   t('cron_per_day: every day shows minutes {27,57} only, ticks = succeeded + failed', [days.length > 0, days.every(d => JSON.stringify(d.minutes_seen) === '[27,57]' && d.ticks === d.succeeded + d.failed + d.other)], [true, true])
+  t('cron_per_day: ticks add up to every seeded run (40 hours x 2)', days.reduce((n, d) => n + d.ticks, 0), 40 * 2)
   t('cron_last_24h: raw list of start time + status only', [r.cron_last_24h.length > 0, r.cron_last_24h.every(x => Object.keys(x).sort().join() === 'start,status')], [true, true])
   t('duty_push_runs per day: started_at, outcome, error_kinds KEYS only (no values)', r.duty_push_runs_per_day.flatMap(d => d.runs).map(x => [Object.keys(x).sort().join(), x.error_kinds]), [['error_kinds,outcome,started_at', ['DeviceNotRegistered', 'MessageRateExceeded']]])
   t('the probe output carries no count-like field names', /notified|push_ok|push_attempted|push_errors|return_message/i.test(JSON.stringify(r)), false)
