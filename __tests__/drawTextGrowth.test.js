@@ -1,5 +1,6 @@
 /* eslint-env jest */
 import React from 'react'
+import { AccessibilityInfo, Dimensions, Platform } from 'react-native'
 import { render, screen, fireEvent } from '@testing-library/react-native'
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }))
@@ -61,4 +62,46 @@ test('every other caller is as before: cancel stays live while the confirm loads
   expect(onCancel).toHaveBeenCalled()
   expect(screen.getByText('no').props.numberOfLines).toBe(1)
   expect(screen.queryByTestId('confirm-name')).toBeNull()
+})
+
+describe('the remove question on a small phone or with larger text', () => {
+  const real = Dimensions.get('window')
+  afterEach(() => Dimensions.set({ window: real, screen: real }))
+  const order = async (width, fontScale) => {
+    Dimensions.set({ window: { ...real, width, fontScale }, screen: { ...real, width, fontScale } })
+    await render(<RemoveDialog lang="German" words={{ name: null, message: 'words' }} onConfirm={() => {}} onCancel={() => {}} />)
+    const [remove, cancel] = [t('drawRemove', 'German'), t('cancel', 'German')]
+    return screen.getAllByText(new RegExp(`^(${remove}|${cancel})$`)).map(l => l.props.children)[0] === remove ? 'stacked' : 'side by side'
+  }
+  test.each([[384, 1, 'side by side'], [384, 1.15, 'side by side'], [384, 1.2, 'stacked'], [320, 1, 'stacked']])('%s wide, text %s: %s', async (w, f, want) => {
+    expect(await order(w, f)).toBe(want)
+  })
+})
+
+test('the question keeps its words while the link is being ended, and takes new ones after', async () => {
+  const dialog = (message, busy) => <RemoveDialog lang="English" busy={busy} words={{ name: 'Ada', message }} onConfirm={() => {}} onCancel={() => {}} />
+  const said = () => screen.getByTestId('confirm-message').props.children
+  const { rerender } = await render(dialog('before', false))
+  await rerender(dialog('after', true))
+  expect(said()).toBe('before')
+  await rerender(dialog('after', false))
+  expect(said()).toBe('after')
+})
+
+test('a failure in the question is read out: by us on iPhone, by the live region on Android', async () => {
+  const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+  const os = Platform.OS
+  const dialog = error => <ConfirmDialog visible title="t" confirmLabel="ok" error={error} onConfirm={() => {}} onCancel={() => {}} />
+  try {
+    Platform.OS = 'ios'
+    const { rerender } = await render(dialog(null))
+    expect(say).not.toHaveBeenCalled()
+    await rerender(dialog('no signal'))
+    expect(say.mock.calls).toEqual([['no signal']])
+    expect(screen.getByText('no signal').props.accessibilityLiveRegion).toBe('polite')
+    say.mockClear()
+    Platform.OS = 'android'
+    await render(dialog('no signal'))
+    expect(say).not.toHaveBeenCalled()
+  } finally { Platform.OS = os; say.mockRestore() }
 })

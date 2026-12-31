@@ -1,33 +1,35 @@
 // Profile: the weekly draw's rows, shaped like MyCheckins beside it. Guest or an unreadable status renders
 // nothing; with the part off, an open prize's row, an existing link's, and a child's code, because a child who won
 // may still need a guardian; with no prize this week, links and prizes stay reachable.
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { useRef } from 'react'
+import { Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase, isGuest } from '../../lib/supabase'
 import { colors, type, space, press, TAP } from '../../constants/theme'
 import { t, tCount, localDigits } from '../../constants/i18n'
 import { loadDrawStatus, loadCheckinParts, loadGuardianLinks, loadMyPrizes, drawSurface, prizeToAnnounce, hasUnfitGuardian, openChildPrize } from '../../utils/checkinDraw'
+import ProfileSection from '../ProfileSection'
+import { guardianButtonScale } from './draw/common'
 import { useServerRead } from './draw/useServerRead'
 
 const STATE_TEXT = { join: 'drawJoin', step: 'drawPillStep', paused: 'drawPauseTitle', agecheck: 'drawAgeTitle' }
 
-async function loadRow(lang) {
+// `last` holds the last good links and prizes: a failed read neither takes a row away nor hides the others.
+async function loadRow(lang, last) {
   const [parts, status, links, prizes] = await Promise.all([
     loadCheckinParts(supabase), loadDrawStatus(supabase, lang), loadGuardianLinks(supabase), loadMyPrizes(supabase, lang),
   ])
+  if (links.ok) last.links = links.links
+  if (prizes.ok) last.prizes = prizes.prizes
   if (!parts.ok) return { ok: false }
   if (!parts.parts.draw) {
-    // Not ok on a failed read, so a row already shown stays.
-    if (!links.ok) return { ok: false }
-    const open = prizes.ok ? prizes.prizes.filter(p => p.state === 'active') : []
+    const open = last.prizes.filter(p => p.state === 'active')
     // A child who won may still be adding a guardian, so their question keeps a row.
     const kinds = openChildPrize(open) ? ['guardian', 'teen', 'waiting'] : ['guardian', 'teen']
-    const shown = links.links.filter(l => kinds.includes(l.kind))
-    if (!prizes.ok && !shown.length) return { ok: false }
-    return { ok: true, off: true, links: shown, prizes: open }
+    return { ok: true, off: true, links: last.links.filter(l => kinds.includes(l.kind)), prizes: open }
   }
   if (!status.ok) return { ok: false }
-  return { ok: true, status, links: links.ok ? links.links : [], prizes: prizes.ok ? prizes.prizes : [] }
+  return { ok: true, status, links: last.links, prizes: last.prizes }
 }
 
 export default function DrawProfileRow(props) {
@@ -36,23 +38,23 @@ export default function DrawProfileRow(props) {
   return <Rows key={uid} uid={uid} {...props} />
 }
 
-function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyle }) {
-  const [read] = useServerRead(() => loadRow(lang), `${uid} ${lang}`)
+function Rows({ uid, lang, onOpen, drop, sectionStyle, titleStyle, rowStyle, labelStyle }) {
+  const last = useRef({ links: [], prizes: [] })
+  const [read] = useServerRead(() => loadRow(lang, last.current), `${uid} ${lang}`)
   if (!read?.ok) return null
 
   const row = (id, label, view, value) => (
     <TouchableOpacity key={id} style={[rowStyle, s.row]} onPress={() => onOpen(view)} activeOpacity={press.small}
       accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label}>
-      <Text style={[labelStyle, s.label]}>{label}</Text>
+      <Text style={[labelStyle, s.label]} maxFontSizeMultiplier={guardianButtonScale(lang)}>{label}</Text>
       {!!value && <Text style={s.value}>{value}</Text>}
       <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
     </TouchableOpacity>
   )
   const section = children => (
-    <View style={sectionStyle}>
-      <Text style={titleStyle}>{t('drawTitle', lang)}</Text>
+    <ProfileSection id="draw" drop={drop} always title={t('drawTitle', lang)} sectionStyle={sectionStyle} titleStyle={titleStyle}>
       {children}
-    </View>
+    </ProfileSection>
   )
 
   const { status, links, prizes } = read
@@ -94,7 +96,7 @@ function Rows({ uid, lang, onOpen, sectionStyle, titleStyle, rowStyle, labelStyl
 }
 
 const s = StyleSheet.create({
-  row:   { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP },
+  row:   { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP, paddingVertical: space[8] },
   label: { flex: 1 },
   value: { ...type.rowTitle, color: colors.textPrimary },
 })

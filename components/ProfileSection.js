@@ -1,5 +1,5 @@
 // One Profil section. `drop` (customer accounts only) turns it into a drop-down, closed when the app opens: { titleStyle, who }.
-// Without `drop` it is the always-open section the other roles have. The caller owns the data and stays mounted while
+// `always` keeps it open, for a section too short to hide. Without `drop` it is the always-open section the other roles have. The caller owns the data and stays mounted while
 // closed, so a closed row can show its summary; `summary` is null while loading and after a failed read, never a guess.
 import { useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation, Platform, UIManager } from 'react-native'
@@ -46,9 +46,19 @@ export function DropRow({ title, titleStyle, summary, open, onPress }) {
   )
 }
 
-export default function ProfileSection({ id, drop, title, summary, sectionStyle, titleStyle, children }) {
+export default function ProfileSection({ id, drop, always = false, title, summary, sectionStyle, titleStyle, children }) {
   const [open, setOpen] = useSectionOpen(drop?.who, id)
   if (!drop) return <View style={sectionStyle}><Text style={titleStyle}>{title}</Text>{children}</View>
+  if (always) {
+    return (
+      <View>
+        <View style={s.row}>
+          <Text style={[drop.titleStyle, s.title]} accessibilityRole="header" maxFontSizeMultiplier={TITLE_MAX_GROWTH}>{title}</Text>
+        </View>
+        <View style={s.body}>{children}</View>
+      </View>
+    )
+  }
   return (
     <View>
       <DropRow title={title} titleStyle={drop.titleStyle} summary={summary} open={open}

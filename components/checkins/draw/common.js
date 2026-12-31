@@ -85,11 +85,15 @@ export function removeWords({ link, links, prizes, status, off, lang }) {
 
 // The one question before a link is ended. `words` is removeWords' answer, or null when closed.
 export function RemoveDialog({ lang, words, busy, error, onConfirm, onCancel }) {
-  const { fontScale } = useWindowDimensions()
+  const { fontScale, width } = useWindowDimensions()
+  // While the link is being ended the lists are read again; the question must not change under the reader.
+  const asked = useRef(words)
+  if (!busy || !words) asked.current = words
+  const shown = asked.current
   return (
-    <ConfirmDialog visible={!!words} lang={lang} destructive title={t('drawRemoveTitle', lang)} name={words?.name}
-      message={words?.message} confirmLabel={t('drawRemove', lang)} onConfirm={onConfirm} onCancel={onCancel}
-      loading={busy} error={error} lockWhileLoading stacked={fontScale > 1.3} maxScale={guardianButtonScale(lang)} />
+    <ConfirmDialog visible={!!shown} lang={lang} destructive title={t('drawRemoveTitle', lang)} name={shown?.name}
+      message={shown?.message} confirmLabel={t('drawRemove', lang)} onConfirm={onConfirm} onCancel={onCancel}
+      loading={busy} error={error} lockWhileLoading stacked={fontScale > 1.15 || width < 360} maxScale={guardianButtonScale(lang)} />
   )
 }
 

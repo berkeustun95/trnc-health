@@ -47,15 +47,15 @@ export default function OffLinks({ lang, links: listed, prizes, paused = false, 
         </Card>
       )}
       {teens.length > 0 && (
-        <Card style={s.teens}>
+        <Card style={s.group}>
           <Text style={s.head} accessibilityRole="header">{t('drawMyLinks', lang)}</Text>
-          {teens.map((l, i) => (
+          <View style={s.teens}>{teens.map((l, i) => (
             <View key={l.link_id ?? i} style={s.link}>
               <Text style={s.title}>{nameOf(l)}</Text>
               {!!l.since && <Text style={s.sub}>{fill('drawSince', lang, { date: cyprusDay(l.since, lang) })}</Text>}
               {!!l.link_id && <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawRemove', lang)} accessibilityLabel={`${t('drawRemove', lang)}, ${nameOf(l)}`} onPress={() => ask(l)} fullWidth wrap />}
             </View>
-          ))}
+          ))}</View>
         </Card>
       )}
       <RemoveDialog lang={lang} words={removing && removeWords({ link: removing, links, prizes, off: true, lang })}

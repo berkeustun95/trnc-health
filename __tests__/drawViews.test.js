@@ -60,6 +60,8 @@ const filled = (key, values) => Object.entries(values).reduce((o, [k, v]) => o.r
 const press = key => fireEvent.press(screen.getByText(text(key)))
 const shown = key => expect(screen.getByText(text(key))).toBeTruthy()
 const gone = key => expect(screen.queryByText(text(key))).toBeNull()
+// The page title says it once; the view's own heading makes two.
+const titles = () => screen.getAllByText(text('drawGuardianTitle')).length
 const refuse = (message, status = 400) => ({ error: { message }, status })
 // The remove question: the name (when the sentence does not carry it) and the sentence.
 const asks = (name, sentence) => {
@@ -1126,6 +1128,35 @@ describe('ending a link', () => {
     }
   })
 
+  test('my guardian, a failure: said inside the open question, once, and gone when it is asked again', async () => {
+    serve({ end_guardian_link: refuse('boom', 0) })
+    links(link('guardian'))
+    await open('guardian')
+    await press('drawRemove')
+    await confirmRemove()
+    shown('drawRemoveTitle')
+    expect(screen.getAllByText(text('drawErrNetwork'))).toHaveLength(1)
+    await press('cancel')
+    gone('drawRemoveTitle')
+    gone('drawErrNetwork')
+    await press('drawRemove')
+    shown('drawRemoveTitle')
+    gone('drawErrNetwork')
+  })
+
+  test('my guardian, removed: "ended" from the first moment, never the first-time screen', async () => {
+    let answerLinks
+    serve({ end_guardian_link: () => { answers.get_my_guardian_links = () => new Promise(r => { answerLinks = r }); return { data: null } } })
+    links(link('guardian'))
+    await open('guardian')
+    await press('drawRemove')
+    await confirmRemove()
+    expect(titles()).toBe(1)
+    await act(async () => answerLinks({ data: [] }))
+    shown('drawEndedHead')
+    expect(titles()).toBe(1)
+  })
+
   test('the link went, the re-read hangs: the question still closes', async () => {
     serve({ end_guardian_link: () => { answers.get_my_guardian_links = () => new Promise(() => {}); return { data: null } } })
     links(link('teen'))
@@ -1232,6 +1263,16 @@ describe('the draw switched off while a prize is still open', () => {
     gone('drawFindPlace')
   })
 
+  test('the prize and the links are two separate blocks for React, so neither is lost or doubled', async () => {
+    const warned = jest.spyOn(console, 'error').mockImplementation(() => {})
+    serve({ ...offAll, ...asChild() })
+    links(link('guardian'))
+    await open('main')
+    const keys = warned.mock.calls.filter(c => String(c[0]).includes('same key'))
+    warned.mockRestore()
+    expect(keys).toEqual([])
+  })
+
   test('child with an unfit guardian: remove first, then add', async () => {
     serve({ ...offAll, ...asChild({ guardian_ready: false }) })
     links(link('guardian'))
@@ -1241,6 +1282,7 @@ describe('the draw switched off while a prize is still open', () => {
     gone('drawAddGuardian')
     await press('drawChangeGuardian')
     shown('drawGuardianUnfit')
+    expect(titles()).toBe(2)
     gone('drawFindPlace')
     answers.end_guardian_link = () => { links(); return { data: null } }
     await press('drawRemove')

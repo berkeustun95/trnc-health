@@ -1,4 +1,5 @@
-import { Modal, View, Text, Pressable, ScrollView, StyleSheet } from 'react-native'
+import { useEffect } from 'react'
+import { Modal, View, Text, Pressable, ScrollView, StyleSheet, AccessibilityInfo, Platform } from 'react-native'
 import { colors, type, radii, elevation } from '../../constants/theme'
 import { t } from '../../constants/i18n'
 import Button from './Button'
@@ -20,13 +21,17 @@ export default function ConfirmDialog({
 }) {
   const cancel = cancelLabel || t('cancel', lang)
   const locked = lockWhileLoading && loading
+  // Android reads the live region below; iOS has none.
+  useEffect(() => {
+    if (visible === true && error && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility?.(error)
+  }, [visible, error])
   const dismiss = locked ? () => {} : onCancel
   const content = (
     <>
       <Text style={s.title} accessibilityRole="header" maxFontSizeMultiplier={maxScale}>{title}</Text>
       {!!name && <Text testID="confirm-name" style={s.name} maxFontSizeMultiplier={maxScale}>{name}</Text>}
       {!!message && <Text testID="confirm-message" style={s.msg} maxFontSizeMultiplier={maxScale}>{message}</Text>}
-      {!!error && <Text style={s.error} accessibilityRole="alert" maxFontSizeMultiplier={maxScale}>{error}</Text>}
+      {!!error && <Text style={s.error} accessibilityRole="alert" accessibilityLiveRegion="polite" maxFontSizeMultiplier={maxScale}>{error}</Text>}
       {actions ? (
         <View style={s.stack}>
           {actions.map(a => (

@@ -1423,7 +1423,7 @@ export default function ProfileScreen({ session, lang, onBack, onLangChange, onA
               titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} hintStyle={sx.fieldHint} />
           )}
 
-          {!!onOpenDraw && <DrawProfileRow session={session} lang={lang} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
+          {!!onOpenDraw && !!drop && <DrawProfileRow session={session} lang={lang} drop={drop} onOpen={onOpenDraw} sectionStyle={s.marketingSection} titleStyle={sectionTitle} rowStyle={s.marketingRow} labelStyle={sx.marketingLabel} />}
 
           {/* Müze Pasaportu: stamps come from the check-ins above, so it lives under the same gate. */}
           {CHECKINS && (

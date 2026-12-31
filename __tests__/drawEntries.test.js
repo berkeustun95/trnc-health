@@ -257,8 +257,14 @@ describe('Profil rows, the draw switched off on the server', () => {
     expect(onOpen.mock.calls).toEqual([['teen']])
   })
 
-  test('links unreadable: nothing', async () => {
-    serve({ ...off, get_my_guardian_links: failed })
+  test.each(['get_my_guardian_links', 'get_my_prize'])('%s unreadable: a child’s code can still be typed', async rpc => {
+    serve({ ...off, [rpc]: failed })
+    await rows()
+    expect(names()).toEqual([child])
+  })
+
+  test('switches unreadable: nothing', async () => {
+    serve({ ...off, get_my_checkin_parts: failed })
     await rows()
     empty()
   })
@@ -291,14 +297,17 @@ describe('Profil rows, the draw switched off on the server', () => {
     expect(screen.queryByText(text('drawRowGuardianLinked'))).toBeNull()
   })
 
-  test('a later failed links read keeps the row', async () => {
+  test('later failed links and prize reads keep both rows', async () => {
     const fire = []
     const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => { fire.push(fn); return { remove: jest.fn() } })
-    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] } })
+    serve({ ...off, get_my_guardian_links: { data: [link('guardian')] }, get_my_prize: { data: [prize({ role: 'winner' })] } })
     await rows()
+    const before = names()
+    expect(before).toHaveLength(3)
     answers.get_my_guardian_links = failed
+    answers.get_my_prize = failed
     await act(async () => { fire.forEach(fn => fn('active')) })
-    expect(screen.getByText(text('drawRowGuardianLinked'))).toBeTruthy()
+    expect(names()).toEqual(before)
     spy.mockRestore()
   })
 })
@@ -313,7 +322,9 @@ describe('mounting', () => {
     const users = ['App.js', ...['screens', 'components', 'utils', 'constants'].flatMap(sources)]
       .filter(f => f !== 'components/checkins/DrawProfileRow.js' && /DrawProfileRow/.test(read(f)))
     expect(users).toEqual(['screens/ProfileScreen.js'])
-    expect(read('screens/ProfileScreen.js')).toMatch(/<MyCheckins [^>]*\/>\n\s*\)\}\n\n\s*\{!!onOpenDraw && <DrawProfileRow /)
+    expect(read('screens/ProfileScreen.js')).toMatch(/<MyCheckins [^>]*\/>\n\s*\)\}\n\n\s*\{!!onOpenDraw && !!drop && <DrawProfileRow [^\n]*drop=\{drop\}/)
+    // `drop` exists for customers only, so no provider role ever sees the rows.
+    expect(read('screens/ProfileScreen.js')).toMatch(/const elegant = profile\?\.role === 'customer'\n[^]*?const drop = elegant \? \{[^\n]*\} : null/)
   })
 
   test('Home mounts the card once, under the duty and emergency tiles, outside the layout switch, only when on', () => {

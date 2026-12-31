@@ -38,6 +38,7 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
   const [seenExpiry, setSeenExpiry] = useState(null)
   const [removed, setRemoved] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [removeError, setRemoveError] = useState(null)
   const [now, setNow] = useState(() => Date.now())
   const lock = useRef(false)
 
@@ -95,12 +96,16 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
   async function remove() {
     if (lock.current) return
     lock.current = true
-    setBusy('remove'); setError(null)
-    const res = await endLink(supabase, guardian?.link_id ?? null, () => reload())
+    setBusy('remove'); setRemoveError(null)
+    const gone = r => r.ok || r.code === 'NOT_LINKED'
+    const res = await endLink(supabase, guardian?.link_id ?? null, r => {
+      // Before the re-read, or the first-time screen shows for a moment in between.
+      if (gone(r)) { setRemoved(true); setFresh(null); setSeenExpiry(null) }
+      return reload()
+    })
     reloadScreen?.()
-    setConfirming(false)
-    if (res.ok || res.code === 'NOT_LINKED') { setRemoved(true); setFresh(null); setSeenExpiry(null) }
-    else setError(removeErrorKey(res.code))
+    if (gone(res)) setConfirming(false)
+    else setRemoveError(t(removeErrorKey(res.code), lang))
     setBusy(null)
     lock.current = false
   }
@@ -153,7 +158,12 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
     const unfit = hasUnfitGuardian(links, status?.eligibility) || childPrize?.guardian_ready === false
     return (
       <>
-        {unfit && childPrize ? <InlineAlert message={t('drawGuardianUnfit', lang)} /> : unfit ? (
+        {unfit && childPrize ? (
+          <>
+            <Heading k="drawGuardianTitle" lang={lang} center />
+            <InlineAlert message={t('drawGuardianUnfit', lang)} />
+          </>
+        ) : unfit ? (
           <>
             <InlineAlert message={t('drawErrGuardianNotEligible', lang)} />
             <Body text={t('drawGuardUnfitHint', lang)} center />
@@ -167,12 +177,12 @@ export default function GuardianView({ session, lang, status, prizes, ended, off
         <Card style={s.card}>
           <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
           {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
-          <Button maxScale={guardianButtonScale(lang)} variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
+          <Button maxScale={guardianButtonScale(lang)} variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} onPress={() => { setError(null); setRemoveError(null); setConfirming(true) }} fullWidth wrap />
         </Card>
         {alert}
         {!unfit && !off && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
         <RemoveDialog lang={lang} words={confirming ? removeWords({ link: guardian, links, prizes, status, off, lang }) : null}
-          onConfirm={remove} onCancel={() => { if (!lock.current) setConfirming(false) }} busy={busy === 'remove'} />
+          onConfirm={remove} onCancel={() => { if (!lock.current) setConfirming(false) }} busy={busy === 'remove'} error={removeError} />
       </>
     )
   }

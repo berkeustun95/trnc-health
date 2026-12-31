@@ -162,7 +162,7 @@ export default function DrawScreen({ session, lang, initialView = 'main', from, 
     if (off && view === 'main') {
       const paused = openPrizes.length > 0
       // Unread is not the same as none.
-      const linked = hasOffLinks ? <OffLinks key={uid} lang={lang} links={offLinks} prizes={mine.prizes} paused={paused} reload={load} />
+      const linked = hasOffLinks ? <OffLinks key={`links-${uid}`} lang={lang} links={offLinks} prizes={mine.prizes} paused={paused} reload={load} />
         : mine.linksFailed ? <ErrorState lang={lang} message={t('drawLoadError', lang)} onRetry={() => { setData(null); load() }} />
         : null
       if (!paused) return linked ?? <EmptyState icon="gift-outline" title={t('drawUnavailable', lang)} />

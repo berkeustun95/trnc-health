@@ -143,7 +143,7 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
       {links.length > 0 && (
         <Card style={s.group}>
           <Text style={s.title} accessibilityRole="header">{t('drawMyLinks', lang)}</Text>
-          {links.map((l, i) => (
+          <View style={s.links}>{links.map((l, i) => (
             <View key={l.link_id ?? `${l.kind}${i}`} style={s.link}>
               <Text style={s.label}>{l.other_name ? (l.kind === 'claimed' ? `${l.other_name}…` : l.other_name) : t('drawChildAccount', lang)}</Text>
               {l.kind === 'claimed' ? (
@@ -154,11 +154,11 @@ export default function TeenView({ session, lang, prizes, draft, onDraft, agreed
               ) : (
                 <>
                   {!!l.since && <Text style={s.sub}>{fill('drawSince', lang, { date: cyprusDay(l.since, lang) })}</Text>}
-                  {!!l.link_id && <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawRemove', lang)} onPress={() => { setRemoveError(null); setRemoving(l) }} fullWidth wrap />}
+                  {!!l.link_id && <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawRemove', lang)} accessibilityLabel={`${t('drawRemove', lang)}, ${l.other_name || t('drawChildAccount', lang)}`} onPress={() => { setRemoveError(null); setRemoving(l) }} fullWidth wrap />}
                 </>
               )}
             </View>
-          ))}
+          ))}</View>
         </Card>
       )}
       <RemoveDialog lang={lang} words={removing && removeWords({ link: removing, links, prizes, off, lang })}
@@ -178,5 +178,6 @@ const s = StyleSheet.create({
              textAlign: 'center', writingDirection: 'ltr' },
   check:   { flexDirection: 'row', alignItems: 'flex-start', gap: space[12], minHeight: TAP },
   consent: { ...type.body, color: colors.textPrimary, flex: 1 },
+  links:   { gap: space[24] },
   link:    { gap: space[4] },
 })
