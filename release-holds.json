@@ -1416,6 +1416,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after walk-leg is deployed, Berke has seen the line work, and he says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 956,
+      "commit": "85240ec2ca251cd0808479bc7ca42cbd6164f5d4",
+      "what": "Explore map: every bottom card and panel sits above the Google logo and the map credit",
+      "since": "2026-12-30",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
