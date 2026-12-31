@@ -1416,6 +1416,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after walk-leg is deployed, Berke has seen the line work, and he says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 966,
+      "commit": "811f92e7f4cebc6b22054b7704cfa958a4f3492f",
+      "what": "Privacy policy 2026-12-31 and its notice: the walking line rounds the position to about 10 m",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen the notice and the policy text on Preview and says go in chat for production. The walk-leg deploy comes after this text is live. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
