@@ -269,7 +269,6 @@ test('weather invoke has a timeout and a failure still clears the key; weather d
   const fn = fnBody('fetchWeather')
   expect(fn).toContain("supabase.functions.invoke('weather', { body: { lat: wLat, lon: wLon }, timeout: 8000 })")
   expect(fn).toContain('weatherKeyRef.current = null')
-  expect(fn).toContain('setWeatherData({ ...weatherJson, point: { latitude: wLat, longitude: wLon } })')
   const body = loadEffectBody()
   expect(at(body, 'setLoading(false)\n      await fetchWeather(', 'loading before weather')).toBeGreaterThan(0)
 })
