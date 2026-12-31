@@ -1419,11 +1419,11 @@
     },
     {
       "pr": 966,
-      "commit": "d1ff74545e24a9d26f26175c6586e81be3caef0a",
+      "commit": "0b717b8792bf1e46b7a257377239edfc5cee1d89",
       "what": "Privacy policy 2026-12-31 and its notice: the walking line rounds the position to about 10 m; the basket remembers the last pick-up phone on the phone",
       "since": "2026-12-31",
       "cleared": false,
-      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. The walk-leg deploy comes after this text is live. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. Release day, in this order: a PR that sets the real date and moves the legal-pending files over docs/ and web/ (npm run ota refuses until then), the app update and web:deploy, npm run legal:live, then the walk-leg deploy. To release, set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
