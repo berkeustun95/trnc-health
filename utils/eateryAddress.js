@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { BOOK_KEY, OLD_KEY, emptyBook, loadBookFrom, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
+import { BOOK_KEY, OLD_KEY, PICKUP_PHONE_KEY, pickupPhoneValue, loadPickupPhoneFrom, emptyBook, loadBookFrom, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
 
 // The delivery address book stays on THIS phone: up to 10 addresses (name, text, optional map pin), never sent anywhere.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs). Pure logic: eateryAddressCore.js.
@@ -24,8 +24,19 @@ export const updateAddress = (id, patch) => change(b => bookUpdate(b, id, patch)
 export const deleteAddress = id => change(b => ({ ok: true, book: bookDelete(b, id) }))
 export const setLastUsed = id => change(b => ({ ok: true, book: bookSetLastUsed(b, id) }))
 
-// Account deletion: the book and the pre-book key.
+// The last pick-up phone: written after a pick-up order was sent, removed by the basket's clear button. Same rules as the book. Never throws.
+export const loadPickupPhone = () => loadPickupPhoneFrom(AsyncStorage)
+export async function savePickupPhone(value) {
+  const v = pickupPhoneValue(value)
+  if (v) { try { await AsyncStorage.setItem(PICKUP_PHONE_KEY, v) } catch { /* typed again next time */ } }
+}
+// false = the phone could not delete it, so the basket must not say it is gone.
+export async function clearPickupPhone() {
+  try { await AsyncStorage.removeItem(PICKUP_PHONE_KEY); return true } catch { return false }
+}
+
+// Account deletion: the book, the pre-book key and the pick-up phone.
 export async function clearBook() {
-  for (const k of [BOOK_KEY, OLD_KEY]) { try { await AsyncStorage.removeItem(k) } catch { /* nothing to clear */ } }
+  for (const k of [BOOK_KEY, OLD_KEY, PICKUP_PHONE_KEY]) { try { await AsyncStorage.removeItem(k) } catch { /* nothing to clear */ } }
 }
 export { emptyBook }

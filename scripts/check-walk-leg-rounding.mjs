@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { publicCopy } from './lib/legal-claims.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FN = 'supabase/functions/walk-leg/index.ts'
@@ -15,7 +16,7 @@ const COPIES = {
   'constants/legal/privacy.en.js': EN,
   'constants/legal/privacy.tr.js': /konumunuzu yaklaşık 10 metreye yuvarlar\. .*en fazla 7 gün/,
   'web/privacy.html': EN,
-  'docs/privacy.html': EN,
+  [publicCopy(ROOT, 'privacy.html')]: EN,
 }
 const load = () => Object.fromEntries([FN, ...Object.keys(COPIES)].map(f => [f, readFileSync(resolve(ROOT, f), 'utf8')]))
 

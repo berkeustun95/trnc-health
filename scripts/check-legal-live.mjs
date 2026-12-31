@@ -61,9 +61,9 @@ const TARGETS = [
     from: 'web/privacy.html',  publish: 'npm run web:deploy',
     note: 'store-registered Privacy URL' },
   { url: 'https://berkeustun95.github.io/trnc-health/privacy.html',
-    from: 'docs/privacy.html', publish: 'git push (main — GitHub Pages serves main/docs)' },
+    from: 'docs/privacy.html', publish: 'git push (main — GitHub Pages serves main/docs; a waiting text is in legal-pending/, move it into docs/ first)' },
   { url: 'https://berkeustun95.github.io/trnc-health/terms.html',
-    from: 'docs/terms.html',   publish: 'git push (main — GitHub Pages serves main/docs)' },
+    from: 'docs/terms.html',   publish: 'git push (main — GitHub Pages serves main/docs; a waiting text is in legal-pending/, move it into docs/ first)' },
 ]
 
 // ─── The verdict, as a pure function, so the fixtures below exercise the REAL one ──

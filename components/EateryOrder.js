@@ -513,10 +513,13 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
                 <View ref={phoneBox} collapsable={false}>
                   <Card>
                     <Text style={st.noteLabel}>{t('eateryAutoPhoneLabel', lang)}</Text>
-                    <TextInput ref={phoneInput} style={[st.phoneInput, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
-                      keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
-                      accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
-                      onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
+                    <View style={st.phoneRow}>
+                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneFlex, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
+                        keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
+                        accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
+                        onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
+                      {!!auto.onForget && <Button variant="text" title={t('uiClear', lang)} accessibilityLabel={`${t('uiClear', lang)}: ${t('eateryAutoPhoneLabel', lang)}`} onPress={auto.onForget} disabled={sending} />}
+                    </View>
                     <Text style={[st.hint, phoneBad && st.errBad]} accessibilityLiveRegion="polite">{t(phoneBad ? 'eateryAutoPhoneError' : 'eateryAutoPhoneHint', lang)}</Text>
                   </Card>
                 </View>
@@ -659,6 +662,8 @@ const st = StyleSheet.create({
   noteLabel: { ...type.rowTitle, color: colors.textPrimary, marginBottom: space[8] },
   input:     { minHeight: 72, maxHeight: 140, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
   phoneInput:{ minHeight: TAP, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
+  phoneRow:  { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  phoneFlex: { flex: 1 },
   inputBad:  { borderColor: colors.dangerInk },
   counter:   { ...type.meta, color: colors.textSecondary, alignSelf: 'flex-end', marginTop: space[4] },
   hint:      { ...type.small, color: colors.textSecondary, marginTop: space[8] },

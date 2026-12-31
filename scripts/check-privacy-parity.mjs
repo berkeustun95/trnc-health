@@ -37,12 +37,15 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLIVE_STALE } from './lib/legal-claims.mjs'
+import { GOLIVE_STALE, publicCopy, pendingProblem, pendingProblems } from './lib/legal-claims.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+const PUB = publicCopy(ROOT, 'privacy.html')
+const PENDING = ['privacy.html', 'terms.html'].map(n => publicCopy(ROOT, n)).filter(p => !p.startsWith('docs/'))
+
 const COPIES = [
-  { label: 'docs/privacy.html',      path: 'docs/privacy.html',      publishes: 'GitHub Pages, on `git push`',      extract: s => s },
+  { label: PUB, path: PUB, publishes: PUB.startsWith('docs/') ? 'GitHub Pages, on `git push`' : 'nothing yet: move it into docs/ on release day', extract: s => s },
   { label: 'web/privacy.html',       path: 'web/privacy.html',       publishes: '`npm run web:deploy`',             extract: s => s },
   // MOVED 2026-09-12 out of screens/LegalScreen.js, where it was a 13KB template literal
   // inside a screen component. Repointed in the same commit as the move: this extract
@@ -81,7 +84,7 @@ const LEGAL_BODIES = [
   'constants/legal/privacy.en.js', 'constants/legal/privacy.tr.js',
   'constants/legal/terms.en.js',   'constants/legal/terms.tr.js',
   'docs/privacy.html',             'docs/terms.html',
-  'web/privacy.html',
+  'web/privacy.html',              ...PENDING,
 ]
 // MŞ29454 — the TRNC company number, as UTF-8 bytes.
 const COMPANY_NO_BYTES = Buffer.from('4d c59e 32 39 34 35 34'.replace(/ /g, ''), 'hex')
@@ -156,6 +159,8 @@ const MARKERS = [
     why: 'W1: the path where nothing reaches ADA' },
   { key: 'delivery book on-phone',         re: /save up to 10 delivery addresses, each with its name, map pin and optional phone number, in the app on your phone\. ADA receives a saved address only when you send an order to it\./i,
     why: 'the address book (ada.eateryAddresses.v1) is AsyncStorage only; the Android Google backup caveat follows' },
+  { key: 'pick-up phone on-phone',         re: /come back when you reinstall the app\. The same applies to the last phone number you enter for a pick-up order: the app keeps it on your phone so that it is filled in next time\./i,
+    why: 'ada.eateryPickupPhone.v1 is AsyncStorage only, under the same Google backup caveat' },
   { key: 'delivery pin',                   re: /The pin is saved with that address on your phone\. When you tap “Send order”, it goes to the restaurant with your order as a map link; we delete it once the message reaches the restaurant's phone, and after 2 hours at the latest\./i,
     why: 'W2' },
   { key: 'Meta processes the message',     re: /Meta processes the message in order to deliver it\. We use the setting under which Meta keeps the message on its servers for no more than 1 hour\./i,
@@ -290,7 +295,8 @@ const GOLIVE_FLAG = 'studentHub'
 // asks the same question of the published URLs, and two copies of this list would drift
 // into a pair that reports something neither of them means. One owner.
 const GOLIVE_COPIES = [
-  { label: 'docs/privacy.html',              path: 'docs/privacy.html',              lang: 'en' },
+  { label: PUB,                              path: PUB,                              lang: 'en' },
+  ...(PUB === 'docs/privacy.html' ? [] : [{ label: 'docs/privacy.html', path: 'docs/privacy.html', lang: 'en' }]),   // still the public text until the move
   { label: 'web/privacy.html',               path: 'web/privacy.html',               lang: 'en' },
   { label: 'constants/legal/privacy.en.js',  path: 'constants/legal/privacy.en.js',  lang: 'en' },
   { label: 'constants/legal/privacy.tr.js',  path: 'constants/legal/privacy.tr.js',  lang: 'tr' },
@@ -619,17 +625,17 @@ function self() {
     ['check-ins live, a copy not naming Google as recipient of the position',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/independent controller/g, 'partner')
+        texts[PUB] = (texts[PUB] ?? '').replace(/independent controller/g, 'partner')
         return [copies, columns, { ...realWorld, checkinsOn: true, texts }]
       },
-      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.checkinsOn === true && !/independent controller/.test(w.texts[PUB] ?? '')],
     ['voice input on, docs copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
-        texts['docs/privacy.html'] = (texts['docs/privacy.html'] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
+        texts[PUB] = (texts[PUB] ?? '').replace(/ADA never records or stores audio/g, 'ADA may keep audio')
         return [copies, columns, { ...realWorld, voiceOn: true, texts }]
       },
-      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts['docs/privacy.html'] ?? '')],
+      ([,,w]) => w.voiceOn === true && !/ADA never records or stores audio/.test(w.texts[PUB] ?? '')],
     ['voice input on, Turkish copy without the microphone line',
       () => {
         const texts = { ...realWorld.texts }
@@ -649,6 +655,11 @@ function self() {
       ([,,w]) => w.trText.includes('en fazla 20 teslimat adresini')],
   ]
   let bad = 0
+  const doc = v => `<p>Version ${v}</p>`
+  const pendingOk = pendingProblem('x', doc('2026-12-31'), doc('2026-12-28.2')) === null && pendingProblem('x', null, doc('2026-12-31')) === null
+  const pendingRed = pendingProblem('x', doc('2026-12-31'), doc('2026-12-31')) !== null
+  console.log(`    ${pendingOk && pendingRed ? '✓' : '✗'} a pending copy left behind after its release`)
+  if (!(pendingOk && pendingRed)) bad++
   for (const [name, build, landed] of cases) {
     const world = build()
     if (!landed(world)) { console.error(`    ✗ ${name.padEnd(46)} MUTATION DID NOT LAND — the test is broken, not the guard`); bad++; continue }
@@ -656,7 +667,7 @@ function self() {
     if (!found.length) { console.error(`    ✗ ${name.padEnd(46)} mutation landed but the guard stayed GREEN`); bad++; continue }
     console.log(`    ✓ ${name.padEnd(46)} red: ${found[0].slice(0, 90)}`)
   }
-  console.log(`\n  ${cases.length - bad}/${cases.length} failure paths reachable`)
+  console.log(`\n  ${cases.length + 1 - bad}/${cases.length + 1} failure paths reachable`)
   return bad === 0 ? 0 : 1
 }
 
@@ -691,6 +702,8 @@ catch (e) { console.error(`\n  FAIL — ${e.message}`); process.exit(warnOnly ? 
   if (!ok) problems.push('App.js no longer rounds the weather request to 0.1° — the Location section promises "about 10 km". Change the code and all copies together.')
   console.log(`\n  weather precision (App.js ↔ policy)\n    ${ok ? '✓ App.js rounds to 0.1° (~10 km), as the policy says' : '✗ App.js rounding no longer matches "about 10 km"'}`)
 }
+
+problems.push(...pendingProblems(ROOT))
 
 if (!problems.length) {
   console.log('\n  PASS — the three FILES agree.')

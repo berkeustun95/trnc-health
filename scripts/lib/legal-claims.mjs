@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 // ─── The retracted claims, and the version, with ONE owner each ─────────────
 //
 // Two guards ask about the same three sentences from different sides:
@@ -35,6 +38,20 @@ export const GOLIVE_STALE = [
 // DERIVED from the constant the app actually writes to profiles.terms_version, never
 // retyped. A guard that carries its own copy of the version is a guard that goes green on
 // the day the two disagree, which is the one day it matters.
+// docs/ is public the moment main changes. A new text that must wait for its release sits in legal-pending/ (not published);
+// the checks compare THAT file with the app and web copies. Release day: move it into docs/ and nothing is pending.
+export const publicCopy = (root, name) => (existsSync(join(root, 'legal-pending', name)) ? `legal-pending/${name}` : `docs/${name}`)
+
+const versionLine = s => /Version\s+(\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?)/.exec(s)?.[1] ?? null
+// A pending copy left behind after its release would be checked in place of the public one, so the same version in both is an error.
+export const pendingProblem = (name, pending, live) =>
+  pending !== null && versionLine(pending) === versionLine(live)
+    ? `legal-pending/${name} has the same version (${versionLine(live)}) as docs/${name}: it is published, delete the pending file` : null
+export function pendingProblems(root) {
+  const read = p => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null)
+  return ['privacy.html', 'terms.html'].map(n => pendingProblem(n, read(`legal-pending/${n}`), read(`docs/${n}`) ?? '')).filter(Boolean)
+}
+
 export function readLegalVersion(src) {
   const m = src.match(/export const LEGAL_VERSION\s*=\s*'([^']+)'/)
   if (!m) throw new Error('could not read LEGAL_VERSION from constants/legal/index.js')

@@ -1,10 +1,11 @@
 // Delivery address book, the pure half (no AsyncStorage, so plain Node can test it). utils/eateryAddress.js is the storage half.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs).
-import { oneLine, normalizePhone, sanitizeAddressField, addressKind, addressComplete, ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX } from '../constants/eatery.js'
+import { oneLine, normalizePhone, normalizeOrderPhone, formatPhone, sanitizeAddressField, addressKind, addressComplete, ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX } from '../constants/eatery.js'
 
 export { ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX }
 export const BOOK_KEY = 'ada.eateryAddresses.v1'
 export const OLD_KEY = 'ada.eateryAddress.v1'
+export const PICKUP_PHONE_KEY = 'ada.eateryPickupPhone.v1'
 
 export const emptyBook = () => ({ v: 1, lastUsedId: null, items: [] })
 export const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
@@ -76,6 +77,15 @@ export function bookDelete(book, id) {
   return { v: 1, lastUsedId: fixLastUsed(items, book.lastUsedId), items }
 }
 export const bookSetLastUsed = (book, id) => (book.items.some(i => i.id === id) ? { ...book, lastUsedId: id } : book)
+
+// The last phone number sent with a pick-up order: ONE value, on this phone only. Anything that is not a valid order phone reads as null.
+export const pickupPhoneValue = raw => normalizeOrderPhone(raw).value ?? null
+export async function loadPickupPhoneFrom(storage) {
+  try { return pickupPhoneValue(await storage.getItem(PICKUP_PHONE_KEY)) } catch { return null }
+}
+// The basket's phone field: what was typed ('' counts), else for a pick-up the remembered number, else the address's number.
+export const basketPhoneText = ({ typed, mode, saved, addressPhone }) =>
+  typed ?? ((mode === 'pickup' && saved ? formatPhone(saved) || saved : '') || formatPhone(addressPhone))
 
 // The one-address book of the first version: street / building / district only, no pin.
 export function bookFromOld(raw) {

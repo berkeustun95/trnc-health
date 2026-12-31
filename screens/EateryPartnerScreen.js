@@ -16,7 +16,8 @@ import { logContactEvent, newId } from '../utils/logContactEvent'
 import { openEaterySite } from '../utils/eaterySite'
 import { supabase, isGuest } from '../lib/supabase'
 import { IS_PREVIEW, EATERY_DEMO, CONTACT_LOGGING, partnerContactNumbers, effectiveWhatsapp, useBasket, changeQty, setLine, lineKey, dishQty, dishUsesSheet, clearAll, undo, dropSnapshot } from '../utils/eateryBasket'
-import { loadBook, setLastUsed } from '../utils/eateryAddress'
+import { loadBook, setLastUsed, loadPickupPhone, savePickupPhone, clearPickupPhone } from '../utils/eateryAddress'
+import { basketPhoneText } from '../utils/eateryAddressCore'
 import { QtyStepper, DishAddButton, DishOptionsSheet, OrderBar, BasketPage, SiteHandoff } from '../components/EateryOrder'
 import AddressEditor from '../components/AddressEditor'
 import EateryOrderStatusList from '../components/EateryOrderStatus'
@@ -283,7 +284,8 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [note, setNote] = useState('')
   // Signed-in customers of an automatic partner: ADA sends the order itself (20261321). Everyone else: WhatsApp, as before.
   const autoOrder = whatsappOrdering && !isGuest(session) && partner.auto_order_enabled === true
-  const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: the chosen (or last used) address's number. Never stored.
+  const [typedPhone, setTypedPhone] = useState(null)   // null = not typed: basketPhoneText picks the remembered pick-up number or the address's
+  const [savedPhone, setSavedPhone] = useState(null)   // the last pick-up phone, kept on this phone only (utils/eateryAddress.js)
   // Teslimat: mode is null until chosen (required). The address is one entry of this phone's address book (utils/eateryAddress.js):
   // the last used one is selected on open; components/AddressEditor.js adds, edits and deletes. coords = its optional map pin.
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
@@ -294,6 +296,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       const a = book.items.find(i => i.id === book.lastUsedId)
       if (live && a) setDelivery(d => (d.addressId ? d : { ...d, ...deliveryFromEntry(a) }))
     })
+    loadPickupPhone().then(p => { if (live && p) setSavedPhone(s => s ?? p) })
     return () => { live = false }
   }, [])
   // The address editor: a page over Sepetim. shown keeps it mounted through its slide-out; step / picker live here so Back and the header
@@ -484,8 +487,9 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
   const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'lost' | 'waiting' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
-  const phoneText = typedPhone ?? formatPhone(delivery.callPhone)
+  const phoneText = basketPhoneText({ typed: typedPhone, mode: delivery.mode, saved: savedPhone, addressPhone: delivery.callPhone })
   const onTypedPhone = v => { setOrderError(null); setTypedPhone(v) }
+  const forgetPhone = async () => { if (await clearPickupPhone()) { setOrderError(null); setSavedPhone(null); setTypedPhone('') } }
   // 18+ partners: guests, accounts without a date of birth and under-18 accounts browse and fill the basket but cannot send.
   const ageGate = orderAgeGate({ adultOnly: partner.adult_only, guest: isGuest(session), dob: dateOfBirth })
   const sendOrder = async () => {
@@ -541,6 +545,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     if (res.auto === true) {
       rememberAutoOrder({ code: res.code, userId, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
         sentAt: res.replay === true ? null : Date.now() })
+      if (own && mode === 'pickup') { setSavedPhone(own.value); savePickupPhone(own.value) }
       clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)
       if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)
@@ -672,7 +677,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       {ordering && basketShown === true && (
         <BasketPage partner={partner} lang={lang} mode={listMode} onCall={() => { if (callUrl) go('call', callUrl) }} canCall={!!callUrl} onSiteOrder={siteOrder} open={basketOpen === true} onClosed={() => setBasketShown(false)} lines={lines} onQty={onQty} onEditLine={editLine} formatMoney={formatMoney} totalText={orderTotalText}
           note={note} onNote={setNote} delivery={delivery} onDelivery={onDelivery} onAddress={openEditor} covered={editor.open === true} onClear={clearBasket} onSend={sendOrder} sending={sending} closed={orderClosed} opensText={opensText} orderError={orderError} ageGate={ageGate} onSignIn={() => onRequireAccount?.('gateEateryOrder')} onClose={() => setBasketOpen(false)} reduce={reduce}
-          auto={autoOrder ? { value: phoneText, onChange: onTypedPhone } : null} />
+          auto={autoOrder ? { value: phoneText, onChange: onTypedPhone, onForget: savedPhone && delivery.mode === 'pickup' ? forgetPhone : null } : null} />
       )}
       <SiteHandoff visible={handoff === true} partner={partner} lines={lines} totalText={orderTotalText} lang={lang} />
       {whatsappOrdering && editor.shown === true && (
