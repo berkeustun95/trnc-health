@@ -5711,6 +5711,18 @@ WITH report AS (
        FROM (VALUES ('public.admin_list_draw_flags()'), ('public.admin_clear_draw_flag(uuid)')) v(s))
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_list_draw_flags()')), ''), '--[^\n]*', '', 'g') LIKE '%ELSE x.off_flagged_at END%'
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_clear_draw_flag(uuid)')), ''), '--[^\n]*', '', 'g') LIKE '%SET off_flagged_at = NULL, off_removed_minor_at = NULL%AND off_flagged_at IS NOT NULL%'
+  UNION ALL SELECT '20261352_checkin_open_prize','run_weekly_draw: a code ends at 23:59:59 Cyprus time on its last day, and each win notice is given that day',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%:= ((private.cyprus_day(p_now) + (private.draw_limits() ->> ''code_days'')::int + 1)::timestamp AT TIME ZONE ''Asia/Famagusta'') - interval ''1 second'';%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%private.random_code(8), v_ends)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%draw_notify(v_user, ''win_child'', private.cyprus_day(v_ends)::text)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%draw_notify(v_guard, ''win_guardian'', private.cyprus_day(v_ends)::text)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.run_weekly_draw(date,boolean,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%draw_notify(v_user, ''win_adult'', private.cyprus_day(v_ends)::text)%'
+  UNION ALL SELECT '20261352_checkin_open_prize','draw_notify: the last-day line is for win notices only, a value that is not a day adds nothing, month names are not from a server locale',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') LIKE '%IF p_kind IN (''win_adult'', ''win_child'', ''win_guardian'') AND p_admin_text ~%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') LIKE '%EXCEPTION WHEN data_exception THEN%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') LIKE '%v_body := v_body || %'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%to_char%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%lc_time%'
   -- 1352-END
   -- 1343-BEGIN
   -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.

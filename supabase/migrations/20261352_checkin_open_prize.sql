@@ -1,6 +1,7 @@
 -- ============================================================================
 -- An open prize stays visible while the weekly draw is off, its winner under 18 can still add a guardian,
--- and a birth-date change from under 18 to 18+ is noted while such a prize is open
+-- and a birth-date change from under 18 to 18+ is noted while such a prize is open.
+-- A prize code works until 23:59 Cyprus time on its last day, and the win notice names that day
 -- ============================================================================
 -- Changes 20261342 and 20261351. Applied files are never edited. Needs 20261351. Never writes checkin_part_settings.
 --
@@ -19,7 +20,14 @@
 -- refused. An adult who types a code that may not be claimed gets the same answer as for an unknown code, and the try is counted.
 -- The invite is listed (get_my_guardian_links) to that winner, and to the adult who claimed it, only while the prize is open.
 --
--- With the draw on, every answer is as before. Marking a code used and the prize-week admin list are not changed.
+-- With the draw on, who can see what is as before. The functions that mark a code used and list the prize weeks for admins are not changed.
+--
+-- THE LAST DAY OF A CODE
+--   * A code works until 23:59:59 Cyprus time on the 14th day after the Cyprus day of the draw, summer and winter time alike.
+--     Before this file it stopped exactly 14 x 24 hours after the draw, partway through the day shown as the last one.
+--   * Codes already there are moved to 23:59:59 of their own Cyprus day. The day shown stays the same.
+--   * The win notice and its push (winner, and the guardian of a winner under 18) have a second line naming that day, in the
+--     language of the notice. The same people get it as before; nothing else is added to it. Other notices are unchanged.
 --
 -- BIRTH-DATE NOTES (public.draw_age_flags: a mark and a time, never a date of birth)
 --   * Draw on for the account: recorded as before, in flagged_at / removed_minor_at. One case goes to off_flagged_at instead: an empty
@@ -67,7 +75,9 @@ BEGIN
       ('private.draw_note_birthdate()', '3f474467a22e1320d1e4d0ad76d2245b', 'cb791901b7ac30687c7243033b3747be'),
       ('private.draw_cleanup(timestamptz)', 'c6969711e9bc402ae20a07855283add0', '1f76bbb06ef8e252b7584ef17058d87b'),
       ('public.admin_list_draw_flags()', 'b9c22fa8ece1bf77ec72204ac2a53d5b', '44a8a935980f9629165f85ba19948fbb'),
-      ('public.admin_clear_draw_flag(uuid)', '8aa94b7378da1325749cd20640791db4', 'edf0e0380f1bae02ce2f6c477b1292c4')) AS v(sig, before, after) LOOP
+      ('public.admin_clear_draw_flag(uuid)', '8aa94b7378da1325749cd20640791db4', 'edf0e0380f1bae02ce2f6c477b1292c4'),
+      ('private.run_weekly_draw(date,boolean,timestamptz)', 'e2ed26d25b2429b48d0afc3618c0eb1e', 'a5ee3229288154b552ddcffb26827777'),
+      ('public.draw_notify(uuid,text,text)', 'a84c65e0fc73084d1f14b73a5d23b2b8', 'cfb1f0c0a5446e410eeb87864ed25dfd')) AS v(sig, before, after) LOOP
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig);
     IF v_md5 IS DISTINCT FROM r.before AND v_md5 IS DISTINCT FROM r.after THEN
       RAISE EXCEPTION 'REFUSING: % is not the text this file was written against (live md5 %, expected % or %). Nothing applied.', r.sig, COALESCE(v_md5, '(missing)'), r.before, r.after;
@@ -416,6 +426,214 @@ BEGIN
 END;
 $fn$;
 
+-- ─── The last day of a prize code ───────────────────────────────────────────
+CREATE OR REPLACE FUNCTION private.run_weekly_draw(p_week date, p_is_test boolean, p_now timestamptz)
+  RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  s        record;
+  w        record;
+  v_nos    bigint[];
+  v_n      integer;
+  v_r      bigint;
+  v_idx    bigint;
+  v_no     bigint;
+  v_user   uuid;
+  v_needs  boolean;
+  v_guard  uuid;
+  v_until  date;
+  -- a code works until 23:59 Cyprus time on its last day, the day the winner is told
+  v_ends   timestamptz := ((private.cyprus_day(p_now) + (private.draw_limits() ->> 'code_days')::int + 1)::timestamp AT TIME ZONE 'Asia/Famagusta') - interval '1 second';
+BEGIN
+  IF p_week IS NULL OR p_is_test IS NULL OR p_now IS NULL THEN RETURN 'no_prize'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('ada.draw_week'), hashtext(p_week::text || p_is_test::text));
+  IF EXISTS (SELECT 1 FROM public.draw_log l WHERE l.week_start = p_week AND l.is_test = p_is_test) THEN RETURN 'already'; END IF;
+
+  SELECT x.mode, x.live_from INTO s FROM public.checkin_part_settings x WHERE x.part = 'draw';
+  IF p_is_test THEN
+    IF s.mode IS DISTINCT FROM 'testers' THEN RETURN 'waiting'; END IF;
+  ELSE
+    IF s.mode IS DISTINCT FROM 'on' OR s.live_from IS NULL OR p_week < s.live_from THEN RETURN 'waiting'; END IF;
+    -- Monday 10:00 on the Cyprus clock, or later. The test draw skips this condition and nothing else.
+    IF (p_now AT TIME ZONE 'Asia/Famagusta') < (p_week + 7) + time '10:00' THEN RETURN 'not_over'; END IF;
+  END IF;
+
+  SELECT x.id, x.outcome, x.published_at INTO w FROM public.draw_weeks x WHERE x.week_start = p_week AND x.is_test = p_is_test FOR UPDATE;
+  IF NOT FOUND OR w.published_at IS NULL OR w.outcome IS NOT NULL THEN RETURN 'no_prize'; END IF;
+
+  -- Lock every ticket of the week first, so none can vanish between counting and picking.
+  PERFORM 1 FROM public.draw_tickets t WHERE t.week_start = p_week AND t.is_test = p_is_test ORDER BY t.ticket_no FOR UPDATE;
+  WITH owners AS (
+    SELECT DISTINCT t.user_id FROM public.draw_tickets t WHERE t.week_start = p_week AND t.is_test = p_is_test
+  ), fit AS (
+    SELECT o.user_id FROM owners o WHERE private.draw_eligibility(o.user_id, p_is_test, p_now) IN ('ok_self','ok_guardian')
+  )
+  SELECT array_agg(t.ticket_no ORDER BY t.ticket_no) INTO v_nos
+    FROM public.draw_tickets t JOIN fit ON fit.user_id = t.user_id
+   WHERE t.week_start = p_week AND t.is_test = p_is_test;
+  v_n := COALESCE(cardinality(v_nos), 0);
+
+  IF v_n = 0 THEN
+    INSERT INTO public.draw_log (week_start, is_test, tickets_in_draw, drawn_at, tickets_digest)
+    VALUES (p_week, p_is_test, 0, p_now, encode(sha256(convert_to('', 'UTF8')), 'hex'));
+    UPDATE public.draw_weeks SET outcome = 'no_tickets', fault_code = NULL, fault_at = NULL WHERE id = w.id;
+    PERFORM private.draw_tell_admins(CASE WHEN p_is_test THEN 'Test draw' ELSE 'Draw' END || ' for the week of ' || p_week || ': no tickets, no winner.');
+    RETURN 'no_tickets';
+  END IF;
+
+  LOOP
+    v_r := private.random48();
+    v_idx := private.draw_index(v_r, v_n);
+    EXIT WHEN v_idx IS NOT NULL;
+  END LOOP;
+  v_no := v_nos[v_idx + 1];
+  SELECT t.user_id INTO v_user FROM public.draw_tickets t WHERE t.ticket_no = v_no;
+  v_needs := NOT private.draw_self_adult(v_user, p_now);
+  v_guard := private.draw_valid_guardian(v_user, p_now);
+
+  INSERT INTO public.draw_log (week_start, is_test, tickets_in_draw, winning_ticket_no, drawn_at, random_value, tickets_digest)
+  VALUES (p_week, p_is_test, v_n, v_no, p_now, v_r, encode(sha256(convert_to(array_to_string(v_nos, ','), 'UTF8')), 'hex'));
+  LOOP
+    BEGIN
+      INSERT INTO public.draw_wins (week_id, user_id, needs_guardian, code, expires_at)
+      VALUES (w.id, v_user, v_needs, private.random_code(8), v_ends);
+      EXIT;
+    EXCEPTION WHEN unique_violation THEN
+      IF EXISTS (SELECT 1 FROM public.draw_wins x WHERE x.week_id = w.id) THEN RAISE; END IF;
+    END;
+  END LOOP;
+  UPDATE public.draw_weeks SET outcome = 'drawn', fault_code = NULL, fault_at = NULL WHERE id = w.id;
+
+  v_until := private.cyprus_day(p_now) + 7 * (private.draw_limits() ->> 'cooldown_weeks')::int;
+  INSERT INTO public.draw_cooldowns AS d (user_id, is_test, until)
+  SELECT f, p_is_test, v_until FROM private.draw_family(v_user) AS f
+  ON CONFLICT (user_id, is_test) DO UPDATE SET until = greatest(d.until, excluded.until);
+
+  IF v_needs THEN
+    PERFORM public.draw_notify(v_user, 'win_child', private.cyprus_day(v_ends)::text);
+    IF v_guard IS NOT NULL THEN PERFORM public.draw_notify(v_guard, 'win_guardian', private.cyprus_day(v_ends)::text); END IF;
+  ELSE
+    PERFORM public.draw_notify(v_user, 'win_adult', private.cyprus_day(v_ends)::text);
+  END IF;
+  PERFORM private.draw_tell_admins(CASE WHEN p_is_test THEN 'Test draw' ELSE 'Draw' END || ' for the week of ' || p_week || ': a winner was picked.');
+  RETURN 'drawn';
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.draw_notify(p_uid uuid, p_kind text, p_admin_text text DEFAULT NULL)
+  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
+AS $fn$
+DECLARE
+  r      record;
+  v_ttl  text;
+  v_body text;
+  v_type text;
+  v_lang text;
+  v_day  date;
+  req    bigint;
+BEGIN
+  SELECT p.push_token, p.preferred_language INTO r FROM public.profiles p WHERE p.id = p_uid;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF p_kind = 'admin' THEN
+    v_ttl := 'Weekly draw'; v_body := left(p_admin_text, 300); v_type := 'admin_alert';
+  ELSE
+    v_type := CASE WHEN p_kind LIKE 'win%' THEN 'draw_win' ELSE p_kind END;
+    SELECT x.ttl, x.body, x.lang INTO v_ttl, v_body, v_lang
+      FROM (VALUES
+        ('win_adult','English','You won!','You won the weekly draw. Open ADA to see your prize code.'),
+        ('win_adult','Turkish','Kazandın!','Haftalık çekilişi kazandın. Ödül kodunu görmek için ADA''yı aç.'),
+        ('win_adult','Arabic','لقد فزت!','فزت في السحب الأسبوعي. افتح ADA لرؤية رمز جائزتك.'),
+        ('win_adult','Russian','Вы выиграли!','Вы выиграли еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.'),
+        ('win_adult','Greek','Κερδίσατε!','Κερδίσατε την εβδομαδιαία κλήρωση. Ανοίξτε το ADA για να δείτε τον κωδικό του δώρου.'),
+        ('win_adult','French','Vous avez gagné !','Vous avez gagné le tirage hebdomadaire. Ouvrez ADA pour voir votre code du lot.'),
+        ('win_adult','Spanish','¡Has ganado!','Has ganado el sorteo semanal. Abre ADA para ver tu código de premio.'),
+        ('win_adult','German','Gewonnen!','Du hast die wöchentliche Verlosung gewonnen. Öffne ADA, um deinen Gewinncode zu sehen.'),
+        ('win_adult','Persian','برنده شدید!','شما برنده قرعه‌کشی هفتگی شدید. برای دیدن کد جایزه ADA را باز کنید.'),
+        ('win_child','English','You won!','You won the weekly draw. Your guardian has the prize code.'),
+        ('win_child','Turkish','Kazandın!','Haftalık çekilişi kazandın. Ödül kodu velinde.'),
+        ('win_child','Arabic','لقد فزت!','فزت في السحب الأسبوعي. رمز الجائزة لدى ولي أمرك.'),
+        ('win_child','Russian','Ты выиграл(а)!','Ты выиграл(а) еженедельный розыгрыш. Код приза у твоего опекуна.'),
+        ('win_child','Greek','Κέρδισες!','Κέρδισες την εβδομαδιαία κλήρωση. Τον κωδικό του δώρου τον έχει ο κηδεμόνας σου.'),
+        ('win_child','French','Tu as gagné !','Tu as gagné le tirage hebdomadaire. C''est ton responsable légal qui a le code du lot.'),
+        ('win_child','Spanish','¡Has ganado!','Has ganado el sorteo semanal. Tu tutor tiene el código del premio.'),
+        ('win_child','German','Gewonnen!','Du hast die wöchentliche Verlosung gewonnen. Den Gewinncode hat deine erziehungsberechtigte Person.'),
+        ('win_child','Persian','برنده شدی!','تو برنده قرعه‌کشی هفتگی شدی. کد جایزه پیش ولی توست.'),
+        ('win_guardian','English','A prize to collect','The teen you are guardian of won the weekly draw. Open ADA to see the prize code.'),
+        ('win_guardian','Turkish','Teslim alınacak bir ödül var','Velisi olduğun genç haftalık çekilişi kazandı. Ödül kodunu görmek için ADA''yı aç.'),
+        ('win_guardian','Arabic','جائزة بانتظار الاستلام','المراهق الذي أنت ولي أمره فاز في السحب الأسبوعي. افتح ADA لرؤية رمز الجائزة.'),
+        ('win_guardian','Russian','Нужно получить приз','Подросток под вашей опекой выиграл еженедельный розыгрыш. Откройте ADA, чтобы увидеть код приза.'),
+        ('win_guardian','Greek','Ένα δώρο προς παραλαβή','Ο έφηβος του οποίου είστε κηδεμόνας κέρδισε την κλήρωση. Ανοίξτε το ADA για τον κωδικό.'),
+        ('win_guardian','French','Un lot à retirer','L''adolescent dont vous êtes le responsable légal a gagné le tirage. Ouvrez ADA pour voir le code.'),
+        ('win_guardian','Spanish','Hay un premio que recoger','El adolescente del que eres tutor ha ganado el sorteo. Abre ADA para ver el código.'),
+        ('win_guardian','German','Ein Gewinn zum Abholen','Das mit dir verknüpfte Konto hat gewonnen. Öffne ADA, um den Gewinncode zu sehen.'),
+        ('win_guardian','Persian','جایزه‌ای برای دریافت','نوجوانی که ولی او هستید برنده قرعه‌کشی شد. برای دیدن کد جایزه ADA را باز کنید.'),
+        ('guardian_request','English','Guardian request','Someone wants to be your guardian. Open ADA to say yes or no.'),
+        ('guardian_request','Turkish','Veli isteği','Biri velin olmak istiyor. Evet ya da hayır demek için ADA''yı aç.'),
+        ('guardian_request','Arabic','طلب ولاية','شخص ما يريد أن يكون ولي أمرك. افتح ADA للموافقة أو الرفض.'),
+        ('guardian_request','Russian','Запрос опекуна','Кто-то хочет стать твоим опекуном. Открой ADA, чтобы ответить.'),
+        ('guardian_request','Greek','Αίτημα κηδεμόνα','Κάποιος θέλει να γίνει κηδεμόνας σου. Άνοιξε το ADA για να απαντήσεις.'),
+        ('guardian_request','French','Demande de responsable légal','Quelqu''un veut être ton responsable légal. Ouvre ADA pour dire oui ou non.'),
+        ('guardian_request','Spanish','Solicitud de tutor','Alguien quiere ser tu tutor. Abre ADA para decir sí o no.'),
+        ('guardian_request','German','Anfrage: Erziehungsberechtigung','Jemand möchte als erziehungsberechtigt mit dir verknüpft werden. Öffne ADA und sag Ja oder Nein.'),
+        ('guardian_request','Persian','درخواست ولی','یک نفر می‌خواهد ولی تو باشد. برای پاسخ، ADA را باز کن.'),
+        ('guardian_ended','English','Guardian link ended','Your guardian link has ended.'),
+        ('guardian_ended','Turkish','Veli bağlantısı bitti','Veli bağlantın sona erdi.'),
+        ('guardian_ended','Arabic','انتهى ربط الولاية','انتهى الارتباط بين ولي الأمر والمراهق.'),
+        ('guardian_ended','Russian','Привязка опекуна отменена','Привязка «подросток — опекун» отменена.'),
+        ('guardian_ended','Greek','Η σύνδεση κηδεμόνα έληξε','Η σύνδεση κηδεμόνα έχει λήξει.'),
+        ('guardian_ended','French','Lien avec le responsable légal terminé','Le lien avec le responsable légal a pris fin.'),
+        ('guardian_ended','Spanish','Vínculo de tutor finalizado','Tu vínculo de tutor ha terminado.'),
+        ('guardian_ended','German','Verknüpfung beendet','Deine Verknüpfung (Erziehungsberechtigte) wurde beendet.'),
+        ('guardian_ended','Persian','پیوند ولی پایان یافت','پیوند ولی شما پایان یافت.')
+      ) AS x(kind, lang, ttl, body)
+     WHERE x.kind = p_kind AND x.lang IN (COALESCE(r.preferred_language, 'English'), 'English')
+     ORDER BY (x.lang = 'English') LIMIT 1;
+  END IF;
+  -- A win notice also names the last day of the code. Anything that is not a day leaves the text as it is and never raises:
+  -- an error here would undo the draw.
+  IF p_kind IN ('win_adult', 'win_child', 'win_guardian') AND p_admin_text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    BEGIN
+      v_day := p_admin_text::date;
+    EXCEPTION WHEN data_exception THEN
+      v_day := NULL;
+    END;
+  END IF;
+  IF v_day IS NOT NULL AND v_body IS NOT NULL THEN
+    -- the month names are written here so the text never depends on a server locale
+    v_body := v_body || E'\n' || (
+      SELECT x.label || translate(extract(day FROM v_day)::int::text || x.gap, '0123456789', d.digits)
+             || (string_to_array(x.months, ' '))[extract(month FROM v_day)::int]
+        FROM (VALUES
+        ('English', 'Last day: ', ' ', 'January February March April May June July August September October November December'),
+        ('Turkish', 'Son gün: ', ' ', 'Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık'),
+        ('Arabic', 'آخر يوم: ', ' ', 'يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر'),
+        ('Russian', 'Последний день: ', ' ', 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'),
+        ('Greek', 'Τελευταία ημέρα: ', ' ', 'Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου'),
+        ('French', 'Dernier jour : ', ' ', 'janvier février mars avril mai juin juillet août septembre octobre novembre décembre'),
+        ('Spanish', 'Último día: ', ' de ', 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'),
+        ('German', 'Letzter Tag: ', '. ', 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'),
+        ('Persian', 'آخرین روز: ', ' ', 'ژانویه فوریه مارس آوریل مه ژوئن ژوئیه اوت سپتامبر اکتبر نوامبر دسامبر')
+        ) AS x(lang, label, gap, months)
+        CROSS JOIN LATERAL (SELECT CASE x.lang WHEN 'Arabic' THEN '٠١٢٣٤٥٦٧٨٩' WHEN 'Persian' THEN '۰۱۲۳۴۵۶۷۸۹' ELSE '0123456789' END) AS d(digits)
+       WHERE x.lang = v_lang);
+  END IF;
+  IF v_ttl IS NULL OR v_body IS NULL THEN RETURN; END IF;
+  INSERT INTO public.notifications (user_id, title, body, type) VALUES (p_uid, v_ttl, v_body, v_type);
+  BEGIN   -- a push fault never undoes the notice or the draw
+    req := private.push_one(r.push_token, v_ttl, v_body,
+                            jsonb_build_object('screen', CASE WHEN p_kind = 'admin' THEN 'admin' ELSE 'draw' END));
+    INSERT INTO public.push_log (user_id, kind, request_id) VALUES (p_uid, v_type, req);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+END;
+$fn$;
+
+-- Codes already there move to 23:59:59 of their own Cyprus day, so the day shown does not change. A second run changes nothing.
+UPDATE public.draw_wins d
+   SET expires_at = ((private.cyprus_day(d.expires_at) + 1)::timestamp AT TIME ZONE 'Asia/Famagusta') - interval '1 second'
+ WHERE d.expires_at IS DISTINCT FROM ((private.cyprus_day(d.expires_at) + 1)::timestamp AT TIME ZONE 'Asia/Famagusta') - interval '1 second';
+
 -- ─── Grants: as before, and nothing for the new functions ───────────────────
 DO $grants$
 DECLARE
@@ -434,7 +652,9 @@ BEGIN
       ('private.draw_note_birthdate()', ''),
       ('private.draw_cleanup(timestamptz)', ''),
       ('public.admin_list_draw_flags()', 'authenticated'),
-      ('public.admin_clear_draw_flag(uuid)', 'authenticated')) AS v(sig, grantees) LOOP
+      ('public.admin_clear_draw_flag(uuid)', 'authenticated'),
+      ('private.run_weekly_draw(date,boolean,timestamptz)', ''),
+      ('public.draw_notify(uuid,text,text)', '')) AS v(sig, grantees) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', r.sig);
     IF r.grantees <> '' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %s', r.sig, r.grantees); END IF;
   END LOOP;
@@ -459,7 +679,9 @@ BEGIN
       ('private.draw_note_birthdate()', '', 'cb791901b7ac30687c7243033b3747be'),
       ('private.draw_cleanup(timestamptz)', '', '1f76bbb06ef8e252b7584ef17058d87b'),
       ('public.admin_list_draw_flags()', 'authenticated', '44a8a935980f9629165f85ba19948fbb'),
-      ('public.admin_clear_draw_flag(uuid)', 'authenticated', 'edf0e0380f1bae02ce2f6c477b1292c4')) AS v(sig, grantees, after) LOOP
+      ('public.admin_clear_draw_flag(uuid)', 'authenticated', 'edf0e0380f1bae02ce2f6c477b1292c4'),
+      ('private.run_weekly_draw(date,boolean,timestamptz)', '', 'a5ee3229288154b552ddcffb26827777'),
+      ('public.draw_notify(uuid,text,text)', '', 'cfb1f0c0a5446e410eeb87864ed25dfd')) AS v(sig, grantees, after) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN RAISE EXCEPTION '1352: % is missing', r.sig; END IF;
     SELECT COALESCE(string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END, ', ' ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE g.rolname::text END), '')
       INTO v_got
@@ -486,11 +708,17 @@ BEGIN
       ('private.draw_note_birthdate()'),
       ('private.draw_cleanup(timestamptz)'),
       ('public.admin_list_draw_flags()'),
-      ('public.admin_clear_draw_flag(uuid)')) AS v(sig) LOOP
+      ('public.admin_clear_draw_flag(uuid)'),
+      ('private.run_weekly_draw(date,boolean,timestamptz)'),
+      ('public.draw_notify(uuid,text,text)')) AS v(sig) LOOP
     IF (SELECT p.proowner::regrole::text || ' ' || COALESCE(p.proacl::text, 'default') FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)) IS DISTINCT FROM current_setting('ada.m1352_' || md5(r.sig), true) THEN
       RAISE EXCEPTION '1352: the owner or the grants of % changed', r.sig;
     END IF;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM public.draw_wins d
+              WHERE d.expires_at IS DISTINCT FROM ((private.cyprus_day(d.expires_at) + 1)::timestamp AT TIME ZONE 'Asia/Famagusta') - interval '1 second') THEN
+    RAISE EXCEPTION '1352: a prize code does not end at 23:59:59 Cyprus time';
+  END IF;
   IF COALESCE((SELECT s.mode FROM public.checkin_part_settings s WHERE s.part = 'draw'), '(no row)') IS DISTINCT FROM current_setting('ada.m1352_mode', true) THEN
     RAISE EXCEPTION '1352: the draw switch changed';
   END IF;
@@ -517,7 +745,7 @@ END $chk$;
 -- This is also the LAST statement inside BEGIN/COMMIT: if a paste is truncated before
 -- it, COMMIT is never reached and nothing applies.
 INSERT INTO public.schema_migrations_applied (filename, checksum)
-VALUES ('20261352_checkin_open_prize.sql', '1e774b4c95d1ea0a5703fd0efc41e4e2c754f9dea6f3ff8575f90b83a7227df5')
+VALUES ('20261352_checkin_open_prize.sql', '788481f3f3005c0f38479f35cd952d64d0d7de868639e09bbaee8aa7776d8e6f')
 ON CONFLICT (filename) DO UPDATE
   SET checksum = excluded.checksum, applied_at = now(), applied_by = current_user;
 -- ─── ledger:stamp:end ────────────────────────────────────────────────

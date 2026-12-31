@@ -4,6 +4,7 @@
 // NOT evidence of: PostgREST, the app, or two concurrent sessions. Every person, place and prize is made up.
 // Red first: NO_OPEN=1 leaves the migration out; OPEN_MUTANT='["from","to"]' runs a broken copy.
 import { existsSync } from 'node:fs'
+import { t, dateLocale, localDigits } from '../constants/i18n.js'
 import { build, q, rows, one, val, ok, eq, done, refused, person, setMode, join, week, visit, link, applyFile, dir, read,
   ADMIN, GUEST, FWD, UNDO, GAPS, OPEN } from './lib/checkin-draw-fixture.mjs'
 
@@ -623,6 +624,185 @@ for (const mode of ['off', 'testers', 'on']) {
   }
 }
 
+// ── 10. a code works until 23:59 Cyprus time on its last day ────────────────
+const LANGS = ['English', 'Turkish', 'Arabic', 'Russian', 'Greek', 'French', 'Spanish', 'German', 'Persian']
+const WIN_KINDS = ['win_adult', 'win_child', 'win_guardian']
+// the app's own date text: formatDay cut out of the draw views, so the notice is held to what the card shows
+const appSrc = read(dir('../../components/checkins/draw/common.js'))
+const formatSrc = appSrc.match(/export function formatDay\(iso, lang\) \{[\s\S]*?\n\}/)?.[0]
+ok('10: formatDay was found in the app', !!formatSrc)
+const formatDay = new Function('dateLocale', 'return ' + formatSrc.replace('export ', ''))(dateLocale)
+// agreed: Arabic and Persian notices use native digits, whatever the platform formatter prints
+const lastLine = (iso, lang) => t('drawLastDay', lang).replace('{date}', localDigits(formatDay(iso, lang), lang))
+
+const endsAt = async db => (await val(db, "SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') FROM public.draw_wins"))
+const lastDayOf = db => val(db, 'SELECT private.cyprus_day(expires_at)::text FROM public.draw_wins')
+// a Cyprus wall clock time as an instant, as SQL
+const cy = local => "(timestamp '" + local + "' AT TIME ZONE 'Asia/Famagusta')"
+const stateAt = async (db, u, local) => val(db, "SELECT state FROM private.draw_my_prize('" + u + "', NULL, " + cy(local) + ')')
+const useAt = async (db, code, local) => {
+  const r = await q(db, 'pg', "SELECT private.draw_mark_used('" + ADMIN + "', '" + code + "', " + cy(local) + ')')
+  if (r.ok) await rows(db, 'UPDATE public.draw_wins SET used_at = NULL, used_by = NULL')
+  return r.ok ? 'used' : r.msg
+}
+// one real (or test) draw at a chosen instant; nothing about the end time is set by hand
+async function drawn({ week: w = W, at = MON, test = false, child = false, lang = 'English', token = null } = {}) {
+  const db = await build()
+  await db.exec('CREATE TABLE public.sent (body jsonb); CREATE OR REPLACE FUNCTION net.http_post(url text, headers jsonb, body jsonb) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER AS $f$ BEGIN INSERT INTO public.sent VALUES (body); RETURN 1; END $f$')
+  await setMode(db, test ? 'testers' : 'on', test ? null : w)
+  const mum = await person(db, 1, { name: 'Selin', lang, token: token && 'tok-mum' })
+  const winner = child ? await person(db, 2, { dob: TEEN, name: 'Deniz', lang, token: token && 'tok-kid' }) : mum
+  if (test) await tester(db, ...new Set([mum, winner]))
+  await join(db, winner)
+  if (child) await link(db, winner, mum)
+  await week(db, w, test)
+  await visit(db, winner, w)
+  eq('10: drawn ' + w, await val(db, "SELECT private.run_weekly_draw('" + w + "', " + test + ", '" + at + "')"), 'drawn')
+  return { db, mum, winner, code: await val(db, 'SELECT code FROM public.draw_wins'), id: (await winRow(db, w)).week_id }
+}
+
+{ // a
+  const { db, winner, code } = await drawn()
+  eq('10a: the last day is draw day + 14', await lastDayOf(db), '2027-01-25')
+  for (const at of ['2027-01-25 23:58:00', '2027-01-25 23:59:30']) {
+    eq('10a: usable at ' + at, await useAt(db, code, at), 'used')
+    eq('10a: active at ' + at, await stateAt(db, winner, at), 'active')
+  }
+  eq('10a: refused at 00:00 the next day', await useAt(db, code, '2027-01-26 00:00:00'), 'EXPIRED')
+  eq('10a: expired at 00:00 the next day', await stateAt(db, winner, '2027-01-26 00:00:00'), 'expired')
+}
+for (const [name, w, at, day, utc] of [ // b: the clocks change on 28 March and 31 October 2027
+  ['over the March change', '2027-03-15', '2027-03-22 08:00+00', '2027-04-05', '2027-04-05 20:59:59'],
+  ['over the October change', '2027-10-18', '2027-10-25 07:00+00', '2027-11-08', '2027-11-08 21:59:59']]) {
+  const { db } = await drawn({ week: w, at })
+  eq('10b ' + name + ': the instant in UTC', await endsAt(db), utc)
+  eq('10b ' + name + ': the day', await lastDayOf(db), day)
+}
+{ // c: 00:30 Cyprus time on 12 January is still 11 January in UTC
+  const { db } = await drawn({ at: '2027-01-11 22:30+00', test: true })
+  eq('10c: the UTC date is a day behind (control)', await val(db, "SELECT (drawn_at AT TIME ZONE 'UTC')::date::text FROM public.draw_log"), '2027-01-11')
+  eq('10c: the last day counts from the Cyprus day', await lastDayOf(db), '2027-01-26')
+  eq('10c: ends', await endsAt(db), '2027-01-26 21:59:59')
+}
+{ // d: draw off, last day
+  const { db, mum, winner: kid, code } = await drawn({ child: true })
+  await unlink(db)
+  const dad = await person(db, 3, { name: 'Kerem' })
+  await off(db)
+  const step = async (sql, at) => { const r = await q(db, 'pg', 'SELECT ' + sql.replace('@', cy(at)) + ' AS v'); return r.ok ? r.rows[0].v : { error: r.msg } }
+  const mk = at => step("private.guardian_create_code('" + kid + "', @)", at)
+  const cl = (c, at) => step("private.guardian_claim('" + dad + "', '" + c + "', '2026-12-30', @)", at)
+  const co = at => step("private.guardian_confirm('" + kid + "', true, @)", at)
+  eq('10d: making a code at 00:00 is refused', await mk('2027-01-26 00:00:00'), OFF)
+  const made = await mk('2027-01-25 23:58:00')
+  ok('10d: a code at 23:58', made?.ok === true, made)
+  eq('10d: claiming at 00:00 is refused', await cl(made.code, '2027-01-26 00:00:00'), INVALID)
+  eq('10d: claim at 23:58', (await cl(made.code, '2027-01-25 23:58:00'))?.ok, true)
+  eq('10d: confirming at 00:00 is refused', await co('2027-01-26 00:00:00'), OFF)
+  eq('10d: confirm at 23:58', await co('2027-01-25 23:58:00'), { ok: true, linked: true })
+  eq('10d: admin marks it used at 23:58', await useAt(db, code, '2027-01-25 23:58:00'), 'used')
+  eq('10d: and is refused at 00:00', await useAt(db, code, '2027-01-26 00:00:00'), 'EXPIRED')
+}
+for (const [child, lang] of [[false, 'English'], [false, 'Turkish'], [true, 'Arabic'], [true, 'German']]) { // e
+  const { db } = await drawn({ child, lang, token: true })
+  const day = await lastDayOf(db)
+  const got = await rows(db, "SELECT user_id, body FROM public.notifications WHERE type = 'draw_win' ORDER BY user_id")
+  eq('10e ' + lang + ': notices', got.length, child ? 2 : 1)
+  eq('10e ' + lang + ': the day in each is the stored one', got.map(n => n.body.split('\n')[1]), got.map(() => lastLine(day, lang)))
+  eq('10e ' + lang + ': two lines', got.map(n => n.body.split('\n').length), got.map(() => 2))
+  const pushed = (await rows(db, "SELECT body ->> 'body' b FROM public.sent WHERE body -> 'data' ->> 'screen' = 'draw'")).map(r => r.b)
+  eq('10e ' + lang + ': the push carries the same text', pushed.sort(), got.map(n => n.body).sort())
+}
+
+// f, g: draw_notify by itself
+{
+  const db = await build()
+  const people = {}
+  let n = 20
+  for (const lang of [...LANGS, 'Klingon']) people[lang] = await person(db, n++, { lang: lang === 'Klingon' ? null : lang })
+  const send = async (lang, kind, arg) => {
+    await wipe(db)
+    const r = await q(db, 'pg', "SELECT public.draw_notify('" + people[lang] + "', '" + kind + "'" + (arg === undefined ? '' : arg === null ? ', NULL' : ", '" + arg + "'") + ')')
+    return r.ok ? (await rows(db, 'SELECT title, body, type FROM public.notifications'))[0] : { error: r.msg }
+  }
+  const base = {}
+  for (const lang of [...LANGS, 'Klingon']) for (const k of [...WIN_KINDS, 'guardian_request', 'guardian_ended']) base[lang + '/' + k] = await send(lang, k)
+
+  const bad = []
+  let compared = 0
+  for (const lang of LANGS) {
+    for (let m = 1; m <= 12; m++) {
+      for (const d of [1, 2, 9, 10, 25, new Date(Date.UTC(2027, m, 0)).getUTCDate()]) {
+        const iso = '2027-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0')
+        const got = (await send(lang, 'win_adult', iso)).body
+        const want = base[lang + '/win_adult'].body + '\n' + lastLine(iso, lang)
+        compared++
+        if (got !== want) bad.push([lang, iso, got?.split('\n')[1], want.split('\n')[1]])
+      }
+    }
+  }
+  eq('10f: every line equals the app text (' + compared + ' compared)', [compared, bad.length, bad.slice(0, 12)], [648, 0, []])
+  for (const lang of LANGS) {
+    for (const k of WIN_KINDS) eq('10f: ' + lang + ' ' + k, await send(lang, k, '2027-01-25'), { ...base[lang + '/' + k], body: base[lang + '/' + k].body + '\n' + lastLine('2027-01-25', lang) })
+    console.log('   win_adult ' + lang + ': ' + JSON.stringify((await send(lang, 'win_adult', '2027-01-25')).body))
+  }
+  console.log('   French day 1, app formatter: ' + formatDay('2027-01-01', 'French'))
+  eq('10f: unknown language gets the English body and line', (await send('Klingon', 'win_adult', '2027-01-25')).body, base['English/win_adult'].body + '\n' + lastLine('2027-01-25', 'English'))
+
+  for (const arg of [null, '', 'junk', '2027-02-30', '2027-13-01', '2027-1-5', '0000-01-01', ' 2027-01-25', '2027-01-25\n']) {
+    for (const lang of ['English', 'Arabic']) for (const k of WIN_KINDS) eq('10g: ' + JSON.stringify(arg) + ' ' + lang + ' ' + k, await send(lang, k, arg), base[lang + '/' + k])
+  }
+  for (const lang of LANGS) for (const k of ['guardian_request', 'guardian_ended']) eq('10g: a day changes nothing for ' + lang + ' ' + k, await send(lang, k, '2027-01-25'), base[lang + '/' + k])
+  eq('10g: admin text is the argument, as before', await send('English', 'admin', '2027-01-25'), { title: 'Weekly draw', body: '2027-01-25', type: 'admin_alert' })
+  eq('10g: one draw_notify', await val(db, "SELECT count(*)::int FROM pg_proc WHERE proname = 'draw_notify'"), 1)
+}
+
+{ // h: rows already there when the file is applied
+  const db = await build({ open: false })
+  await setMode(db, 'on', W)
+  const a = await person(db, 1)
+  await join(db, a); await week(db, W); await visit(db, a, W)
+  await val(db, "SELECT private.run_weekly_draw('" + W + "', false, '" + MON + "')")
+  const old = async (w, expires, used, test) => {
+    await week(db, w, test)
+    await rows(db, "INSERT INTO public.draw_wins (week_id, user_id, needs_guardian, code, expires_at, used_at) SELECT id, '" + a + "', false, '" + w.replaceAll('-', '') + "', '" + expires + "', " + used
+      + " FROM public.draw_weeks WHERE week_start = '" + w + "' AND is_test = " + test)
+  }
+  await old('2027-01-11', '2027-01-25 23:30+00', 'NULL', false)   // already 26 January in Cyprus
+  await old('2027-01-18', '2027-02-01 08:00+00', "'2027-01-20 10:00+00'", false)
+  await old('2027-01-25', '2027-04-08 07:00+00', 'NULL', true)
+  const all = () => rows(db, "SELECT w.week_start::text w, to_char(d.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') e, (d.expires_at AT TIME ZONE 'Asia/Famagusta')::date::text AS day, d.used_at::text u, d.xmin::text x FROM public.draw_wins d JOIN public.draw_weeks w ON w.id = d.week_id ORDER BY 1")
+  const before = await all()
+  eq('10h: as the old function made it (control)', before[0].e, '2027-01-25 08:00:00')
+
+  // without the reset the file refuses itself, and says neither how many nor which
+  const whole = read(dir(OPEN))
+  const without = whole.replace(/\nUPDATE public\.draw_wins[\s\S]*?;\n/, '\n')
+  ok('10h: the reset statement was cut', without !== whole)
+  let msg = 'applied'
+  try { await db.exec(without.replace(/^NOTIFY pgrst.*$/m, '')) } catch (e) { msg = e.message; await db.exec('ROLLBACK; RESET ROLE;') }
+  ok('10h: refused without the reset', /1352: a prize code does not end at 23:59:59/.test(msg), msg)
+  ok('10h: and the message holds no row or count', !/[0-9]/.test(msg.replace('1352', '').replace('23:59:59', '')), msg)
+
+  ok('10h: applies over existing rows', (await applyFile(db, dir(OPEN))).ok)
+  const after = await all()
+  eq('10h: 23:59:59 of the same Cyprus day', after.map(r => r.e), ['2027-01-25 21:59:59', '2027-01-26 21:59:59', '2027-02-01 21:59:59', '2027-04-08 20:59:59'])
+  eq('10h: the shown day did not change, nor did used', after.map(r => [r.day, r.u]), before.map(r => [r.day, r.u]))
+  ok('10h: a second time', (await applyFile(db, dir(OPEN))).ok)
+  eq('10h: rewrites no row', await all(), after)
+}
+
+{ // i: an admin clears a mark made while off, and that adult may then claim
+  const { db, kid } = await world()
+  await unlink(db); await off(db)
+  const u = await teen(db, 20)
+  await born(db, u, ADULT)
+  const c = await offer(db, kid)
+  eq('10i: refused with the mark', await claim(db, u, c), AGE)
+  ok('10i: the admin clears it', (await clear(db, u)).ok)
+  eq('10i: then the claim is allowed', (await claim(db, u, c)).ok, true)
+}
+
 // ── 9. the file and verify_schema.sql ───────────────────────────────────────
 ok('9: the migration file is there', existsSync(dir(OPEN)))
 if (existsSync(dir(OPEN))) {
@@ -632,6 +812,7 @@ if (existsSync(dir(OPEN))) {
   const ANY = 'private.draw_any_child_prize_open(timestamptz)'
   const NOTES = ['private.draw_age_flagged(uuid)', 'private.draw_note_birthdate()', 'private.draw_cleanup(timestamptz)',
     'public.admin_list_draw_flags()', 'public.admin_clear_draw_flag(uuid)']
+  const RUN = 'private.run_weekly_draw(date,boolean,timestamptz)', NOTIFY = 'public.draw_notify(uuid,text,text)'
   const snap = async db => ({
     fns: await rows(db, "SELECT p.oid::regprocedure::text f, md5(p.prosrc) m, coalesce(p.proacl::text,'-') a, pg_get_function_result(p.oid) r FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') ORDER BY 1"),
     mode: await rows(db, 'SELECT part, mode FROM public.checkin_part_settings ORDER BY 1'),
@@ -646,7 +827,7 @@ if (existsSync(dir(OPEN))) {
     eq('9: ' + name + ': nothing left behind', await snap(db), pre)
     await db.exec(restore)
   }
-  for (const sig of [...SIGS, ...NOTES]) {
+  for (const sig of [...SIGS, ...NOTES, RUN, NOTIFY]) {
     const def = await val(db, "SELECT pg_get_functiondef('" + sig + "'::regprocedure)")
     const foreign = def.replace(/(AS \$\w*\$)/, '$1\n-- someone else\n')
     if (foreign === def) throw new Error('foreign body anchor: ' + sig)
@@ -667,15 +848,15 @@ if (existsSync(dir(OPEN))) {
   const red = async (d, t) => (await tokens(d, t)).filter(r => r.status !== true).map(r => r.object)
   const kept = async d => (await q(d, 'pg', "WITH report(section, migration, object, status) AS (VALUES ('H','20261352_checkin_open_prize','x','OK')) " + FILTER)).rows.length
   const before = await tokens(db)
-  ok('9 before apply: no error, all red', before.length === 10 && before.every(r => r.status === false), before)
+  ok('9 before apply: no error, all red', before.length === 12 && before.every(r => r.status === false), before)
 
   const first = await applyFile(db, dir(OPEN))
   ok('9: applies', first.ok, first)
   const up = await snap(db)
   eq('9: the switch did not move', up.mode, old.mode)
   eq('9: exactly two new functions', up.fns.length - old.fns.length, 2)
-  eq('9: eleven bodies changed, no grant or result', [up.fns.filter(f => old.fns.some(o => o.f === f.f && o.m !== f.m)).length,
-    up.fns.filter(f => old.fns.some(o => o.f === f.f && (o.a !== f.a || o.r !== f.r))).length], [11, 0])
+  eq('9: thirteen bodies changed, no grant or result', [up.fns.filter(f => old.fns.some(o => o.f === f.f && o.m !== f.m)).length,
+    up.fns.filter(f => old.fns.some(o => o.f === f.f && (o.a !== f.a || o.r !== f.r))).length], [13, 0])
   ok('9: applies a second time', (await applyFile(db, dir(OPEN))).ok)
   eq('9: and changes nothing', await snap(db), up)
   const re = await applyFile(db, dir(GAPS))
@@ -693,7 +874,16 @@ if (existsSync(dir(OPEN))) {
     ['private.draw_age_flagged(uuid)', 'OR f.off_flagged_at IS NOT NULL', ''],
     ['private.draw_cleanup(timestamptz)', 'IF NOT private.draw_any_child_prize_open(p_now)', 'IF true'],
     ['public.admin_list_draw_flags()', 'ELSE x.off_flagged_at END', 'END'],
-    ['public.admin_clear_draw_flag(uuid)', /off_flagged_at = NULL/g, 'off_flagged_at = off_flagged_at']]) {
+    ['public.admin_clear_draw_flag(uuid)', /off_flagged_at = NULL/g, 'off_flagged_at = off_flagged_at'],
+    [RUN, "- interval '1 second'", ''],
+    [RUN, "private.cyprus_day(p_now) + (private.draw_limits()", "(p_now AT TIME ZONE 'UTC')::date + (private.draw_limits()"],
+    [RUN, 'random_code(8), v_ends)', 'random_code(8), p_now)'],
+    [RUN, "'win_child', private.cyprus_day(v_ends)::text", "'win_child'"],
+    [RUN, "'win_guardian', private.cyprus_day(v_ends)::text", "'win_guardian'"],
+    [RUN, "'win_adult', private.cyprus_day(v_ends)::text", "'win_adult'"],
+    [NOTIFY, "IF p_kind IN ('win_adult', 'win_child', 'win_guardian') AND", "IF p_kind <> 'admin' AND"],
+    [NOTIFY, 'WHEN data_exception THEN', 'WHEN division_by_zero THEN'],
+    [NOTIFY, 'v_body := v_body || ', 'v_body := v_body || to_char(now(), \'TMMonth\') || ']]) {
     const def = await val(db, "SELECT pg_get_functiondef('" + sig + "'::regprocedure)")
     const broke = def.replace(from, to)
     ok('9 RED anchor: ' + sig, broke !== def)

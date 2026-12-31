@@ -344,7 +344,13 @@ const notes = (db, u) => rows(db, `SELECT type, title, body FROM public.notifica
   ok('11: the list carries no code and no e-mail', !JSON.stringify(list).includes(code) && !/@|email/.test(JSON.stringify(list)))
   await refused(db, '11: cancel a code of a person who is not banned', ADMIN, `SELECT public.admin_cancel_prize_code('${W}', false)`, /NOT_BANNED/)
   await refused(db, '11: wrong code', ADMIN, `SELECT public.admin_mark_prize_used('AAAAAAAA')`, /NOT_FOUND/)
-  await bad('11: expired after 14 days', await q(db, 'pg', `SELECT private.draw_mark_used('${ADMIN}','${code}', '${MON}'::timestamptz + interval '14 days')`), /EXPIRED/)
+  // the code works until 23:59 Cyprus time on the 14th day after the draw
+  const useAt = at => q(db, 'pg', `SELECT private.draw_mark_used('${ADMIN}','${code}', ${at})`)
+  for (const [name, at] of [['14 days at 10:00', `'${MON}'::timestamptz + interval '14 days'`], ['23:59 on the last day', `'2027-01-25 21:59+00'`]]) {
+    ok(`11: still valid, ${name}`, (await useAt(at)).ok)
+    await rows(db, 'UPDATE public.draw_wins SET used_at = NULL, used_by = NULL')
+  }
+  await bad('11: expired at 00:00 after the last day', await useAt(`'2027-01-25 22:00+00'`), /EXPIRED/)
   await rows(db, `UPDATE public.draw_wins SET expires_at = now() + interval '1 day'`)
   ok('11: mark used, lower case accepted', (await q(db, ADMIN, `SELECT public.admin_mark_prize_used('${code.toLowerCase()}')`)).ok)
   await refused(db, '11: twice', ADMIN, `SELECT public.admin_mark_prize_used('${code}')`, /ALREADY_USED/)
