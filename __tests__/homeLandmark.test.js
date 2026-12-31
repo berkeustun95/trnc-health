@@ -95,14 +95,15 @@ test('the photo takes no space and no touches, and the logo row keeps its height
 test('clock icons: per district by day, white at night, dark once the strip is in; back at the top they return', async () => {
   await open('nicosia'); expect(bar()).toBe('dark')
   await open('kyrenia'); expect(bar()).toBe('light')
-  await scrollTo(6); expect(bar()).toBe('light')
+  await scrollTo(3); expect(bar()).toBe('light')
+  await scrollTo(7); expect(bar()).toBe('dark')   // before the white disc reaches the clock
   await scrollTo(40); expect(bar()).toBe('dark')
   await scrollTo(0); expect(bar()).toBe('light')
   mockNight = true
   await open('nicosia'); expect(bar()).toBe('light')
 })
 test('the landmark name opens the credit and the place', async () => {
-  const onOpenPlace = jest.fn()
+  const onOpenPlace = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true)
   const landmark = resolveLandmark('kyrenia', false)
   await render(<LandmarkChip landmark={landmark} lang="Turkish" onOpenPlace={onOpenPlace} />)
   expect(screen.queryAllByText('Maris Teteris', { exact: false })).toHaveLength(0)
@@ -111,6 +112,10 @@ test('the landmark name opens the credit and the place', async () => {
   expect(screen.queryAllByText(t('homeLandmarkNote', 'Turkish'))).toHaveLength(1)
   await act(async () => { fireEvent.press(screen.getByText(t('homeLandmarkOpen', 'Turkish'))) })
   expect(onOpenPlace).toHaveBeenCalledWith(landmark.placeId)
+  // the place did not load: the sheet stays, and a second tap works
+  expect(screen.queryAllByText(t('homeLandmarkNote', 'Turkish'))).toHaveLength(1)
+  await act(async () => { fireEvent.press(screen.getByText(t('homeLandmarkOpen', 'Turkish'))) })
+  expect(onOpenPlace).toHaveBeenCalledTimes(2)
   expect(screen.queryAllByText(t('homeLandmarkNote', 'Turkish'))).toHaveLength(0)
 })
 test('the old hero\'s credit sheet is unchanged: its own title and note, no Keşfet button', async () => {

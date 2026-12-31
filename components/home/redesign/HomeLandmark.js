@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { View, Text, Image, Animated, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Image, Animated, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { colors, type, font, motion, press } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { landmarkFrame, SHADE_BELOW } from '../../../utils/landmarkFrame'
 import useReduceMotion from '../../../utils/useReduceMotion'
+import ScaledText from '../../ui/ScaledText'
 import HeroCreditSheet from '../HeroCreditSheet'
 import { HERO_PILL_ALPHA, CHIP_CAP, CHIP_CAP_NARROW, CHIP_PAD, CHIP_GAP, INFO_ICON } from './RedesignHero'
 
 const SHADE = require('../../../assets/landmark/clock-shade.png')
 // Scroll past this and the status bar gets its solid strip: the logo is about to pass under the clock.
-export const LANDMARK_STRIP_AFTER = 12
+export const LANDMARK_STRIP_AFTER = 4
 
 // Behind everything on Home, scrolling with it. Takes no space and no touches: nothing on Home moves.
 export function LandmarkPhoto({ landmark }) {
@@ -35,17 +36,24 @@ export function LandmarkPhoto({ landmark }) {
 // the licence asks for a visible way to the credit.
 export function LandmarkChip({ landmark, lang, onOpenPlace }) {
   const [open, setOpen] = useState(false)
+  const opening = useRef(false)
+  // The sheet stays until the place has loaded, so a tap on a weak connection never ends on a bare Home.
+  async function openPlace() {
+    if (opening.current) return
+    opening.current = true
+    try { if (await onOpenPlace(landmark.placeId)) setOpen(false) } finally { opening.current = false }
+  }
   const cap = useWindowDimensions().width < 350 ? CHIP_CAP_NARROW : CHIP_CAP
   return (
     <>
       <TouchableOpacity style={s.chip} activeOpacity={press.control} onPress={() => setOpen(true)} hitSlop={{ top: 9, bottom: 9 }}
         accessibilityRole="button" accessibilityLabel={`${landmark.name}, ${t('heroCreditTitle', lang)}`}>
-        <Text style={s.name} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={cap}>{landmark.name}</Text>
+        <ScaledText style={s.name} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={cap}>{landmark.name}</ScaledText>
         <Ionicons name="information-circle-outline" size={INFO_ICON} color={colors.onPrimary} />
       </TouchableOpacity>
       <HeroCreditSheet visible={open} credit={landmark.credit} lang={lang} onClose={() => setOpen(false)}
         title={landmark.name} noteKey="homeLandmarkNote"
-        action={onOpenPlace && { label: t('homeLandmarkOpen', lang), onPress: () => { setOpen(false); onOpenPlace(landmark.placeId) } }} />
+        action={onOpenPlace && { label: t('homeLandmarkOpen', lang), onPress: openPlace }} />
     </>
   )
 }

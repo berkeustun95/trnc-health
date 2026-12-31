@@ -428,6 +428,7 @@ export default function HomeScreen({
     const { data } = await supabase.from('places')
       .select(PLACE_COLS).eq('id', id).eq('status', 'active').maybeSingle()
     if (data) onSelectExplorePlace(data)
+    return !!data
   }
 
   // ─── Bugün ADA'da — resolve once per mount ────────────────────────────────
@@ -1128,7 +1129,7 @@ export default function HomeScreen({
         <SplashStatusBar style={landmark && !overCanvas ? landmark.bar : HOME_LAYOUT || overCanvas ? 'dark' : 'light'} />
         {/* keyed: Tüm hizmetler swaps in at the same tree position, and an unkeyed ScrollView would be
             reused with that page's offset */}
-        <ScrollView key="hub" {...hubMem} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        <ScrollView key="hub" {...hubMem} bounces={!landmark} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           scrollEventThrottle={32}
           onScroll={e => {
             hubMem.onScroll(e)
