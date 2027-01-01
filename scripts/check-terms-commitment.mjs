@@ -44,6 +44,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { publicCopy } from './lib/legal-claims.mjs'
 
 const ROOT       = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MIGRATIONS = join(ROOT, 'supabase', 'migrations')
@@ -53,8 +54,10 @@ const UGC_TABLES = ['reviews', 'questions', 'answers']
 // Matched against text with tags and newlines flattened, so markup cannot hide it.
 const COMMITMENT = /remov\w*[^.]{0,160}within 24 hours|within 24 hours[^.]{0,160}remov\w*/i
 
+const PENDING = publicCopy(ROOT, 'docs/terms.html')
 const TERMS_COPIES = [
   { label: 'docs/terms.html',       path: 'docs/terms.html',       extract: (s) => s },
+  ...(PENDING === 'docs/terms.html' ? [] : [{ label: PENDING, path: PENDING, extract: (s) => s }]),
   // MOVED 2026-09-12 out of screens/LegalScreen.js — see constants/legal/index.js.
   { label: 'constants/legal/terms.en.js', path: 'constants/legal/terms.en.js',
     extract: (s) => {

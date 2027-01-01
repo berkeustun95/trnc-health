@@ -17,19 +17,22 @@ const refusal = message => ({ data: null, error: { code: 'P0001', message } })
 const noAnswer = { data: null, error: { code: '', message: 'TypeError: Network request failed' } }
 const ok = data => ({ data, error: null })
 
+const DELIVERY = { mode: 'delivery', kind: 'home', street: 'Test Street', building: '1', district: 'Test' }
+
 let n = 0
 // replies: what the server answers, in call order; an Error instance is thrown.
-async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true } = {}) {
-  const calls = [], seen = { error: [], whatsapp: [], tick: 0, hidden: [], cleared: 0, remembered: 0 }
+async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true, mode = 'pickup', keeps = true } = {}) {
+  const calls = [], seen = { error: [], whatsapp: [], tick: 0, hidden: [], cleared: 0, remembered: 0, saved: [], shownPhone: [] }
   const env = {
     ...E, ...store,
-    whatsappOrdering: true, lines, sendingRef: { current: false }, ageGate: null, delivery: { mode: 'pickup' }, autoOrder: auto,
+    whatsappOrdering: true, lines, sendingRef: { current: false }, ageGate: null, delivery: mode === 'pickup' ? { mode } : DELIVERY, autoOrder: auto,
     phoneText: phone, note: '', partner: { id: 'p1', name: 'P' }, session: { user: { id: user } }, orderDigits: '900000000000',
     armedRef: { current: null }, newId: () => `rid${++n}`, eateryOrderClosed: () => false, isGuest: () => false,
     supabase: { rpc: async (name, args) => { calls.push({ name, args }); const r = replies[calls.length - 1]; if (r instanceof Error) throw r; return r } },
     hideAutoOrder: code => seen.hidden.push(code), rememberAutoOrder: () => { seen.remembered++ },
     setNow: () => {}, setSending: () => {}, setOrderError: e => seen.error.push(e), setStatusTick: () => { seen.tick++ },
     onRefresh: () => {}, clearBasket: () => { seen.cleared++ }, setBasketOpen: () => {}, setLastUsed: () => {}, setDelivery: () => {},
+    savePickupPhone: async (v, uid) => { seen.saved.push([v, uid]); return keeps }, setSavedPhone: v => { seen.shownPhone.push(v) },
     go: (_action, url) => seen.whatsapp.push(url),
   }
   await new Function(...Object.keys(env), `${body}\nreturn sendOrder`)(...Object.values(env))()
@@ -99,9 +102,37 @@ test.each([
 test('an automatic reply is done in one call and clears the basket', async () => {
   const r = await send([ok({ ...plain, auto: true, reason: null })])
   expect([r.calls, r.whatsapp, r.cleared, r.remembered]).toEqual([[PLACE], [], 1, 1])
+  expect(r.saved).toEqual([['+905331234567', 'u1']])
+  await new Promise(done => setImmediate(done))
+  expect(r.shownPhone).toEqual(['+905331234567'])
+})
+
+test('a number that was not kept (the sender signed out meanwhile) is not shown either', async () => {
+  const r = await send([ok({ ...plain, auto: true, reason: null })], { keeps: false })
+  await new Promise(done => setImmediate(done))
+  expect(r.shownPhone).toEqual([])
 })
 
 test('the WhatsApp path (no automatic order) never touches the lost flag', async () => {
   const r = await send([noAnswer], { auto: false })
   expect([r.shown, r.lost, r.calls]).toEqual(['generic', false, [CREATE]])
+})
+
+const sent = ok({ ...plain, auto: true, reason: null })
+test('a sent pick-up order remembers its phone number once, in the stored form', async () => {
+  const r = await send([sent])
+  expect([r.saved, r.shownPhone]).toEqual([[['+905331234567', 'u1']], ['+905331234567']])
+})
+
+test('a sent delivery order does not touch the remembered pick-up number', async () => {
+  const r = await send([sent], { mode: 'delivery' })
+  expect([r.calls, r.cleared, r.saved, r.shownPhone]).toEqual([[PLACE], 1, [], []])
+})
+
+test.each([
+  ['a refusal', [refusal('eatery_closed')], {}], ['a lost answer', [noAnswer], {}], ['the older server on WhatsApp', [ok(older)], {}],
+  ['the newer server on WhatsApp', [ok(newer), ok(plain)], {}], ['the WhatsApp path', [ok(plain)], { auto: false }],
+])('%s does not remember the number', async (_label, replies, opts) => {
+  const r = await send(replies, opts)
+  expect([r.saved, r.shownPhone]).toEqual([[], []])
 })

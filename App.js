@@ -151,6 +151,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
+import { clearPickupPhone, setPickupPhoneUser } from './utils/eateryAddress'
 import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
@@ -1482,12 +1483,14 @@ export default function App() {
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session)
+      setPickupPhoneUser(session?.user?.id)
       if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') { menuAnim.setValue(260); setShowMenu(false) }
       // A normal sign-out returns to the entry screen; a gate-driven one is on its way
       // to the sign-up form, so don't bounce it back to the entry screen.
       if (event === 'SIGNED_OUT') {
         // Every sign-out path in the app lands here, so this one line covers them all.
         signOutGoogle()
+        clearPickupPhone()   // a shared phone: the next person must not see the last one's number (Berke, 2027-01-01)
         setAdminOpen(null)
         setAdminPreview(null)
         // A sign-out ends any onboarding hand-off: Screen 2 belongs to the session that armed it.
