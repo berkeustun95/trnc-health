@@ -1415,7 +1415,7 @@
       "what": "Explore walking routes: the live line to the next stop uses the map service's new address (server function and routing script only, no app code)",
       "since": "2026-12-31",
       "cleared": false,
-      "clear": "Only after walk-leg is deployed, Berke has seen the line work, and he says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "clear": "Release day, server first (Berke, 2027-01-01): walk-leg is deployed with his go (the deploy carries #966's rounding to about 10 m) and he has seen the line work, then the app and website privacy texts of #966 follow, each with his go. Set cleared to true in a PR with his go in chat for the app update. Merge with a merge commit, never squash."
     },
     {
       "pr": 956,
@@ -1428,10 +1428,10 @@
     {
       "pr": 966,
       "commit": "0b717b8792bf1e46b7a257377239edfc5cee1d89",
-      "what": "Privacy policy 2026-12-31 and its notice: the walking line rounds the position to about 10 m; the basket remembers the last pick-up phone on the phone",
+      "what": "Privacy policy 2027-01-01 and its notice: the walking line rounds the position to about 10 m; the basket remembers the last pick-up phone on the phone",
       "since": "2026-12-31",
       "cleared": false,
-      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. Release day, in this order: a PR that sets the real date and moves the legal-pending files over docs/ and web/ (npm run ota refuses until then), the app update and web:deploy, npm run legal:live, then the walk-leg deploy. To release, set cleared to true in a PR. Merge with a merge commit, never squash."
+      "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. Release day, server first (Berke, 2027-01-01), each publish on his own go: the walk-leg deploy, then straight away a PR that sets the real date and moves the legal-pending files over docs/ and web/ (npm run ota refuses until then; merging it publishes docs/), the app update and web:deploy, then npm run legal:live. To release, set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }

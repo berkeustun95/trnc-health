@@ -24,7 +24,7 @@ export const updateAddress = (id, patch) => change(b => bookUpdate(b, id, patch)
 export const deleteAddress = id => change(b => ({ ok: true, book: bookDelete(b, id) }))
 export const setLastUsed = id => change(b => ({ ok: true, book: bookSetLastUsed(b, id) }))
 
-// The last pick-up phone: written after a pick-up order was sent, removed by the basket's clear button. Same rules as the book. Never throws.
+// The last pick-up phone: written after a pick-up order was sent, removed by the basket's clear button and by every sign-out (App.js SIGNED_OUT). Same rules as the book. Never throws.
 export const loadPickupPhone = () => loadPickupPhoneFrom(AsyncStorage)
 export async function savePickupPhone(value) {
   const v = pickupPhoneValue(value)
