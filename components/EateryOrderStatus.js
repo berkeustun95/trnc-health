@@ -15,6 +15,7 @@ import { requestNotifications } from '../utils/notifPermission'
 import { orderStatusShown, orderTimeline, formatOrderCode, shouldPollOrders, orderPushCovered, orderNotifyView, ORDER_POLL_MS,
   orderTimelineShown, autoSendView, autoCardPhase, autoBodyKey, autoFastPoll, AUTO_POLL_MS, buildOrderMessage, serverOrderLines, orderWhatsAppUrl } from '../constants/eatery'
 import { autoOrderCopy, pendingAutoOrders, markWhatsAppOpened, autoOrderHidden } from '../utils/eateryAutoOrders'
+import { watchSender } from '../utils/eateryAddress'
 
 // ─── Yeme-İçme: "Siparişin" — where the customer's recent orders stand (20261193/94) ──────────────────────
 // Approved mock-up (dev page v27, item 6): a "Siparişin" card on the restaurant page for 24 h after sending, and a one-line strip
@@ -195,6 +196,8 @@ function AutoRow({ order, view, lang, userId, actions, onChanged }) {
   // The server is asked FIRST: it cancels the automatic send, so the restaurant never gets the order twice.
   const sendByWhatsApp = async () => {
     if (busy) return
+    const stillSender = watchSender(userId)   // the message carries the sender's address: never opened for the next person
+    if (!stillSender()) { onChanged(); return }
     setBusy(true)
     setProblem(null)
     let status = null
@@ -204,6 +207,7 @@ function AutoRow({ order, view, lang, userId, actions, onChanged }) {
     } catch { /* status stays null: an error text, no WhatsApp */ }
     if (!mounted.current) return
     setBusy(false)
+    if (!stillSender()) { onChanged(); return }
     if (status === 'fallback') {
       actions.onWhatsApp(orderWhatsAppUrl(actions.orderDigits, buildOrderMessage(serverOrderLines(copy), copy.note, order.code, copy.delivery))).then(ok => {
         if (!ok) return

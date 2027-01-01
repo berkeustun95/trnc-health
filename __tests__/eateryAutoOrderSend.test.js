@@ -180,3 +180,44 @@ describe('the account changes while the order is being sent', () => {
     expect((await send([ok(plain)], { auto: false, known: null, switchAt: 1 })).whatsapp).toHaveLength(0)
   })
 })
+
+// The order card's own WhatsApp button, cut out of EateryOrderStatus.js the same way.
+describe('the order card, when the account changes while the server is asked', () => {
+  const card = fs.readFileSync(path.join(__dirname, '..', 'components/EateryOrderStatus.js'), 'utf8')
+  const parts = card.split('\n  const sendByWhatsApp = async () => {\n')
+  const handler = `const sendByWhatsApp = async () => {\n${parts[1]?.slice(0, parts[1].indexOf('\n  }\n'))}\n}`
+  const tap = async (reply, { known = 'u1', to: next } = {}) => {
+    setPickupPhoneUser(known)
+    const seen = { asked: 0, whatsapp: [], problem: [], busy: [], reads: 0 }
+    const env = {
+      ...E, watchSender, userId: 'u1', busy: false, mounted: { current: true }, order: { code: 'AB23CD45' },
+      copy: { ...plain, note: 'third floor', delivery: DELIVERY }, markWhatsAppOpened: () => {}, redraw: () => {},
+      setBusy: b => seen.busy.push(b), setProblem: p => { if (p) seen.problem.push(p) }, onChanged: () => { seen.reads++ },
+      actions: { orderDigits: '900000000000', onWhatsApp: async url => { seen.whatsapp.push(decodeURIComponent(url)); return true } },
+      supabase: { rpc: async () => { seen.asked++; if (next !== undefined) setPickupPhoneUser(next); return reply } },
+    }
+    await new Function(...Object.keys(env), `${handler}\nreturn sendByWhatsApp`)(...Object.values(env))()
+    return seen
+  }
+  const fallback = ok({ status: 'fallback' })
+
+  test('the same person: WhatsApp opens with the order', async () => {
+    expect(parts).toHaveLength(2)
+    const r = await tap(fallback)
+    expect([r.whatsapp.length, r.problem, r.reads]).toEqual([1, [], 1])
+    expect(r.whatsapp[0]).toContain('Test Street')
+  })
+  test.each([['another account', 'u2'], ['nobody', null]])('%s now: no WhatsApp, no message, the card is read again', async (_label, next) => {
+    for (const reply of [fallback, ok({ status: 'too_late' }), noAnswer]) {
+      const r = await tap(reply, { to: next })
+      expect([r.whatsapp, r.problem, r.busy, r.reads]).toEqual([[], [], [true, false], 1])
+    }
+  })
+  test('the card still on screen after its sender left: the tap asks nothing', async () => {
+    const r = await tap(fallback, { known: 'u2' })
+    expect([r.asked, r.whatsapp, r.problem, r.reads]).toEqual([0, [], [], 1])
+  })
+  test('the same person still sees why it failed', async () => {
+    expect((await tap(ok({ status: 'too_late' }))).problem).toEqual(['eateryAutoTooLate'])
+  })
+})
