@@ -671,7 +671,7 @@ const st = StyleSheet.create({
   noteLabel: { ...type.rowTitle, color: colors.textPrimary, marginBottom: space[8] },
   input:     { minHeight: 72, maxHeight: 140, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
   phoneInput:{ minHeight: TAP, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
-  phoneRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', columnGap: space[8] },
+  phoneRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: space[8] },
   phoneField:{ flexGrow: 1, flexShrink: 1 },
   phoneClear:{ marginEnd: -space[8] },
   inputBad:  { borderColor: colors.dangerInk },
