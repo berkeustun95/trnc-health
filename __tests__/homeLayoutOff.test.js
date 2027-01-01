@@ -1,6 +1,6 @@
 // HOME_LAYOUT off (what production runs): today's Home, in today's order. Jest is a dev bundle, so
 // without the mock below every other test sees the new layout.
-jest.mock('../constants/redesign', () => ({ ...jest.requireActual('../constants/redesign'), HOME_LAYOUT: false }))
+jest.mock('../constants/redesign', () => ({ ...jest.requireActual('../constants/redesign'), HOME_LAYOUT: false, HOME_LANDMARK: false }))
 jest.mock('../utils/partnerSwitches', () => ({ usePartnerSwitches: () => ({ north_houses: true, alasia_dorm: true, velesbit: true }) }))
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default)
 jest.mock('@expo/vector-icons', () => new Proxy({}, { get: () => () => null }))

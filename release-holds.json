@@ -1440,6 +1440,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after Berke has seen the notice, the policy text and the basket on Preview and says go in chat for production. Release day, server first (Berke, 2027-01-01), each publish on his own go: the walk-leg deploy, then straight away a PR that sets the real date and moves the legal-pending files over docs/ and web/ (npm run ota refuses until then; merging it publishes docs/), the app update and web:deploy, then npm run legal:live. To release, set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 967,
+      "commit": "a7be849de55d415dc70f6f37c2fc1e7302a6903e",
+      "what": "Home: the district landmark photo at the top (switch HOME_LANDMARK_LIVE is off in production)",
+      "since": "2026-12-31",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }

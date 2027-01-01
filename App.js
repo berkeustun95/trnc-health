@@ -3732,6 +3732,7 @@ export default function App() {
             onShowMarketplace={() => setShowMarketplace('browse')}
             onShowEatery={() => setShowEatery(true)}
             overlayOpen={oliSheetOpen || showLangModal || showAboutSheet || showCoachMarks || showHomeCityAsk}
+            menuOpen={showMenu}
             onOpenEateryPartner={slug => { setShowEatery(true); setEateryOpenSlug(slug); setEateryFromMap(true) }}
             garagesTileVisible={GARAGES_LIVE || profile?.role === 'admin' || ownsGarage}
             onShowStudentHub={() => setShowStudentHub(true)}

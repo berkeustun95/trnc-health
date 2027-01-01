@@ -290,6 +290,7 @@ const SURFACES = [
   // titleKey maps; the ui components carry the shared uiRetry / uiClose / uiLoadFailed.
   'components/home/redesign/RedesignHero.js',
   'components/home/redesign/HomeTopRow.js',
+  'components/home/redesign/HomeLandmark.js',
   'components/home/redesign/CityLine.js',
   'components/home/redesign/OliBubble.js',
   'components/home/redesign/weatherChip.js',
