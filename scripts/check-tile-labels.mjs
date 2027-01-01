@@ -850,6 +850,32 @@ if (rErr.length) { for (const e of rErr) problems.push(e) } else {
   }
 }
 
+// ─── The landmark name on Home's logo row: it may end in "…", but never below a readable minimum, and never pushes the bell ───
+{
+  const HERO = 'components/home/redesign/RedesignHero.js', ROW = 'components/home/redesign/HomeTopRow.js'
+  const n = { inset: constNum(PANELS, 'PAGE_INSET'), disc: constNum(ROW, 'DISC'), gap: constNum(ROW, 'ROW_GAP'), btnGap: num(ROW, 'actions', 'gap'),
+    tap: constNum('constants/theme.js', 'TAP'), cap: constNum(HERO, 'CHIP_CAP'), capNarrow: constNum(HERO, 'CHIP_CAP_NARROW'),
+    pad: constNum(HERO, 'CHIP_PAD'), chipGap: constNum(HERO, 'CHIP_GAP'), icon: constNum(HERO, 'INFO_ICON') }
+  const bad = Object.values(n).filter(x => x.err)
+  if (bad.length) problems.push(...bad.map(x => `landmark name: ${x.err}`))
+  else {
+    const v = Object.fromEntries(Object.entries(n).map(([k, x]) => [k, x.v]))
+    const names = [...read('constants/homeHero.js').matchAll(/^\s+landmark: '([^']+)'/gm)].map(m => m[1])
+    if (names.length !== 5) problems.push(`landmark name: expected 5 names in constants/homeHero.js, found ${names.length}`)
+    if (!/chip:\s*\{[^}]*flexShrink: 1/.test(read('components/home/redesign/HomeLandmark.js'))) problems.push('landmark name: the chip must shrink, or it pushes the bell off the row')
+    advance = loadFont(FONTS[600])
+    const cut = []
+    for (const W of SHEET_WIDTHS) for (const S of [1.0, 1.3]) for (const name of names) {
+      const c = Math.min(S, W < 350 ? v.capNarrow : v.cap)
+      const room = W - 2 * v.inset - v.disc - 2 * v.gap - 2 * v.tap - v.btnGap - 2 * v.pad - v.chipGap - v.icon
+      const need = width(name, 12 * c); checked++
+      if (need > room) cut.push(`${name} ${W}dp x${S} (${need.toFixed(0)}/${room.toFixed(0)}pt)`)
+      if (room < 0.75 * need) problems.push(`landmark name ${W}dp x${S}: ${JSON.stringify(name)} keeps only ${room.toFixed(0)} of ${need.toFixed(0)}pt`)
+    }
+    console.log(`  landmark name on the logo row: cut with "…" at ${cut.join(', ') || 'no size'}`)
+  }
+}
+
 // ═══ THE THREE-TILE ROW (HOME_LAYOUT): titles, numbers, match status, and the sheet's three boxes ═══
 {
   const W_SRC = 'components/home/redesign/Widgets.js', T_SRC = 'components/home/redesign/ThirdTile.js', S_SRC = 'components/home/FavouritesEditSheet.js'
