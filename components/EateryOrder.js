@@ -401,7 +401,9 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
   )
 }
 
-// Fits "+90 533 000 00 00" at text size 1; at large text the clear button drops to its own line instead of cutting the number
+// Fits "+90 533 000 00 00" at text size 1; at large text the clear button drops to its own line instead of cutting the number.
+// A minWidth, not a flexBasis: with a flexBasis the row did not wrap on the phone once the saved number filled in.
+// The page edge and the card's padding (16 each side) cap it at the card's inside.
 const PHONE_FIELD_W = 160
 
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
@@ -523,7 +525,7 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
                   <Card>
                     <Text style={st.noteLabel}>{t('eateryAutoPhoneLabel', lang)}</Text>
                     <View style={st.phoneRow}>
-                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneField, { flexBasis: PHONE_FIELD_W * fontScale }, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
+                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneField, { minWidth: Math.min(PHONE_FIELD_W * fontScale, winW - 4 * space[16]) }, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
                         keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
                         accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
                         onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
@@ -672,7 +674,7 @@ const st = StyleSheet.create({
   input:     { minHeight: 72, maxHeight: 140, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
   phoneInput:{ minHeight: TAP, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
   phoneRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: space[8] },
-  phoneField:{ flexGrow: 1, flexShrink: 1 },
+  phoneField:{ flex: 1 },
   phoneClear:{ marginEnd: -space[8] },
   inputBad:  { borderColor: colors.dangerInk },
   counter:   { ...type.meta, color: colors.textSecondary, alignSelf: 'flex-end', marginTop: space[4] },
