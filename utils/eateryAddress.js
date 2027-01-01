@@ -26,9 +26,19 @@ export const setLastUsed = id => change(b => ({ ok: true, book: bookSetLastUsed(
 
 // The last pick-up phone: written after a pick-up order was sent, removed by the basket's clear button and by every sign-out (App.js SIGNED_OUT). Same rules as the book. Never throws.
 export const loadPickupPhone = () => loadPickupPhoneFrom(AsyncStorage)
-export async function savePickupPhone(value) {
+// It belongs to one account: App.js reports who is signed in, a switch without a sign-out (an e-mail link) clears it too,
+// and an order answered after its sender left is not remembered.
+let phoneUser = null
+export function setPickupPhoneUser(userId) {
+  const before = phoneUser
+  phoneUser = userId ?? null
+  if (before && before !== phoneUser) clearPickupPhone()
+}
+// true = kept for this account.
+export async function savePickupPhone(value, userId) {
   const v = pickupPhoneValue(value)
-  if (v) { try { await AsyncStorage.setItem(PICKUP_PHONE_KEY, v) } catch { /* typed again next time */ } }
+  if (!v || !userId || userId !== phoneUser) return false
+  try { await AsyncStorage.setItem(PICKUP_PHONE_KEY, v); return true } catch { return false /* typed again next time */ }
 }
 // false = the phone could not delete it, so the basket must not say it is gone.
 export async function clearPickupPhone() {

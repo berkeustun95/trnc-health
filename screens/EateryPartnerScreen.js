@@ -296,9 +296,14 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
       const a = book.items.find(i => i.id === book.lastUsedId)
       if (live && a) setDelivery(d => (d.addressId ? d : { ...d, ...deliveryFromEntry(a) }))
     })
-    loadPickupPhone().then(p => { if (live && p) setSavedPhone(s => s ?? p) })
     return () => { live = false }
   }, [])
+  useEffect(() => {
+    let live = true
+    setSavedPhone(null)   // another account on this phone starts without the last one's number
+    loadPickupPhone().then(p => { if (live && p) setSavedPhone(s => s ?? p) })
+    return () => { live = false }
+  }, [session?.user?.id])
   // The address editor: a page over Sepetim. shown keeps it mounted through its slide-out; step / picker live here so Back and the header
   // arrow share one code path (editorBackTo); the draft lives in the editor.
   const [editor, setEditor] = useState({ shown: false, open: false, seed: null, step: 1, picker: false, key: 0 })
@@ -545,7 +550,7 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
     if (res.auto === true) {
       rememberAutoOrder({ code: res.code, userId, partnerId: partner.id, partnerName: partner.name, lines: res.lines, note, delivery, fulfilment: mode,
         sentAt: res.replay === true ? null : Date.now() })
-      if (own && mode === 'pickup') { setSavedPhone(own.value); savePickupPhone(own.value) }
+      if (own && mode === 'pickup') savePickupPhone(own.value, userId).then(kept => { if (kept) setSavedPhone(own.value) })
       clearBasket()   // already sent: there is no return from WhatsApp to clear it on
       setBasketOpen(false)
       if (delivery.mode === 'delivery' && delivery.addressId) setLastUsed(delivery.addressId)

@@ -21,7 +21,7 @@ const DELIVERY = { mode: 'delivery', kind: 'home', street: 'Test Street', buildi
 
 let n = 0
 // replies: what the server answers, in call order; an Error instance is thrown.
-async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true, mode = 'pickup' } = {}) {
+async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = true, mode = 'pickup', keeps = true } = {}) {
   const calls = [], seen = { error: [], whatsapp: [], tick: 0, hidden: [], cleared: 0, remembered: 0, saved: [], shownPhone: [] }
   const env = {
     ...E, ...store,
@@ -32,7 +32,7 @@ async function send(replies, { user = 'u1', phone = '0533 123 45 67', auto = tru
     hideAutoOrder: code => seen.hidden.push(code), rememberAutoOrder: () => { seen.remembered++ },
     setNow: () => {}, setSending: () => {}, setOrderError: e => seen.error.push(e), setStatusTick: () => { seen.tick++ },
     onRefresh: () => {}, clearBasket: () => { seen.cleared++ }, setBasketOpen: () => {}, setLastUsed: () => {}, setDelivery: () => {},
-    savePickupPhone: v => { seen.saved.push(v) }, setSavedPhone: v => { seen.shownPhone.push(v) },
+    savePickupPhone: async (v, uid) => { seen.saved.push([v, uid]); return keeps }, setSavedPhone: v => { seen.shownPhone.push(v) },
     go: (_action, url) => seen.whatsapp.push(url),
   }
   await new Function(...Object.keys(env), `${body}\nreturn sendOrder`)(...Object.values(env))()
@@ -102,6 +102,15 @@ test.each([
 test('an automatic reply is done in one call and clears the basket', async () => {
   const r = await send([ok({ ...plain, auto: true, reason: null })])
   expect([r.calls, r.whatsapp, r.cleared, r.remembered]).toEqual([[PLACE], [], 1, 1])
+  expect(r.saved).toEqual([['+905331234567', 'u1']])
+  await new Promise(done => setImmediate(done))
+  expect(r.shownPhone).toEqual(['+905331234567'])
+})
+
+test('a number that was not kept (the sender signed out meanwhile) is not shown either', async () => {
+  const r = await send([ok({ ...plain, auto: true, reason: null })], { keeps: false })
+  await new Promise(done => setImmediate(done))
+  expect(r.shownPhone).toEqual([])
 })
 
 test('the WhatsApp path (no automatic order) never touches the lost flag', async () => {
@@ -112,7 +121,7 @@ test('the WhatsApp path (no automatic order) never touches the lost flag', async
 const sent = ok({ ...plain, auto: true, reason: null })
 test('a sent pick-up order remembers its phone number once, in the stored form', async () => {
   const r = await send([sent])
-  expect([r.saved, r.shownPhone]).toEqual([['+905331234567'], ['+905331234567']])
+  expect([r.saved, r.shownPhone]).toEqual([[['+905331234567', 'u1']], ['+905331234567']])
 })
 
 test('a sent delivery order does not touch the remembered pick-up number', async () => {

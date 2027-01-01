@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { savePickupPhone, loadPickupPhone, clearPickupPhone, addAddress, loadBook } from '../utils/eateryAddress'
+import { setPickupPhoneUser, savePickupPhone, loadPickupPhone, clearPickupPhone, addAddress, loadBook } from '../utils/eateryAddress'
 
 const store = new Map()
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -11,14 +11,16 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 // App.js's own auth listener, run as written: every sign-out (button, gate, partner screens, revoked session) ends there.
 const app = fs.readFileSync(path.join(__dirname, '../App.js'), 'utf8')
 const body = app.split('supabase.auth.onAuthStateChange((event, session) => {')[1].split('\n    })\n')[0]
-const emit = event => {
-  const known = { event, session: null, clearPickupPhone, AsyncStorage, KEY_PENDING: 'pending', toSignUpRef: { current: false }, menuAnim: { setValue() {} } }
+const as = id => ({ user: { id } })
+const emit = (event, session = event === 'SIGNED_OUT' ? null : as('u1')) => {
+  const known = { event, session, clearPickupPhone, setPickupPhoneUser, AsyncStorage, KEY_PENDING: 'pending', toSignUpRef: { current: false }, menuAnim: { setValue() {} } }
   const scope = new Proxy(known, { has: (_, k) => typeof k === 'string', get: (o, k) => (k in o ? o[k] : typeof k === 'string' ? () => {} : undefined) })
   new Function('scope', `with (scope) {${body}}`)(scope)
 }
 const settle = () => new Promise(r => setImmediate(r))
 
 beforeEach(() => {
+  setPickupPhoneUser('u1')
   store.clear()
   AsyncStorage.getItem.mockImplementation(async k => store.get(k) ?? null)
   AsyncStorage.setItem.mockImplementation(async (k, v) => { store.set(k, v) })
@@ -26,7 +28,7 @@ beforeEach(() => {
 })
 
 test('signing out forgets the remembered pick-up phone, so the next person never sees it', async () => {
-  await savePickupPhone('0533 000 00 00')
+  await savePickupPhone('0533 000 00 00', 'u1')
   expect(await loadPickupPhone()).toBe('+905330000000')
   emit('SIGNED_OUT')
   await settle()
@@ -34,7 +36,7 @@ test('signing out forgets the remembered pick-up phone, so the next person never
 })
 
 test.each(['INITIAL_SESSION', 'SIGNED_IN', 'TOKEN_REFRESHED', 'USER_UPDATED'])('%s keeps it', async event => {
-  await savePickupPhone('0533 000 00 00')
+  await savePickupPhone('0533 000 00 00', 'u1')
   emit(event)
   await settle()
   expect(await loadPickupPhone()).toBe('+905330000000')
@@ -52,4 +54,32 @@ test('the saved delivery addresses are not touched by a sign-out', async () => {
   emit('SIGNED_OUT')
   await settle()
   expect((await loadBook()).items).toHaveLength(1)
+})
+
+test('another account taking over without a sign-out (an e-mail link) clears it', async () => {
+  await savePickupPhone('0533 000 00 00', 'u1')
+  emit('SIGNED_IN', as('u2'))
+  await settle()
+  expect(await loadPickupPhone()).toBeNull()
+})
+
+test.each([['signed out', 'SIGNED_OUT', null], ['switched account', 'SIGNED_IN', as('u2')]])('an order answered after its sender %s is not remembered', async (_label, event, session) => {
+  emit(event, session)
+  expect(await savePickupPhone('0533 000 00 00', 'u1')).toBe(false)
+  await settle()
+  expect(await loadPickupPhone()).toBeNull()
+})
+
+test('a session that was already revoked at launch clears it too', async () => {
+  await savePickupPhone('0533 000 00 00', 'u1')
+  setPickupPhoneUser(null)
+  store.set('ada.eateryPickupPhone.v1', '+905330000000')
+  emit('SIGNED_OUT')
+  await settle()
+  expect(await loadPickupPhone()).toBeNull()
+})
+
+test('App.js imports what its listener calls', () => {
+  const names = app.match(/import \{([^}]*)\} from '\.\/utils\/eateryAddress'/)[1].split(',').map(x => x.trim())
+  expect(names).toEqual(expect.arrayContaining(['clearPickupPhone', 'setPickupPhoneUser']))
 })
