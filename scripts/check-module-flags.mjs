@@ -325,7 +325,7 @@ const EXPECTED_SCALARS = {
   // ADA Preview and dev see it through MAP_NOW (constants/redesign.js) either way.
   MAP_NOW_LIVE:          true,
   // Landmark photo at the top of Home: dev + ADA Preview only, through HOME_LANDMARK (constants/redesign.js).
-  HOME_LANDMARK_LIVE:    false,
+  HOME_LANDMARK_LIVE:    true,
   // Check-ins weekly draw screens: dev + ADA Preview only.
   CHECKIN_DRAW_LIVE:     false,
   // Canlı Skor follow (star, bell, Takip tab, push routing). ON for the go-live release; production ships with Berke's OTA go on the exact commit. ADA Preview and dev
