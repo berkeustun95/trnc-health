@@ -494,7 +494,13 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const [orderError, setOrderError] = useState(null)   // null | 'generic' | 'lost' | 'waiting' | 'rate' | 'account' | 'prices' | 'items' | 'closed'
   const phoneText = basketPhoneText({ typed: typedPhone, mode: delivery.mode, saved: savedPhone, addressPhone: delivery.callPhone })
   const onTypedPhone = v => { setOrderError(null); setTypedPhone(v) }
-  const forgetPhone = async () => { if (await clearPickupPhone()) { setOrderError(null); setSavedPhone(null); setTypedPhone('') } }
+  const forgetPhone = async () => {
+    if (!(await clearPickupPhone())) return false
+    setOrderError(null); setSavedPhone(null); setTypedPhone('')
+    return true
+  }
+  // An emptied field counts for the way it was emptied on: after the switch to delivery the address's own number fills in again.
+  useEffect(() => { setTypedPhone(v => (v === '' ? null : v)) }, [delivery.mode])
   // 18+ partners: guests, accounts without a date of birth and under-18 accounts browse and fill the basket but cannot send.
   const ageGate = orderAgeGate({ adultOnly: partner.adult_only, guest: isGuest(session), dob: dateOfBirth })
   const sendOrder = async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, Pressable, ScrollView, TextInput, AccessibilityInfo, Animated, Easing, PixelRatio, Platform, Modal, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, Pressable, ScrollView, TextInput, AccessibilityInfo, Animated, Easing, PixelRatio, findNodeHandle, Platform, Modal, StyleSheet, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { t, tCount } from '../constants/i18n'
@@ -401,18 +401,27 @@ export function SiteHandoff({ visible, partner, lines, totalText, lang }) {
   )
 }
 
+// Fits "+90 533 000 00 00" at text size 1; at large text the clear button drops to its own line instead of cutting the number
+const PHONE_FIELD_W = 160
+
 // "Sepetim": slides in over the partner page and slides out again (reduced motion: no slide either way). The parent
 // keeps it mounted until onClosed, so Android back / the iOS edge swipe (EateryPartnerScreen's backRef flips `open`)
 // animate out too. The scroll area holds everything but the footer, which stays pinned above the nav bar / keyboard.
 export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, canCall = false, onSiteOrder, lines, onQty, onEditLine, formatMoney, totalText, note, onNote, delivery, onDelivery, onAddress, covered = false, onClear, onSend, onClose, onClosed, reduce, sending = false, orderError = null, ageGate = null, onSignIn, closed = false, opensText = null, auto = null }) {
   const insets = useSafeAreaInsets()
-  const { width: winW } = useWindowDimensions()
+  const { width: winW, fontScale } = useWindowDimensions()
   const kbTop = useKeyboardTop()
   const footerRef = useRef(null)
   const rootRef = useRef(null)
   const noteInput = useRef(null)
   const phoneInput = useRef(null)
   const phoneBox = useRef(null)
+  // The clear button goes away with the number, so a screen reader is moved to the now empty field.
+  const forgetPhone = async () => {
+    if (!(await auto.onForget())) return
+    const h = findNodeHandle(phoneInput.current)
+    if (h) AccessibilityInfo.setAccessibilityFocus(h)
+  }
   const [typing, setTyping] = useState(false)   // the phone field has focus: no error yet
   const focused = useRef(null)   // the input the keyboard is for (the note or the phone)
   const scrollY = useRef(0)
@@ -514,11 +523,11 @@ export function BasketPage({ partner, lang, open, mode = 'whatsapp', onCall, can
                   <Card>
                     <Text style={st.noteLabel}>{t('eateryAutoPhoneLabel', lang)}</Text>
                     <View style={st.phoneRow}>
-                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneFlex, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
+                      <TextInput ref={phoneInput} style={[st.phoneInput, st.phoneField, { flexBasis: PHONE_FIELD_W * fontScale }, phoneBad && st.inputBad]} value={auto.value} onChangeText={auto.onChange} maxLength={PHONE_INPUT_MAX}
                         keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="05__ ___ __ __" placeholderTextColor={colors.textSecondary}
                         accessibilityLabel={t('eateryAutoPhoneLabel', lang)}
                         onFocus={() => { setTyping(true); focusReveal(phoneBox) }} onBlur={() => { setTyping(false); onBlurInput(phoneBox) }} />
-                      {!!auto.onForget && <Button variant="text" title={t('uiClear', lang)} accessibilityLabel={`${t('uiClear', lang)}: ${t('eateryAutoPhoneLabel', lang)}`} onPress={auto.onForget} disabled={sending} />}
+                      {!!auto.onForget && <Button variant="text" title={t('uiClear', lang)} accessibilityLabel={`${t('uiClear', lang)}: ${t('eateryAutoPhoneLabel', lang)}`} onPress={forgetPhone} disabled={sending} style={st.phoneClear} />}
                     </View>
                     <Text style={[st.hint, phoneBad && st.errBad]} accessibilityLiveRegion="polite">{t(phoneBad ? 'eateryAutoPhoneError' : 'eateryAutoPhoneHint', lang)}</Text>
                   </Card>
@@ -662,8 +671,9 @@ const st = StyleSheet.create({
   noteLabel: { ...type.rowTitle, color: colors.textPrimary, marginBottom: space[8] },
   input:     { minHeight: 72, maxHeight: 140, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
   phoneInput:{ minHeight: TAP, ...type.body, color: colors.textPrimary, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8] },
-  phoneRow:  { flexDirection: 'row', alignItems: 'center', gap: space[4] },
-  phoneFlex: { flex: 1 },
+  phoneRow:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', columnGap: space[8] },
+  phoneField:{ flexGrow: 1, flexShrink: 1 },
+  phoneClear:{ marginEnd: -space[8] },
   inputBad:  { borderColor: colors.dangerInk },
   counter:   { ...type.meta, color: colors.textSecondary, alignSelf: 'flex-end', marginTop: space[4] },
   hint:      { ...type.small, color: colors.textSecondary, marginTop: space[8] },
