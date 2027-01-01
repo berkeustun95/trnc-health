@@ -1458,6 +1458,14 @@
       "since": "2027-01-01",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 972,
+      "commit": "18547c0c2eddade56f3de9825db055049be81f77",
+      "what": "Food delivery: WhatsApp no longer opens with the last person's order when the account changes while it is being sent",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on, together with #971. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
