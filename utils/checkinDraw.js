@@ -115,6 +115,8 @@ export function loadMyPrizes(client, lang) {
           code, expires_at: text(r.expires_at), state: r.state, seen: r.seen === true,
           // A child's row only, from 20261351; null = the server did not say.
           guardian_ready: r.role === 'child' && typeof r.guardian_ready === 'boolean' ? r.guardian_ready : null,
+          // A guardian's row only: which linked child won. '' = no name; null = the server did not say.
+          child_name: r.role === 'guardian' && typeof r.child_name === 'string' ? r.child_name.trim() : null,
         })
       }
       return { prizes }

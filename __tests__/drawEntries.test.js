@@ -429,6 +429,37 @@ describe('Profil rows with no connection', () => {
     say.mockRestore()
   })
 
+  test('trying again that only partly works is said aloud, a full one is not', async () => {
+    const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {})
+    say.mockClear()
+    serve({ get_my_prize: failed, get_draw_status: failed, get_my_checkin_parts: failed, get_my_guardian_links: failed })
+    await rows()
+    expect(screen.queryByText('7')).toBeNull()
+    const again = async () => { await fireEvent.press(screen.getByRole('button', { name: text('uiRetry') })); await act(async () => {}) }
+    serve({ get_my_prize: failed })
+    await again()
+    expect(screen.getByText('7')).toBeTruthy()
+    expect(failedLine()).toBeTruthy()
+    expect(say.mock.calls).toEqual([[text('drawLoadError')]])
+    serve()
+    await again()
+    expect(failedLine()).toBeNull()
+    expect(say).toHaveBeenCalledTimes(1)
+    say.mockRestore()
+  })
+
+  test('while trying again the button keeps its label', async () => {
+    serve({ get_draw_status: failed })
+    await rows()
+    let release
+    answers.get_draw_status = () => new Promise(done => { release = () => done(failed) })
+    const button = () => screen.getByRole('button', { name: text('uiRetry') })
+    await fireEvent.press(button())
+    expect(button().props.accessibilityState).toMatchObject({ busy: true })
+    expect(screen.getByText(text('uiRetry'))).toBeTruthy()
+    await act(async () => { release() })
+  })
+
   test('while trying again the button is busy, and still failing leaves it usable', async () => {
     serve({ get_draw_status: failed })
     await rows()

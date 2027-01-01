@@ -725,6 +725,44 @@ describe('prize', () => {
     shown('drawYouCollect')
     expect(screen.getByText('K7M4-2QXD')).toBeTruthy()
     expect(screen.queryByText(/Zed/)).toBeNull()
+    // No child_name in the answer: no line at all.
+    gone('drawChildAccount')
+  })
+
+  test('guardian, a child with no name: the same words as the guardian’s list', async () => {
+    win(prize({ role: 'guardian', child_name: '' }))
+    await open('prize')
+    shown('drawChildAccount')
+  })
+
+  test('two guardian prizes: each card carries its own child’s name, under the heading, uncut', async () => {
+    win(prize({ role: 'guardian', child_name: 'Invented Child One' }), prize({ week_id: 'w2', role: 'guardian', code: 'ABCD2345', child_name: 'Invented Child Two' }))
+    await open('prize')
+    const tree = JSON.stringify(screen.toJSON())
+    const order = [text('drawWonChild'), 'Invented Child One', text('drawYouCollect'), 'K7M4-2QXD', text('drawWonChild'), 'Invented Child Two', text('drawYouCollect'), 'ABCD-2345']
+    let from = 0
+    for (const part of order) {
+      const at = tree.indexOf(JSON.stringify(part), from)
+      expect([part, at >= from]).toEqual([part, true])
+      from = at + 1
+    }
+    for (const name of ['Invented Child One', 'Invented Child Two']) {
+      expect(screen.getAllByText(name)).toHaveLength(1)
+      expect(screen.getByText(name).props.numberOfLines).toBeUndefined()
+      expect(screen.getByText(name).props.maxFontSizeMultiplier).toBeUndefined()
+    }
+  })
+
+  // Past the loader, which already drops it: the view alone must not name anyone on these cards.
+  test.each(['child', 'winner'])('%s: no name, even with one in the answer', async role => {
+    const util = require('../utils/checkinDraw')
+    const spy = jest.spyOn(util, 'loadMyPrizes').mockResolvedValue({ ok: true, prizes: [prize({ role, child_name: 'Invented Child One' }), prize({ week_id: 'w2', role, child_name: '' })] })
+    await render(<PrizeView session={me} lang={EN} />)
+    await act(async () => {})
+    expect(screen.getAllByText(text('drawWon'))).toHaveLength(2)
+    expect(screen.queryByText('Invented Child One')).toBeNull()
+    gone('drawChildAccount')
+    spy.mockRestore()
   })
 
   test('child: no code, even when the server sends one', async () => {

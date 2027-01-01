@@ -506,6 +506,7 @@ export default function WeeklyDraw() {
               <View style={s.flagText}>
                 <Text style={s.body}>{f.name ?? 'No name'}</Text>
                 <Text style={s.meta}>Flagged {instantLabel(f.flaggedAt)}</Text>
+                <Text style={s.meta}>{f.drawOn === true ? 'Made with the draw on' : f.drawOn === false ? 'Made with the draw off' : 'Draw on or off: not recorded'}</Text>
               </View>
               <Button title="Clear" variant="secondary" disabled={!!busy} accessibilityLabel={`Clear the age flag of ${f.name ?? 'an account with no name'}`} onPress={() => clearFlag(f)} />
             </View>
