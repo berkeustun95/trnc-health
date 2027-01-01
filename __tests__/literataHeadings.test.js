@@ -152,8 +152,8 @@ test('Profile section titles change for customer accounts only', () => {
   // The drop-downs exist for customers only; every other role keeps the open sections and the plain "Kişisel bilgiler" row.
   expect(src).toContain('const drop = elegant ? { who: session?.user?.id, titleStyle: [sx.accordionTitle, headingFace(lang)] } : null')
   expect(src).toContain("<Text style={sx.accordionTitle}>{t('personalInfo', lang)}")
-  expect(src.match(/titleStyle=\{sectionTitle\}/g)).toHaveLength(9)
-  expect(src.match(/ drop=\{drop\}/g)).toHaveLength(9)
+  expect(src.match(/titleStyle=\{sectionTitle\}/g)).toHaveLength(10)
+  expect(src.match(/ drop=\{drop\}/g)).toHaveLength(10)
   // Section labels, clearly under the page title (Berke, 2026-12-30: 20 was as big as the title).
   const { scale, type } = require('../constants/theme')
   const sizes = src.match(/^const customerStyles = \{[\s\S]*?^\}/m)[0].match(/(?:sectionTitle|accordionTitle):[^\n]*?\.\.\.scale\.(\w+)/g).map(m => m.match(/scale\.(\w+)/)[1])
@@ -162,7 +162,7 @@ test('Profile section titles change for customer accounts only', () => {
   // The provider look is the base style, unchanged, and no section title reaches for it directly.
   expect(src).toMatch(/^ {2}sectionTitle: +\{ \.\.\.type\.meta, fontFamily: font\.semibold, color: colors\.textSecondaryOnPage, marginBottom: 14, marginTop: 4 \},$/m)
   expect(src).not.toMatch(/(style|titleStyle)=\{s\.sectionTitle\}/)
-  expect(src.match(/(<Text style|titleStyle)=\{sectionTitle\}/g)).toHaveLength(9)
+  expect(src.match(/(<Text style|titleStyle)=\{sectionTitle\}/g)).toHaveLength(10)
 })
 
 test('the event detail heading keeps the space above the text, so the ticket button does not move', () => {
@@ -283,7 +283,7 @@ test('the vendored Literata is a static cut that covers every heading in the sev
     'eateryQuizQ1', 'eateryQuizQ2', 'eateryQuizQ3', 'eateryQuizQ4', 'eateryQuizBiddaQ1', 'eateryQuizBiddaQ2',
     'eateryQuizResultTitle', 'eateryQuizSidesTitle', 'eateryOptRemoveTitle', 'eateryOptFreeTitle', 'eateryOptExtraTitle',
     'eateryHandoffTitle', 'eateryListEmpty', 'eateryBasketEmpty', 'eateryListTitle', 'eateryBasketTitle', 'eateryOsTitle',
-    'medIntroTitle', 'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle',
+    'medIntroTitle', 'homeWeatherTitle', 'favEditTitle', 'heroCreditTitle', 'drawTitle',
     ...Object.values(REGION_LABEL_KEY), ...Object.values(GROUP_META).map(g => g.labelKey), ...Object.values(CATEGORY_LABEL_KEY),
   ]
   const used = headings.flatMap(h => [...h.text.matchAll(/\bt\('(\w+)'/g)].map(m => m[1]))

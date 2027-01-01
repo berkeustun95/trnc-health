@@ -97,6 +97,10 @@ if (!when) fail("cannot read the draw day and hour from private.run_weekly_draw:
 same(`draw day, 1 = Monday (${draw.file})`, (Number(when[1]) % 7) + 1, 'DRAW_ISO_DAY')
 same(`draw hour (${draw.file})`, Number(when[2]), 'DRAW_HOUR')
 
+// One second before the Cyprus midnight that ends the last day.
+const endOfDay = /private\.cyprus_day\s*\(\s*p_now\s*\)[^;]*?\+\s*1\s*\)\s*::\s*timestamp\s+AT\s+TIME\s+ZONE\s+'Asia\/Famagusta'\s*\)\s*-\s*interval\s+'1 second'/i.test(draw.body)
+same(`prize code's last minute (${draw.file})`, endOfDay ? '23:59' : 'not the end of a Cyprus day', 'DRAW_CODE_END')
+
 const slotFile = latest(/CONSTRAINT\s+draw_tickets_slot_check\s+CHECK/i)
 const slot = slotFile && /source\s*=\s*'checkin'\s+AND\s+slot\s*(?:=\s*\d+|IN\s*\(([^)]*)\))/i.exec(slotFile.sql)
 if (!slot) fail('cannot read the check-in slots from draw_tickets_slot_check')
