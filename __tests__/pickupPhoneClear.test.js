@@ -46,3 +46,28 @@ test('a clear that failed keeps the number on screen', async () => {
   await act(async () => { expect(await h.result.current.forgetPhone()).toBe(false) })
   expect(h.result.current.phoneText).toBe('+90 533 000 00 00')
 })
+
+test('another account on an open basket gets neither the saved nor the typed number of the last one', async () => {
+  const start = screen.lastIndexOf('  useEffect(() => {', screen.indexOf('setSavedPhone(null)   // another account'))
+  const endMark = '}, [session?.user?.id])'
+  const end = screen.indexOf(endMark, start)
+  expect(start).toBeGreaterThan(-1)
+  expect(end).toBeGreaterThan(start)
+  const effect = screen.slice(start, end + endMark.length)
+  expect(effect.match(/useEffect\(/g)).toHaveLength(1)
+  const phones = { u1: SAVED }
+  const h = await renderHook(({ id }) => {
+    const [typedPhone, setTypedPhone] = useState(null)
+    const [savedPhone, setSavedPhone] = useState(null)
+    const env = { useEffect, setTypedPhone, setSavedPhone, loadPickupPhone: async u => phones[u] ?? null, session: { user: { id } } }
+    new Function(...Object.keys(env), effect)(...Object.values(env))
+    return { typedPhone, savedPhone, setTypedPhone }
+  }, { initialProps: { id: 'u1' } })
+  await act(async () => {})
+  expect(h.result.current.savedPhone).toBe(SAVED)
+  await act(async () => { h.result.current.setTypedPhone('0533 999') })
+  await h.rerender({ id: 'u2' })
+  await act(async () => {})
+  expect(h.result.current.savedPhone).toBeNull()
+  expect(h.result.current.typedPhone).toBeNull()
+})

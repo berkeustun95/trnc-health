@@ -119,11 +119,12 @@ test('a switch while the number is being written leaves nothing behind', async (
   expect(store.size).toBe(0)
 })
 
-test('the basket reads the number for the signed-in account and drops what the last one typed', () => {
-  const screen = fs.readFileSync(path.join(__dirname, '../screens/EateryPartnerScreen.js'), 'utf8')
-  const effect = screen.slice(screen.indexOf('setSavedPhone(null)'), screen.indexOf('}, [session?.user?.id])', screen.indexOf('setSavedPhone(null)')))
-  expect(effect).toContain('loadPickupPhone(session?.user?.id)')
-  expect(effect).toContain('setTypedPhone(null)')
+test('a late answer for the last account does not touch the number of the one signed in now', async () => {
+  setPickupPhoneUser('u2')
+  await savePickupPhone('0533 000 00 02', 'u2')
+  expect(await savePickupPhone('0533 000 00 00', 'u1')).toBe(false)
+  await settle()
+  expect(await loadPickupPhone('u2')).toBe('+905330000002')
 })
 
 test('App.js imports what its listener calls', () => {
