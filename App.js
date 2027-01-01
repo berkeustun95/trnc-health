@@ -3132,7 +3132,7 @@ export default function App() {
     // The privacy page opens inside this branch: screens further down the selector may still be open underneath.
     content = showLegal ? <LegalScreen lang={lang} onBack={() => setShowLegal(false)} /> : (
       <BLErrorBoundary lang={lang}>
-        <DrawScreen key={showDraw.at} session={session} lang={lang} initialView={showDraw.view} from={showDraw.from} ended={showDraw.ended}
+        <DrawScreen key={showDraw.at} session={session} lang={lang} birthDate={profile && profileUid === session?.user?.id ? profile.date_of_birth ?? null : undefined} initialView={showDraw.view} from={showDraw.from} ended={showDraw.ended}
           onBack={() => setShowDraw(null)} backRef={drawBackRef}
           onCreateAccount={gateSignUp}
           onAddBirthDate={() => { leaveDrawFor('profile'); setDobFocusAt(Date.now()) }}
@@ -3885,7 +3885,7 @@ export default function App() {
             onOpenEvent={EVENTS_SOCIAL ? openEventFromHome : null}
             dobFocusAt={EVENTS_ORGANISER || CHECKIN_DRAW ? dobFocusAt : null}
             onDobFocusDone={() => setDobFocusAt(null)}
-            onDobSaved={EVENTS_ORGANISER ? reloadProfile : null}
+            onDobSaved={EVENTS_ORGANISER || CHECKIN_DRAW ? reloadProfile : null}
           />
         )}
 

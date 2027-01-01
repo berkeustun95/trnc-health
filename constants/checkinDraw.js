@@ -6,6 +6,7 @@ export const DRAW_TICKETS_PER_CHECKIN = 1
 export const DRAW_BONUS_TICKETS = 2
 export const DRAW_TICKETS_PER_DAY = 10
 export const DRAW_CODE_DAYS = 14
+export const DRAW_CODE_END = '23:59'   // Cyprus clock, on the code's last day
 export const DRAW_COOLDOWN_WEEKS = 4
 export const DRAW_MAX_TEENS = 3
 export const DRAW_INVITE_HOURS = 24

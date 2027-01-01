@@ -5,14 +5,15 @@ import { View, Text, Share, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
 import { t } from '../../../constants/i18n'
 import { supabase } from '../../../lib/supabase'
-import { loadGuardianLinks, createGuardianCode, confirmGuardian, endGuardianLink, formatGuardianCode, hasUnfitGuardian, openChildPrize } from '../../../utils/checkinDraw'
-import { Card, Button, ErrorState, InlineAlert, ConfirmDialog } from '../../ui'
+import { loadGuardianLinks, createGuardianCode, confirmGuardian, formatGuardianCode, hasUnfitGuardian, openChildPrize } from '../../../utils/checkinDraw'
+import { Card, Button, ErrorState, InlineAlert } from '../../ui'
 import { CardSkeleton } from '../../ui/Skeleton'
-import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime, guardianButtonScale } from './common'
+import { Heading, NamedHeading, Body, CodeText, fill, errorKey, cyprusDay, cyprusDayTime, guardianButtonScale, endLink, removeErrorKey, removeWords, RemoveDialog } from './common'
 import { useServerRead } from './useServerRead'
 
-const CREATE_ERRORS = { NOT_NEEDED: 'drawErrNotNeeded', TOO_MANY: 'drawErrTooManyCodes', ALREADY_LINKED: 'drawErrAlreadyLinked' }
+const CREATE_ERRORS = { PART_OFF: 'drawOffTeen', NOT_NEEDED: 'drawErrNotNeeded', TOO_MANY: 'drawErrTooManyCodes', ALREADY_LINKED: 'drawErrAlreadyLinked' }
 const CONFIRM_ERRORS = {
+  PART_OFF: 'drawOffTeen',
   NOTHING_WAITING: 'drawErrNothingWaiting',
   EXPIRED: 'drawErrCodeExpired',
   NOT_NEEDED: 'drawErrNotNeeded',
@@ -22,7 +23,7 @@ const CONFIRM_ERRORS = {
 
 const expired = (iso, now) => !!iso && Date.parse(iso) <= now
 
-export default function GuardianView({ session, lang, status, prizes, ended, onOpenMap, reload: reloadScreen }) {
+export default function GuardianView({ session, lang, status, prizes, ended, off = false, onOpenMap, reload: reloadScreen }) {
   const uid = session?.user?.id ?? null
   // Each answer carries its turn, so one asked before a new code cannot say what became of it.
   const reads = useRef(0)
@@ -36,12 +37,15 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
   const [fresh, setFresh] = useState(null)     // the code just created, until a later read answers
   const [seenExpiry, setSeenExpiry] = useState(null)
   const [removed, setRemoved] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [asked, setAsked] = useState(null)       // the link the remove question is about
+  const [goneId, setGoneId] = useState(null)     // removed, whatever a later failed read still holds
+  const [removeError, setRemoveError] = useState(null)
   const [now, setNow] = useState(() => Date.now())
   const lock = useRef(false)
 
   const links = read?.ok ? read.links : []
-  const guardian = links.find(l => l.kind === 'guardian')
+  const guardian = links.find(l => l.kind === 'guardian' && !(goneId && l.link_id === goneId))
+  const confirming = !!asked && !!guardian && asked.link_id === guardian.link_id
   const waiting = links.find(l => l.kind === 'waiting')
   // A failed re-read still holds the old code, which the new one killed.
   const landed = !!fresh && !!read?.ok && read.turn > fresh.turn
@@ -56,6 +60,13 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
     return () => clearInterval(id)
   }, [])
 
+  // The answer to a removal can be lost while a later read shows the link is gone.
+  useEffect(() => {
+    if (!asked || confirming || busy || !read?.ok) return
+    setAsked(null)
+    if (!guardian) setRemoved(true)
+  }, [asked, confirming, busy, read, guardian])
+
   // One action at a time, and the list is read again after every one, refused or not.
   async function act(name, run, errors) {
     if (lock.current) return
@@ -64,9 +75,11 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
     const res = await run()
     if (!res.ok) setError(errorKey(res.code, errors))
     // After a yes the account's status is read first: the new link next to the old status would read as ineligible.
-    if (name === 'yes') await reloadScreen?.()
+    // Refused because the draw is off: reading the screen again would take the sentence that says so away.
+    const screen = res.code === 'PART_OFF' ? null : reloadScreen
+    if (name === 'yes') await screen?.()
     await reload()
-    if (name !== 'yes') reloadScreen?.()
+    if (name !== 'yes') screen?.()
     setBusy(null)
     lock.current = false
     return res
@@ -90,15 +103,25 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
   }
 
   async function remove() {
-    const res = await act('remove', () => endGuardianLink(supabase), { NOT_LINKED: 'drawErrGeneric' })
-    if (!res) return
-    setConfirming(false)
-    if (res.ok || res.code === 'NOT_LINKED') { setRemoved(true); setFresh(null); setSeenExpiry(null); setError(null) }
+    if (lock.current) return
+    lock.current = true
+    setBusy('remove'); setRemoveError(null)
+    const gone = r => r.ok || r.code === 'NOT_LINKED'
+    const res = await endLink(supabase, guardian?.link_id ?? null, r => {
+      // Before the re-read, or the first-time screen shows for a moment in between.
+      if (gone(r)) { setRemoved(true); setGoneId(guardian?.link_id ?? null); setFresh(null); setSeenExpiry(null) }
+      return reload()
+    })
+    reloadScreen?.()
+    if (gone(res)) setAsked(null)
+    else setRemoveError(t(removeErrorKey(res.code), lang))
+    setBusy(null)
+    lock.current = false
   }
 
-  // The adult who gets it may not read the child's language, so it goes in two.
+  // The adult who gets it may not read the child's language, so it goes in two. Off, the way in is Profile.
   function share() {
-    const say = l => fill('drawShareText', l, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', l) })
+    const say = l => fill(off ? 'drawShareTextOff' : 'drawShareText', l, { code: formatGuardianCode(code.code), button: t('drawHaveChildCode', l) })
       + (code.expires_at ? ` ${fill('drawCodeValidUntil', l, { time: cyprusDayTime(code.expires_at, l) })}` : '')
     Share.share({ message: `${say(lang)}\n\n${say(lang === 'English' ? 'Turkish' : 'English')}` }).catch(() => {})
   }
@@ -130,7 +153,7 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
       <>
         <NamedHeading lang={lang} text={name ? fill('drawAskName', lang, { name }) : t('drawAskNoName', lang)} />
         <Body text={t('drawAskSafe', lang)} center />
-        <Card style={s.card}><Text style={s.sub}>{t('drawAskPrize', lang)}</Text></Card>
+        <Card style={s.card}><Text style={s.sub}>{t(childPrize || status?.eligibility === 'won_recently' ? 'drawAskPrizeWon' : 'drawAskPrize', lang)}</Text></Card>
         {alert}
         <Button maxScale={guardianButtonScale(lang)} title={t('drawYes', lang)} onPress={() => answer(true)} loading={busy === 'yes'} disabled={!!busy} fullWidth wrap />
         <Button maxScale={guardianButtonScale(lang)} variant="outline" title={t('drawNo', lang)} onPress={() => answer(false)} loading={busy === 'no'} disabled={!!busy} fullWidth wrap />
@@ -144,7 +167,12 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
     const unfit = hasUnfitGuardian(links, status?.eligibility) || childPrize?.guardian_ready === false
     return (
       <>
-        {unfit ? (
+        {unfit && childPrize ? (
+          <>
+            <Heading k="drawGuardianTitle" lang={lang} center />
+            <InlineAlert message={t('drawGuardianUnfit', lang)} />
+          </>
+        ) : unfit ? (
           <>
             <InlineAlert message={t('drawErrGuardianNotEligible', lang)} />
             <Body text={t('drawGuardUnfitHint', lang)} center />
@@ -158,13 +186,12 @@ export default function GuardianView({ session, lang, status, prizes, ended, onO
         <Card style={s.card}>
           <Text style={s.title}>{name || t('drawGuardianName', lang)}</Text>
           {!!guardian.since && <Text style={s.sub}>{fill('drawGuardianSince', lang, { date: cyprusDay(guardian.since, lang) })}</Text>}
-          <Button variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} onPress={() => { setError(null); setConfirming(true) }} fullWidth wrap />
+          <Button maxScale={guardianButtonScale(lang)} variant={unfit ? 'primary' : 'outline'} title={t('drawRemove', lang)} accessibilityLabel={`${t('drawRemove', lang)}, ${name || t('drawGuardianName', lang)}`} onPress={() => { setError(null); setRemoveError(null); setAsked(guardian) }} fullWidth wrap />
         </Card>
         {alert}
-        {!unfit && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
-        <ConfirmDialog visible={confirming === true} lang={lang} destructive title={t('drawRemoveTitle', lang)}
-          message={t(childPrize ? 'drawChildNoGuardian' : 'drawRemoveTeenBody', lang)} confirmLabel={t('drawRemove', lang)}
-          onConfirm={remove} onCancel={() => setConfirming(false)} loading={busy === 'remove'} />
+        {!unfit && !off && <Button icon="map-outline" title={t('drawFindPlace', lang)} onPress={onOpenMap} fullWidth wrap />}
+        <RemoveDialog lang={lang} words={confirming ? removeWords({ link: guardian, links, prizes, status, off, lang }) : null}
+          onConfirm={remove} onCancel={() => { if (!lock.current) setAsked(null) }} busy={busy === 'remove'} error={removeError} />
       </>
     )
   }
