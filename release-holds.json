@@ -1440,6 +1440,14 @@
       "since": "2026-12-31",
       "cleared": false,
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+    },
+    {
+      "pr": 0,
+      "commit": "026e4209b87a6c4b3d79b9e30f5e823f016cfd88",
+      "what": "Weekly draw (off): child's name on the guardian prize card, draw on/off on the admin age checks",
+      "since": "2027-01-01",
+      "cleared": false,
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
