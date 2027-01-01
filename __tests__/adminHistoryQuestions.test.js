@@ -470,3 +470,28 @@ test('import: a run left behind writes no more, and a second one is refused unti
   expect(calls('admin_save_question')).toHaveLength(2)
   expect(questions.filter(q => /^9\.3|^9\.4/.test(q.source_note))).toHaveLength(2)
 })
+
+test('import: while a save is still running, the save button never offers to save nothing', async () => {
+  let release
+  let reads = 0
+  mockRpc.admin_save_question = args => {
+    const res = landQuestion(args)
+    // After the write: the run's own read-back answers, the page's reload is held.
+    mockRpc.admin_list_checkin_questions = () => (++reads === 1 ? data({ questions, stories }) : new Promise(resolve => { release = () => resolve(data({ questions, stories })) }))
+    return res
+  }
+  await mount()
+  await pressLabel('Import questions and stories')
+  await type('Block to import', pasted)
+  await pressLabel('Check the block')
+  await screen.findByText('Save 1')
+  await pressLabel('Save 1 imported item')
+  await screen.findByText('Result')
+  await waitFor(() => expect(release).toBeDefined())
+  expect(onBusyChange).toHaveBeenLastCalledWith(true)
+  expect(screen.queryByLabelText(/^Save 0\b/)).toBeNull()
+  expect(screen.getByLabelText('Saving')).toBeTruthy()
+  await act(async () => { release() })
+  expect(onBusyChange).toHaveBeenLastCalledWith(false)
+  expect(screen.queryByLabelText('Saving')).toBeNull()
+})
