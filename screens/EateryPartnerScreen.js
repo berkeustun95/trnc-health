@@ -305,7 +305,10 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   const userId = session?.user?.id
   useLayoutEffect(() => {   // before paint: the last person's address is never shown for a frame
     let live = true
-    // Another person on this phone: nothing of the last one's address stays on screen or in the editor.
+    // Another person on this phone: nothing of the last one's address or order note stays on screen, in the editor or behind "Geri al".
+    setNote('')
+    setSnack(null)
+    dropSnapshot(partner.id)
     setDelivery(d => ({ mode: d.mode, ...EMPTY_DELIVERY_ADDRESS }))
     setEditor(e => ({ ...e, shown: false, open: false, seed: null, step: 1, picker: false }))
     loadBook(userId).then(book => {

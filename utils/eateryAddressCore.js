@@ -172,7 +172,8 @@ export function endGuest(doc, signingUp = false, now = Date.now()) {
 
 // oldBook: the ownerless book, when the old keys hold one.
 export function enterUser(doc, user, oldBook = null, now = Date.now()) {
-  const d = dropExpired(doc.guest && doc.guest.id !== user.id ? endGuest(doc) : doc, now)
+  // A switch without SIGNED_OUT (an e-mail link) is not a plain sign-out: what an earlier guest has moving keeps its hour.
+  const d = dropExpired(doc.guest && doc.guest.id !== user.id ? { ...endGuest(doc), moving: doc.moving } : doc, now)
   const claim = !!oldBook
   const takesMoving = !user.guest && d.moving.length > 0
   const takesKept = !user.guest && !!d.kept

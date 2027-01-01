@@ -9,6 +9,7 @@ const mockStore = new Map()
 const mockStorage = { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() }
 jest.mock('@react-native-async-storage/async-storage', () => ({ __esModule: true, default: mockStorage }))
 const A = require('../utils/eateryAddress')
+const { changeQty, clearAll, dropSnapshot, hasSnapshot, getBasket } = require('../utils/eateryBasketCore')
 
 const BOOKS = 'ada.eateryAddressBooks.v2', V1 = 'ada.eateryAddresses.v1', V0 = 'ada.eateryAddress.v1', PHONE = 'ada.eateryPickupPhone.v1'
 const user = id => ({ id, is_anonymous: id.startsWith('g') })
@@ -149,6 +150,17 @@ describe('a guest that goes on to sign up', () => {
     await emit('SIGNED_OUT', null, A, true)
     await emit('SIGNED_IN', 'a')
     expect(await streets('a')).toEqual(['Guest street'])
+  })
+
+  test('the same when a link signs the account in over the new guest, with no SIGNED_OUT; the new guest\'s own address goes', async () => {
+    await guestAdds()
+    await emit('SIGNED_OUT', null, A, true)
+    await emit('SIGNED_IN', 'g2')
+    await A.addAddress('g2', entry('Second guest street'))
+    now.mockReturnValue(1e12 + 10 * 60 * 1000)
+    await emit('SIGNED_IN', 'a')
+    expect(await streets('a')).toEqual(['Guest street'])
+    expect(mockStore.get(BOOKS)).not.toContain('Second guest street')
   })
 
   test('an edited old address arrives once, edited; after the hour the original waits instead', async () => {
@@ -406,10 +418,28 @@ const screenEffect = () => {
 const usePartnerAddress = (effect, id, loadBook) => {
   const [delivery, setDelivery] = useState({ mode: null, ...EMPTY_DELIVERY_ADDRESS })
   const [editor, setEditor] = useState({ shown: false, open: false, seed: null, step: 1, picker: false, key: 0 })
-  const env = { useEffect, useLayoutEffect, setDelivery, setEditor, loadBook, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, session: { user: { id } } }
+  const [note, setNote] = useState('')
+  const [snack, setSnack] = useState(null)
+  const env = { useEffect, useLayoutEffect, setDelivery, setEditor, setNote, setSnack, dropSnapshot, partner: { id: 'p1' }, loadBook, deliveryFromEntry, EMPTY_DELIVERY_ADDRESS, session: { user: { id } } }
   new Function(...Object.keys(env), effect)(...Object.values(env))
-  return { delivery, setDelivery, editor, setEditor }
+  return { delivery, setDelivery, editor, setEditor, note, setNote, snack, setSnack }
 }
+
+test('a change of person empties the order note and takes its undo away; the basket stays', async () => {
+  changeQty('p1', 'dish', 1)
+  clearAll('p1', 'ring the blue door')
+  const h = await renderHook(({ id }) => usePartnerAddress(screenEffect(), id, async () => A.emptyBook()), { initialProps: { id: 'a' } })
+  changeQty('p1', 'dish', 1)
+  clearAll('p1', 'ring the blue door')
+  await act(async () => { h.result.current.setNote('third floor'); h.result.current.setSnack('eateryBasketCleared') })
+  await h.rerender({ id: 'a' })
+  expect([h.result.current.note, hasSnapshot('p1')]).toEqual(['third floor', true])
+  await h.rerender({ id: 'b' })
+  expect([h.result.current.note, h.result.current.snack, hasSnapshot('p1')]).toEqual(['', null, false])
+  changeQty('p1', 'dish', 1)
+  await h.rerender({ id: 'c' })
+  expect(getBasket('p1')).toEqual({ dish: 1 })
+})
 
 test('a change of person empties the address and shuts the editor; a late load is ignored', async () => {
   const effect = screenEffect()
