@@ -1643,6 +1643,7 @@ WITH expected (tbl, col, is_notnull, dflt, typ) AS (VALUES
     ('draw_age_flags', 'cleared_by', false, NULL, 'uuid'),
     ('draw_age_flags', 'off_flagged_at', false, NULL, 'timestamp with time zone'),
     ('draw_age_flags', 'off_removed_minor_at', false, NULL, 'timestamp with time zone'),
+    ('draw_age_flags', 'off_flagged_draw_on', false, NULL, 'boolean'),
     ('draw_weeks', 'id', true, 'gen_random_uuid()', 'uuid'),
     ('draw_weeks', 'week_start', true, NULL, 'date'),
     ('draw_weeks', 'is_test', true, NULL, 'boolean'),

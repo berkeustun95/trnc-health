@@ -122,7 +122,7 @@ async function world({ gaps = true, mode = 'on' } = {}) {
   await rows(db, "UPDATE public.draw_wins SET expires_at = now() + interval '1 day'")
   eq('1b: winner', (await prize(db, a)).map(r => [r.role, !!r.code, r.guardian_ready]), [['winner', true, null]])
   eq('1b: admin', await missing(db), false)
-  eq('1b: columns, in order', Object.keys((await prize(db, a))[0]), ['week_id', 'role', 'prize', 'partner_name', 'award_on', 'code', 'expires_at', 'state', 'seen', 'guardian_ready'])
+  eq('1b: columns, in order', Object.keys((await prize(db, a))[0]), ['week_id', 'role', 'prize', 'partner_name', 'award_on', 'code', 'expires_at', 'state', 'seen', 'guardian_ready', 'child_name'])
 }
 
 // ── 2. testers mode: both gaps, on the old definitions and then closed ──────
