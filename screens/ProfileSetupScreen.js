@@ -584,9 +584,10 @@ export default function ProfileSetupScreen({
     if (hasGoogleIdentity(session)) await revokeGoogle()
     // Apple too, from the stored token only: no second Apple prompt in a child's flow.
     if (hasAppleIdentity(session)) await revokeApple()
+    const userId = session?.user?.id
     const { error } = await supabase.rpc('delete_own_account')
     if (error) { setSaving(false); setSaveError('pgSaveError'); return }
-    await clearBook()
+    await clearBook(userId)
     onAgeIneligibleDeleted()
     // Safety sign-out: the underage account was just deleted, so end it on every device.
     await signOutEverywhere({ clearToken: false })

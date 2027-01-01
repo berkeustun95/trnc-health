@@ -1,8 +1,11 @@
-// Delivery address book, the pure half (no AsyncStorage, so plain Node can test it). utils/eateryAddress.js is the storage half.
+// Delivery address book: one per signed-in account, all in ONE stored document, so a claim is one atomic write. No AsyncStorage
+// here (storage is passed in), so plain Node can test it; utils/eateryAddress.js is the storage half.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs).
 import { oneLine, normalizePhone, normalizeOrderPhone, formatPhone, sanitizeAddressField, addressKind, addressComplete, ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX } from '../constants/eatery.js'
 
 export { ADDRESS_BOOK_MAX, ADDRESS_NAME_MAX, ADDRESS_UNIT_MAX, ADDRESS_DIRECTIONS_MAX }
+export const BOOKS_KEY = 'ada.eateryAddressBooks.v2'
+// The two ownerless keys of older builds: read once, into an account's book.
 export const BOOK_KEY = 'ada.eateryAddresses.v1'
 export const OLD_KEY = 'ada.eateryAddress.v1'
 export const PICKUP_PHONE_KEY = 'ada.eateryPickupPhone.v1'
@@ -41,7 +44,7 @@ export function normalizeEntry(raw) {
 const fixLastUsed = (items, id) => (items.some(i => i.id === id) ? id : items[0]?.id ?? null)
 
 // raw: a JSON string or the parsed value. Anything malformed = the empty book; never throws.
-export function normalizeBook(raw) {
+export function normalizeBook(raw, max = ADDRESS_BOOK_MAX) {
   try {
     const o = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.items)) return emptyBook()
@@ -52,7 +55,7 @@ export function normalizeBook(raw) {
       if (!e || seen.has(e.id)) continue
       seen.add(e.id)
       items.push(e)
-      if (items.length >= ADDRESS_BOOK_MAX) break
+      if (items.length >= max) break
     }
     return { v: 1, lastUsedId: fixLastUsed(items, o.lastUsedId), items }
   } catch { return emptyBook() }
@@ -108,20 +111,143 @@ export function bookFromOld(raw) {
   } catch { return emptyBook() }
 }
 
-// storage: { getItem, setItem, removeItem } (AsyncStorage's shape). The new key is written FIRST; the old one goes only after
-// that write succeeded, so a failed write keeps the old address for the next try. Never throws.
-export async function loadBookFrom(storage) {
+// ─── One book per account: { v: 2, books: { userId: book }, guest: { id, oldIds } | null, kept: book | null, stale } ───
+// guest: the guest whose book is in books now; oldIds = its entries that came from the phone's ownerless book. kept: the ownerless
+// book after its guest left, shown to nobody until a real account takes it. stale: the old keys are taken and only await removal.
+// user: { id, guest }.
+
+// Berke to confirm. Who may take the ownerless book on the first session after the update / which of a guest's entries outlive the guest.
+export const takesOldBook = user => true                                    // `!user.guest`: guests don't; it waits in the old keys for the first real account
+export const outlivesGuest = (entry, oldIds) => oldIds.includes(entry.id)   // `true`: every address the guest had carries into the account
+
+const emptyDoc = (stale = false) => ({ v: 2, books: {}, guest: null, kept: null, stale })
+const isObject = o => !!o && typeof o === 'object' && !Array.isArray(o)
+export const bookOf = (doc, userId) => (Object.prototype.hasOwnProperty.call(doc.books, userId) ? doc.books[userId] : emptyBook())
+// Not spread / computed keys: the app's Babel turns those into plain assignment, where an id like '__proto__' is not a key.
+const without = (books, userId) => Object.fromEntries(Object.entries(books).filter(([id]) => id !== userId))
+const withBook = (books, userId, book) => Object.fromEntries([...Object.entries(without(books, userId)), [userId, book]])
+
+// Nothing is ever cut from a merged book, so it may pass the limit; bookAdd still refuses a new one there.
+export function mergeBooks(mine, other) {
+  const have = new Set(mine.items.map(i => i.id))
+  const items = [...mine.items, ...other.items.filter(i => !have.has(i.id))]
+  return { v: 1, lastUsedId: fixLastUsed(items, have.has(mine.lastUsedId) ? mine.lastUsedId : other.lastUsedId), items }
+}
+
+// raw: the stored string. A malformed document reads as empty AND stale: a claim had happened, so the old keys are not claimed twice.
+export function readDoc(raw) {
+  if (raw == null) return emptyDoc()
+  try {
+    const o = JSON.parse(raw)
+    const g = o.guest
+    const guestOk = g === null || (isObject(g) && typeof g.id === 'string' && Array.isArray(g.oldIds))
+    if (o.v !== 2 || !isObject(o.books) || typeof o.stale !== 'boolean' || !guestOk || !(o.kept === null || isObject(o.kept))) return emptyDoc(true)
+    return {
+      v: 2,
+      books: Object.fromEntries(Object.entries(o.books).map(([id, b]) => [id, normalizeBook(b, Infinity)])),
+      guest: g && { id: g.id, oldIds: g.oldIds.filter(i => typeof i === 'string') },
+      kept: o.kept && normalizeBook(o.kept, Infinity),
+      stale: o.stale,
+    }
+  } catch { return emptyDoc(true) }
+}
+
+export function endGuest(doc) {
+  if (!doc.guest) return doc
+  const { id, oldIds } = doc.guest
+  const book = bookOf(doc, id)
+  const items = book.items.filter(e => outlivesGuest(e, oldIds))
+  const left = { v: 1, lastUsedId: fixLastUsed(items, book.lastUsedId), items }
+  return { ...doc, books: without(doc.books, id), guest: null, kept: items.length === 0 ? doc.kept : doc.kept ? mergeBooks(doc.kept, left) : left }
+}
+
+// oldBook: the ownerless book, when the old keys hold one.
+export function enterUser(doc, user, oldBook = null) {
+  const d = doc.guest && doc.guest.id !== user.id ? endGuest(doc) : doc
+  const claim = !!oldBook && takesOldBook(user)
+  const takesKept = !user.guest && !!d.kept
+  let book = bookOf(d, user.id)
+  if (takesKept) book = mergeBooks(book, d.kept)
+  if (claim) book = mergeBooks(book, oldBook)
+  const oldIds = [...new Set([...(d.guest?.oldIds ?? []), ...(claim ? oldBook.items.map(i => i.id) : [])])]
+  return {
+    ...d,
+    books: (takesKept || claim) && book.items.length > 0 ? withBook(d.books, user.id, book) : d.books,
+    guest: user.guest ? { id: user.id, oldIds } : null,
+    kept: takesKept ? null : d.kept,
+    stale: d.stale || claim,
+  }
+}
+
+// ─── Storage steps. storage: { getItem, setItem, removeItem } (AsyncStorage's shape). The caller runs them one at a time. ───
+const readStored = async storage => readDoc(await storage.getItem(BOOKS_KEY))
+const writeDoc = (storage, doc) => storage.setItem(BOOKS_KEY, JSON.stringify(doc))
+const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b)
+
+async function removeOldKeys(storage) {
+  let gone = true
+  for (const k of [BOOK_KEY, OLD_KEY]) { try { await storage.removeItem(k) } catch { gone = false } }
+  return gone
+}
+// Only after a document that says `stale` is stored. Never throws.
+async function settleStale(storage, doc) {
+  if (!(await removeOldKeys(storage))) return doc
+  const clean = { ...doc, stale: false }
+  try { await writeDoc(storage, clean) } catch { return doc }
+  return clean
+}
+
+async function readOldBook(storage) {
   try {
     const raw = await storage.getItem(BOOK_KEY)
     if (raw != null) return normalizeBook(raw)
     const old = await storage.getItem(OLD_KEY)
-    if (old == null) return emptyBook()
-    const book = bookFromOld(old)
-    if (book.items.length === 0) { try { await storage.removeItem(OLD_KEY) } catch { /* retried next time */ } return book }
-    try {
-      await storage.setItem(BOOK_KEY, JSON.stringify(book))
-      await storage.removeItem(OLD_KEY)
-    } catch { /* old key stays until the book is written */ }
-    return book
-  } catch { return emptyBook() }
+    return old == null ? null : bookFromOld(old)
+  } catch { return null }   // unreadable now: claimed another time
+}
+
+// The stored document once this user is in it. Throws when it cannot be read or written, and then nothing has changed.
+export async function enterBooks(storage, user) {
+  const stored = await readStored(storage)
+  const doc = enterUser(stored, user, stored.stale ? null : await readOldBook(storage))
+  if (changed(stored, doc)) await writeDoc(storage, doc)
+  return doc.stale ? settleStale(storage, doc) : doc
+}
+
+export async function endGuestBooks(storage) {
+  const stored = await readStored(storage)
+  const doc = endGuest(stored)
+  if (changed(stored, doc)) await writeDoc(storage, doc)
+}
+
+// A failed write shows what is durably stored. Never throws.
+export async function loadBookFor(storage, user) {
+  try { return bookOf(await enterBooks(storage, user), user.id) } catch { /* below */ }
+  try { return bookOf(await readStored(storage), user.id) } catch { return emptyBook() }
+}
+
+// fn: book → { book, ok }. Throws on a storage failure.
+export async function changeBook(storage, user, fn) {
+  const doc = await enterBooks(storage, user)
+  const book = bookOf(doc, user.id)
+  const r = fn(book)
+  if (r.ok !== false && changed(book, r.book)) await writeDoc(storage, { ...doc, books: withBook(doc.books, user.id, r.book) })
+  return r
+}
+
+// Account deletion: this account's book, the ownerless ones, and this account's pick-up phone. Each part on its own; never throws.
+export async function clearAccount(storage, userId) {
+  let doc = null
+  try {
+    const stored = await readStored(storage)
+    doc = { ...stored, books: without(stored.books, userId), guest: stored.guest?.id === userId ? null : stored.guest, kept: null, stale: true }
+    await writeDoc(storage, doc)
+  } catch { /* the old keys and the phone still go */ }
+  if (doc) await settleStale(storage, doc)
+  else await removeOldKeys(storage)
+  try {
+    let phone = null
+    try { phone = JSON.parse(await storage.getItem(PICKUP_PHONE_KEY)) } catch { /* unreadable */ }
+    if (!phone?.u || phone.u === userId) await storage.removeItem(PICKUP_PHONE_KEY)
+  } catch { /* nothing to clear */ }
 }

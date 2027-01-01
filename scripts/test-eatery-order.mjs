@@ -453,20 +453,37 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
       removeItem: async k => { calls.push('remove:' + k); m.delete(k) } }
   }
   const OLD = JSON.stringify({ street: 'Eski Sokak', building: 'No 4', district: 'Karakol' })
+  const U = { id: 'u1', guest: false }, G = { id: 'g1', guest: true }
+  const doc = st => AB.readDoc(st.m.get(AB.BOOKS_KEY) ?? null)
   let st = fake({ [AB.OLD_KEY]: OLD })
-  let mb = await AB.loadBookFrom(st)
+  let mb = await AB.loadBookFor(st, U)
   eq('migration: one other entry, empty name, no pin', mb.items.map(i => [i.kind, i.name, i.street, i.building, i.district, i.lat, i.lng]), [['other', '', 'Eski Sokak', 'No 4', 'Karakol', null, null]])
-  eq('migration: new key written FIRST, then the old removed', st.calls, ['set:' + AB.BOOK_KEY, 'remove:' + AB.OLD_KEY])
-  eq('migration: stored book equals the returned one, old key gone', [JSON.stringify(AB.normalizeBook(st.m.get(AB.BOOK_KEY))) === JSON.stringify(mb), st.m.has(AB.OLD_KEY), mb.lastUsedId === mb.items[0].id], [true, false, true])
+  eq('migration: the document is written FIRST, then both old keys removed, then the mark cleared', st.calls, ['set:' + AB.BOOKS_KEY, 'remove:' + AB.BOOK_KEY, 'remove:' + AB.OLD_KEY, 'set:' + AB.BOOKS_KEY])
+  eq('migration: stored book equals the returned one, old key gone, not stale', [JSON.stringify(doc(st).books.u1) === JSON.stringify(mb), st.m.has(AB.OLD_KEY), doc(st).stale, mb.lastUsedId === mb.items[0].id], [true, false, false, true])
   st = fake({ [AB.OLD_KEY]: OLD }, true)
-  mb = await AB.loadBookFrom(st)
-  eq('migration: a failed write keeps the old key (and still returns the entry)', [st.m.has(AB.OLD_KEY), st.calls.includes('remove:' + AB.OLD_KEY), mb.items.length], [true, false, 1])
+  mb = await AB.loadBookFor(st, U)
+  eq('migration: a failed write keeps the old key and shows nothing unsaved', [st.m.has(AB.OLD_KEY), st.calls.some(c => c.startsWith('remove:')), mb.items.length], [true, false, 0])
   st = fake({ [AB.BOOK_KEY]: JSON.stringify(book(2)), [AB.OLD_KEY]: OLD })
-  eq('migration: an existing new key wins, old key untouched', [(await AB.loadBookFrom(st)).items.length, st.calls], [2, []])
-  eq('migration: nothing stored -> empty, no writes', [await AB.loadBookFrom(fake({})), fake({}).calls], [AB.emptyBook(), []])
-  eq('migration: garbage old key -> empty and the old key is removed', [(await AB.loadBookFrom((st = fake({ [AB.OLD_KEY]: '{x' })))).items.length, st.m.has(AB.OLD_KEY)], [0, false])
-  eq('loadBookFrom: a throwing storage -> empty', await AB.loadBookFrom({ getItem: async () => { throw new Error('x') } }), AB.emptyBook())
-  eq('migrated entry is incomplete until it is named (kind other)', addressComplete(mb.items[0]), false)
+  eq('migration: the v1 book wins over the older key, both removed', [(await AB.loadBookFor(st, U)).items.length, st.m.has(AB.BOOK_KEY), st.m.has(AB.OLD_KEY)], [2, false, false])
+  st = fake({})
+  eq('migration: nothing stored -> empty, no writes', [await AB.loadBookFor(st, U), st.calls], [AB.emptyBook(), []])
+  eq('migration: garbage old key -> empty and the old key is removed', [(await AB.loadBookFor((st = fake({ [AB.OLD_KEY]: '{x' })), U)).items.length, st.m.has(AB.OLD_KEY)], [0, false])
+  eq('loadBookFor: a throwing storage -> empty', await AB.loadBookFor({ getItem: async () => { throw new Error('x') } }, U), AB.emptyBook())
+  eq('migrated entry is incomplete until it is named (kind other)', addressComplete((await AB.loadBookFor(fake({ [AB.OLD_KEY]: OLD }), U)).items[0]), false)
+
+  // one book per account
+  eq('the two rules: any first session takes the ownerless book; only its entries outlive a guest',
+    [AB.takesOldBook(G), AB.takesOldBook(U), AB.outlivesGuest({ id: 'a' }, ['a']), AB.outlivesGuest({ id: 'b' }, ['a'])], [true, true, true, false])
+  const one = id => AB.bookAdd(AB.emptyBook(), E, 1, id).book
+  const many = n => { let x = AB.emptyBook(); for (let i = 0; i < n; i++) x = AB.bookAdd(x, E, 1, 'm' + i).book; return x }
+  const merged = AB.mergeBooks(many(10), AB.mergeBooks(one('m0'), one('z')))
+  eq('merge: nothing lost past the limit, ids once, mine keeps last used', [merged.items.length, merged.lastUsedId, AB.bookAdd(merged, E).reason], [11, 'm9', 'full'])
+  eq('a stored book past the limit is read whole', AB.readDoc(JSON.stringify({ v: 2, books: { u1: merged }, guest: null, kept: null, stale: false })).books.u1.items.length, 11)
+  eq('a malformed document reads as empty and already claimed', ['{x', 'null', '[]', '{"v":1}', '{"v":2,"books":[],"guest":null,"kept":null,"stale":false}'].map(r => [AB.readDoc(r).stale, Object.keys(AB.readDoc(r).books).length]), Array(5).fill([true, 0]))
+  const before = AB.enterUser(AB.readDoc(null), G, one('old'))
+  const snapshot = JSON.stringify(before)
+  const after = AB.enterUser(before, U)
+  eq('guest then account: pure, the old entry moves across, the guest book goes', [JSON.stringify(before) === snapshot, after.books.u1.items.map(i => i.id), Object.keys(after.books), after.guest, after.kept], [true, ['old'], ['u1'], null, null])
 
   // the remembered pick-up phone
   const PK = AB.PICKUP_PHONE_KEY, PHONE = p => AB.pickupPhoneEntry(p, 'u1')
@@ -481,7 +498,14 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
     ['05', '', '+90 533 123 45 67', '+90 533 123 45 68', ''])
   eq('pick-up phone: never shown for a delivery', [show(null, 'delivery', '+905331234567', '+905331234568'), show(null, 'delivery', '+905331234567', null)], ['+90 533 123 45 68', ''])
   eq('pick-up phone: a foreign number shows as stored', show(null, 'pickup', '+447700900123', null), '+447700900123')
-  eq('account deletion removes the book, the old key and the pick-up phone', /for \(const k of \[BOOK_KEY, OLD_KEY, PICKUP_PHONE_KEY\]\)[^\n]*removeItem\(k\)/.test(fs.readFileSync(new URL('../utils/eateryAddress.js', import.meta.url), 'utf8')), true)
+  const other = AB.bookAdd(AB.emptyBook(), E, 1, 'keep').book
+  st = fake({ [AB.BOOKS_KEY]: JSON.stringify({ v: 2, books: { u1: other, u2: other }, guest: null, kept: other, stale: false }), [AB.BOOK_KEY]: JSON.stringify(other), [AB.OLD_KEY]: OLD, [PK]: PHONE('+905331234567') })
+  await AB.clearAccount(st, 'u1')
+  eq('account deletion removes its book, the ownerless ones, the old keys and its pick-up phone; another account\'s book stays',
+    [Object.keys(doc(st).books), doc(st).kept, doc(st).stale, st.m.has(AB.BOOK_KEY), st.m.has(AB.OLD_KEY), st.m.has(PK)], [['u2'], null, false, false, false, false])
+  st = fake({ [PK]: AB.pickupPhoneEntry('+905331234567', 'u2') })
+  await AB.clearAccount(st, 'u1')
+  eq('account deletion keeps another account\'s pick-up phone', st.m.has(PK), true)
 
   // addressComplete
   eq('addressComplete: home/work need no name; other does; floor/flat/directions/pin optional', [

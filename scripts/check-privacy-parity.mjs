@@ -161,7 +161,7 @@ const MARKERS = [
   { key: 'own WhatsApp path',              re: /If you use “Send on WhatsApp” without trying “Send order” first, the order goes from your own WhatsApp and these contact details do not reach us\./i,
     why: 'W1: the path where nothing reaches ADA' },
   { key: 'delivery book on-phone',         re: /save up to 10 delivery addresses, each with its name, map pin and optional phone number, in the app on your phone\. ADA receives a saved address only when you send an order to it\./i,
-    why: 'the address book (ada.eateryAddresses.v1) is AsyncStorage only; the Android Google backup caveat follows' },
+    why: 'the address book (ada.eateryAddressBooks.v2) is AsyncStorage only; the Android Google backup caveat follows' },
   { key: 'pick-up phone on-phone',         re: /come back when you reinstall the app\. The same applies to the last phone number you enter for a pick-up order: the app keeps it on your phone so that it is filled in next time\./i,
     why: 'ada.eateryPickupPhone.v1 is AsyncStorage only, under the same Google backup caveat' },
   { key: 'delivery pin',                   re: /The pin is saved with that address on your phone\. When you tap “Send order”, it goes to the restaurant with your order as a map link; we delete it once the message reaches the restaurant's phone, and after 2 hours at the latest\./i,

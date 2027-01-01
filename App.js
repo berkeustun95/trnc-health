@@ -151,7 +151,7 @@ import { createProfileRecovery, PROFILE_SCREEN_RETRY_MS } from './utils/profileR
 import { withTimeout } from './utils/withTimeout'
 import { CAN_RESET_ONBOARDING, confirmResetOnboarding } from './utils/previewTools'
 import { signOutGoogle } from './utils/socialAuth'
-import { clearPickupPhone, setPickupPhoneUser } from './utils/eateryAddress'
+import { clearPickupPhone, setPickupPhoneUser, setAddressUser, endGuestAddresses } from './utils/eateryAddress'
 import { signOutThisDevice, signOutEverywhere, savePushToken, saveGuestPushToken, saveGuestPushLang, saveFollowPushToken, saveFollowPushLang, clearPartnerFollowToken, keepMatchPushOnly, registeredPushToken, endGuestSessionThen } from './utils/signOut'
 import HomeScreen, { PLACE_COLS } from './screens/HomeScreen'
 import LegalScreen from './screens/LegalScreen'
@@ -1479,9 +1479,11 @@ export default function App() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
+      setAddressUser(session?.user)   // before setSession: screens load the address book as soon as the session changes
       setSession(session)
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setAddressUser(session?.user)   // before setSession, as above
       setSession(session)
       setPickupPhoneUser(session?.user?.id)
       if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') { menuAnim.setValue(260); setShowMenu(false) }
@@ -1491,6 +1493,7 @@ export default function App() {
         // Every sign-out path in the app lands here, so this one line covers them all.
         signOutGoogle()
         clearPickupPhone()   // a shared phone: the next person must not see the last one's number (Berke, 2027-01-01)
+        endGuestAddresses()
         setAdminOpen(null)
         setAdminPreview(null)
         // A sign-out ends any onboarding hand-off: Screen 2 belongs to the session that armed it.
