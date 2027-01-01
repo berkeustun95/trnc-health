@@ -41,9 +41,10 @@ export const s = StyleSheet.create({
   input:      { ...type.body, color: colors.textPrimary, minHeight: TAP, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radii.md, backgroundColor: 'transparent', paddingHorizontal: space[12], paddingVertical: space[8], textAlignVertical: 'top' },
   inputBad:   { borderColor: colors.dangerInk },
   paste:      { height: 160 },
-  // Opaque: the results scroll under it.
-  bar:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: space[12], paddingVertical: space[8], marginBottom: space[12] },
-  barActions: { marginTop: 0 },
+  // Opaque page ground, gap included: the results scroll under it and never touch the buttons.
+  barGround:  { backgroundColor: colors.pageBase, paddingBottom: space[12] },
+  bar:        { backgroundColor: colors.card, borderRadius: radii.card, paddingHorizontal: space[12], paddingVertical: space[8] },
+  barActions: { marginTop: 0, alignItems: 'center' },
   stateRow:   { marginTop: space[4] },
   flat:       { marginTop: 0 },
   choice:     { flexDirection: 'row', alignItems: 'center', gap: space[8], minHeight: TAP },

@@ -152,15 +152,17 @@ export default function HistoryImport({ busy, exclusive, dirtyRef, onClose, onSa
             placeholderTextColor={colors.textSecondary} nestedScrollEnabled autoCorrect={false} autoCapitalize="none" spellCheck={false}
             accessibilityLabel="Block to import" />
         </View>
-        <View style={s.bar} onLayout={e => { barHeight.current = e.nativeEvent.layout.height }}>
-          <View style={[s.actions, s.barActions]}>
-            <Button title="Check" variant="secondary" wrap loading={checking} disabled={busy} onPress={check} accessibilityLabel="Check the block" />
-            {(writes > 0 || busy) && (
-              <Button title={writes > 0 ? `Save ${writes}` : 'Save'} wrap loading={busy} disabled={checking} onPress={save} accessibilityLabel={`Save ${writes} imported ${writes === 1 ? 'item' : 'items'}`} />
-            )}
-            <Button title="Back" variant="text" wrap disabled={busy} onPress={onClose} accessibilityLabel="Back to the list" />
+        <View style={s.barGround} onLayout={e => { barHeight.current = e.nativeEvent.layout.height }}>
+          <View style={s.bar}>
+            <View style={[s.actions, s.barActions]}>
+              <Button title="Check" variant="secondary" wrap loading={checking} disabled={busy} onPress={check} accessibilityLabel="Check the block" />
+              {(writes > 0 || busy) && (
+                <Button title={writes > 0 ? `Save ${writes}` : 'Save'} wrap loading={busy} disabled={checking} onPress={save} accessibilityLabel={writes > 0 ? `Save ${writes} imported ${writes === 1 ? 'item' : 'items'}` : 'Saving'} />
+              )}
+              <Button title="Back" variant="text" wrap disabled={busy} onPress={onClose} accessibilityLabel="Back to the list" />
+            </View>
+            {busy && !!progress && <Text style={s.meta} accessibilityLiveRegion="polite">{progress}</Text>}
           </View>
-          {busy && !!progress && <Text style={s.meta} accessibilityLiveRegion="polite">{progress}</Text>}
         </View>
         {(preview || report) && (
           <View key={shownCount} testID="import-results" onLayout={showResults}>
