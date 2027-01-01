@@ -333,6 +333,7 @@ WITH report AS (
     ('20261342_checkin_draw','draw_age_flags','cleared_by'),
     ('20261352_checkin_open_prize','draw_age_flags','off_flagged_at'),
     ('20261352_checkin_open_prize','draw_age_flags','off_removed_minor_at'),
+    ('20261353_checkin_draw_child_name','draw_age_flags','off_flagged_draw_on'),
     ('20261342_checkin_draw','draw_cooldowns','user_id'),
     ('20261342_checkin_draw','draw_cooldowns','is_test'),
     ('20261342_checkin_draw','draw_cooldowns','until'),
@@ -5689,9 +5690,9 @@ WITH report AS (
               FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), false)
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%IF v_off THEN%IF NOT private.draw_any_child_prize_open(now()) THEN RETURN NULL%'
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_removed_minor_at)%'
-    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_flagged_at)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_flagged_at%'
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%f.removed_minor_at IS NOT NULL OR f.off_removed_minor_at IS NOT NULL%'
-    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%IF v_off OR (NOT v_was_minor AND NOT EXISTS (%AND f.removed_minor_at IS NOT NULL)) THEN%(user_id, off_flagged_at)%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%IF v_off OR (NOT v_was_minor AND NOT EXISTS (%AND f.removed_minor_at IS NOT NULL)) THEN%(user_id, off_flagged_at%'
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%EXCEPTION WHEN OTHERS THEN%'
   UNION ALL SELECT '20261352_checkin_open_prize','draw_age_flagged: an open draw-on flag or a note made while off; no API role',
     COALESCE((SELECT p.prosecdef AND p.proconfig IS NOT NULL
@@ -5724,6 +5725,41 @@ WITH report AS (
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%to_char%'
     AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.draw_notify(uuid,text,text)')), ''), '--[^\n]*', '', 'g') NOT LIKE '%lc_time%'
   -- 1352-END
+  -- 1353-BEGIN
+  -- 20261353 (a guardian's prize names the child; an age note says whether the draw was on): red until applied, never an error.
+  -- Filtered once the held undo 20261354 is recorded and 20261353 is not, or 20261349 is and 20261342 is not. Grants and rules stay with the 20261351 / 20261352 rows.
+  UNION ALL SELECT '20261353_checkin_draw_child_name','get_my_prize and draw_my_prize answer child_name as their last column',
+    (SELECT count(*) = 2 AND bool_and(COALESCE(pg_get_function_result(to_regprocedure(v.s)) LIKE '%guardian_ready boolean, child_name text)', false))
+       FROM (VALUES ('public.get_my_prize(text)'), ('private.draw_my_prize(uuid,text,timestamptz)')) v(s))
+  UNION ALL SELECT '20261353_checkin_draw_child_name','draw_my_prize: child_name is filled for the guardian role only, with the guardian_mine name of the winner',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_my_prize(uuid,text,timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%CASE WHEN r.role = ''guardian'' THEN (SELECT COALESCE(NULLIF(btrim(p.display_name), ''''), split_part(btrim(p.full_name), '' '', 1), '''')%WHERE p.id = d.user_id) END%'
+  UNION ALL SELECT '20261353_checkin_draw_child_name','draw_age_flags.off_flagged_draw_on: a nullable boolean with no default',
+    EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.draw_age_flags') AND a.attname = 'off_flagged_draw_on'
+             AND NOT a.attisdropped AND NOT a.attnotnull AND NOT a.atthasdef AND a.atttypid = 'boolean'::regtype)
+  UNION ALL SELECT '20261353_checkin_draw_child_name','off_flagged_draw_on is written with off_flagged_at and emptied with it: the note, the cleanup, both admin clears',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_note_birthdate()')), ''), '--[^\n]*', '', 'g') LIKE '%(user_id, off_flagged_at, off_flagged_draw_on) VALUES (NEW.id, now(), NOT v_off)%off_flagged_draw_on = excluded.off_flagged_draw_on%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('private.draw_cleanup(timestamptz)')), ''), '--[^\n]*', '', 'g') LIKE '%off_flagged_at = NULL, off_removed_minor_at = NULL, off_flagged_draw_on = NULL%'
+    AND regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_clear_draw_flag(uuid)')), ''), '--[^\n]*', '', 'g') LIKE '%off_flagged_draw_on = NULL%off_flagged_draw_on = NULL%'
+  UNION ALL SELECT '20261353_checkin_draw_child_name','admin_list_draw_flags answers draw_on: true for a flagged_at mark, else off_flagged_draw_on',
+    regexp_replace(COALESCE((SELECT p.prosrc FROM pg_proc p WHERE p.oid = to_regprocedure('public.admin_list_draw_flags()')), ''), '--[^\n]*', '', 'g') LIKE '%''draw_on'', f.draw_on%THEN true ELSE x.off_flagged_draw_on END AS draw_on%'
+  -- 1353-END
+  -- 1354-BEGIN
+  -- 20261354 (the undo of 20261353, HELD): PENDING BY DESIGN: green while its ledger row is absent. Once it is recorded and 20261353 is NOT recorded, the END STATE is asserted.
+  UNION ALL SELECT '20261354_undo_checkin_draw_child_name','undone state: pending until 20261354 is applied; then (20261353 not recorded) the six functions are the 20261352 / 20261351 ones and off_flagged_draw_on is gone',
+    CASE WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261354_undo_checkin_draw_child_name.sql') THEN true
+         WHEN EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261353_checkin_draw_child_name.sql') THEN true
+         WHEN NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql') THEN true
+    ELSE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.draw_age_flags') AND a.attname = 'off_flagged_draw_on' AND NOT a.attisdropped)
+         AND (SELECT count(*) = 2 AND bool_and(COALESCE(pg_get_function_result(to_regprocedure(v.s)) LIKE '%guardian_ready boolean)', false))
+              FROM (VALUES ('public.get_my_prize(text)'), ('private.draw_my_prize(uuid,text,timestamptz)')) v(s))
+         AND (SELECT count(*) = 6 AND bool_and(COALESCE((SELECT md5(p.prosrc) = v.m FROM pg_proc p WHERE p.oid = to_regprocedure(v.s)), false))
+                FROM (VALUES ('public.get_my_prize(text)', '7f1a35e4a3dc04b47f9c7f5a985068db'),
+                             ('private.draw_my_prize(uuid,text,timestamptz)', '744d3f3cda3910a93f2ffa131c6292e4'),
+                             ('private.draw_note_birthdate()', 'cb791901b7ac30687c7243033b3747be'),
+                             ('private.draw_cleanup(timestamptz)', '1f76bbb06ef8e252b7584ef17058d87b'),
+                             ('public.admin_list_draw_flags()', '44a8a935980f9629165f85ba19948fbb'),
+                             ('public.admin_clear_draw_flag(uuid)', 'edf0e0380f1bae02ce2f6c477b1292c4')) v(s, m)) END
+  -- 1354-END
   -- 1343-BEGIN
   -- 20261343 (one question and a place story after a check-in): red until applied, never an error. Filtered once the held undo 20261348 is recorded and 20261343 is not.
   -- The switch, the questions and the stories are not asserted: they change from Admin.
@@ -11604,6 +11640,8 @@ WITH report AS (
      AND NOT (r.migration = '20261342_checkin_draw' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261351_checkin_draw_gaps' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
      AND NOT (r.migration = '20261352_checkin_open_prize' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql')))
+     AND NOT (r.migration = '20261353_checkin_draw_child_name' AND ((EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261354_undo_checkin_draw_child_name.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261353_checkin_draw_child_name.sql'))
+                                                                      OR (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261349_undo_checkin_draw.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261342_checkin_draw.sql'))))
      AND NOT (r.migration = '20261343_checkin_questions' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261348_undo_checkin_questions.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261343_checkin_questions.sql')))
      AND NOT (r.migration = '20261344_checkin_photos' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261347_undo_checkin_photos.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261344_checkin_photos.sql')))
      AND NOT (r.migration = '20261345_hidden_spots' AND (EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261346_undo_hidden_spots.sql') AND NOT EXISTS (SELECT 1 FROM public.schema_migrations_applied WHERE filename = '20261345_hidden_spots.sql')))

@@ -1,5 +1,5 @@
 // Fixture for the draw and guardian tests (20261342): the check-ins fixture, plus real helper functions cut from the migrations that own them,
-// plus 20261092, 20261093, 20261341, 20261342, 20261351 and 20261352 applied as files. Every person, place and prize is made up.
+// plus 20261092, 20261093, 20261341, 20261342, 20261351, 20261352 and 20261353 applied as files. Every person, place and prize is made up.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { freshDb, applyFile as applyRaw } from '../migration-harness.mjs'
@@ -10,6 +10,21 @@ export const M92 = '20261092_checkins.sql', M93 = '20261093_checkins_google_plac
 export const FWD = '20261342_checkin_draw.sql', UNDO = '20261349_undo_checkin_draw.sql'
 export const GAPS = '20261351_checkin_draw_gaps.sql'
 export const OPEN = '20261352_checkin_open_prize.sql'
+export const NAMES = '20261353_checkin_draw_child_name.sql', NAMES_UNDO = '20261354_undo_checkin_draw_child_name.sql'
+
+// 20261353 and its undo as text; NAMES_MUTANT / NAMES_UNDO_MUTANT='["from","to"]' break a copy (its verification block would refuse, so it is cut)
+export function source(file) {
+  const env = process.env[file === NAMES ? 'NAMES_MUTANT' : file === NAMES_UNDO ? 'NAMES_UNDO_MUTANT' : '']
+  if (!env) return read(dir(file))
+  const [from, to] = JSON.parse(env)
+  const sql = read(dir(file)).replace(/-- verification:begin[\s\S]*?-- verification:end/, '')
+  if (!sql.includes(from)) throw new Error(`mutant anchor not found: ${from}`)
+  return sql.replaceAll(from, () => to)
+}
+export async function apply1353(db, file = NAMES) {
+  try { await db.exec(source(file).replace(/^NOTIFY pgrst.*$/m, '')); return { ok: true, msg: null } }
+  catch (e) { await db.exec('ROLLBACK; RESET ROLE;').catch(() => {}); return { ok: false, msg: String(e.message || e).split('\n')[0] } }
+}
 
 let bad = 0, nOk = 0
 export const ok = (name, cond, got) => { if (cond) nOk++; else { bad++; console.log('FAIL', name, got === undefined ? '' : JSON.stringify(got)) } }
@@ -40,8 +55,9 @@ const SEED = baseSeed.match(/const SEED = `([\s\S]*?)`\.replace/)[1].replace(/'u
 
 export const NOTIF_TYPES = "'content_report','admin_alert'"
 
-// gaps: false leaves 20261351 and 20261352 out (the definitions as 20261342 made them); open: false, or NO_OPEN=1, leaves 20261352 out
-export async function build({ apply = true, gaps = true, open = !process.env.NO_OPEN } = {}) {
+// gaps: false leaves 20261351 to 20261353 out (the definitions as 20261342 made them); open: false, or NO_OPEN=1, leaves 20261352 and
+// 20261353 out; names: false, or NO_NAMES=1, leaves 20261353 out
+export async function build({ apply = true, gaps = true, open = !process.env.NO_OPEN, names = !process.env.NO_NAMES } = {}) {
   const db = await freshDb(SEED)
   await db.exec(`
     ALTER TABLE auth.users ADD COLUMN email text;
@@ -71,7 +87,7 @@ export async function build({ apply = true, gaps = true, open = !process.env.NO_
       ('${ADMIN}', 'Boss', 'Boss Person', '1980-01-01', 'admin'), ('${GUEST}', NULL, NULL, NULL, 'customer');
     INSERT INTO public.places (id, name, category, latitude, longitude, status)
       SELECT ('a0000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Place ' || n, 'cafe', 35.0, 33.0, 'active' FROM generate_series(101, 130) n;`)
-  const files = [M92, M93, M41, ...(apply ? [FWD, ...(gaps ? [GAPS, ...(open ? [OPEN] : [])] : [])] : [])]
+  const files = [M92, M93, M41, ...(apply ? [FWD, ...(gaps ? [GAPS, ...(open ? [OPEN, ...(names ? [NAMES] : [])] : [])] : [])] : [])]
   for (const f of files) {
     // 20261341 refuses between 23:00 and 00:00 Cyprus in winter: pin its clock so the test runs at any hour
     let r
@@ -96,7 +112,8 @@ export async function build({ apply = true, gaps = true, open = !process.env.NO_
       const sql = read(dir(f)).replace(/-- verification:begin[\s\S]*?-- verification:end/, '')
       if (!sql.includes(from)) throw new Error(`mutant anchor not found: ${from}`)
       await db.exec(sql.replaceAll(from, () => to).replace(/^NOTIFY pgrst.*$/m, '')); r = { ok: true }
-    } else r = await applyFile(db, dir(f))
+    } else if (f === NAMES) r = await apply1353(db)
+    else r = await applyFile(db, dir(f))
     if (!r.ok) throw new Error(`${f}: ${r.msg}`)
   }
   return db

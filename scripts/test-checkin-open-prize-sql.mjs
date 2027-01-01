@@ -331,7 +331,7 @@ for (const [name, atCreate, atClaim, atConfirm] of [['made on, finished off', 'o
     const out = []
     const snap = async name => {
       for (const [who, u] of [['mum', mum], ['kid', kid], ['dad', dad], ['stranger', stranger]]) {
-        out.push([name, who, (await prize(db, u)).map(({ week_id, expires_at, code: c, ...r }) => ({ ...r, code: c === null ? null : c === code })), await kinds(db, u)])
+        out.push([name, who, (await prize(db, u)).map(({ week_id, expires_at, child_name, code: c, ...r }) => ({ ...r, code: c === null ? null : c === code })), await kinds(db, u)])
       }
     }
     await snap('open')
@@ -354,8 +354,8 @@ for (const [name, atCreate, atClaim, atConfirm] of [['made on, finished off', 'o
 
 // ── 8. birth-date notes while the draw is off ───────────────────────────────
 const born = (db, u, d) => profile(db, u, 'date_of_birth = ' + (d ? "'" + d + "'" : 'NULL'))
-// which columns of the note are filled
-const note = async (db, u) => (await rows(db, "SELECT to_jsonb(f) - 'user_id' j FROM public.draw_age_flags f WHERE user_id = '" + u + "'"))
+// which columns of the note are filled (20261353's off_flagged_draw_on is covered in test-checkin-child-name-sql.mjs)
+const note = async (db, u) => (await rows(db, "SELECT to_jsonb(f) - 'user_id' - 'off_flagged_draw_on' j FROM public.draw_age_flags f WHERE user_id = '" + u + "'"))
   .map(r => Object.keys(r.j).filter(k => r.j[k] !== null).sort().join('+'))
 const draws = async (db, u) => val(db, "SELECT row(flagged_at, removed_minor_at, cleared_at, cleared_by)::text FROM public.draw_age_flags WHERE user_id = '" + u + "'")
 const clean = db => rows(db, 'SELECT private.draw_cleanup(now())')
@@ -584,7 +584,7 @@ for (const mode of ['off', 'testers', 'on']) {
   await born(db, old, TEEN); await born(db, old, ADULT)
   const list = await flagList(db)
   eq('8 list: every open note', list.map(r => r.user_id).sort(), [u, both, half, old].sort())
-  eq('8 list: the same shape', Object.keys(list[0] ?? {}).sort(), ['flagged_at', 'name', 'user_id'])
+  eq('8 list: the same shape', Object.keys(list[0] ?? {}).sort(), ['draw_on', 'flagged_at', 'name', 'user_id'])
   const times = await rows(db, "SELECT user_id, to_jsonb(COALESCE(CASE WHEN cleared_at IS NULL THEN flagged_at END, off_flagged_at)) t FROM public.draw_age_flags") .catch(() => [])
   eq('8 list: the open draw-on time, else the off time', list.map(r => [r.user_id, r.flagged_at]).sort(), times.map(r => [r.user_id, r.t]).sort())
   for (const who of [u, mum]) eq('8 clear: not an admin', (await clear(db, u, who)).ok, false)
@@ -604,7 +604,7 @@ for (const mode of ['off', 'testers', 'on']) {
   const { db } = await world()
   await off(db)
   eq('8 no date column', await val(db, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'draw_age_flags' AND data_type = 'date'"), 0)
-  eq('8 the new columns', await rows(db, "SELECT column_name c, data_type t, is_nullable n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'draw_age_flags' AND column_name LIKE 'off%' ORDER BY 1"),
+  eq('8 the new columns', await rows(db, "SELECT column_name c, data_type t, is_nullable n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'draw_age_flags' AND column_name LIKE 'off%at' ORDER BY 1"),
     [{ c: 'off_flagged_at', t: 'timestamp with time zone', n: 'YES' }, { c: 'off_removed_minor_at', t: 'timestamp with time zone', n: 'YES' }])
   for (const role of ['anon', 'authenticated', 'service']) await refused(db, '8 no API role reads the notes', role, 'SELECT * FROM public.draw_age_flags', /permission denied/)
   await refused(db, '8 nor runs the helper', ADMIN, 'SELECT private.draw_any_child_prize_open(now())', /permission denied/)
