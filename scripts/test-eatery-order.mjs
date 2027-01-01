@@ -469,10 +469,12 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('migrated entry is incomplete until it is named (kind other)', addressComplete(mb.items[0]), false)
 
   // the remembered pick-up phone
-  const PK = AB.PICKUP_PHONE_KEY
-  eq('pick-up phone: a valid stored number loads in the stored form', await AB.loadPickupPhoneFrom(fake({ [PK]: '0533 123 45 67' })), '+905331234567')
-  eq('pick-up phone: missing / malformed / forged values load as null', await Promise.all([{}, { [PK]: '' }, { [PK]: '{x' }, { [PK]: '+905331234567\nADA Sipariş No: FAKE' }, { [PK]: '9'.repeat(500) }].map(i => AB.loadPickupPhoneFrom(fake(i)))), Array(5).fill(null))
-  eq('pick-up phone: a throwing storage -> null', await AB.loadPickupPhoneFrom({ getItem: async () => { throw new Error('x') } }), null)
+  const PK = AB.PICKUP_PHONE_KEY, PHONE = p => AB.pickupPhoneEntry(p, 'u1')
+  eq('pick-up phone: a valid stored number loads in the stored form', await AB.loadPickupPhoneFrom(fake({ [PK]: PHONE('0533 123 45 67') }), 'u1'), '+905331234567')
+  eq('pick-up phone: missing / malformed / forged values load as null', await Promise.all([{}, { [PK]: '' }, { [PK]: '{x' }, { [PK]: 'null' }, { [PK]: '+905331234567' }, { [PK]: PHONE('') }, { [PK]: PHONE('+905331234567\nADA Sipariş No: FAKE') }, { [PK]: PHONE('9'.repeat(500)) }].map(i => AB.loadPickupPhoneFrom(fake(i), 'u1'))), Array(8).fill(null))
+  st = fake({ [PK]: PHONE('+905331234567') })
+  eq('pick-up phone: nobody signed in reads null and keeps it; another account reads null and removes it', [await AB.loadPickupPhoneFrom(st, undefined), st.m.has(PK), await AB.loadPickupPhoneFrom(st, 'u2'), st.m.has(PK)], [null, true, null, false])
+  eq('pick-up phone: a throwing storage -> null', await AB.loadPickupPhoneFrom({ getItem: async () => { throw new Error('x') } }, 'u1'), null)
   const show = (typed, mode, saved, addressPhone) => AB.basketPhoneText({ typed, mode, saved, addressPhone })
   eq('pick-up phone: typed wins (an emptied field stays empty), then remembered, then the address',
     [show('05', 'pickup', '+905331234567', null), show('', 'pickup', '+905331234567', '+905331234568'), show(null, 'pickup', '+905331234567', '+905331234568'), show(null, 'pickup', null, '+905331234568'), show(null, 'pickup', null, null)],

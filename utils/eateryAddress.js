@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { BOOK_KEY, OLD_KEY, PICKUP_PHONE_KEY, pickupPhoneValue, loadPickupPhoneFrom, emptyBook, loadBookFrom, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
+import { BOOK_KEY, OLD_KEY, PICKUP_PHONE_KEY, pickupPhoneValue, pickupPhoneEntry, loadPickupPhoneFrom, emptyBook, loadBookFrom, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
 
 // The delivery address book stays on THIS phone: up to 10 addresses (name, text, optional map pin), never sent anywhere.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs). Pure logic: eateryAddressCore.js.
@@ -25,9 +25,9 @@ export const deleteAddress = id => change(b => ({ ok: true, book: bookDelete(b, 
 export const setLastUsed = id => change(b => ({ ok: true, book: bookSetLastUsed(b, id) }))
 
 // The last pick-up phone: written after a pick-up order was sent, removed by the basket's clear button and by every sign-out (App.js SIGNED_OUT). Same rules as the book. Never throws.
-export const loadPickupPhone = () => loadPickupPhoneFrom(AsyncStorage)
+export const loadPickupPhone = userId => loadPickupPhoneFrom(AsyncStorage, userId)
 // It belongs to one account: App.js reports who is signed in, a switch without a sign-out (an e-mail link) clears it too,
-// and an order answered after its sender left is not remembered.
+// and an order answered after its sender left is not remembered. A switch nobody saw (an offline start, a failed delete) is caught on read.
 let phoneUser = null
 export function setPickupPhoneUser(userId) {
   const before = phoneUser
@@ -38,7 +38,10 @@ export function setPickupPhoneUser(userId) {
 export async function savePickupPhone(value, userId) {
   const v = pickupPhoneValue(value)
   if (!v || !userId || userId !== phoneUser) return false
-  try { await AsyncStorage.setItem(PICKUP_PHONE_KEY, v); return true } catch { return false /* typed again next time */ }
+  try { await AsyncStorage.setItem(PICKUP_PHONE_KEY, pickupPhoneEntry(v, userId)) } catch { return false /* typed again next time */ }
+  if (userId === phoneUser) return true
+  await clearPickupPhone()   // the sender left while it was being written
+  return false
 }
 // false = the phone could not delete it, so the basket must not say it is gone.
 export async function clearPickupPhone() {

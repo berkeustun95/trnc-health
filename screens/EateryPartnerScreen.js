@@ -301,7 +301,8 @@ export default function EateryPartnerScreen({ partner, lang, onBack, backRef = n
   useEffect(() => {
     let live = true
     setSavedPhone(null)   // another account on this phone starts without the last one's number
-    loadPickupPhone().then(p => { if (live && p) setSavedPhone(s => s ?? p) })
+    setTypedPhone(null)
+    loadPickupPhone(session?.user?.id).then(p => { if (live && p) setSavedPhone(s => s ?? p) })
     return () => { live = false }
   }, [session?.user?.id])
   // The address editor: a page over Sepetim. shown keeps it mounted through its slide-out; step / picker live here so Back and the header

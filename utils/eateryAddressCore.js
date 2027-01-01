@@ -78,10 +78,21 @@ export function bookDelete(book, id) {
 }
 export const bookSetLastUsed = (book, id) => (book.items.some(i => i.id === id) ? { ...book, lastUsedId: id } : book)
 
-// The last phone number sent with a pick-up order: ONE value, on this phone only. Anything that is not a valid order phone reads as null.
+// The last phone number sent with a pick-up order: ONE value, on this phone only, stored with the account it belongs to.
+// Another account's value, or anything that is not a valid order phone, reads as null.
 export const pickupPhoneValue = raw => normalizeOrderPhone(raw).value ?? null
-export async function loadPickupPhoneFrom(storage) {
-  try { return pickupPhoneValue(await storage.getItem(PICKUP_PHONE_KEY)) } catch { return null }
+export const pickupPhoneEntry = (value, userId) => JSON.stringify({ u: userId, p: value })
+export async function loadPickupPhoneFrom(storage, userId) {
+  if (!userId) return null
+  try {
+    const raw = await storage.getItem(PICKUP_PHONE_KEY)
+    if (raw == null) return null
+    let e = null
+    try { e = JSON.parse(raw) } catch { /* not ours */ }
+    const v = e?.u === userId ? pickupPhoneValue(e.p) : null
+    if (!v) await storage.removeItem(PICKUP_PHONE_KEY)
+    return v
+  } catch { return null }
 }
 // The basket's phone field: what was typed ('' counts), else for a pick-up the remembered number, else the address's number.
 export const basketPhoneText = ({ typed, mode, saved, addressPhone }) =>
