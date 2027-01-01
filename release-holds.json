@@ -1438,7 +1438,9 @@
       "commit": "a7be849de55d415dc70f6f37c2fc1e7302a6903e",
       "what": "Home: the district landmark photo at the top (switch HOME_LANDMARK_LIVE is off in production)",
       "since": "2026-12-31",
-      "cleared": false,
+      "cleared": true,
+      "clearedOn": "2027-01-01",
+      "clearedBy": "Berke, in chat 2027-01-01: \"Decision: go. Exact version: 2a91bb51\". Live as production update d6d37afd (cherry-picked copies of this change on top of 40c48c5c, switch on).",
       "clear": "Only after Berke has seen it on Preview and says go in chat for production. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     },
     {
