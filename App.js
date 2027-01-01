@@ -1394,7 +1394,8 @@ export default function App() {
     gateMapEventsRef.current = null
     const gl = gateLiveScoresRef.current
     gateLiveScoresRef.current = null
-    try { await signOutThisDevice() } finally { gateSigningUpRef.current = false; setGateKey(null) }
+    // toSignUpRef: a sign-out that failed must not make a later plain one count as signing up.
+    try { await signOutThisDevice() } finally { gateSigningUpRef.current = false; toSignUpRef.current = false; setGateKey(null) }
     // After the sign-out, so the detail never shows over the still-signed-in guest shell; App never unmounts, so this survives to the post-sign-in shell.
     if (gm?.range) {
       setMapRoutesMode(false); setMapEventsMode(true); setMapEventRange(gm.range); setActiveTab('map')
@@ -1493,7 +1494,7 @@ export default function App() {
         // Every sign-out path in the app lands here, so this one line covers them all.
         signOutGoogle()
         clearPickupPhone()   // a shared phone: the next person must not see the last one's number (Berke, 2027-01-01)
-        endGuestAddresses()
+        endGuestAddresses({ signingUp: toSignUpRef.current })
         setAdminOpen(null)
         setAdminPreview(null)
         // A sign-out ends any onboarding hand-off: Screen 2 belongs to the session that armed it.

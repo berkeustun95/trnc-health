@@ -472,8 +472,6 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   eq('migrated entry is incomplete until it is named (kind other)', addressComplete((await AB.loadBookFor(fake({ [AB.OLD_KEY]: OLD }), U)).items[0]), false)
 
   // one book per account
-  eq('the two rules: any first session takes the ownerless book; of a guest only the originals wait',
-    [AB.takesOldBook(G), AB.takesOldBook(U), AB.leftByGuest({ id: 'a', street: 'edited' }, { id: 'a' }), AB.leftByGuest({ id: 'b' }, undefined)], [true, true, { id: 'a' }, null])
   const one = id => AB.bookAdd(AB.emptyBook(), E, 1, id).book
   const many = n => { let x = AB.emptyBook(); for (let i = 0; i < n; i++) x = AB.bookAdd(x, E, 1, 'm' + i).book; return x }
   const merged = AB.mergeBooks(many(10), AB.mergeBooks(one('m0'), one('z')))
@@ -489,6 +487,27 @@ eq('last added partner: a no-op does not move it', B.getLastAdded(), 'p4')
   const snapshot = JSON.stringify(before)
   const after = AB.enterUser(before, U)
   eq('guest then account: pure, the old entry moves across, the guest book goes', [JSON.stringify(before) === snapshot, after.books.u1.items.map(i => i.id), Object.keys(after.books), after.guest, after.kept], [true, ['old'], ['u1'], null, null])
+
+  // a guest that goes on to sign up: an hour, then gone
+  const H = AB.MOVE_MS
+  const guestWith = (id, gid = G.id) => ({ ...AB.readDoc(null), books: { [gid]: one(id) }, guest: { id: gid, old: [] } })
+  const left = AB.endGuest(guestWith('typed'), true, 1000)
+  eq('sign-up: the guest book moves, hidden; a plain sign-out deletes it', [left.moving.map(m => [m.at, m.book.items.map(i => i.id)]), Object.keys(left.books), left.kept, AB.endGuest(guestWith('typed'), false, 1000).moving], [[[1000, ['typed']]], [], null, []])
+  const into = (now, mine = AB.emptyBook()) => AB.enterUser({ ...left, books: { u1: mine } }, U, null, now)
+  eq('sign-up: one hour and no more; a clock set back is over', [1000, 999 + H, 1000 + H, 999].map(n => [into(n).books.u1.items.length, into(n).moving.length]), [[1, 0], [1, 0], [0, 0], [0, 0]])
+  eq('sign-up into an account with addresses: the one just typed is chosen, nothing is lost', [into(1000, many(10)).books.u1.lastUsedId, into(1000, many(10)).books.u1.items.length], ['typed', 11])
+  const second = { ...left, books: { g2: one('later') }, guest: { id: 'g2', old: [] } }
+  eq('a second guest never sees it; signing up again moves both, each with its own hour', [AB.enterUser(left, { id: 'g2', guest: true }, null, 1001).books, AB.enterUser(AB.endGuest(second, true, 2000), U, null, 1500 + H).books.u1.items.map(i => i.id)], [{}, ['later']])
+  eq('a plain sign-out of a later guest drops what was moving', AB.endGuest(second, false, 2000).moving, [])
+  eq('a plain sign-out with no guest on record drops it too', AB.endGuest(left, false, 2000).moving, [])
+  for (const [what, doc0] of [['moving', left], ["moving, beside the account's own list", { ...left, books: { u1: one('mine') } }]]) {
+    st = fake({ [AB.BOOKS_KEY]: JSON.stringify(doc0) })
+    await AB.clearAccount(st, 'u1')
+    eq('account deletion leaves nothing moving: ' + what, [doc(st)?.moving ?? [], doc(st)?.books?.u1 ?? null], [[], null])
+  }
+  eq('a document without the field, or with a bad one, reads as nothing moving', [undefined, 7, [null, { at: 'x' }]].map(moving => { const d = AB.readDoc(JSON.stringify({ v: 2, books: {}, guest: null, kept: null, stale: false, moving })); return [d.moving, d.stale] }), Array(3).fill([[], false]))
+  st = fake({ [AB.BOOKS_KEY]: JSON.stringify(left) })
+  eq('the sweep says when to come back, then deletes', [await AB.sweepMoving(st, 2000), doc(st).moving.length, await AB.sweepMoving(st, 1000 + H), doc(st).moving.length], [H - 1000, 1, null, 0])
 
   // the remembered pick-up phone
   const PK = AB.PICKUP_PHONE_KEY, PHONE = p => AB.pickupPhoneEntry(p, 'u1')

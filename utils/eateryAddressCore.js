@@ -111,17 +111,15 @@ export function bookFromOld(raw) {
   } catch { return emptyBook() }
 }
 
-// ─── One book per account: { v: 2, books: { userId: book }, guest: { id, old } | null, kept: book | null, stale } ───
+// ─── One book per account: { v: 2, books: { userId: book }, guest: { id, old } | null, kept: book | null, moving: [{ at, book }], stale } ───
 // guest: the guest whose book is in books now; old = the entries it took from the phone's ownerless book, as they were then. kept: the ownerless
-// book after its guest left, shown to nobody until a real account takes it. stale: the old keys are taken and only await removal.
-// user: { id, guest }.
+// book after its guest left, shown to nobody until a real account takes it. moving: what a guest had when it tapped sign-up, for the account that
+// signs in within the hour. stale: the old keys are taken and only await removal. user: { id, guest }.
+// The rules (Berke, 2027-01-01): the ownerless book goes to whoever is signed in first after the update, a guest included. A guest's own addresses
+// and edits are deleted when it signs out, or move for an hour when it goes on to sign up; untouched old ones wait in kept either way.
+export const MOVE_MS = 60 * 60 * 1000
 
-// Berke to confirm. Who may take the ownerless book on the first session after the update / what of each of a guest's entries waits for the account.
-export const takesOldBook = user => true                                    // `!user.guest`: guests don't; it waits in the old keys for the first real account
-// original: the entry as it was in the ownerless book, undefined for one the guest added. null = it goes with the guest.
-export const leftByGuest = (entry, original) => original ?? null           // `=> entry`: everything the guest had carries into the account, edits included
-
-const emptyDoc = (stale = false) => ({ v: 2, books: {}, guest: null, kept: null, stale })
+const emptyDoc = (stale = false) => ({ v: 2, books: {}, guest: null, kept: null, moving: [], stale })
 const isObject = o => !!o && typeof o === 'object' && !Array.isArray(o)
 export const bookOf = (doc, userId) => (Object.prototype.hasOwnProperty.call(doc.books, userId) ? doc.books[userId] : emptyBook())
 // Not spread / computed keys: the app's Babel turns those into plain assignment, where an id like '__proto__' is not a key.
@@ -148,34 +146,48 @@ export function readDoc(raw) {
       books: Object.fromEntries(Object.entries(o.books).map(([id, b]) => [id, normalizeBook(b, Infinity)])),
       guest: g && { id: g.id, old: g.old.map(normalizeEntry).filter(Boolean) },
       kept: o.kept && normalizeBook(o.kept, Infinity),
+      moving: (Array.isArray(o.moving) ? o.moving : []).filter(m => isObject(m) && Number.isFinite(m.at)).map(m => ({ at: m.at, book: normalizeBook(m.book, Infinity) })),
       stale: o.stale,
     }
   } catch { return emptyDoc(true) }
 }
 
-export function endGuest(doc) {
-  if (!doc.guest) return doc
+// A clock that went back counts as over: never longer than the hour.
+const stillMoving = (m, now) => now >= m.at && now - m.at < MOVE_MS
+export function dropExpired(doc, now) {
+  const moving = doc.moving.filter(m => stillMoving(m, now))
+  return moving.length === doc.moving.length ? doc : { ...doc, moving }
+}
+
+// signingUp: the guest left through ADA's own sign-up. A plain sign-out also drops what an earlier guest had moving.
+export function endGuest(doc, signingUp = false, now = Date.now()) {
+  if (!doc.guest) return signingUp || doc.moving.length === 0 ? doc : { ...doc, moving: [] }
   const { id, old } = doc.guest
   const book = bookOf(doc, id)
-  const items = book.items.map(e => leftByGuest(e, old.find(o => o.id === e.id))).filter(Boolean)
+  const items = book.items.map(e => old.find(o => o.id === e.id)).filter(Boolean)
   const left = { v: 1, lastUsedId: fixLastUsed(items, book.lastUsedId), items }
-  return { ...doc, books: without(doc.books, id), guest: null, kept: items.length === 0 ? doc.kept : doc.kept ? mergeBooks(doc.kept, left) : left }
+  const moving = !signingUp ? [] : book.items.length === 0 ? doc.moving : [...doc.moving, { at: now, book }]
+  return { ...doc, books: without(doc.books, id), guest: null, moving, kept: items.length === 0 ? doc.kept : doc.kept ? mergeBooks(doc.kept, left) : left }
 }
 
 // oldBook: the ownerless book, when the old keys hold one.
-export function enterUser(doc, user, oldBook = null) {
-  const d = doc.guest && doc.guest.id !== user.id ? endGuest(doc) : doc
-  const claim = !!oldBook && takesOldBook(user)
+export function enterUser(doc, user, oldBook = null, now = Date.now()) {
+  const d = dropExpired(doc.guest && doc.guest.id !== user.id ? endGuest(doc) : doc, now)
+  const claim = !!oldBook
+  const takesMoving = !user.guest && d.moving.length > 0
   const takesKept = !user.guest && !!d.kept
   let book = bookOf(d, user.id)
+  // The newest first: the address typed just before signing up stays the chosen one, and an edit wins over the original in kept.
+  if (takesMoving) book = mergeBooks([...d.moving].reverse().map(m => m.book).reduce(mergeBooks), book)
   if (takesKept) book = mergeBooks(book, d.kept)
   if (claim) book = mergeBooks(book, oldBook)
   const old = [...(d.guest?.old ?? []), ...(claim ? oldBook.items : [])].filter((e, i, all) => all.findIndex(o => o.id === e.id) === i)   // the first original wins
   return {
     ...d,
-    books: (takesKept || claim) && book.items.length > 0 ? withBook(d.books, user.id, book) : d.books,
+    books: (takesKept || takesMoving || claim) && book.items.length > 0 ? withBook(d.books, user.id, book) : d.books,
     guest: user.guest ? { id: user.id, old } : null,
     kept: takesKept ? null : d.kept,
+    moving: takesMoving ? [] : d.moving,
     stale: d.stale || claim,
   }
 }
@@ -215,10 +227,18 @@ export async function enterBooks(storage, user) {
   return doc.stale ? settleStale(storage, doc) : doc
 }
 
-export async function endGuestBooks(storage) {
+export async function endGuestBooks(storage, signingUp = false) {
   const stored = await readStored(storage)
-  const doc = endGuest(stored)
+  const doc = endGuest(stored, signingUp)
   if (changed(stored, doc)) await writeDoc(storage, doc)
+}
+
+// Deletes what has been moving for an hour. Returns the ms until the next one is due, or null. Throws on a storage failure.
+export async function sweepMoving(storage, now = Date.now()) {
+  const stored = await readStored(storage)
+  const doc = dropExpired(stored, now)
+  if (changed(stored, doc)) await writeDoc(storage, doc)
+  return doc.moving.length === 0 ? null : Math.min(...doc.moving.map(m => m.at)) + MOVE_MS - now
 }
 
 // A failed write shows what is durably stored. Never throws.
@@ -243,7 +263,7 @@ export async function clearAccount(storage, userId) {
   for (let tries = 0; tries < 3 && !doc; tries++) {
     try {
       const stored = await readStored(storage)
-      const next = { ...stored, books: without(stored.books, userId), guest: stored.guest?.id === userId ? null : stored.guest, kept: null, stale: true }
+      const next = { ...stored, books: without(stored.books, userId), guest: stored.guest?.id === userId ? null : stored.guest, kept: null, moving: [], stale: true }
       await writeDoc(storage, next)
       doc = next
     } catch { /* tried again; the old keys and the phone go either way */ }

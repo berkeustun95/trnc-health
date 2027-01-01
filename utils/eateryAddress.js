@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { PICKUP_PHONE_KEY, pickupPhoneValue, pickupPhoneEntry, loadPickupPhoneFrom, emptyBook, enterBooks, endGuestBooks, loadBookFor, changeBook, clearAccount, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
+import { PICKUP_PHONE_KEY, pickupPhoneValue, pickupPhoneEntry, loadPickupPhoneFrom, emptyBook, enterBooks, endGuestBooks, sweepMoving, loadBookFor, changeBook, clearAccount, bookAdd, bookUpdate, bookDelete, bookSetLastUsed } from './eateryAddressCore'
 
 // The delivery address books stay on THIS phone, one per account: up to 10 addresses (name, text, optional map pin), never sent anywhere.
 // This file must not import supabase or logContactEvent (test-eatery-order.mjs). Pure logic: eateryAddressCore.js.
@@ -20,9 +20,19 @@ export function setAddressUser(user) {
   const u = user?.id ? { id: user.id, guest: user.is_anonymous === true } : null
   current = u
   if (u) inTurn(() => enterBooks(AsyncStorage, u)).catch(() => {})   // tried again by the next read or write
+  sweep()
 }
-// On SIGNED_OUT: a guest never comes back, so its book goes. Real accounts' books stay.
-export const endGuestAddresses = () => inTurn(() => endGuestBooks(AsyncStorage)).catch(() => {})
+// What a guest left for the account it was signing up for is deleted after an hour: while the app runs, or at its next start.
+let sweepTimer = null
+function sweep() {
+  clearTimeout(sweepTimer)
+  return inTurn(() => sweepMoving(AsyncStorage)).then(ms => {
+    clearTimeout(sweepTimer)
+    sweepTimer = ms == null ? null : setTimeout(sweep, ms)
+  }).catch(() => {})
+}
+// On SIGNED_OUT: a guest never comes back, so its book goes, or moves on when it left to sign up. Real accounts' books stay.
+export const endGuestAddresses = ({ signingUp = false } = {}) => inTurn(() => endGuestBooks(AsyncStorage, signingUp)).catch(() => {}).then(sweep)
 
 // Asked when the job runs, not when it was queued: nobody reads or writes the book of a person who has left.
 const signedIn = userId => (userId && userId === current?.id ? current : null)

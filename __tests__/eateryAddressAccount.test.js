@@ -43,9 +43,9 @@ const run = (body, known) => {
   new Function('scope', `with (scope) {${body}}`)(scope)
 }
 const listener = () => blockAfter('supabase.auth.onAuthStateChange((event, session) => {')
-const emit = async (event, id = null, mod = A) => {
+const emit = async (event, id = null, mod = A, signingUp = false) => {
   run(listener(), { event, session: id ? { user: user(id) } : null, setAddressUser: mod.setAddressUser, endGuestAddresses: mod.endGuestAddresses,
-    AsyncStorage: mockStorage, KEY_PENDING: 'pending', toSignUpRef: { current: false }, menuAnim: { setValue() {} } })
+    AsyncStorage: mockStorage, KEY_PENDING: 'pending', toSignUpRef: { current: signingUp }, menuAnim: { setValue() {} } })
   await settle()
 }
 
@@ -120,6 +120,82 @@ test('a guest\'s new address goes at SIGNED_OUT', async () => {
   await guestAdds()
   await emit('SIGNED_OUT')
   guestGone()
+})
+
+describe('a guest that goes on to sign up', () => {
+  let now
+  beforeEach(() => { now = jest.spyOn(Date, 'now').mockReturnValue(1e12) })
+  afterEach(async () => { now.mockRestore(); mockStore.clear(); await as(null) })   // as(null): no timer left behind
+
+  test('its address is in the account that signs in within the hour, and chosen', async () => {
+    await guestAdds()
+    await emit('SIGNED_OUT', null, A, true)
+    expect(mockStore.get(BOOKS)).toContain('Guest street')
+    now.mockReturnValue(1e12 + 59 * 60 * 1000)
+    await emit('SIGNED_IN', 'a')
+    const b = await A.loadBook('a')
+    expect(b.items.map(i => i.street)).toEqual(['Guest street'])
+    expect(b.lastUsedId).toBe(b.items[0].id)
+    await emit('SIGNED_OUT')
+    await emit('SIGNED_IN', 'b')
+    expect(await streets('b')).toEqual([])
+  })
+
+  test('backing out to a new guest shows nothing; signing up after all still gets it', async () => {
+    await guestAdds()
+    await emit('SIGNED_OUT', null, A, true)
+    await emit('SIGNED_IN', 'g2')
+    expect(await streets('g2')).toEqual([])
+    await emit('SIGNED_OUT', null, A, true)
+    await emit('SIGNED_IN', 'a')
+    expect(await streets('a')).toEqual(['Guest street'])
+  })
+
+  test('an edited old address arrives once, edited; after the hour the original waits instead', async () => {
+    for (const [wait, expected] of [[0, 'Edited'], [60 * 60 * 1000, 'Old']]) {
+      await as(null)
+      mockStore.clear()
+      now.mockReturnValue(1e12)
+      mockStore.set(V1, v1('Old'))
+      await emit('INITIAL_SESSION', 'g1')
+      await A.updateAddress('g1', 'Old', { street: 'Edited' })
+      await emit('SIGNED_OUT', null, A, true)
+      now.mockReturnValue(1e12 + wait)
+      await emit('SIGNED_IN', 'a')
+      expect(await streets('a')).toEqual([expected])
+    }
+  })
+
+  test('after the hour it is deleted at the next start, signed in or not', async () => {
+    await guestAdds()
+    await emit('SIGNED_OUT', null, A, true)
+    now.mockReturnValue(1e12 + 60 * 60 * 1000)
+    await emit('INITIAL_SESSION', null, relaunch())
+    guestGone()
+  })
+
+  test('after the hour it is deleted while the app stays open', async () => {
+    const timer = jest.spyOn(global, 'setTimeout')
+    await guestAdds()
+    await emit('SIGNED_OUT', null, A, true)
+    const due = timer.mock.calls.filter(c => c[1] === 60 * 60 * 1000)
+    timer.mockRestore()
+    expect(due).toHaveLength(1)
+    now.mockReturnValue(1e12 + 60 * 60 * 1000)
+    due[0][0]()
+    await settle()
+    guestGone()
+  })
+
+  test('only App.js\'s own sign-up counts, and a failed one does not mark the next sign-out', () => {
+    const gate = app.split('async function gateSignUp() {')[1].split('\n  }\n')[0]
+    expect(gate.indexOf('toSignUpRef.current = true')).toBeGreaterThan(-1)
+    expect(gate).toMatch(/try \{ await signOutThisDevice\(\) \} finally \{[^}]*toSignUpRef\.current = false/)
+    expect(app.match(/toSignUpRef\.current = true/g)).toHaveLength(1)
+    const l = listener()
+    expect(l.indexOf('endGuestAddresses({ signingUp: toSignUpRef.current })')).toBeGreaterThan(-1)
+    expect(l.indexOf('endGuestAddresses({ signingUp: toSignUpRef.current })')).toBeLessThan(l.indexOf('toSignUpRef.current = false'))
+  })
 })
 
 test('a guest\'s new address goes at a switch without SIGNED_OUT', async () => {

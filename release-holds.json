@@ -1462,10 +1462,10 @@
     {
       "pr": 971,
       "commit": "458660afa1359f3abfa329b90e80a450975399e9",
-      "what": "Food delivery: saved addresses belong to the signed-in account; an account change resets the basket's address",
+      "what": "Food delivery: saved addresses belong to the signed-in account; a guest's move to the account that signs up within an hour; an account change resets the basket's address; the privacy text says so",
       "since": "2027-01-01",
       "cleared": false,
-      "clear": "Only after Berke has confirmed the two rules (addresses already on the phone, a guest's addresses), seen it on Preview and says go in chat for production. Must be live before automatic orders are switched on. Then set cleared to true in a PR. Merge with a merge commit, never squash."
+      "clear": "Only after Berke has seen it on Preview and says go in chat for production (he confirmed the rules 2027-01-01). Goes out in the SAME app update as the privacy text (#966). Must be live before automatic orders are switched on, together with the fix for an account change while an order is being sent. Then set cleared to true in a PR. Merge with a merge commit, never squash."
     }
   ]
 }
