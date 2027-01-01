@@ -1,4 +1,5 @@
-// The prizes this account may see. A child never gets a code, whatever arrives. No names, and no code is logged.
+// The prizes this account may see. A child never gets a code, whatever arrives. The one name shown is the winning
+// child's, to their guardian. No code is logged.
 import { useEffect, useMemo, useRef } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { colors, type, space } from '../../../constants/theme'
@@ -17,8 +18,14 @@ function Prize({ prize, lang, paused, onWriteUs, noGuardian, linked, onGuardian 
   return (
     <>
       {active && role === 'winner' && <Mascot name="donkey" />}
-      <Heading k={role === 'guardian' ? 'drawWonChild' : 'drawWon'} lang={lang} center />
-      {role === 'guardian' && <Body text={t('drawYouCollect', lang)} center />}
+      {role !== 'guardian' && <Heading k="drawWon" lang={lang} center />}
+      {role === 'guardian' && (
+        <View style={s.collect}>
+          <Heading k="drawWonChild" lang={lang} center />
+          {prize.child_name != null && <Body text={prize.child_name || t('drawChildAccount', lang)} strong center />}
+          <Body text={t('drawYouCollect', lang)} center />
+        </View>
+      )}
       <Card style={[s.card, !active && s.muted]}>
         <Text style={s.prize}>{prize.prize}</Text>
         {!!prize.partner_name && <Text style={s.sub}>{fill('drawFromPartner', lang, { partner: prize.partner_name })}</Text>}
@@ -72,6 +79,7 @@ export default function PrizeView({ session, lang, links, linksRead, status, pau
 
 const s = StyleSheet.create({
   group: { gap: space[12] },
+  collect: { gap: space[4] },
   card:  { gap: space[8] },
   muted: { backgroundColor: colors.soft },
   prize: { ...type.sheetTitle, color: colors.textPrimary, textAlign: 'center' },

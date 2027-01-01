@@ -140,7 +140,7 @@ export const runTestDraw = (client, week) =>
 
 export function loadDrawFlags(client) {
   return call(client, 'admin_list_draw_flags', undefined, ADMIN_DRAW_REFUSALS.read,
-    data => (Array.isArray(data) ? { flags: data.map(f => ({ userId: f.user_id, name: text(f.name), flaggedAt: text(f.flagged_at) })) } : null),
+    data => (Array.isArray(data) ? { flags: data.map(f => ({ userId: f.user_id, name: text(f.name), flaggedAt: text(f.flagged_at), drawOn: typeof f.draw_on === 'boolean' ? f.draw_on : null })) } : null),
     { flags: null })
 }
 

@@ -398,6 +398,17 @@ test('age flags clear after a confirm; misses show time and code only', async ()
   expect(calls('admin_clear_draw_flag')[1][1]).toEqual({ p_user_id: 'u-9' })
 })
 
+test('each age flag says whether it was made with the draw on, off or not recorded', async () => {
+  // The last two are an older server (no key) and a value that is not a boolean.
+  flags = [{ draw_on: true }, { draw_on: false }, { draw_on: null }, {}, { draw_on: 'true' }]
+    .map((over, i) => ({ user_id: `u-${i}`, name: `Invented ${i}`, flagged_at: '2030-01-08T08:00:00Z', ...over }))
+  await mount()
+  expect(screen.getAllByText(/^(Made with the draw|Draw on or off)/).map(n => n.props.children)).toEqual([
+    'Made with the draw on', 'Made with the draw off',
+    'Draw on or off: not recorded', 'Draw on or off: not recorded', 'Draw on or off: not recorded',
+  ])
+})
+
 test('one list failing shows its own error and leaves the rest usable', async () => {
   mockRpc.admin_list_draw_flags = offline
   await mount()

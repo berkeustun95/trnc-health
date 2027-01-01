@@ -82,6 +82,20 @@ describe('reads', () => {
     }
   })
 
+  test('prizes: child_name is a guardian’s only, anything else is null and never unreadable', async () => {
+    const p = { week_id: 'w', role: 'guardian', prize: 'Dinner', state: 'active', code: 'K7M42QXD', seen: false }
+    const read = async over => D.loadMyPrizes(ok([{ ...p, ...over }]))
+    for (const [sent, kept] of [['Invented Child', 'Invented Child'], ['  Invented Child ', 'Invented Child'], ['', ''], ['  ', '']]) {
+      expect((await read({ child_name: sent })).prizes[0].child_name).toBe(kept)
+    }
+    // No key at all is an older server.
+    for (const over of [{}, { child_name: null }, { child_name: 7 }, { child_name: {} }, { role: 'winner', child_name: 'Invented Child' }, { role: 'child', child_name: '' }]) {
+      const res = await read(over)
+      expect(res.ok).toBe(true)
+      expect(res.prizes[0].child_name).toBeNull()
+    }
+  })
+
   test('guardian links: unknown kinds are dropped, a non-list is unreadable', async () => {
     const res = await D.loadGuardianLinks(ok([{ kind: 'code', code: '482913' }, { kind: 'later' }]))
     expect(res.links.map(l => l.kind)).toEqual(['code'])
